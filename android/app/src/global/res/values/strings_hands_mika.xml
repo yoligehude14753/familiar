@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Phone operator C0-9 (hands/): screen observation data source -->
+<resources>
+    <string name="ds_screen">Screen observation</string>
+    <string name="ds_screen_desc">While accessibility is on, read the on-screen text whenever the screen changes while you use the phone (passwords masked; password managers, banking and payment apps and checkout screens are skipped) so the assistant understands what you are doing. Pages with no readable text are silently screenshotted and recognized on the phone on Android 11+. While you are in a chat conversation, new messages from the other person reach the assistant just like notifications</string>
+    <string name="ds_app_watch">Orders and unread chats</string>
+    <string name="ds_app_watch_desc">While the phone helper runs, quietly read pending deliveries in Pinduoduo, Taobao, JD and Meituan and unread chats in WeChat and Feishu on a background display (never sends or taps buttons; skips the app you are using). Checks often while a parcel is on its way, otherwise once or twice a day</string>
+</resources>

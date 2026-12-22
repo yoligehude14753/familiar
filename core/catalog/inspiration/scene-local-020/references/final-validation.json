@@ -1,0 +1,41 @@
+{
+  "id": "scene-local-020",
+  "checked_at": "2026-11-04T01:52:09.312804+00:00",
+  "schema_validation": {
+    "status": "passed",
+    "errors": [],
+    "validator": "pam.inspiration_catalog.Catalog.validate",
+    "validator_sha256": "2254b7df91cbe9deb2c6a1c70b2e72d9642000ec9a703757413edba2cd99c181"
+  },
+  "local_tests": {
+    "command": [
+      "/opt/homebrew/opt/python@3.14/bin/python3.14",
+      "-I",
+      "-B",
+      "-m",
+      "unittest",
+      "discover",
+      "-s",
+      "core/catalog/inspiration/scene-local-020/tests",
+      "-q"
+    ],
+    "passed": true,
+    "count": 17,
+    "exit_code": 0,
+    "output": "----------------------------------------------------------------------\nRan 17 tests in 0.208s\n\nOK\n"
+  },
+  "execution": {
+    "status": "blocked",
+    "run_id": null,
+    "fixture": null,
+    "media": null,
+    "reason": "当前仅核对所提供自报与独立证据；尚无获准公开的输入和可独立核验的预期结果，代码元数据声明不能替代论文、轨迹或第三方内容的正式许可。 材料的正式许可及公开再分发范围尚未核实，缺获准公开的固定 fixture 与独立预期结果；本包尚未完成共享运行接入、同版本真实 Familiar run 验收及连续实录，因此无可发布 GIF。旧 catalog 仅保存在 references/catalog-development.json 供查阅开发来源与方法细节，不作为运行契约或运行证据。"
+  },
+  "publish_state": "blocked",
+  "file_sha256": {
+    "catalog.json": "e97b9037ca3640095bab28a1428866e5a3312e4a3afa0cec552e54d43d4cafdd",
+    "scripts/verify_self_report.py": "2894a844d053b18e9283e2e043959175b6ac1d6518de9a0fca6f506fa0445458",
+    "skill.yaml": "15aaf5e8ce372e227f143a727b79805e3069d43b45264762e3dee560341e3fa5",
+    "tests/test_verify_self_report.py": "bcf0b66920d70308ec0d928d381c71ade41241b3b195ec5b4cb8463a486afeb2"
+  }
+}

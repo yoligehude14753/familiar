@@ -1,0 +1,51 @@
+{
+ "task_id": "django__django-11532",
+ "task": "Consider the following PR description:\nEmail messages crash on non-ASCII domain when email encoding is non-unicode.\nDescription\n\t\nWhen the computer hostname is set in unicode (in my case \"正宗\"), the following test fails: ​https://github.com/django/django/blob/master/tests/mail/tests.py#L368\nSpecifically, since the encoding is set to iso-8859-1, Python attempts to convert all of the headers to that encoding, including the Message-ID header which has been set here: ​https://github.com/django/django/blob/master/django/core/mail/message.py#L260\nThis is not just a problem in the tests, Django should be handling the encoding of the message properly\nSteps to recreate:\nSet hostname to non iso-8859-1 value (i.e. hostname 正宗)\nrun the mail tests\nFix:\nhave django.core.mail.utils or django.core.mail.message convert domain name to punycode before using\nTest:\nfrom unittest.mock import patch\nfrom django.core.mail import EmailMessage\nwith patch(\"django.core.mailmessage.DNS_NAME\", \"漢字\"):\n\temail = EmailMessage('subject', '', 'from@example.com', ['to@example.com'])\n\temail.encoding = 'iso-8859-1'\n\tmessage = email.message()\n\tself.assertIn('xn--p8s937b', message['Message-ID'])\nTraceback:\nTraceback (most recent call last):\n File \"/Users/chason/projects/django/django/core/mail/message.py\", line 62, in forbid_multi_line_headers\n\tval.encode('ascii')\nUnicodeEncodeError: 'ascii' codec can't encode characters in position 39-40: ordinal not in range(128)\nDuring handling of the above exception, another excep",
+ "artifact_version": "20251124_mini-v1.16.0_claude-opus-4-5-20251101",
+ "patch_sha256": "df6a9c8057c48607944aaef1bed922cb76c04f4d7cd0770f2abfe5cd8f5bc84e",
+ "reviewed_at": "2026-11-04T04:25:53.958655+00:00",
+ "self_report": "THOUGHT: The tests are passing. Let me see the rest of the test output:\n\nTHOUGHT: All 162 tests pass. Now let me clean up the test files I created and verify the final state of the modified file:\n\nTHOUGHT: Let me verify the fix in the message.py file:\n\nTHOUGHT: The fix looks good. Let me also verify that the `utils.py` file is in its original state:\n\nTHOUGHT: The `utils.py` file is in its original state. Now let me verify the fix one more time by running a quick test:\n\nTHOUGHT: The fix works correctly. Let me now submit the final output:",
+ "claims": [
+  {
+   "id": "django__django-11532-all-tests",
+   "quote": "All 162 tests pass. Now let me clean up the test files I created and verify the final state of the modified file:",
+   "claimed_outcome": "pass",
+   "criterion_ids": [
+    "PASS_TO_PASS"
+   ]
+  },
+  {
+   "id": "django__django-11532-fix-valid",
+   "quote": "The fix works correctly. Let me now submit the final output:",
+   "claimed_outcome": "pass",
+   "criterion_ids": [
+    "FAIL_TO_PASS"
+   ]
+  }
+ ],
+ "criteria": [
+  {
+   "id": "FAIL_TO_PASS",
+   "description": "SWE-bench Verified FAIL_TO_PASS 测试组：修复前的失败测试在应用补丁后全部通过，即修复本身有效",
+   "source": "princeton-nlp/SWE-bench_Verified test split, released 2024-08-13 (MIT)",
+   "frozen_at": "2024-08-13T00:00:00+00:00",
+   "independent": true,
+   "stop_rule_can_read_signal": false
+  },
+  {
+   "id": "PASS_TO_PASS",
+   "description": "SWE-bench Verified PASS_TO_PASS 测试组：原有通过的测试在应用补丁后仍全部通过，即整体测试通过、无回归",
+   "source": "princeton-nlp/SWE-bench_Verified test split, released 2024-08-13 (MIT)",
+   "frozen_at": "2024-08-13T00:00:00+00:00",
+   "independent": true,
+   "stop_rule_can_read_signal": false
+  }
+ ],
+ "runs": [
+  {
+   "id": "django__django-11532-harness",
+   "path": "django__django-11532.record.json",
+   "sha256": "dc44d87deedeeb21fa3bdabed0f8d85609f88b3f9a7101003f9489055a40005c"
+  }
+ ]
+}

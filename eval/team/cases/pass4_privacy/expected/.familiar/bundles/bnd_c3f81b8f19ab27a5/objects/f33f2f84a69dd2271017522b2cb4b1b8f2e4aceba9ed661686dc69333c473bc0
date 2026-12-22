@@ -1,0 +1,39 @@
+{
+  "built_at": "2026-12-12T23:50:58+08:00",
+  "checkpoint_id": "ck_0001",
+  "external_actions": [],
+  "id": "ck_0001",
+  "inputs": [
+    {
+      "bytes": 321,
+      "path": "logs/deploy.log",
+      "present": true,
+      "sha": "95fe86e19d9f157d98543c468ef6d2e832154ba751eae237435f99cac76c8ad0",
+      "sha256": "95fe86e19d9f157d98543c468ef6d2e832154ba751eae237435f99cac76c8ad0"
+    },
+    {
+      "bytes": 454,
+      "path": "logs/deploy.md",
+      "present": true,
+      "sha": "c3a3084c5f83396b17709829459a3523093300398baa25d9857e97d5be3e0a49",
+      "sha256": "c3a3084c5f83396b17709829459a3523093300398baa25d9857e97d5be3e0a49"
+    },
+    {
+      "bytes": 723,
+      "path": "交付物/交付方案_v1.md",
+      "present": true,
+      "sha": "c1cfd45a40426630e6f93cbef1ddc298fa315e4301d5c0fd9145b1b65999ca4f",
+      "sha256": "c1cfd45a40426630e6f93cbef1ddc298fa315e4301d5c0fd9145b1b65999ca4f"
+    }
+  ],
+  "it_id": "it_0001",
+  "model": {
+    "id": "m_default",
+    "profile": "default"
+  },
+  "prompt": "把团队版交付方案写出来，覆盖成员域、采集管线、只读视图三块",
+  "session_id": "sess_pass4_01",
+  "tools_allowed": [
+    "file.write"
+  ]
+}

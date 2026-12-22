@@ -1,0 +1,41 @@
+{
+  "id": "scene-local-002",
+  "checked_at": "2026-11-04T01:52:08.072808+00:00",
+  "schema_validation": {
+    "status": "passed",
+    "errors": [],
+    "validator": "pam.inspiration_catalog.Catalog.validate",
+    "validator_sha256": "2254b7df91cbe9deb2c6a1c70b2e72d9642000ec9a703757413edba2cd99c181"
+  },
+  "local_tests": {
+    "command": [
+      "/opt/homebrew/opt/python@3.14/bin/python3.14",
+      "-I",
+      "-B",
+      "-m",
+      "unittest",
+      "discover",
+      "-s",
+      "core/catalog/inspiration/scene-local-002/tests",
+      "-q"
+    ],
+    "passed": true,
+    "count": 12,
+    "exit_code": 0,
+    "output": "----------------------------------------------------------------------\nRan 12 tests in 0.001s\n\nOK\n"
+  },
+  "execution": {
+    "status": "blocked",
+    "run_id": null,
+    "fixture": null,
+    "media": null,
+    "reason": "当前只对提供的回答执行 #### 最终数值提取和 exact-match；未执行模型，也未用获准真实题目及回答完成验收。 材料的正式许可及公开再分发范围尚未核实，缺获准公开的固定 fixture 与独立预期结果；本包尚未完成共享运行接入、同版本真实 Familiar run 验收及连续实录，因此无可发布 GIF。旧 catalog 仅保存在 references/catalog-development.json 供查阅开发来源与方法细节，不作为运行契约或运行证据。"
+  },
+  "publish_state": "blocked",
+  "file_sha256": {
+    "catalog.json": "a4ee86faa4632fe87c21451fdec6d4283ff4a5c58e9afd644dadd6120025b4e9",
+    "scripts/evaluate_math.py": "74c92f0e06c0bac2b7c1b8dde1a34445c23243d29f30f8b4174ea55d1118a33a",
+    "skill.yaml": "76641f1abc7cc8dd3a002ebfafce5c58210da2acddf10ed0f611bc0ad472eb78",
+    "tests/test_evaluate_math.py": "2ad8d7483f20afbb1bb19d7cb85bcad3fc8db505f9d2d4bcc1d82f670f199962"
+  }
+}

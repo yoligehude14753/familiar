@@ -1,0 +1,8 @@
+name: habit_checkin_manager
+title: 习惯打卡管家
+description: 按任务和日期维护习惯打卡记录并计算本周完成情况，用户想建立、补记或查看个人习惯时使用。不提供通知推送或工作考勤代打卡。
+category: Health and fitness
+include_in_prompt: false
+builtin: false
+ui_title_zh: 习惯打卡管家
+ui_summary_zh: 我按日期整理个人习惯打卡，并核对本周统计和连续规则。

@@ -1,0 +1,61 @@
+{
+  "package": {
+    "status": "package_ready",
+    "checks": [
+      "catalog validates and get_for_run returns package_ready",
+      "SKILL.md passes Skills.validate",
+      "fixture files public with recorded licenses",
+      "package tests and shared multimodal test pass"
+    ]
+  },
+  "execution": {
+    "status": "local_run_passed",
+    "command": "python3 -I scripts/systemc_run.py run --fixture fixtures --out references/local-run --systemc-home <SystemC 3.0.1 prefix>",
+    "exit_code": 0,
+    "actual_output": "SystemC 3.0.1 built locally in 18 s. simple_fifo output equals upstream golden.log. simple_perf sweep over sizes 1,10,17,18,20,31,32,50 matches the pure Python replica on every metric. Minimum FIFO depth 18 for 110 ns per character and 32 for 105 ns.",
+    "self_contained_check": "Without SYSTEMC_HOME the same run downloads, verifies and builds SystemC in a temporary prefix and still returns verified, 82 s wall time.",
+    "record": "references/local-run/run-record.json"
+  },
+  "generalization": {
+    "status": "partial",
+    "evidence": "runner compiles any single-file sc_main model listed in systemc-case.json and parses the simple_perf metric lines",
+    "blockers": [
+      "metric parser is specific to the simple_perf statistics format",
+      "independent replica only valid where libc rand() is Park-Miller, other platforms report platform_mismatch",
+      "multi-file SystemC projects need their own CMake entry, not handled"
+    ]
+  },
+  "familiar_run": {
+    "status": "failed",
+    "run_id": null,
+    "attempts": [
+      {
+        "run_id": "insrun_aa36122ab81e",
+        "result": "failed",
+        "reason": "shared model tunnel down, model-relay returned 502 ConnectionRefused"
+      },
+      {
+        "run_id": "insrun_107465b3d020",
+        "result": "failed",
+        "reason": "shared model tunnels 18792 and 18794 dropped at 01:33, LLM ConnectError"
+      },
+      {
+        "run_id": "insrun_dae39e7add21",
+        "result": "failed",
+        "reason": "the package script really built SystemC 3.0.1 and all six acceptance checks in systemc-report.json were true (min FIFO 18 and 32), but the agent ran it from the skill directory with --out outputs/systemc-simulation-workbench, so the report landed under skills/<skill>/outputs/, Core registered no artifact and marked the run failed. Its chat summary also printed the per-character times in microseconds instead of nanoseconds"
+      }
+    ],
+    "blockers": [
+      "SKILL.md now says --out ../../outputs/<task>/ when running from the skill directory; that fix has not been exercised by a Familiar run",
+      "the coordinator capped this item at three attempts, so it stays package_ready until a new run is approved",
+      "Familiar host needs SYSTEMC_HOME or network plus cmake for the temporary build"
+    ]
+  },
+  "recording": {
+    "status": "blocked",
+    "media": null,
+    "blockers": [
+      "none of the three Familiar runs passed, so there is no actual-run recording to publish"
+    ]
+  }
+}

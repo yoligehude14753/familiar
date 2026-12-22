@@ -1,0 +1,83 @@
+{
+  "recomputed_with": [
+    "scripts/score_qa.py",
+    "scripts/evaluate.py"
+  ],
+  "inputs": [
+    "generalize/input/questions.jsonl",
+    "generalize/input/gold_answers.jsonl",
+    "generalize/output/responses.jsonl"
+  ],
+  "matches_artifact": {
+    "status": true,
+    "sample_counts": true,
+    "metric_counts": true,
+    "human_adjudication_counts": true,
+    "binding_issues": true
+  },
+  "status": "complete",
+  "sample_counts": {
+    "denominator": 5,
+    "succeeded": 5,
+    "failed": 0,
+    "candidate_not_evaluable": 0,
+    "missing": 0
+  },
+  "metric_counts": {
+    "exact_match": {
+      "denominator": 5,
+      "pass": 5,
+      "fail": 0,
+      "not_scored": 0,
+      "missing": 0
+    },
+    "token_f1": {
+      "denominator": 5,
+      "pass": 5,
+      "fail": 0,
+      "not_scored": 0,
+      "missing": 0
+    }
+  },
+  "human_adjudication_counts": {
+    "pass": 0,
+    "fail": 0,
+    "pending": 0,
+    "not_required": 5,
+    "missing": 0
+  },
+  "binding_issues": [],
+  "per_sample": [
+    {
+      "sample_id": "squad-v1.1-val-570d4606b3d812140066d619",
+      "response": "Victoria",
+      "exact_match": 1,
+      "token_f1": 1.0
+    },
+    {
+      "sample_id": "squad-v1.1-val-570d4606b3d812140066d61c",
+      "response": "nearly two-thirds",
+      "exact_match": 1,
+      "token_f1": 1.0
+    },
+    {
+      "sample_id": "squad-v1.1-val-5725bae289a1e219009abd90",
+      "response": "ten times their own weight",
+      "exact_match": 1,
+      "token_f1": 1.0
+    },
+    {
+      "sample_id": "squad-v1.1-val-572763a8708984140094dcdd",
+      "response": "Home Improvement",
+      "exact_match": 1,
+      "token_f1": 1.0
+    },
+    {
+      "sample_id": "squad-v1.1-val-57284e9fff5b5019007da151",
+      "response": "the Seine",
+      "exact_match": 1,
+      "token_f1": 1.0
+    }
+  ],
+  "note": "泛化会话下载目录里还混入了其它并发会话同时段的产物（chicago-replay、pytest/django analysis 等），未纳入本包"
+}

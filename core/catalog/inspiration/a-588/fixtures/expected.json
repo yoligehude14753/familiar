@@ -1,0 +1,12 @@
+{
+  "frames": 20,
+  "frame_ms": 120,
+  "loop_ms": 2400,
+  "size": [
+    128,
+    128
+  ],
+  "max_bytes": 204800,
+  "loop": 0,
+  "derivation": "brief 要求 12-24 帧、2.0-3.0 秒、每帧 10ms 整数倍、128 版不超过 204800 字节。fps=8 时 1000/8=125ms，GIF 以百分之一秒存储，取整为 12cs=120ms，20 帧共 2400ms。GIFBuilder 在 emoji 模式下 keep_every=max(1,20//12)=1，因此 20 帧全部保留。"
+}

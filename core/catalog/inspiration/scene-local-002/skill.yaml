@@ -1,0 +1,9 @@
+name: math_reasoning_evaluator
+title: 数学推理评测台
+description: 用固定题目、参考答案和模型回答计算可追溯的数学推理 exact-match 结果，并区分失败、缺失与无效答案。
+category: Work and knowledge
+include_in_prompt: false
+builtin: false
+status: active
+ui_title_zh: 数学推理评测台
+ui_summary_zh: 我会按固定答案规则评分，并单列失败、缺失与错误样例。

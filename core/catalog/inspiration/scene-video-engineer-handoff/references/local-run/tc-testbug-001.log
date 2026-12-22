@@ -1,0 +1,5 @@
+VCD info: dumpfile testbench.vcd opened for output.
+ifetch 0x00000000: 0x3fc00093
+ifetch 0x00000004: 0x0000a023
+ifetch 0x00000008: 0x0000a103
+fixtures/testbench_ez.v:25: $finish called at 11000000 (1ps)

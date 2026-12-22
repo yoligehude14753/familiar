@@ -1,0 +1,52 @@
+# Web 前端：npm ci 后跑单测（npm test = web/test/run_all.sh，逐个 rolldown 打包再 node --test），再分别构建中文（web/dist）与英文（web/dist-en）。
+# 触发：改动 web/ 或本文件时 push main 触发；PR 始终触发，由 changes 判断路径，无关改动时 job 为 skipped（满足必需检查）
+# 需要：无密钥。package.json 未声明 engines，用 Node 22。
+name: web
+
+on:
+  push:
+    branches: [main]
+    paths: ["web/**", ".github/workflows/web.yml"]
+  pull_request:
+
+concurrency:
+  group: web-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    runs-on: [self-hosted, macOS, pam]
+    outputs:
+      hit: ${{ steps.f.outputs.hit }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # 本地 git diff 判断改动路径（不调 GitHub API，网络抖动也不受影响）；出错一律当作命中，宁可多跑
+      - id: f
+        shell: bash
+        run: |
+          base="${{ github.event.pull_request.base.sha || github.event.before }}"
+          if [[ -z "$base" || "$base" =~ ^0+$ ]] || ! files=$(git diff --name-only "$base" HEAD 2>/dev/null); then echo "hit=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          hit=false
+          for f in $files; do for g in 'web/**' '.github/workflows/web.yml'; do [[ "$f" == $g ]] && hit=true; done; done
+          echo "hit=$hit" >> "$GITHUB_OUTPUT"; echo "hit=$hit"
+
+  web:
+    needs: changes
+    if: needs.changes.outputs.hit == 'true'
+    runs-on: [self-hosted, macOS, pam]
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash ../ops/ci/check_lock_registry.sh package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run build:zh
+      - run: npm run build:en

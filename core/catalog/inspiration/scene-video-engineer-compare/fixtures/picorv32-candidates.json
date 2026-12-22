@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "source": {
+    "repository": "https://github.com/YosysHQ/picorv32",
+    "commit": "ef203c2b0a3fb793280f5114941416c425c5b461",
+    "license": "ISC (fixtures/PICORV32-LICENSE.txt)",
+    "area_table": "fixtures/picorv32-README.md, section 'Utilization on Xilinx 7-Series FPGAs'",
+    "area_tool": "Vivado 2017.3 area-optimized synthesis, part xc7k70t-fbg676 (scripts/vivado/synth_area_*.tcl upstream)",
+    "config_source": "fixtures/synth_area_top.v (upstream scripts/vivado/synth_area_top.v)",
+    "rtl_sha256": "0836050971b3c6cdd28ac3b1e5719a67fb645161912bef1e472e63995ceb0622"
+  },
+  "candidates": [
+    {
+      "id": "small",
+      "readme_row": "PicoRV32 (small)",
+      "synth_top": "top_small",
+      "parameters": {"ENABLE_COUNTERS": 0, "LATCHED_MEM_RDATA": 1, "TWO_STAGE_SHIFT": 0, "CATCH_MISALIGN": 0, "CATCH_ILLINSN": 0},
+      "area": {"slice_luts": 761, "luts_as_memory": 48, "slice_registers": 442}
+    },
+    {
+      "id": "regular",
+      "readme_row": "PicoRV32 (regular)",
+      "synth_top": "top_regular",
+      "parameters": {},
+      "area": {"slice_luts": 917, "luts_as_memory": 48, "slice_registers": 583}
+    },
+    {
+      "id": "large",
+      "readme_row": "PicoRV32 (large)",
+      "synth_top": "top_large",
+      "parameters": {"COMPRESSED_ISA": 1, "BARREL_SHIFTER": 1, "ENABLE_PCPI": 1, "ENABLE_MUL": 1, "ENABLE_IRQ": 1},
+      "area": {"slice_luts": 2019, "luts_as_memory": 88, "slice_registers": 1085}
+    }
+  ]
+}

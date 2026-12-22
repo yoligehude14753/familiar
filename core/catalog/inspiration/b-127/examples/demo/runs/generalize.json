@@ -1,0 +1,117 @@
+{
+  "group": "generalize",
+  "command": [
+    "python3",
+    "-I",
+    "scripts/checkin.py",
+    "--backup",
+    "fixtures/generalize/ahe-backup-2026-12-06.json",
+    "--today",
+    "2026-12-10",
+    "--operations",
+    "fixtures/generalize/confirmed-operations.json",
+    "--checked-at",
+    "2026-12-10T21:00:00+08:00",
+    "--confirm-changes",
+    "--export",
+    "<scratch>/generalize-export.json",
+    "--out",
+    "<scratch>/generalize-report.json"
+  ],
+  "inputs_sha256": {
+    "fixtures/generalize/ahe-backup-2026-12-06.json": "29f9c909644234b78707f613c07404f16ffd05f435d190f2498fd9c7df4a3022",
+    "fixtures/generalize/confirmed-operations.json": "4fbdd79cb7aceb6989cb1a495752d3a4d41dc2bcd5642e1e902de3dfa1c2bda1"
+  },
+  "exit_code": 0,
+  "stderr": "",
+  "report_summary": {
+    "week_start": "2026-12-07",
+    "completed_records": 13,
+    "full_days": 2,
+    "by_task": {
+      "h-water": 4,
+      "h-walk": 3,
+      "h-words": 3,
+      "h-meditate": 3
+    },
+    "current_streak_days": 1,
+    "longest_streak_days": 9,
+    "longest_streak_ending": "2026-12-07",
+    "complete_days_this_week": [
+      "2026-12-07",
+      "2026-12-09"
+    ]
+  },
+  "independent_recompute": {
+    "week_start": "2026-12-07",
+    "completed_records": 13,
+    "full_days": 2,
+    "by_task": {
+      "h-water": 4,
+      "h-walk": 3,
+      "h-words": 3,
+      "h-meditate": 3
+    },
+    "current_streak_days": 1,
+    "longest_streak_days": 9,
+    "late_records": [
+      "2026-12-04 h-words",
+      "2026-12-07 h-walk",
+      "2026-12-07 h-water",
+      "2026-12-07 h-words",
+      "2026-12-08 h-meditate",
+      "2026-12-08 h-water",
+      "2026-12-08 h-words",
+      "2026-12-09 h-meditate",
+      "2026-12-09 h-walk",
+      "2026-12-09 h-water",
+      "2026-12-09 h-words"
+    ]
+  },
+  "export_sha256": "e320ef669e7eeef0538b3f22f5481f60ad07068cb3784476ea4210e78f7a3a91",
+  "export_records": 54,
+  "checks": {
+    "exit_code_zero": true,
+    "inputs_unchanged": true,
+    "export_sha256_matches_report": true,
+    "input_sha256_matches_report": true,
+    "reread_export_same_week": true,
+    "independent_recompute_matches": true
+  },
+  "negative_cases": [
+    {
+      "case": "out-of-week-uncheck",
+      "inputs_sha256": {
+        "fixtures/generalize/ahe-backup-2026-12-06.json": "29f9c909644234b78707f613c07404f16ffd05f435d190f2498fd9c7df4a3022",
+        "fixtures/generalize/out-of-week-uncheck.json": "ed35e1f91dba87dd74d7dd45eaa7f0460d41bf8c893cc712b39c8db18c39d906"
+      },
+      "command": [
+        "python3",
+        "-I",
+        "scripts/checkin.py",
+        "--backup",
+        "fixtures/generalize/ahe-backup-2026-12-06.json",
+        "--today",
+        "2026-12-10",
+        "--operations",
+        "fixtures/generalize/out-of-week-uncheck.json",
+        "--checked-at",
+        "2026-12-10T21:00:00+08:00",
+        "--confirm-changes",
+        "--export",
+        "<scratch>/generalize-out-of-week-uncheck.json"
+      ],
+      "exit_code": 2,
+      "stderr": "checkin: operations[0]: backfill is limited to the current ISO week",
+      "passed": true
+    }
+  ],
+  "passed": true,
+  "ran_at": "2026-11-04T03:14:43+00:00",
+  "runtime": {
+    "python": "3.14.7",
+    "platform": "Darwin"
+  },
+  "implementation_sha256": "e479301e1a5d17aff0e23a1a015fcb67246d131e6609116ea985033995eadf06",
+  "familiar_verified": false
+}

@@ -1,0 +1,651 @@
+<!doctype html>
+<!-- 浏览器查看 / 接管页：noVNC 1.7.0（/v1/browser/novnc/）连 /v1/browser/websockify；网关 WS RPC 做 takeover / heartbeat / release。
+     用法：/v1/browser/vnc?task=<browser_task_id>[&embed=1][&lang=zh|en][&takeover=1][&host=<宿主 origin>]，登录令牌放在 URL 的 fragment 里（井号之后，
+     由宿主的 Browser 页拼成 "#access_token" 加令牌）：fragment 不进请求行、Referer、代理与 Core 的访问日志。
+     页面内部一律不把令牌放进 URL（B8）：截图请求带 Authorization: Bearer，画面流（websockify / screencast）
+     先经 RPC auth.url_ticket 换一张一次性地址票据再拼 ?ticket=——票据 60 秒、绑这一条路径、最多换 8 次，整条链路没有任何 URL 带长期令牌。
+     老客户端仍把令牌放在查询串里：入口读到后立刻 history.replaceState 从地址栏抹掉，之后一律按上面的口径发请求。
+     embed=1：不画自带顶栏，状态经 postMessage（web，发给 host 参数给的 origin，缺省同源）/ PamBrowserHost.post（Android）发给宿主，宿主调 window.pamBrowser.takeover/release/reconnect/keyboard/paste(text)/copy（keyboard：控制中弹出软键盘，Android 用）。
+     剪贴板：状态里 clipboard=true 表示能和设备互通；用户在画面里复制后页面发 {clipboard_write: 文字}，宿主写进设备剪贴板（web 可直接用 navigator.clipboard 时页面自己也写）。
+     conn：connecting / reconnecting / connected / slow / failed / gone（任务已不在 Core 里）；ended=true：任务已结束、窗口已关，只显示最后一张截图。
+     connected 以「第一帧像素画到画布上」为准（noVNC 的 connect 事件只代表握手完成，慢链路上那之后可能很久没画面）：握手后 8 s 还没有帧 → slow；
+     30 s 还没有 → failed 且 reason=no_frame（宿主据此说「实时画面一直没传过来」而不是「连接已断开」），可重新连接。
+     截图垫底（pamShots，页面里第一段普通脚本，不依赖 noVNC 模块）：页面一打开就取窗口此刻的画面（screenshot?action=live）放在画面位置，每 2 s 换一张，
+     第一帧画上画布才撤掉；slow / failed / 重连期间、没有画面流时一直刷新。所以实时流再慢、连不上、脚本加载失败，用户看到的都是当前画面而不是黑屏。
+     状态里的 view="宽x高" 是画面区的 CSS 像素尺寸（宿主排查用：0 高 = 页面没铺开）。Android 宿主另给 PamBrowserHost.viewport() → "宽x高"，画面区量出来是 0 时按它定死尺寸。
+     触屏：双指捏合在本页放大 1–3 倍（不转发给远端），放大后双指拖动平移；长按 = 右键，没放大时双指拖动 = 滚轮（noVNC 自带）。
+     输入：控制中焦点在隐藏输入框，拼音等输入法组合结束后经 browser_task.input_text 上屏；粘贴走浏览器 paste 事件 → browser_task.clipboard.paste。
+     tunnel=1（web 宿主经中继连着 Core 时带上）：页内两条 WebSocket（/v1/ws、websockify）不直连，向宿主要一条经 Noise 隧道的（postMessage
+     {type:"pam-browser-ws", path, protocols} + MessagePort，宿主那边是 web/src/lib/tunnel.ts bridgeWsPort）；页面和截图的 HTTP 由宿主的 Service Worker 转进隧道。
+     Android 宿主注入 PamTunnelWs（open(id, path, protocolsJson) / send(id, data, isText) / close(id)，二进制是 base64），回调 window.__pamWs(id, msg)。
+     画面流两种（browser_stream.attach 的 protocol 自动选）：websockify/rfb = noVNC（Linux 服务器 Xvfb + x11vnc）；cdp-screencast = cast.js（Mac / Windows 本机核，
+     CDP 画面帧 + 输入，连 /v1/browser/screencast，控制中多一条后退 / 前进 / 刷新 / 地址栏）。两种的接管、心跳、输入法、剪贴板都走同一套 RPC。
+     重连退避 [500,1000,2000,5000,10000] ms；心跳在控制租约剩余一半时续（1 s–5 min），服务端拒绝即判丢失。 -->
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no">
+<title>Familiar</title>
+<style>
+  :root { color-scheme: light; font-family: system-ui, -apple-system, "PingFang SC", sans-serif; }
+  /* 铺满宿主视口用 position:fixed，不用 height:100vh / html 100%：Android WebView 被按 wrap_content 测量时（Compose AndroidView 没给 layoutParams），
+     vh 和 % 都算成 0，整页高度 0、画布看不见（0.3.7 A7 真机黑屏的直接原因）；fixed+inset 按真实视口算，Android 15 WebView 156 实测 691px */
+  body { margin: 0; display: flex; flex-direction: column; position: fixed; inset: 0; background: #fffaf2; color: #49250f; }
+  header { display: flex; gap: .75rem; align-items: center; padding: .5rem .75rem; background: #fff0d8; flex-wrap: wrap; }
+  header h1 { font-size: 1rem; margin: 0; flex: 1; min-width: 10rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  body.embed header { display: none; }
+  button { font: inherit; padding: .4rem .9rem; border-radius: .5rem; border: 1px solid #562d14; background: #562d14; color: #fff; cursor: pointer; }
+  button:focus-visible, input:focus-visible { outline: 3px solid #9c480d; outline-offset: 2px; }
+  button[disabled] { opacity: .5; cursor: not-allowed; }
+  #status { font-size: .875rem; color: #694a37; }
+  main { flex: 1; position: relative; overflow: hidden; touch-action: none; }
+  #screen { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+  #shot { position: absolute; inset: 0; }
+  #shot { width: 100%; height: 100%; object-fit: contain; display: none; }
+  #kbd { position: absolute; left: 0; bottom: 0; width: 1px; height: 1px; opacity: 0; border: 0; padding: 0; resize: none; }
+  #msg { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; padding: 2rem; text-align: center; color: #694a37; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">Familiar</h1>
+  <span id="status" role="status" aria-live="polite"></span>
+  <button id="ctl" type="button" disabled></button>
+  <button id="reconnect" type="button" hidden></button>
+</header>
+<main id="main">
+  <textarea id="kbd" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" aria-hidden="true" tabindex="-1"></textarea>
+  <div id="screen"></div>
+  <img id="shot" alt="">
+  <div id="msg"></div>
+</main>
+<script>
+// noVNC 1.7 用到 .at()（Chromium 92+）和 replaceAll（85+）；Android 11 自带 WebView 83 没有
+(function () {
+  function at(i) { i = Math.trunc(i) || 0; if (i < 0) i += this.length; return i < 0 || i >= this.length ? undefined : this[i]; }
+  [Array.prototype, Object.getPrototypeOf(Uint8Array.prototype), String.prototype].forEach(function (p) {
+    if (!p.at) Object.defineProperty(p, "at", { value: at, writable: true, configurable: true });
+  });
+  if (!String.prototype.replaceAll) Object.defineProperty(String.prototype, "replaceAll", { writable: true, configurable: true, value: function (s, r) {
+    return s instanceof RegExp ? this.replace(s, r) : this.split(s).join(r);
+  } });
+})();
+</script>
+<script>
+// 截图垫底 pamShots + 画面区尺寸兜底。普通脚本、放在模块前面：noVNC 那 50 来个模块经公网入口要十几二十秒才加载完，握手和首帧还要再等，
+// 实时流连不上（WebSocket 被拦、模块加载失败）时这张图就是用户看到的全部，所以它不能依赖模块脚本，也不能只取一次。
+// start()：取窗口此刻的画面（action=live，Core 现截；截不出来给最近一步的），之后每 EVERY_MS 换一张；fetch + blob 换图，新图到手才替换，取失败留着上一张，不闪黑。
+// stop(hide)：停止刷新，hide=true 同时撤掉图。last()：停止刷新并换成最近一步的截图（任务已结束、窗口已关时用），返回 Promise<有没有图>。shown()：图在不在显示。
+(function () {
+  var EVERY_MS = 2000;
+  var q = new URLSearchParams(location.search), h = new URLSearchParams(location.hash.slice(1));
+  var task = q.get("task") || q.get("browser_task_id");
+  // 入口令牌：宿主一直放在 fragment 里。老客户端把令牌拼在查询串上的，这里读进内存后立刻从地址栏抹掉——页面随后发的每一条请求
+  // 都不再带查询串令牌（截图走 Authorization 头，画面流走 ?ticket=），查询串里的那个也不进 Referer / 浏览器历史 / 代理日志。
+  var token = h.get("access_token") || q.get("access_token") || "";
+  if (q.has("access_token")) {
+    q.delete("access_token");
+    var rest = q.toString();
+    try { history.replaceState(null, "", location.pathname + (rest ? "?" + rest : "") + location.hash); } catch (_) {}
+  }
+  window.pamAccessToken = token;
+  var img = document.getElementById("shot"), on = false, busy = false, timer = 0, blob = "", gen = 0;
+  function load(action, g) {
+    var u = "/v1/browser/screenshot?task=" + encodeURIComponent(task) + "&action=" + action + "&t=" + Date.now();
+    return fetch(u, { cache: "no-store", headers: { Authorization: "Bearer " + token } }).then(function (r) { if (!r.ok) throw new Error("http " + r.status); return r.blob(); }).then(function (b) {
+      if (g !== gen || !b.size) return false;
+      var o = URL.createObjectURL(b);
+      img.src = o; img.style.display = "block";
+      if (blob) URL.revokeObjectURL(blob);
+      blob = o;
+      return true;
+    });
+  }
+  function tick() {
+    clearTimeout(timer);
+    if (!on || busy) return;
+    busy = true;
+    var g = gen;
+    load("live", g).catch(function () {}).then(function () { busy = false; if (on) timer = setTimeout(tick, g === gen ? EVERY_MS : 0); });
+  }
+  window.pamShots = {
+    start: function () { if (on || !task || !token) return; on = true; tick(); },
+    stop: function (hide) { on = false; gen++; clearTimeout(timer); if (hide) img.style.display = "none"; },
+    last: function () { this.stop(false); if (!task || !token) return Promise.resolve(false); return load("latest", gen).catch(function () { return false; }); },
+    shown: function () { return img.style.display === "block"; },
+  };
+  window.pamShots.start();
+
+  // 画面区量出来是 0（Android WebView 被按 wrap_content 测量时视口高度是 0，0.3.7–0.3.9 真机黑屏就是这个）：宿主给得出真实尺寸就把 body 定死成那么大。
+  // 正常情况下 body 的 position:fixed 已经铺满，这里什么都不做
+  var forced = false;
+  function fit() {
+    var m = document.getElementById("main");
+    if (!forced && m.clientWidth > 1 && m.clientHeight > 1) return;
+    var w = 0, hh = 0;
+    try { var s = String(window.PamBrowserHost.viewport()).split("x"); w = +s[0]; hh = +s[1]; } catch (_) {}
+    if (!(w > 1 && hh > 1)) return;
+    forced = true;
+    var b = document.body.style;
+    b.position = "absolute"; b.inset = "auto"; b.left = "0"; b.top = "0"; b.width = w + "px"; b.height = hh + "px";
+  }
+  fit(); addEventListener("resize", fit); setTimeout(fit, 300); setTimeout(fit, 1500);
+  window.pamFit = fit;
+})();
+</script>
+<script type="module">
+import { initLogging } from "/v1/browser/novnc/core/util/logging.js";
+import RFB from "/v1/browser/novnc/core/rfb.js";
+import KeyTable from "/v1/browser/novnc/core/input/keysym.js";
+import keysyms from "/v1/browser/novnc/core/input/keysymdef.js";
+import Keyboard from "/v1/browser/novnc/core/input/keyboard.js";
+import CastViewer from "/v1/browser/cast.js";
+
+const DELAYS = [500, 1000, 2000, 5000, 10000];
+const q = new URLSearchParams(location.search);
+const task = q.get("task") || q.get("browser_task_id");
+const embed = q.get("embed") === "1";
+const L = q.get("lang") === "en" ? "en" : "zh";
+const T = {
+  zh: { browser: "浏览器", takeover: "我来操作", release: "交还给助理", reconnect: "重新连接", connecting: "正在连接…", reconnecting: "正在重新连接…",
+        failed: "连接已断开", noLive: "暂时看不到实时画面，先显示截图", expired: "链接已失效，请回到 Familiar 重新打开", controlling: "你在控制，助理已暂停",
+        slow: "实时画面还没传过来，先显示截图…", noFrame: "实时画面一直没传过来，可能是网络太慢",
+        takeoverOk: "你在控制这个浏览器", releaseFail: "没能交还控制权", conflict: "别处正在控制这个浏览器", lost: "控制时间已到，已交还给助理",
+        error: "没能完成，稍后再试", screen: "浏览器画面", gone: "这个浏览器已经关闭", ended: "任务已结束",
+        back: "后退", forward: "前进", reload: "刷新", address: "输入网址",
+        pasted: "已粘贴到云端", pasteFail: "没能粘贴到云端", copied: "已复制到本机", copyEmpty: "云端剪贴板是空的", copyFail: "没能从云端复制",
+        st: { queued: "排队中", starting: "正在启动", working: "", waiting: "等你处理", needs_you: "等你处理", paused: "已暂停", completed: "已完成", failed: "失败", stopped: "已停止" } },
+  en: { browser: "Browser", takeover: "Do it myself", release: "Hand back to assistant", reconnect: "Reconnect", connecting: "Connecting…", reconnecting: "Reconnecting…",
+        failed: "Disconnected", noLive: "Live view unavailable, showing screenshots", expired: "This link has expired. Reopen it from Familiar.", controlling: "You're in control. Your assistant is paused.",
+        slow: "Live view hasn't arrived yet, showing a screenshot…", noFrame: "The live view never arrived. The network may be too slow.",
+        takeoverOk: "You're now controlling this browser", releaseFail: "Couldn't release browser control", conflict: "This browser is being controlled elsewhere",
+        lost: "Your control expired. Your assistant has it back.", error: "Couldn't do that. Try again later.", screen: "Browser screen",
+        gone: "This browser has been closed", ended: "This task has ended",
+        back: "Back", forward: "Forward", reload: "Reload", address: "Enter a web address",
+        pasted: "Pasted into the cloud browser", pasteFail: "Couldn't paste into the cloud browser", copied: "Copied to this device",
+        copyEmpty: "The cloud clipboard is empty", copyFail: "Couldn't copy from the cloud browser",
+        st: { queued: "Queued", starting: "Starting", working: "", waiting: "Waiting for you", needs_you: "Waiting for you", paused: "Paused", completed: "Completed", failed: "Failed", stopped: "Stopped" } },
+}[L];
+document.documentElement.lang = L === "en" ? "en" : "zh-CN";
+if (embed) document.body.classList.add("embed");
+document.title = T.browser;
+const h = new URLSearchParams(location.hash.slice(1));
+// 令牌由上面的普通脚本统一解析（含「查询串里的老形态读一次就抹掉」）：模块脚本只读它，不再自己翻查询串
+const token = window.pamAccessToken || h.get("access_token") || "";
+const $ = (id) => document.getElementById(id);
+$("main").setAttribute("aria-label", T.screen);
+$("reconnect").textContent = T.reconnect;
+$("ctl").textContent = T.takeover;
+let ws, rid = 0, pending = new Map(), rfb = null, attempt = 0, everConnected = false, lease = null, hbTimer = null;
+const shots = window.pamShots;  // 截图垫底（上面那段普通脚本）
+const state = { conn: "connecting", reason: "", control_owner: "agent", display_status: "", title: "", domain: "", live: true, takeover_allowed: false, preview_available: false, ended: false, clipboard: false };
+// 首帧等待（见文件头）：握手后 SLOW_MS 没有像素 → slow；NO_FRAME_MS 没有 → failed / no_frame。这期间画面位置一直是定时刷新的截图
+const SLOW_MS = 8000, NO_FRAME_MS = 30000;
+let frameSeen = false, slowTimer = 0, noFrameTimer = 0;
+const ENDED = new Set(["completed", "failed", "stopped"]);
+// 宿主 origin：web 宿主和 Core 不同源时（dev server、127.0.0.1 与局域网 IP 混用）由宿主用 host= 告知；只认合法 origin
+const hostOrigin = (() => { const v = q.get("host"); try { if (v && new URL(v).origin === v) return v; } catch (_) {} return location.origin; })();
+let isGone = false;
+const viaTunnel = q.get("tunnel") === "1" && (!!window.PamTunnelWs || window.parent !== window);
+// 原生桥（Android）：消息形状同 MessagePort（{t:"open"|"msg"|"close"}），二进制用 base64 过 JS 接口
+const nativeWs = new Map();
+let nativeWsId = 0;
+window.__pamWs = (id, m) => { const h = nativeWs.get(id); if (!h) return; if (m.t === "close") nativeWs.delete(id); if (m.t === "msg" && m.b64 != null) m = { t: "msg", data: Uint8Array.from(atob(m.b64), (c) => c.charCodeAt(0)).buffer }; h(m); };
+const b64 = (buf) => { const u = new Uint8Array(buf); let s = ""; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
+function wsChannel(path, protocols, on) {
+  if (window.PamTunnelWs) {
+    const id = ++nativeWsId;
+    nativeWs.set(id, on);
+    window.PamTunnelWs.open(id, path, JSON.stringify(protocols));
+    return {
+      send: (d) => typeof d === "string" ? window.PamTunnelWs.send(id, d, true) : window.PamTunnelWs.send(id, b64(d), false),
+      close: () => { nativeWs.delete(id); window.PamTunnelWs.close(id); },
+    };
+  }
+  const ch = new MessageChannel();
+  ch.port1.onmessage = (e) => on(e.data || {});
+  window.parent.postMessage({ type: "pam-browser-ws", path, protocols }, hostOrigin, [ch.port2]);
+  return {
+    send: (d) => typeof d === "string" ? ch.port1.postMessage({ t: "send", data: d }) : ch.port1.postMessage({ t: "send", data: d }, [d]),
+    close: () => { ch.port1.postMessage({ t: "close" }); try { ch.port1.close(); } catch (_) {} },
+  };
+}
+
+// 经宿主 Noise 隧道的 WebSocket：装成 WebSocket 的样子（noVNC Websock.attach 要 send/close/binaryType/onopen/onmessage/onclose/onerror/protocol/readyState）
+class PortSocket {
+  constructor(path, protocols) {
+    this.readyState = 0; this.protocol = ""; this.binaryType = "arraybuffer";
+    this.onopen = null; this.onmessage = null; this.onclose = null; this.onerror = null;
+    this.ch = wsChannel(path, protocols, (m) => {
+      if (m.t === "open") { this.readyState = 1; this.protocol = m.protocol || ""; this.onopen?.({}); }
+      else if (m.t === "msg" && this.readyState === 1) this.onmessage?.({ data: m.data });
+      else if (m.t === "close") this._closed(m.code || 1006);
+    });
+  }
+  send(d) {
+    if (this.readyState !== 1) return;
+    if (typeof d === "string") { this.ch.send(d); return; }
+    this.ch.send(d instanceof ArrayBuffer ? d.slice(0) : new Uint8Array(d.buffer, d.byteOffset, d.byteLength).slice().buffer); // noVNC 发的是复用缓冲区的视图：先拷一份
+  }
+  close() { if (this.readyState >= 2) return; this.readyState = 2; this.ch.close(); this._closed(1000); }
+  _closed(code) { if (this.readyState === 3) return; this.readyState = 3; this.onclose?.({ code, reason: "", wasClean: code === 1000 }); }
+}
+PortSocket.CONNECTING = 0; PortSocket.OPEN = 1; PortSocket.CLOSING = 2; PortSocket.CLOSED = 3;
+const wsOpen = (path, protocols) => viaTunnel ? new PortSocket(path, protocols || [])
+  : new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${path}`, protocols);
+
+// ---- 宿主通信 ----
+function post(extra = {}) {
+  const m = { type: "pam-browser", ...state, view: `${$("main").clientWidth}x${$("main").clientHeight}`, ...extra };
+  try { if (window.PamBrowserHost) window.PamBrowserHost.post(JSON.stringify(m)); } catch (_) {}
+  if (window.parent !== window) window.parent.postMessage(m, hostOrigin);
+}
+function notice(code) {
+  post({ notice: code });
+  if (!embed) setStatus(T[code] || "");
+}
+function setConn(c, reason = "") { state.conn = c; state.reason = reason; paint(); post(); }
+function setStatus(t) { $("status").textContent = t; }
+function paint() {
+  const c = { connecting: T.connecting, reconnecting: T.reconnecting, slow: T.slow, failed: state.reason === "no_frame" ? T.noFrame : T.failed }[state.conn];
+  setStatus(c || (state.conn === "gone" ? T.gone : state.ended ? T.ended : state.control_owner === "user" ? T.controlling : !state.live ? T.noLive : T.st[state.display_status] || ""));
+  $("reconnect").hidden = state.conn !== "failed";
+  $("ctl").textContent = state.control_owner === "user" ? T.release : T.takeover;
+  $("ctl").disabled = isGone || state.ended || !(state.live && state.preview_available && (state.control_owner === "user" || state.takeover_allowed));
+}
+function message(text) { $("msg").textContent = text; $("msg").style.display = "flex"; }
+
+function rpc(method, params) {
+  return new Promise((res, rej) => {
+    if (!ws || ws.readyState !== 1) { rej(Object.assign(new Error("offline"), { network: true })); return; }
+    const id = `r${++rid}`;
+    pending.set(id, { res, rej });
+    ws.send(JSON.stringify({ type: "req", id, method, params }));
+  });
+}
+
+function openRpc() {
+  if (ws) { ws.onclose = ws.onmessage = null; try { ws.close(); } catch (_) {} }
+  return new Promise((res, rej) => {
+    let up = false; wsUp = false;
+    ws = wsOpen("/v1/ws");
+    // 查看器只调 RPC、收浏览器事件，不读聊天正文：按 control 连接握手（proto/CONTRACT.md「临时消息流 v2」能力协商）
+    ws.onopen = () => ws.send(JSON.stringify({ type: "hello", access_token: token, connection_role: "control", last_seq: -1 }));
+    ws.onmessage = (m) => {
+      lastRx = Date.now(); pingAt = 0;
+      const f = JSON.parse(m.data);
+      if (f.type === "hello_ok") { up = wsUp = true; res(); }
+      else if (f.type === "error") rej(Object.assign(new Error(f.error.message), { code: f.error.code }));
+      else if (f.type === "res") { const p = pending.get(f.id); pending.delete(f.id); f.ok ? p?.res(f.result) : p?.rej(Object.assign(new Error(f.error.message), { code: f.error.code })); }
+      else if (f.type === "event" && f.event === "delta.presentation" && f.payload?.kind === "browser_task") {
+        const bt = f.payload.data?.browserTask;
+        if (bt?.browser_task_id === task) render(bt);
+      } else if (f.type === "event" && f.event === "computer.updated") {
+        // 手动窗口没有卡片（没有 delta.presentation），靠整份列表更新；列表里没有了 = 别处关掉了
+        const bt = (f.payload?.tasks || []).find((x) => x.browser_task_id === task);
+        if (bt) render(bt); else gone();
+      }
+    };
+    ws.onclose = () => { if (!up) rej(Object.assign(new Error("offline"), { network: true })); rpcDropped(); };
+  });
+}
+
+function rpcDropped() {
+  for (const p of pending.values()) p.rej(Object.assign(new Error("offline"), { network: true }));
+  pending.clear();
+  if (isGone) return;
+  // 断线期间可能错过状态变化：重连后重新取一次
+  clearTimeout(reopenTimer);
+  reopenTimer = setTimeout(() => reopen().then(refresh).catch((e) => { if (e.code === "not_found") gone(); }), 2000);
+}
+let reopenTimer = 0, wsUp = false;
+function reopen() { clearTimeout(reopenTimer); return openRpc().then(() => rpc("computer.subscribe", {}).catch(() => {})); }
+
+// 存活检测（同 web/src/lib/net.ts）：断网时连接常常是半开的，WebSocket 和 noVNC 都不报关闭，画面停在最后一帧。
+// 任何入站帧都算存活；5 s 没帧补 ping，3 s 没回应判死；offline 事件立刻探一次。判死后直接显示「连接已断开 · 重新连接」，不自动重连画面。
+let lastRx = Date.now(), pingAt = 0;
+function probe() { if (ws && ws.readyState === 1 && !pingAt) { pingAt = Date.now(); try { ws.send(JSON.stringify({ type: "ping" })); } catch (_) {} } }
+setInterval(() => {
+  if (isGone || !ws || ws.readyState !== 1) return;
+  if (pingAt) { if (Date.now() - pingAt > 3000) dead(); }
+  else if (Date.now() - lastRx >= 5000) probe();
+}, 500);
+addEventListener("offline", probe);
+function dead() {
+  pingAt = 0;
+  const old = ws; ws = null; wsUp = false;
+  old.onclose = null; old.onmessage = null;
+  try { old.close(); } catch (_) {}
+  if (rfb) { const r = rfb; rfb = null; attempt = DELAYS.length; try { r.disconnect(); } catch (_) {} }
+  stopFrameWait();
+  if (!state.ended) { shots.start(); setConn("failed"); }  // 画布停在断线前那一帧：换成截图，网络一恢复就接着刷新
+  rpcDropped();
+}
+
+function render(bt) {
+  if (isGone) return;
+  state.title = bt.title || "";
+  state.domain = bt.current_site?.domain || "";
+  state.display_status = bt.display_status || "";
+  state.takeover_allowed = !!bt.takeover_allowed;
+  state.preview_available = !!bt.preview_available;
+  const was = state.control_owner;
+  state.control_owner = bt.control_owner === "user" ? "user" : "agent";
+  $("title").textContent = state.title || T.browser;
+  lease = state.control_owner === "user" ? { takeover_id: bt.takeover_id, control_expires_at_ms: bt.control_expires_at_ms } : null;
+  if (rfb) rfb.viewOnly = !lease;
+  if (lease) { if (was !== "user") scheduleHeartbeat(lease.control_expires_at_ms); } else clearTimeout(hbTimer);
+  syncKbd();
+  if (!state.preview_available && ENDED.has(state.display_status) && !state.ended) toEnded();
+  paint();
+  post();
+}
+
+// 任务已结束、窗口已关：断开画面，停止刷新，只留最后一张截图（没有截图就显示一句“任务已结束”）
+function toEnded() {
+  state.ended = true; state.live = false;
+  stopFrameWait();
+  if (rfb) { const r = rfb; rfb = null; everConnected = false; attempt = DELAYS.length; try { r.disconnect(); } catch (_) {} }
+  $("screen").style.display = "none";
+  // 换成最近一步的截图；取不到就留着刚才垫底的那张，一张都没有才只显示一句「任务已结束」
+  shots.last().then((ok) => { if (!ok && !shots.shown()) message(T.ended); });
+  if (state.conn !== "connected") { state.conn = "connected"; }
+}
+
+// 任务已不在 Core 里（被关闭、Core 重启或主备切换）：不再重连，只显示一句说明
+function gone() {
+  if (isGone) return;
+  isGone = true;
+  lease = null; clearTimeout(hbTimer); shots.stop(true); stopFrameWait();
+  if (rfb) { const r = rfb; rfb = null; attempt = DELAYS.length; try { r.disconnect(); } catch (_) {} }
+  $("screen").style.display = "none";
+  message(T.gone);
+  state.conn = "gone"; state.control_owner = "agent"; state.preview_available = false; state.takeover_allowed = false; state.live = false;
+  paint(); post();
+}
+
+function lostControl() {
+  lease = null; clearTimeout(hbTimer);
+  if (rfb) rfb.viewOnly = true;
+  syncKbd();
+  notice("lost");
+  refresh().catch(() => {});
+}
+
+function scheduleHeartbeat(exp) {
+  clearTimeout(hbTimer);
+  const delay = Math.max(1000, Math.min(5 * 60000, Math.floor((exp - Date.now()) / 2)));
+  hbTimer = setTimeout(async () => {
+    try {
+      const s = await rpc("browser_task.heartbeat", { browser_task_id: task });
+      if (s.lease?.control_owner === "user") scheduleHeartbeat(s.lease.control_expires_at_ms);
+      else lostControl();
+    } catch (e) {
+      if (e.code) { lostControl(); return; } // 服务端拒绝：立即判丢失
+      hbTimer = setTimeout(() => scheduleHeartbeat(exp), Math.min(30000, Math.max(1000, (exp - Date.now()) / 2)));
+    }
+  }, delay);
+}
+
+async function refresh() {
+  const s = await rpc("browser_task.get", { browser_task_id: task });
+  clipOk = !!s.device_clipboard_supported; state.clipboard = clipOk;
+  render(s.task);
+  return s;
+}
+
+async function attach() {
+  shots.start();  // 第一帧到之前（含重连期间）画面位置是定时刷新的截图
+  setConn(everConnected ? "reconnecting" : "connecting");
+  const a = await rpc("browser_stream.attach", { browser_task_id: task });
+  if (!a.available) { state.live = false; setConn("connected"); return; }  // 没有画面流：一直看截图
+  // 画面流用一次性地址票据换身份（B8）：WebSocket 握手带不了 Authorization 头，而 websockify / screencast 两条 WS 都过 trust.bearer，
+  // 它认 ?ticket=。票据绑这台设备与这一条路径（a.ws_path 的 path 部分）、60 秒、最多换 8 次；直连与经宿主隧道两种形态都只搬这条带票据的路径。
+  // 换不到票就按这次连接失败处理（调用方 catch 到 failed，截图继续垫底），不能把 live 打开去连一条没有凭据的 WS。
+  const tk = await rpc("auth.url_ticket", { path: a.ws_path });
+  state.live = true;
+  const path = `${a.ws_path}&ticket=${encodeURIComponent(tk.ticket)}`;
+  // http 入口（Tailscale / 局域网 IP）不是 secure context，noVNC 构造时报「requires a secure context」。它用到 crypto.subtle 的只有 VeNCrypt/RA2 认证，
+  // x11vnc 这里走 VNC 口令认证（DES 是 noVNC 自带的纯 JS 实现），看和操作都不受影响（C1：http 下点地址栏、键入、回车能打开页面）。只在构造这一下静音，其余日志照常（noVNC 默认 warn）
+  // 经中继（tunnel=1）时口令认证照样在 RFB 字节流里完成，只是这条 WebSocket 换成宿主的隧道
+  if (a.protocol === "cdp-screencast") {
+    rfb = new CastViewer($("screen"), wsOpen(path, []), { labels: { back: T.back, forward: T.forward, reload: T.reload, address: T.address } });
+    rfb.addEventListener("navigated", () => { if (lease && !COARSE) $("kbd").focus({ preventScroll: true }); });
+  } else {
+    if (!window.isSecureContext) initLogging("none");
+    rfb = new RFB($("screen"), viaTunnel ? wsOpen(path, ["binary"]) : `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${path}`,
+      { wsProtocols: ["binary"], credentials: { password: a.vnc_password || "" } });
+    initLogging("warn");
+  }
+  rfb.addEventListener("credentialsrequired", () => rfb.sendCredentials({ password: a.vnc_password || "" }));
+  rfb.scaleViewport = true;
+  rfb.qualityLevel = 6;
+  rfb.compressionLevel = 2;
+  rfb.viewOnly = !lease;
+  rfb.focusOnClick = false;  // 焦点留在 #kbd（输入法、粘贴都在它上面），点画面不把焦点抢给 canvas
+  // 握手完成 ≠ 有画面：conn 保持 connecting / reconnecting，等第一帧像素（framebufferupdate，本仓库给 noVNC 补的事件）才算 connected
+  rfb.addEventListener("connect", () => { everConnected = true; attempt = 0; waitFirstFrame(); syncKbd(); refresh().then(autoTakeover).catch(() => {}); });
+  rfb.addEventListener("framebufferupdate", firstFrame, { once: true });
+  rfb.addEventListener("disconnect", () => {
+    if (isGone || state.ended) return;
+    rfb = null; stopFrameWait();
+    shots.start();  // 握手没成、中途断开：画布是空的或停在旧帧，换回定时刷新的截图
+    if (!everConnected || attempt >= DELAYS.length) { if (state.conn !== "failed") setConn("failed"); return; }  // noFrame / dead 已标好原因的不覆盖
+    setConn("reconnecting");
+    setTimeout(() => attach().catch(() => setConn("failed")), DELAYS[attempt++]);
+  });
+}
+
+// ---- 首帧等待 ----
+function stopFrameWait() { clearTimeout(slowTimer); clearTimeout(noFrameTimer); slowTimer = noFrameTimer = 0; }
+function waitFirstFrame() {
+  stopFrameWait(); frameSeen = false;
+  slowTimer = setTimeout(() => { if (!frameSeen && rfb) { shots.start(); setConn("slow"); } }, SLOW_MS);
+  noFrameTimer = setTimeout(() => { if (!frameSeen && rfb) noFrame(); }, NO_FRAME_MS);
+}
+function firstFrame() {
+  frameSeen = true; stopFrameWait();
+  if (state.live) shots.stop(true);  // 垫底的截图让位给实时画面
+  if (!isGone && !state.ended) setConn("connected");
+}
+// 等到头还是没有一帧：断开画面流，截图继续定时刷新，状态 failed / no_frame（宿主显示「实时画面一直没传过来」+ 重新连接）
+function noFrame() {
+  stopFrameWait();
+  if (rfb) { const r = rfb; rfb = null; attempt = DELAYS.length; try { r.disconnect(); } catch (_) {} }
+  shots.start();
+  setConn("failed", "no_frame");
+}
+
+let autoDone = q.get("takeover") !== "1";
+function autoTakeover() {
+  if (autoDone) return;
+  autoDone = true;
+  if (!lease && state.takeover_allowed) takeover();
+}
+
+async function takeover() {
+  if (lease || !state.live || isGone || state.ended) return;
+  $("ctl").disabled = true;
+  try {
+    const s = await rpc("browser_task.takeover", { browser_task_id: task, viewer: { width: innerWidth, height: innerHeight } });
+    clipOk = !!s.device_clipboard_supported; state.clipboard = clipOk;
+    render(s.task);
+    notice("takeoverOk");
+  } catch (e) { notice(e.code === "browser_control_conflict" ? "conflict" : "error"); paint(); }
+}
+
+async function release() {
+  if (!lease) return;
+  const tid = lease.takeover_id;
+  clearTimeout(hbTimer);
+  if (rfb) rfb.viewOnly = true; // 先置只读、停心跳
+  $("ctl").disabled = true;
+  try {
+    const s = await rpc("browser_task.release", { browser_task_id: task, takeover_id: tid });
+    if (s.lease?.control_owner !== "agent") throw new Error("not released");
+    render(s.task);
+  } catch (e) {
+    notice("releaseFail");
+    if (rfb) rfb.viewOnly = false;
+    if (lease) scheduleHeartbeat(lease.control_expires_at_ms);
+    paint();
+  }
+}
+
+function reconnect() {
+  if (isGone || state.ended) return;
+  attempt = 0; everConnected = false;
+  setConn("reconnecting");
+  (wsUp && ws && ws.readyState === 1 ? Promise.resolve() : reopen()).then(refresh).then(() => { if (!state.ended) return attach(); }).catch((e) => { if (e.code === "not_found") gone(); else setConn("failed"); });
+}
+// ---- 接管时的键盘、输入法、剪贴板 ----
+// 用户控制中，焦点放在隐藏输入框 #kbd 上（桌面自动；触屏只在宿主「键盘」按钮后，免得一接管就弹软键盘），键盘事件分三路：
+//  1. 普通按键（字母、方向、退格、回车、Ctrl 组合…）：交给 noVNC 自己的 Keyboard 类（target=#kbd），经 x11vnc 发 keysym，延迟最低；
+//  2. 输入法上屏（拼音选词 compositionend、软键盘 / 中文标点的 insertText）：非 ASCII 走 browser_task.input_text，由 Core 用 CDP 插到云端焦点处。
+//     不走 x11vnc 临时 keysym：实测 109 字长段只上屏 23 字、生僻字全丢（status/cloudpc-clipboard-ime/README.md）；
+//  3. 粘贴：浏览器原生 paste 事件取 clipboardData（http 局域网、WKWebView 都能用，不要权限）→ browser_task.clipboard.paste（写云端剪贴板并插入）；
+//     复制：⌘/Ctrl+C、X 先转成云端 Ctrl+C / X，稍等后 browser_task.clipboard.copy 取云端剪贴板，交给宿主写进设备剪贴板（{clipboard_write}）。
+// 三路共用一条发送队列：输入法那一路是异步 RPC，后面紧跟的退格、回车要等它落地，不然会先于中文到达。
+// 输入框里常驻一个占位空格：安卓输入法在空框里按退格不发 Backspace 键（keyCode 229），有占位字符时会发 deleteContentBackward。
+const SENTINEL = " ";
+const COARSE = matchMedia("(pointer: coarse)").matches;
+let composing = false, kbdOn = false, clipOk = false, outq = Promise.resolve();
+function enqueue(fn) { outq = outq.then(fn).catch(() => {}); return outq; }
+function resetKbd() { const k = $("kbd"); k.value = SENTINEL; k.setSelectionRange(1, 1); }
+function keysymSend(text) { for (const ch of text) { if (!rfb) return; if (ch === "\n") rfb.sendKey(KeyTable.XK_Return, "Enter"); else rfb.sendKey(keysyms.lookup(ch.codePointAt(0)), null); } }
+const ASCII = /^[\x20-\x7e\n]*$/;
+// 一段要上屏的文字：纯 ASCII 照旧按 keysym；含中文等走 Core 插入，失败（老 Core 没这个方法）退回 keysym
+function typeText(text) {
+  if (!text || !lease || !rfb) return;
+  if (ASCII.test(text)) { enqueue(() => keysymSend(text)); return; }
+  enqueue(() => rpc("browser_task.input_text", { browser_task_id: task, text, takeover_id: lease?.takeover_id })
+    .catch((e) => { if (e.code === "method_not_found" || e.code === "unsupported") keysymSend(text); else notice("error"); }));
+}
+function chord(mods, key) {
+  // 在云端按一次组合键（Ctrl+C 之类）：按下修饰键 → 按键 → 抬起
+  enqueue(() => {
+    if (!rfb) return;
+    for (const m of mods) rfb.sendKey(m, null, true);
+    rfb.sendKey(keysyms.lookup(key.charCodeAt(0)), null);
+    for (const m of [...mods].reverse()) rfb.sendKey(m, null, false);
+  });
+}
+async function paste(text) {
+  if (!lease || !clipOk || typeof text !== "string" || !text) return;
+  await enqueue(() => rpc("browser_task.clipboard.paste", { browser_task_id: task, text, takeover_id: lease?.takeover_id })
+    .then(() => notice("pasted")).catch(() => notice("pasteFail")));
+}
+async function copy() {
+  if (!lease || !clipOk) return;
+  await enqueue(() => new Promise((r) => setTimeout(r, 250)));  // 云端 Chromium 处理 Ctrl+C、声明选区要一点时间
+  try {
+    const r = await rpc("browser_task.clipboard.copy", { browser_task_id: task, takeover_id: lease.takeover_id });
+    if (!r.text) { notice("copyEmpty"); return; }
+    // 能直接写（https / localhost，iframe 带 allow=clipboard-write）就自己写；写不了交给宿主（Mac 原生、Android 桥、web 点一下再写）
+    let written = false;
+    try { if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(r.text); written = true; } } catch (_) {}
+    post({ clipboard_write: r.text, written });
+    if (written && !embed) notice("copied");
+  } catch (_) { notice("copyFail"); }
+}
+function keyboard() { if (!lease || !rfb) return; kbdOn = true; resetKbd(); $("kbd").focus({ preventScroll: true }); }
+function kbdOff() { kbdOn = false; $("kbd").blur(); }
+// 控制权变化时调：桌面接管就把焦点放进输入框；交还 / 丢失时收起
+function syncKbd() { if (lease && rfb && !COARSE) keyboard(); else if (!lease && kbdOn) kbdOff(); }
+
+const kbdKeys = new Keyboard($("kbd"));
+kbdKeys.onkeyevent = (keysym, code, down) => { if (rfb && lease) enqueue(() => rfb && rfb.sendKey(keysym, code, down)); };
+kbdKeys.grab();
+// 先于 noVNC Keyboard 过滤（同一元素上 capture 监听先执行）：组合输入、粘贴、复制、Mac 的 ⌘ 快捷键不交给它
+$("kbd").addEventListener("keydown", (e) => {
+  if (!lease || !rfb) { e.stopImmediatePropagation(); return; }
+  if (composing || e.isComposing || e.keyCode === 229) { e.stopImmediatePropagation(); return; }  // 交给输入法
+  const mod = e.ctrlKey || e.metaKey, k = (e.key || "").toLowerCase();
+  if (mod && !e.altKey && k === "v") { e.stopImmediatePropagation(); return; }  // 不拦默认动作：浏览器随后发 paste 事件
+  if (mod && !e.altKey && (k === "c" || k === "x")) { e.stopImmediatePropagation(); e.preventDefault(); chord([KeyTable.XK_Control_L], k); copy(); return; }
+  if (e.metaKey && !e.ctrlKey && !e.altKey && "azy".includes(k) && k.length === 1) { e.stopImmediatePropagation(); e.preventDefault(); chord(e.shiftKey ? [KeyTable.XK_Control_L, KeyTable.XK_Shift_L] : [KeyTable.XK_Control_L], k); return; }  // Mac ⌘A / ⌘Z → 云端 Ctrl+A / Ctrl+Z
+}, true);
+$("kbd").addEventListener("keyup", (e) => { if (composing || e.isComposing || e.keyCode === 229) e.stopImmediatePropagation(); }, true);
+$("kbd").addEventListener("paste", (e) => {
+  e.preventDefault();
+  if (!lease) return;
+  const text = e.clipboardData?.getData("text/plain") || "";
+  if (clipOk) paste(text); else typeText(text);  // 老 Core 没有剪贴板能力：退回直接上屏
+});
+$("kbd").addEventListener("compositionstart", () => { composing = true; });
+$("kbd").addEventListener("compositionend", (e) => {
+  composing = false;
+  typeText(e.data || "");
+  setTimeout(resetKbd, 0);
+});
+$("kbd").addEventListener("input", (e) => {
+  if (composing || e.isComposing || e.inputType === "insertCompositionText") return;
+  if (rfb && lease) {
+    if (e.inputType === "deleteContentBackward") enqueue(() => rfb && rfb.sendKey(KeyTable.XK_BackSpace, "Backspace"));
+    else if (e.inputType === "insertLineBreak" || e.inputType === "insertParagraph") enqueue(() => rfb && rfb.sendKey(KeyTable.XK_Return, "Enter"));
+    else if (e.inputType === "insertFromPaste") { /* paste 事件已处理 */ }
+    else if (e.inputType === "insertText" || e.inputType === "insertReplacementText") typeText(e.data ?? "");
+  }
+  resetKbd();
+});
+// 点画面：noVNC 对 mousedown preventDefault，焦点本就不会离开输入框；输入框挪到点击处，输入法候选框跟着出现在附近
+$("screen").addEventListener("mousedown", (e) => {
+  if (!lease || e.target.closest?.("button,input,form")) return;  // cast 查看器的导航栏：焦点给地址栏
+  const r = $("main").getBoundingClientRect(), k = $("kbd");
+  k.style.left = `${Math.max(0, e.clientX - r.left)}px`; k.style.top = `${Math.max(0, e.clientY - r.top)}px`; k.style.bottom = "auto";
+  if (kbdOn || !COARSE) setTimeout(() => $("kbd").focus({ preventScroll: true }), 0);
+}, true);
+addEventListener("focus", () => { if (kbdOn && lease) $("kbd").focus({ preventScroll: true }); });
+
+// 双指缩放（BU-16，1–3 倍）：noVNC 会把触屏手势转成远端操作（捏合 = 远端 Ctrl+滚轮），这里在捕获阶段先拦下：
+// 捏合只在本页放大画面（改 #screen 尺寸，noVNC 的 scaleViewport 跟着重算，点击坐标不偏）；放大后双指拖动平移，没放大时双指拖动照旧转给远端滚动。
+let zoom = 1, pinch0 = null, pan0 = null;
+function setZoom(z, cx, cy) {
+  const m = $("main"), r = m.getBoundingClientRect();
+  const nz = Math.max(1, Math.min(3, z));
+  const fx = (m.scrollLeft + (cx - r.left)) / zoom, fy = (m.scrollTop + (cy - r.top)) / zoom;
+  zoom = nz;
+  $("screen").style.width = `${zoom * 100}%`; $("screen").style.height = `${zoom * 100}%`;
+  m.style.overflow = zoom > 1 ? "auto" : "hidden";
+  m.scrollLeft = fx * zoom - (cx - r.left); m.scrollTop = fy * zoom - (cy - r.top);
+}
+function onGesture(ev) {
+  const d = ev.detail || {};
+  if (d.type === "pinch") {
+    ev.stopImmediatePropagation();
+    const mag = Math.hypot(d.magnitudeX || 0, d.magnitudeY || 0);
+    if (ev.type === "gesturestart") pinch0 = { mag: mag || 1, zoom };
+    else if (pinch0 && mag > 0) setZoom(pinch0.zoom * (mag / pinch0.mag), d.clientX, d.clientY);
+    if (ev.type === "gestureend") pinch0 = null;
+  } else if (d.type === "twodrag" && zoom > 1) {
+    ev.stopImmediatePropagation();
+    const m = $("main");
+    if (ev.type === "gesturestart") pan0 = { x: m.scrollLeft, y: m.scrollTop };
+    else if (pan0) { m.scrollLeft = pan0.x - (d.magnitudeX || 0); m.scrollTop = pan0.y - (d.magnitudeY || 0); }
+    if (ev.type === "gestureend") pan0 = null;
+  }
+}
+for (const t of ["gesturestart", "gesturemove", "gestureend"]) $("screen").addEventListener(t, onGesture, true);
+// paste(text)：宿主（Android「粘贴」按钮、web 按钮）把设备剪贴板文字交进来；copy()：取云端剪贴板，结果经 {clipboard_write} 发回宿主
+window.pamBrowser = { takeover, release, reconnect, keyboard, paste, copy };
+addEventListener("message", (ev) => {
+  if (ev.origin !== hostOrigin || ev.source !== window.parent || ev.data?.type !== "pam-browser-cmd") return;
+  const fn = window.pamBrowser[ev.data.cmd];
+  if (fn) fn(ev.data.text);
+});
+$("ctl").onclick = () => (lease ? release() : takeover());
+$("reconnect").onclick = reconnect;
+addEventListener("pagehide", () => { if (lease) rpc("browser_task.close", { browser_task_id: task }).catch(() => {}); }); // 兜底，宿主关查看器时自己调 close
+
+if (!task || !token) { message(T.expired); setConn("failed"); }
+else openRpc().then(() => rpc("computer.subscribe", {}).catch(() => {})).then(refresh)
+  .then(() => { if (state.ended) { setConn("connected"); return; } if (!state.preview_available) { state.live = false; shots.start(); setConn("connected"); return; } return attach().then(() => { if (!state.live) autoTakeover(); }); })
+  .catch((e) => {
+    // 任务不在了就说“已经关闭”；没有令牌 / 令牌失效才说“链接已失效”；其余（/v1/ws 连不上等）截图照常刷新
+    if (e.code === "not_found") { gone(); return; }
+    if (/token|auth/i.test(e.code || "")) { shots.stop(true); message(T.expired); }
+    setConn("failed");
+  });
+</script>
+</body>
+</html>

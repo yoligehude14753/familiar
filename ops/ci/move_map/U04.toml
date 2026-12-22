@@ -1,0 +1,9 @@
+# U04 安全与护栏 → pam/guard/。键 = 旧模块（相对 pam），值 = 新模块。
+[map]
+credentials = "guard.credentials"
+credpaths = "guard.credpaths"
+egress = "guard.egress"
+rlimits = "guard.rlimits"
+safety = "guard.safety"
+shell_warn = "guard.shell_warn"
+subproc = "guard.subproc"

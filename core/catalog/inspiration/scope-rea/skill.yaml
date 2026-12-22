@@ -1,0 +1,5 @@
+name: scope_rea
+title: REA逆向分析师
+description: 对获准软件样本建立模块和调用证据链并分开静态推断与运行观察
+category: Work and knowledge
+include_in_prompt: false

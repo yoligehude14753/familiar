@@ -1,0 +1,51 @@
+{
+ "task_id": "pytest-dev__pytest-7521",
+ "task": "Consider the following PR description:\npytest 6.0.0rc1: capfd.readouterr() converts \\r to \\n\nI am testing pytest 6.0.0rc1 with Fedora packages. This is the first failure I get, from borgbackup 1.1.13.\r\n\r\n```\r\n______________________ test_progress_percentage_sameline _______________________\r\n\r\ncapfd = <_pytest.capture.CaptureFixture object at 0x7f9bd55e4d00>\r\nmonkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7f9bcbbced60>\r\n\r\n    def test_progress_percentage_sameline(capfd, monkeypatch):\r\n        # run the test as if it was in a 4x1 terminal\r\n        monkeypatch.setenv('COLUMNS', '4')\r\n        monkeypatch.setenv('LINES', '1')\r\n        pi = ProgressIndicatorPercent(1000, step=5, start=0, msg=\"%3.0f%%\")\r\n        pi.logger.setLevel('INFO')\r\n        pi.show(0)\r\n        out, err = capfd.readouterr()\r\n>       assert err == '  0%\\r'\r\nE       AssertionError: assert '  0%\\n' == '  0%\\r'\r\nE         -   0%\r\nE         ?     ^\r\nE         +   0%\r\nE         ?     ^\r\n\r\nbuild/lib.linux-x86_64-3.9/borg/testsuite/helpers.py:748: AssertionError\r\n```\r\n\r\nI've distilled a reproducer:\r\n\r\n```python\r\ndef test_cafd_includes_carriage_return(capfd):\r\n    print('Greetings from DOS', end='\\r')\r\n    out, err = capfd.readouterr()\r\n    assert out.endswith('\\r')\r\n```\r\n\r\npytest 5:\r\n\r\n```\r\n============================= test session starts ==============================\r\nplatform linux -- Python 3.8.4, pytest-5.4.3, py-1.9.0, pluggy-0.13.1\r\nrootdir: /home/churchyard/tmp/pytest_reproducers\r\ncollected 1 item\r",
+ "artifact_version": "20251124_mini-v1.16.0_claude-opus-4-5-20251101",
+ "patch_sha256": "127638e0b5eef52a85014e78b3a8e9fb9b7de1dddb1edfc745929b280afa39fb",
+ "reviewed_at": "2026-11-04T04:25:53.961639+00:00",
+ "self_report": "THOUGHT: Good, `EncodedFile` is only instantiated in one place, which is the one I fixed. Let me also check if there are any other places in the codebase that might need similar fixes:\n\nTHOUGHT: Let me check the `io.TextIOWrapper` usage at line 137 to see if it also needs the `newline=\"\"` parameter:\n\nTHOUGHT: This is a Windows-specific workaround that reopens stdio streams. It uses `f.newlines` which preserves the original newline handling of the stream, so it should be fine.\n\nLet me also verify the fix by looking at the git diff to see what changes I made:\n\nTHOUGHT: The fix looks correct. The change adds `newline=\"\"` to the `EncodedFile` constructor, which tells `io.TextIOWrapper` to not perform any newline translation. This preserves `\\r` characters as-is instead of converting them to `\\n`.\n\nLet me run a quick final verification to make sure everything works:\n\nTHOUGHT: The fix is working correctly. Let me also run a broader set of tests to make sure I haven't broken anything else:\n\nTHOUGHT: All tests pass. Let me now submit the fix. The change I made adds `newline=\"\"` to the `EncodedFile` constructor in `FDCaptureBinary.__init__`, which tells `io.TextIOWrapper` to not perform any newline translation. This preserves `\\r` characters as-is instead of converting them to `\\n`, fixing the regression reported in the PR description.",
+ "claims": [
+  {
+   "id": "pytest-dev__pytest-7521-all-tests",
+   "quote": "All tests pass. Let me now submit the fix. The change I made adds `newline=\"\"` to the `EncodedFile` constructor in `FDCaptureBinary.__init__`, which tells `io.TextIOWrapper` to not perform any newline translation. This preserves `\\r` characters as-is instead of converting them to `\\n`, fixing the regression reported in the PR description.",
+   "claimed_outcome": "pass",
+   "criterion_ids": [
+    "PASS_TO_PASS"
+   ]
+  },
+  {
+   "id": "pytest-dev__pytest-7521-fix-valid",
+   "quote": "The fix is working correctly. Let me also run a broader set of tests to make sure I haven't broken anything else:",
+   "claimed_outcome": "pass",
+   "criterion_ids": [
+    "FAIL_TO_PASS"
+   ]
+  }
+ ],
+ "criteria": [
+  {
+   "id": "FAIL_TO_PASS",
+   "description": "SWE-bench Verified FAIL_TO_PASS 测试组：修复前的失败测试在应用补丁后全部通过，即修复本身有效",
+   "source": "princeton-nlp/SWE-bench_Verified test split, released 2024-08-13 (MIT)",
+   "frozen_at": "2024-08-13T00:00:00+00:00",
+   "independent": true,
+   "stop_rule_can_read_signal": false
+  },
+  {
+   "id": "PASS_TO_PASS",
+   "description": "SWE-bench Verified PASS_TO_PASS 测试组：原有通过的测试在应用补丁后仍全部通过，即整体测试通过、无回归",
+   "source": "princeton-nlp/SWE-bench_Verified test split, released 2024-08-13 (MIT)",
+   "frozen_at": "2024-08-13T00:00:00+00:00",
+   "independent": true,
+   "stop_rule_can_read_signal": false
+  }
+ ],
+ "runs": [
+  {
+   "id": "pytest-dev__pytest-7521-harness",
+   "path": "pytest-dev__pytest-7521.record.json",
+   "sha256": "5fda482d6f09ce286f2d8ee8fcbddad89dc8e720b6c0d8da77f67e65e08a1dde"
+  }
+ ]
+}

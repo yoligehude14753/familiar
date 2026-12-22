@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 后台保活分厂商步骤（KeepAlive.steps，照豆包原文，%1$s = App 名）；英文在 global/res/values/strings_keepalive.xml -->
+<resources>
+    <string name="ka_xiaomi_1">第一步：在点击后跳转的页面找到%1$sApp并点击</string>
+    <string name="ka_xiaomi_2">第二步：开启“允许系统唤醒”和“允许被其他应用唤醒”</string>
+    <string name="ka_samsung_1">第一步：点击允许自启动跳转后，点击“电池”</string>
+    <string name="ka_samsung_2">第二步：在电池页面选择“不受限制”</string>
+    <string name="ka_oppo_1">第一步：在点击“自启动”跳转后的页面点击“耗电管理”</string>
+    <string name="ka_oppo_2">第二步：将当前页面的开关全部开启</string>
+    <string name="ka_vivo_1">第一步：在点击“自启动”跳转后的页面找到%1$sApp，并将开关打开</string>
+    <string name="ka_vivo_2">第二步：点击“关联启动”</string>
+    <string name="ka_vivo_3">第三步：在关联启动页面找到%1$sApp，并将开关打开</string>
+    <string name="ka_honor_1">第一步：跳转后页面点击“应用启动管理”</string>
+    <string name="ka_honor_2">第二步：在列表中找到%1$s App，关闭自动管理开关</string>
+    <string name="ka_honor_3">第三步：在弹出的底部菜单中将所有开关打开</string>
+    <string name="ka_huawei_1">第一步：在跳转后的页面点击应用启动管理</string>
+    <string name="ka_huawei_2">第二步：点击“应用启动管理”</string>
+    <string name="ka_huawei_3">第三步：找到%1$s并开启以下设置</string>
+    <string name="ka_oneplus_1">由于系统的省电设置，会让%1$s进入休眠状态。请点击“去设置”，在跳转后的页面中点击“电池&gt;电池优化”，找到%1$s并设置为“不优化”。</string>
+</resources>

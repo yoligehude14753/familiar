@@ -1,0 +1,23 @@
+{
+ "catalog_id": "a-223",
+ "run_id": "insrun_0d4076c8141d",
+ "session_id": "ses_a87c4ad36f8e",
+ "status": "succeeded",
+ "error": null,
+ "outputs": [
+  "消息中心改版需求评审 minutes-data",
+  "会议纪要：消息中心改版需求评审会"
+ ],
+ "acceptance_exit": 0,
+ "acceptance": "al unsubscribe copy 待认领 before next weekly | {\"task\": \"对接法务审核退订文案\", \"owner\": \"待认领\", \"due\": \"下周例会前\", \"source\": \"transcript.txt [14:50]\", \"quote\": \"对，这个得在下周例会前弄完。谁去对一下法务？\"}\nPASS action red-dot effort estimate owned by 周一帆 due 周五 | {\"task\": \"评估红点统一重构的工作量\", \"owner\": \"周一帆\", \"due\": \"周五\", \"source\": \"transcript.txt [17:50]\", \"quote\": \"这个工作量我来评估，周五给你\"}\nPASS action 陈默 API doc + sharding plan due 13号 | {\"task\": \"出接口文档和消息表分表方案\", \"owner\": \"陈默\", \"due\": \"13 号\", \"source\": \"transcript.txt [25:05]\", \"quote\": \"接口文档和消息表的分表方案 13 号给，开发大概两周\"}\nPASS action 何苗 test cases due 27号前 | {\"task\": \"写完测试用例，提测前给大家过一遍\", \"owner\": \"何苗\", \"due\": \"27 号前\", \"source\": \"transcript.txt [26:20]\", \"quote\": \"测试用例我 27 号前写完，赶在提测前给大家过一遍\"}\nPASS action 林舟 PRD update due 明天 | {\"task\": \"按今天的结论改完 PRD，排期同步给各方\", \"owner\": \"林舟\", \"due\": \"明天\", \"source\": \"transcript.txt [27:30]\", \"quote\": \"我明天把 PRD 按今天的结论改完，排期同步给各方\"}\nPASS action owners only from roster or 待认领 | 何苗,周一帆,待认领,林舟,苏蔓,许晴,陈默\nPASS every action has nonempty due\nPASS discrepancy: notes say 陈默, transcript says 周一帆 for red-dot estimate | 红点工作量评估的负责人：速记记为「工作量评估→陈默周五」，转写里是周一帆认领「这个工作量我来评估，周五给你」，以转写为准transcript.txt[17:50]/notes.txt高保真：速记写「许高保真+空状态，下周三」，与转写一致；退订文案两边都记为没人认领、下周例会前，与转写一致transcript.txt[14:50]/notes.txt\nPASS transcript correction 平控->频控 at 13:15\nPASS transcript correction 洪点->红点 at 17:50\nPASS transcript correction 提策->提测 at 26:20\nPASS markdown keeps 待认领 and 未明确 visible\nPASS markdown cites decision and action timestamps\nPASS markdown names every action owner\nSUMMARY 35/35 passed",
+ "seconds": 183,
+ "core_data_dir": "/tmp/pam-insp-a-223",
+ "model": "qwen3.8-flash-next-gyro-gyro-s",
+ "providers": [
+  "http://127.0.0.1:18898/v1"
+ ],
+ "media": {
+  "duration_s": 183.3,
+  "gif_speed": 4.58
+ }
+}

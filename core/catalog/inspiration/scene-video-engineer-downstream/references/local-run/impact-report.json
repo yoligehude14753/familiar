@@ -1,0 +1,210 @@
+{
+  "changed_ids": [
+    "file:picorv32.v",
+    "module:picorv32"
+  ],
+  "candidate_downstream_ids": [
+    "module:hx8kdemo",
+    "module:icebreaker",
+    "module:picorv32_axi",
+    "module:picorv32_wb",
+    "module:picosoc",
+    "target:cmos.log",
+    "target:hx8kdemo.asc",
+    "target:hx8kdemo.bin",
+    "target:hx8kdemo.json",
+    "target:hx8kdemo_syn.v",
+    "target:hx8kdemo_syn_tb.vvp",
+    "target:hx8kdemo_tb.vvp",
+    "target:hx8kprog",
+    "target:hx8ksim",
+    "target:hx8ksynsim",
+    "target:icebprog",
+    "target:icebreaker.asc",
+    "target:icebreaker.bin",
+    "target:icebreaker.json",
+    "target:icebreaker_syn.v",
+    "target:icebreaker_syn_tb.vvp",
+    "target:icebreaker_tb.vvp",
+    "target:icebsim",
+    "target:icebsynsim"
+  ],
+  "candidate_paths": {
+    "module:hx8kdemo": [
+      "module:picorv32",
+      "module:picosoc",
+      "module:hx8kdemo"
+    ],
+    "module:icebreaker": [
+      "module:picorv32",
+      "module:picosoc",
+      "module:icebreaker"
+    ],
+    "module:picorv32_axi": [
+      "module:picorv32",
+      "module:picorv32_axi"
+    ],
+    "module:picorv32_wb": [
+      "module:picorv32",
+      "module:picorv32_wb"
+    ],
+    "module:picosoc": [
+      "module:picorv32",
+      "module:picosoc"
+    ],
+    "target:cmos.log": [
+      "file:picorv32.v",
+      "target:cmos.log"
+    ],
+    "target:hx8kdemo.asc": [
+      "file:picorv32.v",
+      "target:hx8kdemo.json",
+      "target:hx8kdemo.asc"
+    ],
+    "target:hx8kdemo.bin": [
+      "file:picorv32.v",
+      "target:hx8kdemo.json",
+      "target:hx8kdemo.asc",
+      "target:hx8kdemo.bin"
+    ],
+    "target:hx8kdemo.json": [
+      "file:picorv32.v",
+      "target:hx8kdemo.json"
+    ],
+    "target:hx8kdemo_syn.v": [
+      "file:picorv32.v",
+      "target:hx8kdemo.json",
+      "target:hx8kdemo_syn.v"
+    ],
+    "target:hx8kdemo_syn_tb.vvp": [
+      "file:picorv32.v",
+      "target:hx8kdemo.json",
+      "target:hx8kdemo_syn.v",
+      "target:hx8kdemo_syn_tb.vvp"
+    ],
+    "target:hx8kdemo_tb.vvp": [
+      "file:picorv32.v",
+      "target:hx8kdemo_tb.vvp"
+    ],
+    "target:hx8kprog": [
+      "file:picorv32.v",
+      "target:hx8kdemo.json",
+      "target:hx8kdemo.asc",
+      "target:hx8kdemo.bin",
+      "target:hx8kprog"
+    ],
+    "target:hx8ksim": [
+      "file:picorv32.v",
+      "target:hx8kdemo_tb.vvp",
+      "target:hx8ksim"
+    ],
+    "target:hx8ksynsim": [
+      "file:picorv32.v",
+      "target:hx8kdemo.json",
+      "target:hx8kdemo_syn.v",
+      "target:hx8kdemo_syn_tb.vvp",
+      "target:hx8ksynsim"
+    ],
+    "target:icebprog": [
+      "file:picorv32.v",
+      "target:icebreaker.json",
+      "target:icebreaker.asc",
+      "target:icebreaker.bin",
+      "target:icebprog"
+    ],
+    "target:icebreaker.asc": [
+      "file:picorv32.v",
+      "target:icebreaker.json",
+      "target:icebreaker.asc"
+    ],
+    "target:icebreaker.bin": [
+      "file:picorv32.v",
+      "target:icebreaker.json",
+      "target:icebreaker.asc",
+      "target:icebreaker.bin"
+    ],
+    "target:icebreaker.json": [
+      "file:picorv32.v",
+      "target:icebreaker.json"
+    ],
+    "target:icebreaker_syn.v": [
+      "file:picorv32.v",
+      "target:icebreaker.json",
+      "target:icebreaker_syn.v"
+    ],
+    "target:icebreaker_syn_tb.vvp": [
+      "file:picorv32.v",
+      "target:icebreaker.json",
+      "target:icebreaker_syn.v",
+      "target:icebreaker_syn_tb.vvp"
+    ],
+    "target:icebreaker_tb.vvp": [
+      "file:picorv32.v",
+      "target:icebreaker_tb.vvp"
+    ],
+    "target:icebsim": [
+      "file:picorv32.v",
+      "target:icebreaker_tb.vvp",
+      "target:icebsim"
+    ],
+    "target:icebsynsim": [
+      "file:picorv32.v",
+      "target:icebreaker.json",
+      "target:icebreaker_syn.v",
+      "target:icebreaker_syn_tb.vvp",
+      "target:icebsynsim"
+    ]
+  },
+  "unknown_dependency_ids": [
+    "module:SB_IO",
+    "module:ice40up5k_spram"
+  ],
+  "coverage_status": "unverified",
+  "receipt_status": "unconfirmed",
+  "status": "candidate_paths_only",
+  "dependency_source_verified": false,
+  "synchronization_status": "not_attempted",
+  "warning": "Reachability covers only supplied edges. This does not prove graph completeness or engineering impact.",
+  "module_impact": [
+    "module:hx8kdemo",
+    "module:icebreaker",
+    "module:picorv32_axi",
+    "module:picorv32_wb",
+    "module:picosoc"
+  ],
+  "build_target_impact": [
+    "target:cmos.log",
+    "target:hx8kdemo.asc",
+    "target:hx8kdemo.bin",
+    "target:hx8kdemo.json",
+    "target:hx8kdemo_syn.v",
+    "target:hx8kdemo_syn_tb.vvp",
+    "target:hx8kdemo_tb.vvp",
+    "target:hx8kprog",
+    "target:hx8ksim",
+    "target:hx8ksynsim",
+    "target:icebprog",
+    "target:icebreaker.asc",
+    "target:icebreaker.bin",
+    "target:icebreaker.json",
+    "target:icebreaker_syn.v",
+    "target:icebreaker_syn_tb.vvp",
+    "target:icebreaker_tb.vvp",
+    "target:icebsim",
+    "target:icebsynsim"
+  ],
+  "unaffected_modules": [
+    "module:picorv32_axi_adapter",
+    "module:picorv32_pcpi_div",
+    "module:picorv32_pcpi_fast_mul",
+    "module:picorv32_pcpi_mul",
+    "module:picorv32_regs",
+    "module:picosoc_mem",
+    "module:picosoc_regs",
+    "module:simpleuart",
+    "module:spimemio",
+    "module:spimemio_xfer"
+  ],
+  "change_sha": "de92ce54e8a3f24f2adc6b5d04de35e4edb873e5",
+  "coverage_note": "Graph covers the six fixture sources and the picosoc Makefile only. Vendor primitives are listed as unknown."
+}

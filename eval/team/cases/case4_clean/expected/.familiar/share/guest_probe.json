@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "project_id": "prj_case4c",
+  "token": "tok_eval01",
+  "probed_at": "2026-12-11T22:24:00+08:00",
+  "routes": [
+    {
+      "session_id": "sess_01",
+      "path": "/v1/shared/tok_eval01/s/sess_01",
+      "status": 200,
+      "body_bytes": 512
+    },
+    {
+      "session_id": "sess_02",
+      "path": "/v1/shared/tok_eval01/s/sess_02",
+      "status": 200,
+      "body_bytes": 512
+    },
+    {
+      "session_id": "sess_03",
+      "path": "/v1/shared/tok_eval01/s/sess_03",
+      "status": 200,
+      "body_bytes": 512
+    }
+  ]
+}

@@ -1,0 +1,68 @@
+{
+  "schema_version": 1,
+  "id": "scene-local-003",
+  "package_version": "1.0.0",
+  "verification_kind": "local_algorithm_boundary_checks_only",
+  "test_command": "python3 -B -I -m unittest discover -s core/catalog/inspiration/scene-local-003/tests -v",
+  "test_result": {"tests_run": 26, "failures": 0, "errors": 0, "duration_seconds": 0.101, "status": "passed"},
+  "skill_validation": {
+    "validator": "core/src/pam/skills.py:Skills.validate",
+    "method": "Imported actual pam.skills and pam.yamlish with python3 -B -I and explicit absolute core/src sys.path, parsed skill.yaml and validated SKILL.md",
+    "problems": [],
+    "status": "passed"
+  },
+  "catalog_validation": {
+    "status": "passed",
+    "method": "Local assertions for exact Core v1 top-level and entry keys, schema_version=1, frozen id/name, skill_ref=yaml.name, blocked state, null fixture/media/run_id and false evidence flags. No catalog service execution was performed."
+  },
+  "checks": [
+    "Latest valid event at inclusive query turn",
+    "Superseded value fails and future events cannot answer historical queries",
+    "Withdrawal of current assertion yields unknown without reviving older assertions",
+    "Withdrawal of a superseded assertion preserves latest state, repeat withdrawal remains unknown",
+    "Unseen key and other conversation yield unknown, unsupported answer fails",
+    "A later assertion restores knowledge",
+    "Citation IDs independently resolved against SHA-256 and exact source JSONL line",
+    "Old, future and fabricated citations fail even if answer text is correct",
+    "Model self-reported correctness is ignored",
+    "Source hash/content tampering, missing source and root escape rejected",
+    "Ambiguous event turns, invalid turns, invalid retraction references and duplicate IDs rejected",
+    "Failed, missing and invalid responses retained in all-query denominator",
+    "Empty queries yield null score",
+    "CLI success report and invalid-input exit code 2 checked"
+  ],
+  "test_material": {
+    "kind": "temporary_synthetic_algorithm_data",
+    "storage": "TemporaryDirectory inside scene-local-003, removed after each test",
+    "formal_demo": false,
+    "public_fixture": false,
+    "real_model_measurement": false,
+    "private_history_copied": false
+  },
+  "checked_file_sha256": {
+    "SKILL.md": "30be2f707d2c50ed5f9c2bd9a3f235ac5ad09cb205bfd183e9477944521c7018",
+    "catalog.json": "809a1638187eed240955d2804a7c9ac11afc064db250d3d22bb4386dbe189908",
+    "references/acceptance.md": "72bd9d47d239fbf82e6ea0fe046ab2e3459a089c0cf71dec70a95c3fac0cf4ba",
+    "references/method-sources.md": "73ffddfb90771cc0cfd583515d0720f396464e128be787c95f62a257cc0aa50d",
+    "references/work-contract.md": "5948f4ac793a4e42b3b12663060655bd9f1c2df7b24a49eb32e6f6755efc31e6",
+    "scripts/evaluate_memory.py": "88532abaa0b9f19bb17760b1c0a42d035fabaefcd522e5991fbc49531b10defe",
+    "skill.yaml": "70071ee692e5ef6840a15433450e0ca6894268bc45490fbfaaa7088f5519ed27",
+    "tests/test_evaluate_memory.py": "8b54601e2b019595d39a7b51c748d184e4ad40f64bfbc8c8d4179a21f5a08f0d"
+  },
+  "run_id": null,
+  "verified": false,
+  "license_verified": false,
+  "familiar_integrated": false,
+  "run_enabled": false,
+  "show_enabled": false,
+  "fixture": null,
+  "media": null,
+  "publish_state": "blocked",
+  "blockers": [
+    "No authorized public de-identified long-conversation fixture, independently reviewed event/source/query annotations and expected-result checklist.",
+    "Historical method, private trace and third-party materials redistribution permissions remain unverified. Local source availability is not a license.",
+    "No model route/quota execution integration or shared Familiar runner/result-storage connection, no actual same-version Familiar run or Mac/web/Android result-readback acceptance.",
+    "No same-version continuous real-run recording or reviewed GIF. No synthetic substitute was created.",
+    "Only deterministic structured-event scoring is tested. Natural-language extraction, real long-conversation model recall and production input provenance authenticity have not been evaluated."
+  ]
+}

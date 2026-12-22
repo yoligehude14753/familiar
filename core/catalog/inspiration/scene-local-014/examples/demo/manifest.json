@@ -1,0 +1,13 @@
+{
+  "status": "blocked",
+  "fixture": null,
+  "expected_output": null,
+  "missing": [
+    "Publicly usable source image or video and its exact versioned task input",
+    "At least two corresponding real candidate outputs with traceable execution evidence",
+    "Independent task-specific expected result and frozen review dimensions",
+    "Image-edit protected and edit masks plus owner-defined measurement threshold, if demonstrating image editing",
+    "Confirmed rights and deidentification for every input, output, sound, person, and third-party component"
+  ],
+  "method_only_sources": "See ../../catalog.json method_references. No historical media, reports, model response, or synthetic replacement fixture is bundled."
+}

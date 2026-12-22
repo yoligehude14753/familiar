@@ -1,0 +1,180 @@
+# mili 的画布、十套动作和十三款衣着来自 Familiar-mili-Handoff/06-Dev/motion.json。
+# 在 core 下运行 uv run python -m pam.chat.avatar 生成两端的 JSON，路径见 docs/design/avatar.md。
+# 客户端按 frames 取帧号，再以帧号索引 msByFrame。两种任务提示只跟随真实的界面状态。
+# 手势时长和气泡去抖部分改编自 OpenClaw (MIT, commit c8a27378, Copyright (c) 2026 OpenClaw Foundation)。
+
+[mili]
+width = 336
+height = 428
+cyclesBeforeAdvance = 2
+
+[mili.outfits]
+00-white = "原味白壳"
+01-bare = "取下蛋壳"
+02-dots = "彩虹波点"
+03-sprinkles = "彩糖针"
+04-gingham = "春日方格"
+05-stars = "四色星星"
+06-plaid = "糖果斜格"
+07-crayon = "蜡笔星空"
+08-monochrome = "黑白波点"
+09-stickers = "星光贴纸"
+10-leopard = "焦糖豹纹"
+11-christmas = "圣诞菱格"
+12-new-year = "新年金浪"
+
+[mili.states.00-idle]
+label = "待机"
+frames = [0, 1, 2, 3, 4]
+msByFrame = [650, 250, 85, 110, 370]
+
+[mili.states.01-think]
+label = "思考"
+frames = [0, 1, 2, 3, 4, 3, 2, 1]
+msByFrame = [220, 140, 150, 160, 600]
+
+[mili.states.02-focus]
+label = "专注"
+frames = [0, 1, 2, 3, 4]
+msByFrame = [340, 175, 430, 180, 280]
+
+[mili.states.03-work]
+label = "执行中"
+frames = [0, 1, 2, 3, 4]
+msByFrame = [150, 270, 150, 270, 150]
+
+[mili.states.04-done]
+label = "完成"
+frames = [0, 1, 2, 3, 4, 3, 2, 1]
+msByFrame = [260, 125, 120, 160, 660]
+
+[mili.states.05-puzzled]
+label = "疑惑"
+frames = [0, 1, 2, 3, 4, 3, 2, 1]
+msByFrame = [280, 130, 155, 180, 640]
+
+[mili.states.06-remind]
+label = "提醒"
+frames = [0, 1, 2, 3, 4, 3, 2, 1]
+msByFrame = [200, 120, 120, 190, 200]
+
+[mili.states.07-rest]
+label = "休息"
+frames = [0, 1, 2, 3, 4, 3, 2, 1]
+msByFrame = [240, 290, 340, 420, 1050]
+
+[mili.states.08-happy]
+label = "开心"
+frames = [0, 1, 2, 3, 4]
+msByFrame = [150, 280, 150, 280, 150]
+
+[mili.states.09-drool]
+label = "流口水"
+frames = [0, 1, 2, 3, 4, 3, 2, 1]
+msByFrame = [260, 180, 160, 180, 700]
+
+[mili.stills]
+00-idle = 0
+01-think = 4
+02-focus = 2
+03-work = 1
+04-done = 4
+05-puzzled = 4
+06-remind = 3
+07-rest = 4
+08-happy = 1
+09-drool = 4
+
+[mili.moods]
+idle = "00-idle"
+listening = "02-focus"
+thinking = "01-think"
+working = "03-work"
+sleepy = "07-rest"
+happy = "08-happy"
+excited = "08-happy"
+surprised = "05-puzzled"
+concerned = "05-puzzled"
+sad = "07-rest"
+proud = "04-done"
+playful = "09-drool"
+
+[mili.cues]
+waiting = "06-remind"
+done = "04-done"
+
+[mili.gestures]
+nod = "02-focus"
+wave = "06-remind"
+bounce = "08-happy"
+tilt = "05-puzzled"
+look_away = "01-think"
+sparkle = "08-happy"
+type = "03-work"
+sleep = "07-rest"
+hop = "08-happy"
+wink = "08-happy"
+startle = "05-puzzled"
+glance = "02-focus"
+puff = "04-done"
+
+[action]
+loops = ["type", "sleep"]
+
+[action.ms]
+nod = 700
+wave = 1200
+bounce = 700
+tilt = 1200
+look_away = 1600
+sparkle = 900
+hop = 700
+wink = 900
+startle = 800
+glance = 500
+puff = 900
+
+[tap]
+haptic_min_gap_ms = 150
+
+[bubble]
+center = [82, 18]           # 头像框的百分比坐标（右上角）
+size_ratio = 0.42
+min_px = 16
+font_ratio = 0.62
+min_font = 11
+min_avatar = 24
+bg_light = "#FFFFFF"
+in_ms = 220
+out_ms = 160
+swap_ms = 120
+hold_min_ms = 1200
+hold_max_ms = 4000
+hold_default_ms = 2400
+debounce_ms = 700           # OpenClaw status-reactions
+max_utf16 = 16
+
+# ---------- avatar.events：怎么消费 soul.state ----------
+[events]
+base_moods = ["idle", "listening", "thinking", "working", "sleepy"]
+overlay_ttl_min_ms = 1200
+overlay_ttl_max_ms = 30000
+overlay_ttl_default_ms = 4000
+default_intensity = 0.6
+stale_ms = 2000
+base_debounce_ms = 300
+listening_release_ms = 1500
+offline_alpha = 0.6
+reason_log = 20
+
+# ---------- avatar.playback：暂停与降级 ----------
+[playback]
+compact_below = 56
+probe_ms = 2000
+slow_frame_ms = 34
+slow_windows = 2
+
+[tier]
+lite_ram_mb = 3072
+web_lite_memory_gb = 2
+web_lite_cores = 2

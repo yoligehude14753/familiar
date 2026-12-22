@@ -1,0 +1,44 @@
+# Familiar 问题报告上传预签名网关 · Serverless Devs 部署模板（阿里云函数计算 FC 3.0）
+#
+# 一次性部署：
+#   cd ops/report_intake && s deploy -y
+# 细节（RAM 角色、生命周期、验收）见同目录 README.md。
+edition: 3.0.0
+name: familiar-report-intake
+access: default
+
+vars:
+  region: cn-hangzhou          # 与 OSS bucket 同地域，省跨域流量
+  functionName: familiar-report-intake
+  bucket: familiar-reports     # 换成本账号下的真实 bucket 名
+
+resources:
+  reportIntake:
+    component: fc3
+    props:
+      region: ${vars.region}
+      functionName: ${vars.functionName}
+      description: Familiar 问题报告上传预签名网关（POST /presign）
+      runtime: python3.10
+      code: ./
+      handler: handler.handler
+      memorySize: 256
+      timeout: 10
+      instanceConcurrency: 20
+      # 函数角色：换成真实 ARN。角色只需 acs:oss:*:*:<bucket>/reports/* 的 PutObject，
+      # 策略文本见 README「RAM 角色与最小权限」。凭证由 FC 注入到 ALIBABA_CLOUD_* 环境变量。
+      role: acs:ram::YOUR_ACCOUNT_ID:role/familiar-report-intake
+      environmentVariables:
+        OSS_BUCKET: ${vars.bucket}
+        OSS_REGION: ${vars.region}
+        REPORT_RATE_LIMIT_PER_MINUTE: "10"
+        LOG_LEVEL: INFO
+      triggers:
+        - triggerName: httpTrigger
+          triggerType: http
+          triggerConfig:
+            authType: anonymous
+            disableURLInternet: false
+            methods:
+              - POST
+      logConfig: auto

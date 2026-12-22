@@ -1,0 +1,79 @@
+{
+  "purpose": "原适配与来源核查细节，仅作生产证据，不是可执行fixture或 Familiar 运行记录",
+  "schema_migration": "冻结v1 catalog结构对齐；保持未运行、未核公开许可和媒体缺失的真实状态",
+  "authoring": {
+    "entry": {
+      "id": "b-008",
+      "name": "深度研究员",
+      "skill_name": "deep_research",
+      "one_job": "围绕明确问题建立可追溯证据链并完成研究报告",
+      "publish_state": "blocked",
+      "category": "Work and knowledge",
+      "skill_files": [
+        "skill.yaml",
+        "SKILL.md",
+        "references/work-contract.md",
+        "references/acceptance.md",
+        "references/sources-and-license.md"
+      ]
+    },
+    "prerequisites": {
+      "connections": [
+        "联网搜索/抓取服务，待验证"
+      ],
+      "runtime": [
+        "搜索工具",
+        "网页正文提取",
+        "引用与日期记录",
+        "报告生成"
+      ],
+      "shared_execution": "复用 Familiar 现有模型、工具连接、文件读写和渲染机制，不另建执行框架",
+      "blockers": [
+        "搜索连接器和网页提取未在 Familiar 路由验证",
+        "历史运行夹具未在本条实际运行",
+        "未绑定本次运行及允许公开的媒体"
+      ]
+    },
+    "fixture": {
+      "status": "blocked",
+      "source_path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-cited-research-report/materials/question.md",
+      "sha256": "b1e1bfb5c5e3b661ddfded1832f25171c11444e2f95a3868fdd74df2c888cfb3",
+      "license": "历史 provenance 第 5 至 6 行称材料及快照自制、可对外；本轮未复制或运行",
+      "use": "仅记为候选夹具，等待在本条技能路由下复跑"
+    },
+    "media": {
+      "gif": null,
+      "status": "blocked",
+      "reason": "未核历史 GIF 的原始连续录屏、当前版本对应关系或对外许可"
+    },
+    "verification": {
+      "status": "draft",
+      "commands": [
+        {
+          "command": "python3 -I - <<'PY' 读取 additional-review 中 b-008 冻结对象 PY",
+          "result": "success",
+          "evidence": "确认契约、前提与显示名"
+        },
+        {
+          "command": "python3 -I 计算冻结文件、provenance.md 与 question.md SHA-256",
+          "result": "success",
+          "evidence": "哈希见本对象 fixture 与 references/sources-and-license.md"
+        },
+        {
+          "command": "python3 -I 导入 core/src/pam.skills.Skills.validate，验证 b-008 的 skill.yaml 与 SKILL.md",
+          "result": "success",
+          "evidence": "返回空问题列表；并验证该目录三个 JSON 可解析及登记原件哈希相符"
+        }
+      ],
+      "familiar_run_id": null,
+      "actual_execution": "未执行联网研究或 Familiar 端到端任务",
+      "generalization": "未运行两套许可材料；未加入通用执行脚本，不声称泛化运行通过",
+      "acceptance_pending": [
+        "关键来源和日期可回查",
+        "冲突与未知显式呈现",
+        "时效信息按资料日期限定",
+        "接通搜索及正文提取后真实运行"
+      ]
+    }
+  }
+}

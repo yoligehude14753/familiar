@@ -1,0 +1,125 @@
+{
+  "date": "2026-11-04",
+  "cwd": "core/catalog/inspiration/b-036",
+  "commands": [
+    {
+      "cmd": "python3 -I scripts/prepare_brief.py fixtures/brief.json",
+      "exit_code": 0
+    },
+    {
+      "cmd": "python3 -I scripts/build_project.py fixtures/brief.json --font fixtures/fonts/NotoSansCJKsc-Bold-promo-subset.ttf --out references/local-run/project",
+      "exit_code": 0
+    },
+    {
+      "cmd": "cd references/local-run/project && npx --yes hyperframes@0.9.10 check --json",
+      "exit_code": 0
+    },
+    {
+      "cmd": "cd references/local-run/project && npx --yes hyperframes@0.9.10 render -o ../promo.mp4 -q draft --workers 2 --quiet",
+      "exit_code": 0,
+      "wall_seconds": 79
+    }
+  ],
+  "tools": {
+    "hyperframes": "0.9.10 (npm, Apache-2.0, gitHead 183614bda3df15812d9f18fd4a71ee77a7da6387, fetched by npx into the npm cache, not into core/.venv)",
+    "node": "v24.15.0",
+    "chrome": "system Google Chrome",
+    "ffmpeg": "8.1.2",
+    "gsap": "3.15.0 loaded from cdn.jsdelivr.net at render time (GreenSock standard no-charge license, not bundled)"
+  },
+  "expected_independent": {
+    "duration": 10,
+    "frames_at_30fps": 300,
+    "size": [
+      1920,
+      1080
+    ],
+    "shots": [
+      [
+        0,
+        4
+      ],
+      [
+        4,
+        4
+      ],
+      [
+        8,
+        2
+      ]
+    ],
+    "every_on_screen_line_has_evidence": true
+  },
+  "actual": {
+    "check_ok": true,
+    "check_counts": {
+      "lint": [
+        0,
+        3
+      ],
+      "runtime": [
+        0,
+        0
+      ],
+      "layout": [
+        0,
+        0
+      ],
+      "motion": [
+        0,
+        0
+      ],
+      "contrast": [
+        0,
+        0
+      ],
+      "craft": [
+        0,
+        2
+      ],
+      "audio": [
+        0,
+        0
+      ]
+    },
+    "render": {
+      "codec": "h264",
+      "size": [
+        1920,
+        1080
+      ],
+      "duration": 10.0,
+      "frames": 300
+    },
+    "visual_review": "contact.jpg frames 90, 210, 285: copy column on the left, product image on the right, end card with brand, no overlap or wrapped spec line",
+    "warnings": "lint nested_structure_needs_subcomposition x3 (sections hold img/div), craft 2 warnings; no errors"
+  },
+  "inputs": {
+    "fixtures/brief.json": "ccade537b9230fad78aca2ef1a396f9af4c1884cda879105ab0ced58e4f70601",
+    "fixtures/fonts/NotoSansCJKsc-Bold-promo-subset.ttf": "afac92ba36c0510cfaeb5d08777dd906466ff8fe371cf038b486638edc717e16",
+    "fixtures/fonts/OFL-NotoSansCJK.txt": "6a73f9541c2de74158c0e7cf6b0a58ef774f5a780bf191f2d7ec9cc53efe2bf2",
+    "fixtures/media/01-main.jpg": "6e4fa427981b9202c201b23768399c5339e59365a03ad600bde96ccec932b4da",
+    "fixtures/media/05-pack.jpg": "a91361f8bc45fdc17a970a903f3c60d5659f44a9cd833cf3e94caba2ae12d212",
+    "fixtures/product-sheet.md": "fc97d0ed54b460d824f29afab9c427c05d5d38d89f7fdfd2913e44143b4d6e3c"
+  },
+  "outputs": {
+    "references/local-run/build.json": "5da502ae640b0fc6aaf137ff89a7c7ccc6e5a884b8dda44e7fa2f25f7d5e62b4",
+    "references/local-run/check.json": "a2e507f8460f6c10b5fce49590edb51e5ac7cde4eeb346d354c572cbf1235375",
+    "references/local-run/check.stderr": "dcf4977df642aa7d2cc38fec8b57c96ac20e91e55250f6fd9019bcb66825ffe1",
+    "references/local-run/contact.jpg": "9f9bdc22760ac744ebc281b0f363ed7dbd3ba3b5408fe59fd508ece6b5ded3ab",
+    "references/local-run/project/.hyperframes/artifacts/checks/17ab8c12-10ed-4fc6-8f36-d648f39066af.json": "f788c2037208e93b95a8a6fd08d600aba15d91fbb9dcc2dbb37bb455307e9d48",
+    "references/local-run/project/.hyperframes/artifacts/checks/48036ac1-d60d-4512-8f62-9732fb386a9e.json": "f788c2037208e93b95a8a6fd08d600aba15d91fbb9dcc2dbb37bb455307e9d48",
+    "references/local-run/project/.hyperframes/history-id": "70d79c84b9c0a1c57ca42f74279ad3a24acec8aea7356c542e8e79185c4263ce",
+    "references/local-run/project/.hyperframes/video-state.json": "dcaf036ea58f2993c54f7a06e8d668c60ebc380acf42eec35474a6820101880f",
+    "references/local-run/project/assets/01-main.jpg": "6e4fa427981b9202c201b23768399c5339e59365a03ad600bde96ccec932b4da",
+    "references/local-run/project/assets/05-pack.jpg": "a91361f8bc45fdc17a970a903f3c60d5659f44a9cd833cf3e94caba2ae12d212",
+    "references/local-run/project/assets/NotoSansCJKsc-Bold-promo-subset.ttf": "afac92ba36c0510cfaeb5d08777dd906466ff8fe371cf038b486638edc717e16",
+    "references/local-run/project/hyperframes.json": "48779ebb7bce1c126e1f0b89c359aef91d97e8e9064ee357bd3803bd5bf66ae5",
+    "references/local-run/project/index.html": "cf057f599f06936236bfc0eb0ee8af299c803d2a10881dec1de95f31acc1a68d",
+    "references/local-run/project/package.json": "7ffd393e373514a9509e7d0ce8e98d8b67ca952d744f1b3ef8d68d714f7ccaa3",
+    "references/local-run/project/shot-list.json": "b7de8d41c06c0bc1cedb6d0976de7fda74657e91c7494bd73f71aaf18fc52bf1",
+    "references/local-run/promo.mp4": "a099e6a7b9dab1dd9b274da4ba63e40332cdfac8dbbde66564b852be379bf802",
+    "references/local-run/render.log": "b4bdcea2cc49837041c6a5f5d7e4ee9fe0b402887082fdecd39387a2386b02da"
+  },
+  "familiar_run": false
+}

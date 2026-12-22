@@ -1,0 +1,169 @@
+{
+  "schema_version": 1,
+  "params_revision": "v1",
+  "model_revision": "picorv32.v sha256 0836050971b3c6cd",
+  "runs": [
+    {
+      "run_id": "cfg_barrel__shamt_a",
+      "parameter_ids": [
+        "cfg_barrel",
+        "shamt_a"
+      ],
+      "defines": {
+        "BARREL_SHIFTER": 1,
+        "TWO_STAGE_SHIFT": 1,
+        "SHAMT": 1
+      },
+      "input_sha256": "f1e321584f2fd2fc2766f3379de05c69ab4698c879c15433deb01b6748eb7048",
+      "status": "simulated",
+      "loop_cycles": 26,
+      "log": "logs/cfg_barrel__shamt_a.log",
+      "log_sha256": "b4fb7b3dd0103fa802f4f45ef9dcad2daa3763d697f9343f5ae96c2c50006499",
+      "model_revision": "picorv32@0836050971b3"
+    },
+    {
+      "run_id": "cfg_barrel__shamt_b",
+      "parameter_ids": [
+        "cfg_barrel",
+        "shamt_b"
+      ],
+      "defines": {
+        "BARREL_SHIFTER": 1,
+        "TWO_STAGE_SHIFT": 1,
+        "SHAMT": 16
+      },
+      "input_sha256": "5247fef4443cb5d544496c59b70e285604014e0bcbb8db1b023271329af9683f",
+      "status": "simulated",
+      "loop_cycles": 26,
+      "log": "logs/cfg_barrel__shamt_b.log",
+      "log_sha256": "b4fb7b3dd0103fa802f4f45ef9dcad2daa3763d697f9343f5ae96c2c50006499",
+      "model_revision": "picorv32@0836050971b3"
+    },
+    {
+      "run_id": "cfg_barrel__shamt_c",
+      "parameter_ids": [
+        "cfg_barrel",
+        "shamt_c"
+      ],
+      "defines": {
+        "BARREL_SHIFTER": 1,
+        "TWO_STAGE_SHIFT": 1,
+        "SHAMT": 31
+      },
+      "input_sha256": "2432dec1f77280610204eb787270dbbba05f61841c909a05c2daa8d8d0849c72",
+      "status": "simulated",
+      "loop_cycles": 26,
+      "log": "logs/cfg_barrel__shamt_c.log",
+      "log_sha256": "b4fb7b3dd0103fa802f4f45ef9dcad2daa3763d697f9343f5ae96c2c50006499",
+      "model_revision": "picorv32@0836050971b3"
+    },
+    {
+      "run_id": "cfg_default__shamt_a",
+      "parameter_ids": [
+        "cfg_default",
+        "shamt_a"
+      ],
+      "defines": {
+        "BARREL_SHIFTER": 0,
+        "TWO_STAGE_SHIFT": 1,
+        "SHAMT": 1
+      },
+      "input_sha256": "bf06bf36ae8974ea5cf1fa63d6b2e4c8eef82e331ce3261e3119fa32cd6a2571",
+      "status": "simulated",
+      "loop_cycles": 27,
+      "log": "logs/cfg_default__shamt_a.log",
+      "log_sha256": "b1e84c46da4881f9fb9bc472be118f8898efaf8f1cf9e49a70e2bbf08be4bbeb",
+      "model_revision": "picorv32@0836050971b3"
+    },
+    {
+      "run_id": "cfg_default__shamt_b",
+      "parameter_ids": [
+        "cfg_default",
+        "shamt_b"
+      ],
+      "defines": {
+        "BARREL_SHIFTER": 0,
+        "TWO_STAGE_SHIFT": 1,
+        "SHAMT": 16
+      },
+      "input_sha256": "6856e728b7c053b95678c4f4ab91183e3c172db4547ec12b73c28c1f657014d3",
+      "status": "simulated",
+      "loop_cycles": 30,
+      "log": "logs/cfg_default__shamt_b.log",
+      "log_sha256": "8b1de0ea90d5792ff73ec7f6b268e5ecc42649fd556f69dca2ec838b149959a5",
+      "model_revision": "picorv32@0836050971b3"
+    },
+    {
+      "run_id": "cfg_default__shamt_c",
+      "parameter_ids": [
+        "cfg_default",
+        "shamt_c"
+      ],
+      "defines": {
+        "BARREL_SHIFTER": 0,
+        "TWO_STAGE_SHIFT": 1,
+        "SHAMT": 31
+      },
+      "input_sha256": "510f8e9066b1ecda5ae9711b80660662c9936619653be8c05c7b00ce5c8b43a3",
+      "status": "simulated",
+      "loop_cycles": 36,
+      "log": "logs/cfg_default__shamt_c.log",
+      "log_sha256": "615957d47d0e8ee7f2356ef2c5abd65246ef2724d0cb94b899f9528ffb220d9f",
+      "model_revision": "picorv32@0836050971b3"
+    },
+    {
+      "run_id": "cfg_single__shamt_a",
+      "parameter_ids": [
+        "cfg_single",
+        "shamt_a"
+      ],
+      "defines": {
+        "BARREL_SHIFTER": 0,
+        "TWO_STAGE_SHIFT": 0,
+        "SHAMT": 1
+      },
+      "input_sha256": "da72c42fba203ad935e41ade75242eff236bc69d8dd74033107a5928e0bdcf9e",
+      "status": "simulated",
+      "loop_cycles": 27,
+      "log": "logs/cfg_single__shamt_a.log",
+      "log_sha256": "b1e84c46da4881f9fb9bc472be118f8898efaf8f1cf9e49a70e2bbf08be4bbeb",
+      "model_revision": "picorv32@0836050971b3"
+    },
+    {
+      "run_id": "cfg_single__shamt_b",
+      "parameter_ids": [
+        "cfg_single",
+        "shamt_b"
+      ],
+      "defines": {
+        "BARREL_SHIFTER": 0,
+        "TWO_STAGE_SHIFT": 0,
+        "SHAMT": 16
+      },
+      "input_sha256": "384af312ef8f2de386262a88065f777dbd76ee9150ba4bd88f584b3a7699ab1c",
+      "status": "simulated",
+      "loop_cycles": 42,
+      "log": "logs/cfg_single__shamt_b.log",
+      "log_sha256": "a8ef1efc6f1a960e07809a99e4394d15266d31a799da3348254c312073a3074f",
+      "model_revision": "picorv32@0836050971b3"
+    },
+    {
+      "run_id": "cfg_single__shamt_c",
+      "parameter_ids": [
+        "cfg_single",
+        "shamt_c"
+      ],
+      "defines": {
+        "BARREL_SHIFTER": 0,
+        "TWO_STAGE_SHIFT": 0,
+        "SHAMT": 31
+      },
+      "input_sha256": "a46a60acaa81f04c02ab93b76a14d64b299305824ba1309394239c4d73f91e00",
+      "status": "simulated",
+      "loop_cycles": 57,
+      "log": "logs/cfg_single__shamt_c.log",
+      "log_sha256": "af0c7d01aca56350f36cd1ad606a3a8818e40f88c3b016f7c1898f20dc105120",
+      "model_revision": "picorv32@0836050971b3"
+    }
+  ]
+}

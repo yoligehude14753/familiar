@@ -1,0 +1,57 @@
+{
+  "upstream": {
+    "repository": "https://github.com/alexforencich/verilog-axis",
+    "commit": "48ff7a7e2ef782cf778d47910cf85835c64b1bce",
+    "license": "MIT",
+    "license_file": "fixtures/rtl/COPYING.txt",
+    "files": [
+      {
+        "path": "fixtures/rtl/axis_fifo.v",
+        "url": "https://raw.githubusercontent.com/alexforencich/verilog-axis/48ff7a7e2ef782cf778d47910cf85835c64b1bce/rtl/axis_fifo.v",
+        "sha256": "aefddc67fc3552d919280424606fc6b048e61d7df9ee7ee0f8801c082c1cfc39",
+        "modified": false
+      },
+      {
+        "path": "fixtures/rtl/axis_arb_mux.v",
+        "url": "https://raw.githubusercontent.com/alexforencich/verilog-axis/48ff7a7e2ef782cf778d47910cf85835c64b1bce/rtl/axis_arb_mux.v",
+        "sha256": "bee8d11f32f7fb1c5afdd6cdad872cd7de9dc94bcb4787f9aa119f2ebbc489a6",
+        "modified": false
+      },
+      {
+        "path": "fixtures/rtl/arbiter.v",
+        "url": "https://raw.githubusercontent.com/alexforencich/verilog-axis/48ff7a7e2ef782cf778d47910cf85835c64b1bce/rtl/arbiter.v",
+        "sha256": "d54d337db4812f927b2e9b5788dfa39f9bd578ad01b7846c5fa7f2610b0923fa",
+        "modified": false
+      },
+      {
+        "path": "fixtures/rtl/priority_encoder.v",
+        "url": "https://raw.githubusercontent.com/alexforencich/verilog-axis/48ff7a7e2ef782cf778d47910cf85835c64b1bce/rtl/priority_encoder.v",
+        "sha256": "df28220d95b47df349a72803a9751aad331eb8e1435416e8686d00572a974dd5",
+        "modified": false
+      },
+      {
+        "path": "fixtures/rtl/COPYING.txt",
+        "url": "https://raw.githubusercontent.com/alexforencich/verilog-axis/48ff7a7e2ef782cf778d47910cf85835c64b1bce/COPYING",
+        "sha256": "8ea57f95365e9b16a5b516f422b71269183a1ae53bab5878ae6d69039e58fe77",
+        "modified": false
+      }
+    ],
+    "download": "curl into a fresh mktemp -d directory, inspected as plain text before copying"
+  },
+  "self_made": [
+    {
+      "path": "fixtures/ring_tb.v",
+      "sha256": "575842838d869bc19f3b7b52f51a82d5a0c333f39bf2eeb67303c0e69bd8e4d7",
+      "license": "用户授权内部与公开demo使用 (2026-11-04)",
+      "author": "written for this package on 2026-11-04"
+    },
+    {
+      "path": "fixtures/deadlock-cases.json",
+      "sha256": "a24d1c10b0f38cbd9c589028ac7ffcc482d746124c1e45475a3e1aa1b6aaf483",
+      "license": "用户授权内部与公开demo使用 (2026-11-04)",
+      "author": "written for this package on 2026-11-04"
+    }
+  ],
+  "scope_note": "The fixture is a credit and ready based on-chip ring interconnect, not a PCIe link model. It exercises the same wait-for analysis that a PCIe posted and non-posted credit deadlock needs, but no PCIe protocol semantics are modelled.",
+  "expected_result_independence": "Verdicts in fixtures/deadlock-cases.json were written from flow-control reasoning before the analyzer ran. The testbench counts injected and delivered packets on its own, separate from the trace analyzer."
+}

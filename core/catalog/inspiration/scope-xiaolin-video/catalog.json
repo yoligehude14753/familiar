@@ -1,0 +1,188 @@
+{
+ "schema_version": 1,
+ "entry": {
+  "id": "scope-xiaolin-video",
+  "version": "1.0.0",
+  "name": "小Lin式财经视频工作室",
+  "summary": "制作有出处事实、拍表、图表和可编辑工程的横屏财经科技讲解视频",
+  "market_category": "多模态",
+  "tags": [
+   "财经解说",
+   "视频制作",
+   "数据核验"
+  ],
+  "icon": "video",
+  "skill_ref": "inspiration_scope_xiaolin_video",
+  "source": [
+   {
+    "url": "https://github.com/andyhuo520/digital-human-koubo",
+    "license": "MIT (code and documentation) at f661a6c047bb74ea306ef58aeb1d461a52c01871; demo videos and presenter likenesses excluded by NOTICE.md and not used"
+   },
+   {
+    "url": "https://github.com/andyhuo520/digital-human-koubo/blob/f661a6c047bb74ea306ef58aeb1d461a52c01871/skills/finance-explainer/scripts/build_timeline.py",
+    "license": "MIT, vendored unchanged as scripts/upstream/build_timeline.py"
+   },
+   {
+    "url": "https://www.fdic.gov/news/press-releases/2023/pr23016.html",
+    "license": "US federal government work, public domain"
+   },
+   {
+    "url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20230312a.htm",
+    "license": "US federal government work, public domain"
+   }
+  ],
+  "publish_state": "published"
+ },
+ "prerequisites": [
+  {
+   "id": "topic_sources",
+   "type": "material",
+   "required": true,
+   "description": "财经或科技主题、带发布日期和原文摘录的事实表与逐拍拍表",
+   "accepts": [
+    ".json",
+    ".md",
+    ".pdf"
+   ],
+   "setup": "提供主题、数据出处和资料日期"
+  },
+  {
+   "id": "creator_materials",
+   "type": "material",
+   "required": true,
+   "description": "原创或明确获授权的主播形象、底图与素材表",
+   "accepts": [
+    ".json",
+    ".png",
+    ".jpg",
+    ".mp4",
+    ".wav",
+    ".mp3"
+   ],
+   "setup": "确认形象、声音和素材使用权限"
+  },
+  {
+   "id": "python",
+   "type": "runtime",
+   "required": true,
+   "description": "Python 3 运行事实核对、配音时间表与上游时间线构建",
+   "command": "python3",
+   "setup": "配置 Python 3"
+  },
+  {
+   "id": "say",
+   "type": "runtime",
+   "required": true,
+   "description": "macOS say 系统合成旁白, 不模仿真人主播",
+   "command": "say",
+   "setup": "在 macOS 上运行, 或改用用户授权的录音并按 timings.json 格式提供"
+  },
+  {
+   "id": "ffmpeg",
+   "type": "runtime",
+   "required": true,
+   "description": "FFmpeg 与 FFprobe 拼接与测量逐拍音频",
+   "command": "ffmpeg",
+   "setup": "安装 FFmpeg"
+  },
+  {
+   "id": "media_pipeline",
+   "type": "runtime",
+   "required": true,
+   "description": "Remotion 4.0.408 渲染, 首次运行由 npm 安装并需要联网, 使用本机 Chrome",
+   "command": "npx",
+   "setup": "安装 Node.js 与 Chrome, 确认 Remotion 许可适用于使用方"
+  },
+  {
+   "id": "media_services",
+   "type": "connection",
+   "required": false,
+   "description": "授权的数字人、TTS、素材检索服务",
+   "setup": "由用户选择服务并确认计费与许可"
+  }
+ ],
+ "fixture": {
+  "id": "scope-xiaolin-svb",
+  "version": "1.0.0",
+  "prompt": "做一支 30 秒左右的横屏财经小讲解: 硅谷银行 2023 年 3 月那三天发生了什么。每个数字和日期都要对得上官方公告, 主播用抽象小窗形象和系统合成声音, 不要模仿任何真人。",
+  "files": [
+   {
+    "path": "fixtures/facts.json",
+    "prerequisite_id": "topic_sources",
+    "public": true,
+    "source": "本包自制, 事实与摘录取自 FDIC 2023-03-10 新闻稿 pr23016 与美联储 2023-03-12、2023-04-28 新闻稿 (2026-11-04 抓取, sha256 见 facts.json)",
+    "license": "用户授权内部与公开demo使用 (2026-11-04); 引文出自美国联邦政府公有领域文件"
+   },
+   {
+    "path": "fixtures/episode.json",
+    "prerequisite_id": "topic_sources",
+    "public": true,
+    "source": "本包自制拍表, 字段格式遵循上游 references/episode-schema.md",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)"
+   },
+   {
+    "path": "fixtures/assets.json",
+    "prerequisite_id": "creator_materials",
+    "public": true,
+    "source": "本包自制素材表",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)"
+   },
+   {
+    "path": "fixtures/host.json",
+    "prerequisite_id": "creator_materials",
+    "public": true,
+    "source": "本包自制主播配置, 指向抽象形象图",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)"
+   },
+   {
+    "path": "fixtures/art/title_card.png",
+    "prerequisite_id": "creator_materials",
+    "public": true,
+    "source": "本包用 Pillow 程序绘制的渐变底图",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)"
+   },
+   {
+    "path": "fixtures/art/anchor.png",
+    "prerequisite_id": "creator_materials",
+    "public": true,
+    "source": "本包用 Pillow 程序绘制的抽象主播剪影, 不对应任何真人",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)"
+   }
+  ],
+  "expected": [
+   "check_facts 通过: 4 个口播拍都引用带日期和原文摘录的事实",
+   "柱状图 2090 与 1754 亿美元分别等于 FDIC 公告的 209.0 与 175.4 十亿美元",
+   "timeline.json 5 拍, 约 29.8 秒, 15 行字幕",
+   "episode.mp4 为 1920×1080 h264+aac, 约 29.9 秒"
+  ],
+  "acceptance": "事实核对无问题, 时间线由上游 build_timeline.py 生成, Remotion 渲染成功, 抽帧可见日期卡、柱状图和出处标注, 字幕与旁白一致。",
+  "restrictions": [
+   "不使用上游演示视频、主播形象或声音",
+   "未核实的内容不进旁白",
+   "保留系统合成语音与资料来源角标"
+  ],
+  "estimated_seconds": 300,
+  "cost_note": "本地 macOS say、ffmpeg 与 Chrome 渲染, 首次需 npm 安装约 150 MB, 无付费服务或 GPU。"
+ },
+ "media": {
+  "gif": "media/demo.gif",
+  "poster": "media/poster.png",
+  "source_video": "media/demo.mp4",
+  "run_id": "insrun_11ab7d6de120",
+  "recorded_at": "2026-11-04T22:40:18+08:00",
+  "recording_kind": "actual_run",
+  "public": true
+ },
+ "evidence": {
+  "run_id": "insrun_11ab7d6de120",
+  "verified": true,
+  "license_verified": true,
+  "acceptance_result": "逐项核对通过：Familiar 会话运行包内 run_timeline.py，check_facts 7 条事实无问题，上游 build_timeline.py 生成 5 拍时间线，Remotion 实际渲染 episode.mp4，1920x1080 h264+aac，时长 29.888 s；去掉提示标记后 15 行字幕与旁白逐字一致；画面数字 2,090 亿和 1,754 亿美元对应 FDIC 2023-03-10 公告中 209.0 和 175.4 十亿美元；每个画面标注数据来源和日期；主播为抽象小窗形象，配音为 macOS 系统声音 Tingting，未模仿真人",
+  "run_record": "media/run.json",
+  "verified_at": "2026-11-04T23:47:46+08:00",
+  "model": [
+   "qwen3.8-flash-next-gyro-gyro-s"
+  ],
+  "execution": "隔离 Familiar Core（本分支源码，模型 qwen3.8-flash-next-gyro-gyro-s 经 heyi Qwen 直连隧道），inspiration.demo.run → agent 回合 → inspiration.demo.verify"
+ }
+}

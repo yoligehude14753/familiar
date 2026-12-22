@@ -1,0 +1,23 @@
+{
+ "catalog_id": "scope-auto-accounting",
+ "run_id": "insrun_c410926da586",
+ "session_id": "ses_2ce3371e98a2",
+ "status": "succeeded",
+ "error": null,
+ "outputs": [
+  "测试账本读回",
+  "重复写入检查"
+ ],
+ "acceptance_exit": 0,
+ "acceptance": "OK 模拟器 emulator-5600 抓到通知，写入 2 条并读回一致，重跑跳过 2 条，促销通知被忽略",
+ "seconds": 29,
+ "core_data_dir": "/tmp/pam-insp-scope-auto-accounting",
+ "model": "qwen3.8-flash-next-gyro-gyro-s",
+ "providers": [
+  "http://127.0.0.1:18903/v1"
+ ],
+ "media": {
+  "duration_s": 31.5,
+  "gif_speed": 1.0
+ }
+}

@@ -1,0 +1,11 @@
+{
+  "id": "b-112",
+  "job": "将工作记录和进展表制作成管理层演示稿",
+  "inputs": ["工作记录", "进展表", "受众", "关键决策", "目标格式"],
+  "outputs": ["可编辑演示文稿", "原生图表或表格", "逐页来源备注"],
+  "workflow": ["逐项提取周报和表格事实", "保留计划/实际/未知值区别", "组织结论与风险", "生成可编辑演示稿", "回读文字和数字", "用办公软件重开并检查编辑性与版式"],
+  "acceptance": ["文本和图表可编辑", "无裁切或字体缺失", "输入数字不被改写", "每个结论可追溯到来源", "未来周的空值仍为空值"],
+  "fixture_scope": "仅当前冻结的虚构栗子咖啡案例，旧历史生成器含固定项目文字",
+  "licenses": {"materials": "work-log-w6.md与progress.csv自制虚构，可对外", "historical_generator": "无明确源码分发许可，不复制不随包分发", "restricted_pptx_skill": "Proprietary，不复制或派生", "slides_maker": "上游GitHub代码MIT，尚未在本包安装或验证执行链"},
+  "limitations": ["历史build_deck不是通用输入适配器", "旧check的VISUAL字典不是本次人工验收", "旧PPTX和GIF不是当前 Familiar 运行或新视觉验收"]
+}

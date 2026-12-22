@@ -1,0 +1,194 @@
+{
+  "tasks": [
+    {
+      "id": "T01",
+      "title": "需求冻结评审",
+      "owner": "周敏",
+      "due": "2026-11-20",
+      "status": "done",
+      "depends_on": [],
+      "source": "tasks.csv 第1行"
+    },
+    {
+      "id": "T02",
+      "title": "积分规则技术方案",
+      "owner": "陈立",
+      "due": "2026-11-24",
+      "status": "in_progress",
+      "depends_on": [
+        "T01"
+      ],
+      "source": "tasks.csv 第2行"
+    },
+    {
+      "id": "T03",
+      "title": "UI 设计稿定稿",
+      "owner": "林夏",
+      "due": "2026-11-25",
+      "status": "done",
+      "depends_on": [
+        "T01"
+      ],
+      "source": "tasks.csv 第3行"
+    },
+    {
+      "id": "T04",
+      "title": "接口联调",
+      "owner": "陈立",
+      "due": "2026-12-02",
+      "status": "todo",
+      "depends_on": [
+        "T02",
+        "T03"
+      ],
+      "source": "tasks.csv 第4行"
+    },
+    {
+      "id": "T05",
+      "title": "支付回调改造",
+      "owner": "王强",
+      "due": "2026-11-28",
+      "status": "in_progress",
+      "depends_on": [
+        "T02"
+      ],
+      "source": "tasks.csv 第5行"
+    },
+    {
+      "id": "T06",
+      "title": "前端积分页面开发",
+      "owner": "林夏",
+      "due": "2026-12-01",
+      "status": "in_progress",
+      "depends_on": [
+        "T03"
+      ],
+      "source": "tasks.csv 第6行"
+    },
+    {
+      "id": "T07",
+      "title": "压测方案",
+      "owner": "赵一鸣",
+      "due": "2026-12-05",
+      "status": "todo",
+      "depends_on": [],
+      "source": "tasks.csv 第7行"
+    },
+    {
+      "id": "T08",
+      "title": "数据迁移脚本",
+      "owner": "未明确",
+      "due": "2026-12-06",
+      "status": "todo",
+      "depends_on": [
+        "T02"
+      ],
+      "source": "tasks.csv 第8行"
+    },
+    {
+      "id": "T09",
+      "title": "压测环境准备",
+      "owner": "赵一鸣",
+      "due": "2026-12-04",
+      "status": "todo",
+      "depends_on": [],
+      "source": "tasks.csv 第9行"
+    },
+    {
+      "id": "T10",
+      "title": "灰度发布",
+      "owner": "周敏",
+      "due": "未明确",
+      "status": "todo",
+      "depends_on": [
+        "T04",
+        "T05",
+        "T06"
+      ],
+      "source": "tasks.csv 第10行"
+    }
+  ],
+  "events": [
+    {
+      "task_id": "T03",
+      "from": "todo",
+      "to": "done",
+      "source": "status-feedback.md F1-2",
+      "note": "林夏确认设计稿已定稿并交付（周会纪要 2026-11-26）",
+      "at": "2026-11-04T12:23:09.555182+00:00",
+      "previous_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+      "hash": "179e17eb02b4697e85bc4fb20d9b396db378a7435d9d49643da29b769a234e7c"
+    },
+    {
+      "task_id": "T06",
+      "from": "todo",
+      "to": "in_progress",
+      "source": "status-feedback.md F1-3",
+      "note": "林夏已开始开发（周会纪要 2026-11-26）",
+      "at": "2026-11-04T12:23:09.988449+00:00",
+      "previous_hash": "179e17eb02b4697e85bc4fb20d9b396db378a7435d9d49643da29b769a234e7c",
+      "hash": "0d8f14bab8577f41845e44f44d436d2d2c11c18709092f1312021ead644f489a"
+    }
+  ],
+  "issues": [
+    {
+      "type": "duplicate",
+      "task_ids": [
+        "T11",
+        "T04"
+      ],
+      "source": "tasks.csv 第11行",
+      "detail": "第11行 T11 与第4行 T04 标题、负责人、日期、依赖完全相同，视为重复导入（备注：从旧看板导入），只保留第4行。"
+    },
+    {
+      "type": "missing_field",
+      "task_ids": [
+        "T08"
+      ],
+      "source": "tasks.csv 第8行",
+      "detail": "T08 数据迁移脚本负责人为空（备注：负责人待定），记为未明确，需项目负责人周敏确认负责人。"
+    },
+    {
+      "type": "missing_field",
+      "task_ids": [
+        "T10"
+      ],
+      "source": "tasks.csv 第10行",
+      "detail": "T10 灰度发布日期为空（备注：上线日期未定），记为未明确，需项目负责人周敏确认上线日期，不替成员承诺新日期。"
+    },
+    {
+      "type": "unknown_dependency",
+      "task_ids": [
+        "T10",
+        "T99"
+      ],
+      "source": "tasks.csv 第10行",
+      "detail": "T10 依赖 T99，表中不存在该任务，已从 depends_on 移除，需项目负责人周敏确认 T99 指什么。"
+    },
+    {
+      "type": "dependency_cycle",
+      "task_ids": [
+        "T07",
+        "T09"
+      ],
+      "source": "tasks.csv 第7行、第9行",
+      "detail": "T07 依赖 T09、T09 依赖 T07，构成环；不猜哪条方向正确，两条边均已从 depends_on 移除，需项目负责人周敏确认真实依赖方向。"
+    },
+    {
+      "type": "status_conflict",
+      "task_ids": [
+        "T05"
+      ],
+      "source": "status-feedback.md F2-1、F3-1",
+      "detail": "F2-1（王强私信 2026-11-26）称 T05 已做完应标 done，F3-1（陈立邮件 2026-11-27）称 T05 卡在第三方支付证书未下发应为 blocked；两条反馈对同一任务给出不同状态，不改状态，需项目负责人周敏确认。"
+    },
+    {
+      "type": "unknown_task",
+      "task_ids": [
+        "T13"
+      ],
+      "source": "status-feedback.md F4-1",
+      "detail": "F4-1（赵一鸣群消息）提到 T13 监控告警接入已完成，任务表中不存在 T13，不新建任务，需项目负责人周敏确认该任务是否应导入。"
+    }
+  ]
+}

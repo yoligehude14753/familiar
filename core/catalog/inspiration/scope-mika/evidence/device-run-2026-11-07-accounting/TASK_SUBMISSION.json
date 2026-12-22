@@ -1,0 +1,65 @@
+{
+  "schema_version": 1,
+  "task_metadata": {
+    "task_id": "mika-k20-accounting-001",
+    "run_id": "mika-k20-accounting-1794058040",
+    "skill_id": "scope-mika",
+    "date": "2026-11-07",
+    "sequence": "second_generalized_task_pair",
+    "device_serial": "87be1e43",
+    "device_label": "UserRedmiK20Pro",
+    "device_model": "Redmi K20 Pro Premium Edition",
+    "android_version": "11",
+    "android_sdk": 30,
+    "abi": "arm64-v8a",
+    "authorization_basis": "user_authorized_non_root_scenario",
+    "goal_file": "goal-accounting.txt",
+    "goal_sha256": "54ac834793c5c56c601c551d6880b556b1fbe78a54a2660c9637706a0c08569a"
+  },
+  "task_definition": {
+    "name": "Auto-Accounting Chat Task",
+    "description": "Record a single consumption entry and verify accounting summary",
+    "target_app": "Mika",
+    "target_app_package": "com.wangzan101.mika",
+    "operation_scope": "text_chat_only",
+    "interaction_type": "pure_text_without_phone_control",
+    "restrictions": {
+      "no_payment": true,
+      "no_order": true,
+      "no_contact_third_party": true,
+      "no_app_control": true,
+      "requires_android": 11,
+      "requires_root": false
+    },
+    "input": {
+      "amount": "158.50 CNY",
+      "category": "餐饮 (Dining)",
+      "date": "2026-11-07",
+      "action": "Record and verify total account consumption"
+    },
+    "expected_output": {
+      "format": "accounting_summary",
+      "required_fields": ["amount", "category", "date", "total_consumption"],
+      "independent_verification": "second_query_in_mika"
+    }
+  },
+  "generalization_notes": {
+    "vs_first_pair": "First pair: Chat math (pure computation) + WeChat (app control failed on Android 11). Second pair: Chat accounting (pure text interaction with state tracking).",
+    "scenario_coverage": "Non-root user, pure text, no app-level operations, verification by re-query",
+    "reuse_potential": "Pattern applicable to any Mika Chat task requiring text input and record verification (todo lists, reminders, preferences, etc.)"
+  },
+  "authorization_status": {
+    "device_authorized": true,
+    "user_confirmed": "2026-11-07 by coordinator",
+    "scope_binding": "explicit",
+    "file_path": "authorization-accounting.json"
+  },
+  "execution_readiness": {
+    "goal_prepared": true,
+    "authorization_prepared": true,
+    "device_serial_verified": true,
+    "cli_requirement": "mika_cli.py via adb transport (upstream tools/mika/scripts/)",
+    "next_step": "call mika_task.py run --device 87be1e43 --authorization authorization-accounting.json --goal-file goal-accounting.txt --run-id mika-k20-accounting-1794058040 --out result.json"
+  },
+  "status": "ready_for_device_submission"
+}

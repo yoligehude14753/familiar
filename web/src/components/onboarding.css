@@ -1,0 +1,140 @@
+/* 首次连接与引导。由 FirstOpen 引入，沿用主题变量。 */
+.first-run.entry-page, .page-state.screen .page-state-col:has(> .reconnect-box) {
+  width: min(520px, calc(100% - 40px));
+  padding: 32px;
+  border: 1px solid var(--fill-divider);
+  border-radius: 20px;
+  background: var(--fill-primary);
+  overflow-wrap: anywhere;
+}
+.first-run.entry-page { min-height: 0; margin-block: clamp(24px, 10dvh, 96px) max(24px, env(safe-area-inset-bottom)); }
+.first-run.entry-page .t-page-title { margin: 0 0 24px; text-wrap: balance; }
+.entry-page p { margin-block: 0; }
+.entry-page .entry-hint { margin-top: 12px; border-top: 1px solid var(--fill-divider); color: var(--text-secondary); }
+.entry-page .entry-hint p { padding-bottom: 8px; }
+.entry-pane, .entry-actions { display: grid; gap: 12px; }
+.entry-actions { margin-bottom: 12px; gap: 16px; }
+.entry-page .entry-alternative { margin: 24px 0 8px; border-block: 1px solid var(--fill-divider); }
+:is(.entry-alternative, .entry-hint, .reconnect-diag) summary {
+  display: flex; gap: 8px; align-items: center; min-height: 44px;
+  list-style: none; cursor: pointer; font: var(--type-list);
+}
+:is(.entry-alternative, .entry-hint, .reconnect-diag) summary::-webkit-details-marker { display: none; }
+:is(.entry-alternative, .entry-hint, .reconnect-diag) summary > svg:last-child { margin-inline-start: auto; flex: none; }
+:is(.entry-alternative, .entry-hint, .reconnect-diag)[open] summary > svg:last-child { transform: rotate(180deg); }
+.entry-alternative .entry-pane { padding-block: 4px 16px; }
+.entry-page .btn.block > .ico { width: 20px; height: 20px; }
+/* BUG-26：首开 / 重连页的成块按钮圆角统一 12px。.btn 默认是胶囊（999px），同一页里主按钮、粘贴框按钮、换标识按钮
+  以前各自套 .btn / .btn.block / .btn.primary，圆角参差（大写看起来像没对齐）；这一页只用一档圆角。 */
+.entry-page .btn.block { border-radius: var(--r-12); }
+.entry-page :is(div, input), .frg-card :is(input, button, div) { min-width: 0; }
+.entry-command {
+  display: flex; align-items: center; gap: 12px; justify-content: space-between;
+  padding: 12px 16px; border: 1px solid var(--fill-divider); border-radius: 12px;
+  text-align: start; background: var(--fill-secondary); overflow-wrap: anywhere;
+}
+.entry-command code { font: 12px/18px var(--mono); }
+.entry-command svg { flex: none; color: var(--text-link); }
+.page-state.screen .page-state-col:has(> .reconnect-box) { width: min(520px, 100%); max-width: 520px; }
+.reconnect-box { display: grid; width: 100%; grid-template-columns: minmax(0, 1fr); gap: 12px; margin-top: 20px; }
+.reconnect-box .page-state-btn { margin: 0; }
+.reconnect-box + .private-familiar-note { margin: 12px 0 0; text-wrap: balance; }
+.reconnect-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 12px; max-width: 100%; margin-top: 12px; }
+.reconnect-actions .btn { min-width: 0; padding-inline: 8px; color: var(--text-link); }
+.reconnect-diag { padding-inline: 12px; border: 1px solid var(--fill-divider); border-radius: 12px; text-align: start; overflow-wrap: anywhere; }
+.reconnect-diag[open] { padding-bottom: 12px; }
+.reconnect-diag p { margin: 0; color: var(--text-secondary); }
+.reconnect-diag .reconnect-diag-list { display: grid; gap: 4px; list-style: disc; padding-inline-start: 16px; margin-block: 8px; }
+.first-run .reconnect-diag-list li { display: list-item; }
+.frg-scrim .frg-card { background: var(--fill-primary); box-shadow: var(--float-shadow); overflow-wrap: anywhere; overscroll-behavior: contain; }
+.frg-card > * { flex-shrink: 0; }
+.frg-card .frg-head { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
+.frg-card .link-btn { font: var(--type-list); margin: 0; padding: 0; min-height: 36px; }
+.frg-card .frg-head .link-btn { justify-self: start; white-space: normal; overflow-wrap: anywhere; }
+.frg-card .frg-head .frg-skip { justify-self: end; }
+.frg-card .frg-progress { display: flex; align-items: center; gap: 5px; }
+.frg-progress > [aria-hidden] { width: 6px; height: 6px; border-radius: 6px; background: var(--fill-divider); }
+.frg-progress > .current { width: 16px; background: var(--accent); }
+.frg-card .frg-title { margin-block: 8px 16px; }
+.frg-card .frg-title:has(+ .frg-note) { margin-bottom: 8px; }
+.frg-card .frg-note { font: var(--type-caption); }
+.frg-card .nm-name-acts { margin-block: 8px 0; }
+.frg-card .frg-naming .nm-foot { position: static; margin-top: 16px; padding: 0; background: transparent; justify-content: flex-end; }
+.frg-card .frg-opt { border-radius: 12px; align-content: center; }
+.frg-card .frg-opt.on .t-body { color: var(--text-link); }
+.frg-card .frg-foot { padding-top: 0; margin-top: 20px; }
+.dialog.scan-join { width: min(480px, 100%); }
+.scan-join .qr-scan { min-width: 0; grid-template-columns: minmax(0, 1fr); color: var(--text-primary); }
+.scan-join .qr-scan-view { width: min(100%, 360px, 48dvh); }
+.scan-join .qr-scan-note, .scan-join .qr-scan-album-msg { color: var(--text-secondary); }
+:is(.first-run.entry-page, .frg-card, .scan-join, .page-state-col:has(.reconnect-box)) .btn {
+  height: auto; min-height: 44px; padding-block: 10px; white-space: normal; overflow-wrap: anywhere;
+}
+@media (hover: hover) {
+  .entry-command:hover, .frg-card .frg-opt:not(.on):not(:disabled):hover { background: var(--fill-hover); border-color: var(--accent-border); }
+  :is(.entry-alternative, .entry-hint, .reconnect-diag) summary:hover { color: var(--text-link); }
+}
+@media (max-width: 760px) {
+  .first-run.entry-page, .page-state.screen .page-state-col:has(> .reconnect-box), .frg-scrim .frg-card { padding: 16px; border-radius: 16px; }
+  .frg-scrim:has(.frg-card) { padding: 16px; }
+  .frg-card .link-btn, .page-state-col:has(.reconnect-box) .link-btn { min-height: 44px; }
+  :is(.entry-page, .frg-card, .reconnect-box) .form-input, .frg-card .frg-try { font-size: 16px; min-height: 44px; }
+}
+
+/* ---------- P13：3 步 Spotlight 卡片化（components/FirstRunGuide.tsx 的 .tour-card）----------
+   结构：图标 + 步数胶囊 / ≤8 字粗体短标题 / 1 句 ≤25 字说明 / 轻量预览块 / 底部操作栏。
+   基础几何（定位、遮罩、挖孔、气泡底）在 styles.css 的 .tour-* 里；这里只加卡片内部排版，
+   选择器都带 .tour-root 前缀，比 styles.css 里的单类规则更具体，所以加载顺序无关。 */
+.tour-root .tour-bubble.tour-card {
+  display: grid; gap: 6px; width: 100%; padding: 14px;
+  background: var(--bg-primary); border: 1px solid var(--fill-divider);
+  border-radius: var(--r-16, 16px); box-shadow: var(--float-shadow);
+  /* 只做透明度进场：.above 落点靠 transform: translateY(-100%) 定位，动画里碰 transform 会把气泡甩下来 */
+  animation: tour-card-in .16s ease-out;
+}
+.tour-root .tour-card-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.tour-root .tour-card-ico {
+  display: inline-flex; flex: none; align-items: center; justify-content: center;
+  width: 28px; height: 28px; border-radius: 9px;
+  background: var(--fill-tertiary); color: var(--text-link);
+}
+.tour-root .tour-card-pill {
+  margin-inline-start: auto; padding: 1px 8px; border-radius: 999px;
+  background: var(--fill-tertiary); color: var(--text-secondary);
+  font: var(--type-caption); font-variant-numeric: tabular-nums; letter-spacing: .01em;
+}
+.tour-root .tour-card-title { margin: 2px 0 0; font-weight: 600; color: var(--text-primary); text-wrap: balance; }
+.tour-root .tour-card-note { margin: 0; color: var(--text-secondary); text-wrap: pretty; }
+.tour-root .tour-card-points {
+  display: grid; gap: 4px; margin: 2px 0 0; padding: 8px 10px;
+  list-style: none; border-radius: 10px; background: var(--fill-secondary);
+}
+.tour-root .tour-card-points li { position: relative; padding-inline-start: 12px; font: var(--type-caption); color: var(--text-secondary); }
+.tour-root .tour-card-points li::before {
+  content: ''; position: absolute; inset-inline-start: 2px; top: .58em;
+  width: 4px; height: 4px; border-radius: 50%; background: var(--accent);
+}
+.tour-root .tour-actions {
+  display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px;
+  margin-top: 6px; padding-top: 8px; border-top: 1px solid var(--fill-divider);
+}
+.tour-root .tour-actions .btn { min-height: 30px; }
+/* 测量收敛前（P12）：气泡与挖孔都不上屏，用户看不到「先错位再挪正」的中间态 */
+.tour-root.is-measuring .tour-anchor, .tour-root.is-measuring .tour-hole { opacity: 0; pointer-events: none; }
+@keyframes tour-card-in { from { opacity: 0; } to { opacity: 1; } }
+@media (max-width: 760px) {
+  .tour-root .tour-bubble.tour-card { padding: 12px; border-radius: var(--r-14, 14px); }
+  .tour-root .tour-card-title { font-size: 16px; }
+  .tour-root .tour-actions .btn { min-height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tour-root .tour-bubble.tour-card { animation: none; }
+}
+
+/* ---------- P15：算力分享的三段进度（components/ShareAccept.tsx 的 .shr-stage）----------
+   三段 = Core 侧真实链路：连接中继 → 等待对方主机响应 → 校验额度。
+   已完成实心、当前半透明（"还在走" 比 "走到了" 轻），未到是分隔线色。 */
+.shr-stage { display: flex; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.shr-stage > li { flex: 1; height: 3px; border-radius: 999px; background: var(--fill-divider); transition: background .2s ease; }
+.shr-stage > li.done { background: var(--accent); }
+.shr-stage > li.now { background: var(--accent); opacity: .5; }

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- In-app UI remote (node/UiCommands.kt) and on-phone browser (node/LocalBrowserCommands.kt, node/BrowserActivity.kt) strings -->
+<resources>
+    <string name="nd_ui_bg_title">Familiar wants to open a page for you</string>
+    <string name="nd_ui_bg_body">Open Familiar and the assistant will try again</string>
+    <string name="nd_browser_title">Phone browser</string>
+    <string name="nd_browser_close">Close browser</string>
+    <string name="nd_browser_blank">Blank page</string>
+    <string name="nd_browser_reload">Reload</string>
+    <string name="nd_browser_bg_title">The assistant wants to use the phone browser</string>
+    <string name="nd_browser_bg_body">The phone browser only works while Familiar is open. Open Familiar and the assistant will try again</string>
+</resources>

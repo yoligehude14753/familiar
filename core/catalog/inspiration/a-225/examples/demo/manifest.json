@@ -1,0 +1,15 @@
+{
+  "id": "a-225",
+  "version": 1,
+  "status": "blocked",
+  "input_manifest": "../../catalog.json#/fixture/inputs",
+  "expected": ["事实可追溯的工作周报", "数字复核与计算口径", "缺项清单"],
+  "acceptance": "../../references/acceptance.md",
+  "authorization_source": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/sc-weekly-report/provenance.md:5",
+  "run_id": null,
+  "run_enabled": false,
+  "show_enabled": false,
+  "missing": ["Familiar 运行与实际产出", "第二套材料授权与真实泛化验收", "同版本连续运行录像及公开许可"],
+  "rejected_demo": {"path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-weekly-review/preview/demo.gif", "reason": "phase1-prerequisites a-225 explicitly rejects the source for a different job"},
+  "note": "Source references only. No generated substitutes or historical outputs included."
+}

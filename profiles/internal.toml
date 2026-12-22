@@ -1,0 +1,106 @@
+schema = 1
+id = "internal"
+description = "内部治理版（原 gov 变体）：行为开关保持现状；入口、口令与标识由私有覆盖层注入。"
+
+# 入口与口令：open 档恒空（不带官方入口）；官方档与 internal 写 @inject:<键>，由私有覆盖层提供。
+[network]
+site_url = "@inject:site_url"
+relay_url = "@inject:relay_url"
+relay_backup_urls = "@inject:relay_backup_urls"
+share_relay_url = "@inject:share_relay_url"
+free_compute_relay_url = "@inject:free_compute_relay_url"
+dist_urls = "@inject:dist_urls"
+inspiration_url = "@inject:inspiration_url"
+mcp_catalog_url = "@inject:mcp_catalog_url"
+update_sites = "@inject:update_sites"
+bootstrap = "@inject:bootstrap"
+relay_join_token = "@inject:relay_join_token"
+report_upload_url = "@inject:report_upload_url"
+
+# ---- macOS ----
+[mac.gov]
+app_name = "Familiar 治理版"
+bundle_id = "@inject:mac_gov_bundle_id"
+locale = "zh"
+data_dir = ".pam-gov"
+launchd_label = "@inject:mac_gov_launchd_label"
+port = 18860
+url_scheme = "familiar-gov"
+support_dir = "FamiliarGov"
+ota_channel = "@inject:mac_gov_ota_channel"
+engine_autosetup = false
+relay_auto = false
+
+# ---- Android ----
+[android]
+base_app_id = "@inject:android_base_app_id"
+
+[android.gov]
+app_id = "@inject:android_gov_app_id"
+label = "Familiar 治理版"
+url_scheme = "familiar-gov"
+site_host = "gov.invalid"
+ota_channel = "@inject:android_gov_ota_channel"
+
+# ---- Windows ----
+[windows.gov]
+product_name = "Familiar 治理版"
+exe_name = "FamiliarGov"
+app_id = "@inject:windows_gov_app_id"
+nsis_guid = "@inject:windows_gov_nsis_guid"
+installer = "FamiliarGov-Setup"
+data_dir = ".pam-gov"
+port = 18861
+url_scheme = "familiar-gov"
+updater_dir = "familiar-gov-windows-updater"
+ota_channel = "@inject:windows_gov_ota_channel"
+engine_autosetup = false
+relay_auto = false
+public_update = false
+
+[version_base]
+gov = "0.3.9.85"
+
+[version_suffix]
+gov = "-gov.4"
+
+# ---- 默认值：internal 保持原行为（Q4：治理版不并入安全默认值；决策里「行为开关保持原值」）----
+[defaults]
+policy_version = 1
+
+[defaults.permissions]
+mode = "allow"
+
+[defaults.permissions.android]
+
+[defaults.permissions.mac]
+
+[defaults.sources]
+read = true
+
+[defaults.agent_ingest]
+enabled = true
+
+# internal：新装行为保持原值（Q4：治理版不并入安全默认值）；与上面 mac.gov / windows.gov 的 engine_autosetup、relay_auto 同值（test_profile_seed 核对）。
+[defaults.auth]
+auto_login = true
+
+[defaults.gateway]
+relay_auto = false
+
+[defaults.engines]
+autosetup = false
+
+[defaults.feed]
+include_machine_status = true
+
+[defaults.modules]
+relationships = true
+computer_use = true
+im_patrol = true
+
+[defaults.policies]
+
+# Core 安装与自更新渠道；空串表示不提供独立 Core 更新。
+[core]
+ota_channel = ""

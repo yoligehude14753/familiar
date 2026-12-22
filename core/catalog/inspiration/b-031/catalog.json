@@ -1,0 +1,147 @@
+{
+ "schema_version": 1,
+ "entry": {
+  "id": "b-031",
+  "version": "1.0.0",
+  "name": "口播精剪师",
+  "summary": "删除停顿赘余并调整节奏的口播视频文件",
+  "market_category": "多模态",
+  "tags": [
+   "口播",
+   "剪辑",
+   "字幕"
+  ],
+  "icon": "video",
+  "skill_ref": "inspiration_b_031",
+  "source": [
+   {
+    "url": "references/provenance.json",
+    "license": "用户授权内部与公开demo使用 (2026-11-04); 自制虚构口播素材，人声为 macOS say 合成，系统语音的再分发条款未单独审查"
+   },
+   {
+    "url": "scripts/talking_head.py",
+    "license": "用户授权内部与公开demo使用 (2026-11-04); 本包自写的按审片决定精剪口播并重排字幕的脚本"
+   }
+  ],
+  "publish_state": "published"
+ },
+ "prerequisites": [
+  {
+   "id": "talking_head",
+   "type": "material",
+   "required": true,
+   "description": "用户授权原始音视频、转写、创作说明和逐块删留决定",
+   "accepts": [
+    ".mp4",
+    ".mov",
+    ".srt",
+    ".vtt",
+    ".md",
+    ".json"
+   ],
+   "setup": "提供材料并确认可编辑和可发布范围"
+  },
+  {
+   "id": "ffmpeg",
+   "type": "runtime",
+   "required": true,
+   "description": "ffmpeg/ffprobe 音画剪辑工具",
+   "command": "ffmpeg",
+   "setup": "安装 ffmpeg 6 以上，需含 libx264 与 aac"
+  },
+  {
+   "id": "python",
+   "type": "runtime",
+   "required": true,
+   "description": "Python 3 运行规划脚本，只用标准库",
+   "command": "python3",
+   "setup": "使用系统 python3"
+  }
+ ],
+ "fixture": {
+  "id": "b-031-lesson-07",
+  "version": "1.0.0",
+  "prompt": "按 fixtures/brief.md 精剪 fixtures/lesson-07-raw.mp4：删掉呃嗯额和说错重来的部分，保留对吧，字幕对成片重新出 srt，并说明原始自动字幕哪些条被剪开。",
+  "expected": [
+   "删 11 个语音块，留 22 个",
+   "成片 44.633 秒，1339 帧",
+   "15 条字幕文字与审校稿一致，没有一条跨剪点",
+   "剪后音频只剩 22 段人声",
+   "原始 VTT 第 6 条整条删除，第 7 条完整保留，其余 8 条只在删除块或停顿处切开"
+  ],
+  "acceptance": "--verify 的 4 项检查全部通过，crossing-report.json 每条 explained 为 true，并连续听一遍剪点",
+  "restrictions": [
+   "不改写原片",
+   "保留对吧和表顺序的然后",
+   "未经用户批准不发布"
+  ],
+  "estimated_seconds": 30,
+  "cost_note": "本地 CPU，verify 约 10 秒，render 编码约 30 秒",
+  "files": [
+   {
+    "path": "fixtures/lesson-07-raw.mp4",
+    "prerequisite_id": "talking_head",
+    "source": "cx-talking-head-cleanup/generalize 自制口播原片，人声为 macOS say 合成",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)",
+    "public": true
+   },
+   {
+    "path": "fixtures/lesson-07-autocaption.vtt",
+    "prerequisite_id": "talking_head",
+    "source": "cx-talking-head-cleanup/generalize 自制自动字幕",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)",
+    "public": true
+   },
+   {
+    "path": "fixtures/brief.md",
+    "prerequisite_id": "talking_head",
+    "source": "cx-talking-head-cleanup/generalize 自制虚构需求",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)",
+    "public": true
+   },
+   {
+    "path": "fixtures/decisions.json",
+    "prerequisite_id": "talking_head",
+    "source": "cx-talking-head-cleanup/generalize 依据需求整理的逐块删留与字幕分组",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)",
+    "public": true
+   },
+   {
+    "path": "fixtures/expected.json",
+    "prerequisite_id": "talking_head",
+    "source": "cx-talking-head-cleanup/generalize 手算期望",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)",
+    "public": true
+   },
+   {
+    "path": "fixtures/historical-segments.json",
+    "prerequisite_id": "talking_head",
+    "source": "cx-talking-head-cleanup/generalize 历史剪辑段，用于回归对比",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)",
+    "public": true
+   }
+  ]
+ },
+ "media": {
+  "gif": "media/demo.gif",
+  "poster": "media/poster.png",
+  "icon": "media/icon.gif",
+  "source_video": "media/demo.mp4",
+  "run_id": "insrun_8f2abf3ca2c1",
+  "recorded_at": "2026-11-05T02:45:46+08:00",
+  "recording_kind": "actual_run",
+  "public": true
+ },
+ "evidence": {
+  "run_id": "insrun_8f2abf3ca2c1",
+  "verified": true,
+  "license_verified": true,
+  "acceptance_result": "通过：独立复核 agent 原样运行包内 talking_head.py --verify，在干净目录重跑得到逐字节相同的 segments.json、clean.srt、cut-list.csv 与 crossing-report.json，4 项检查全部为 true。删 11 个语音块留 22 个，两处对吧都保留。成片 1280x720、30fps、44.633s、1339 帧，只有一条音轨。15 条字幕文字与审校稿一致，每行不超过 16 字。crossing-report 10 条都 explained，第 6 条整条删除，第 7 条完整保留，其余 8 条只在删除块处切开，没有保留的话被切掉。剪点没有用耳朵听，改为测波形：8 个剪点前后 1ms 内相邻采样差最大 10，全片 99.9 分位为 3527，没有爆音。",
+  "run_record": "media/run.json",
+  "verified_at": "2026-11-05T03:02:32+08:00",
+  "model": [
+   "qwen3.8-flash-next-gyro-gyro-s"
+  ],
+  "execution": "隔离 Familiar Core（本分支源码，模型 qwen3.8-flash-next-gyro-gyro-s 经 heyi Qwen 直连隧道），inspiration.demo.run → agent 回合 → inspiration.demo.verify"
+ }
+}

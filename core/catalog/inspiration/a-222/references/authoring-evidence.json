@@ -1,0 +1,99 @@
+{
+  "purpose": "原适配与来源核查细节，仅作生产证据，不是可执行fixture或 Familiar 运行记录",
+  "schema_migration": "冻结v1 catalog结构对齐；保持未运行、未核公开许可和媒体缺失的真实状态",
+  "authoring": {
+    "entry": {
+      "id": "a-222",
+      "name": "产品需求文档助手",
+      "skill": "product_requirements_document",
+      "one_job": "把会议事实和数据整理为可追溯PRD",
+      "category": "Work and knowledge",
+      "summary": "可编辑PRD或技术文档，标明依据和待定需求",
+      "source_ids": [
+        "Agents 本机 skill::doc-generator",
+        "灵感库·精选::sc-idea-to-spec"
+      ],
+      "sources": [
+        "references/sources.md"
+      ],
+      "publish_state": "blocked"
+    },
+    "prerequisites": {
+      "runtime": [
+        "材料读取",
+        "结构化写作",
+        "可选的文档渲染和数字复核"
+      ],
+      "connections": [],
+      "execution_location": "mac",
+      "demo_mode": "fixture_local",
+      "missing": [
+        "Familiar agent执行路由与跨端集成",
+        "在目标路由的真实任务运行",
+        "经许可核实的连续运行录屏"
+      ]
+    },
+    "fixture": {
+      "status": "source_only_not_copied",
+      "inputs": [
+        {
+          "path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/sc-idea-to-spec/materials/口述转写.txt",
+          "sha256": "51c91d62058b2183ceb6087d984fb5048d842fd31c94d988a5286b4d9f5b9ff0",
+          "license": "provenance.md:7, project-authored, public",
+          "use": "requirements facts source"
+        },
+        {
+          "path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/sc-idea-to-spec/materials/上月报名收费.csv",
+          "sha256": "a69b3e0fb125808e119a10522137b63868d0f566a89c6a60e4a1a9fad237fd71",
+          "license": "provenance.md:8, project-authored, public",
+          "use": "structured evidence source"
+        },
+        {
+          "path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/sc-idea-to-spec/materials/页面草图.png",
+          "sha256": "06b2b6b51fe82bb8c275426c8c6e9a8a53527ccee43b0dac675ce71dd55220d0",
+          "license": "provenance.md:9, project-authored; embedded Noto font under OFL 1.1",
+          "use": "screen and annotation evidence"
+        }
+      ],
+      "outputs": [],
+      "redaction": "No source materials, output examples, or font files copied into this package."
+    },
+    "media": {
+      "gif": null,
+      "status": "blocked",
+      "reason": "Historical preview recording and distribution scope not reviewed."
+    },
+    "verification": {
+      "status": "blocked",
+      "actual_runs": [
+        {
+          "command": "python3 -I -c 'import sys,pathlib,json; r=pathlib.Path(\"~/Documents/personal-ai-muse/.claude/worktrees/charming-rosalind-b02b2c/core\"); sys.path.insert(0,str(r/\"src\")); from pam.skills import Skills; from pam import yamlish; results={i:Skills.validate(yamlish.loads((r/\"catalog/inspiration\"/i/\"skill.yaml\").read_text()),(r/\"catalog/inspiration\"/i/\"SKILL.md\").read_text()) for i in (\"a-292\",\"a-222\",\"a-225\")}; print(json.dumps(results,ensure_ascii=False)); assert not any(results.values())'",
+          "status": "pass",
+          "output": "{a-292: [], a-222: [], a-225: []}",
+          "acceptance": "Core Skills.validate returns no problems for all three skill descriptors and bodies."
+        },
+        {
+          "command": "python3 -I -c 'import csv; p=\"~/Documents/pam-wt-inspiration/inspiration/catalog/demos/sc-idea-to-spec/materials/上月报名收费.csv\"; rows=list(csv.reader(open(p,encoding=\"utf-8-sig\",newline=\"\"))); print(len(rows)-1,len(rows[0]),len(set(map(len,rows))))'",
+          "status": "pass",
+          "output": "138 17 1",
+          "acceptance": "CSV parses as 138 data rows and 17 consistently sized columns. This does not generate or validate a PRD."
+        },
+        {
+          "command": "python3 -I -c 'import struct; p=\"~/Documents/pam-wt-inspiration/inspiration/catalog/demos/sc-idea-to-spec/materials/页面草图.png\"; b=open(p,\"rb\").read(24); assert b[:8]==bytes.fromhex(\"89504e470d0a1a0a\"); print(*struct.unpack(\">II\",b[16:24]))'",
+          "status": "pass",
+          "output": "1800 1250",
+          "acceptance": "PNG signature and 1800 by 1250 dimensions are readable. Visual requirement mapping was not run."
+        }
+      ],
+      "generalization": {
+        "status": "not_run",
+        "reason": "No second fixture was run through the model or Familiar route. Input-format checks are not a generalization test."
+      },
+      "acceptance": "See references/acceptance.md",
+      "blocked_by": [
+        "No Familiar execution integration in this task scope",
+        "No current end-to-end task run"
+      ]
+    }
+  }
+}

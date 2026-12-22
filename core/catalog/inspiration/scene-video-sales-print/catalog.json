@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "entry": {
+    "id": "scene-video-sales-print", "version": "1.0.0", "name": "3D打印任务管家",
+    "summary": "准备打印任务，明确确认点并从设备读回真实状态",
+    "market_category": "多模态", "tags": ["3D打印", "设备任务"], "icon": "printer",
+    "skill_ref": "inspiration_scene_video_sales_print",
+    "source": [{"url": "file://~/Downloads/%E5%9C%BA%E6%99%AF%E6%BC%94%E7%A4%BA%E8%A7%86%E9%A2%91/%E9%94%80%E5%94%AE%E6%80%BB%E7%9B%91.mp4", "license": "unknown"}],
+    "publish_state": "retired"
+  },
+  "prerequisites": [
+    {"id": "model", "type": "material", "required": true, "description": "用户授权的尺寸模型及打印条件", "accepts": [".3mf", ".stl", ".step", ".gcode"], "setup": "提供模型尺寸、单位、材料、打印机型号和允许的测试范围"},
+    {"id": "slicer", "type": "runtime", "required": true, "description": "与真实设备匹配的切片与材料配置", "setup": "核实切片器、配置版本、喷嘴、材料、工作空间和设备安全限制"},
+    {"id": "printer", "type": "device", "required": true, "description": "有权操作并可读回任务的打印机", "capability": "3d_print_job_status", "setup": "由用户选定目标设备、配置连接并授权受控测试。当前未核实任务接口"},
+    {"id": "device_connection", "type": "connection", "required": true, "description": "真实设备接口和允许的操作范围", "connector_id": "printer_job", "setup": "先提供设备协议文档和状态读回，提交前单独确认具体任务"}
+  ],
+  "fixture": null, "media": null,
+  "evidence": {"run_id": null, "verified": false, "license_verified": false, "acceptance_result": "来源仅为剧情视频。没有真实打印机接口、切片配置或授权模型，本包未提交打印。"}
+}

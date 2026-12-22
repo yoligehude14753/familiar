@@ -1,0 +1,11 @@
+name: scheduling
+title: 约时间
+description: 要约人见面、找一个大家都有空的时间、建改删日历事件或设提醒时用，讲先看空闲、核对时区、给候选时间、发邀请前确认。
+category: Personal planning
+include_in_prompt: false
+builtin: true
+# 技能页给用户看的文案（memory-ui；第一人称，agent 不读）
+ui_title_zh: 约时间
+ui_title_en: Scheduling
+ui_summary_zh: 你要约人或安排一件事时，我会看你什么时候有空、给出几个时间，你定了再帮你建好。
+ui_summary_en: When you need to meet someone or plan something, I check when you're free, suggest times and set it up once you pick.

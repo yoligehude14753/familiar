@@ -1,0 +1,9 @@
+name: same_prompt_video_comparison
+title: 同题视频模型对比台
+description: 按相同提示和约束逐段审看多模型视频，分开记录技术状态、连续播放观察与证据；用户提供同题视频和规则时使用。
+category: Media
+include_in_prompt: false
+ui_title_zh: 同题视频模型对比台
+ui_title_en: Same-prompt video comparison
+ui_summary_zh: 我会按同一任务对照审看视频，并标清技术状态与观看证据。
+ui_summary_en: I compare videos made for the same task and separate playback checks from viewing evidence.

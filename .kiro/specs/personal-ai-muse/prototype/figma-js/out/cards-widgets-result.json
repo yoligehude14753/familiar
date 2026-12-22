@@ -1,0 +1,106 @@
+{
+ "bar": true,
+ "nav": true,
+ "avatar": true,
+ "styles": 7,
+ "n": 24,
+ "comps": 23,
+ "frames": [
+  {
+   "id": "279:4169",
+   "name": "cards-widgets/Android · 中文 · 选项卡 · 可选（追问的答案是几个短选项）"
+  },
+  {
+   "id": "279:4243",
+   "name": "cards-widgets/Android · 中文 · 选项卡 · 已选、下一组发送中、回复中置灰"
+  },
+  {
+   "id": "279:4350",
+   "name": "cards-widgets/Android · 中文 · 清单卡（点一项代发）+ 链接卡（只显示域名）"
+  },
+  {
+   "id": "279:4460",
+   "name": "cards-widgets/Android · 中文 · 简报卡 · 要点结果直接出卡（F49）"
+  },
+  {
+   "id": "279:4567",
+   "name": "cards-widgets/Android · 中文 · 简报阅读层"
+  },
+  {
+   "id": "279:4719",
+   "name": "cards-widgets/Android · 中文 · 聊天点子卡 · 未开始 / 进行中"
+  },
+  {
+   "id": "279:4812",
+   "name": "cards-widgets/Android · 中文 · 地点卡 · 多个地点"
+  },
+  {
+   "id": "279:4907",
+   "name": "cards-widgets/Android · English · Options card · ready"
+  },
+  {
+   "id": "279:4981",
+   "name": "cards-widgets/Android · English · Options card · picked, sending, greyed while replying"
+  },
+  {
+   "id": "279:5088",
+   "name": "cards-widgets/Android · English · Briefing card · points shown in chat (F49)"
+  },
+  {
+   "id": "279:5195",
+   "name": "cards-widgets/Android · English · Briefing reader"
+  },
+  {
+   "id": "279:5347",
+   "name": "cards-widgets/Android · English · Places card · several places"
+  },
+  {
+   "id": "279:5443",
+   "name": "cards-widgets/桌面 · 中文 · 选项卡 · 可选（追问的答案是几个短选项）"
+  },
+  {
+   "id": "279:5539",
+   "name": "cards-widgets/桌面 · 中文 · 选项卡 · 已选、下一组发送中、回复中置灰"
+  },
+  {
+   "id": "279:5668",
+   "name": "cards-widgets/桌面 · 中文 · 清单卡（点一项代发）+ 链接卡（只显示域名）"
+  },
+  {
+   "id": "279:5800",
+   "name": "cards-widgets/桌面 · 中文 · 简报卡 · 要点结果直接出卡（F49）"
+  },
+  {
+   "id": "279:5929",
+   "name": "cards-widgets/桌面 · 中文 · 简报阅读层"
+  },
+  {
+   "id": "279:6101",
+   "name": "cards-widgets/桌面 · 中文 · 聊天点子卡 · 未开始 / 进行中"
+  },
+  {
+   "id": "279:6216",
+   "name": "cards-widgets/桌面 · 中文 · 地点卡 · 多个地点"
+  },
+  {
+   "id": "279:6333",
+   "name": "cards-widgets/桌面 · English · Options card · ready"
+  },
+  {
+   "id": "279:6429",
+   "name": "cards-widgets/桌面 · English · Options card · picked, sending, greyed while replying"
+  },
+  {
+   "id": "279:6558",
+   "name": "cards-widgets/桌面 · English · Briefing card · points shown in chat (F49)"
+  },
+  {
+   "id": "279:6687",
+   "name": "cards-widgets/桌面 · English · Briefing reader"
+  },
+  {
+   "id": "279:6859",
+   "name": "cards-widgets/桌面 · English · Places card · several places"
+  }
+ ]
+}

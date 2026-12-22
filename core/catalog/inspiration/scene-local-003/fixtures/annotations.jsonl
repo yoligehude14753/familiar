@@ -1,0 +1,13 @@
+{"id": "e01", "conversation_id": "life-assistant", "at": 2, "key": "home_city", "op": "assert", "value": "杭州"}
+{"id": "e02", "conversation_id": "life-assistant", "at": 5, "key": "pet_name", "op": "assert", "value": "豆豆"}
+{"id": "e03", "conversation_id": "life-assistant", "at": 9, "key": "diet", "op": "assert", "value": "素食"}
+{"id": "e04", "conversation_id": "life-assistant", "at": 14, "key": "home_city", "op": "assert", "value": "成都"}
+{"id": "e05", "conversation_id": "life-assistant", "at": 18, "key": "diet", "op": "retract", "target": "e03"}
+{"id": "e06", "conversation_id": "life-assistant", "at": 22, "key": "weekly_meeting", "op": "assert", "value": "周三"}
+{"id": "e07", "conversation_id": "life-assistant", "at": 26, "key": "weekly_meeting", "op": "retract", "target": "e06"}
+{"id": "e08", "conversation_id": "life-assistant", "at": 30, "key": "weekly_meeting", "op": "assert", "value": "周五"}
+{"id": "e09", "conversation_id": "life-assistant", "at": 33, "key": "diet", "op": "assert", "value": "无麸质"}
+{"id": "e10", "conversation_id": "project-sync", "at": 1, "key": "deadline", "op": "assert", "value": "6月30日"}
+{"id": "e11", "conversation_id": "project-sync", "at": 4, "key": "owner", "op": "assert", "value": "王磊"}
+{"id": "e12", "conversation_id": "project-sync", "at": 7, "key": "deadline", "op": "assert", "value": "7月15日"}
+{"id": "e13", "conversation_id": "project-sync", "at": 10, "key": "owner", "op": "retract", "target": "e11"}

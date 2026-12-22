@@ -1,0 +1,108 @@
+{
+  "schema_version": 1,
+  "entry": {
+    "id": "b-240",
+    "version": "1.0.0",
+    "name": "个人收支管家",
+    "summary": "合并授权账单，分类去重和退款并对照预算",
+    "market_category": "生产力",
+    "tags": [
+      "账单",
+      "预算"
+    ],
+    "icon": "briefcase",
+    "skill_ref": "b_240",
+    "source": [
+      {
+        "url": "references/source-review.json",
+        "license": "MIT（本仓库示例数据）"
+      }
+    ],
+    "publish_state": "published"
+  },
+  "prerequisites": [
+    {
+      "id": "ledgers",
+      "type": "material",
+      "required": true,
+      "description": "授权微信UTF-8和支付宝GBK账单",
+      "setup": "本地样例使用fixtures/demo/wechat-2026-10.csv及alipay-2026-10.csv；真实账单另行授权",
+      "accepts": [
+        ".csv"
+      ]
+    },
+    {
+      "id": "budget",
+      "type": "material",
+      "required": true,
+      "description": "月份、分类预算与家庭互转口径",
+      "setup": "读取fixtures/demo/budget.md；显式指定YYYY-MM和可选映射，不自动猜未知类别",
+      "accepts": [
+        ".md"
+      ]
+    },
+    {
+      "id": "runtime",
+      "type": "runtime",
+      "required": true,
+      "description": "Python 3、openpyxl与LibreOffice公式重算",
+      "setup": "安装匹配openpyxl并配置soffice；在隔离输出中重算并检查缓存、差额和公式错误",
+      "command": "soffice"
+    }
+  ],
+  "fixture": {
+    "id": "b-240-existing-input",
+    "version": "1",
+    "prompt": "读取示例微信与支付宝账单，按示例预算归类去重退款并核对支出。运行 scripts/build_budget.py 输出到 tmp/b240_out，然后用 pam.artifact_publish 分别登记 tmp/b240_out/budget-2026-10.xlsx 和 tmp/b240_out/receipt.json（原文件名，不另建、不改名），登记后立即结束。不要运行 accept.py，不要安装依赖。",
+    "files": [
+      {
+        "path": "fixtures/demo/wechat-2026-10.csv",
+        "prerequisite_id": "ledgers",
+        "source": "references/source-review.json",
+        "license": "自制虚构；来源provenance记录可对外，公开下载再分发范围尚未确认（非SPDX许可）",
+        "public": true
+      },
+      {
+        "path": "fixtures/demo/alipay-2026-10.csv",
+        "prerequisite_id": "ledgers",
+        "source": "references/source-review.json",
+        "license": "自制虚构；来源provenance记录可对外，公开下载再分发范围尚未确认（非SPDX许可）",
+        "public": true
+      },
+      {
+        "path": "fixtures/demo/budget.md",
+        "prerequisite_id": "budget",
+        "source": "references/source-review.json",
+        "license": "自制虚构；来源provenance记录可对外，公开下载再分发范围尚未确认（非SPDX许可）",
+        "public": true
+      }
+    ],
+    "expected": [
+      "65 merged rows, 10447.40 net expense, one pending row totaling 50.00, duplicate 256.90, closed 299, household transfer 2000, refund 459.00. Formula totals reconcile after LibreOffice recalculation."
+    ],
+    "acceptance": "从65源行核重复256.90、关闭299、互转2000、退款459；净支出10447.40、待确认50、预算9000。重算B4/B5一致且B6=0，检查分类/预算变更与所有公式错误。",
+    "restrictions": [
+      "仅使用本包已落盘材料；不生成或替换业务样本",
+      "本地核验不代表 Familiar inspiration demo通过",
+      "不执行外部发送、支付、发布或写入账号操作"
+    ],
+    "estimated_seconds": 0,
+    "cost_note": "未取得全流程耗时估计，estimated_seconds=0表示未估计；本地脚本不调用模型，未来 Familiar 模型执行可能计费。"
+  },
+  "media": {
+    "gif": "media/demo.gif",
+    "poster": "media/poster.png",
+    "source_video": "media/demo.mp4",
+    "run_id": "insrun_e872deb04aef",
+    "recorded_at": "2026-11-04T12:42:35+00:00",
+    "recording_kind": "actual_run",
+    "public": true,
+    "icon": "media/icon.gif"
+  },
+  "evidence": {
+    "run_id": "insrun_e872deb04aef",
+    "verified": true,
+    "license_verified": true,
+    "acceptance_result": "Validating outputs in: ~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration/b-240/evidence/demo-run/outputs\n============================================================\nPASS: raw_rows = 65\nPASS: net_expense = 10447.4\nPASS: pending_amount = 50.0\nPASS: duplicate_expense_excluded = 256.9\nPASS: refunds = 459.0\n============================================================\nChecking workbook: budget-2026-10.xlsx\nPASS: workbook opened successfully\nPASS: '总览' sheet exists\nPASS: '合并明细' sheet exists\nPASS: '分类汇总' sheet exists\n============================================================\n✓ All acceptance checks passed"
+  }
+}

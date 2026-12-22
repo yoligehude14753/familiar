@@ -1,0 +1,162 @@
+{
+  "schema_version": 1,
+  "timezone": "Europe/Berlin",
+  "as_of": "2026-11-06T09:00:00+01:00",
+  "work_sessions": [
+    {
+      "start": "2026-10-31T06:00:00+01:00",
+      "end": "2026-10-31T14:15:00+01:00",
+      "recorded_from": "fictional example: ward nurse early shift roster"
+    },
+    {
+      "start": "2026-11-01T06:00:00+01:00",
+      "end": "2026-11-01T14:30:00+01:00",
+      "recorded_from": "fictional example: ward nurse early shift roster"
+    },
+    {
+      "start": "2026-11-02T13:30:00+01:00",
+      "end": "2026-11-02T22:00:00+01:00",
+      "recorded_from": "fictional example: ward nurse late shift roster"
+    },
+    {
+      "start": "2026-11-03T21:30:00+01:00",
+      "end": "2026-11-04T06:45:00+01:00",
+      "recorded_from": "fictional example: ward nurse night shift roster"
+    },
+    {
+      "start": "2026-11-04T21:30:00+01:00",
+      "end": "2026-11-05T07:10:00+01:00",
+      "recorded_from": "fictional example: ward nurse night shift roster"
+    },
+    {
+      "start": "2026-11-05T21:45:00+01:00",
+      "end": "2026-11-06T07:30:00+01:00",
+      "recorded_from": "fictional example: night shift with handover overrun"
+    }
+  ],
+  "available_windows": [
+    {
+      "start": "2026-11-06T09:00:00+01:00",
+      "end": "2026-11-06T09:30:00+01:00",
+      "label": "after handover, before commute"
+    },
+    {
+      "start": "2026-11-06T15:00:00+01:00",
+      "end": "2026-11-06T17:30:00+01:00",
+      "label": "afternoon after recovery sleep"
+    },
+    {
+      "start": "2026-11-07T10:00:00+01:00",
+      "end": "2026-11-07T12:00:00+01:00",
+      "label": "Saturday morning off"
+    }
+  ],
+  "preferences": {
+    "rest_minutes": 45,
+    "activity_kinds": [
+      "stretch",
+      "swimming",
+      "cycling"
+    ],
+    "max_distance_km": 5
+  },
+  "nearby_activities": [
+    {
+      "name": "Guided stretching video at home",
+      "kind": "stretch",
+      "start": "2026-11-06T16:00:00+01:00",
+      "end": "2026-11-06T16:20:00+01:00",
+      "location_label": "home (fictional)",
+      "distance_km": 0.0,
+      "evidence": {
+        "source_kind": "user",
+        "source_label": "user statement: saved stretching routine"
+      }
+    },
+    {
+      "name": "Riverside easy ride",
+      "kind": "cycling",
+      "start": "2026-11-06T15:30:00+01:00",
+      "end": "2026-11-06T16:30:00+01:00",
+      "location_label": "riverside path near home (fictional)",
+      "distance_km": 4.0,
+      "evidence": {
+        "source_kind": "user",
+        "source_label": "user statement: usual loop"
+      }
+    },
+    {
+      "name": "Lake district group ride",
+      "kind": "cycling",
+      "start": "2026-11-07T10:00:00+01:00",
+      "end": "2026-11-07T11:30:00+01:00",
+      "location_label": "lake district meeting point (fictional)",
+      "distance_km": 18.5,
+      "evidence": {
+        "source_kind": "user",
+        "source_label": "user statement: club chat message"
+      }
+    },
+    {
+      "name": "Indoor pool lane swim (time slot user-entered)",
+      "kind": "swimming",
+      "start": "2026-11-07T10:30:00+01:00",
+      "end": "2026-11-07T11:30:00+01:00",
+      "location_label": "a Berliner Baeder-Betriebe indoor pool (user-chosen, unconfirmed)",
+      "distance_km": 2.1,
+      "evidence": {
+        "source_kind": "web",
+        "source_label": "Berliner Baeder-Betriebe homepage (operator site existence only; slot not confirmed)",
+        "source_url": "https://www.berlinerbaeder.de/",
+        "checked_at": "2026-11-04T04:05:00+01:00"
+      }
+    },
+    {
+      "name": "Evening lane swim",
+      "kind": "swimming",
+      "start": "2026-11-06T18:00:00+01:00",
+      "end": "2026-11-06T19:00:00+01:00",
+      "location_label": "neighbourhood pool (fictional)",
+      "distance_km": 1.5,
+      "evidence": {
+        "source_kind": "user",
+        "source_label": "user statement: remembered timetable"
+      }
+    },
+    {
+      "name": "Saturday canal ride",
+      "kind": "cycling",
+      "start": "2026-11-07T11:00:00+01:00",
+      "end": "2026-11-07T11:50:00+01:00",
+      "location_label": "canal path (fictional)",
+      "distance_km": 3.2,
+      "evidence": {
+        "source_kind": "user",
+        "source_label": "user statement: planned with a neighbour"
+      }
+    },
+    {
+      "name": "Park stretching meetup",
+      "kind": "stretch",
+      "start": "2026-11-07T11:00:00+01:00",
+      "end": "2026-11-07T11:20:00+01:00",
+      "location_label": "local park (fictional, distance unknown)",
+      "evidence": {
+        "source_kind": "user",
+        "source_label": "user statement: flyer seen in stairwell"
+      }
+    },
+    {
+      "name": "Studio yin yoga",
+      "kind": "yoga",
+      "start": "2026-11-07T10:00:00+01:00",
+      "end": "2026-11-07T11:00:00+01:00",
+      "location_label": "yoga studio (fictional)",
+      "distance_km": 1.0,
+      "evidence": {
+        "source_kind": "user",
+        "source_label": "user statement: friend invitation"
+      }
+    }
+  ]
+}

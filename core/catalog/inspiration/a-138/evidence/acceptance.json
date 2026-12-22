@@ -1,0 +1,77 @@
+{
+  "catalog_id": "a-138",
+  "checked_at": "2026-11-04",
+  "status": "local_transcript_review_passed_publication_blocked",
+  "run_id": null,
+  "familiar_run_verified": false,
+  "script_sha256": "f32d562fb382627bbb0942c67887f53a48a022cafe48d6575c0808c6ea97278e",
+  "local_execution": {
+    "executed": true,
+    "kind": "local_python_cli_not_familiar_run",
+    "command": "python3 -I scripts/review_call.py --srt ~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-call-review-coach/materials/call.srt --speaker 顾问 --other 家长 --handbook ~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-call-review-coach/materials/course-brief.md --assessment evidence/local-assessment.json --output evidence/local-review.json",
+    "exit_code": 0,
+    "permission_basis": "原provenance.md声明SRT和手册自制可用；仅本地复核，不复制音频和旧输出",
+    "outputs": [
+      "evidence/local-metrics.json",
+      "evidence/local-assessment.json",
+      "evidence/local-review.json"
+    ],
+    "observed": {
+      "cue_count": 51,
+      "reviewed_speech_seconds": 161.9,
+      "other_speech_seconds": 44.9,
+      "talk_ratio": 0.783,
+      "question_marks": 2,
+      "longest_turn_seconds": 58.1,
+      "scores": [
+        2,
+        1,
+        1,
+        1
+      ],
+      "evidence_checked": true,
+      "fixes": 3
+    },
+    "assessment_origin": "本次通读当前SRT及手册后独立撰写，未运行或复制历史build_report.py的评分常量",
+    "limits": "同分结果不表示复制历史结论。引用已逐项匹配，但评分是当前辅导判断，没有连续听音、ASR验证或独立绩效评估。"
+  },
+  "validation": {
+    "skills_validate": [],
+    "test_file": "core/tests/test_inspiration_productivity_a_138.py",
+    "passed": 16,
+    "combined_run": "65 passed in 1.17s",
+    "coverage": [
+      "六顶层schema",
+      "双说话人参数化指标",
+      "空转写/错时点/未知说话人阻塞",
+      "评分/原话/手册引用及三处改法校验",
+      "禁止覆盖输入"
+    ]
+  },
+  "blockers": [
+    "公开音频的Apple系统音色输出许可未核清",
+    "完整公开素材与脱敏核验未完成",
+    "无 Familiar 真实run及录屏、未执行Core demo.verify"
+  ],
+  "fixture": null,
+  "media": null,
+  "no_external_actions": true,
+  "demo_runs": [
+    {
+      "run_id": "insrun_5f1718d15934",
+      "timestamp": "2026-11-04T05:43:13+00:00",
+      "command": "cd core && PW_MODULE=... .venv/bin/python scripts/inspiration_demo_run.py a-138 --port 18932 --timeout 1200",
+      "exit_code": 0,
+      "acceptance_exit": 0,
+      "acceptance_summary": "62/62 passed",
+      "outputs": [
+        "销售回访电话复盘数据（顾问小林）",
+        "销售回访电话复盘报告（顾问小林）"
+      ],
+      "model": "qwen3.8-flash-next-gyro-gyro-s",
+      "seconds": 323,
+      "rerun_count": 1,
+      "rerun_reason": "第1次运行 acceptance 60/62（「给您打」误判为折扣承诺、练习重点格式差异），修正 accept.py 误报后重跑"
+    }
+  ]
+}

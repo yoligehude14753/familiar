@@ -1,0 +1,41 @@
+{
+  "id": "scene-local-059",
+  "checked_at": "2026-11-04T01:52:10.367170+00:00",
+  "schema_validation": {
+    "status": "passed",
+    "errors": [],
+    "validator": "pam.inspiration_catalog.Catalog.validate",
+    "validator_sha256": "2254b7df91cbe9deb2c6a1c70b2e72d9642000ec9a703757413edba2cd99c181"
+  },
+  "local_tests": {
+    "command": [
+      "/opt/homebrew/opt/python@3.14/bin/python3.14",
+      "-I",
+      "-B",
+      "-m",
+      "unittest",
+      "discover",
+      "-s",
+      "core/catalog/inspiration/scene-local-059/tests",
+      "-q"
+    ],
+    "passed": true,
+    "count": 14,
+    "exit_code": 0,
+    "output": "----------------------------------------------------------------------\nRan 14 tests in 0.051s\n\nOK\n"
+  },
+  "execution": {
+    "status": "blocked",
+    "run_id": null,
+    "fixture": null,
+    "media": null,
+    "reason": "当前只导入并评分提供的记录，不执行模型；尚无获准真实固定样本和独立预期检查表，可复用评审方法不能当作模型实测成绩。 材料的正式许可及公开再分发范围尚未核实，缺获准公开的固定 fixture 与独立预期结果；本包尚未完成共享运行接入、同版本真实 Familiar run 验收及连续实录，因此无可发布 GIF。旧 catalog 仅保存在 references/catalog-development.json 供查阅开发来源与方法细节，不作为运行契约或运行证据。"
+  },
+  "publish_state": "blocked",
+  "file_sha256": {
+    "catalog.json": "065ea2d8cd9a43efe1ab5ad197501848671fe3b1ca6107fdb8baa5c2377b4cb6",
+    "scripts/score_hot_eval.py": "66e4d1bce2098956716b50baf6d911869fb4a7763c24852f5ebb97912692dcb4",
+    "skill.yaml": "c4919a4e9c5762e3d082fa4057796e1cf6ee78afbc523de781a49123c8336cb0",
+    "tests/test_score_hot_eval.py": "deaf4cdc9f8d8ca72af1a89770343766d2ca0a018f9979eea8807fcd78f07aad"
+  }
+}

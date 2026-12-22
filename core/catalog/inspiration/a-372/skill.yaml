@@ -1,0 +1,9 @@
+name: ai_application_eval_desk
+title: AI应用评测台
+description: 当需要按声明指标评测 AI 模型应用时使用，先绑定样本与版本及授权，再逐项导入调用结果，分别保留自动评分、人工裁决、失败和缺失并生成可追溯报告。
+category: Work and knowledge
+include_in_prompt: false
+builtin: false
+status: active
+ui_title_zh: AI应用评测台
+ui_summary_zh: 我会逐样本绑定版本和证据，分别呈现自动评分、人工裁决及未完成项。

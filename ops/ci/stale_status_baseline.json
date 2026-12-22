@@ -1,0 +1,4 @@
+{
+  "说明": "旧状态词静默失效棘轮（ops/ci/ratchet_stale_status.py）。基线 0：不许有拿旧状态词比较的地方；确属迁移 / 对端兼容 / 转换前的内部结局词，在那一行写 `stale-status-ok: 原因`。",
+  "total": 0
+}

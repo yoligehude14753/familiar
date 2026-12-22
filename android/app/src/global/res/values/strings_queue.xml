@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Queued messages (T-019, docs/design/chat-queue.md): messages sent during a reply wait above the composer -->
+<resources>
+    <string name="q_region">Queued messages</string>
+    <string name="q_title_fmt">%1$d queued</string>
+    <string name="q_send_now">Send now</string>
+    <string name="q_send_now_desc">Stop this reply and send this message now</string>
+    <string name="q_edit">Edit</string>
+    <string name="q_delete">Delete</string>
+    <string name="q_more">More</string>
+    <string name="q_to_side">Move to new side chat</string>
+    <string name="q_move_up">Move up</string>
+    <string name="q_move_down">Move down</string>
+    <string name="q_drag">Drag to reorder</string>
+    <string name="q_editing">Editing</string>
+    <string name="q_cancel_edit">Cancel edit</string>
+    <string name="q_edit_hint">Editing does not pause processing. Save to replace the original message.</string>
+    <string name="q_images_fmt">%1$d images</string>
+    <string name="q_files_fmt">%1$d files</string>
+    <string name="q_moved_side">Moved to a new side chat</string>
+    <string name="q_edit_gone">This message has started processing or was removed. Your edit was not saved; your draft is kept.</string>
+    <string name="q_retry">Retry</string>
+    <string name="q_save">Save</string>
+    <string name="q_stop_next">Stop this reply; the next queued message will start</string>
+    <string name="q_failed">Didn’t work. Try again later.</string>
+    <string name="steer_turn_queued">Will be inserted into this reply</string>
+    <string name="steer_turn_delivered">Inserted</string>
+    <string name="steer_turn_next">Left for the next reply</string>
+    <string name="steer_turn_cancelled">Not inserted</string>
+    <string name="steer_turn_rejected">Couldn\'t insert</string>
+    <string name="steer_task_queued">Waiting to be delivered</string>
+    <string name="steer_task_delivered">Delivered</string>
+    <string name="steer_task_next">Left for the next task</string>
+    <string name="steer_task_cancelled">Task stopped, not delivered</string>
+    <string name="steer_task_rejected">Not delivered</string>
+    <string name="q_mode_steer">Insert</string>
+    <string name="q_mode_queue">Queue</string>
+    <string name="q_send_mode_fmt">Send: %1$s (long-press to choose)</string>
+    <string name="q_send_mode_menu">Choose how to send</string>
+    <string name="busy_send_title">Sending while Familiar is replying</string>
+</resources>

@@ -1,0 +1,20 @@
+{
+  "review_timestamp": "2024-11-04T13:45:00Z",
+  "candidate_id": "model_a_brighten",
+  "output_sha256": "5e716644ea512ddd7821cd7dc2ae35c930f6574031014bdeb45ca649d7f5bcd6",
+  "reviewer": "independent_human_reviewer",
+  "dimension_assessments": [
+    {
+      "dimension": "brightness_adjustment",
+      "verdict": "pass",
+      "observation": "Right half brightness increased by approximately 20%",
+      "comparison": "Visually compared original right half to edited right half"
+    },
+    {
+      "dimension": "visual_quality",
+      "verdict": "pass",
+      "observation": "No artifacts, clean JPEG encoding",
+      "comparison": "Examined full resolution image for compression artifacts"
+    }
+  ]
+}

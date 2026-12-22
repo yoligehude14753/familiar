@@ -1,0 +1,32 @@
+{
+  "review_id": "rv_prj_pass2_it_0002",
+  "project_id": "prj_pass2",
+  "iteration": "it_0002",
+  "profile": "default_reviewer",
+  "model": {
+    "id": "m_default",
+    "role": "reviewer"
+  },
+  "scope": {
+    "mounts": [
+      "<project>"
+    ],
+    "readonly": true,
+    "sessions": [
+      "sess_pass2_02"
+    ],
+    "ledger_rows": 0
+  },
+  "verdict": "pass",
+  "score": 1.0,
+  "findings": [],
+  "cost": {
+    "tokens": 0,
+    "wall_ms": 0
+  },
+  "limits": {
+    "timeout": false,
+    "truncated": []
+  },
+  "created_at": "2026-12-12T23:50:51+08:00"
+}

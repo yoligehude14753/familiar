@@ -1,0 +1,58 @@
+{
+  "catalog": {"id": "scene-video-sales-solutions", "name": "客户方案匹配师"},
+  "review_date": "2026-11-04",
+  "scope": "source review only; no adapter, fixture generation, video editing, external use, or run/recording claim",
+  "status": "scenario_reference_only_missing_business_fixture_and_engine",
+  "frozen_records_read": {
+    "root": "~/Documents/familiar-capability-research/additional-review",
+    "files": ["development-batches.json", "phase1-skill-manifest.json", "phase1-skill-contracts.json", "phase1-prerequisites.json", "phase1-display-names.json"],
+    "selection": "生产力 batch and every corresponding scene-video-sales-solutions entry",
+    "plans": ["~/Documents/familiar-capability-research/PHASE1_PRODUCT_PLAN.md", "~/Documents/familiar-capability-research/PHASE1_ENGINEERING_PLAN.md"]
+  },
+  "decoded_source_path": "~/Downloads/场景演示视频/销售总监.mp4",
+  "facts": [
+    "The exact decoded source video exists. ffprobe reports HEVC video 1280x720 plus AAC audio, 127.012993 seconds and 103692439 bytes. SHA256 is recorded below. The video was inspected for metadata only, not continuously played in this review.",
+    "The frozen video-scenes record identifies approximate original-film location 72-79 seconds, shot S04-02. CAD source shots.json locates S04-02 at 76 seconds for 3 seconds, with a meeting-record-to-historical-solution-match-to-requirements-list sequence. This defines the scenario only, not a functioning capability or actual matching result.",
+    "Adjacent libtv-remake materials include a shot list, sales subtitle/OCR text, a generated S04-02 image and generated screen JSON. The image is a storyboard frame, not application output. The screen JSON explicitly says concrete content awaits replacement with meeting material. The generation script labels screens '剧情演示设定 · 非真实运行数据'; therefore any scores/metrics shown in images are not matching evidence.",
+    "The source planning document says it sampled each 8 seconds and extracted OCR per second, but did not complete continuous viewing/listening; positions are approximate, OCR may be wrong. It states the original title/company/customer material and source voice rights are not established for public reuse.",
+    "The actual business inputs required by the frozen contract, customer requirement document and an approved historical solution library, are not in the inspected scene package. No current read-only library connector or retrieval engine was confirmed. The original movie cannot be substituted for those files."
+  ],
+  "read_evidence": [
+    {"path": "~/Downloads/场景演示视频/销售总监.mp4", "sha256": "5071587a1969601f265b601d85d7a4c751018a6e5b2c9fea8ae27195042261d2", "size_bytes": 103692439, "role": "private story video; metadata inspection only, not workflow input"},
+    {"path": "~/Documents/familiar-capability-research/additional-review/video-scenes.json#video-sales-solutions", "sha256": "2a636fb016b0f552c0ef3ef150f5b60495c0f9f63ea69c97a332c4f066456f86", "role": "frozen approximate scene mapping; exact selected record inspected"},
+    {"path": "~/Documents/ChatGPT/CAD/box1-prototype/libtv-remake/成片重制清单.md", "sha256": "61fb2c420fab4b6873fc86ccd7a497cb2ef0652830aa4500150d2e80d6ef8bf9", "role": "source scene, sample/OCR scope, shot and asset boundaries"},
+    {"path": "~/Documents/ChatGPT/CAD/box1-prototype/libtv-remake/shots.json#S04-02", "sha256": "85fad8cefe94ee823450c422c27f4e419a8ff6a04dff1c94e4618f3a6f5ac94d", "role": "shot record, timestamp, reference image and prompt"},
+    {"path": "~/Documents/ChatGPT/CAD/box1-prototype/libtv-remake/素材清单.md", "sha256": "e3380a3e2511c822454be9d24eace446c6daa03438ac12f45ef896a5bac2f8ae", "role": "inventory of generated storyboard frames and screen sources"},
+    {"path": "~/Documents/ChatGPT/CAD/box1-prototype/libtv-remake/LibTV制作预设.md", "sha256": "8d2f96393c56ae2706a16e2d1976a0b3708d2e136e90c959c6ae0e95bfe1ad8e", "role": "existing media-production requirements, not a business fixture"},
+    {"path": "~/Documents/ChatGPT/CAD/box1-prototype/libtv-remake/review/sales-subtitles.txt", "sha256": "1bf519a18858ce811bf144cb02e8d0fd5629de07e0ead813fc42b1890c087aed", "role": "sampled subtitle/OCR evidence; not verified audio transcript"},
+    {"path": "~/Documents/ChatGPT/CAD/box1-prototype/libtv-remake/frames/S04-02.png", "sha256": "bb1ceab5142dd23257e3392da852da8666a8d9b255dc20f44b3a2dca18a9811d", "role": "generated storyboard image; visually inspected, not real application screenshot"},
+    {"path": "~/Documents/ChatGPT/CAD/box1-prototype/libtv-remake/screens/UI-S06-meeting.json", "sha256": "b31196ea40977fa48b0d80368837998cc4a31c5b094ee1ee575ed5019c830a4d", "role": "generated screenplay UI copy explicitly waiting for real meeting data"},
+    {"path": "~/Documents/ChatGPT/CAD/box1-prototype/libtv-remake/scripts/build_screens.py", "sha256": "217a4b8573f42e34f31de4c3f4680d21bde06fe57a3595d3574c89e5558566d4", "role": "screen mockup generator; script marks figures as fictional scene data"},
+    {"path": "~/Documents/ChatGPT/CAD/box1-prototype/libtv-remake/review/sales-frames/0076.jpg", "sha256": "ce5fa801c632bf0ff11d676807b7da70eaa6664d9ed16d36f378cd711d186bfa", "role": "sampled source-video frame; visual reference only"}
+  ],
+  "actual_input_files": {
+    "scenario_reference": "~/Downloads/场景演示视频/销售总监.mp4",
+    "scenario_assets": ["~/Documents/ChatGPT/CAD/box1-prototype/libtv-remake/shots.json#S04-02", "~/Documents/ChatGPT/CAD/box1-prototype/libtv-remake/review/sales-subtitles.txt", "~/Documents/ChatGPT/CAD/box1-prototype/libtv-remake/screens/UI-S06-meeting.json"],
+    "customer_requirements_input": null,
+    "approved_historical_solution_library": null,
+    "fixture_status": "no business input fixture found; do not treat the movie, storyboard, OCR or mockup UI as fixture"
+  },
+  "license_review": {
+    "source_code": {"status": "local project source; no separate redistribution license established in reviewed files", "evidence": "The locally stored storyboard, generated screen definitions and build_screens.py were read. No explicit code license evidence was read for these paths.", "allowed_scope": "Internal method/structure review. Do not copy or redistribute source files until repository owner and license are confirmed."},
+    "source_video_and_people": {"status": "user-provided private source; public redistribution and participant rights unverified", "evidence": "The source planning document identifies the clip as user-designated original material and says it has not verified source voice or company logo; it describes approximate sampled/OCR coverage only.", "allowed_scope": "Private scenario analysis only. Do not publish clip, stills, dialogue, music, customer/company identifiers, face or voice unless separate rights and consent are confirmed."},
+    "generated_frames_and_screen_mockups": {"status": "storyboard/mockup only; public distribution rights not established", "evidence": "The adjacent source inventory calls these shot stills/generated screen materials; build_screens.py labels numeric/status content as fictional scene data. No independent public license was established.", "allowed_scope": "Internal reference only. Never present metrics or UI as actual matching-engine output or a real Run demo."},
+    "license_boundary": "Permission to use a narrative source is distinct from rights to its code, footage, characters, voices, logos, sample business inputs, generated derivatives and public distribution. No blanket permission inferred."
+  },
+  "production_reuse": {
+    "exact_scenario_paths": ["~/Documents/familiar-capability-research/additional-review/video-scenes.json#video-sales-solutions", "~/Documents/ChatGPT/CAD/box1-prototype/libtv-remake/shots.json#S04-02", "~/Documents/ChatGPT/CAD/box1-prototype/libtv-remake/成片重制清单.md#销售片 S04 客户会议"],
+    "method": "Treat the clip only as a task storyboard. Once an approved requirements document and read-only solution corpus exist: extract explicit must-have/preferred constraints from the requirement source; retrieve only within the authorized corpus; cite exact solution file/page/section for every match; classify each constraint as satisfied, partial, not satisfied or unknown; recommend only if all hard constraints pass; otherwise clearly return no match. Do not derive customer facts or solution evidence from fictional storyboard metrics.",
+    "parameters": ["requirements_file", "read_only_solution_root", "allowed_file_types", "hard_constraints", "preferred_criteria", "retrieval_limit", "source_page_citation_format", "no_match_policy", "redaction_policy"],
+    "validation_command_suggestion": "After approved fixture and adapter exist: python3 -I -m pytest core/tests/test_inspiration_productivity_scene_video_sales_solutions.py -q. The fixture-backed tests must assert each positive match cites a concrete source page, a hard-constraint miss is never recommended, no match returns an explicit empty result, unknowns remain unknown, and file reads stay under the approved corpus root. No fixture-backed validation is currently possible.",
+    "validation_limits": "No extraction engine, library connector, fixture, package code, actual scenario run or recording was produced or tested in this review."
+  },
+  "gaps": ["No authorized customer requirement file", "No approved and machine-readable historical solution library", "No confirmed read-only connector or retrieval runtime", "Video and derived imagery are not licensed public run inputs; mockup numbers are fictional", "Need approved fixture before matching accuracy can be verified"],
+  "frozen_candidate_material": "The frozen contract lists a proposed self-authored customer requirements table and six sanitized fictional solution records, two outdated, only as a candidate if reuse is unavailable. This review did not create them; user confirmation is required before generation.",
+  "new_run_id": null,
+  "new_outputs": [],
+  "new_recording": null
+}

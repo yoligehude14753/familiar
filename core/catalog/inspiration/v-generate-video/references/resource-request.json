@@ -1,0 +1,21 @@
+{
+  "item_id": "v-generate-video",
+  "requested_source_path": "H3 FL2VA I2VA first-frame video generation, based on the inspected cx-video-gen-clip historical record",
+  "requires": [
+    "authorized GPU execution environment",
+    "confirmed model/version and supported parameters",
+    "documented submit and task-status query interface",
+    "authorized first-frame image",
+    "actual generated video returned for inspection"
+  ],
+  "current_blocker": "No generation runtime or GPU was available to this task, and the historical local implementation's license for copying has not been verified; it is not currently integrated into Core.",
+  "safe_action_taken": "Package a strict offline request preflight and document the manual handoff and acceptance boundaries. The preflight does not generate or submit a task.",
+  "not_requested_or_performed": [
+    "GPU generation",
+    "remote writes",
+    "service installation",
+    "private asset copying",
+    "model-service calls",
+    "Familiar deployment"
+  ]
+}

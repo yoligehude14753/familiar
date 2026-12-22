@@ -1,0 +1,237 @@
+{
+  "schema_version": 1,
+  "samples": [
+    {
+      "id": "eiffel",
+      "prediction": {
+        "city": {
+          "value": "Paris",
+          "citations": [
+            {
+              "start": 88,
+              "end": 118,
+              "quote": "Champ de Mars in Paris, France"
+            }
+          ]
+        },
+        "engineer": {
+          "value": "Gustave Eiffel",
+          "citations": [
+            {
+              "start": 126,
+              "end": 165,
+              "quote": "named after the engineer Gustave Eiffel"
+            }
+          ]
+        },
+        "height": {
+          "value": "330",
+          "unit": "metres",
+          "citations": [
+            {
+              "start": 968,
+              "end": 1007,
+              "quote": "The tower is 330 metres (1,083 ft) tall"
+            }
+          ]
+        },
+        "base_side": {
+          "value": "125",
+          "unit": "metres",
+          "citations": [
+            {
+              "start": 1113,
+              "end": 1155,
+              "quote": "measuring 125 metres (410 ft) on each side"
+            }
+          ]
+        },
+        "top_platform_height": {
+          "value": "276",
+          "unit": "m",
+          "citations": [
+            {
+              "start": 1850,
+              "end": 1915,
+              "quote": "The top level's upper platform is 276 m (906 ft) above the ground"
+            }
+          ]
+        },
+        "elevator_count": {
+          "value": null
+        }
+      }
+    },
+    {
+      "id": "burj",
+      "prediction": {
+        "city": {
+          "value": "Dubai",
+          "citations": [
+            {
+              "start": 77,
+              "end": 127,
+              "quote": "megatall skyscraper in Dubai, United Arab Emirates"
+            }
+          ]
+        },
+        "designer": {
+          "value": "Skidmore, Owings & Merrill",
+          "citations": [
+            {
+              "start": 129,
+              "end": 167,
+              "quote": "Designed by Skidmore, Owings & Merrill"
+            }
+          ]
+        },
+        "total_height": {
+          "value": "829.8",
+          "unit": "m",
+          "citations": [
+            {
+              "start": 206,
+              "end": 246,
+              "quote": "with a total height of 829.8 m (2,722 ft"
+            }
+          ]
+        },
+        "roof_height": {
+          "value": "828",
+          "unit": "m",
+          "citations": [
+            {
+              "start": 347,
+              "end": 366,
+              "quote": "of 828 m (2,717 ft)"
+            }
+          ]
+        },
+        "spire_height": {
+          "value": "242.6",
+          "unit": "m",
+          "citations": [
+            {
+              "start": 320,
+              "end": 345,
+              "quote": "including a 242.6 m spire"
+            }
+          ]
+        },
+        "elevator_count": {
+          "value": "57",
+          "unit": "elevators",
+          "citations": [
+            {
+              "start": 2019,
+              "end": 2069,
+              "quote": "The Burj Khalifa has 57 elevators and 8 escalators"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "pisa",
+      "prediction": {
+        "height_low_side": {
+          "value": "55.86",
+          "unit": "metres",
+          "citations": [
+            {
+              "start": 610,
+              "end": 669,
+              "quote": "The height of the tower is 55.86 metres (183 feet 3 inches)"
+            }
+          ]
+        },
+        "height_high_side": {
+          "value": "56.67",
+          "unit": "m",
+          "citations": [
+            {
+              "start": 706,
+              "end": 745,
+              "quote": "56.67 m (185 ft 11 in) on the high side"
+            }
+          ]
+        },
+        "wall_width_base": {
+          "value": "2.44",
+          "unit": "m",
+          "citations": [
+            {
+              "start": 747,
+              "end": 803,
+              "quote": "The width of the walls at the base is 2.44 m (8 ft 0 in)"
+            }
+          ]
+        },
+        "tilt_1990": {
+          "value": "5.5",
+          "unit": "degrees",
+          "citations": [
+            {
+              "start": 1181,
+              "end": 1222,
+              "quote": "By 1990, the tilt had reached 5.5 degrees"
+            }
+          ]
+        },
+        "tilt_after_2001": {
+          "value": "3.97",
+          "unit": "degrees",
+          "citations": [
+            {
+              "start": 1293,
+              "end": 1331,
+              "quote": "which reduced the tilt to 3.97 degrees"
+            }
+          ]
+        },
+        "architect": {
+          "value": null
+        }
+      }
+    },
+    {
+      "id": "baikal",
+      "prediction": {
+        "country": {
+          "value": "Russia",
+          "citations": [
+            {
+              "start": 68,
+              "end": 104,
+              "quote": "situated in southern Siberia, Russia"
+            }
+          ]
+        },
+        "unesco_year": {
+          "value": "1996",
+          "citations": [
+            {
+              "start": 1425,
+              "end": 1477,
+              "quote": "UNESCO declared Baikal a World Heritage Site in 1996"
+            }
+          ]
+        },
+        "summer_max_temperature": {
+          "value": "14",
+          "unit": "°C",
+          "citations": [
+            {
+              "start": 1213,
+              "end": 1244,
+              "quote": "summer maximum of 14 °C (57 °F)"
+            }
+          ]
+        },
+        "elevator_count": {
+          "value": null
+        }
+      }
+    }
+  ]
+}

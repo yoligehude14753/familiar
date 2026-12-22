@@ -1,0 +1,172 @@
+# 搬家引擎的公共配置（move_module.py / move_all.py 读）。
+
+# 按「相对 pam 的文件名」登记旧位置的表（"auth.py"、"tools/widget/__init__.py" 这种写法）：只在这些文件里改；
+# 别处出现同样的字符串可能是别的东西（例如 ingest 样例里的 app/auth.py），引擎只告警、不改。
+# 新搬的模块如果在别的文件里也被这样引用，引擎会在计划里报「疑似按文件名引用」，确认后把文件加进这里（或加进 bare_ignore）。
+# 用 importlib 按「相对 pam 的模块名」装载的表（rpc.py 的 DOMAINS）：("名", ...) 里的名字跟着改。
+name_tables = ["core/src/pam/rpc.py", "core/src/pam/tables.py", "core/src/pam/store/tables.py"]
+
+bare_files = [
+    "core/scripts/table_owners.py",
+    "core/scripts/turn_writes.py",
+    "core/src/pam/chat/cards.py",
+    "core/src/pam/jobs/bg.py",
+    "core/src/pam/jobs/vocab.py",
+    "core/src/pam/prompts/REGISTRY.toml",
+    "core/tests/data/permission_baseline.json",
+    "core/tests/jobs_contract/test_jobs_j03_pools.py",
+    "core/tests/test_approval_by_message.py",
+    "core/tests/test_approval_option_labels.py",
+    "core/tests/test_bg_spawn_guard.py",
+    "core/tests/test_cards_registry.py",
+    "core/tests/test_chat_vet.py",
+    "core/tests/test_client_fields.py",
+    "core/tests/test_core_env.py",
+    "core/tests/test_dead_ratchet.py",
+    "core/tests/test_dev_task_versions.py",
+    "core/tests/test_entry_parts.py",
+    "core/tests/test_gateway.py",
+    "core/tests/test_goal_owner_writes.py",
+    "core/tests/test_ingest_agent_sessions.py",
+    "core/tests/test_inspiration_first_sync.py",
+    "core/tests/test_kind_require.py",
+    "core/tests/test_kind_retry.py",
+    "core/tests/test_llm_kinds_wire.py",
+    "core/tests/test_model_ports.py",
+    "core/tests/test_oscompat.py",
+    "core/tests/test_permission_registry.py",
+    "core/tests/test_phone_pay.py",
+    "core/tests/test_proactive_fields.py",
+    "core/tests/test_ratchet_misc.py",
+    "core/tests/test_reactions.py",
+    "core/tests/test_reply_tools.py",
+    "core/tests/test_respath.py",
+    "core/tests/test_rpc_base.py",
+    "core/tests/test_runtime_netpolicy.py",
+    "core/tests/test_status_vocab.py",
+    "core/tests/test_stop_tree.py",
+    "core/tests/test_tool_api.py",
+    "core/tests/test_turn_regex_whitelist.py",
+    "core/tests/test_turn_registry_private.py",
+    "core/tests/test_upward_callbacks.py",
+    "core/tests/test_usage_by_kind.py",
+    "core/tests/test_user_input_gate.py",
+    "core/tests/test_user_visible_glossary.py",
+    "core/tests/test_voice_server.py",
+    "core/tests/test_web_search.py",
+    "e2e/test_r21.py",
+    "ops/ci/check_dead.py",
+    "ops/ci/contract_export.py",
+    "ops/ci/dead_baseline.json",
+    "ops/ci/ratchet_misc.py",
+    "ops/ci/ratchet_misc_baseline.json",
+    "ops/ci/ratchet_stale_status.py",
+    "ops/hotcfg.sh",
+    "proto/events.json",
+    "ruff.toml",
+    "windows/scripts/package_core.mjs",
+    "windows/src/local-core.ts",
+]
+
+# 疑似但确认不是模块文件名引用的："文件" 整个忽略，或 "文件:token" 只忽略这一个名字。
+bare_ignore = [
+    "core/tests/data/ingest/claude_code_session.jsonl",   # 样例会话里别的项目的 app/auth.py
+    "core/tests/test_ingest_parsers.py:auth.py",          # 同上（解析器测试的样例）
+    "core/tests/test_llm_kinds.py:llm_kinds.py",          # prompts/policies/llm_kinds.toml 的文件名，不是模块
+    "core/tests/test_task_steer.py:llm_kinds.py",         # 同上
+    "core/tests/test_runtime_lease.py",                   # 补丁写进去的新文本里的文件名
+    "core/tests/test_pay_regex_validates_only.py:phone_pay.py",  # 在 phone_pay 所在目录里按文件名读源码做棘轮，目录不变名字不变
+    "core/tests/test_pay_regex_validates_only.py:pay_facts.py",  # 同上
+]
+
+# 引擎不碰的路径：历史记录、证据、引擎自己的说明和样例。
+exclude = [
+    "CHANGELOG.md", ".kiro", "core/catalog", ".xj-cursor", "third_party", "tmp", "ops/secrets",
+    "ops/ci/move_module.py", "ops/ci/move_all.py", "ops/ci/move_map", "core/tests/test_move_module.py", "core/tests/test_move_all.py",
+    "docs/design/units-layers.md",
+    "docs/features/README.md",   # 「文档与代码不符」表第 7 行故意引用搬家前的旧扁平路径当反例，改写会把这句话改成废话
+    "e2e/*/out/*",    # 端到端运行产物（失败日志、结果记录）：记录的是当时跑出来的样子，搬家不改；新增日志也不会让收敛检查变红
+]
+
+# 一行一个对象、里面有 files 列表的 json：改完路径后 files 重新排序（contract_export 的口径）。
+json_sorted = ["proto/events.json"]
+
+# 列表变量里放着相对 pam 的模块名的（"文件:变量名"）：里面的名字跟着搬家表改。
+name_lists = [
+    "core/tests/test_llm_kinds_wire.py:WF_FILES",
+    "core/tests/test_llm_kinds_wire.py:PRO_FILES",
+    "core/tests/test_llm_kinds_wire.py:RUN_TURN_FILES",
+    "core/tests/test_llm_kinds_wire.py:LINE",
+    "core/src/pam/lifecycle.py:MODULES:dots",
+]
+
+# 工具认不出的写法（模块名写在元组 / 集合里、用模块名当字典键）：字面替换，旧写法不在且新写法在就跳过，两个都不在就告警。unit = 哪张映射表生效。
+[[patch]]
+file = "core/tests/test_tool_api.py"
+unit = "U01"
+old = 'allowed = {"pam.input_source", "pam.tool_api", "pam.app"}'
+new = 'allowed = {"pam.base.input_source", "pam.base.tool_api", "pam.app"}'
+
+[[patch]]
+file = "core/tests/test_tool_api.py"
+unit = "U01"
+old = '(PAM / f"{name}.py")'
+new = '(PAM / f"base/{name}.py")'
+
+[[patch]]
+file = "ops/ci/contract_export.py"
+unit = "U03"
+old = 'consts.get("events", {})'
+new = 'consts.get("store.events", {})'
+
+[[patch]]
+file = "ops/ci/contract_export.py"
+unit = "U03"
+old = 'parsed["events"][1]'
+new = 'parsed["store.events"][1]'
+
+[[patch]]
+file = "core/tests/test_respath.py"
+unit = "U01"
+old = "module_file(\"pam.base.respath\").parent\n"
+new = "module_file(\"pam.base.respath\").parent.parent\n"
+
+# 按文件名（p.name / co_filename 最后一段）比较的断言：bare 规则改成了相对路径，补回去。
+[[patch]]
+file = "core/tests/test_upward_callbacks.py"
+unit = "U12"
+old = 'assert hits == {"datalife/device_purge.py"}'
+new = 'assert hits == {"device_purge.py"}'
+
+[[patch]]
+file = "core/tests/test_goal_owner_writes.py"
+unit = "U21"
+old = 'if p.name == "tasking/goals.py" and p.parent == SRC:'
+new = 'if p.relative_to(SRC).as_posix() == "tasking/goals.py":'
+
+# 按文件名（p.name / co_filename 最后一段）比较的断言：bare 规则改成了相对路径，补回去。
+# 脚本里按模块名写死的集合：模块搬家后名字跟着改（X14/X16 搬 db、forget_archive）。
+[[patch]]
+file = "core/scripts/table_owners.py"
+unit = "U01"
+old = 'INFRA = frozenset({"db"})'
+new = 'INFRA = frozenset({"store.db"})'
+
+[[patch]]
+file = "core/scripts/table_owners.py"
+unit = "U10"
+old = 'KV_COPY_CONN = frozenset({"forget_archive"})'
+new = 'KV_COPY_CONN = frozenset({"mem.forget_archive"})'
+
+[[patch]]
+file = "core/src/pam/tables.py"
+unit = "U01"
+old = 'GENERIC = ("datalife.data_controls", "db_salvage", "db_maint", "retention", "forget_run", "tables")'
+new = 'GENERIC = ("datalife.data_controls", "store.db_salvage", "store.db_maint", "store.retention", "mem.forget_run", "store.tables")'
+
+# For 循环里的字符串字面量 "pam.db" 是数据库文件名，不是模块名：引擎按 pam.模块 改坏了，补回去。
+[[patch]]
+file = "core/tests/test_file_modes.py"
+unit = "U01"
+old = '("config.toml", "pam.store.db", "relay.token")'
+new = '("config.toml", "pam.db", "relay.token")'

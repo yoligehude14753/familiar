@@ -1,0 +1,133 @@
+name: ios
+
+# iPhone app. Unlike the other workflows this one runs on a GitHub-hosted macOS runner
+# (the self-hosted Macs have no Xcode); see ops/ci/README.md.
+#   pull_request / push       -> unsigned device build (no secrets)
+#   tag ios-* / manual run    -> fastlane beta: archive, sign, upload to TestFlight (internal)
+#                                发版（rel-one.sh）上线后自动给同一个提交打 ios-<显示版本号>，附注 build=<build 号>
+# 操控版（FamiliarControl，侧载）的签名和分发在 ios-control.yml；这里只做它的不签名编译。
+# Adapted from nanoMuse .github/workflows/ios-testflight.yml and ios-check.yml (GPL-3.0-or-later).
+
+on:
+  pull_request:
+    paths:
+      - 'ios/**'
+      - 'VERSION'
+      - '.github/workflows/ios.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'ios/**'
+      - 'VERSION'
+      - '.github/workflows/ios.yml'
+    tags: ['ios-*']
+  workflow_dispatch:
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  ios:
+    name: ${{ (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/ios-')) && 'archive · TestFlight' || 'xcodebuild (unsigned)' }}
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      UPLOAD: ${{ (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/ios-')) && '1' || '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
+        with:
+          xcode-version: latest-stable
+
+      # 发版打的 tag 是 ios-<显示版本号>（如 ios-0.3.9.58），附注里 build=<和其它端同一个 build 号>；
+      # 别的 tag（ios-node-1 这类）和 PR 用 VERSION 与提交时间推导的 build 号。
+      # App Store 的版本号最多三段：VERSION_NAME 取前三段，完整的显示版本号放 DISPLAY_VERSION（Info.plist 的 FamiliarDisplayVersion）。
+      - name: Version and build number
+        run: |
+          full="$(tr -d '[:space:]' < VERSION)"
+          build=$(( ($(git log -1 --format=%ct) - 1767225600) / 60 ))
+          if [[ "$GITHUB_REF" == refs/tags/ios-* ]]; then
+            v="${GITHUB_REF#refs/tags/ios-}"
+            [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] && full="$v"
+            # checkout 把附注 tag 落成了轻量 tag，重新取一次才读得到附注
+            git fetch -q --force origin "+$GITHUB_REF:$GITHUB_REF" || true
+            b="$(git for-each-ref --format='%(contents)' "$GITHUB_REF" | sed -n 's/^build=\([0-9][0-9]*\)$/\1/p' | head -1)"
+            [[ -n "$b" ]] && build="$b"
+          fi
+          echo "DISPLAY_VERSION=$full" >> "$GITHUB_ENV"
+          echo "VERSION_NAME=$(cut -d. -f1-3 <<<"$full")" >> "$GITHUB_ENV"
+          echo "BUILD_NUMBER=$build" >> "$GITHUB_ENV"
+          echo "iPhone $full ($(cut -d. -f1-3 <<<"$full") / $build)"
+
+      # FamiliarKit 纯逻辑（含操控版 Control/）的单测：swiftc 编成 Mac 可执行文件跑
+      - name: FamiliarKit unit tests
+        if: env.UPLOAD != '1'
+        run: bash ios/scripts/test_familiarkit.sh
+
+      - name: Generate the Xcode project
+        working-directory: ios
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      # 操控版接通层：launcher 的单测 + iOS 静态库（idevice 固定提交 + Poki 补丁），再跑 Link 的纯逻辑单测；接通层没合进来就跳过
+      - name: Control link (Rust launcher, Link tests)
+        if: env.UPLOAD != '1'
+        run: bash ios/scripts/control_link.sh --test
+
+      # 标准版和操控版各编一遍；标准版编完查一遍里面没有操控版的东西（能传 TestFlight 的前提）
+      - name: Build for a device, unsigned
+        if: env.UPLOAD != '1'
+        working-directory: ios
+        run: |
+          set -o pipefail
+          mkdir -p build
+          for scheme in Familiar FamiliarControl; do
+            echo "::group::xcodebuild $scheme"
+            xcodebuild build \
+              -project Familiar.xcodeproj -scheme "$scheme" -configuration Release \
+              -destination 'generic/platform=iOS' \
+              -derivedDataPath build/DerivedData \
+              MARKETING_VERSION="$VERSION_NAME" CURRENT_PROJECT_VERSION="$BUILD_NUMBER" FAMILIAR_DISPLAY_VERSION="$DISPLAY_VERSION" \
+              CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= DEVELOPMENT_TEAM= \
+              2>&1 | tee "build/xcodebuild-$scheme.log" | grep -E "error:|warning:|BUILD" || true
+            echo "::endgroup::"
+            grep -q "\*\* BUILD SUCCEEDED \*\*" "build/xcodebuild-$scheme.log" || { echo "::error::$scheme build failed"; exit 1; }
+          done
+          products=build/DerivedData/Build/Products/Release-iphoneos
+          bash scripts/check_std_clean.sh "$products/Familiar.app"
+          test -d "$products/FamiliarControl.app/PlugIns/FamiliarTunnel.appex" || { echo "::error::FamiliarTunnel.appex not embedded in FamiliarControl.app"; exit 1; }
+          for ext in FamiliarWidgets FamiliarShare; do
+            test -d "$products/Familiar.app/PlugIns/$ext.appex" || { echo "::error::$ext.appex not embedded in Familiar.app"; exit 1; }
+            test ! -d "$products/FamiliarControl.app/PlugIns/$ext.appex" || { echo "::error::$ext.appex should not be in FamiliarControl.app"; exit 1; }
+          done
+
+      - name: Archive and upload to TestFlight
+        if: env.UPLOAD == '1'
+        working-directory: ios
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          IOS_DIST_P12_BASE64: ${{ secrets.IOS_DIST_P12_BASE64 }}
+          IOS_DIST_P12_PASSWORD: ${{ secrets.IOS_DIST_P12_PASSWORD }}
+          FASTLANE_SKIP_UPDATE_CHECK: "1"
+          FASTLANE_HIDE_CHANGELOG: "1"
+        run: fastlane beta
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: familiar-ios-${{ env.BUILD_NUMBER }}
+          path: |
+            ios/build/*.ipa
+            ios/build/xcodebuild*.log
+            ~/Library/Logs/gym/*.log
+          retention-days: 14
+          if-no-files-found: ignore

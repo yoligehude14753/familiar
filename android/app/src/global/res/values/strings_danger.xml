@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 危险命令确认卡、通知、权限页「危险命令的类」（T-041）；两个渠道同一组名字 -->
+<resources>
+    <string name="dg_title">Risky command · needs your OK first</string>
+    <string name="dg_where_fmt">Device: %1$s · in %2$s</string>
+    <string name="dg_where_dev_fmt">Device: %1$s</string>
+    <string name="dg_where_cwd_fmt">In %1$s</string>
+    <string name="dg_full_cmd">Full command</string>
+    <string name="dg_expand">Show full command</string>
+    <string name="dg_collapse">Show less</string>
+    <string name="dg_reason_fmt">%1$s: %2$s</string>
+    <string name="dg_offline">The device is offline, so this can\'t run.</string>
+    <string name="dg_granted_fmt">won\'t ask for %1$s again</string>
+    <string name="dg_sep">, </string>
+    <string name="dg_granted_sub">Applies on all devices. You can undo it on the Permissions page.</string>
+    <string name="dg_denied">Denied · not run</string>
+    <string name="dg_expired_fmt">Expired · not run. Ask %1$s to try again if you still need it.</string>
+    <string name="dg_ran_fmt">Ran · %1$s</string>
+    <string name="dg_ran">Ran</string>
+    <string name="dg_running_fmt">Approved · running · %1$s</string>
+    <string name="dg_running">Approved · running</string>
+    <string name="dg_notif_act">Run a risky command</string>
+    <string name="dg_notif_device">Device</string>
+    <string name="dg_notif_command">Command</string>
+    <string name="dg_notif_open">Open it to read the full command before approving</string>
+    <string name="dg_perm_section">Risky command kinds</string>
+    <string name="dg_perm_desc">Kinds you marked \"Don\'t ask again\" on a risky command card run right away on every device. Undo one and you\'ll be asked next time.</string>
+    <string name="dg_perm_row_fmt">%1$s · won\'t ask again</string>
+    <string name="dg_perm_revoke">Undo</string>
+    <string name="dg_perm_revoke_cd_fmt">Undo \"%1$s\"</string>
+    <string name="dg_perm_saved_fmt">Saved %1$s</string>
+    <string name="dg_perm_from_card">from an approval card</string>
+    <string name="dg_perm_from_chat">said in chat</string>
+    <string name="dg_perm_revoke_failed">Couldn\'t undo that. Please try again.</string>
+</resources>

@@ -1,0 +1,14 @@
+chat-messages/Android · 中文 · 主聊天 · 一轮拆成多个气泡与卡片	/tmp/pam-figma-shots/chat-messages/Android_·_中文_·_主聊天_·_一轮拆成多个气泡与卡片.png
+chat-messages/Android · 中文 · 助手消息排版 · 标题、列表、待办、表格	/tmp/pam-figma-shots/chat-messages/Android_·_中文_·_助手消息排版_·_标题_列表_待办_表格.png
+chat-messages/Android · 中文 · 助手消息排版 · 代码块、引用、链接、分隔线	/tmp/pam-figma-shots/chat-messages/Android_·_中文_·_助手消息排版_·_代码块_引用_链接_分隔线.png
+chat-messages/Android · 中文 · 图片消息 · 用户发图、四宫格 +N、单张、失败	/tmp/pam-figma-shots/chat-messages/Android_·_中文_·_图片消息_·_用户发图_四宫格_N_单张_失败.png
+chat-messages/Android · 中文 · 图片消息 · 全屏看图（关闭 / 保存图片）	/tmp/pam-figma-shots/chat-messages/Android_·_中文_·_图片消息_·_全屏看图_关闭_保存图片_.png
+chat-messages/Android · 中文 · 长消息 · 跳到最新（2 条未读）	/tmp/pam-figma-shots/chat-messages/Android_·_中文_·_长消息_·_跳到最新_2_条未读_.png
+chat-messages/Android · 中文 · 流式与结束状态 · 已停止、没回复完、没发出去、会话忙	/tmp/pam-figma-shots/chat-messages/Android_·_中文_·_流式与结束状态_·_已停止_没回复完_没发出去_会话忙.png
+chat-messages/Android · 中文 · 加载中（气泡骨架，无文字）	/tmp/pam-figma-shots/chat-messages/Android_·_中文_·_加载中_气泡骨架_无文字_.png
+chat-messages/Android · 中文 · 加载失败（顶部左对齐一行）	/tmp/pam-figma-shots/chat-messages/Android_·_中文_·_加载失败_顶部左对齐一行_.png
+chat-messages/Android · 中文 · 向上翻页（只有转圈）· 通知点进来的定位高亮	/tmp/pam-figma-shots/chat-messages/Android_·_中文_·_向上翻页_只有转圈_·_通知点进来的定位高亮.png
+chat-messages/Android · 中文 · 旁聊 · 同一套消息渲染	/tmp/pam-figma-shots/chat-messages/Android_·_中文_·_旁聊_·_同一套消息渲染.png
+chat-messages/Android · English · Main chat · one turn split into bubbles and a card	/tmp/pam-figma-shots/chat-messages/Android_·_English_·_Main_chat_·_one_turn_split_into_bubbles_and_a_card.png
+chat-messages/Android · English · Assistant formatting · headings, lists, to-dos, tables	/tmp/pam-figma-shots/chat-messages/Android_·_English_·_Assistant_formatting_·_headings_lists_to-dos_tables.png
+chat-messages/Android · English · Streaming and end states	/tmp/pam-figma-shots/chat-messages/Android_·_English_·_Streaming_and_end_states.png

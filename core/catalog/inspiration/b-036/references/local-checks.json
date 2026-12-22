@@ -1,0 +1,18 @@
+{
+  "checked_at": "2026-11-03T20:49:51.513907+00:00",
+  "scope": "Local package checks. Unit-test data is not a demo fixture. No Familiar or specialist engine execution.",
+  "skills_validator": {
+    "problems": []
+  },
+  "catalog_checks": {
+    "problems": [],
+    "frozen_name": "产品宣传片工作室",
+    "frozen_market_category": "多模态",
+    "publish_state": "blocked"
+  },
+  "unit_tests": {
+    "returncode": 0,
+    "stdout": "",
+    "stderr": "test_inspection_does_not_claim_production (test_prepare_brief.BriefTest.test_inspection_does_not_claim_production) ... ok\ntest_missing_claim_evidence_blocks_storyboard (test_prepare_brief.BriefTest.test_missing_claim_evidence_blocks_storyboard) ... ok\n\n----------------------------------------------------------------------\nRan 2 tests in 0.001s\n\nOK\n"
+  }
+}

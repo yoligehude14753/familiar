@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 手机付款卡按这一下实际做的事起名（ui/ApprovalCards.kt PayStage）：进结算页核对 / 下单 / 付款；英文在 global/res/values/strings_pay_stage.xml -->
+<resources>
+    <string name="apr_t_review">进结算页核对</string>
+    <string name="apr_h_review_fmt">%1$s 想在 %2$s 进结算页核对</string>
+    <string name="apr_h_review_any_fmt">%1$s 想进结算页核对</string>
+    <string name="apr_expired_review">已过期，没有进结算页。</string>
+    <string name="apr_denied_review">已拒绝，没有进结算页</string>
+    <string name="apr_allowed_review">已批准进结算页核对</string>
+    <string name="apr_t_order">下单</string>
+    <string name="apr_allowed_order">已批准下单</string>
+    <string name="apr_t_pay">付款</string>
+    <string name="apr_h_pay_fmt">%1$s 想在 %2$s 付款</string>
+    <string name="apr_h_pay_any_fmt">%1$s 想付款</string>
+    <string name="apr_expired_paid">已过期，没有付款。</string>
+    <string name="apr_denied_paid">已拒绝，没有付款</string>
+    <string name="apr_items_partial">只读到这些，请在手机上核对全部商品</string>
+</resources>

@@ -1,0 +1,5 @@
+name: m_calendar_extract
+title: 通知日程整理器
+description: 从已核对事项制作带时区的日历草稿并标记冲突
+category: Personal planning
+include_in_prompt: false

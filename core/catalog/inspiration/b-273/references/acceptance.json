@@ -1,0 +1,6 @@
+{
+  "checks": ["Input extraction cites each supplied PDF", "Calculations include source prices and explicit demand quantities", "Hidden fees and contractual risks include page references", "XLSX has four expected worksheets", "Parameter variation changes annual totals", "Show requires corresponding real Familiar recording"],
+  "familiar_agent_run": "not_run",
+  "run_id": null,
+  "show": "missing"
+}

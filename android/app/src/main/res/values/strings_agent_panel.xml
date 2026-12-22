@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 状态面板（F54，Muse HatchAgentProfile）：点顶栏头像打开 -->
+<resources>
+    <string name="ap_idle">空闲中</string>
+    <string name="ap_now">现在</string>
+    <string name="ap_memory_persona">记忆与性格</string>
+    <string name="ap_memory">记忆</string>
+    <string name="ap_memory_sub">我记得的关于你的事</string>
+    <string name="ap_identity_sub">名字、性格和签名</string>
+    <string name="ap_about_sub">怎么称呼你、你在意的事</string>
+    <string name="ap_next">接下来</string>
+    <string name="ap_all_tasks">全部定时任务</string>
+</resources>

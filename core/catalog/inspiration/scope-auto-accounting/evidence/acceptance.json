@@ -1,0 +1,119 @@
+{
+  "catalog_id": "scope-auto-accounting",
+  "status": "blocked_no_device_fixture_or_target_ledger",
+  "executions": [],
+  "passed_checks": [
+    "pinned upstream repository and commit recorded",
+    "GPL-3.0 text and conflicting Kotlin headers documented separately",
+    "catalog declares Android, connection, material, and runtime prerequisites",
+    "no mock write/read-back represented as real ledger activity",
+    "Familiar Skills.validate returns no errors"
+  ],
+  "blockers": [
+    "No Android device, source notification permission, target test app/account or isolated book",
+    "No approved bill notification fixture",
+    "No Familiar-to-Android task and ledger read-back connector",
+    "GPL-3.0 versus source header conflict unresolved",
+    "No device run_id, ledger receipt, or actual screen recording"
+  ],
+  "not_verified": [
+    "Notification capture or deduplication",
+    "QianJi write and read-back",
+    "Familiar Agent execution",
+    "media rights and recording"
+  ],
+  "review_verification": {
+    "skills_validate": {
+      "command": "python3 -I -c with Skills.validate for all four assigned packages",
+      "exit_code": 0,
+      "observed": "scope-auto-accounting returned no validation errors"
+    },
+    "targeted_tests": {
+      "command": "core/.venv/bin/python -I -m pytest -q core/tests/test_inspiration_productivity_a_004.py core/tests/test_inspiration_productivity_b_286.py core/tests/test_inspiration_productivity_scope_auto_accounting.py core/tests/test_inspiration_productivity_v_match_ledgers.py",
+      "exit_code": 0,
+      "observed": "7 passed in final rerun; no Android device, ledger, or Familiar-to-device execution was available"
+    },
+    "familiar_run_id": null,
+    "status_remains": "blocked"
+  },
+  "catalog_v1_migration": {
+    "contract": "proto/CONTRACT.md 内容包schema冻结v1（2026-11-04读取）",
+    "source_records": [
+      "references/source-review.json",
+      "references/work-contract.json",
+      "evidence/acceptance.json"
+    ],
+    "previous_publish_state": "blocked",
+    "previous_skill_ref": "scope-auto-accounting/SKILL.md",
+    "result_publish_state": "blocked",
+    "inspiration_run_id": null,
+    "inspiration_verified": false,
+    "media": null,
+    "fixture_selection": "null_no_trustworthy_frozen_task_fixture",
+    "public_policy": "仅REA上游MIT源码文件标public:true；可对外的本地素材未明确公开下载范围，保守标public:false。",
+    "duration_policy": "estimated_seconds=0为未估计标记，不声称实测零耗时。",
+    "acceptance_result": "仅技能/来源边界核验；设备、通知权限、目标账本、读回桥及许可证冲突未解决，无实际写账。",
+    "legacy_catalog_metadata": {
+      "prerequisites": [
+        {
+          "type": "connection",
+          "required": true,
+          "description": "账单来源App通知访问权限与钱迹等目标App接入及测试账号",
+          "readiness": "missing"
+        },
+        {
+          "type": "material",
+          "required": true,
+          "description": "用户授权测试账单、明确分类规则、隔离账本",
+          "readiness": "missing"
+        },
+        {
+          "type": "runtime",
+          "required": true,
+          "description": "Android通知事件提取、稳定去重键、账本读回connector",
+          "readiness": "未接入 Familiar"
+        },
+        {
+          "type": "device",
+          "required": true,
+          "description": "已授通知监听及所选采集权限的Android设备",
+          "readiness": "missing"
+        }
+      ],
+      "fixture": {
+        "prompt": null,
+        "files": [],
+        "expected": null,
+        "source_license": "未定位获准账单fixture，不生成替代通知。GPL-3.0仓库代码许可不涵盖设备截图、商标、样例消息等素材。"
+      },
+      "media": {
+        "status": "missing",
+        "run_id": null,
+        "blockers": [
+          "没有Android测试执行",
+          "没有连续录屏",
+          "上游图片和示例媒体另需授权"
+        ]
+      },
+      "blockers": [
+        "设备、权限和目标测试账本缺失",
+        "源码许可证头冲突待上游澄清",
+        "没有 Familiar 到Android真实读回路径"
+      ]
+    },
+    "validation": {
+      "frozen_core_catalog_validate": [],
+      "skills_validate": "included in frozen validator; passed",
+      "frozen_display_name_match": true,
+      "top_level_keys": [
+        "schema_version",
+        "entry",
+        "prerequisites",
+        "fixture",
+        "media",
+        "evidence"
+      ],
+      "checked_packages": 20
+    }
+  }
+}

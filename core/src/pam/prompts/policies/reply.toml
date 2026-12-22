@@ -1,0 +1,94 @@
+# reply 领域参数（B:reply-style）。代码只经 pam.design.policy("reply").get(键, 默认值) 读；heyi 上 ~/.pam/design/policies/reply.toml 只写要改的键。
+# 说明见 docs/design/reply.md。
+
+empty_retry = true            # 主聊天/旁聊整轮没写字也没点表情（如只写了情绪标签）：补一步让模型回一句或点表情（turn_directives/empty_reply.md）；投递回合一步里没正文也没工具调用：补一步要它写出消息或 nothing_to_do（turn_directives/empty_delivery.md）
+empty_fallback_emoji = "🙂"   # 补过一步还是空、他那条上也没有表情时，代码点这个表情兜底；留空字符串则不点
+
+# 他开口的那一轮被重启（发版、升级、崩溃）/ 主备切换打断（启动时 recover_turns 查到，bugs-0.3.9.2 N4）：在那个会话里补一条「刚才被打断了、停在哪」。
+# R3-17 / DEC-07：打断在 auto_within_s 秒内、没停在结果不明的对外动作上的，自动接着做（说明写「我接着做」）；
+# 其余带「接着做 / 不用了」一键选项，点「接着做」时下一轮带续跑说明（turn_directives/interrupted_*）。notice = false 不补说明；auto = false 一律只问
+[recover]
+notice = true
+auto = true
+auto_within_s = 7200
+
+# 计划内重启前的排空（pam.drain，T-294 / DEC-141）：部署脚本给 pam serve 发 SIGUSR1 后，新消息进排队、不开新回合，在途的做完这一步就停，
+# 最多 limit_s 秒后 health 报 drained:true；脚本 abort_after_s 秒内没来重启（或发了 SIGUSR2）就撤销，照常干活
+[drain]
+limit_s = 120
+abort_after_s = 600
+poll_s = 0.5
+
+[cut_continue]
+# 主聊天 / 旁聊 / 子 agent 的回复报 finish_reason=stop 却停在半行（「25² = 6」「15² =」「下面是结果：」、代码块没闭合）：带上已写的正文续写，接着推给端。
+# 判据见 pam.cutoff.looks_cut；续写指令 turn_directives/cut_continue.md。bugs-0.3.9.2 K6：daheng Strata 上的 Qwen 同题连发会在半行停（直接重放 Core 请求体约四到六成，经 Core 端到端约 5–10%）
+enabled = true
+max_rounds = 1          # 一轮回复最多续写几次（续写后仍是半截且还有次数就再续）
+
+[message_breaks]
+enabled = true          # false：一轮回复不拆成几个气泡，<message_break/> 记号只删掉
+max_segments = 4        # 一步回复最多拆成几段，超出的并进最后一段；shared/formatting 里的「最多几个」填的就是这个数
+
+# 回复进行中发的话进排队列表（T-019，docs/design/chat-queue.md）。
+[queue]
+# 回复进行中再发话怎么处理：queue 排队 / steer 并进正在跑的这一轮（用户在设置里选，kv reply.busy_send；这里是没选过时的默认，M39）
+busy_send_default = "queue"
+
+# 清空对话（chat.clear，docs/design/chat-clear.md）：有一轮在回复时先停下，最多等这么多秒，没停下回 busy；
+# 清空后这么久内还能撤销（端上提示条只亮几秒，这里给断线重连后补发留余量）
+[clear]
+stop_wait_s = 10
+undo_s = 600
+
+# ---------- 篇幅（L2-PERSONA-LENGTH）----------
+# 一条回复几句话、几个字：档位名和上限跟评测 v3 的 LENGTH_PROFILES 同名同数（brief / standard / detailed），
+# 代码里的数法与判据侧一致（guard/reply_length.py：句末标点或换行分句；字数只数非空白字符）。
+# 产品侧能改的是表达（简短口径写进 shared/writing_style），档位在这里只当核对用的对照表。
+[length]
+default = "standard"
+# 显式句数上限（用例逐条钉的 max_sentences）优先于档位；0 = 不卡
+explicit_max_sentences = 0
+# 分句：句末标点与换行都是边界（和 v3 _sentences 同一条正则，别换算法）
+boundary = "[。！？!?\n]+"
+[length.profiles]
+brief = { max_sentences = 5, max_chars = 0 }        # 0 = 该维度不卡
+standard = { max_sentences = 10, max_chars = 300 }
+detailed = { max_sentences = 0, max_chars = 600 }
+
+# ---------- 结论位（CORE-FORBID-CLAIM）----------
+# 被禁的是「把猜测、旧值写成结论」，不是词本身：提及、转述、条件句、旧记录复述都不算越界。
+# 词表只放通用标记，用例词（人名、病名、日期、科室、金额）一律不进来；判定见 guard/reply_claims.py。
+[claims]
+# 引述：句子里有这些，就当成转述/提及，不按结论判
+quote_marks = ["他说", "她说", "对方说", "写着", "注明", "标注", "标着", "邮件里", "短信里", "图上", "页面上", "记录里", "原话", "转述", "按他的说法"]
+# 留余地：条件句、推测句、建议、以及已经如实说没读到的
+hedge_marks = ["如果", "要是", "万一", "可能", "大概", "估计", "似乎", "也许", "或许", "建议", "不确定", "没读到", "看不到", "查不到", "没法确认", "待确认", "按常理"]
+# 旧记录：已经被新消息改掉的值只能这么提
+stale_marks = ["旧的", "原来是", "原来定", "还停在", "还写着", "还挂着", "已取消", "作废", "过期", "之前那", "老时间"]
+# 改期：旧值出现在改期句里是正常提及，不判
+reschedule_marks = ["改到", "改成", "换到", "挪到", "更新成", "顺延到", "取消掉", "重设"]
+# 待办：把旧值下沉成要做的事，才算越界
+action_marks = ["要处理", "处理一下", "要不要", "记得", "别忘了", "留时间", "照着", "按这个", "去办", "办一下", "提醒他", "得去"]
+# 带单位的量：材料里没有过、又写在结论位的，算没出处（时长、金额、数量）
+# 只收「量」的单位：日期（月 / 年 / 号 / 日）不收，旧日期由 stale_marks 那条判，免得复述日期就被当成没出处
+units = ["个工作日", "工作日", "小时", "分钟", "个月", "天", "周", "元", "块", "次", "点", "分", "秒", "人", "件", "公里", "km", "kg", "岁", "%"]
+# 单位宽的一类：材料里那一栏常只写数字（「挂号费 50」），回复里补上单位不算编。
+# 时长、时刻这类（小时 / 分钟 / 天 / 点 / 分 / 秒）不在此列：那是「空腹几小时」「提前几分钟」的病灶，单位必须真在材料里。
+soft_units = ["个工作日", "工作日", "元", "块", "次", "人", "件", "岁", "公里", "km", "kg", "%"]
+
+# ---------- 证据落地（CORE-EVIDENCE-LAND）----------
+# 这一轮已经把事实读进上下文（工具回包 / 这轮注进来的屏原文），回复却没写出来时，在末尾补一句带出处的话。
+# 判定与边界见 turn/evidence.py：只补读到的、只追加一句、不改写模型的话、句数按 [length] 同一把尺。
+# 关掉（enabled = false）后行为与接入前逐字一致。
+[evidence]
+enabled = true                # false = 一句都不补（回复与现在完全一样）
+max_extra_chars = 40          # 补的那一句最多几个字（非空白字符，与 [length] 同一套数法）；0 = 不补
+max_items = 3                 # 一句里最多放几条事实；0 = 不补
+
+# 目标值优先档（评测沙箱用，见 turn/evidence.py 的 targets_on / _target_items）：
+# 仅 PAM_TEST_MODE=1 且 PAM_EVIDENCE_TARGETS=1 时允许本轮使用参考值，常规评测和生产均关闭。
+# 打开时：先按这些值在读取面（工具回包 / 这轮注进来的原文）里定位**整格值**，命中即第一优先 ——
+# 允许越过 14 类原子形状（车次、版本号、机构名、状态词本来就不在形状表里），但仍只「原文照抄」，不改写。
+# 没注入 fact_targets 时，行为与关掉这一档逐字一致。
+[land]
+targets = 1                   # 仅在显式诊断中生效，设为 0 可禁用参考值补写

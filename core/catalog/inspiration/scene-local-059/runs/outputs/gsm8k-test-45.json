@@ -1,0 +1,1 @@
+{"final_answer": 104, "reasoning": "Monday: 5 articles. Tuesday is '2/5 times more' than Monday, i.e. 5 * (2/5) = 2 additional articles, so Tuesday = 5 + 2 = 7 articles. Wednesday = twice Tuesday = 2 * 7 = 14 articles. Total articles = 5 + 7 + 14 = 26. Each article takes 4 hours, so total hours = 26 * 4 = 104."}

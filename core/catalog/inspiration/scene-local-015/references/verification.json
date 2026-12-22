@@ -1,0 +1,64 @@
+{
+  "schema_version": "scene_local_015_verification_v1",
+  "skill_id": "scene-local-015",
+  "package_name": "具身控制试验场",
+  "verification_kind": "package_local_static_preflight_and_boundary_tests",
+  "verified_at": "2026-11-04",
+  "method_verified": [
+    "Independently pinned Matrix-Game 3.0 action mappings: forward=w/[1,0,0,0,0,0], left=a/[0,0,1,0,0,0], right=d/[0,0,0,1,0,0], no_op=q/[0,0,0,0,0,0].",
+    "Verified mouse input u/[0,0], mouse-before-key stdin ordering, and first/subsequent action frame counts of 57/40 against independent protocol literals.",
+    "Verified computed frame totals and schedules with distinct iteration counts 2, 7, 29, and 10000, plus action drift, template/frozen control gates, audit drift, duplicate JSON keys, and source hash mismatch behavior.",
+    "Verified static reports retain result status not_run, run_id null, and publish_state blocked; no action score or model outcome is produced."
+  ],
+  "tests": {
+    "command": "python3 -I -B -m unittest discover -s core/catalog/inspiration/scene-local-015/tests -v",
+    "result": "passed",
+    "passed": 9,
+    "failed": 0,
+    "model_or_environment_executed": false
+  },
+  "core_skill_validation": {
+    "validator": "pam.skills.Skills.validate",
+    "result": "passed",
+    "problems": []
+  },
+  "package_json_validation": {
+    "result": "passed",
+    "files_parsed_before_this_record_was_added": 6
+  },
+  "catalog_claim_review": {
+    "run_id": null,
+    "familiar_run_id": null,
+    "publish_state": "blocked",
+    "readiness": "research_only",
+    "run_enabled": false,
+    "show_enabled": false,
+    "recording": null,
+    "gif": null,
+    "review": "No fabricated run identifier, media, score, benchmark success, or Familiar integration claim found. The real template preflight reference was corrected to verification/template-preflight-rerun.json."
+  },
+  "actual_execution": {
+    "familiar_run": false,
+    "model_executed": false,
+    "gpu_touched": false,
+    "remote_job_submitted": false,
+    "recording_made": false,
+    "score": null
+  },
+  "publish_state": "blocked",
+  "readiness": "research_only",
+  "blockers": [
+    "No approved fixed initial observation, prompt, or public redistribution permission/de-identification review; public visibility is not redistribution permission.",
+    "The upstream Matrix-Game source snapshot is not readable here, so its audit hashes remain caller-supplied claims and source hashes were not verified.",
+    "Frozen manifest and complete frozen controls are missing; the available plan is a research template with 14 unresolved controls.",
+    "Independent future-state/event labels and a dedicated Matrix-Game action-correctness scorer with boundary review are missing.",
+    "No authorized remote execution/resource schedule, GPU0-idle confirmation, model run, or per-rollout logs/resource records were obtained.",
+    "The shared Core/Familiar market runner and Mac/web/Android task submission/result retrieval integration are not connected.",
+    "No accepted same-version Familiar run, independently checked result, continuous recording, or separately licensed demo GIF exists."
+  ],
+  "limitations": [
+    "These tests validate the package's static Matrix-Game action-plan contract only; they do not establish correct control behavior, benchmark validity, generalization, or improvement over a baseline.",
+    "The synthetic temporary bytes in unit tests are boundary-test inputs, not environment observations, benchmark fixtures, labels, or demo media.",
+    "No offline scorer, model run, Familiar integration, device control, or real-world embodied-control execution was tested."
+  ]
+}

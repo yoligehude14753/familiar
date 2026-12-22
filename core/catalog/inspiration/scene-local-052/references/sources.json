@@ -1,0 +1,55 @@
+{
+  "schema_version": 1,
+  "reviewed_on": "2026-11-04",
+  "frozen_id": "scene-local-052",
+  "frozen_records": [
+    {"path": "~/Documents/familiar-capability-research/additional-review/phase1-skill-contracts.json", "selector": "id=scene-local-052", "used": "one_job、workflow、三条 observable_acceptance、reuse_assets 与禁止公开边界"},
+    {"path": "~/Documents/familiar-capability-research/additional-review/phase1-skill-manifest.json", "selector": "id=scene-local-052", "used": "名称、摘要、知识工作分类及 evidence 有效性边界"},
+    {"path": "~/Documents/familiar-capability-research/additional-review/phase1-prerequisites.json", "selector": "id=scene-local-052", "used": "执行入口、独立判据、真实调用轨迹、授权材料与实录缺口"},
+    {"path": "~/Documents/familiar-capability-research/additional-review/phase1-display-names.json", "selector": "id=scene-local-052", "used": "冻结名称 上下文图回放验证台"}
+  ],
+  "method_sources": [
+    {
+      "url": "file://~/Documents/h3/artifacts/content-graph-20260904/context-graph-v4-final-size.json",
+      "license": "unknown",
+      "fields_read": ["source.last_committed_block", "source.committed_event_count", "contract", "profile", "requests.current.shape", "requests.graph.shape", "requests.graph.graph.heads", "size_comparison"],
+      "method": "同一来源快照下分别统计 current 与 graph 的 system/payload/total 字符和字节，体积统计与内容检查分离。适配时明确本脚本使用完整证据请求和回放图的 canonical JSON UTF-8 字节，而非声称复现历史大小。"
+    },
+    {
+      "url": "file://~/Documents/h3/artifacts/content-graph-20260904/context-graph-v4-size.json",
+      "license": "unknown",
+      "fields_read": ["source", "contract", "profile", "requests", "size_comparison"],
+      "method": "另一快照使用相同大小统计口径，说明须固定快照与请求版本，不能跨输入以压缩率代替一致性。"
+    },
+    {
+      "url": "file://~/Documents/h3/artifacts/content-graph-20260904/gm-current-v3-context-max.json",
+      "license": "unknown",
+      "fields_read": ["source", "contract", "profile", "requests.current.shape", "requests.current.result", "requests.graph.shape", "requests.graph.graph", "size_comparison"],
+      "method": "区分执行结果、请求形状与图 trace，历史 contract/profile 与新实现不可混报。"
+    },
+    {
+      "url": "file://~/Documents/h3/artifacts/content-graph-20260904/sonnet-v5-frozen-bundle.json",
+      "license": "unknown",
+      "fields_read": ["schema_version", "source", "profile", "requests.current.payload keys", "requests.graph.payload keys", "requests.graph.trace"],
+      "method": "冻结 current/graph 请求包，图 trace 单列 canonical/execution heads。payload 将 state_capsule、audience_known_facts、recent_events、branch_summaries 等事实与时间上下文分组。这里只适配来源时点、检查点与原文证据显式关联的方法，不复制 payload 内容。"
+    },
+    {
+      "url": "file://~/Documents/h3/artifacts/content-graph-20260904/sonnet-v5-strict-fail.json",
+      "license": "unknown",
+      "fields_read": ["source", "profile", "status", "categories.category", "categories.status", "categories.validation_errors"],
+      "method": "按 normal/absurd/crazy 分别保留状态和 validation_errors，严格失败记录包含 graph wire 单主语及不含名字约束。失败不由体积优势抵消。本脚本不移植剧情 wire 约束或复制模型输出。"
+    },
+    {
+      "url": "file://~/Documents/h3/artifacts/content-graph-20260904/sonnet-v5-strict-pass.json",
+      "license": "unknown",
+      "fields_read": ["source", "profile", "status", "categories.category", "categories.status", "categories.validation_errors"],
+      "method": "最终通过仍可能包含先前校验重试与连接失败，保留失败轨迹，不能只展示顶层成功状态。本机 checker 不执行服务重试，也不宣称重现历史模型结果。"
+    }
+  ],
+  "adaptation": {
+    "reused": ["冻结输入及来源时点", "分开报告请求大小和严格校验", "逐项记录失败并提供复跑入口"],
+    "new_local_contract": "冻结材料没有可公开的原文字符引用与因果标注夹具，因此 refs/requirements 是此次明确实现的本地输入契约，不冒称历史原生 schema 或移植其私有评分器。",
+    "not_copied": ["原始会话", "私有 payload", "剧情与角色内容", "模型响应", "凭据", "录屏或其他私有资产"],
+    "limitations": ["不判断自然语言蕴含", "不验证来源陈述真实性", "不发现未标注的隐含因果", "需要独立复核原始图和保留要求"]
+  }
+}

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 称呼（ui/NamingSettings.kt：设置 › 称呼 两栏）和「<分享人> 送的 token」；英文在 global/res/values/strings_naming.xml -->
+<resources>
+    <string name="nm_you_q">怎么称呼你</string>
+    <string name="nm_me_q">怎么称呼我</string>
+    <string name="nm_preview_fmt">以后我叫你「%1$s」，你可以叫我「%2$s」。</string>
+    <string name="nm_preview_noname_fmt">先不设称呼，你可以叫我「%1$s」。</string>
+    <string name="nm_save">保存</string>
+    <string name="nm_saved">已保存</string>
+    <string name="nm_loading">加载中…</string>
+    <string name="nm_settings">称呼</string>
+    <string name="nm_summary_fmt">我叫你「%1$s」，你叫我「%2$s」</string>
+    <string name="nm_summary_noname_fmt">你叫我「%1$s」，你的称呼还没设置</string>
+    <string name="shr_accept_added_from_fmt">已添加 %1$s 送的额度</string>
+    <string name="mdl_share_from_fmt">%1$s 送的额度</string>
+    <string name="mdl_share_friend">一位朋友送的额度</string>
+    <string name="set_rows_failed">设置列表没加载全，先显示常用项</string>
+</resources>

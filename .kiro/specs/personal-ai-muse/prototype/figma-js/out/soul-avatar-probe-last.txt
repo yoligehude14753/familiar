@@ -1,0 +1,1 @@
+成功。首轮执行无报错；返回值没有 `shots`，按要求跳过截图。结果已写入 [soul-avatar-probe-result.json](/Users/yoligehude/Documents/pam-wt-soul-avatar/.kiro/specs/personal-ai-muse/prototype/figma-js/out/soul-avatar-probe-result.json)。未修改源脚本或其他文件。

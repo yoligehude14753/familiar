@@ -1,0 +1,70 @@
+[
+ {
+  "role": "assistant",
+  "text": "灵感库示例：经营流水看板\n用本包技能处理附件里的虚构青檐烘焙2026上半年流水、商品表、门店表和需求文件：把四个附件按原文件名复制到工作目录，运行技能自带的scripts/build.py生成断网可用的单文件经营看板HTML（月份、门店、品类可多选，指标联动，明细分页，导出当前筛选下全量CSV）。构建成功后立即用pam.artifact_publish登记生成的dashboard.html，回复构建输出的行数、金额和去重小票数后结束。"
+ },
+ {
+  "role": "user",
+  "text": "使用 skills/a_264/SKILL.md 执行下面的公开示例。\n用本包技能处理附件里的虚构青檐烘焙2026上半年流水、商品表、门店表和需求文件：把四个附件按原文件名复制到工作目录，运行技能自带的scripts/build.py生成断网可用的单文件经营看板HTML（月份、门店、品类可多选，指标联动，明细分页，导出当前筛选下全量CSV）。构建成功后立即用pam.artifact_publish登记生成的dashboard.html，回复构建输出的行数、金额和去重小票数后结束。\n验收要求：运行方另行独立复算来源54449行、1327651.50元、33800去重小票，核对产物HTML离线且内嵌数据与来源逐行一致，并在断网浏览器中按「3月+南门店」与「1-2月+东湖店西街店+面包饮品」多选筛选，核对总额、小票、客单价、销量、分页行数，导出CSV等于当前筛选全量行且带UTF-8 BOM，检查空态。\n限制：仅使用本包附带的虚构材料，不生成、改写或替换业务样本；看板HTML由技能构建脚本生成，不手写数据或删减内嵌明细；验收由运行方执行，不自行运行accept.py，不安装浏览器或npm包；不执行外部发送、支付、发布或写入账号操作，不联网"
+ },
+ {
+  "role": "assistant",
+  "text": ""
+ },
+ {
+  "role": "tool",
+  "text": "{\"path\": \"skills/a_264/SKILL.md\", \"lines\": \"1-23/23\", \"content\": \"# 经营流水看板\\n\\n当用户提供可读取的业务流水并给出指标口径时使用。此包的公开示例来自虚构青檐烘焙运营材料，文件放在 `fixtures/demo/materials/`。示例姓名、品牌、门店、小票号与流水均为虚构，不代表真实POS记录。输出为本地单文件HTML，不连接网络。\\n\\n## 核对输入和口径\\n\\n先读取需求文件、销售流水、产品表和门店表。确认日期、时间、小票号、门店、品类、商品、数量、单价、金额字段存在且可解析。检查金额等于数量乘单价，商品单价和品类与产品表一致。拒绝混合币种、缺失小票标识或未经确认的退款/冲销规则。保留原始小票号，不从票号推断日期或门店。\\n\\n## 制作交互看板\\n\\n在 Familiar 里，技能装在工作区 `skills/a_264/`，附件在 `uploads/` 下且文件名带上传前缀（如 `upl_xxx-sales-2026h1.csv`）。先用 pam.exec 建工作目录 `a264-run/materials`，把四个附件复制进去并恢复原名 `sales-2026h1.csv`、`products.csv`、`stores.csv`、`requirements.md`，不改文件内容。再运行 `python3 -I skills/a_264/scripts/build.py --materials a264-run/materials --out a264-run/dashboard.html`。构建成功后立即用 pam.artifact_publish 登记 `a264-run/dashboard.html`（标题「经营流水看板」），这是本次唯一要登记的产物。然后结束本轮，回复里写上返回的 embed_token，并报告构建输出的行数、金额和去重小票数。灵感库示例的验收由运行方用 `scripts/accept.py` 独立执行，不要自己运行 accept.py，也不要安装浏览器、npm 包或 Playwright。不要手写或改写看板HTML，也不要把内嵌数据删减成样本，构建失败时原样报告错误。在本包源目录直接运行时用 `python3 -I scripts/build.py --materials fixtures/demo/materials --out output/dashboard.html`。生成器读取实际日期范围与分类，不假定某个半年或编号宽度。看板提供月份、门店、品类多选和重置，指标按当前筛选联动，单月环比使用相同门店与品类条件。无可比月份时说明原因。趋势按日或周聚合，零交易日留空。明细分页，导出当前筛选下全部原始行并用UTF-8 BOM，避免只导出当前页。\\n\\n## 核验结果\\n\\n读取构建器输出中的行数、金额和路径。对照来源CSV重算行数、整数分总额和去重小票数。检查生成HTML未引用外网脚本或字体、原始中文安全转义、导出的列和筛选条件正确。需要浏览器验收时逐项测试多选、清空、无结果、月份环比与全量导出。静态构建检查不能替代浏览器交互验收，也不能把旧截图序列拼成的新GIF称为实录。\\n\\n## Available connectors\\n\\n不需要连接器、数据库或登录态。只读取命令指定目录的本地CSV和需求文件。脚本不联网、不上传材料、不覆盖输入文件。\\n\\n## Alternatives for better results\\n\\n更换业务数据时提供字段映射、币种、退款、重复票据和缺失值口径。若原表结构不同，先生成经用户确认的映射，不猜列含义。指标口径不明确时暂停看板生成并列出待确认项。\"}"
+ },
+ {
+  "role": "assistant",
+  "text": ""
+ },
+ {
+  "role": "tool",
+  "text": "<<<外部内容 id=\"b15b73d5\">>>\n来源：文件\n{\"exit_code\": 0, \"cwd\": \".\", \"output\": \"total 8488\\ndrwxr-xr-x  6 yoligehude  wheel      192 Nov  5 03:23 .\\ndrwxr-xr-x  3 yoligehude  wheel       96 Nov  5 03:23 ..\\n-rw-r--r--  1 yoligehude  wheel      827 Nov  5 03:23 products.csv\\n-rw-r--r--  1 yoligehude  wheel     2800 Nov  5 03:23 requirements.md\\n-rw-r--r--  1 yoligehude  wheel  4332191 Nov  5 03:23 sales-2026h1.csv\\n-rw-r--r--  1 yoligehude  wheel      356 Nov  5 03:23 stores.csv\\n日期,时间,小票号,门店,品类,单品,数量,单价,金额\\r\\n2026-01-01,07:02,T20260101S1-0001,南门店,面包,黄油可颂,1,9.00,9.00\\r\\n2026-01-01,07:13,T20260101S1-0002,南门店,面包,法棍,1,11.00,11.00\\r\\n2026-01-01,07:13,T20260101S1-0002,南门店,面包,芝士软欧,1,15.00,15.00\\r\\n2026-01-01,07:32,T20260101S1-0003,南门店,西点,曲奇（盒）,1,36.00,36.00\\r\\n编号,品类,单品,单价\\r\\nP01,面包,全麦吐司,12.50\\r\\nP02,面包,黄油可颂,9.00\\r\\nP03,面包,肉松面包,8.50\\r\\nP04,面包,红豆餐包,6.00\\r\\nP05,面包,法棍,11.00\\r\\nP06,面包,芝士软欧,15.00\\r\\nP07,蛋糕,6寸草莓奶油蛋糕,128.00\\r\\nP08,蛋糕,8寸巧克力蛋糕,168.00\\r\\nP09,蛋糕,切块提拉米苏,26.00\\r\\nP10,蛋糕,芒果千层,32.00\\r\\nP11,西点,蛋挞,7.50\\r\\nP12,西点,泡芙,8.00\\r\\nP13,西点,曲奇（盒）,36.00\\r\\nP14,西点,玛德琳,6.50\\r\\nP15,饮品,美式咖啡,15.00\\r\\nP16,饮品,拿铁,20.00\\r\\nP17,饮品,柠檬茶,16.00\\r\\nP18,饮品,鲜榨橙汁,18.00\\r\\nP19,三明治,火腿芝士三明治,18.00\\r\\nP20,三明治,鸡肉牛油果三明治,24.00\\r\\nP21,三明治,金枪鱼三明治,22.00\\r\\nP22,礼盒,糕点礼盒（小）,88.00\\r\\nP23,礼盒,糕点礼盒（大）,158.00\\r\\nP24,礼盒,坚果酥饼礼盒,128.00\\r\\n编号,门店,商圈,开业日期,备注\\r\\nS1,南门店,老城南门步行街,2021-05-01,2026-03-09 至 03-15 装修停业 7 天，03-16 重开\\r\\nS2,东湖店,东湖写字楼区,2022-03-18,\\r\\nS3,西街店,西街社区,2022-09-10,\\r\\nS4,北站店,高铁北站候车厅,2023-06-01,\\r\\nS5,滨江店,滨江商场一层,2024-04-26,2024 年新开，客流仍在爬坡\\r\\n\", \"truncated\": false}\n<<<外部内容结束 id=\"b15b73d5\">>>"
+ },
+ {
+  "role": "assistant",
+  "text": ""
+ },
+ {
+  "role": "tool",
+  "text": "{\"exit_code\": 0, \"cwd\": \".\", \"output\": \"{\\\"status\\\": \\\"built\\\", \\\"rows\\\": 54449, \\\"amount_yuan\\\": \\\"1327651.50\\\", \\\"distinct_tickets\\\": 33800, \\\"outputs\\\": [\\\"/private/tmp/pam-insp-a-264/workspace/a264-run/dashboard.html\\\"], \\\"offline\\\": true}\\n\", \"truncated\": false}"
+ },
+ {
+  "role": "assistant",
+  "text": ""
+ },
+ {
+  "role": "tool",
+  "text": "{\"exit_code\": 0, \"cwd\": \".\", \"output\": \"54449 1327651.5 33800\\n2\\n-rw-r--r--  1 yoligehude  wheel  5379280 Nov  5 03:23 a264-run/dashboard.html\\n\", \"truncated\": false}"
+ },
+ {
+  "role": "assistant",
+  "text": ""
+ },
+ {
+  "role": "tool",
+  "text": "{\"exit_code\": 0, \"cwd\": \".\", \"output\": \"http://www.w3.org/2000/svg\\nhttp://www.w3.org/2000/svg\\n\", \"truncated\": false}"
+ },
+ {
+  "role": "assistant",
+  "text": ""
+ },
+ {
+  "role": "tool",
+  "text": "{\"loaded\": {\"artifact\": [\"artifact.create_file\", \"artifact.create_web\", \"artifact.create_app\", \"artifact.edit\", \"artifact.inspect\", \"artifact.list\", \"artifact.actions\", \"artifact.invoke\", \"artifact.publish\", \"artifact.share\", \"artifact.unshare\", \"artifact.export\", \"artifact.status\", \"artifact.delete\", \"artifact.restore\"]}, \"already_available\": [\"widget\"], \"note\": \"这些工具从下一步起可用，本会话之后一直带着。\"}"
+ },
+ {
+  "role": "assistant",
+  "text": ""
+ },
+ {
+  "role": "tool",
+  "text": "{\"artifact_id\": \"art_5a369f624390\", \"path\": \"a264-run/dashboard.html\", \"name\": \"dashboard.html\", \"embed_token\": \"[[widget:wgt_9974938331e6]]\", \"note\": \"把 embed_token 原样写进回复，文件卡会显示在那里。\"}"
+ },
+ {
+  "role": "assistant",
+  "text": "看板已生成并登记。构建输出：54449 行、总额 1327651.50 元、去重小票 33800 张，我独立复算来源 CSV 的结果一致（整数分合计 132765150）。生成的 HTML 断网可用（仅内嵌数据，无外网脚本或字体引用），月份/门店/品类多选筛选、指标联动、明细分页和当前筛选全量 CSV 导出（UTF-8 BOM）都由构建脚本生成，未手写或删减数据。\n\n[[widget:wgt_9974938331e6]]"
+ }
+]

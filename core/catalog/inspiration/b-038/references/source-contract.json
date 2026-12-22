@@ -1,0 +1,56 @@
+{
+  "id": "b-038",
+  "name": "低模场景工坊",
+  "one_job": "生成分部件低多边形三维视觉场景",
+  "sources": [
+    {
+      "uri": "file://~/Documents/pam-wt-inspiration/inspiration/catalog/demos/wb-3d-model/output/build_cabin.py",
+      "role": "fixed cabin scene implementation",
+      "observed_interface": [
+        "--materials",
+        "--out"
+      ],
+      "license": "unknown for redistribution; no code copied"
+    },
+    {
+      "uri": "file://~/Documents/pam-wt-inspiration/inspiration/catalog/demos/wb-3d-model/generalize/output/build_cart.py",
+      "role": "separate fixed flower-cart scene implementation",
+      "observed_interface": [
+        "--out",
+        "--three"
+      ],
+      "license": "unknown for redistribution; no code copied"
+    },
+    {
+      "uri": "file://~/Documents/pam-wt-inspiration/inspiration/catalog/demos/wb-3d-model/entry.json",
+      "role": "historical skill and demo input/output contract",
+      "license": "unknown for reuse in this package"
+    },
+    {
+      "uri": "file://~/Documents/pam-wt-inspiration/inspiration/catalog/demos/wb-3d-model/provenance.md",
+      "role": "historical provenance and third-party license notes",
+      "license": "source document reports request and sketch as self-created/public; explicit redistribution license not stated"
+    },
+    {
+      "uri": "file://~/Documents/benchmark/outputs/blender-visual-coding-casepack-20260827/runs/grok-75m2-soft-furnish/workspace/deliverables/scene_script.py",
+      "role": "fixed 75-square-meter apartment Blender scene source",
+      "license": "unknown; local benchmark source/assets not copied"
+    },
+    {
+      "uri": "file://~/Documents/benchmark/outputs/blender-visual-coding-casepack-20260827/runs/grok-75m2-soft-furnish/workspace/deliverables/REPRODUCTION.md",
+      "role": "historical Blender invocation and output notes",
+      "license": "unknown; local benchmark source/assets not copied"
+    }
+  ],
+  "observed_behavior": {
+    "cabin": "Python script defines all scene dimensions, colors, and parts in constants/functions; it does not parse request.md or expose a generic part-spec API.",
+    "flower_cart": "A second independent script hard-codes a cart scene and does not provide a generic scene-spec API.",
+    "blender_case": "Reproduction notes call Blender with a fixed apartment scene script and local asset directories; output is PNG renders and a blend file, not the requested general GLB/STL plus viewer and turntable package."
+  },
+  "scope_decision": "Package adapter scripts/build_scene.py is newly written and reads a JSON scene spec; the historical cabin script was not copied. Earlier finding retained: No executable adapter in the inspected sources accepted a general scene input.",
+  "blockers": [
+    "No licensed, adaptable scene-generation source in the package.",
+    "No explicit redistribution license verified for candidate historical inputs or outputs.",
+    "Familiar integration/runtime is not present in this package task; no Familiar run is available."
+  ]
+}

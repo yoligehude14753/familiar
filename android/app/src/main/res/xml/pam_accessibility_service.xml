@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 出处：nanoMuse android/src/android/app/src/main/res/xml/minis_accessibility_service.xml（GPL-3.0-or-later，commit f86708a）；
+     去掉 flagRequestTouchExplorationMode（会把整机切成「触摸浏览」，用户点一下只朗读不触发），改用 flagDefault 外加看不重要节点 -->
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accessibilityEventTypes="typeAllMask"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:accessibilityFlags="flagDefault|flagReportViewIds|flagRetrieveInteractiveWindows|flagIncludeNotImportantViews"
+    android:canPerformGestures="true"
+    android:canRetrieveWindowContent="true"
+    android:canTakeScreenshot="true"
+    android:canRequestFilterKeyEvents="false"
+    android:description="@string/hands_a11y_description"
+    android:summary="@string/hands_a11y_summary"
+    android:notificationTimeout="100" />

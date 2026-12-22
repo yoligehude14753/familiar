@@ -1,0 +1,34 @@
+# MCP 服务器配置示例（复制到 data_dir/mcp_servers.toml 后修改）
+# 三种传输方式：stdio（本地进程）、http（远程 HTTP JSON-RPC）、sse（Server-Sent Events）
+
+# 示例 1：stdio 传输（本地 npx 启动的 MCP server）
+[servers.example_stdio]
+transport = "stdio"
+command = "npx"
+args = ["-y", "@modelcontextprotocol/server-example"]
+timeout = 30  # 可选，默认 30 秒
+
+# 环境变量：password_file: 前缀从文件读取密钥（文件权限必须 0600）
+[servers.example_stdio.env]
+API_KEY = "password_file:~/.pam/secrets/example.key"
+DEBUG = "1"
+
+# 示例 2：http 传输（远程 MCP 服务）
+[servers.example_http]
+transport = "http"
+url = "https://mcp.example.com/rpc"
+timeout = 60
+
+# HTTP 请求头（也支持 password_file: 前缀）
+[servers.example_http.headers]
+Authorization = "password_file:~/.pam/secrets/bearer.token"
+Content-Type = "application/json"
+
+# 示例 3：sse 传输（Server-Sent Events）
+[servers.example_sse]
+transport = "sse"
+url = "https://mcp.example.com/events"
+timeout = 45
+
+[servers.example_sse.headers]
+X-API-Key = "password_file:~/.pam/secrets/sse_key.txt"

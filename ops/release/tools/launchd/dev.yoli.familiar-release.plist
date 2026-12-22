@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Familiar 自动发版：每天 12:00/17:00/23:00 固定批次跑 release_auto.sh（批次见 status/release-schedule.md）。用 LaunchAgent（gui 会话）而不是 cron：cron 读不到钥匙串里的 gh token 和 Developer ID 证书。安装见 install_release_agent.sh -->
+<plist version="1.0"><dict>
+  <key>Label</key><string>dev.yoli.familiar-release</string>
+  <key>ProgramArguments</key><array>
+    <string>/bin/bash</string><string>/Users/yoligehude/Documents/pam-muse-ref/tools/release_auto.sh</string>
+  </array>
+  <key>StartCalendarInterval</key><array><dict><key>Hour</key><integer>12</integer><key>Minute</key><integer>0</integer></dict><dict><key>Hour</key><integer>17</integer><key>Minute</key><integer>0</integer></dict><dict><key>Hour</key><integer>23</integer><key>Minute</key><integer>0</integer></dict></array>
+  <key>StandardOutPath</key><string>/Users/yoligehude/.pam/logs/release.log</string>
+  <key>StandardErrorPath</key><string>/Users/yoligehude/.pam/logs/release.log</string>
+  <key>ProcessType</key><string>Background</string>
+</dict></plist>

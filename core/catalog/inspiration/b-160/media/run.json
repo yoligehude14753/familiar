@@ -1,0 +1,26 @@
+{
+  "catalog_id": "b-160",
+  "run_id": "insrun_aa7e42fef291",
+  "session_id": "ses_ad6edff8b8d1",
+  "status": "needs_user",
+  "error": "产物已生成，尚未按 fixture.acceptance 验收",
+  "outputs": [
+    {
+      "artifact_id": "art_a4f3ce2d0519",
+      "title": "项目管理工具对比：青檐设计工作室选型",
+      "kind": "web_static",
+      "created_at": 1793769009.393559
+    }
+  ],
+  "elapsed_seconds": null,
+  "recorded_at": "2026-11-04T12:50:26+0800",
+  "recording_kind": "actual_run",
+  "note": "GIF 首次导出因字体路径失败，用同一次运行的原始录像重新导出；done_at 由录像末尾的固定收尾时长推算",
+  "video": "demo.mp4",
+  "gif": "demo.gif",
+  "poster": "poster.png",
+  "source_seconds": 1216.4,
+  "gif_fast_segment_s": 1206.9,
+  "gif_speedup": 83.23,
+  "gif_realtime_tail_s": 9.5
+}

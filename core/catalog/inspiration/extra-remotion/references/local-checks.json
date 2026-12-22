@@ -1,0 +1,18 @@
+{
+  "checked_at": "2026-11-03T20:49:51.579340+00:00",
+  "scope": "Local package checks. Unit-test data is not a demo fixture. No Familiar or specialist engine execution.",
+  "skills_validator": {
+    "problems": []
+  },
+  "catalog_checks": {
+    "problems": [],
+    "frozen_name": "数据动画工作室",
+    "frozen_market_category": "多模态",
+    "publish_state": "blocked"
+  },
+  "unit_tests": {
+    "returncode": 0,
+    "stdout": "",
+    "stderr": "test_detects_declared_project_without_rendering (test_inspect_project.ProjectInspectionTest.test_detects_declared_project_without_rendering) ... ok\ntest_non_remotion_project_is_not_detected (test_inspect_project.ProjectInspectionTest.test_non_remotion_project_is_not_detected) ... ok\ntest_duplicate_names_are_rejected (test_prepare_chart_data.ChartDataTest.test_duplicate_names_are_rejected) ... ok\ntest_nonfinite_value_is_rejected (test_prepare_chart_data.ChartDataTest.test_nonfinite_value_is_rejected) ... ok\ntest_stable_rank_and_total_are_computed_without_rendering (test_prepare_chart_data.ChartDataTest.test_stable_rank_and_total_are_computed_without_rendering) ... ok\n\n----------------------------------------------------------------------\nRan 5 tests in 0.014s\n\nOK\n"
+  }
+}

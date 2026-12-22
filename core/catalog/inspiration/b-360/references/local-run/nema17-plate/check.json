@@ -1,0 +1,180 @@
+{
+  "build123d": "0.10.0",
+  "ezdxf": "1.4.2",
+  "spec": "nema17-mount-plate.json",
+  "dimensions": [
+    {
+      "name": "plate width",
+      "value_mm": 60.0
+    },
+    {
+      "name": "plate height",
+      "value_mm": 60.0
+    },
+    {
+      "name": "screw spacing x",
+      "value_mm": 31.0
+    },
+    {
+      "name": "screw spacing y",
+      "value_mm": 31.0
+    },
+    {
+      "name": "frame hole spacing",
+      "value_mm": 48.0
+    },
+    {
+      "name": "pilot diameter",
+      "value_mm": 22.5
+    },
+    {
+      "name": "screw diameter",
+      "value_mm": 3.4
+    },
+    {
+      "name": "frame hole diameter",
+      "value_mm": 5.5
+    }
+  ],
+  "step_check": {
+    "solids": 1,
+    "valid": true,
+    "volume_mm3": 15592.794,
+    "expected_volume_mm3": 15592.794,
+    "bbox_mm": [
+      60.0,
+      60.0,
+      5.0
+    ],
+    "holes_found": [
+      [
+        -24.0,
+        0.0,
+        5.5
+      ],
+      [
+        -15.5,
+        -15.5,
+        3.4
+      ],
+      [
+        -15.5,
+        15.5,
+        3.4
+      ],
+      [
+        0.0,
+        0.0,
+        22.5
+      ],
+      [
+        15.5,
+        -15.5,
+        3.4
+      ],
+      [
+        15.5,
+        15.5,
+        3.4
+      ],
+      [
+        24.0,
+        0.0,
+        5.5
+      ]
+    ],
+    "holes_expected": [
+      [
+        -24.0,
+        0.0,
+        5.5
+      ],
+      [
+        -15.5,
+        -15.5,
+        3.4
+      ],
+      [
+        -15.5,
+        15.5,
+        3.4
+      ],
+      [
+        0.0,
+        0.0,
+        22.5
+      ],
+      [
+        15.5,
+        -15.5,
+        3.4
+      ],
+      [
+        15.5,
+        15.5,
+        3.4
+      ],
+      [
+        24.0,
+        0.0,
+        5.5
+      ]
+    ],
+    "holes_match": true,
+    "volume_match": true
+  },
+  "dxf_check": {
+    "dxf_version": "AC1027",
+    "units": 4,
+    "circles": [
+      [
+        -24.0,
+        0.0,
+        5.5
+      ],
+      [
+        -15.5,
+        -15.5,
+        3.4
+      ],
+      [
+        -15.5,
+        15.5,
+        3.4
+      ],
+      [
+        0.0,
+        0.0,
+        22.5
+      ],
+      [
+        15.5,
+        -15.5,
+        3.4
+      ],
+      [
+        15.5,
+        15.5,
+        3.4
+      ],
+      [
+        24.0,
+        0.0,
+        5.5
+      ]
+    ],
+    "line_count": 760,
+    "entities_by_layer": {
+      "DIMENSIONS": 380,
+      "NOTES": 1470,
+      "OUTLINE": 11
+    },
+    "hole_circles_present": true
+  },
+  "outputs_sha256": {
+    "nema17-mount-plate.step": "0b2413a04810f3fa39beaed57b6c402939dbe491ac8a2a9405973901426cbafa",
+    "nema17-mount-plate.dxf": "ada1956d5c2590b518d7f452539c86201313c82ff83b43096b3001e986be3197",
+    "nema17-mount-plate.svg": "a33f95fdc07e1daa218cb81e5d89672ab6244dd6369b450add2a949627473a91"
+  },
+  "status": "passed"
+}

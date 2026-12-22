@@ -1,0 +1,6 @@
+{
+  "passenger_reviewed": false,
+  "itinerary_reviewed": false,
+  "seat_and_fare_reviewed": false,
+  "user_confirmed": false
+}

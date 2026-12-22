@@ -1,0 +1,26 @@
+{
+  "total_action_frames": {
+    "computed": 497,
+    "formula": "57 + 40*(12-1)",
+    "matches_report": true,
+    "matches_plan_frame_contract": true
+  },
+  "planned_rollouts": {
+    "computed": 24,
+    "formula": "4 variants x 3 seeds x 2 repetitions",
+    "matches_report": true
+  },
+  "prompt_sha256": {
+    "computed": "f1478d767627f1c7a880e9ca3af04e1985eb01fdcfd1c08935dcb67b80a24295",
+    "matches_plan_frozen_controls": true
+  },
+  "initial_image_sha256": {
+    "computed": "87b14de8b36af3bdca346a2c95241bb245cf132aba7b3c6e4c397d4ac17a046a",
+    "matches_plan_frozen_controls": true
+  },
+  "report_static_status": "passed",
+  "report_source_check_status": "hash_verified",
+  "report_publish_state": "blocked",
+  "source_root_verification": "--source-root tmp/preflight_root (reconstructed from attached source files; README.md and LICENSE.txt fetched from the audited upstream commit 51913b2bfa78a6d54de912b8348b1d318f4d36e2 to satisfy audit hash checks)",
+  "no_model_execution": true
+}

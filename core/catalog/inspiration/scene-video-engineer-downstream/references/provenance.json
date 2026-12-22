@@ -1,0 +1,72 @@
+{
+  "inspected_at": "2026-11-03T20:42:55.530887+00:00",
+  "sources": [
+    {
+      "url": "https://github.com/YosysHQ/picorv32",
+      "commit": "ef203c2b0a3fb793280f5114941416c425c5b461",
+      "license": "ISC",
+      "copied_as_fixture": true,
+      "files": {
+        "PICORV32-LICENSE.txt": "041ebc727233e5bf096dd41260cbb81014d3d29ca007a15f3b1807d4e9ff288e",
+        "change-de92ce54.json": "d52018ee077e5051d5c16ef0c51de4c907ed005e62ea2099908acf1abff24f86",
+        "hx8kdemo.v": "1a56db283b929f75df7c654419f916f01197c235886eb46efa9dec63baae5d4c",
+        "icebreaker.v": "f672d5e2a16b5b13c45ab57eff61b1bb6ad81cdb2d5ae7a37a08e51de8c9b451",
+        "picorv32.v": "0836050971b3c6cdd28ac3b1e5719a67fb645161912bef1e472e63995ceb0622",
+        "picosoc.v": "86a1693c4844a0d11353e7524f38303d86be7aaf6ee82be2769c87e21b7b7be8",
+        "simpleuart.v": "6b970be4255ef5f951f80a3b0cb27f73844df94349f4e4460bc4dbc4bb49ca1b",
+        "spimemio.v": "3bbd69ef9d49ba82d0fb952a8ca68d0360f6ad4b0bb2aa55e5f1ce1744a7188e",
+        "picosoc/Makefile -> picosoc-Makefile.txt": "568c90c1c173c7fc2571a6b3269e35dc581e546b2fcb311afe817865b885361c"
+      },
+      "method": "gh api into a fresh mktemp dir, inspected before copy, downloaded 2026-11-04. change-de92ce54.json is the commit API response reduced to sha, message, date, url and patch."
+    },
+    {
+      "source": "file://~/Downloads/%E5%9C%BA%E6%99%AF%E6%BC%94%E7%A4%BA%E8%A7%86%E9%A2%91/%E5%B7%A5%E7%A8%8B%E5%B8%88.mp4",
+      "exists": true,
+      "license": "unknown",
+      "public": false,
+      "copied_as_fixture": false,
+      "adaptation": "Original instructions and minimal read-only adapters. No source code or media copied.",
+      "sha256": "1d6771a30236f5373f2a1a3ae74a17edd8dea8abe7f74d5d5882c7333074fc6c",
+      "bytes": 133488971,
+      "inspection": "ffprobe metadata only, narrative source not simulation fixture",
+      "ffprobe_exit": 0,
+      "ffprobe": {
+        "programs": [],
+        "stream_groups": [],
+        "streams": [
+          {
+            "codec_name": "hevc",
+            "codec_type": "video",
+            "width": 1280,
+            "height": 720,
+            "r_frame_rate": "30/1"
+          },
+          {
+            "codec_name": "aac",
+            "codec_type": "audio",
+            "r_frame_rate": "0/0"
+          }
+        ],
+        "format": {
+          "duration": "163.515011"
+        }
+      }
+    }
+  ],
+  "public_assets": [
+    "fixtures/change-de92ce54.json",
+    "fixtures/expected-result.json",
+    "fixtures/picorv32.v",
+    "fixtures/picosoc.v",
+    "fixtures/simpleuart.v",
+    "fixtures/spimemio.v",
+    "fixtures/hx8kdemo.v",
+    "fixtures/icebreaker.v",
+    "fixtures/picosoc-Makefile.txt",
+    "fixtures/PICORV32-LICENSE.txt"
+  ],
+  "license_boundary": "No explicit grant for public redistribution was verified. Do not infer license from local existence or public availability.",
+  "package_authored": {
+    "fixtures/expected-result.json": "fc7c5cd062388f3cb7ce86f6704fb9c080ab20835eb1478dcc5246a3513f6bff"
+  }
+}

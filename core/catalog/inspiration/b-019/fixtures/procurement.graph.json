@@ -1,0 +1,73 @@
+{
+  "title": "采购流程",
+  "direction": "TD",
+  "reviewed_by": "用户逐项核对（fixture 依据 process-policy.md 第一节）",
+  "nodes": [
+    {
+      "id": "P1",
+      "label": "P1 需求提出 · 需求部门经办人 · 期望到货日前至少 5 个工作日提交",
+      "shape": "rect",
+      "source": "fixtures/process-policy.md 表格行 P1"
+    },
+    {
+      "id": "P2",
+      "label": "P2 审批 · 小额 部门负责人，大额 总经理 · 收到申请后 1 个工作日内",
+      "shape": "diamond",
+      "source": "fixtures/process-policy.md 表格行 P2"
+    },
+    {
+      "id": "P3",
+      "label": "P3 询比价 · 行政专员 · 审批通过后 3 个工作日内",
+      "shape": "rect",
+      "source": "fixtures/process-policy.md 表格行 P3"
+    },
+    {
+      "id": "P4",
+      "label": "P4 下单 · 行政专员 · 比价确认后 1 个工作日内",
+      "shape": "rect",
+      "source": "fixtures/process-policy.md 表格行 P4"
+    },
+    {
+      "id": "P5",
+      "label": "P5 验收 · 需求部门经办人 + 行政专员 · 到货后 2 个工作日内",
+      "shape": "rect",
+      "source": "fixtures/process-policy.md 表格行 P5"
+    },
+    {
+      "id": "P6",
+      "label": "P6 付款 · 待确认 · 收到发票和验收单后 5 个工作日内",
+      "shape": "rect",
+      "source": "fixtures/process-policy.md 表格行 P6",
+      "pending": true
+    }
+  ],
+  "edges": [
+    {
+      "from": "P1",
+      "to": "P2"
+    },
+    {
+      "from": "P2",
+      "to": "P3",
+      "label": "通过"
+    },
+    {
+      "from": "P3",
+      "to": "P4"
+    },
+    {
+      "from": "P4",
+      "to": "P5"
+    },
+    {
+      "from": "P5",
+      "to": "P6"
+    },
+    {
+      "from": "P2",
+      "to": "P1",
+      "label": "驳回",
+      "style": "dashed"
+    }
+  ]
+}

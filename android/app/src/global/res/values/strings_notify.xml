@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 系统通知文案（specs/notifications-delivery.md §9）。“点开 / 打开 Familiar”指 App，写死，不用 app_name；锁屏公开版说的是助理，用 identity 名字（%1$s）。notif_lock_open 也是 app-lock 旧通知按钮被拦下的文字（app-lock 直接用它，没有另一份）。 -->
+<resources>
+    <string name="ch_proactive">Proactive results</string>
+    <string name="reminder_title">Reminder</string>
+    <string name="ch_reminder">Reminders</string>
+    <string name="ch_approval_desc">Things that need your OK, like sending a text for you, a payment or a new device signing in. Shows a banner and plays a sound.</string>
+    <string name="ch_reminder_desc">Reminders you asked Familiar to set. When due they pop up, ring, light the screen and show their text on the lock screen.</string>
+    <string name="ch_msg_desc">Replies you asked Familiar to tell you about, and things that need you to step in. Goes to the notification shade with a sound, no banner.</string>
+    <string name="ch_proactive_desc">Urgent things Familiar brings up on its own. Everything else it finds stays inside Familiar.</string>
+    <string name="ch_task_results_desc">Reminders you scheduled with Familiar. Other scheduled task results stay inside Familiar.</string>
+    <string name="ch_node_desc">Confirmations and notes while Familiar works on this phone, like opening an app or a text draft.</string>
+    <string name="ch_conn_desc">Keeps Familiar connected so messages arrive in the background. Silent with no status bar icon. Turning it off doesn\'t affect other notifications.</string>
+    <string name="ch_task_results">Scheduled task results</string>
+    <string name="ch_group_notify">Notifications</string>
+    <string name="ch_group_bg">Background</string>
+    <string name="fgs_title">Familiar</string>
+    <string name="fgs_running">Connected. Messages arrive in the background</string>
+    <string name="notif_act_payment">Payment</string>
+    <string name="me">You</string>
+    <string name="reply_not_sent">Couldn\'t send. Open Familiar to try again.</string>
+    <string name="notif_payment_each">Payment · open to review before approving</string>
+    <string name="reply_unsure">It may not have sent. Open Familiar to check.</string>
+    <string name="approval_already_handled">This approval has already been handled</string>
+    <string name="public_message">New message from %1$s</string>
+    <string name="public_approval">%1$s needs your approval</string>
+    <string name="notif_lock_open">App lock is on. Open Familiar to continue.</string>
+    <string name="summary_line_fmt">%1$s: %2$s</string>
+    <string name="f_merchant">Merchant</string>
+    <string name="push_level_title">What to notify me about</string>
+    <string name="push_level_all">Tasks, reminders, and important messages</string>
+    <string name="push_level_blocked">Only items needing your attention</string>
+    <string name="push_level_off">In-app only</string>
+    <string name="push_level_foot">Applies to all devices</string>
+    <string name="push_level_failed">Couldn\'t change it. Try again later.</string>
+    <!-- Output preference (docs/design/output-format.md), on the Reply preferences page -->
+    <string name="output_pref_title">Output preference</string>
+    <string name="output_pref_cards">Long reports as web pages</string>
+    <string name="output_pref_documents">Long reports as Word files</string>
+    <string name="output_pref_foot">Short results still use cards. Applies to all devices.</string>
+    <string name="output_feed_sync">Sync results to Feed</string>
+    <string name="feed_open_full">Open full text</string>
+    <string name="feed_back_to_chat">Back to conversation</string>
+</resources>

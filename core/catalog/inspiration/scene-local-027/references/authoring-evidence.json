@@ -1,0 +1,106 @@
+{
+  "purpose": "原适配与来源核查细节，仅作生产证据，不是可执行fixture或 Familiar 运行记录",
+  "schema_migration": "冻结v1 catalog结构对齐；保持未运行、未核公开许可和媒体缺失的真实状态",
+  "authoring": {
+    "entry": {
+      "id": "scene-local-027",
+      "name": "同题视频模型对比台",
+      "skill": "skill.yaml",
+      "body": "SKILL.md",
+      "category": "Media",
+      "one_job": "对比多模型同题视频结果",
+      "publish_state": "blocked"
+    },
+    "prerequisites": [
+      {
+        "name": "同题同版本提示词、参考素材及生成参数",
+        "status": "missing"
+      },
+      {
+        "name": "逐条原片与可核查来源",
+        "status": "private_reference_only"
+      },
+      {
+        "name": "本地连续播放与审看片段记录",
+        "status": "not_run"
+      },
+      {
+        "name": "独立比较规则和公开素材许可",
+        "status": "missing"
+      }
+    ],
+    "fixture": {
+      "status": "blocked",
+      "source_path": "~/Desktop/worldcup-5model-shootout",
+      "files": [
+        {
+          "path": "COMPARISON_5UP.mp4",
+          "sha256": "c4dbf08eaa38024560328e91219766bc0f3d9f1cef3a1967ad9b43eacb2f9d4b"
+        },
+        {
+          "path": "COMPARISON_5x6.png",
+          "sha256": "60144845c866fc2f69ec73412f44b9d8268e8c9de5c0a64e9ef1d66e16b46030"
+        },
+        {
+          "path": "KEYFRAME_REVIEW_GRID.png",
+          "sha256": "ad5fd818fae92f25a51355a423dccbd62d87c587946762c13e80ccb40bbf741c"
+        },
+        {
+          "path": "cogvideox_5b_30s.mp4",
+          "sha256": "5f3906b2cd2a1d7a3bc482c8805e15ee1ea368b5558b8a66bec4920de3cc2ecc"
+        },
+        {
+          "path": "hunyuan_1_5_30s.mp4",
+          "sha256": "03006423f43f0ba4d61693621f243640bf391e77af2362093fe203ca97803963"
+        },
+        {
+          "path": "ltx_2_3_30s.mp4",
+          "sha256": "6b113ab1210cf00abec60595bfd63de3865e525ab030d0bd5d6b70f15d297efe"
+        },
+        {
+          "path": "skyreels_v2_30s.mp4",
+          "sha256": "dd5d9cb7f589904635136b8fa18b4ad96440cf01e4f1d344a1dea80289adff56"
+        },
+        {
+          "path": "wan_2_2_30s.mp4",
+          "sha256": "90836ff6f935a566b9ce3c9e3f35046ac9c50c7c4c33b4ed2a16258372dd0d0e"
+        }
+      ],
+      "use": "private method reference only",
+      "license": "unknown",
+      "reason": "源目录无许可/来源清单；不复制媒体，不将历史视频用作 demo。"
+    },
+    "media": {
+      "gif": null,
+      "status": "blocked",
+      "reason": "没有本技能同版本实际运行和连续播放验收的录屏。"
+    },
+    "verification": {
+      "state": "blocked",
+      "checks": [
+        {
+          "check": "检查目录与许可清单",
+          "status": "passed",
+          "result": "存在成片和抽帧图，未发现 LICENSE、NOTICE、provenance 或 manifest。"
+        },
+        {
+          "check": "为目录内参考媒体计算 SHA-256",
+          "status": "passed",
+          "result": "哈希列于 fixture.files。"
+        },
+        {
+          "check": "同题逐条连续审看",
+          "status": "not_run",
+          "result": "任务/参数对照、公开授权与连续审片入口均未核实。"
+        },
+        {
+          "check": "Familiar 集成运行",
+          "status": "not_run",
+          "run_id": null
+        }
+      ],
+      "generalization": "not_run",
+      "familiar_run_id": null
+    }
+  }
+}

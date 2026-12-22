@@ -1,0 +1,117 @@
+{
+  "scope": "work copy only",
+  "source_manifest": {
+    "ColorPick_mac.zip": "ebad3e9e231478b3d05b57d5d7da283a141ae37d126d4b7443f3cd614db428d5",
+    "NDA_signed.docx": "c26ba8ff6881393eec521fa346fefc61cf4d6fab565d91ee39afa75426270526",
+    "notes.txt": "f379ee680d7fdec7454cab1dbab29859064389b4d538a6db8ba79f949c46310e",
+    "合同终版(2).docx": "4856ae68ec93391e66e489078b5cafdc9b85167f0d88a3329bb6ea8675bb768b",
+    "合同终版.docx": "cc9d2c8e2580d019110963e9e6f6d3c8a3e4b6970ed9e0ea2aba6597073befa2",
+    "新建 Microsoft Word 文档.docx": "415f367d36f2cf452c61dd3061278b3515ad74269f845ad5426be1dd9dc2f412",
+    "新建文本文档.txt": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "未命名文档.docx": "cefd14aa208a8a7b4eaaeaf7ebb88b9287e51d532d29836610563a76b6e707cd",
+    "流水.xlsx": "998f4dea2bebae70795eb1bdc01fa4d787e8c7d2e35de476c7a12df3137bf520",
+    "补充协议.docx": "a6021076442fbdf5af8dcc9067f34c6e96bf0058cb9f13b9257453d1f0fe8925",
+    "需求.docx": "38dc8859d7d600a39018eaa9a88cef690643f9f1d98c0afd6e42792bff079dcd"
+  },
+  "moves": [
+    {
+      "source": "ColorPick_mac.zip",
+      "sha256": "ebad3e9e231478b3d05b57d5d7da283a141ae37d126d4b7443f3cd614db428d5",
+      "size": 697,
+      "content_excerpt": "",
+      "duplicate_paths": [],
+      "destination": "安装包/ColorPick_mac.zip",
+      "reason": "取色器软件 ColorPick 的 mac 安装包"
+    },
+    {
+      "source": "NDA_signed.docx",
+      "sha256": "c26ba8ff6881393eec521fa346fefc61cf4d6fab565d91ee39afa75426270526",
+      "size": 36987,
+      "content_excerpt": "保密协议 披露方：山岚茶饮（虚构）　接收方：小禾设计工作室（虚构） 一、保密信息：新品配方、门店扩张计划、未发布的品牌素材 二、保密期限：自签署之日起 2 年 三、违约责任：接收方泄密应赔偿实际损失 签署日期：2026 年 10 月 8 日 （演示文件，人名、公司、金额均为虚构）",
+      "duplicate_paths": [],
+      "destination": "合同协议/NDA_signed.docx",
+      "reason": "正文是山岚茶饮与小禾工作室的保密协议"
+    },
+    {
+      "source": "notes.txt",
+      "sha256": "f379ee680d7fdec7454cab1dbab29859064389b4d538a6db8ba79f949c46310e",
+      "size": 194,
+      "content_excerpt": "图库会员（虚构站点 picstock.example）\n账号：demo_user\n密码：已改，见密码管理器\n会员到期：2026-12-31\n已下载授权图：PS-000123、PS-000456（山岚提案用）\n",
+      "duplicate_paths": [],
+      "destination": "notes.txt",
+      "reason": "内容是图库会员账号信息，按确认回复留在原地由用户自己处理"
+    },
+    {
+      "source": "合同终版(2).docx",
+      "sha256": "4856ae68ec93391e66e489078b5cafdc9b85167f0d88a3329bb6ea8675bb768b",
+      "size": 36991,
+      "content_excerpt": "包装设计服务合同（终版） 甲方：北枝烘焙（虚构）　乙方：小禾设计工作室（虚构） 一、服务内容：秋季礼盒外包装 1 款、手提袋 1 款 二、费用：合计人民币 12,000 元，分两期支付 三、交付：2026 年 11 月 20 日前交付印刷文件 四、打样费用由甲方承担 （演示文件，人名、公司、金额均为虚构）",
+      "duplicate_paths": [],
+      "destination": "合同协议/合同终版(2).docx",
+      "reason": "正文是北枝烘焙包装设计服务合同（终版），与合同终版.docx 内容不同，两份都保留、不改名"
+    },
+    {
+      "source": "合同终版.docx",
+      "sha256": "cc9d2c8e2580d019110963e9e6f6d3c8a3e4b6970ed9e0ea2aba6597073befa2",
+      "size": 37082,
+      "content_excerpt": "品牌 VI 设计服务合同（终版） 甲方：山岚茶饮（虚构）　乙方：小禾设计工作室（虚构） 一、服务内容：品牌标志、标准色、标准字、名片与杯套应用，共 12 项 二、费用：合计人民币 36,000 元，签约后付 50%（18,000 元），终稿交付后付 50% 三、交付：2026 年 12 月 15 日前交付终稿源文件 四、知识产权：尾款结清后著作财产权归甲方 五、修改：每项含 3 轮修改，超出另计 （演示文件，人名、公司、金额均为虚构）",
+      "duplicate_paths": [],
+      "destination": "合同协议/合同终版.docx",
+      "reason": "正文是山岚茶饮品牌 VI 设计服务合同（终版），属合同类"
+    },
+    {
+      "source": "新建 Microsoft Word 文档.docx",
+      "sha256": "415f367d36f2cf452c61dd3061278b3515ad74269f845ad5426be1dd9dc2f412",
+      "size": 36951,
+      "content_excerpt": "竞品调研笔记 调研对象（均为虚构）：林间茶事、青柠研究所、白露茶铺 林间茶事：杯套大字标，辨识度高但偏土 青柠研究所：荧光绿，年轻但和山岚调性不符 白露茶铺：米色纸杯 + 细线图标，最接近山岚想要的感觉 （演示文件，人名、公司、金额均为虚构）",
+      "duplicate_paths": [],
+      "destination": "项目资料/新建 Microsoft Word 文档.docx",
+      "reason": "正文是竞品调研笔记（林间茶事、青柠研究所、白露茶铺）"
+    },
+    {
+      "source": "新建文本文档.txt",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0,
+      "content_excerpt": "",
+      "duplicate_paths": [],
+      "destination": "新建文本文档.txt",
+      "reason": "空文件（0 字节），按确认回复留在原地、不删除"
+    },
+    {
+      "source": "未命名文档.docx",
+      "sha256": "cefd14aa208a8a7b4eaaeaf7ebb88b9287e51d532d29836610563a76b6e707cd",
+      "size": 37130,
+      "content_excerpt": "9-10 月报销单 报销人：林小禾（虚构）　部门：设计 用途：客户拜访交通、打印、软件订阅 日期 事项 金额 09-27 作品集打印装订 216.00 10-15 云存储年费 299.00 10-21 网约车 46.50 10-21 停车费 40.00 合计 601.50 （演示文件，人名、公司、金额均为虚构）",
+      "duplicate_paths": [],
+      "destination": "报销与流水/未命名文档.docx",
+      "reason": "正文是 9-10 月报销单（合计 601.50 元），名字看不出内容"
+    },
+    {
+      "source": "流水.xlsx",
+      "sha256": "998f4dea2bebae70795eb1bdc01fa4d787e8c7d2e35de476c7a12df3137bf520",
+      "size": 5870,
+      "content_excerpt": "账户：示例银行 尾号 0000（虚构） 交易日期 摘要 收入 支出 余额 2026-10-01 期初 24310 2026-10-03 工位租金 1280 E3+IF(C4=\"\",0,C4)-IF(D4=\"\",0,D4) 2026-10-08 山岚茶饮 定金 3000 E4+IF(C5=\"\",0,C5)-IF(D5=\"\",0,D5) 2026-10-09 青禾文具 258 E5+IF(C6=\"\",0,C6)-IF(D6=\"\",0,D6) 2026-10-12 字库商城 字体授权 680 E6+IF(C7=\"\",0,C7)-IF(D7=\"\",0,D7) 2026-10-15 云栈网络 云存储 299 E7+IF(C8=\"\",0,C8)-IF(D8=\"\",0,D8) 2026-10-16 北枝烘焙 设计费 6000 E8+IF(C9=\"\",0,C9)-IF(D9=\"\",0,D9) 2026-10-18 山野小馆 餐费 328 E9+IF(C10=\"\",0,C10)-IF(D10=\"\",0,D10) 2026-10-20 电费 146.3 E10+IF(C11=\"\",0,C11)-IF(D11=\"\",0,D11) 2026-10-21 快行出行 46.5 E11+IF(C12=\"\",0,C12)-IF(D12=\"\",0,D12) 2026-10-21 停车费 40 E12+IF(C13=\"\",0,C13)-IF(D13=\"\",0,D13) 2026-10-24 图库会员 399 E13+IF(C14=\"\",0,C14)-IF(D14=\"\",0,D14) 2026-10-27 手机话费 88 E14+IF(C15=\"\",0,C15)-IF(D15=\"\",0,D15) 2026-10-30 山岚茶饮 VI 首期款 18000 E15+IF(C16=\"\",0,C16)-IF(D16=\"\",0,D16) 2026-10-31 利息 3.12 E16+IF(C17=\"\",0,C17)-IF(D17=\"\",0,D17)",
+      "duplicate_paths": [],
+      "destination": "报销与流水/流水.xlsx",
+      "reason": "正文是银行账户交易流水"
+    },
+    {
+      "source": "补充协议.docx",
+      "sha256": "a6021076442fbdf5af8dcc9067f34c6e96bf0058cb9f13b9257453d1f0fe8925",
+      "size": 36960,
+      "content_excerpt": "VI 设计服务合同补充协议 甲方：山岚茶饮（虚构）　乙方：小禾设计工作室（虚构） 一、原合同终稿交付日由 2026 年 12 月 15 日延至 2026 年 12 月 31 日 二、新增门店菜单设计，费用 3,000 元，按报价确认单执行 三、其余条款按原合同执行 （演示文件，人名、公司、金额均为虚构）",
+      "duplicate_paths": [],
+      "destination": "合同协议/补充协议.docx",
+      "reason": "正文是山岚茶饮 VI 合同的补充协议"
+    },
+    {
+      "source": "需求.docx",
+      "sha256": "38dc8859d7d600a39018eaa9a88cef690643f9f1d98c0afd6e42792bff079dcd",
+      "size": 36929,
+      "content_excerpt": "山岚茶饮 品牌升级需求 品牌：山岚茶饮（虚构），门店 6 家 目标人群：20 到 30 岁上班族 关键词：山野、清爽、不土 需要：新标志、标准色、杯套与外卖袋 不要：大面积深绿、毛笔字 （演示文件，人名、公司、金额均为虚构）",
+      "duplicate_paths": [],
+      "destination": "项目资料/需求.docx",
+      "reason": "正文是山岚茶饮品牌升级客户需求"
+    }
+  ]
+}

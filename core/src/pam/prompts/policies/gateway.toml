@@ -1,0 +1,55 @@
+# 入口层的上限：每个方法的超时 / 回包体积、每条连接的在途请求数与发送队列、入口层后台任务总数、隧道流空闲时间（pam.limits）。
+# 上限一律真拦（M60 删了过渡开关 enforce）：超了回 timeout / too_large / overloaded 或断开那一条连接，并记日志和计数（/v1/health 带令牌可见 limits 段）。
+# 数值只在这个文件里改：按 kind 的默认值见下，个别方法要更小或更大的上限，在文件末尾加 [method."方法名"]（timeout_s / max_resp_bytes）。
+# Route 上只留 shrink（回包超限时减半的参数名）和 max_inflight（这个方法同时只许几个），不再写超时和体积。
+# 运行时覆盖：<数据目录>/design/policies/gateway.toml，只写要改的键，改完下一次请求就生效。
+
+[limits]
+conn_max_inflight = 200         # 每条连接同时在处理的请求数；超了直接回 overloaded、不再起任务
+background_max = 512            # 入口层后台任务总数（jobs/bg.py 里属主 gateway 的在账条数）
+send_queue_max = 2000           # 每条连接待发送的帧数；满了：可丢的帧丢最旧的，不可丢的断开这条连接让端重连重放
+send_timeout_s = 30             # 一帧写出去超过这么久：断开这条连接
+stream_idle_s = 300             # 隧道里一条流这么久没有数据：RESET 这一条流，不动整条连接
+shrink_default_limit = 50       # 响应过大要缩小分页、而请求没带 limit 时，按这个当原值再减半
+log_burst = 5                   # 每类超限日志每 10 秒最多记几条（计数不受影响）
+# 这台 Familiar 上最多同时有几台登录着的设备（identity/auth.py:_check_device_room）：到上限时新设备先要求移除一台。
+# 以前没有上限：本机回环直放 + 还没有主人的窗口期能无限铸 device_secret，每枚都是一台永久设备。
+devices_max_per_host = 16
+
+# 传输连接（X41）：没有 https 入口时大文件走的第二条加密连接，只开隧道、不收请求、不进在线设备。预算和聊天连接分开。
+[bulk]
+ticket_ttl_s = 60               # bulk.ticket 的票据有效期，只能用一次
+idle_s = 60                     # 传输连接没有流、没有帧这么久：自动关
+window_mb = 4                   # 隧道每条流领先未确认的回应体字节（聊天连接固定 1 MB）
+max_streams = 8                 # 一条传输连接上同时开几条流
+req_buf_mb = 64                 # 一条流上请求体最多攒多少 MB
+conn_max = 16                   # 同时开着几条传输连接（和聊天连接分开数；中继 worker.js 的传输连接上限同为 16）
+tickets_max = 8                 # 一台设备手里最多几张没用的票据
+
+[relay]
+chat_queue_max = 256            # 经中继的聊天连接：入站队列帧数，满了断开这一条
+bulk_queue_max = 1024           # 经中继的传输连接：入站队列帧数（单条消息 ≤ 70 KB），满了断开这一条，端按续传会话重连
+
+[kind.read]
+timeout_s = 180
+max_resp_bytes = 16777216
+
+[kind.write]
+timeout_s = 600
+max_resp_bytes = 16777216
+
+[kind.stream]
+timeout_s = 0                   # 0 = 不设超时，由回合自己的停止机制管
+
+# 手机任务里 Core 替手机等用户 / 等审批的两个回调（等待数值都在 phone/phone_use.py 开头 ASK_WAIT_S / HANDOVER_WAIT_S / PARK_S / REPLY_MARGIN_S，启动期 deadline_problems 校验这里不短于它们）：RPC 上限不能比 Core 自己的等待短，否则 RPC 先被掐、手机反复重发同一问（11-19 phone.task.ask 600 秒被掐、问句等 15 分钟）。
+# 数值 ≥ phone_use 里 max(ASK_WAIT_S, HANDOVER_WAIT_S, PARK_S) + REPLY_MARGIN_S（1860）/ 审批等待（600）+ REPLY_MARGIN_S，tests/test_phone_stop_anywhere.py 守着
+[method."phone.task.ask"]
+timeout_s = 2400
+
+[method."phone.task.approve"]
+timeout_s = 900
+
+# 方法级覆盖示例（默认不写）：
+# [method."sessions.list"]
+# timeout_s = 60
+# max_resp_bytes = 4194304

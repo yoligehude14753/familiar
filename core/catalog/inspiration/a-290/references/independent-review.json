@@ -1,0 +1,57 @@
+{
+  "skill_id": "a-290",
+  "review_date": "2026-11-04",
+  "review_type": "independent_static_and_lightweight_checks",
+  "status": "blocked",
+  "publish_state": "blocked",
+  "frozen_contract": {
+    "path": "~/Documents/familiar-capability-research/additional-review/phase1-skill-contracts.json",
+    "id": "a-290",
+    "full_entry_read": true,
+    "file_sha256": "2d5af3f46ec8268297344d5eff55e21f9501965c47bfe0c01854d33ddf1f6478",
+    "assessment": "候选集合容量、配额、去重、种子复现、答案独立核验和实际 A4 PDF 检查均被准确设为工作步骤或验收要求，当前均无业务执行证据。冻结来源许可逐件为 unknown，未将自制来源表或字体许可声明扩大到历史 PDF/代码。"
+  },
+  "checks": [
+    {
+      "command": "python3 -I -B -c 'import sys,json,hashlib; from pathlib import Path; root=Path(\"~/Documents/personal-ai-muse/.claude/worktrees/charming-rosalind-b02b2c\"); sys.path.insert(0,str(root/\"core/src\")); from pam.skills import Skills; from pam.yamlish import loads\nfor sid in (\"a-286\",\"a-100\",\"a-290\"):\n p=root/\"core/catalog/inspiration\"/sid; files=sorted(f for f in p.rglob(\"*\") if f.is_file() and f.name!=\"independent-review.json\"); errors=Skills.validate(loads((p/\"skill.yaml\").read_text()),(p/\"SKILL.md\").read_text()); docs={f.relative_to(p).as_posix():json.loads(f.read_text()) for f in files if f.suffix==\".json\"}; assets=docs[\"assets/manifest.json\"][\"assets\"]; hashes=[hashlib.sha256(Path(a.get(\"source\",a.get(\"path\"))).read_bytes()).hexdigest()==a[\"sha256\"] for a in assets]; cat=docs[\"catalog.json\"]; demo=docs[\"examples/demo/manifest.json\"]; whitespace=[str(f.relative_to(p)) for f in files if any(l.rstrip()!=l for l in f.read_text().splitlines())]; scripts=[str(f.relative_to(p)) for f in files if f.suffix in (\".py\",\".sh\",\".js\",\".ts\") or f.is_symlink()]; state=cat[\"publish_state\"]==\"blocked\" and cat[\"verification\"][\"status\"]==\"not_run\" and cat[\"verification\"][\"familiar_run_id\"] is None and cat[\"media\"][\"gif\"] is None and not cat[\"fixture\"][\"materials\"] and demo[\"fixture\"] is None and demo[\"familiar_run_id\"] is None; print(json.dumps({\"id\":sid,\"files\":len(files),\"validation_errors\":errors,\"json_count\":len(docs),\"source_hashes_checked\":len(hashes),\"source_hashes_matched\":sum(hashes),\"blocked_state_consistent\":state,\"scripts_or_symlinks\":scripts,\"whitespace_errors\":whitespace},ensure_ascii=False)); assert not errors and all(hashes) and state and not scripts and not whitespace'",
+      "exit_code": 0,
+      "result_for_this_id": {
+        "files_excluding_review": 10,
+        "validation_errors": [],
+        "json_count": 5,
+        "source_hashes_checked": 8,
+        "source_hashes_matched": 8,
+        "blocked_state_consistent": true,
+        "scripts_or_symlinks": [],
+        "whitespace_errors": []
+      },
+      "scope": "本工作树 Skills.validate、JSON 解析、assets manifest 引用文件哈希、阻塞字段一致性及包内执行脚本/空白检查。只证明静态包检查，不证明出题、运算或 PDF 渲染。"
+    }
+  ],
+  "source_review": {
+    "observed": [
+      "历史 provenance 分别声称错题表和学校样式自制、虚构，也注明练习要求改写自无许可 WorkBuddy prompt。冻结 prerequisites 对精确材料许可仍为 unknown；当前包只引用原路径与哈希，不把来源说明当正式批准。",
+      "历史 make_worksheet.py 固定 20 道题、减 2 至 9 配额、退位减法候选空间、错题表文件名、标题和提示，并依赖 openpyxl 与 Playwright/Chromium。它不是任意年级/知识点的通用生成器；包未复制或执行。",
+      "当前模板支持输入范围、配额、seed、候选谓词、答案与打印检查记录，但模板字段和指令本身不是抽题、正确性、重现或渲染的运行证据。",
+      "字体 OFl 声明不能自动授权历史 PDF 中所有内容；旧 PDF/GIF 未审片且其对应关系、许可未确认。"
+    ],
+    "public_fixture_approved": false,
+    "public_media_approved": false
+  },
+  "catalog_honesty": "catalog 与 demo manifest 均为 blocked，fixture/materials 为空，Familiar run_id 和 GIF/media 为 null。范围配额、答案、种子重现、第二套输入、实际 A4 渲染及公开许可均 not_run 或 blocked；没有将历史 HTML/PDF/GIF 描述为本次成果。",
+  "scripts_and_generalization": {
+    "packaged_scripts_or_adapters": [],
+    "historical_script_assessed": "make_worksheet.py 限于固定退位减法题型及题量/配额/示例文案；未迁移或运行，未据此声称通用。",
+    "generalization_status": "blocked: 固定 fixture 许可与第二套独立许可输入未齐，未执行抽题"
+  },
+  "changes": [],
+  "unverified": [
+    "逐项公开许可和固定 fixture 批准",
+    "第二套独立许可输入上的候选空间、配额和去重验收",
+    "逐题独立答案及种子可复现性",
+    "实际 PDF 输出、A4 尺寸、字体、分页和裁切审查",
+    "Familiar 目标路由真实运行与 run_id",
+    "历史 GIF 审片、录制来源、当前版本对应关系及公开许可"
+  ],
+  "operations": "仅新增本 ID 独立审查记录；未修改其他 ID 或共享目录，未生成假输入/PDF/GIF，未安装、部署、commit 或 push。"
+}

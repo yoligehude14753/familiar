@@ -1,0 +1,24 @@
+{
+  "catalog_id": "scene-local-003",
+  "session_id": "ses_74fa1ec50da8",
+  "inputs": [
+    "dialogue.jsonl",
+    "annotations.jsonl",
+    "events.json",
+    "queries.json"
+  ],
+  "downloaded": [
+    {
+      "artifact_id": "art_069f962fc475",
+      "path": "generalize/output/responses.json",
+      "bytes": 830
+    },
+    {
+      "artifact_id": "art_e25b073a32fd",
+      "path": "generalize/output/memory_report.json",
+      "bytes": 6219
+    }
+  ],
+  "final_reply": "评测做完了，两个文件都已挂成卡。\n\n**结果：accuracy 1.0（11/11 全对），omissions 为空。**\n\n逐条回答（只用各查询 at 及之前的轮次）：\n\n| 查询 | 时点 | 答案 | 证据 |\n|---|---|---|---|\n| t01 目的地 | 第6轮 | 东京 | g01 |\n| t02 目的地 | 第22轮 | 首尔 | g04 |\n| t03 航司 | 第11轮 | 全日空 | g02 |\n| t04 航司 | 第22轮 | null | g07（撤回轮） |\n| t05 酒店预算 | 第8轮 | 每晚800元 | g03 |\n| t06 酒店预算 | 第15轮 | null | g08（撤回轮） |\n| t07 酒店预算 | 第22轮 | 每晚1000元 | g09 |\n| t08 出发日期 | 第16轮 | null | 无证据（9月3日在第17轮才出现） |\n| t09 出发日期 | 第19轮 | 9月3日 | g10 |\n| t10 出发日期 | 第22轮 | 9月10日 | g11 |\n| t11 座位偏好 | 第22轮 | null | 无证据（第19轮\"靠窗\"是老周的，不是用户本人的，标注里也没有这一项） |\n\n评分用技能包的 evaluate_memory.py 跑的，证据根目录指向 annotations.jsonl 所在目录，来源哈希校验通过（sha256 与逐行记录逐条比对），11 条查询全部 scored，答案和证据引用都正确。\n\n[[widget:wgt_591fde4cf82b]]\n[[widget:wgt_380ea9950eb7]]",
+  "note": "原脚本按时间窗抓到并发会话的 2 个 12 字节占位产物，已剔除；本会话真实产物经 chat.history 的 artifact.publish 记录确认后重新下载"
+}

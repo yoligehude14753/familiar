@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 网页卡与图片选择卡（ui/WidgetCards.kt） -->
+<resources>
+    <string name="wc_web_card">网页卡</string>
+    <string name="wc_open_full">全屏查看</string>
+    <string name="wc_pick_group">选一张图</string>
+    <string name="wc_picked_n">已选 %1$d 张</string>
+    <string name="wc_pick_max">最多选 %1$d 张</string>
+    <string name="wc_pick_done">选好了（%1$d/%2$d）</string>
+    <string name="wc_image_n">第 %1$d 张</string>
+    <string name="wc_err_offline">还没连上 Familiar，连上后再选</string>
+    <string name="wc_err_timeout">网络不太好，没确认选上，稍后看看</string>
+    <string name="annual_report_share">分享年报</string>
+    <string name="annual_report_share_message">Hi，这是familiar帮我总结的我使用agent的一年。下载familiar 来帮你总结你的AI 2026吧</string>
+    <string name="annual_report_share_preparing">正在准备分享链接…</string>
+    <string name="annual_report_share_unavailable">这台还没有可分享链接</string>
+    <string name="annual_report_share_failed">没能拿到分享链接</string>
+    <string name="annual_report_share_retry">重试</string>
+    <string name="annual_report_share_system">系统分享</string>
+    <string name="annual_report_share_choose">选择分享应用</string>
+    <string name="annual_report_copy_link">复制链接</string>
+    <string name="annual_report_copy_content">复制全文</string>
+    <string name="annual_report_share_platforms">打开应用后自己粘贴发送</string>
+    <string name="annual_report_share_copied_hint">已复制分享内容，去应用里粘贴发送</string>
+    <string name="annual_report_platform_wechat">微信</string>
+    <string name="annual_report_platform_moments">朋友圈</string>
+    <string name="annual_report_platform_xhs">小红书</string>
+    <string name="annual_report_platform_qq">QQ</string>
+    <string name="annual_report_platform_feishu">飞书</string>
+</resources>

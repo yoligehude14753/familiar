@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Services page MCP server issues (ui/ConnectorIssue.kt; same wording as web lib/connectorIssue.ts) -->
+<resources>
+    <string name="cn_issue_sdk_missing">Not started: missing a dependency, please update Familiar</string>
+    <string name="cn_issue_config">Not started: the config has no command or URL</string>
+    <string name="cn_issue_secret_file">Not started: can\'t read the key file in the config</string>
+    <string name="cn_issue_command_not_found">Not started: can\'t find the start command</string>
+    <string name="cn_issue_timeout">Not started: timed out while starting</string>
+    <string name="cn_issue_unreachable">Not started: can\'t reach the server URL</string>
+    <string name="cn_issue_handshake">Not started: the server didn\'t respond properly</string>
+    <string name="cn_issue_start_other">Not started: the server failed, see the log for details</string>
+    <string name="cn_issue_needs_login">Sign in once to use this service</string>
+    <string name="cn_issue_disconnected">Disconnected: the server exited or the connection dropped</string>
+    <string name="cn_issue_dup_server">Not loaded: same name as \"%1$s\"</string>
+    <string name="cn_issue_no_tools">Not loaded: this server doesn\'t offer any tools</string>
+    <string name="cn_issue_dup_and_failed">%1$d tools not loaded because of duplicate names, and %2$d more failed to load</string>
+    <string name="cn_issue_dup_tools">%1$d tools not loaded because of duplicate names</string>
+    <string name="cn_issue_failed_tools">%1$d tools couldn\'t be loaded</string>
+    <string name="cn_issue_other">Something went wrong, see the log for details</string>
+</resources>

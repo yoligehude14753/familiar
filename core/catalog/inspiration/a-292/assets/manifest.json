@@ -1,0 +1,11 @@
+{
+  "id": "a-292",
+  "source_assets": "../catalog.json#/fixture/inputs",
+  "license_evidence": "../references/sources.md",
+  "copied_assets": [],
+  "public_approved_assets": [],
+  "transformations": [],
+  "private_or_internal_exclusions": ["answer_key.json", "_make_materials.py"],
+  "public_state": "blocked",
+  "reason": "Source provenance declares the three inputs self-made and public, but no current-version demo output or reviewed recording is included."
+}

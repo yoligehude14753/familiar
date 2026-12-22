@@ -1,0 +1,15 @@
+{
+  "execution_kind": "local_adapter",
+  "familiar_run_id": null,
+  "inputs": {
+    "orders_2024-10_2026-09.csv": "b5a60906abcae4be595043fcf34c6bf6295403e18ce6eb869cd8a8306e017c2b",
+    "products.csv": "d122deae2e86cd022caeb8decf55104fe3d903cd52a2aee5b6a1d68564dd4dc4",
+    "shop_notes.md": "fa76f2fc5af5bc8f63cfacc92f8f26c446ba379e158561a00cdc20deea9acb7d"
+  },
+  "outputs": [
+    "analysis.json",
+    "clean.csv",
+    "cleaning-decisions.json",
+    "report.md"
+  ]
+}

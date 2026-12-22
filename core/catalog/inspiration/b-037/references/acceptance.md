@@ -1,0 +1,3 @@
+# Acceptance
+
+Compare every key dimension to the measured request and declared tolerance. Confirm closed mesh, consistent winding and a sensible positive volume. Rebuild the STL from the same source and parameters. Record the model units, material, printer constraints, orientation and unsupported assumptions. A generic mesh metric does not prove fit or strength. No physical-print claim is allowed without an actual measured print. Any other part shape or solid-format requirement needs an appropriate configured CAD engine.

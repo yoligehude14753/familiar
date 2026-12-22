@@ -1,0 +1,257 @@
+{
+ "catalog_id": "b-286",
+ "status": "familiar_demo_verified",
+ "executions": [
+  {
+   "command": "core/.venv/bin/python -I core/catalog/inspiration/b-286/scripts/analyze_sales.py --materials core/catalog/inspiration/b-286/examples/demo/materials --out core/catalog/inspiration/b-286/evidence/local --as-of 2026-10-08",
+   "exit_code": 0,
+   "outputs": [
+    "evidence/local/analysis.json",
+    "evidence/local/clean.csv",
+    "evidence/local/cleaning-decisions.json",
+    "evidence/local/report.md",
+    "evidence/local/receipt.json"
+   ],
+   "observed": {
+    "raw_rows": 3117,
+    "duplicates_removed": 42,
+    "test_rows_removed": 2,
+    "clean_rows": 3073,
+    "clean_orders": 2672,
+    "current_sales_cny": "362236.00",
+    "current_refunds_cny": "12553.00",
+    "prior_sales_cny": "325684.00",
+    "prior_refunds_cny": "13014.00",
+    "familiar_run_id": null
+   }
+  },
+  {
+   "command": "core/.venv/bin/python -I core/catalog/inspiration/b-286/scripts/analyze_sales.py --materials core/catalog/inspiration/b-286/examples/demo/materials --out core/catalog/inspiration/b-286/evidence/quarterly-variant --current 2026-04-01 2026-06-30 --prior 2025-04-01 2025-06-30 --as-of 2026-10-08",
+   "exit_code": 0,
+   "outputs": [
+    "evidence/quarterly-variant/analysis.json",
+    "evidence/quarterly-variant/clean.csv",
+    "evidence/quarterly-variant/cleaning-decisions.json",
+    "evidence/quarterly-variant/report.md",
+    "evidence/quarterly-variant/receipt.json"
+   ],
+   "observed": {
+    "current_sales_cny": "98138.00",
+    "prior_sales_cny": "86772.00",
+    "same_input_different_period_result": true,
+    "familiar_run_id": null
+   }
+  }
+ ],
+ "passed_checks": [
+  "fixture source files copied with SHA-256 match",
+  "all three input files declared self-authored and public-use allowed",
+  "source rows reconcile 3117 - 42 - 2 = 3073",
+  "clean sales totals recalculate from output detail",
+  "period parameter variant changes values and reads same licensed input",
+  "no gross margin or conversion claims",
+  "Familiar Skills.validate returns no errors"
+ ],
+ "blockers": [
+  "No charts or complete print-layout report generated"
+ ],
+ "not_verified": [
+  "cross-platform launch",
+  "real recording and public media review"
+ ],
+ "review_verification": {
+  "commands": [
+   {
+    "command": "python3 -I core/catalog/inspiration/b-286/scripts/analyze_sales.py --materials core/catalog/inspiration/b-286/examples/demo/materials --out core/catalog/inspiration/b-286/evidence/local --as-of 2026-10-08",
+    "exit_code": 0,
+    "observed": "3117 raw, 42 duplicates and 2 test rows removed, 3073 clean rows, 2672 orders, current sales 362236.00 CNY, prior sales 325684.00 CNY; local_adapter receipt has familiar_run_id null"
+   },
+   {
+    "command": "python3 -I core/catalog/inspiration/b-286/scripts/analyze_sales.py --materials core/catalog/inspiration/b-286/examples/demo/materials --out core/catalog/inspiration/b-286/evidence/quarterly-variant --current 2026-04-01 2026-06-30 --prior 2025-04-01 2025-06-30 --as-of 2026-10-08",
+    "exit_code": 0,
+    "observed": "input period parameters changed current/prior sales to 98138.00/86772.00 CNY; same fixture hash, recalculated values"
+   },
+   {
+    "command": "python3 -I -c with Skills.validate for all four assigned packages",
+    "exit_code": 0,
+    "observed": "b-286 returned no validation errors"
+   },
+   {
+    "command": "core/.venv/bin/python -I -m pytest -q core/tests/test_inspiration_productivity_a_004.py core/tests/test_inspiration_productivity_b_286.py core/tests/test_inspiration_productivity_scope_auto_accounting.py core/tests/test_inspiration_productivity_v_match_ledgers.py",
+    "exit_code": 0,
+    "observed": "7 passed in final rerun; period parameters and modified order price each recalculate totals; the mutation copy changed current sales by unit price delta times quantity and changed the input SHA-256"
+   }
+  ],
+  "source_license": "Fixture provenance supports public use of the three fictional inputs; package adapter was independently authored. Historical method/source and generated media have separate, unresolved redistribution status.",
+  "familiar_run_id": null,
+  "status_remains": "blocked"
+ },
+ "catalog_v1_migration": {
+  "contract": "proto/CONTRACT.md 内容包schema冻结v1（2026-11-04读取）",
+  "source_records": [
+   "references/source-review.json",
+   "references/work-contract.json",
+   "evidence/acceptance.json"
+  ],
+  "previous_publish_state": "blocked",
+  "previous_skill_ref": "b-286/SKILL.md",
+  "result_publish_state": "blocked",
+  "inspiration_run_id": null,
+  "inspiration_verified": false,
+  "media": null,
+  "fixture_selection": "existing_files_only",
+  "public_policy": "仅REA上游MIT源码文件标public:true；可对外的本地素材未明确公开下载范围，保守标public:false。",
+  "duration_policy": "estimated_seconds=0为未估计标记，不声称实测零耗时。",
+  "acceptance_result": "3117-42-2=3073行、2672订单；本期362236/上期325684；季度参数变化通过。图表/完整打印报告与 Familiar 未完成。",
+  "legacy_catalog_metadata": {
+   "prerequisites": [
+    {
+     "type": "material",
+     "required": true,
+     "description": "授权订单行CSV、商品CSV和业务口径说明",
+     "readiness": "demo材料已复制并核哈希"
+    },
+    {
+     "type": "runtime",
+     "required": true,
+     "description": "Python 3标准库，本地计算无需安装依赖"
+    },
+    {
+     "type": "connection",
+     "required": true,
+     "description": "真实 Familiar Agent运行需要可用模型provider与隔离会话"
+    },
+    {
+     "type": "device",
+     "required": true,
+     "description": "能访问所选文件的本地执行设备"
+    }
+   ],
+   "fixture": {
+    "prompt": "比较2025-10至2026-09与前12个月的销售、净销售、商品、地区、渠道和退款，区分事实与假设。",
+    "files": [
+     "examples/demo/materials/orders_2024-10_2026-09.csv",
+     "examples/demo/materials/products.csv",
+     "examples/demo/materials/shop_notes.md"
+    ],
+    "expected": {
+     "raw_rows": 3117,
+     "duplicates": 42,
+     "test_rows": 2,
+     "clean_rows": 3073,
+     "orders": 2672,
+     "current_sales": "362236.00",
+     "prior_sales": "325684.00"
+    },
+    "source_license": "自制且可对外，逐文件SHA和许可证据见references/source-review.json"
+   },
+   "media": {
+    "status": "missing",
+    "run_id": null,
+    "blockers": [
+     "旧GIF是成品拼接",
+     "缺本次 Familiar 真实录屏"
+    ]
+   },
+   "blockers": [
+    "尚未通过 Familiar Agent和artifact路径",
+    "图表和完整打印版报告未实现或验证"
+   ]
+  },
+  "fixture_sha256": {
+   "examples/demo/materials/orders_2024-10_2026-09.csv": "b5a60906abcae4be595043fcf34c6bf6295403e18ce6eb869cd8a8306e017c2b",
+   "examples/demo/materials/products.csv": "d122deae2e86cd022caeb8decf55104fe3d903cd52a2aee5b6a1d68564dd4dc4",
+   "examples/demo/materials/shop_notes.md": "fa76f2fc5af5bc8f63cfacc92f8f26c446ba379e158561a00cdc20deea9acb7d"
+  },
+  "validation": {
+   "frozen_core_catalog_validate": [],
+   "skills_validate": "included in frozen validator; passed",
+   "frozen_display_name_match": true,
+   "top_level_keys": [
+    "schema_version",
+    "entry",
+    "prerequisites",
+    "fixture",
+    "media",
+    "evidence"
+   ],
+   "checked_packages": 20
+  }
+ },
+ "familiar_demo_attempts": [
+  {
+   "attempt": 1,
+   "timestamp": "2024-11-04T13:53:00",
+   "command": "cd core && PW_MODULE=~/.npm/_npx/e41f203b7505f1fb/node_modules/playwright .venv/bin/python scripts/inspiration_demo_run.py b-286 --port 18937 --timeout 1200",
+   "run_id": "insrun_fbd9a91c93c5",
+   "session_id": "ses_053fe9dc4d04",
+   "status": "failed",
+   "error": "LLMError: 所有模型/provider 均失败：RemoteProtocolError: Server disconnected without sending a response.",
+   "model": "qwen3.8-flash-next-gyro-gyro-s",
+   "acceptance_exit": 1,
+   "acceptance_summary": "模型成功读取材料、执行脚本并生成正确输出，accept.py 验收全部24项通过（3117-42-2=3073行、2672订单、销售额362236/325684完全匹配），但最后模型连接断开导致整体失败",
+   "outputs_generated": true,
+   "acceptance_passed_before_disconnect": true,
+   "seconds": 543
+  },
+  {
+   "attempt": 2,
+   "timestamp": "2024-11-04T14:00:00",
+   "command": "cd core && PW_MODULE=~/.npm/_npx/e41f203b7505f1fb/node_modules/playwright .venv/bin/python scripts/inspiration_demo_run.py b-286 --port 18937 --timeout 1200",
+   "run_id": "insrun_1e5793b7288b",
+   "session_id": "ses_0ae389319943",
+   "status": "failed",
+   "error": "LLMError: 所有模型/provider 均失败：heyi-qwen-tunnel 连不上：ConnectError",
+   "model": "qwen3.8-flash-next-gyro-gyro-s",
+   "acceptance_exit": 1,
+   "acceptance_summary": "模型服务连接失败，未能开始实际执行",
+   "outputs_generated": false,
+   "seconds": 325
+  },
+  {
+   "attempt": 3,
+   "command": "cd core && PW_MODULE=~/.npm/_npx/e41f203b7505f1fb/node_modules/playwright .venv/bin/python scripts/inspiration_demo_run.py b-286 --port 18962 --timeout 1500",
+   "run_id": "insrun_aab662ac9ad2",
+   "status": "failed",
+   "error": "未生成可核对的真实产物，尚未验收",
+   "cause": "模型跑完脚本、ls 查看输出后空回复结束，未调用 artifact.publish；输出目录 b286-run/out 不在 outputs/ 下也不会自动登记",
+   "fix": "SKILL.md 与 fixture.prompt 写明输出到 outputs/b286-run、用 artifact.publish（pam.artifact_publish）逐个登记五个确切文件、登记完写文字回复后结束、不跑 accept.py、不装依赖；accept.py 未改",
+   "round": "productivity-24-run",
+   "timestamp": "2026-11-04"
+  },
+  {
+   "attempt": 4,
+   "command": "cd core && PW_MODULE=~/.npm/_npx/e41f203b7505f1fb/node_modules/playwright .venv/bin/python scripts/inspiration_demo_run.py b-286 --port 18962 --timeout 1500",
+   "run_id": "insrun_e1c57e1cec3e",
+   "session_id": "ses_a6391b4d3b48",
+   "status": "succeeded",
+   "acceptance_exit": 0,
+   "outputs": [
+    "经营分析数据",
+    "清洗后明细",
+    "清洗决定",
+    "运行回执",
+    "经营分析报告"
+   ],
+   "seconds": 144,
+   "model": "qwen3.8-flash-next-gyro-gyro-s",
+   "media": {
+    "duration_s": 133.8,
+    "gif_speed": 3.34
+   },
+   "acceptance_summary": "Acceptance Results: 24 passed, 0 failed",
+   "acceptance_output": "Check 1: Required output files exist\n  ✓ analysis.json exists\n  ✓ clean.csv exists\n  ✓ cleaning-decisions.json exists\n  ✓ receipt.json exists\n\nCheck 2: Row counts reconciliation (3117 - 42 - 2 = 3073)\n  ✓ Raw rows: 3117\n  ✓ Duplicates removed: 42\n  ✓ Test rows removed: 2\n  ✓ Clean rows: 3073\n  ✓ Reconciliation: 3117 - 42 - 2 = 3073\n\nCheck 3: Order count (2672 orders)\n  ✓ Order count: 2672\n\nCheck 4: Sales totals\n  ✓ Current period sales: 362236.00\n  ✓ Prior period sales: 325684.00\n\nCheck 5: Sales conservation (recalculate from clean.csv)\n  ✓ Current sales recalculated: 362236.00 matches analysis\n  ✓ Prior sales recalculated: 325684.00 matches analysis\n\nCheck 6: Required analysis structure\n  ✓ analysis.json has 'current'\n  ✓ analysis.json has 'prior'\n  ✓ analysis.json has 'dimensions'\n  ✓ analysis.json has 'cleaning'\n\nCheck 7: Dimension analysis exists\n  ✓ 商品 dimension has data\n  ✓ 地区 dimension has data\n  ✓ 渠道 dimension has data\n\nCheck 8: Receipt completeness\n  ✓ receipt.json has 'execution_kind'\n  ✓ receipt.json has 'inputs'\n  ✓ receipt.json has 'outputs'\n\n============================================================\nAcceptance Results: 24 passed, 0 failed\n============================================================\n\n✓ All acceptance checks passed",
+   "round": "productivity-24-run",
+   "timestamp": "2026-11-04"
+  }
+ ],
+ "conclusion": {
+  "package_completeness": "完整",
+  "local_verification": "通过",
+  "familiar_execution": "通过",
+  "run_id": "insrun_e1c57e1cec3e",
+  "acceptance": "accept.py 24 passed, 0 failed",
+  "blocking_reason": null,
+  "remaining": "图表/完整打印报告未提供（包内未声明为已验收）"
+ }
+}

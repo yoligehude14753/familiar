@@ -1,0 +1,79 @@
+{
+  "skill_id": "scene-video-engineer-rest",
+  "group": "generalize",
+  "run_id": "rest-261d5b582ae547a4971c1130fecf33c6",
+  "created_at": "2026-11-04T03:07:41+00:00",
+  "command": [
+    "core/.venv/bin/python",
+    "-I",
+    "scripts/rest_advisor.py",
+    "--input",
+    "fixtures/generalize/input.json",
+    "--out",
+    "examples/demo/outputs/generalize-report.json"
+  ],
+  "cwd": "package root (core/catalog/inspiration/scene-video-engineer-rest)",
+  "exit_code": 0,
+  "input": {
+    "path": "fixtures/generalize/input.json",
+    "sha256": "d5d9d7a2fadf525a241068eba0280aeea7e4b5eb76fefa46d72120709213f07d"
+  },
+  "output": {
+    "path": "examples/demo/outputs/generalize-report.json",
+    "sha256": "c931ca6be480a68d2207e3a517bbf0da95b900d2723d3342609c9a31dbd970de"
+  },
+  "output_summary": {
+    "latest_work_end": "2026-11-06T07:30:00+01:00",
+    "work_sessions_read": 6,
+    "rest_option": [
+      "2026-11-06T15:00:00+01:00",
+      "2026-11-06T15:45:00+01:00",
+      "afternoon after recovery sleep"
+    ],
+    "candidates": [
+      "Guided stretching video at home",
+      "Saturday canal ride"
+    ],
+    "exclusions": {
+      "overlaps_rest_option": 1,
+      "outside_distance_limit": 1,
+      "web_source_older_than_24_hours": 1,
+      "outside_available_window": 1,
+      "distance_unknown_under_distance_limit": 1,
+      "not_in_activity_preferences": 1
+    },
+    "network_calls": 0
+  },
+  "independent_check": {
+    "method": "Opened input JSON and recomputed by hand: latest end + 15 min, earliest window fitting rest_minutes, and per-candidate exclusion reason in adapter precedence order; also asserted in core/tests/test_inspiration_scene_video_engineer_rest.py.",
+    "expected": {
+      "latest_work_end": "2026-11-06T07:30:00+01:00",
+      "required_rest_start": "2026-11-06T07:45:00+01:00",
+      "rest": [
+        "2026-11-06T15:00:00+01:00",
+        "2026-11-06T15:45:00+01:00",
+        "afternoon after recovery sleep"
+      ],
+      "candidates": [
+        "Guided stretching video at home",
+        "Saturday canal ride"
+      ],
+      "exclusions": {
+        "overlaps_rest_option": 1,
+        "outside_distance_limit": 1,
+        "web_source_older_than_24_hours": 1,
+        "outside_available_window": 1,
+        "distance_unknown_under_distance_limit": 1,
+        "not_in_activity_preferences": 1
+      },
+      "notes": "Europe/Berlin nurse rotation early->late->night shifts; 09:00-09:30 window too short for 45 min so second window used; ride 15:30 overlaps rest; 18.5 km > 5 km; web source checked 2026-11-04T04:05+01:00 is 52h55m before as_of; 18:00 swim outside windows; park stretch lacks distance; yoga not preferred."
+    },
+    "result": "matched"
+  },
+  "familiar_run": false,
+  "familiar_verified": false,
+  "not_verified": [
+    "Familiar agent run and recording",
+    "Venue details, opening hours and slot availability"
+  ]
+}

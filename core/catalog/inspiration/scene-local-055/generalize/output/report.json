@@ -1,0 +1,153 @@
+{
+  "schema": "meeting-asr-evaluation-report.v1",
+  "evaluator_version": "meeting-asr-cer.v1",
+  "execution_kind": "local_reference_scoring",
+  "run_id": null,
+  "publish_state": "blocked",
+  "input_ref": {
+    "meeting_id": "IS1009a",
+    "corpus": "AMI Meeting Corpus, ihm test split (edinburghcstr/ami, CC BY 4.0)",
+    "asr_tool": "whisper-cli",
+    "asr_model": "ggml-large-v3-turbo-q5_0.bin (~/models/whisper)",
+    "asr_flags": "-l en -nt",
+    "run_date": "2026-11-04"
+  },
+  "segments": [
+    {
+      "id": "AMI_IS1009a_H01_FIO087_0006909_0007661",
+      "audio_ref": "uploads/2026-11-04/AMI_IS1009a_H01_FIO087_0006909_0007661.wav",
+      "reference_ref": "edinburghcstr/ami ihm test row 8000",
+      "hypothesis_ref": "whisper-cli large-v3-turbo-q5_0 local run (-l en -nt)",
+      "benchmark_ref": "AMI Meeting Corpus IS1009a ihm test split, edinburghcstr/ami",
+      "reference_characters": 68,
+      "hypothesis_characters": 63,
+      "counts": {
+        "substitutions": 0,
+        "deletions": 5,
+        "insertions": 0,
+        "edit_distance": 5
+      },
+      "cer": 0.073529,
+      "status": "recognized",
+      "coverage_notes": []
+    },
+    {
+      "id": "AMI_IS1009a_H00_FIE088_0036725_0037272",
+      "audio_ref": "uploads/2026-11-04/AMI_IS1009a_H00_FIE088_0036725_0037272.wav",
+      "reference_ref": "edinburghcstr/ami ihm test row 8007",
+      "hypothesis_ref": "whisper-cli large-v3-turbo-q5_0 local run (-l en -nt)",
+      "benchmark_ref": "AMI Meeting Corpus IS1009a ihm test split, edinburghcstr/ami",
+      "reference_characters": 79,
+      "hypothesis_characters": 75,
+      "counts": {
+        "substitutions": 1,
+        "deletions": 4,
+        "insertions": 0,
+        "edit_distance": 5
+      },
+      "cer": 0.063291,
+      "status": "recognized",
+      "coverage_notes": []
+    },
+    {
+      "id": "AMI_IS1009a_H00_FIE088_0038740_0039364",
+      "audio_ref": "uploads/2026-11-04/AMI_IS1009a_H00_FIE088_0038740_0039364.wav",
+      "reference_ref": "edinburghcstr/ami ihm test row 8013",
+      "hypothesis_ref": "whisper-cli large-v3-turbo-q5_0 local run (-l en -nt)",
+      "benchmark_ref": "AMI Meeting Corpus IS1009a ihm test split, edinburghcstr/ami",
+      "reference_characters": 75,
+      "hypothesis_characters": 66,
+      "counts": {
+        "substitutions": 4,
+        "deletions": 11,
+        "insertions": 2,
+        "edit_distance": 17
+      },
+      "cer": 0.226667,
+      "status": "recognized",
+      "coverage_notes": []
+    },
+    {
+      "id": "AMI_IS1009a_H01_FIO087_0047914_0048673",
+      "audio_ref": "uploads/2026-11-04/AMI_IS1009a_H01_FIO087_0047914_0048673.wav",
+      "reference_ref": "edinburghcstr/ami ihm test row 8012",
+      "hypothesis_ref": "whisper-cli large-v3-turbo-q5_0 local run (-l en -nt)",
+      "benchmark_ref": "AMI Meeting Corpus IS1009a ihm test split, edinburghcstr/ami",
+      "reference_characters": 83,
+      "hypothesis_characters": 81,
+      "counts": {
+        "substitutions": 0,
+        "deletions": 2,
+        "insertions": 0,
+        "edit_distance": 2
+      },
+      "cer": 0.024096,
+      "status": "recognized",
+      "coverage_notes": []
+    },
+    {
+      "id": "AMI_IS1009a_H00_FIE088_0061646_0062032",
+      "audio_ref": "uploads/2026-11-04/AMI_IS1009a_H00_FIE088_0061646_0062032.wav",
+      "reference_ref": "edinburghcstr/ami ihm test row 8002",
+      "hypothesis_ref": "whisper-cli large-v3-turbo-q5_0 local run (-l en -nt)",
+      "benchmark_ref": "AMI Meeting Corpus IS1009a ihm test split, edinburghcstr/ami",
+      "reference_characters": 34,
+      "hypothesis_characters": 32,
+      "counts": {
+        "substitutions": 0,
+        "deletions": 2,
+        "insertions": 0,
+        "edit_distance": 2
+      },
+      "cer": 0.058824,
+      "status": "recognized",
+      "coverage_notes": []
+    }
+  ],
+  "aggregate": {
+    "substitutions": 5,
+    "deletions": 24,
+    "insertions": 2,
+    "edit_distance": 31,
+    "reference_characters": 339,
+    "segment_count": 5,
+    "scored_segment_count": 5,
+    "cer": 0.091445,
+    "counts_are_aggregated_only_over_segments_with_nonempty_reference": true
+  },
+  "coverage": {
+    "missing_hypothesis": {
+      "count": 0,
+      "segment_ids": []
+    },
+    "recognition_failed": {
+      "count": 0,
+      "segment_ids": []
+    },
+    "empty_hypothesis": {
+      "count": 0,
+      "segment_ids": []
+    },
+    "no_reference": {
+      "count": 0,
+      "segment_ids": []
+    },
+    "empty_reference": {
+      "count": 0,
+      "segment_ids": []
+    },
+    "explicit_silence": {
+      "count": 0,
+      "segment_ids": []
+    },
+    "uncovered": {
+      "count": 0,
+      "segment_ids": []
+    }
+  },
+  "blockers": [
+    "Familiar shared runner and run_id are unavailable; this local score is not a Familiar run.",
+    "No authorized public fixed recording, independent expected transcript, or approved fixture is present.",
+    "No verified recording/capture exists; Run and Show demo remain disabled."
+  ]
+}

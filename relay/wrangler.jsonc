@@ -1,0 +1,13 @@
+// Familiar 中继（Noise 中继 + 配对端点）。DO 用 SQLite 后端（Workers 免费版只给这种）。
+// 不写死账号和域名：账号由 wrangler 登录或 CLOUDFLARE_ACCOUNT_ID 决定，自定义域名由 ops/deploy_relay.sh 从组配置 HA_RELAY_URL 读、部署时用 --domain 加
+// （和共享通道 relay/share 同一做法；别人自建只改组配置，见 docs/self-host-relay.md）。
+// 密钥不放这里：RELAY_SECRET、PLATFORM_TOKEN 用 `wrangler secret put` 设。
+{
+  "name": "familiar-relay",
+  "main": "worker.js",
+  "compatibility_date": "2026-10-10",
+  "workers_dev": false,
+  "durable_objects": { "bindings": [{ "name": "ROOM", "class_name": "Room" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
+  "observability": { "enabled": false }
+}

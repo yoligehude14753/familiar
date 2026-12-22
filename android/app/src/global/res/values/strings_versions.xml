@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Artifact version history (ui/ArtifactVersions.kt); same copy as web en.ts -->
+<resources>
+    <string name="av_history">Version history</string>
+    <string name="av_version_fmt">Version %1$d</string>
+    <string name="av_current">Current</string>
+    <string name="av_first">First version</string>
+    <string name="av_reverted_fmt">Restored version %1$d</string>
+    <string name="av_sep">,\u0020</string>
+    <string name="av_list_sep">,\u0020</string>
+    <string name="av_slides_changed_fmt">Changed slide %1$s</string>
+    <string name="av_sheets_changed_fmt">Changed sheet %1$s</string>
+    <string name="av_slide_added_one">Added 1 slide</string>
+    <string name="av_slides_added_fmt">Added %1$d slides</string>
+    <string name="av_sheet_added_one">Added 1 sheet</string>
+    <string name="av_sheets_added_fmt">Added %1$d sheets</string>
+    <string name="av_slide_removed_one">Removed 1 slide</string>
+    <string name="av_slides_removed_fmt">Removed %1$d slides</string>
+    <string name="av_sheet_removed_one">Removed 1 sheet</string>
+    <string name="av_sheets_removed_fmt">Removed %1$d sheets</string>
+    <string name="av_text_edited">Edited the text</string>
+    <string name="av_files_changed_fmt">Changed %2$d files, including %1$s</string>
+    <string name="av_file_added_fmt">Added %1$s</string>
+    <string name="av_file_removed_fmt">Removed %1$s</string>
+    <string name="av_file_changed_fmt">Changed %1$s</string>
+    <string name="av_title_changed">Renamed</string>
+    <string name="av_style_changed">Changed the layout</string>
+    <string name="av_rebuilt">Regenerated</string>
+    <string name="av_same">No content changes</string>
+    <string name="av_restored_fmt">Restored version %1$d</string>
+    <string name="av_restored_but_fmt">Restored version %1$d, but %2$s</string>
+    <string name="av_undone">Undone</string>
+    <string name="av_restore_failed">Couldn\'t restore. Try again later.</string>
+    <string name="av_undo_failed">Couldn\'t undo. Try again later.</string>
+    <string name="av_gone">This version is no longer available</string>
+    <string name="av_empty_title">No version history for this item</string>
+    <string name="av_empty_body">From now on every change keeps a version, so you can get older ones back anytime.</string>
+    <string name="av_more_fmt">Showing the latest %1$d versions</string>
+    <string name="av_restore">Restore this version</string>
+    <string name="av_download">Download this version</string>
+</resources>

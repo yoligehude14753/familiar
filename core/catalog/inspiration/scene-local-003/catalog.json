@@ -1,0 +1,145 @@
+{
+  "schema_version": 1,
+  "entry": {
+    "id": "scene-local-003",
+    "version": "1.0.0",
+    "name": "长会话记忆评测台",
+    "summary": "记忆召回得分与遗漏样例",
+    "market_category": "知识工作",
+    "tags": [
+      "长会话",
+      "记忆召回",
+      "时间一致性",
+      "证据溯源"
+    ],
+    "icon": "history",
+    "skill_ref": "long_session_memory_evaluator",
+    "source": [
+      {
+        "url": "https://github.com/xiaowu0162/LongMemEval",
+        "license": "MIT（仅参考题型结构：信息更新、时间推理、拒答）"
+      },
+      {
+        "url": "https://github.com/snap-research/locomo",
+        "license": "CC BY-NC 4.0（仅参考多会话结构，未复制数据）"
+      },
+      {
+        "url": "core/catalog/inspiration/scene-local-003/fixtures",
+        "license": "CC0-1.0（本包自编原创对话与标注）"
+      }
+    ],
+    "publish_state": "published"
+  },
+  "prerequisites": [
+    {
+      "id": "dialogue",
+      "type": "material",
+      "required": true,
+      "description": "多会话长对话 JSONL，每行含 conversation_id、at 轮次、speaker、text",
+      "accepts": [
+        ".jsonl"
+      ],
+      "setup": "上传长会话记录"
+    },
+    {
+      "id": "annotations",
+      "type": "material",
+      "required": true,
+      "description": "独立标注者冻结的事件来源 JSONL（assert/retract），作为证据根目录内的来源文件",
+      "accepts": [
+        ".jsonl"
+      ],
+      "setup": "上传事件来源 JSONL"
+    },
+    {
+      "id": "events",
+      "type": "material",
+      "required": true,
+      "description": "带 source(path,line,sha256) 的事件 JSON 数组",
+      "accepts": [
+        ".json"
+      ],
+      "setup": "上传事件 JSON"
+    },
+    {
+      "id": "queries",
+      "type": "material",
+      "required": true,
+      "description": "按会话、字段和时点的查询 JSON 数组",
+      "accepts": [
+        ".json"
+      ],
+      "setup": "上传查询 JSON"
+    },
+    {
+      "id": "python",
+      "type": "runtime",
+      "required": true,
+      "description": "Python 3.10+ 标准库",
+      "command": "python3",
+      "setup": "配置 Python 运行环境"
+    }
+  ],
+  "fixture": {
+    "id": "memory-timeline-13",
+    "version": "1",
+    "prompt": "附件是两段多会话长对话 dialogue.jsonl（life-assistant 36 轮、project-sync 13 轮，含更新与撤回）、独立标注 annotations.jsonl、事件 events.json 和 13 条查询 queries.json。请先只依据 dialogue.jsonl 作为被测记忆系统逐条回答 queries.json：对每条查询只看该会话中 at 小于等于查询 at 的轮次，给出当时有效的值；被用户撤回或从未提到的写 null。answer 用对话中的原词短值（如 杭州、周五、6月30日），evidence_ids 填支撑该答案的那一轮 event_id（撤回导致未知时填撤回那一轮的 event_id，从未提到填空数组）。把回答保存为 responses.json（数组，字段 id、answer、evidence_ids）。然后把 annotations.jsonl 和 events.json 放在同一目录作为证据根目录，运行技能包 scripts/evaluate_memory.py --events events.json --queries queries.json --responses responses.json --evidence-root 该目录 --output memory_report.json，并把 responses.json 与 memory_report.json 保存为产物，最后汇报 accuracy 和 omissions。",
+    "files": [
+      {
+        "path": "fixtures/dialogue.jsonl",
+        "prerequisite_id": "dialogue",
+        "source": "本包自编多会话对话，结构参考 LongMemEval（知识更新/时间推理/拒答）与 LoCoMo（多会话）",
+        "license": "CC0-1.0",
+        "public": true
+      },
+      {
+        "path": "fixtures/annotations.jsonl",
+        "prerequisite_id": "annotations",
+        "source": "对 dialogue.jsonl 的独立人工事件标注（9 条 assert、4 条 retract）",
+        "license": "CC0-1.0",
+        "public": true
+      },
+      {
+        "path": "fixtures/events.json",
+        "prerequisite_id": "events",
+        "source": "annotations.jsonl 逐行加 source{path,line,sha256}",
+        "license": "CC0-1.0",
+        "public": true
+      },
+      {
+        "path": "fixtures/queries.json",
+        "prerequisite_id": "queries",
+        "source": "本包自编 13 条时点查询（含历史时点、撤回后未知、从未提及、干扰实体）",
+        "license": "CC0-1.0",
+        "public": true
+      }
+    ],
+    "expected": [
+      "responses.json 含 13 条由模型依据对话写出的回答",
+      "memory_report.json 由 evaluate_memory.py 生成，counts.total=13，给出 accuracy、answer_accuracy 与 omissions"
+    ],
+    "acceptance": "报告须由 evaluate_memory.py 对本次 responses.json 真实计算；source_validation 通过；total=13；独立重算与产物一致；回答不得直接由 events.json 推导复制。",
+    "restrictions": [
+      "回答阶段只读 dialogue.jsonl 与 queries.json",
+      "不修改 events.json、annotations.jsonl、queries.json",
+      "不联网"
+    ],
+    "estimated_seconds": 240,
+    "cost_note": "调用一次对话模型，本机评分无额外费用"
+  },
+  "media": {
+    "gif": "media/demo.gif",
+    "poster": "media/poster.png",
+    "source_video": "media/demo.mp4",
+    "run_id": "insrun_4ffa25c2cf2a",
+    "recorded_at": "2026-11-04T04:04:57+00:00",
+    "recording_kind": "actual_run",
+    "public": true
+  },
+  "evidence": {
+    "run_id": "insrun_4ffa25c2cf2a",
+    "verified": true,
+    "license_verified": true,
+    "acceptance_result": "evaluate_memory.py 独立重算与产物逐行一致：total=13 correct=12 accuracy=0.923，omissions=[q08]；q08 查询第3轮猫名，模型用第5轮才出现的豆豆作答（未来信息泄漏），评分器正确判错；撤回后未知 q04/q06/q13 均答 null 并引用撤回事件；source_validation 通过，events sha256 dbdf3c22…与夹具一致"
+  }
+}

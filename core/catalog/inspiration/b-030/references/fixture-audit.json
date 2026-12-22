@@ -1,0 +1,34 @@
+{
+  "candidates": [
+    {
+      "source": "file://~/Documents/pam-wt-inspiration/inspiration/catalog/demos/cx-video-rough-cut/materials/bgm.m4a",
+      "exists_now": true,
+      "role": "input",
+      "license": "unknown",
+      "public": false,
+      "copied": false,
+      "blocker": "Exact file redistribution and privacy permission not established"
+    },
+    {
+      "source": "file://~/Documents/pam-wt-inspiration/inspiration/catalog/demos/cx-video-rough-cut/materials/clip01.mp4",
+      "exists_now": true,
+      "role": "input",
+      "license": "unknown",
+      "public": false,
+      "copied": false,
+      "blocker": "Exact file redistribution and privacy permission not established"
+    },
+    {
+      "source": "file://~/Documents/pam-wt-inspiration/inspiration/catalog/demos/cx-video-rough-cut/output/qc-contact.png",
+      "exists_now": true,
+      "role": "reference_output",
+      "license": "unknown",
+      "public": false,
+      "copied": false,
+      "blocker": "Exact file redistribution and privacy permission not established"
+    }
+  ],
+  "selected_fixture": null,
+  "selection_reason": "No candidate has established public redistribution rights. No synthetic replacement created.",
+  "contract_material_gaps": []
+}

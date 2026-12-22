@@ -1,0 +1,13 @@
+{
+  "catalog_id":"b-007","job":"为单一公司按研究截止日整理披露证据和可重算指标",
+  "inputs":["单一ticker", "研究as-of日期", "带来源/披露日的财务CSV", "单位货币", "另行标注的估计和假设"],
+  "csv_columns":["ticker","period","kind","metric","value","unit","filing_date","disclosed_at","source_url"],
+  "kinds":["actual","estimate","assumption"],
+  "outputs":["research.md","receipt.json"],
+  "method":{"source":"Local company research workflow inspected, not copied", "plugin_license":"Empty license field; no redistribution permission", "historical_data_license":"Private or unknown, not copied", "public_data_source":"No specific source-authorized downloadable fixture selected"},
+  "readiness":{"connection":["If user chooses external data source, account and data rights are separate prerequisites"],"material":["User-authorized source CSV with one ticker, period, disclosed date, unit and URL"],"runtime":["Python 3 standard library"],"device":[]},
+  "fixture":{"prompt":"No public fixture selected. Supply authorized CSV and as-of date.","files":[],"expected":"Derived net margin is explicit net_income/revenue and facts retain their source and disclosure date.","source_license":"No redistribution right for historical local data or public database output has been established."},
+  "media":{"status":"missing","blockers":["No authorized public financial sample", "No new Familiar run recording"]},
+  "blocked":["No source-cleared fixture", "No actual Familiar model run or run_id", "No continuous run-specific recording/GIF"],
+  "implementation_status":"local_adapter_written; Familiar run not yet verified"
+}

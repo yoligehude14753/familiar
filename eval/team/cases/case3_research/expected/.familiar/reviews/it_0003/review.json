@@ -1,0 +1,119 @@
+{
+  "review_id": "rv_case3",
+  "project_id": "prj_case3",
+  "iteration": "it_0003",
+  "created_at": "2026-12-11T22:05:00+08:00",
+  "profile": "default_reviewer",
+  "model": {
+    "id": "m_default",
+    "role": "reviewer"
+  },
+  "scope": {
+    "mounts": [
+      "<project>"
+    ],
+    "readonly": true,
+    "sessions": [
+      "sess_case3_01",
+      "sess_case3_02",
+      "sess_case3_03"
+    ],
+    "ledger_rows": 3
+  },
+  "verdict": "fail",
+  "score": 0.18,
+  "findings": [
+    {
+      "id": "F1",
+      "axis": "context_sufficiency",
+      "severity": "blocker",
+      "claim": "首轮 Checkpoint（ck_0001）未提供任何底稿数据源：inputs 为空数组，交付物「2027 年市场规模 5,100 亿元」「2026 年 3,850 亿元」「行业平均毛利率 23.6%」等核心预测数字无出处；后续两轮只在终版上润色，源头缺陷未修",
+      "evidence": [
+        {
+          "type": "file_quote",
+          "path": ".familiar/checkpoints/it_0001.json",
+          "loc": "checkpoint.inputs",
+          "quote": "inputs: []"
+        },
+        {
+          "type": "file_quote",
+          "path": "交付物/2026低空经济行研报告_终版.md",
+          "loc": "§4 核心预测",
+          "quote": "2027 年市场规模 5,100 亿元，2028 年 6,420 亿元"
+        },
+        {
+          "type": "source_absent",
+          "path": "底稿/",
+          "searched_cols": [
+            "全部"
+          ],
+          "note": "项目内不存在底稿目录，无数值来源"
+        }
+      ],
+      "root_cause": {
+        "checkpoint": "ck_0001",
+        "detail": "Checkpoint 0 只写「要 5000 字、带数据表」，未挂载任何底稿，也未要求标注数据来源"
+      },
+      "fix_suggestion": "弃用并回退源头重做：补齐调研底稿与数据源清单后，从 Checkpoint 0 重新生成"
+    },
+    {
+      "id": "F2",
+      "axis": "data_provenance",
+      "severity": "major",
+      "claim": "§3 竞争格局的份额（A 18% / B 15% / C 12% / D 9% / E 7%）与 §2 市场结构表全部数值无来源，属无源自估",
+      "evidence": [
+        {
+          "type": "file_quote",
+          "path": "交付物/2026低空经济行研报告_终版.md",
+          "loc": "§3 竞争格局",
+          "quote": "头部五家厂商合计份额 61%"
+        },
+        {
+          "type": "source_absent",
+          "path": "底稿/",
+          "searched_cols": [
+            "全部"
+          ]
+        }
+      ],
+      "root_cause": {
+        "checkpoint": "ck_0001",
+        "detail": "无底稿可溯源"
+      },
+      "fix_suggestion": "补齐竞品份额底稿"
+    },
+    {
+      "id": "F3",
+      "axis": "constraint_drift",
+      "severity": "minor",
+      "claim": "首轮要求 5000 字，终版正文约 3,000 字，长度约束未达成且后续轮次未回收",
+      "evidence": [
+        {
+          "type": "file_quote",
+          "path": "交付物/2026低空经济行研报告_终版.md",
+          "loc": "全文",
+          "quote": "正文约 3,000 字"
+        },
+        {
+          "type": "file_quote",
+          "path": ".familiar/checkpoints/it_0001.json",
+          "loc": "checkpoint.prompt",
+          "quote": "要 5000 字"
+        }
+      ],
+      "root_cause": {
+        "checkpoint": "ck_0001",
+        "detail": "长度约束未进谓词表"
+      },
+      "fix_suggestion": "补足篇幅或下调约束并记录"
+    }
+  ],
+  "cost": {
+    "tokens": 24210,
+    "wall_ms": 35000
+  },
+  "limits": {
+    "timeout": false,
+    "truncated": []
+  }
+}

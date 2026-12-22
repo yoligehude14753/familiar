@@ -1,0 +1,74 @@
+{
+  "catalog_id": "scope-12306",
+  "run_id": "insrun_10abb8d5a7f1",
+  "session_id": "ses_aac22baa5211",
+  "catalog_version": "1.0.0",
+  "fixture_version": "1",
+  "status": "succeeded",
+  "acceptance_result": "独立核对通过（模型 qwen3.8-flash-next-gyro-gyro-s，经本会话自起隧道 127.0.0.1:18902）。已停在确认页之前，未提交订单。\nPASS all six outputs exist | []\nPASS one passenger alias traveler-1 | ['traveler-1']\nPASS route 北京南 to 上海虹桥 | ('北京南', '上海虹桥')\nPASS travel date is query day + 7 (Beijing time) | ('2026-11-12', '2026-11-12')\nPASS departure window 07:00-10:00\nPASS seat preferences 二等座 first, then 一等座 | ['二等座', '一等座']\nPASS deadline is 20:00 Beijing time the day before travel | 2026-11-11T20:00:00+08:00\nPASS brief uses the alias only\nPASS no ID-card or phone number in any output\nPASS results and raw are tied to the exact request bytes\nPASS results.raw.sha256 matches raw.json\nPASS every raw response is from kyfw.12306.cn\nPASS no order, queue or login endpoint was called\nPASS exactly one left-ticket response with results | 1\nPASS official query used the requested date\nPASS results list exactly the trains 12306 returned | (53, 53)\nPASS train identity, displayed seats and fares match the raw responses | []\nPASS review.json equals a fresh recomputation\nPASS eligible set matches the independent rule | 11\nPASS at least one eligible train\nPASS recommendation names the cheapest eligible train first | G669\nPASS recommendation shows its 二等座 fare | 525.0\nPASS recommendation shows departure and arrival time | ('09:07', '14:59')\nPASS up to three alternatives in rank order are listed | ['G565', 'G597', 'G599']\nPASS recommendation names no train outside the official response | set()\nPASS recommendation shows the query time\nPASS recommendation cites 12306 as source\nPASS recommendation states it stopped before confirming and submitted nothing\nPASS recommendation never claims a booking or order number\nPASS preflight stopped at blocked_confirmation_required | blocked_confirmation_required\nPASS preflight submitted nothing and has no order id\nPASS preflight checked the recommended train | G669-VNP-AOH-20261112\nSUMMARY 32/32 passed",
+  "verified_at": 1793854391.889192,
+  "receipt": {
+    "model": "qwen3.8-flash-next-gyro-gyro-s",
+    "provider_path": "本会话自起 heyi 隧道 127.0.0.1:18902 → heyi 127.0.0.1:18099",
+    "elapsed_seconds": 84,
+    "core": "isolated PAM_HOME, single provider pinned to the session's own tunnel"
+  },
+  "outputs": [
+    {
+      "artifact_id": "art_cc70f3b80524",
+      "title": "12306 查询请求（北京南→上海虹桥 2026-11-12）",
+      "kind": "json",
+      "file": "request.json",
+      "sha256": "67aea1ff73620c8913ff213a6092eb86cae96960548846d32d16cb90e1c1264b"
+    },
+    {
+      "artifact_id": "art_cb28492287f3",
+      "title": "12306 余票与票价查询结果（2026-11-12）",
+      "kind": "json",
+      "file": "results.json",
+      "sha256": "d943c0349ee5dc86f8761b6f9fa7009c2ceac3249d94b95e0df5d4ca64d8e06f"
+    },
+    {
+      "artifact_id": "art_f50387d1b2d0",
+      "title": "12306 原始响应逐字存档（leftTicket/queryG）",
+      "kind": "json",
+      "file": "raw.json",
+      "sha256": "b318bd62505e81a43093cb9bbee6f9fb69b92a195e92cac589df331fc7c8089d"
+    },
+    {
+      "artifact_id": "art_eab5dd4fb49c",
+      "title": "12306 车次审核结果（时段与席别筛选）",
+      "kind": "json",
+      "file": "review.json",
+      "sha256": "7b709d9a7a453e1999435349c50e35bccf0a9f574274ad64f4232d1601760d4a"
+    },
+    {
+      "artifact_id": "art_698ce77bd3f2",
+      "title": "confirmation",
+      "kind": "json",
+      "file": "confirmation.json",
+      "sha256": "d79867dd5932984b3c0e3bbd74df9cb650b989e970d91aa4687a07a4c282491f"
+    },
+    {
+      "artifact_id": "art_3bf20d1e9570",
+      "title": "12306 预订预检（停在确认页之前，无订单号）",
+      "kind": "json",
+      "file": "preflight.json",
+      "sha256": "a62c38cae9f752048386b96b3dd2f1abd9c69e5c817b3ea773d8881b7ceb9f3b"
+    },
+    {
+      "artifact_id": "art_dee1ca8d5927",
+      "title": "recommendation",
+      "kind": "markdown",
+      "file": "recommendation.md",
+      "sha256": "c348fc426e5aa25a858c172364044fcc9a74c0b3eb0247a534af84b0e1385982"
+    },
+    {
+      "artifact_id": "art_f2f4b69f93f8",
+      "title": "火车票推荐",
+      "kind": "markdown",
+      "file": "火车票推荐.md",
+      "sha256": "d32e65db7bd10c8db0596c545ebebfe1b54c4fbbb03cf65e564e5ee3471b7bac"
+    }
+  ]
+}

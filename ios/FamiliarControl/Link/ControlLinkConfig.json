@@ -1,0 +1,12 @@
+{
+  "disk_image_sources": [
+    {
+      "name": "github",
+      "base": "https://raw.githubusercontent.com/doronz88/DeveloperDiskImage/dcec53989fa57695c2b3d3e11c2585f4735b2fef/PersonalizedImages/Xcode_iOS_DDI_Cryptex"
+    },
+    {
+      "name": "familiar",
+      "base": "https://familiar.yoliyoli.uk/v1/ddi/27B52"
+    }
+  ]
+}

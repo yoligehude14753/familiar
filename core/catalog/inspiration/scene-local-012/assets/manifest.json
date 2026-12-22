@@ -1,0 +1,50 @@
+{
+  "schema": "rtl-verification-assets.v1",
+  "public_policy": "Only assets with individually verified public redistribution permission may enter an external demo.",
+  "assets": [
+    {
+      "path": "skill.yaml",
+      "kind": "skill_descriptor",
+      "source": "authored in this package",
+      "permission": "authored_here",
+      "public_state": "pending_review"
+    },
+    {
+      "path": "SKILL.md",
+      "kind": "workflow_skill",
+      "source": "frozen contract and independently written method",
+      "permission": "authored_here_from_frozen_method_summary",
+      "public_state": "pending_review"
+    },
+    {
+      "path": "scripts/rtl_check.py",
+      "kind": "cycle_record_checker",
+      "source": "authored in this package",
+      "permission": "authored_here",
+      "public_state": "pending_review"
+    },
+    {
+      "path": "tests/test_rtl_check.py",
+      "kind": "synthetic_algorithm_boundary_tests",
+      "source": "authored in this package",
+      "permission": "authored_here",
+      "public_state": "not_a_demo"
+    },
+    {
+      "path": "~/Documents/benchmark",
+      "kind": "private_method_reference",
+      "source": "frozen research record",
+      "permission": "unknown",
+      "redistribution": "not_authorized",
+      "public_state": "excluded"
+    },
+    {
+      "path": "ChipBench cross-language verification candidates",
+      "kind": "external_method_reference",
+      "source": "local archive paths recorded in references/sources.md",
+      "permission": "software_license_candidate_only_data_and_dependencies_unverified",
+      "redistribution": "not_authorized_until_individually_verified",
+      "public_state": "excluded"
+    }
+  ]
+}

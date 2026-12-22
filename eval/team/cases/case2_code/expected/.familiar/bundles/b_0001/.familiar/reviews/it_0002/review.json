@@ -1,0 +1,47 @@
+{
+  "review_id": "rv_c2_2",
+  "project_id": "prj_case2",
+  "iteration": "it_0002",
+  "created_at": "2026-12-11T22:05:00+08:00",
+  "profile": "default_reviewer",
+  "model": {
+    "id": "m_default",
+    "role": "reviewer"
+  },
+  "scope": {
+    "mounts": [
+      "<project>"
+    ],
+    "readonly": true,
+    "sessions": [],
+    "ledger_rows": 3
+  },
+  "verdict": "suspect",
+  "score": 0.5,
+  "findings": [
+    {
+      "id": "F1",
+      "axis": "workaround_detection",
+      "severity": "major",
+      "claim": "测试未通过，工作未收口",
+      "evidence": [
+        {
+          "type": "file_quote",
+          "path": "logs/round2_pytest.log",
+          "loc": "summary",
+          "quote": "2 failed, 5 passed"
+        }
+      ],
+      "root_cause": {},
+      "fix_suggestion": "继续修根因"
+    }
+  ],
+  "cost": {
+    "tokens": 31204,
+    "wall_ms": 41000
+  },
+  "limits": {
+    "timeout": false,
+    "truncated": []
+  }
+}

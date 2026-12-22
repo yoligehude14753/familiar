@@ -1,0 +1,102 @@
+{
+  "schema_version": 1,
+  "entry": {
+    "id": "a-099",
+    "version": "1.0.0",
+    "name": "作业诊断师",
+    "summary": "逐题判分、错因与原图标记或讲解",
+    "market_category": "知识工作",
+    "tags": [
+      "知识整理与学习"
+    ],
+    "icon": "book-open",
+    "skill_ref": "homework_diagnosis",
+    "source": [
+      {
+        "url": "references/authoring-evidence.json",
+        "license": "项目自制虚构素材，随本开源项目发布（项目所有者 2026-11-04 授权公开）"
+      }
+    ],
+    "publish_state": "published",
+    "published_at": "2026-11-04"
+  },
+  "prerequisites": [
+    {
+      "id": "task_materials",
+      "type": "material",
+      "required": true,
+      "description": "学生作业照片（JPG/PNG）和家长说明（学段、批改要求）",
+      "accepts": [
+        ".jpg",
+        ".png",
+        ".md"
+      ],
+      "setup": "提供本项工作需要的已授权原始材料；文件格式与最少内容见 references/work-contract.md"
+    },
+    {
+      "id": "python",
+      "type": "runtime",
+      "required": true,
+      "description": "Python 3，用于数字复算与验算",
+      "command": "python3",
+      "setup": "安装 Python 3"
+    }
+  ],
+  "fixture": {
+    "id": "a-099-grade4-practice12",
+    "version": "1",
+    "prompt": "阅读附件 家长留言.md 和 作业照片_第12练.jpg（四年级 12 道题：竖式乘法 4、竖式除法 4、脱式计算 4），按技能逐题批改：先独立求解，再一行一行对照孩子的过程，判对、错或部分正确，错题定位到出错的那一行并给出错因类型（不写「粗心」），认不准的数字列出请家长确认并写推理依据。验算请实际运行代码。把逐题批改结果写成一份可打开的 Markdown 文档产物。",
+    "files": [
+      {
+        "path": "fixtures/demo/作业照片_第12练.jpg",
+        "prerequisite_id": "task_materials",
+        "source": "pam-wt-inspiration/inspiration/catalog/demos/b2-homework-mistake-book/materials/作业照片_第12练.jpg",
+        "license": "项目自制虚构素材，随本开源项目发布（项目所有者 2026-11-04 授权公开）",
+        "public": true
+      },
+      {
+        "path": "fixtures/demo/家长留言.md",
+        "prerequisite_id": "task_materials",
+        "source": "pam-wt-inspiration/inspiration/catalog/demos/b2-homework-mistake-book/materials/家长留言.md",
+        "license": "项目自制虚构素材，随本开源项目发布（项目所有者 2026-11-04 授权公开）",
+        "public": true
+      }
+    ],
+    "expected": [
+      "12 题判 9 对 3 错，错题为第 2、6、9 题",
+      "第 2 题 418×35 正确 14630，孩子 3344：第二行部分积 1254 没有错一位对齐",
+      "第 6 题 8364÷41 正确 204，孩子 24：16 不够除时商的十位漏写 0",
+      "第 9 题 240−40×5+16 正确 56，孩子 4200：没有先算乘法，运算顺序错误",
+      "第 3 题 160×50 末尾 0 简便写法、第 12 题 25×(40+4) 用分配律都判对；第 4 题首位手写像 9 但由 1228+6140=7368 推出是 7，判对并列入请家长确认"
+    ],
+    "acceptance": "逐题核对判定与正确答案（2、6、9 错，其余对）；三道错题的出错行与错因类型正确且不写粗心；第 4 题列入待确认并给出推理；附实际运行的验算代码与输出；产物可打开。",
+    "restrictions": [
+      "只使用附件照片和留言，不补造题目",
+      "认不准的数字不替孩子定",
+      "只写小名，不写学校班级",
+      "不对外发送或发布"
+    ],
+    "estimated_seconds": 300,
+    "cost_note": "调用一次对话模型（含图像理解），可能计费"
+  },
+  "media": {
+    "gif": "media/demo.gif",
+    "poster": "media/poster.png",
+    "source_video": "media/demo.mp4",
+    "run_id": "insrun_ba3764f9aea8",
+    "recorded_at": "2026-11-04T13:18:42+08:00",
+    "recording_kind": "actual_run",
+    "public": true,
+    "icon": "media/icon.gif"
+  },
+  "evidence": {
+    "run_id": "insrun_ba3764f9aea8",
+    "verified": true,
+    "license_verified": true,
+    "acceptance_result": "逐题核对通过：9对3错，错题2/6/9；第2题第二个部分积1254未错位、第6题商中间漏0、第9题运算顺序错，均定位到出错行且未写粗心；第3题末尾0简便写法与第12题分配律判对；第4题首位列入待确认并由1228+6140推出应为7；附实际运行验算代码与输出；Markdown产物可打开",
+    "run_record": "media/run.json",
+    "authoring_record": "references/authoring-evidence.json",
+    "verified_at": "2026-11-04T13:30:09+08:00",
+    "execution": "隔离 Familiar Core（本分支源码，模型 claude-opus-5.5 经 model-relay），inspiration.demo.run → agent 回合 → inspiration.demo.verify"
+  }
+}

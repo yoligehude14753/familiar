@@ -1,0 +1,160 @@
+{
+  "schema_version": 1,
+  "entry": {
+    "id": "scene-local-015",
+    "version": "1.0.0",
+    "name": "具身控制试验场",
+    "summary": "控制结果与基准测试记录",
+    "market_category": "知识工作",
+    "tags": [
+      "具身控制",
+      "静态准备"
+    ],
+    "icon": "gamepad-2",
+    "skill_ref": "embodied_action_preflight",
+    "source": [
+      {
+        "url": "https://github.com/SkyworkAI/Matrix-Game",
+        "license": "Apache-2.0"
+      }
+    ],
+    "publish_state": "published"
+  },
+  "prerequisites": [
+    {
+      "id": "action_plan",
+      "type": "material",
+      "required": true,
+      "description": "Matrix-Game 3.0 动作计划 JSON，含初始图像路径、prompt、固定控制变量与重复配置",
+      "accepts": [
+        ".json"
+      ],
+      "setup": "上传冻结的动作计划 JSON"
+    },
+    {
+      "id": "interface_audit",
+      "type": "material",
+      "required": true,
+      "description": "接口审计 JSON，含动作帧契约与上游源码文件哈希清单",
+      "accepts": [
+        ".json"
+      ],
+      "setup": "上传接口审计 JSON"
+    },
+    {
+      "id": "initial_image",
+      "type": "material",
+      "required": true,
+      "description": "初始观察图像，与计划中 initial_image.path 和 sha256 对应",
+      "accepts": [
+        ".png",
+        ".jpg",
+        ".jpeg"
+      ],
+      "setup": "上传初始图像文件"
+    },
+    {
+      "id": "source_files",
+      "type": "material",
+      "required": true,
+      "description": "上游源码文件（generate.py, pipeline/inference_interactive_pipeline.py, utils/utils.py, wan/modules/action_module.py），用于哈希核验",
+      "accepts": [
+        ".py"
+      ],
+      "setup": "上传源码快照目录中的全部 Python 文件"
+    },
+    {
+      "id": "python",
+      "type": "runtime",
+      "required": true,
+      "description": "Python 3.10 或更新版本",
+      "command": "python3",
+      "setup": "配置指定版本的 Python 运行环境。"
+    }
+  ],
+  "fixture": {
+    "id": "mg3-cityscape-12iter",
+    "version": "1",
+    "prompt": "用技能包脚本 check_action_plan.py 对附件 action_plan.json 和 interface_audit.json 进行静态准备检查。将附件中的源码文件重建为目录结构（generate.py, pipeline/inference_interactive_pipeline.py, utils/utils.py, wan/modules/action_module.py），传递 --source-root 参数进行源码哈希核验。初始图像 initial_image.png 与计划中的路径和哈希对应。把检查报告保存为产物 preflight_report.json，并独立计算：(1) 总动作帧数应为 57 + 40*(12-1) = 497；(2) 计划的 rollouts 数应为 4 动作 × 3 seeds × 2 重复 = 24；(3) prompt 文本的 UTF-8 sha256；(4) 初始图像的实际 sha256。把独立计算结果保存为 independent_check.json。",
+    "files": [
+      {
+        "path": "fixtures/action_plan.json",
+        "prerequisite_id": "action_plan",
+        "source": "Matrix-Game 3.0 冻结动作计划，12 次迭代，种子 [42,7,13]，每变体重复 2 次",
+        "license": "Apache-2.0",
+        "public": true
+      },
+      {
+        "path": "fixtures/interface_audit.json",
+        "prerequisite_id": "interface_audit",
+        "source": "Matrix-Game 3.0 commit 51913b2b 的接口审计，含 4 个必需源文件的 sha256",
+        "license": "Apache-2.0",
+        "public": true
+      },
+      {
+        "path": "fixtures/initial_image.png",
+        "prerequisite_id": "initial_image",
+        "source": "Matrix-Game-3 demo_images/002/image.png（彩色动画城市景观）",
+        "license": "Apache-2.0",
+        "public": true
+      },
+      {
+        "path": "fixtures/source/generate.py",
+        "prerequisite_id": "source_files",
+        "source": "Matrix-Game-3 commit 51913b2b",
+        "license": "Apache-2.0",
+        "public": true
+      },
+      {
+        "path": "fixtures/source/pipeline/inference_interactive_pipeline.py",
+        "prerequisite_id": "source_files",
+        "source": "Matrix-Game-3 commit 51913b2b",
+        "license": "Apache-2.0",
+        "public": true
+      },
+      {
+        "path": "fixtures/source/utils/utils.py",
+        "prerequisite_id": "source_files",
+        "source": "Matrix-Game-3 commit 51913b2b",
+        "license": "Apache-2.0",
+        "public": true
+      },
+      {
+        "path": "fixtures/source/wan/modules/action_module.py",
+        "prerequisite_id": "source_files",
+        "source": "Matrix-Game-3 commit 51913b2b",
+        "license": "Apache-2.0",
+        "public": true
+      }
+    ],
+    "expected": [
+      "preflight_report.json：静态检查通过，static_status=passed",
+      "报告中 total_action_frames_per_rollout=497，planned_rollouts=24",
+      "报告中 source_check.status=hash_verified，files_checked=4",
+      "independent_check.json：独立重算的帧数、rollouts、prompt hash 和图像 hash 与报告一致"
+    ],
+    "acceptance": "preflight_report.json 的 static_status 必须为 passed；source_check.status 必须为 hash_verified；独立核算的总帧数、rollouts、prompt hash 和图像 hash 必须与报告及输入 JSON 一致；报告的 publish_state 保持 blocked（因无实际 GPU 运行）。",
+    "restrictions": [
+      "只使用附件中的计划、审计和源码文件",
+      "不执行模型推理或 GPU 操作",
+      "源码哈希核验必须通过 --source-root 参数完成"
+    ],
+    "estimated_seconds": 30,
+    "cost_note": "无模型调用，仅本地静态检查"
+  },
+  "media": {
+    "gif": "media/demo.gif",
+    "poster": "media/poster.png",
+    "source_video": "media/demo.mp4",
+    "run_id": "insrun_017fd9118d3c",
+    "recorded_at": "2026-11-04T10:30:29+00:00",
+    "recording_kind": "actual_run",
+    "public": true
+  },
+  "evidence": {
+    "run_id": "insrun_017fd9118d3c",
+    "verified": true,
+    "license_verified": true,
+    "acceptance_result": "静态预检通过：static_status=passed，source_check=hash_verified（6个文件），total_action_frames=497（57+40×11），planned_rollouts=24（4×3×2）。独立核算的帧数、rollouts、prompt hash (f1478d...) 和图像 hash (87b14d...) 与计划和报告完全一致。无模型执行，符合静态准备定位。"
+  }
+}

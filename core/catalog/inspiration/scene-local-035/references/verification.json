@@ -1,0 +1,42 @@
+{
+  "id": "scene-local-035",
+  "status": "blocked",
+  "recorded_at": "2026-11-04T04:08:17.350660+08:00",
+  "actual_business_commands": [],
+  "outputs": [],
+  "acceptance": "not_run",
+  "generalization": "not_run",
+  "familiar_run_id": null,
+  "blockers": [
+    "缺两套真实获许可任务、原生逐阶段记录与独立验收判据",
+    "缺对输入视频、声音、模型输出及产品标识的处理和公开许可",
+    "仅有历史报告不可作为本轮输入、运行或 Familiar 成绩",
+    "当前无被测服务/设备调用条件，且未授权安装、渲染或部署",
+    "缺 Familiar 真实run_id、三端读回及同版本连续实录"
+  ],
+  "source_inspection": "Read source report lines 1-105 and report builder lines 1-170; neither executed. Root permission-filename inspection found no matches among direct children.",
+  "format_validation": {
+    "status": "passed",
+    "executed_at": "2026-11-04T04:24:04.094296+08:00",
+    "kind": "static_package_validation_only",
+    "argv": [
+      "/opt/homebrew/opt/python@3.14/bin/python3.14",
+      "-I",
+      "-B",
+      "-c",
+      "import sys,json,pathlib\nrepo=pathlib.Path('~/Documents/personal-ai-muse/.claude/worktrees/charming-rosalind-b02b2c')\nsys.path.insert(0,str(repo/'core/src'))\nfrom pam.skills import Skills\nfrom pam import yamlish\nresults=[]\nfor ident in ['b-394','scene-local-035','scene-local-019']:\n root=repo/'core/catalog/inspiration'/ident\n meta=yamlish.loads((root/'skill.yaml').read_text())\n errors=Skills.validate(meta,(root/'SKILL.md').read_text())\n catalog=json.loads((root/'catalog.json').read_text())\n assert catalog['entry']['id']==ident\n assert meta['title']==catalog['entry']['name']\n assert meta['name']==catalog['entry']['skill_name']\n assert catalog['entry']['publish_state']=='blocked'\n assert catalog['verification']['familiar_run_id'] is None\n assert catalog['media']['gif'] is None\n assert catalog['media']['recording'] is None\n assert catalog['fixture']['run_enabled'] is False\n assert catalog['fixture']['material_sets_run']==0\n json_files=list(root.rglob('*.json'))\n for path in json_files:\n  json.loads(path.read_text())\n for rel in ['references/work-contract.md','references/acceptance.md','references/sources-and-permissions.md','references/sources.json','references/verification.json','assets/manifest.json','examples/demo/manifest.json']:\n  assert (root/rel).is_file(),rel\n demo=json.loads((root/'examples/demo/manifest.json').read_text())\n assert (root/'examples/demo'/demo['acceptance']).resolve().is_file()\n results.append({'id':ident,'skills_validate_errors':errors,'json_files_parsed':len(json_files),'references_exist':True,'frozen_name_and_id_match':True,'demo_disabled_and_media_null':True})\nprint(json.dumps(results,ensure_ascii=False))\nassert all(not r['skills_validate_errors'] for r in results)\n"
+    ],
+    "exit_code": 0,
+    "stdout": "[{\"id\": \"b-394\", \"skills_validate_errors\": [], \"json_files_parsed\": 5, \"references_exist\": true, \"frozen_name_and_id_match\": true, \"demo_disabled_and_media_null\": true}, {\"id\": \"scene-local-035\", \"skills_validate_errors\": [], \"json_files_parsed\": 5, \"references_exist\": true, \"frozen_name_and_id_match\": true, \"demo_disabled_and_media_null\": true}, {\"id\": \"scene-local-019\", \"skills_validate_errors\": [], \"json_files_parsed\": 5, \"references_exist\": true, \"frozen_name_and_id_match\": true, \"demo_disabled_and_media_null\": true}]\n",
+    "stderr": "",
+    "acceptance_observed": {
+      "id": "scene-local-035",
+      "skills_validate_errors": [],
+      "json_files_parsed": 5,
+      "references_exist": true,
+      "frozen_name_and_id_match": true,
+      "demo_disabled_and_media_null": true
+    },
+    "business_effect_proven": false
+  }
+}

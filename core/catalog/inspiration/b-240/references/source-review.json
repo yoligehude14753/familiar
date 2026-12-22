@@ -1,0 +1,64 @@
+{
+  "catalog_id": "b-240",
+  "display_name": "个人收支管家",
+  "review_date": "2026-11-04",
+  "review_scope": "source research only, no adapter, execution, recomputation or new demo media",
+  "status": "source_ready_with_adaptation_and_capture_blockers",
+  "planning_source_sha256": {
+    "additional-review/development-batches.json": "653268535a4818ed0efe9b1a4a4a2468fe835ed6c0154ea92bd8daecd33f4869",
+    "additional-review/phase1-skill-manifest.json": "33a7980168625a373d6c9ad180f4d30494cb2b6f2087f010ee875c77aa51aeff",
+    "additional-review/phase1-skill-contracts.json": "2d5af3f46ec8268297344d5eff55e21f9501965c47bfe0c01854d33ddf1f6478",
+    "additional-review/phase1-prerequisites.json": "1dcb2bbed428adc5ebc8008f4c876df406c8ae7e033e4e6bd9fa0a1222cd96b5",
+    "additional-review/phase1-display-names.json": "06490fd4280caa21a995abd78599c7e8727c334cd6fb683d654f1acd7defad4a",
+    "PHASE1_PRODUCT_PLAN.md": "b01db654580663f23741bdb0c03dc0bf25aea72f8219fef83dec9abbe701ed40",
+    "PHASE1_ENGINEERING_PLAN.md": "d85db04942d1bf6cc9b38356c926787ae309253496a778e0cd9d4b690597946e"
+  },
+  "frozen_scope": {
+    "directory": "~/Documents/familiar-capability-research/additional-review",
+    "batch": "生产力24项",
+    "records_read": ["development-batches.json", "phase1-skill-manifest.json", "phase1-skill-contracts.json", "phase1-prerequisites.json", "phase1-display-names.json"],
+    "contract": "合并个人账单并对照预算复盘",
+    "acceptance": ["汇总与去重前后守恒", "不确定类别保留待确认", "改预算公式联动"],
+    "plans_read": ["~/Documents/familiar-capability-research/PHASE1_PRODUCT_PLAN.md", "~/Documents/familiar-capability-research/PHASE1_ENGINEERING_PLAN.md"]
+  },
+  "selected_source_root": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/sc-daily-monthly-budget",
+  "actual_inputs": [
+    {"relative_path": "materials/wechat-2026-10.csv", "sha256": "f7ef748585426d84a7a711b4e993b6109500724b23a2e5adfcd12ce1a7b4b0fc", "inspection": "UTF-8, header at line 17, 37 transaction rows, currency prefix and order trailing tabs present", "role": "existing historical fictional demo input"},
+    {"relative_path": "materials/alipay-2026-10.csv", "sha256": "4d1451f9f5d8e9edcc1a21490bd2c98a569c68d59992c73b14ffde7460948736", "inspection": "Decoded GBK, header at line 23, 28 transaction rows, padding spaces, trailing blank column, duplicate exports and refund suffix present", "role": "existing historical fictional demo input"},
+    {"relative_path": "materials/budget.md", "sha256": "b43027f438c764f3406e44c2c3ec2b1d6497176eea10901b13de234ea6a8897d", "inspection": "Eight categories, total budget 9000, household transfers, refunds, duplicate and pending-category rules", "role": "business rules, actual input"}
+  ],
+  "sources_read": [
+    {"relative_path": "entry.json", "sha256": "59fb33f01a0649c0634cd1b65f3b4d90a1e54306d32a156003539d32a784e448", "finding": "Specific input filenames, prompt, six-sheet output contract, historical verified flag. That flag does not prove a new Familiar run."},
+    {"relative_path": "_make_materials.py", "sha256": "ea6f042a9e1d66a9f4d084acdde5f3162bbf8c4d50c1b7e0ba867c7389d457b4", "finding": "Read only, not executed. Line 3 says all people, merchants and IDs are invented. Existing files match its declared formats. Do not regenerate or replace them."},
+    {"relative_path": "provenance.md", "sha256": "953c244d6181429f7b7e8bf29c3c1636f63e74bc9db67c75c30833f70db84f0e", "finding": "Lines 5-8 explicitly label the three existing materials and generator 自制 / 可对外. Lines 14-18 distinguish proprietary or unlicensed method references and say no GitHub example data were copied."},
+    {"relative_path": "output/_scripts/build_budget.py", "sha256": "3d8cfe05219a23297ee3e7d655e44b5a519cffe8beafa36850ac3fb40baefbba", "finding": "read_wechat/read_alipay/read_budget, judge, build, facts, finish. Actual source-plus-order dedup, exclusion reasons, refund linking, SUMIFS, editable category map and conditional formatting. Fixed October filenames, month, household, merchants, advice categories and 31-day formulas limit generalization."},
+    {"relative_path": "output/_scripts/recalc_check.py", "sha256": "0ea050fd03535e3db149d73a5055dcf397ac431d4e3797c2143e1cf39a86151a", "finding": "Actual LibreOffice recalculation/check workflow and purifier regression. Subprocesses at lines 72 and 94 omit -I. Fixed temp/profile paths and transaction ID need parameterization before safe production reuse."},
+    {"relative_path": "run.md", "sha256": "0856cf3796192325e61359b8a7d725d474f537bab1323a86004643cd3019947a", "finding": "Historical 2026-11-01 execution account, expected 65 rows and 10447.40 total, 9000 budget, 50 pending. Contains no evidence of a current Familiar run."},
+    {"relative_path": "verify.md", "sha256": "438d57731c798ddef58633116d4c3309dde2e4629d9d95594bdc930942eb3457", "finding": "Historical checks describe amount, category mapping and budget mutation. References old temp artifacts and cannot substitute for a new execution."},
+    {"relative_path": "quality.md", "sha256": "5b246bb3ced8b5797333f56c5ea11535f82fb3eb5587614533d333bf7de84255", "finding": "REJECT AS VALIDATION: describes enterprise quarterly budget plan.json/daily_tasks.csv/matplotlib/pandas, not these household CSVs and openpyxl workbook. Claimed generalize/test_generalize.py and test_summary.json are absent."},
+    {"absolute_path": "~/Documents/pam-wt-inspiration/inspiration/catalog/_backlog/sc-daily.json", "sha256": "b8589faf92036897a276be6f81640d6d5aa726819740f8ec193d55dd12ddb793", "role": "historical locator, not a transaction input"}
+  ],
+  "historical_outputs_opened": [
+    {"relative_path": "output/budget-2026-10.xlsx", "sha256": "3501a07131294a15baee3e1e4bf97c35851ce744c84df35f51a6db317ec71987", "inspection": "ZIP/XML read only. Six named sheets, reconciliation formulas at 总览 B11-B13 and total C27, two native chart XML files. Original formula cache is empty."},
+    {"relative_path": "output/budget-2026-10.recalc.xlsx", "sha256": "a946d2d60264c11840b4a9f420b23a6b925142354d4b5d527c4287219f39d98b", "inspection": "ZIP/XML read only. Same six sheets and two charts, stored historical calculation values present, B12 and C27 cache 10447.4. No recalculation performed in this review."},
+    {"relative_path": "output/check.md", "sha256": "c96426c71aced83aacd4054eb0375682127266c75c975e1c63d38a6cf72ae17d", "inspection": "Historical equation 8400.50 + 5061.80 - 256.90 - 299 - 2000 - 459 = 10447.40, pending 50, three over-budget categories. Baseline only."},
+    {"relative_path": "generalize/output/budget-2026-09.xlsx", "sha256": "7bc5a2f26261ae5ae1e456f7e78ee8b61406fb8898f6974ce0e3a9a5efed6670", "inspection": "Seven sheets include bank and credit-card originals, two charts. Separate historical scenario, not proof the October script generalizes."}
+  ],
+  "licenses": {
+    "code": {"spdx": null, "evidence": "No relevant LICENSE/COPYING found in the local demo or inspiration source tree. provenance.md says generator 自制 可对外, but does not grant an SPDX license for all build/check code.", "allowed_scope": "Inspect existing user workspace source and reuse methods in authorized local adaptation. Do not declare MIT or redistribute the entire plugin/source tree."},
+    "materials": {"status": "existing_local_self_authored_public_use_record", "evidence_path": "provenance.md:5-10", "exact_evidence": "三份 materials 均写 自制、可对外，人名、商户、账号和单号均虚构。", "allowed_scope": "Select these existing three materials for a public-demo candidate with their provenance retained. This is an explicit local provenance statement, not an invented open-source license. Public downloadable redistribution terms beyond 可对外 are unspecified."},
+    "third_party": "Qoder and WorkBuddy reference permissions unknown, Anthropic xlsx referenced as proprietary. Do not copy their skill bodies or vendor them. GitHub CSV formats are method references, not imported input datasets."
+  },
+  "media": {"relative_path": "preview/demo.gif", "sha256": "86b8dac5bd1ca7b05b34fc760af6c4240b10f80d5952c64cc07dee58c96c991d", "byte_size": 78684, "status": "historical_candidate_only", "continuous_capture_verified": false, "new_run_id": null, "allowed_scope": "No new Show evidence. File bytes alone do not establish a continuous execution recording or current version correspondence."},
+  "production_reuse_recommendation": {
+    "copy_only": ["materials/wechat-2026-10.csv", "materials/alipay-2026-10.csv", "materials/budget.md"],
+    "method_paths": ["output/_scripts/build_budget.py::read_wechat/read_alipay/read_budget/judge/build/finish", "output/_scripts/recalc_check.py::scan_errors and historical validation rules"],
+    "parameters_to_expose": ["input file paths and encodings", "month and day count", "household members", "category mapping and budget", "refund-to-original matching", "output directory and run-specific temporary/profile directory", "regression transaction chosen from current input"],
+    "minimal_change": "Use three existing inputs, transplant only parsing/classification/formula logic. Replace fixed advice assumptions and date/merchant constants. Preserve excluded rows and pending categories. Add -I to Python child processes before applying the recalculation helper to foreign inputs.",
+    "historical_generation_command_suggestion": "python3 -I ~/Documents/pam-wt-inspiration/inspiration/catalog/demos/sc-daily-monthly-budget/output/_scripts/build_budget.py --materials ~/Documents/pam-wt-inspiration/inspiration/catalog/demos/sc-daily-monthly-budget/materials --out <new-empty-output-dir>",
+    "validation_command_suggestion": "After copying and fixing child-process isolation and temp paths in the package-owned helper: <existing-python-with-openpyxl> -I <trusted-package-scripts>/recalc_check.py --materials <three-file-materials-copy> --out <new-empty-output-dir>",
+    "validation_expectations": ["65 merged rows", "10447.40 reconciliation and total", "50 pending", "duplicate 256.90, closed 299, internal transfer 2000, refund 459", "changing a mapped category preserves grand total", "changing budget updates conditional formatting", "formula error scan and output read-back after permitted production run"],
+    "commands_executed": false
+  },
+  "blockers": ["No current Familiar execution, new run evidence or actual continuous recording", "quality.md belongs to a different scenario and must not be used as acceptance evidence", "Fixed filenames, month, household, merchant map, advice and regression ID require adaptation", "General source-code redistribution license and downloadable material scope are not stated beyond the local 可对外 provenance record"]
+}

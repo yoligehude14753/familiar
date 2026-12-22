@@ -1,0 +1,35 @@
+# ingest_summarize 领域参数（C0-5 数据摄取摘要，pam/ingest/summarize.py）。代码只经 pam.design.policy("ingest_summarize").get(键, 默认值) 读，用到时现取。
+# 不设每日条数上限（用户定：用足本地 token）。摘要是闲时的活：有人在等的事在跑或在排、他刚在用就不做，留到下次（pam.memory_guard.busy_ahead）。
+# 批大小与每轮批数归 C0-1 的 policies/ingest.toml [summarize]。
+
+retry_s = 120               # 这轮没做成（有人在等的事、额度挡下）的，隔多久再看一次
+item_chars = 8000           # 单条观察进提示词的字数上限
+max_rows_per_call = 8       # 一次调用最多产出几条记忆
+row_chars = 400             # 每条记忆最多多少字
+one_min_chars = 1500        # 没见过的类别：正文不到这么长的按周合并，够长的才一条一次调用
+sensitive_sources = ["android.health"]  # 只记「有这件事」的来源（T-048）：摘要只写有这类记录，不写数字和细节
+
+[debounce]
+quiet_s = 300               # ingest.updated 之后安静多少秒才跑（去抖）
+max_wait_s = 1800           # 一直有新数据时最多拖多久就跑一轮
+
+# 同时调模型的组数、读图几次、共享算力留多少给对话：policies/runs.toml [runs] summarize / images / background_share / share_reserve_tokens
+
+[yield]                     # 只管他自己导入的那一批（import.*，他在等结果）：前台有回合时在原地等；别的来源不等，直接留到下次
+poll_s = 2                  # 用户前台有回合时，隔多久再看一次
+max_wait_s = 600            # 让路超过这么久，这批先放下，下轮再来
+starve_s = 1800             # 最久未跑保障：有待摘要的观察且这么久没摘成过一批，这一批不再等前台
+
+[digest]                    # 按周合并的一组多大：不写死条数 / 字数，按摘要模型窗口的 80%（input_max）扣掉提示词装箱，放不下分批（ingest/summarize.py plan）
+must_units = 12             # 代码归并后一组还有这么多单元：必须写出几行，不许整批 no_change
+
+[location]                  # 位置不过模型：代码聚成「在哪个城市、夜里 / 白天常在哪一片」
+window_days = 60            # 看最近多少天的定位
+repeat_days = 7             # 城市和夜里那一片都没变时，隔这么多天才再记一条
+
+[images]                    # 读图（ingest/images.py，docs/design/portrait.md §A.5）
+vision = "auto"             # auto = 摘要模型在本机 / 局域网且报了能收图才把图给它；any = 只要能收图就给（含用户自己的付费 key）；off = 只用设备取出的文字
+min_text_chars = 12         # 没图可看时，取出的文字不到这么多字就不调模型
+max_rows = 4                # 一张图最多产出几条
+# feed_apps = "zhihu|xingin|…"  # 内容平台和浏览器的包名（正则）：截自这些 App 的图不当成用户本人的事，最多记一行。默认见 ingest/images.py FEED_APPS
+max_aspect = 4              # 长边超过短边这么多倍的长图不给模型看（缩完字太小），只凭设备取出的文字读

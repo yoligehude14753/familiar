@@ -1,0 +1,105 @@
+{
+ "frames": [
+  {
+   "id": "295:30",
+   "name": "react-ui/桌面 · 中文 · 悬停栏（Puse 消息）",
+   "page": "1 macOS"
+  },
+  {
+   "id": "295:53",
+   "name": "react-ui/桌面 · 中文 · 悬停栏（自己的消息）",
+   "page": "1 macOS"
+  },
+  {
+   "id": "295:70",
+   "name": "react-ui/桌面 · 中文 · 心情胶囊与完整选择器",
+   "page": "1 macOS"
+  },
+  {
+   "id": "295:260",
+   "name": "react-ui/桌面 · 中文 · 右键菜单",
+   "page": "1 macOS"
+  },
+  {
+   "id": "295:303",
+   "name": "react-ui/桌面 · 中文 · 窄屏 ⋯ 菜单",
+   "page": "1 macOS"
+  },
+  {
+   "id": "295:350",
+   "name": "react-ui/桌面 · 中文 · 两侧心情徽标",
+   "page": "1 macOS"
+  },
+  {
+   "id": "295:366",
+   "name": "react-ui/桌面 · 中文 · 引用回复",
+   "page": "1 macOS"
+  },
+  {
+   "id": "295:414",
+   "name": "react-ui/桌面 · 中文 · 点引用跳回原消息",
+   "page": "1 macOS"
+  },
+  {
+   "id": "295:431",
+   "name": "react-ui/桌面 · English · 悬停栏（Puse 消息）",
+   "page": "1 macOS"
+  },
+  {
+   "id": "295:454",
+   "name": "react-ui/桌面 · English · 心情胶囊与完整选择器",
+   "page": "1 macOS"
+  },
+  {
+   "id": "295:644",
+   "name": "react-ui/桌面 · English · 右键菜单",
+   "page": "1 macOS"
+  },
+  {
+   "id": "295:687",
+   "name": "react-ui/桌面 · English · 两侧心情徽标",
+   "page": "1 macOS"
+  },
+  {
+   "id": "295:703",
+   "name": "react-ui/桌面 · English · 引用回复",
+   "page": "1 macOS"
+  },
+  {
+   "id": "295:752",
+   "name": "react-ui/Android · 中文 · 长按 Puse 的消息",
+   "page": "2 Android"
+  },
+  {
+   "id": "295:819",
+   "name": "react-ui/Android · 中文 · 长按自己的消息",
+   "page": "2 Android"
+  },
+  {
+   "id": "295:867",
+   "name": "react-ui/Android · 中文 · 长按长消息（上方放不下）",
+   "page": "2 Android"
+  },
+  {
+   "id": "295:932",
+   "name": "react-ui/Android · 中文 · 完整心情选择器",
+   "page": "2 Android"
+  },
+  {
+   "id": "295:1141",
+   "name": "react-ui/Android · 中文 · 心情徽标与引用回复",
+   "page": "2 Android"
+  },
+  {
+   "id": "295:1195",
+   "name": "react-ui/Android · English · 长按 Puse 的消息",
+   "page": "2 Android"
+  },
+  {
+   "id": "295:1262",
+   "name": "react-ui/Android · English · 心情徽标与引用回复",
+   "page": "2 Android"
+  }
+ ],
+ "skipped": []
+}

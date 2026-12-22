@@ -1,0 +1,36 @@
+{
+  "demo": {
+    "run_id": "insrun_7aa342d429fb",
+    "session_id": "ses_a4be56fad8a4",
+    "fixture": "gsm8k-test-8 v1 (GSM8K test 行 0/7/19/33/58/101/250/512，MIT)",
+    "status": "succeeded",
+    "model": "qwen3.8-flash-next-gyro-gyro-s",
+    "outputs": [
+      "runs/demo-records.jsonl",
+      "runs/demo-report.json",
+      "runs/independent-rescore.json"
+    ],
+    "independent_check": "重跑：8条记录id与题目一致，gold未改，每条有独立推理；evaluate_math.py独立重算 total=8 correct=8 accuracy=1.0，与产物一致"
+  },
+  "generalization": {
+    "session_id": "ses_a77a1a62f2f6",
+    "path": "添加灵感后在普通旁聊用 inspiration_ids 选用，上传不同的 5 题",
+    "input": "generalize/input（GSM8K test 行 900/1001/1100/1200/1250）",
+    "outputs": [
+      "generalize/output/records.jsonl",
+      "generalize/output/report.json"
+    ],
+    "independent_check": "独立重算 total=5 correct=5 accuracy=1.0，与产物一致"
+  },
+  "recording": "media/recording.json：重跑会话 ses_a4be56fad8a4 的 Familiar 网页实录",
+  "environment": "隔离 Familiar Core（PAM_HOME=~/.pam-kb-demo，127.0.0.1:18877），本分支代码，模型经 heyi Qwen 直连隧道 127.0.0.1:18792/18794",
+  "limits": [
+    "8+5 题都答对，样本小，不代表模型在 GSM8K 全集的准确率",
+    "评分只支持 #### 后的数值 exact-match"
+  ],
+  "earlier_demo": {
+    "run_id": "insrun_13f8d44c2fa9",
+    "session_id": "ses_72803554e52e",
+    "note": "首轮已验收运行；其运行库随机器重启丢失，Core 无法再核对，因此用同一夹具重跑并替换"
+  }
+}

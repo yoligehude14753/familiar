@@ -1,0 +1,309 @@
+{
+  "schema": "familiar.app-eval-records.v1",
+  "evaluation_id": "nq-open-val-8",
+  "recorded_at": "2026-11-04T04:18:42+00:00",
+  "task_version": "open-domain-short-answer.v1",
+  "scoring_rules_version": "squad-norm-em-f1.v1",
+  "target": {
+    "id": "Qwen3.8-Flash",
+    "version": "current"
+  },
+  "fixture_authorization": "authorized",
+  "declared_metrics": [
+    "exact_match",
+    "token_f1"
+  ],
+  "expected_sample_count": 8,
+  "samples": [
+    {
+      "sample_id": "nq-open-val-0",
+      "input_version": "upl_43d6e05396ab-questions.jsonl@446a6c562ec7",
+      "request": "when was the last time anyone was on the moon",
+      "response": "December 1972",
+      "error_reason": null,
+      "gold_answers": [
+        "14 December 1972 UTC",
+        "December 1972"
+      ],
+      "evidence_refs": [
+        "upl_43d6e05396ab-questions.jsonl#nq-open-val-0",
+        "upl_0f4d7e86c494-gold_answers.jsonl#nq-open-val-0",
+        "responses.jsonl#nq-open-val-0"
+      ],
+      "automatic_scores": [
+        {
+          "metric": "exact_match",
+          "status": "pass",
+          "value": 1,
+          "rule_version": "squad-norm-em-f1.v1",
+          "evidence_ref": "responses.jsonl#nq-open-val-0",
+          "reason": "normalized response equals a gold answer"
+        },
+        {
+          "metric": "token_f1",
+          "status": "pass",
+          "value": 1.0,
+          "rule_version": "squad-norm-em-f1.v1;threshold=0.5",
+          "evidence_ref": "responses.jsonl#nq-open-val-0",
+          "reason": "max token F1 over 2 gold answer(s)"
+        }
+      ],
+      "human_adjudication": null,
+      "status": "succeeded",
+      "human_review_required": false
+    },
+    {
+      "sample_id": "nq-open-val-4",
+      "input_version": "upl_43d6e05396ab-questions.jsonl@446a6c562ec7",
+      "request": "who won last year's ncaa women's basketball",
+      "response": "South Carolina",
+      "error_reason": null,
+      "gold_answers": [
+        "South Carolina"
+      ],
+      "evidence_refs": [
+        "upl_43d6e05396ab-questions.jsonl#nq-open-val-4",
+        "upl_0f4d7e86c494-gold_answers.jsonl#nq-open-val-4",
+        "responses.jsonl#nq-open-val-4"
+      ],
+      "automatic_scores": [
+        {
+          "metric": "exact_match",
+          "status": "pass",
+          "value": 1,
+          "rule_version": "squad-norm-em-f1.v1",
+          "evidence_ref": "responses.jsonl#nq-open-val-4",
+          "reason": "normalized response equals a gold answer"
+        },
+        {
+          "metric": "token_f1",
+          "status": "pass",
+          "value": 1.0,
+          "rule_version": "squad-norm-em-f1.v1;threshold=0.5",
+          "evidence_ref": "responses.jsonl#nq-open-val-4",
+          "reason": "max token F1 over 1 gold answer(s)"
+        }
+      ],
+      "human_adjudication": null,
+      "status": "succeeded",
+      "human_review_required": false
+    },
+    {
+      "sample_id": "nq-open-val-7",
+      "input_version": "upl_43d6e05396ab-questions.jsonl@446a6c562ec7",
+      "request": "who was the ruler of england in 1616",
+      "response": "James I",
+      "error_reason": null,
+      "gold_answers": [
+        "James I"
+      ],
+      "evidence_refs": [
+        "upl_43d6e05396ab-questions.jsonl#nq-open-val-7",
+        "upl_0f4d7e86c494-gold_answers.jsonl#nq-open-val-7",
+        "responses.jsonl#nq-open-val-7"
+      ],
+      "automatic_scores": [
+        {
+          "metric": "exact_match",
+          "status": "pass",
+          "value": 1,
+          "rule_version": "squad-norm-em-f1.v1",
+          "evidence_ref": "responses.jsonl#nq-open-val-7",
+          "reason": "normalized response equals a gold answer"
+        },
+        {
+          "metric": "token_f1",
+          "status": "pass",
+          "value": 1.0,
+          "rule_version": "squad-norm-em-f1.v1;threshold=0.5",
+          "evidence_ref": "responses.jsonl#nq-open-val-7",
+          "reason": "max token F1 over 1 gold answer(s)"
+        }
+      ],
+      "human_adjudication": null,
+      "status": "succeeded",
+      "human_review_required": false
+    },
+    {
+      "sample_id": "nq-open-val-13",
+      "input_version": "upl_43d6e05396ab-questions.jsonl@446a6c562ec7",
+      "request": "who was the actor that played ben stone on law and order",
+      "response": "Peter Falk",
+      "error_reason": null,
+      "gold_answers": [
+        "Michael Moriarty"
+      ],
+      "evidence_refs": [
+        "upl_43d6e05396ab-questions.jsonl#nq-open-val-13",
+        "upl_0f4d7e86c494-gold_answers.jsonl#nq-open-val-13",
+        "responses.jsonl#nq-open-val-13"
+      ],
+      "automatic_scores": [
+        {
+          "metric": "exact_match",
+          "status": "fail",
+          "value": 0,
+          "rule_version": "squad-norm-em-f1.v1",
+          "evidence_ref": "responses.jsonl#nq-open-val-13",
+          "reason": "no normalized gold answer matches"
+        },
+        {
+          "metric": "token_f1",
+          "status": "fail",
+          "value": 0.0,
+          "rule_version": "squad-norm-em-f1.v1;threshold=0.5",
+          "evidence_ref": "responses.jsonl#nq-open-val-13",
+          "reason": "max token F1 over 1 gold answer(s)"
+        }
+      ],
+      "human_adjudication": null,
+      "status": "succeeded",
+      "human_review_required": true
+    },
+    {
+      "sample_id": "nq-open-val-17",
+      "input_version": "upl_43d6e05396ab-questions.jsonl@446a6c562ec7",
+      "request": "who is under the mask of darth vader",
+      "response": "Anakin Skywalker",
+      "error_reason": null,
+      "gold_answers": [
+        "Anakin Skywalker"
+      ],
+      "evidence_refs": [
+        "upl_43d6e05396ab-questions.jsonl#nq-open-val-17",
+        "upl_0f4d7e86c494-gold_answers.jsonl#nq-open-val-17",
+        "responses.jsonl#nq-open-val-17"
+      ],
+      "automatic_scores": [
+        {
+          "metric": "exact_match",
+          "status": "pass",
+          "value": 1,
+          "rule_version": "squad-norm-em-f1.v1",
+          "evidence_ref": "responses.jsonl#nq-open-val-17",
+          "reason": "normalized response equals a gold answer"
+        },
+        {
+          "metric": "token_f1",
+          "status": "pass",
+          "value": 1.0,
+          "rule_version": "squad-norm-em-f1.v1;threshold=0.5",
+          "evidence_ref": "responses.jsonl#nq-open-val-17",
+          "reason": "max token F1 over 1 gold answer(s)"
+        }
+      ],
+      "human_adjudication": null,
+      "status": "succeeded",
+      "human_review_required": false
+    },
+    {
+      "sample_id": "nq-open-val-24",
+      "input_version": "upl_43d6e05396ab-questions.jsonl@446a6c562ec7",
+      "request": "who plays auggie in the movie the wonder",
+      "response": "Bryce Gheisar",
+      "error_reason": null,
+      "gold_answers": [
+        "Jacob Tremblay"
+      ],
+      "evidence_refs": [
+        "upl_43d6e05396ab-questions.jsonl#nq-open-val-24",
+        "upl_0f4d7e86c494-gold_answers.jsonl#nq-open-val-24",
+        "responses.jsonl#nq-open-val-24"
+      ],
+      "automatic_scores": [
+        {
+          "metric": "exact_match",
+          "status": "fail",
+          "value": 0,
+          "rule_version": "squad-norm-em-f1.v1",
+          "evidence_ref": "responses.jsonl#nq-open-val-24",
+          "reason": "no normalized gold answer matches"
+        },
+        {
+          "metric": "token_f1",
+          "status": "fail",
+          "value": 0.0,
+          "rule_version": "squad-norm-em-f1.v1;threshold=0.5",
+          "evidence_ref": "responses.jsonl#nq-open-val-24",
+          "reason": "max token F1 over 1 gold answer(s)"
+        }
+      ],
+      "human_adjudication": null,
+      "status": "succeeded",
+      "human_review_required": true
+    },
+    {
+      "sample_id": "nq-open-val-32",
+      "input_version": "upl_43d6e05396ab-questions.jsonl@446a6c562ec7",
+      "request": "who is the lead singer of depeche mode",
+      "response": "Dave Gahan",
+      "error_reason": null,
+      "gold_answers": [
+        "David Gahan"
+      ],
+      "evidence_refs": [
+        "upl_43d6e05396ab-questions.jsonl#nq-open-val-32",
+        "upl_0f4d7e86c494-gold_answers.jsonl#nq-open-val-32",
+        "responses.jsonl#nq-open-val-32"
+      ],
+      "automatic_scores": [
+        {
+          "metric": "exact_match",
+          "status": "fail",
+          "value": 0,
+          "rule_version": "squad-norm-em-f1.v1",
+          "evidence_ref": "responses.jsonl#nq-open-val-32",
+          "reason": "no normalized gold answer matches"
+        },
+        {
+          "metric": "token_f1",
+          "status": "pass",
+          "value": 0.5,
+          "rule_version": "squad-norm-em-f1.v1;threshold=0.5",
+          "evidence_ref": "responses.jsonl#nq-open-val-32",
+          "reason": "max token F1 over 1 gold answer(s)"
+        }
+      ],
+      "human_adjudication": null,
+      "status": "succeeded",
+      "human_review_required": true
+    },
+    {
+      "sample_id": "nq-open-val-34",
+      "input_version": "upl_43d6e05396ab-questions.jsonl@446a6c562ec7",
+      "request": "who developed the concept of total quality management",
+      "response": "Edward Deming",
+      "error_reason": null,
+      "gold_answers": [
+        "W. Edwards Deming"
+      ],
+      "evidence_refs": [
+        "upl_43d6e05396ab-questions.jsonl#nq-open-val-34",
+        "upl_0f4d7e86c494-gold_answers.jsonl#nq-open-val-34",
+        "responses.jsonl#nq-open-val-34"
+      ],
+      "automatic_scores": [
+        {
+          "metric": "exact_match",
+          "status": "fail",
+          "value": 0,
+          "rule_version": "squad-norm-em-f1.v1",
+          "evidence_ref": "responses.jsonl#nq-open-val-34",
+          "reason": "no normalized gold answer matches"
+        },
+        {
+          "metric": "token_f1",
+          "status": "fail",
+          "value": 0.4,
+          "rule_version": "squad-norm-em-f1.v1;threshold=0.5",
+          "evidence_ref": "responses.jsonl#nq-open-val-34",
+          "reason": "max token F1 over 1 gold answer(s)"
+        }
+      ],
+      "human_adjudication": null,
+      "status": "succeeded",
+      "human_review_required": true
+    }
+  ],
+  "unmatched_response_ids": []
+}

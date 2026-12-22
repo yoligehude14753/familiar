@@ -1,0 +1,5 @@
+name: scope_market_monitor
+title: 行情盯盘助手
+description: 从免费公开接口取 A 股实时快照，按规则判断新鲜度与阈值，把命中提醒发在当前对话并留送达记录
+category: Finance
+include_in_prompt: false

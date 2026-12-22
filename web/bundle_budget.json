@@ -1,0 +1,1 @@
+{"critical_gzip_kb": 400, "note": "首屏关键路径（入口 + modulepreload + css）gzip 总和上限；基线 429 KB（G9-02 前）"}

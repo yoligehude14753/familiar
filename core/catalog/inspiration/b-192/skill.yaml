@@ -1,0 +1,5 @@
+name: b_192
+title: 飞书上下文助手
+description: 按授权范围查找飞书消息并交付带原文位置的上下文
+category: Communication
+include_in_prompt: false

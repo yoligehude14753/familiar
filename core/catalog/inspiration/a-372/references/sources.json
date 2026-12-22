@@ -1,0 +1,76 @@
+{
+  "method_sources": [
+    {
+      "source": "https://github.com/confident-ai/deepeval",
+      "reuse": "评测流程线索；本包不复制仓库代码、配置或素材",
+      "permission": "unknown",
+      "redistribution": "not_authorized",
+      "missing": "锁定拟用版本并逐项核代码、依赖、模板、样例资产许可及第三方模型条款"
+    },
+    {
+      "source": "https://mlflow.org/",
+      "reuse": "评测追踪流程线索；没有复制网页内容或服务输出",
+      "permission": "unknown",
+      "redistribution": "not_authorized",
+      "missing": "取得具体可读实现/材料并核 API、内容和展示许可"
+    },
+    {
+      "source": "WorkBuddy 专家::HubbleEvalExpert",
+      "reuse": "仅作需求线索，未取得可读实现或样例",
+      "permission": "unknown",
+      "redistribution": "not_authorized",
+      "missing": "获取实际文件、运行入口及逐项公开许可"
+    },
+    {
+      "source": "WorkBuddy 专家::ModelQualityAssuranceExpert",
+      "reuse": "仅作需求线索，未取得可读实现或样例",
+      "permission": "unknown",
+      "redistribution": "not_authorized",
+      "missing": "获取实际文件、运行入口及逐项公开许可"
+    },
+    {
+      "source": "~/.hermes",
+      "reuse": "私有历史目录；本轮未读取会话、日志或材料",
+      "permission": "private",
+      "redistribution": "prohibited_until_verified",
+      "missing": "定位准确材料并确认作者/客户许可、脱敏边界和公开范围"
+    },
+    {
+      "source": "~/Desktop/all/heyi-eval-v10",
+      "reuse": "MIT 许可的流程结构参考；只独立实现本包需要的字段与验收方法，不搬运代码/报告模型/夹具",
+      "permission": "MIT for source project; no source files copied",
+      "redistribution": "not_applicable_to_this_independent_implementation",
+      "missing": "特定应用任务的请求、精确期望结果及独立评分规则仍未定位"
+    },
+    {
+      "source": "~/Documents/video/AI-Retouch/evaluation",
+      "reuse": "只参考 fail-closed 验收思路；未复制代码或素材",
+      "permission": "unknown",
+      "redistribution": "not_authorized",
+      "missing": "无需复制；若未来复用代码须先核验 license-manifest.json 对应条目"
+    },
+    {
+      "source": "~/Documents/benchmark/llm_eval_runtime",
+      "reuse": "私有成熟字段设计仅作方法参考，不读取或复制私有 oracle/实验材料",
+      "permission": "private",
+      "redistribution": "prohibited_until_verified",
+      "missing": "没有整体许可依据；不引入其代码及数据"
+    }
+  ],
+  "fixture_sources": [
+    {
+      "source": "https://huggingface.co/datasets/google-research-datasets/nq_open",
+      "reuse": "validation 行 0/4/7/13/17/24/32/34 的 question 与 answer，作 fixtures/",
+      "permission": "CC-BY-SA-3.0",
+      "redistribution": "allowed_with_attribution_share_alike",
+      "missing": "无"
+    },
+    {
+      "source": "https://huggingface.co/datasets/rajpurkar/squad",
+      "reuse": "validation 5 题的 title/context/question/answers，作 generalize/input/",
+      "permission": "CC-BY-SA-4.0",
+      "redistribution": "allowed_with_attribution_share_alike",
+      "missing": "无"
+    }
+  ]
+}

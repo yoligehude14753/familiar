@@ -1,0 +1,14 @@
+# 检视（reviews.*）的包内默认设置：**这里不放任何模型 id**。
+#
+# 模型从哪来（规格 §2.2 契约 C）：严格三级 ``Request > Project > Global``，三级都没配就报
+# ``review_model_unconfigured``，绝不静默挑一个云端模型顶上（REV-06：点一下检视就把底稿发给云端，
+# 是 RAI 复盘里最贵的那个坑）。
+#
+#   default_review_model_id = ""        # 全局默认：空 = 没有默认，等用户/团队显式选
+#   allow_cloud_review = false          # 云端检视总开关：默认关；关着时云端模型一次请求都不发
+#
+# 值可以被 <data_dir>/design 之外的运行时设置覆盖（团队 kv 的 group.review_settings / group.review_settings.project:<id>），
+# 但覆盖只能「更严」，不能把这里的默认关改回开：默认关就是默认关。
+
+default_review_model_id = ""
+allow_cloud_review = false

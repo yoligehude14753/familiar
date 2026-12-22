@@ -1,0 +1,80 @@
+{
+  "purpose": "原适配与来源核查细节，仅作生产证据，不是可执行fixture或 Familiar 运行记录",
+  "schema_migration": "冻结v1 catalog结构对齐；保持未运行、未核公开许可和媒体缺失的真实状态",
+  "authoring": {
+    "entry": {
+      "id": "b-394",
+      "name": "公告合规审查员",
+      "skill_name": "announcement_compliance_review",
+      "one_job": "按明确披露规则审查公告用词与缺漏",
+      "category": "Work and knowledge",
+      "version": 1,
+      "publish_state": "blocked",
+      "execution": {
+        "kind": "existing_agent_skill",
+        "descriptor": "skill.yaml",
+        "instructions": "SKILL.md",
+        "runtime": "Familiar 现有agent与文件/文档/产物工具",
+        "registration": "not_integrated",
+        "new_framework": false
+      },
+      "source_boundary": "basic初评，不宣称已验证增益"
+    },
+    "prerequisites": {
+      "status": "blocked",
+      "required_inputs": [
+        "公告原件与版本",
+        "适用法域和制度",
+        "当事人立场与审查目标",
+        "有效时点规则原文与适用条件",
+        "独立参考答案与许可记录"
+      ],
+      "connections": [
+        "现有文档解析与原文定位能力",
+        "按需grok-public-web-search法律公开资料检索"
+      ],
+      "blockers": [
+        "两套真实公告、独立标注答案与内部处理及公开范围许可未齐",
+        "缺适用法域、规则正文和拟披露时点对应的生效版本",
+        "旧POC阈值不能直接作为现行法律判据",
+        "未进行 Familiar 安装、真实agent执行或三端结果读回",
+        "缺同版本连续运行录屏及公开许可"
+      ]
+    },
+    "fixture": {
+      "status": "blocked",
+      "selected": [],
+      "source_candidates": [
+        "~/Documents/Qoder/2026-10-27/27f3a379/corpus/jgtf_jc12m_2025q1.txt",
+        "~/Documents/Qoder/2026-10-27/27f3a379/corpus/jgtf_jc12m_2025h1.txt"
+      ],
+      "candidate_content_read": false,
+      "candidate_permission": "unknown",
+      "expected": null,
+      "material_sets_run": 0,
+      "generated_replacement": false,
+      "run_enabled": false,
+      "manifest": "examples/demo/manifest.json",
+      "assets_manifest": "assets/manifest.json"
+    },
+    "media": {
+      "status": "blocked",
+      "gif": null,
+      "recording": null,
+      "icon": null,
+      "reason": "缺当前版本真实运行实录与媒体许可",
+      "show_enabled": false
+    },
+    "verification": {
+      "definition_validation": "passed",
+      "business_execution": "blocked",
+      "generalization": "blocked",
+      "generalization_reason": "未取得两套真实获许可材料及独立答案",
+      "demo_verified": false,
+      "familiar_run_id": null,
+      "runs": [],
+      "evidence": "references/verification.json",
+      "sources": "references/sources.json"
+    }
+  }
+}

@@ -1,0 +1,35 @@
+[
+  {
+    "title": "周末去京都",
+    "create_time": 1780000000.0,
+    "update_time": 1780000500.0,
+    "current_node": "c3",
+    "mapping": {
+      "root": {"id": "root", "message": null, "parent": null, "children": ["s0"]},
+      "s0": {"id": "s0", "parent": "root", "children": ["c1"], "message": {"author": {"role": "system"}, "content": {"content_type": "text", "parts": [""]}, "metadata": {"is_visually_hidden_from_conversation": true}}},
+      "c1": {"id": "c1", "parent": "s0", "children": ["a1", "old"], "message": {"author": {"role": "user"}, "create_time": 1780000010.0, "content": {"content_type": "text", "parts": ["我下个月想去京都玩三天，我不吃生鱼片"]}}},
+      "old": {"id": "old", "parent": "c1", "children": [], "message": {"author": {"role": "user"}, "create_time": 1780000020.0, "content": {"content_type": "text", "parts": ["这是被编辑掉的旧分支"]}}},
+      "a1": {"id": "a1", "parent": "c1", "children": ["c3"], "message": {"author": {"role": "assistant"}, "create_time": 1780000030.0, "content": {"content_type": "text", "parts": ["好的，给你排一个三天行程。"]}}},
+      "c3": {"id": "c3", "parent": "a1", "children": [], "message": {"author": {"role": "user"}, "create_time": 1780000040.0, "content": {"content_type": "multimodal_text", "parts": [{"content_type": "image_asset_pointer", "asset_pointer": "file-service://x"}, "预算一万块，住在祇园附近"]}}}
+    }
+  },
+  {
+    "title": "Python 报错",
+    "create_time": 1781000000.0,
+    "update_time": 1781000100.0,
+    "current_node": "u1",
+    "mapping": {
+      "r": {"id": "r", "message": null, "parent": null, "children": ["u1"]},
+      "u1": {"id": "u1", "parent": "r", "children": [], "message": {"author": {"role": "user"}, "create_time": 1781000010.0, "content": {"content_type": "text", "parts": ["我在用 FastAPI 写公司内部的报销系统"]}}}
+    }
+  },
+  {
+    "title": "只有助手说话",
+    "create_time": 1779000000.0,
+    "update_time": 1779000000.0,
+    "current_node": "a",
+    "mapping": {
+      "a": {"id": "a", "parent": null, "children": [], "message": {"author": {"role": "assistant"}, "content": {"content_type": "text", "parts": ["你好"]}}}
+    }
+  }
+]

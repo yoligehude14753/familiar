@@ -1,0 +1,177 @@
+{
+ "nav": true,
+ "styles": 6,
+ "n": 34,
+ "frames": [
+  {
+   "id": "148:1034",
+   "name": "goals-detail/Android · 中文 · 有内容",
+   "h": 1216
+  },
+  {
+   "id": "148:1134",
+   "name": "goals-detail/Android · 中文 · 全空（只有活动空态）",
+   "h": 915
+  },
+  {
+   "id": "148:1158",
+   "name": "goals-detail/Android · 中文 · 已完成",
+   "h": 915
+  },
+  {
+   "id": "148:1191",
+   "name": "goals-detail/Android · 中文 · 加载中",
+   "h": 915
+  },
+  {
+   "id": "148:1204",
+   "name": "goals-detail/Android · 中文 · 不存在",
+   "h": 915
+  },
+  {
+   "id": "148:1217",
+   "name": "goals-detail/Android · 中文 · 加载失败",
+   "h": 915
+  },
+  {
+   "id": "148:1230",
+   "name": "goals-detail/Android · 中文 · ⋯ 菜单展开",
+   "h": 915
+  },
+  {
+   "id": "148:1343",
+   "name": "goals-detail/Android · 中文 · ⋯ 菜单展开 · 已完成的子目标",
+   "h": 915
+  },
+  {
+   "id": "148:1391",
+   "name": "goals-detail/Android · 中文 · 添加子目标",
+   "h": 915
+  },
+  {
+   "id": "148:1503",
+   "name": "goals-detail/Android · 中文 · 设为子目标选择器",
+   "h": 915
+  },
+  {
+   "id": "148:1540",
+   "name": "goals-detail/Android · 中文 · 重命名",
+   "h": 915
+  },
+  {
+   "id": "148:1652",
+   "name": "goals-detail/Android · 中文 · 删除确认",
+   "h": 915
+  },
+  {
+   "id": "148:1762",
+   "name": "goals-detail/Android · English · 有内容",
+   "h": 1258
+  },
+  {
+   "id": "148:1862",
+   "name": "goals-detail/Android · English · 全空（只有活动空态）",
+   "h": 915
+  },
+  {
+   "id": "148:1886",
+   "name": "goals-detail/Android · English · 不存在",
+   "h": 915
+  },
+  {
+   "id": "148:1899",
+   "name": "goals-detail/Android · English · ⋯ 菜单展开",
+   "h": 915
+  },
+  {
+   "id": "148:2012",
+   "name": "goals-detail/Android · English · 删除确认",
+   "h": 915
+  },
+  {
+   "id": "148:2123",
+   "name": "goals-detail/桌面 · 中文 · 有内容",
+   "h": 1234
+  },
+  {
+   "id": "148:2280",
+   "name": "goals-detail/桌面 · 中文 · 全空（只有活动空态）",
+   "h": 900
+  },
+  {
+   "id": "148:2361",
+   "name": "goals-detail/桌面 · 中文 · 已完成",
+   "h": 900
+  },
+  {
+   "id": "148:2451",
+   "name": "goals-detail/桌面 · 中文 · 加载中",
+   "h": 900
+  },
+  {
+   "id": "148:2521",
+   "name": "goals-detail/桌面 · 中文 · 不存在",
+   "h": 900
+  },
+  {
+   "id": "148:2591",
+   "name": "goals-detail/桌面 · 中文 · 加载失败",
+   "h": 900
+  },
+  {
+   "id": "148:2661",
+   "name": "goals-detail/桌面 · 中文 · ⋯ 菜单展开",
+   "h": 900
+  },
+  {
+   "id": "148:2831",
+   "name": "goals-detail/桌面 · 中文 · ⋯ 菜单展开 · 已完成的子目标",
+   "h": 900
+  },
+  {
+   "id": "148:2936",
+   "name": "goals-detail/桌面 · 中文 · 添加子目标",
+   "h": 900
+  },
+  {
+   "id": "148:3105",
+   "name": "goals-detail/桌面 · 中文 · 设为子目标选择器",
+   "h": 900
+  },
+  {
+   "id": "148:3200",
+   "name": "goals-detail/桌面 · 中文 · 重命名",
+   "h": 900
+  },
+  {
+   "id": "148:3369",
+   "name": "goals-detail/桌面 · 中文 · 删除确认",
+   "h": 900
+  },
+  {
+   "id": "148:3536",
+   "name": "goals-detail/桌面 · English · 有内容",
+   "h": 1234
+  },
+  {
+   "id": "148:3693",
+   "name": "goals-detail/桌面 · English · 全空（只有活动空态）",
+   "h": 900
+  },
+  {
+   "id": "148:3774",
+   "name": "goals-detail/桌面 · English · 不存在",
+   "h": 900
+  },
+  {
+   "id": "148:3844",
+   "name": "goals-detail/桌面 · English · ⋯ 菜单展开",
+   "h": 900
+  },
+  {
+   "id": "148:4014",
+   "name": "goals-detail/桌面 · English · 删除确认",
+   "h": 900
+  }
+ ]
+}

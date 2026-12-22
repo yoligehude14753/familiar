@@ -1,0 +1,15 @@
+{
+  "id": "b-160",
+  "status": "blocked",
+  "run_enabled": false,
+  "definition": "按统一指标比较竞争产品并给出可复算差异",
+  "candidate_input_manifest": "../../assets/manifest.json",
+  "source_scope": "历史 team-brief.md 指定只使用四份快照，不联网补信息",
+  "expected_checks": "../../references/acceptance.md",
+  "fixture_copied": false,
+  "task_version": null,
+  "familiar_run_id": null,
+  "output": null,
+  "recording": null,
+  "blocked_by": ["四份快照的内容和许可需逐件复核", "尚未在 Familiar 中对主案例与第二套许可输入生成实际比较结果", "缺当前任务版本的连续录屏"]
+}

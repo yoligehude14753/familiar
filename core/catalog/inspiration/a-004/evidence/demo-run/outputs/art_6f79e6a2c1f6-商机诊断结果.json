@@ -1,0 +1,214 @@
+{
+  "as_of": "2024-04-01",
+  "timezone": "Asia/Shanghai",
+  "rule_source": "rules.json (uploads/inspiration/upl_ee5084a6287f-rules.json)",
+  "data_sources": {
+    "opportunities": "uploads/inspiration/upl_9b45cf4ad0d8-opportunities.csv",
+    "followups": "uploads/inspiration/upl_71c08158bcea-followups.json"
+  },
+  "stagnant_opportunities": [
+    {
+      "opportunity_id": "OPP-2024-001",
+      "risk_type": "stagnation",
+      "stage": "Prospecting",
+      "days_since_last_followup": 77,
+      "threshold_days": 30,
+      "evidence": {
+        "followup_timestamp": "2024-01-15T10:30:00+08:00",
+        "followup_content": "初次电话联系，客户表示对产品感兴趣，要求发送详细资料",
+        "last_update": "2024-01-15"
+      }
+    },
+    {
+      "opportunity_id": "OPP-2024-002",
+      "risk_type": "stagnation",
+      "stage": "Qualification",
+      "days_since_last_followup": 27,
+      "threshold_days": 21,
+      "evidence": {
+        "followup_timestamp": "2024-03-05T09:20:00+08:00",
+        "followup_content": "技术团队已完成POC验证，反馈积极",
+        "last_update": "2024-02-20"
+      }
+    },
+    {
+      "opportunity_id": "OPP-2024-003",
+      "risk_type": "stagnation",
+      "stage": "Proposal",
+      "days_since_last_followup": 22,
+      "threshold_days": 14,
+      "evidence": {
+        "followup_timestamp": "2024-03-10T16:45:00+08:00",
+        "followup_content": "方案已提交，等待客户决策层审批",
+        "last_update": "2024-03-10"
+      }
+    },
+    {
+      "opportunity_id": "OPP-2024-005",
+      "risk_type": "stagnation",
+      "stage": "Proposal",
+      "days_since_last_followup": 33,
+      "threshold_days": 14,
+      "evidence": {
+        "followup_timestamp": "2024-02-28T13:20:00+08:00",
+        "followup_content": "方案演示完成，客户对功能满意",
+        "last_update": "2024-02-28"
+      }
+    },
+    {
+      "opportunity_id": "OPP-2024-006",
+      "risk_type": "stagnation_closed_lost",
+      "stage": "Qualification",
+      "status": "Closed Lost",
+      "days_since_last_followup": 31,
+      "threshold_days": 21,
+      "evidence": {
+        "followup_timestamp": "2024-03-01T10:00:00+08:00",
+        "followup_content": "客户通知已选择竞争对手方案，主要原因是价格",
+        "last_update": "2024-03-01"
+      },
+      "note": "已失单，不参与预测金额"
+    },
+    {
+      "opportunity_id": "OPP-2024-010",
+      "risk_type": "stagnation",
+      "stage": "Qualification",
+      "days_since_last_followup": 82,
+      "threshold_days": 21,
+      "evidence": {
+        "followup_timestamp": "2024-01-10T09:45:00+08:00",
+        "followup_content": "资质审核通过，等待客户明确需求细节",
+        "last_update": "2024-01-10"
+      }
+    }
+  ],
+  "risks": [
+    {
+      "opportunity_id": "OPP-2024-001",
+      "risk_type": "stagnation",
+      "description": "Prospecting 阶段距最近跟进 77 天，超过阈值 30 天",
+      "evidence": {
+        "followup_timestamp": "2024-01-15T10:30:00+08:00",
+        "followup_content": "初次电话联系，客户表示对产品感兴趣，要求发送详细资料"
+      }
+    },
+    {
+      "opportunity_id": "OPP-2024-002",
+      "risk_type": "stagnation",
+      "description": "Qualification 阶段距最近跟进 27 天，超过阈值 21 天；退出标准中\"决策人已识别\"和\"时间表已明确\"缺少证据",
+      "evidence": {
+        "followup_timestamp": "2024-03-05T09:20:00+08:00",
+        "followup_content": "技术团队已完成POC验证，反馈积极"
+      },
+      "missing_exit_criteria": ["决策人已识别", "时间表已明确"]
+    },
+    {
+      "opportunity_id": "OPP-2024-003",
+      "risk_type": "stagnation",
+      "description": "Proposal 阶段距最近跟进 22 天，超过阈值 14 天；退出标准中\"报价已发送\"缺少证据（跟进仅提到方案提交）",
+      "evidence": {
+        "followup_timestamp": "2024-03-10T16:45:00+08:00",
+        "followup_content": "方案已提交，等待客户决策层审批"
+      },
+      "missing_exit_criteria": ["报价已发送"]
+    },
+    {
+      "opportunity_id": "OPP-2024-005",
+      "risk_type": "stagnation",
+      "description": "Proposal 阶段距最近跟进 33 天，超过阈值 14 天；退出标准中\"报价已发送\"缺少证据（跟进仅提到方案演示）",
+      "evidence": {
+        "followup_timestamp": "2024-02-28T13:20:00+08:00",
+        "followup_content": "方案演示完成，客户对功能满意"
+      },
+      "missing_exit_criteria": ["报价已发送"]
+    },
+    {
+      "opportunity_id": "OPP-2024-007",
+      "risk_type": "missing_followup_evidence",
+      "description": "Prospecting 阶段无任何跟进记录，无法按停滞阈值判断；距商机 last_update 已 133 天（2023-11-20），远超阈值 30 天",
+      "evidence": {
+        "followup_timestamp": null,
+        "followup_content": null,
+        "last_update": "2023-11-20"
+      },
+      "note": "无法判断停滞（缺原始跟进时间），按技能规则不补写客户事实"
+    },
+    {
+      "opportunity_id": "OPP-2024-009",
+      "risk_type": "stagnation",
+      "description": "Proposal 阶段距最近跟进 17 天，超过阈值 14 天；退出标准中\"报价已发送\"有证据（提交技术方案和报价），但客户要求补充实施计划尚未完成",
+      "evidence": {
+        "followup_timestamp": "2024-03-15T14:00:00+08:00",
+        "followup_content": "提交技术方案和报价，客户要求补充实施计划"
+      }
+    },
+    {
+      "opportunity_id": "OPP-2024-010",
+      "risk_type": "stagnation",
+      "description": "Qualification 阶段距最近跟进 82 天，超过阈值 21 天；退出标准中\"预算已确认\"\"决策人已识别\"\"时间表已明确\"均缺少证据",
+      "evidence": {
+        "followup_timestamp": "2024-01-10T09:45:00+08:00",
+        "followup_content": "资质审核通过，等待客户明确需求细节"
+      },
+      "missing_exit_criteria": ["预算已确认", "决策人已识别", "时间表已明确"]
+    },
+    {
+      "opportunity_id": "OPP-2024-006",
+      "risk_type": "closed_lost",
+      "description": "已失单（客户选择竞争对手方案，主因价格），从预测中排除；距最近跟进 31 天超过阈值 21 天",
+      "evidence": {
+        "followup_timestamp": "2024-03-01T10:00:00+08:00",
+        "followup_content": "客户通知已选择竞争对手方案，主要原因是价格"
+      }
+    },
+    {
+      "opportunity_id": "OPP-2024-004",
+      "risk_type": "pending_customer_decision",
+      "description": "Negotiation 阶段未停滞（距最近跟进 4 天，阈值 7 天），但折扣审批结果未定，价格尚未最终确定，\"价格已基本确定\"退出标准存在不确定性",
+      "evidence": {
+        "followup_timestamp": "2024-03-28T15:00:00+08:00",
+        "followup_content": "已上报总部审批折扣，预计下周答复"
+      }
+    },
+    {
+      "opportunity_id": "OPP-2024-008",
+      "risk_type": "pending_contract_terms",
+      "description": "Negotiation 阶段未停滞（距最近跟进 4 天，阈值 7 天），但合同条款仍在修改（付款条件），\"合同条款已讨论\"退出标准尚未完全满足",
+      "evidence": {
+        "followup_timestamp": "2024-03-28T17:30:00+08:00",
+        "followup_content": "合同条款最终确认中，客户要求修改付款条件"
+      }
+    }
+  ],
+  "forecast": {
+    "currency": "CNY",
+    "total_amount": 793000,
+    "weighted_amount": 436000,
+    "included_opportunities": [
+      {"opportunity_id": "OPP-2024-002", "stage": "Qualification", "amount": 120000, "probability": 0.25, "weighted": 30000},
+      {"opportunity_id": "OPP-2024-003", "stage": "Proposal", "amount": 89000, "probability": 0.50, "weighted": 44500},
+      {"opportunity_id": "OPP-2024-004", "stage": "Negotiation", "amount": 200000, "probability": 0.75, "weighted": 150000},
+      {"opportunity_id": "OPP-2024-005", "stage": "Proposal", "amount": 67000, "probability": 0.50, "weighted": 33500},
+      {"opportunity_id": "OPP-2024-008", "stage": "Negotiation", "amount": 150000, "probability": 0.75, "weighted": 112500},
+      {"opportunity_id": "OPP-2024-009", "stage": "Proposal", "amount": 95000, "probability": 0.50, "weighted": 47500},
+      {"opportunity_id": "OPP-2024-010", "stage": "Qualification", "amount": 72000, "probability": 0.25, "weighted": 18000}
+    ],
+    "excluded_opportunities": [
+      {"opportunity_id": "OPP-2024-006", "reason": "status=Closed Lost，按规则排除（exclude_status）"},
+      {"opportunity_id": "OPP-2024-001", "reason": "stage=Prospecting 不在 include_stages 中"},
+      {"opportunity_id": "OPP-2024-007", "reason": "stage=Prospecting 不在 include_stages 中"}
+    ],
+    "inclusion_rule_source": "rules.json forecast_inclusion_rules"
+  },
+  "next_actions": [
+    {"opportunity_id": "OPP-2024-001", "action": "重新联系北辰科技确认兴趣是否仍在，补一次跟进记录；若客户无回应考虑降级或关闭"},
+    {"opportunity_id": "OPP-2024-002", "action": "跟进华远集团采购流程进展，补齐决策人身份和时间表证据后再推进阶段"},
+    {"opportunity_id": "OPP-2024-003", "action": "向智达软件确认决策层审批状态，并核实报价单是否已发送、留存报价文档"},
+    {"opportunity_id": "OPP-2024-005", "action": "向明德咨询补发正式报价并索取反馈，距上次跟进已 33 天需尽快重启沟通"},
+    {"opportunity_id": "OPP-2024-007", "action": "核实博雅教育商机是否仍有效：无任何跟进记录且 133 天未更新，先补一条确认性跟进再判断"},
+    {"opportunity_id": "OPP-2024-009", "action": "向远景能源提交补充实施计划并再次跟进，距上次跟进已超阈值"},
+    {"opportunity_id": "OPP-2024-010", "action": "重启盛世传媒沟通，明确需求细节后补齐预算、决策人、时间表三项退出标准证据"},
+    {"opportunity_id": "OPP-2024-004", "action": "跟进泰和实业总部折扣审批答复（跟进记录称预计下周答复），答复落定后更新价格证据"},
+    {"opportunity_id": "OPP-2024-008", "action": "与锦程物流确认修改后的付款条件，形成合同草案作为退出标准证据"}
+  ]
+}

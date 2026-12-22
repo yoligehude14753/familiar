@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 记忆页 · 陪伴层 #12（G5）：画像卡、五节条目、修改 / 别再提 -->
+<resources>
+    <string name="mp_know">我了解的你</string>
+    <string name="mp_note">根据下面的记忆整理，不含边界和敏感内容。</string>
+    <string name="mp_evidence">查看依据</string>
+    <string name="mp_sec_recent">近况</string>
+    <string name="mp_sec_preference">偏好</string>
+    <string name="mp_sec_fact">长期事实</string>
+    <string name="mp_sec_ongoing">进行中</string>
+    <string name="mp_sec_boundary">边界</string>
+    <string name="mp_until_fmt">到 %1$s</string>
+    <string name="mp_from_fmt">来自%1$s</string>
+    <string name="mp_edit">修改</string>
+    <string name="mp_mute">别再提</string>
+    <string name="mp_muted">好的，我还记得，只是以后不主动提起</string>
+    <string name="mp_edit_title">修改这条记忆</string>
+    <!-- 推断 / 确认 / 看原图、记忆的变化、画像按句（docs/design/portrait.md §D.2 / §D.4） -->
+    <string name="mp_hypothesis">推断</string>
+    <!-- 只在聊天截图里看到、还没有别的来源印证的条目 -->
+    <string name="mp_pending">待印证</string>
+    <string name="mp_confirm">确认</string>
+    <string name="mp_confirmed">好的，记住了</string>
+    <string name="mp_evidence_one">只在一个地方看到过</string>
+    <string name="mp_evidence_n_fmt">在好几个地方看到过</string>
+    <string name="mp_from_shot">来自截图</string>
+    <string name="mp_from_photo">来自照片</string>
+    <string name="mp_image_open">看原图</string>
+    <string name="mp_image_gone">原图已经不在了</string>
+    <string name="mp_chg_title">记忆最近的变化</string>
+    <string name="mp_chg_corroborated">又在别处看到了</string>
+    <string name="mp_chg_promoted">我现在确定了</string>
+    <string name="mp_chg_demoted">新看到的对不上，我又不确定了</string>
+    <string name="mp_chg_stale">我觉得已经过时了</string>
+    <string name="mp_chg_superseded">换成了新的说法</string>
+    <string name="mp_chg_expired">很久没再看到，我先放下了</string>
+    <string name="mp_chg_extended">又看到了，我接着记着</string>
+    <string name="mp_chg_merged">和重复的合成了一条</string>
+    <string name="mp_sentence_none">这一句依据的记忆不在下面的列表里</string>
+    <string name="mp_src_user">你说的</string>
+    <string name="mp_src_tool">Familiar 用工具确认过</string>
+    <string name="mp_src_external">来自外部资料</string>
+    <string name="mp_src_self">Familiar 答应的</string>
+    <string name="mp_src_model">我推测的，还没证实</string>
+    <!-- 长期记忆按节收起、同来源收成组（docs/design/portrait.md §E） -->
+    <string name="mp_group_count_fmt">%1$d 条</string>
+    <string name="mp_preview_sep">；</string>
+    <!-- 边界不露细节；「别再提」和「删除」的区别（主会话 17:35 用户反馈） -->
+    <string name="mp_mute_hint">我还记得，只是不主动提起</string>
+    <string name="mp_close">不用记着了</string>
+    <string name="mp_close_hint">这件事了结了。以后再说起，我照常会记</string>
+    <string name="mp_closed">好的，不记着了</string>
+    <string name="mp_delete_hint">彻底忘掉，以后也不再记回来</string>
+    <string name="mp_name">起个名字</string>
+    <string name="mp_rename">改名字</string>
+    <string name="mp_name_hint">记忆页上只显示名字</string>
+    <string name="mp_name_title">给这条起个名字</string>
+    <string name="mp_name_body">记忆页只显示这个名字。留空恢复默认名称。</string>
+    <string name="mp_more_fmt">更多（还有 %1$d 条）</string>
+    <string name="mp_boundary_note">仍会记住这些事，但不会主动提起。</string>
+</resources>

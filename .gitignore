@@ -1,0 +1,85 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+
+# Node / web builds
+node_modules/
+dist/
+dist-en/
+# 打包机把产物直接落在树根时的名字（web 产物 rsync 成 web-dist-v1*/、linux 打包落 out-linux*/）：
+# 不是源码，也不该被「扫树根」的用例当成源码（core/tests/source_tree.py 的口径就是这个文件，D-ENV-3 / D-ENV-5）
+web-dist-*/
+out-*/
+# vite 依赖预打包缓存（web/ 下本地跑 dev 才有）
+web/.vite/
+
+# Build outputs
+build/
+.build/
+*.apk
+*.aab
+.gradle/
+.kotlin/
+android/local.properties
+macos/build/
+android/mock/mock_core.log
+
+# 灵感库站点目录：由 ops/inspiration_site.sh build 生成（约 225 MB），部署时放进 site/public
+site/public/v1/app/inspiration/
+
+# Secrets and local env
+ops/secrets/
+*.token
+*.env
+.env
+.env.*
+# 例外：部署 Profile 是契约不是密钥（ops/deploy/profiles/<name>.env 声明宿主机/仓路径/端口/探针，必须入库）
+!ops/deploy/profiles/*.env
+!windows/test/dev.env
+
+# Logs and probes
+e2e/logs/
+scripts/.probe.out
+*.log
+
+# Local agent settings (shared config like .claude/launch.json is tracked)
+.claude/*
+!.claude/launch.json
+
+# OS
+.DS_Store
+relay/.dev.vars
+**/.wrangler/
+
+# 构建时由 ops 脚本生成的默认配置（含官方口令），不入库
+core/familiar.env
+
+# 修复员/测试员的临时报告与产物
+.xj-cursor/
+
+# Android 签名密钥及其加密备份：不入仓库（ops/android-signing-key.md）
+*.keystore
+*.keystore.enc
+*.jks
+
+# 配置档编译产物（profiles/compile.py 生成）
+profiles/out/
+
+# eval/team 的 Golden Case 夹具里 logs/*.log 是**断言用的数据**（case2/case4 缺了直接 fail），不是构建产物；
+# 上面那条 *.log 会把它们挡在版本控制外，导致新克隆 / 新 worktree 跑不了金标。
+!eval/team/cases/**/logs/
+!eval/team/cases/**/logs/*.log
+# worktree 里软链过来的依赖目录（软链不带尾斜杠，上面的 node_modules/ 匹配不到）
+web/node_modules
+web/dist-ent
+core/.venv
+# 本机 Core 的默认数据目录文件：跑测试 / 起核时会在 core/ 下留库，绝不入库
+core/*.db
+core/*.db-wal
+core/*.db-shm
+
+# WP-08 读写混合长程压测的产物目录（tools/group/soak_rw.py）：原始指标与摘要按 run_id 落这里，不入库
+.familiar-bench/

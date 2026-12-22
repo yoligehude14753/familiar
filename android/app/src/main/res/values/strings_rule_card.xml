@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 规则确认卡（approval card.rule，Core sentinel.propose_rule）：permissions.grant 不再直接写授权，而是把这条规则做成一张卡，
+     用户点了才写。文案与 web lib/ruleCard.ts 逐句一致：类别是「以后不用问 / 以后都不做」，一句话是「以后「what」不用再问你」这种。 -->
+<resources>
+    <string name="rc_cat_allow">以后不用问</string>
+    <string name="rc_cat_deny">以后都不做</string>
+    <string name="rc_head_allow_fmt">以后「%1$s」不用再问你</string>
+    <string name="rc_head_allow_any">以后这类事不用再问你</string>
+    <string name="rc_head_deny_fmt">以后都不做「%1$s」</string>
+    <string name="rc_head_deny_any">以后都不做这类事</string>
+    <string name="rc_scope_recipient_fmt">只对 %1$s</string>
+    <string name="rc_scope_channel_fmt">所有%1$s</string>
+    <string name="rc_scope_domain_fmt">只在 %1$s</string>
+    <string name="rc_scope_connector_fmt">「%1$s」的所有操作</string>
+    <string name="rc_scope_danger">这一类的命令</string>
+    <string name="rc_f_rule">规则</string>
+    <string name="rc_f_range">范围</string>
+    <string name="rc_danger_classes_fmt">%1$s：%2$s</string>
+    <string name="rc_note_allow">点了才记下这条规则：以后同类的事直接做，不再问你。之后可以在 设置 › 权限 的「记住的选择」里撤掉。</string>
+    <string name="rc_note_deny">点了才记下这条规则：以后同类的事都不做，也不再问你。之后可以在 设置 › 权限 的「记住的选择」里撤掉。</string>
+    <string name="rc_saved_g_fmt">已记下 · %1$s</string>
+    <string name="rc_saved_allow_fmt">已记下 · 以后「%1$s」不用再问</string>
+    <string name="rc_saved_allow_any">已记下 · 以后这类事不用再问</string>
+    <string name="rc_saved_deny_fmt">已记下 · 以后都不做「%1$s」</string>
+    <string name="rc_saved_deny_any">已记下 · 以后都不做这类事</string>
+    <string name="rc_denied_head_fmt">已拒绝 · 以后都不做「%1$s」</string>
+    <string name="rc_denied_any">已拒绝 · 以后都不做这类事</string>
+    <string name="rc_not_saved">没有记下这条规则，以后照常问你。</string>
+    <string name="rc_not_saved_once">这次没有记下规则，以后还会问你。</string>
+    <string name="rc_expired">已过期，这条规则没有记下。</string>
+</resources>

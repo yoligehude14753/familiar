@@ -1,0 +1,69 @@
+{
+  "purpose": "原适配与来源核查细节，仅作生产证据，不是可执行fixture或 Familiar 运行记录",
+  "schema_migration": "冻结v1 catalog结构对齐；保持未运行、未核公开许可和媒体缺失的真实状态",
+  "authoring": {
+    "schema_version": "inspiration-skill-draft-v1",
+    "skill_id": "a-100",
+    "name": "错题巩固教练",
+    "publish_state": "blocked",
+    "entry": {
+      "skill_yaml": "skill.yaml",
+      "instructions": "SKILL.md",
+      "category": "Work and knowledge",
+      "one_job": "按已确认错因生成分层变式练习"
+    },
+    "prerequisites": {
+      "materials": [
+        "原题和原作答",
+        "已确认错因及确认来源",
+        "课程范围和分层题量"
+      ],
+      "runtime": "Familiar 现有 agent、授权文件读取与数值核对能力",
+      "blockers": [
+        "缺当前已确认错因的固定输入",
+        "缺第二套许可材料",
+        "缺当前 Familiar 路由真实运行",
+        "历史照片的系统字体公开许可未决"
+      ]
+    },
+    "fixture": {
+      "status": "blocked",
+      "materials": [],
+      "references_only": [
+        "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-homework-mistake-book/materials/作业照片_第12练.jpg",
+        "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-homework-mistake-book/materials/家长留言.md"
+      ],
+      "reason": "现有留言请求诊断，不是已确认错因，照片公开字体许可未决。"
+    },
+    "media": {
+      "gif": null,
+      "status": "blocked",
+      "reason": "无当前技能对应输入、结果与连续录像，历史 GIF 未审片。"
+    },
+    "verification": {
+      "status": "not_run",
+      "package_checks": "references/verification.json",
+      "source_access": [
+        {
+          "url": "https://api.skillhub.cn/user_6d79eef2/k12-smart-teacher",
+          "method": "WebFetch",
+          "result": "HTTP 405 Method Not Allowed"
+        },
+        {
+          "url": "https://api.skillhub.cn/showapi/showapi-error-question-intelligent-analysis",
+          "method": "WebFetch",
+          "result": "HTTP 405 Method Not Allowed"
+        }
+      ],
+      "acceptance": {
+        "confirmed_error_input": "blocked",
+        "nonmechanical_variants": "not_run",
+        "independent_answers": "not_run",
+        "difficulty_and_knowledge_alignment": "not_run",
+        "second_licensed_input": "blocked",
+        "public_license": "blocked"
+      },
+      "familiar_run_id": null
+    }
+  }
+}

@@ -1,0 +1,2216 @@
+{
+  "schema_version": 2,
+  "run_id": "rental-2026-11-06",
+  "request_sha256": "ae64083ef1ccfa3b211a4395a8389b8e019cbd0bc80b3f835f06c86aa81a3fc6",
+  "fetched_at": "2026-11-06T08:04:44+00:00",
+  "zuche": {
+    "company": "神州租车",
+    "source": "https://m.zuche.com/api/gw.do?uri=/resource/carrctapi/order/chooseCar/v3",
+    "observed_at": "2026-11-06T08:04:49.970390+00:00",
+    "response_sha256": "abdcae254c127294d851fe7f324b8266586d295da1b82c889cc6b5895cf1bc8f",
+    "price_basis": "日均价（dailyPrice），网页标注为 /日均",
+    "stores": [
+      {
+        "dept_id": 498,
+        "name": "北京南站服务点",
+        "address": "北京市丰台区北京市丰台区开阳路北京南站立体停车楼1F层神州租车",
+        "distance": "367m",
+        "distance_m": 367.0,
+        "hours": "00:00-24:00",
+        "all_day": true,
+        "models": [
+          {
+            "model_id": 2109,
+            "name": "2022雪佛兰科鲁泽",
+            "desc": "1.5自动京牌 | 三厢5座",
+            "daily_price": "128",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 1906,
+            "name": "雪佛兰科鲁泽",
+            "desc": "1.5自动京牌 | 三厢5座",
+            "daily_price": "138",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 1759,
+            "name": "大众朗逸",
+            "desc": "1.5自动京牌 | 三厢5座",
+            "daily_price": "148",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 2102,
+            "name": "大众捷达VS7",
+            "desc": "1.4T自动京牌 | SUV5座",
+            "daily_price": "148",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 1899,
+            "name": "日产劲客",
+            "desc": "1.5自动京牌 | SUV5座",
+            "daily_price": "148",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 2046,
+            "name": "大众途铠",
+            "desc": "1.5自动京牌 | SUV5座",
+            "daily_price": "148",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 4622,
+            "name": "大众朗逸新锐",
+            "desc": "1.5自动京牌 | 三厢5座",
+            "daily_price": "148",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 4875,
+            "name": "丰田锋兰达",
+            "desc": "2.0自动京牌 | SUV5座",
+            "daily_price": "158",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 4624,
+            "name": "比亚迪秦PLUS",
+            "desc": "1.5自动京牌 | 三厢5座",
+            "daily_price": "158",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 4628,
+            "name": "丰田卡罗拉锐放",
+            "desc": "2.0自动京牌 | SUV5座",
+            "daily_price": "158",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 4854,
+            "name": "比亚迪宋Pro新能源",
+            "desc": "1.5自动京牌 | SUV5座",
+            "daily_price": "168",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 5143,
+            "name": "大众途岳新锐",
+            "desc": "1.5自动京牌 | SUV5座",
+            "daily_price": "168",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 1815,
+            "name": "日产天籁",
+            "desc": "2.0自动京牌 | 三厢5座",
+            "daily_price": "168",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 1808,
+            "name": "大众帕萨特",
+            "desc": "1.4T自动京牌 | 三厢5座",
+            "daily_price": "168",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 2032,
+            "name": "大众宝来",
+            "desc": "1.2T自动京牌 | 三厢5座",
+            "daily_price": "168",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 4629,
+            "name": "大众途岳",
+            "desc": "1.5T自动京牌 | SUV5座",
+            "daily_price": "168",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 4617,
+            "name": "领克01",
+            "desc": "2.0T自动京牌 | SUV5座",
+            "daily_price": "168",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 2319,
+            "name": "丰田凯美瑞",
+            "desc": "2.0自动京牌 | 三厢5座",
+            "daily_price": "178",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 1934,
+            "name": "大众途观L",
+            "desc": "1.5T自动京牌 | SUV5座",
+            "daily_price": "188",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 4249,
+            "name": "大众迈腾",
+            "desc": "1.4T自动京牌 | 三厢5座",
+            "daily_price": "188",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 4950,
+            "name": "比亚迪海豹06",
+            "desc": "1.5自动京牌 | 三厢5座",
+            "daily_price": "188",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 4954,
+            "name": "比亚迪海狮05",
+            "desc": "1.5自动京牌 | SUV5座",
+            "daily_price": "188",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 2060,
+            "name": "红旗H5",
+            "desc": "1.5T自动京牌 | 三厢5座",
+            "daily_price": "188",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 2053,
+            "name": "大众探岳",
+            "desc": "1.5T自动京牌 | SUV5座",
+            "daily_price": "188",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 5089,
+            "name": "大众高尔夫",
+            "desc": "1.5T自动京牌 | 两厢5座",
+            "daily_price": "198",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 5034,
+            "name": "长安深蓝S07",
+            "desc": "31kWh增程京牌 | SUV5座",
+            "daily_price": "198",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 2074,
+            "name": "奥迪A4L",
+            "desc": "2.0T自动京牌 | 三厢5座",
+            "daily_price": "208",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 1801,
+            "name": "沃尔沃S90",
+            "desc": "2.0T自动京牌 | 三厢5座",
+            "daily_price": "218",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 2333,
+            "name": "北京BJ40",
+            "desc": "2.0T自动京牌 | SUV5座",
+            "daily_price": "218",
+            "bookable": true,
+            "self_service": false
+          },
+          {
+            "model_id": 2116,
+            "name": "坦克300",
+            "desc": "2.0T自动京牌 | SUV5座",
+            "daily_price": "228",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 1822,
+            "name": "别克GL8",
+            "desc": "2.0T自动京牌 | 7座",
+            "daily_price": "228",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 5038,
+            "name": "尚界H5",
+            "desc": "32kWh增程京牌 | SUV5座",
+            "daily_price": "228",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 2492,
+            "name": "路虎发现运动版",
+            "desc": "2.0T自动京牌 | SUV5座",
+            "daily_price": "248",
+            "bookable": true,
+            "self_service": false
+          },
+          {
+            "model_id": 5026,
+            "name": "吉利银河星耀8",
+            "desc": "1.5自动京牌 | 三厢5座",
+            "daily_price": "248",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 5193,
+            "name": "问界M7",
+            "desc": "38kWh增程京牌 | SUV5座",
+            "daily_price": "258",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 1969,
+            "name": "广汽传祺M8",
+            "desc": "2.0T自动京牌 | 7座",
+            "daily_price": "258",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 1913,
+            "name": "宝马X3",
+            "desc": "2.0T自动京牌 | SUV5座",
+            "daily_price": "258",
+            "bookable": true,
+            "self_service": false
+          },
+          {
+            "model_id": 5194,
+            "name": "零跑C16",
+            "desc": "38kWh增程京牌 | SUV6座",
+            "daily_price": "268",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 5142,
+            "name": "大众途昂Pro",
+            "desc": "2.0T自动京牌 | SUV7座",
+            "daily_price": "268",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 1864,
+            "name": "奔驰C260L",
+            "desc": "1.5T自动京牌 | 三厢5座",
+            "daily_price": "268",
+            "bookable": true,
+            "self_service": false
+          },
+          {
+            "model_id": 2562,
+            "name": "广汽传祺M8尊享版",
+            "desc": "2.0T自动京牌 | 7座",
+            "daily_price": "268",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 5024,
+            "name": "小鹏MONAM03",
+            "desc": "51kWh电动京牌 | 三厢5座",
+            "daily_price": "268",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 5051,
+            "name": "日产N7",
+            "desc": "58kWh电动京牌 | 三厢5座",
+            "daily_price": "283",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 5144,
+            "name": "方程豹钛7",
+            "desc": "1.5T自动京牌 | SUV5座",
+            "daily_price": "288",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 2291,
+            "name": "荣威iMAX8",
+            "desc": "2.0T自动京牌 | 7座",
+            "daily_price": "298",
+            "bookable": true,
+            "self_service": false
+          },
+          {
+            "model_id": 5094,
+            "name": "广汽传祺M8大师",
+            "desc": "2.0T自动京牌 | 7座",
+            "daily_price": "298",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 5045,
+            "name": "理想L6",
+            "desc": "36kWh增程京牌 | SUV5座",
+            "daily_price": "308",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 5141,
+            "name": "阿维塔06",
+            "desc": "31kWh增程京牌 | 三厢5座",
+            "daily_price": "318",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 5200,
+            "name": "腾势Z9GT",
+            "desc": "2.0T自动京牌 | 三厢5座",
+            "daily_price": "318",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 5211,
+            "name": "比亚迪领汇M9",
+            "desc": "1.5T自动京牌 | 7座",
+            "daily_price": "328",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 4960,
+            "name": "特斯拉ModelY",
+            "desc": "62kWh电动京牌 | SUV5座",
+            "daily_price": "328",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 4431,
+            "name": "理想L7",
+            "desc": "42kWh增程京牌 | SUV5座",
+            "daily_price": "328",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 5140,
+            "name": "小鹏P7+",
+            "desc": "49kWh增程京牌 | 三厢5座",
+            "daily_price": "338",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 5206,
+            "name": "腾势N8L",
+            "desc": "2.0T自动京牌 | SUV6座",
+            "daily_price": "348",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 2025,
+            "name": "奥迪A6L",
+            "desc": "2.0T自动京牌 | 三厢5座",
+            "daily_price": "348",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 4627,
+            "name": "特斯拉Model3",
+            "desc": "62kWh电动京牌 | 三厢5座",
+            "daily_price": "348",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 1962,
+            "name": "奔驰E260L",
+            "desc": "2.0T自动京牌 | 三厢5座",
+            "daily_price": "358",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 5209,
+            "name": "别克GL8新能源",
+            "desc": "1.5T自动京牌 | 7座",
+            "daily_price": "368",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 4242,
+            "name": "理想L8",
+            "desc": "42kWh增程京牌 | SUV6座",
+            "daily_price": "368",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 2417,
+            "name": "理想L8",
+            "desc": "40kWh增程京牌 | SUV6座",
+            "daily_price": "368",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 5208,
+            "name": "大众ID.ERA9X",
+            "desc": "51kWh增程京牌 | SUV6座",
+            "daily_price": "378",
+            "bookable": true,
+            "self_service": false
+          },
+          {
+            "model_id": 4631,
+            "name": "岚图梦想家",
+            "desc": "1.5T自动京牌 | 7座",
+            "daily_price": "378",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 5146,
+            "name": "小米YU7",
+            "desc": "96kWh电动京牌 | SUV5座",
+            "daily_price": "408",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 5145,
+            "name": "腾势D9",
+            "desc": "1.5T自动京牌 | 7座",
+            "daily_price": "408",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 1955,
+            "name": "奥迪A7L",
+            "desc": "2.0T自动京牌 | 三厢5座",
+            "daily_price": "418",
+            "bookable": true,
+            "self_service": false
+          },
+          {
+            "model_id": 5177,
+            "name": "小鹏X9",
+            "desc": "63kWh增程京牌 | 7座",
+            "daily_price": "428",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 5147,
+            "name": "岚图泰山",
+            "desc": "1.5T自动京牌 | SUV6座",
+            "daily_price": "448",
+            "bookable": true,
+            "self_service": false
+          },
+          {
+            "model_id": 5189,
+            "name": "问界M9六座版",
+            "desc": "42kWh增程京牌 | SUV6座",
+            "daily_price": "508",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 4965,
+            "name": "问界M9六座版",
+            "desc": "52kWh增程京牌 | SUV6座",
+            "daily_price": "508",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 5213,
+            "name": "极氪009",
+            "desc": "108kWh电动京牌 | 7座",
+            "daily_price": "628",
+            "bookable": true,
+            "self_service": false
+          },
+          {
+            "model_id": 4410,
+            "name": "小米SU7Ultra",
+            "desc": "93kWh电动京牌 | 三厢5座",
+            "daily_price": "848",
+            "bookable": true,
+            "self_service": true
+          }
+        ]
+      },
+      {
+        "dept_id": 140833,
+        "name": "海户屯地铁站自助点",
+        "address": "北京市丰台区海户屯地铁站C口往南100米",
+        "distance": "2.51km",
+        "distance_m": 2509.0,
+        "hours": "09:00-19:00",
+        "all_day": false,
+        "models": [
+          {
+            "model_id": 4622,
+            "name": "大众朗逸新锐",
+            "desc": "1.5自动京牌 | 三厢5座",
+            "daily_price": "168",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 4624,
+            "name": "比亚迪秦PLUS",
+            "desc": "1.5自动京牌 | 三厢5座",
+            "daily_price": "178",
+            "bookable": true,
+            "self_service": true
+          }
+        ]
+      },
+      {
+        "dept_id": 2135,
+        "name": "草桥地铁站服务点",
+        "address": "北京市丰台区镇国寺北街今日草桥地下停车场-A区",
+        "distance": "3.2km",
+        "distance_m": 3202.0,
+        "hours": "08:00-21:00",
+        "all_day": false,
+        "models": [
+          {
+            "model_id": 2109,
+            "name": "2022雪佛兰科鲁泽",
+            "desc": "1.5自动京牌 | 三厢5座",
+            "daily_price": "128",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 1906,
+            "name": "雪佛兰科鲁泽",
+            "desc": "1.5自动京牌 | 三厢5座",
+            "daily_price": "138",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 1899,
+            "name": "日产劲客",
+            "desc": "1.5自动京牌 | SUV5座",
+            "daily_price": "148",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 2046,
+            "name": "大众途铠",
+            "desc": "1.5自动京牌 | SUV5座",
+            "daily_price": "148",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 4622,
+            "name": "大众朗逸新锐",
+            "desc": "1.5自动京牌 | 三厢5座",
+            "daily_price": "148",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 4624,
+            "name": "比亚迪秦PLUS",
+            "desc": "1.5自动京牌 | 三厢5座",
+            "daily_price": "158",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 4628,
+            "name": "丰田卡罗拉锐放",
+            "desc": "2.0自动京牌 | SUV5座",
+            "daily_price": "158",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 1808,
+            "name": "大众帕萨特",
+            "desc": "1.4T自动京牌 | 三厢5座",
+            "daily_price": "168",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 1815,
+            "name": "日产天籁",
+            "desc": "2.0自动京牌 | 三厢5座",
+            "daily_price": "168",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 4629,
+            "name": "大众途岳",
+            "desc": "1.5T自动京牌 | SUV5座",
+            "daily_price": "168",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 5135,
+            "name": "吉利银河星耀6",
+            "desc": "1.5自动京牌 | 三厢5座",
+            "daily_price": "168",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 2319,
+            "name": "丰田凯美瑞",
+            "desc": "2.0自动京牌 | 三厢5座",
+            "daily_price": "178",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 1878,
+            "name": "大众途观L",
+            "desc": "2.0T自动京牌 | SUV5座",
+            "daily_price": "188",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 4950,
+            "name": "比亚迪海豹06",
+            "desc": "1.5自动京牌 | 三厢5座",
+            "daily_price": "188",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 1934,
+            "name": "大众途观L",
+            "desc": "1.5T自动京牌 | SUV5座",
+            "daily_price": "188",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 4249,
+            "name": "大众迈腾",
+            "desc": "1.4T自动京牌 | 三厢5座",
+            "daily_price": "188",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 3948,
+            "name": "丰田凌放",
+            "desc": "2.0自动京牌 | SUV5座",
+            "daily_price": "188",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 2053,
+            "name": "大众探岳",
+            "desc": "1.5T自动京牌 | SUV5座",
+            "daily_price": "188",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 2060,
+            "name": "红旗H5",
+            "desc": "1.5T自动京牌 | 三厢5座",
+            "daily_price": "188",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 5089,
+            "name": "大众高尔夫",
+            "desc": "1.5T自动京牌 | 两厢5座",
+            "daily_price": "198",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 5034,
+            "name": "长安深蓝S07",
+            "desc": "31kWh增程京牌 | SUV5座",
+            "daily_price": "198",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 4856,
+            "name": "问界M7",
+            "desc": "40kWh增程京牌 | SUV5座",
+            "daily_price": "208",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 2074,
+            "name": "奥迪A4L",
+            "desc": "2.0T自动京牌 | 三厢5座",
+            "daily_price": "208",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 1801,
+            "name": "沃尔沃S90",
+            "desc": "2.0T自动京牌 | 三厢5座",
+            "daily_price": "218",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 2333,
+            "name": "北京BJ40",
+            "desc": "2.0T自动京牌 | SUV5座",
+            "daily_price": "218",
+            "bookable": true,
+            "self_service": false
+          },
+          {
+            "model_id": 2116,
+            "name": "坦克300",
+            "desc": "2.0T自动京牌 | SUV5座",
+            "daily_price": "228",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 2492,
+            "name": "路虎发现运动版",
+            "desc": "2.0T自动京牌 | SUV5座",
+            "daily_price": "248",
+            "bookable": true,
+            "self_service": false
+          },
+          {
+            "model_id": 5026,
+            "name": "吉利银河星耀8",
+            "desc": "1.5自动京牌 | 三厢5座",
+            "daily_price": "248",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 1913,
+            "name": "宝马X3",
+            "desc": "2.0T自动京牌 | SUV5座",
+            "daily_price": "258",
+            "bookable": true,
+            "self_service": false
+          },
+          {
+            "model_id": 2562,
+            "name": "广汽传祺M8尊享版",
+            "desc": "2.0T自动京牌 | 7座",
+            "daily_price": "268",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 5024,
+            "name": "小鹏MONAM03",
+            "desc": "51kWh电动京牌 | 三厢5座",
+            "daily_price": "268",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 5051,
+            "name": "日产N7",
+            "desc": "58kWh电动京牌 | 三厢5座",
+            "daily_price": "283",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 1948,
+            "name": "宝马5系",
+            "desc": "2.0T自动京牌 | 三厢5座",
+            "daily_price": "288",
+            "bookable": true,
+            "self_service": false
+          },
+          {
+            "model_id": 5144,
+            "name": "方程豹钛7",
+            "desc": "1.5T自动京牌 | SUV5座",
+            "daily_price": "288",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 5094,
+            "name": "广汽传祺M8大师",
+            "desc": "2.0T自动京牌 | 7座",
+            "daily_price": "298",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 1766,
+            "name": "大众威然",
+            "desc": "2.0T自动京牌 | 7座",
+            "daily_price": "308",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 5200,
+            "name": "腾势Z9GT",
+            "desc": "2.0T自动京牌 | 三厢5座",
+            "daily_price": "318",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 1955,
+            "name": "奥迪A7L",
+            "desc": "2.0T自动京牌 | 三厢5座",
+            "daily_price": "418",
+            "bookable": true,
+            "self_service": false
+          },
+          {
+            "model_id": 5177,
+            "name": "小鹏X9",
+            "desc": "63kWh增程京牌 | 7座",
+            "daily_price": "428",
+            "bookable": true,
+            "self_service": true
+          }
+        ]
+      },
+      {
+        "dept_id": 1900,
+        "name": "公益西桥地铁站服务点",
+        "address": "北京市丰台区马家堡路西马-停车场内",
+        "distance": "3.3km",
+        "distance_m": 3300.0,
+        "hours": "08:00-21:00",
+        "all_day": false,
+        "models": [
+          {
+            "model_id": 1906,
+            "name": "雪佛兰科鲁泽",
+            "desc": "1.5自动京牌 | 三厢5座",
+            "daily_price": "138",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 2046,
+            "name": "大众途铠",
+            "desc": "1.5自动京牌 | SUV5座",
+            "daily_price": "148",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 4622,
+            "name": "大众朗逸新锐",
+            "desc": "1.5自动京牌 | 三厢5座",
+            "daily_price": "148",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 1759,
+            "name": "大众朗逸",
+            "desc": "1.5自动京牌 | 三厢5座",
+            "daily_price": "148",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 4624,
+            "name": "比亚迪秦PLUS",
+            "desc": "1.5自动京牌 | 三厢5座",
+            "daily_price": "158",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 5137,
+            "name": "领克03",
+            "desc": "1.5T自动京牌 | 三厢5座",
+            "daily_price": "168",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 4617,
+            "name": "领克01",
+            "desc": "2.0T自动京牌 | SUV5座",
+            "daily_price": "168",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 1808,
+            "name": "大众帕萨特",
+            "desc": "1.4T自动京牌 | 三厢5座",
+            "daily_price": "168",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 4854,
+            "name": "比亚迪宋Pro新能源",
+            "desc": "1.5自动京牌 | SUV5座",
+            "daily_price": "168",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 2018,
+            "name": "宝马3系",
+            "desc": "2.0T自动京牌 | 三厢5座",
+            "daily_price": "188",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 2053,
+            "name": "大众探岳",
+            "desc": "1.5T自动京牌 | SUV5座",
+            "daily_price": "188",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 1878,
+            "name": "大众途观L",
+            "desc": "2.0T自动京牌 | SUV5座",
+            "daily_price": "188",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 4249,
+            "name": "大众迈腾",
+            "desc": "1.4T自动京牌 | 三厢5座",
+            "daily_price": "188",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 1934,
+            "name": "大众途观L",
+            "desc": "1.5T自动京牌 | SUV5座",
+            "daily_price": "188",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 5034,
+            "name": "长安深蓝S07",
+            "desc": "31kWh增程京牌 | SUV5座",
+            "daily_price": "198",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 2116,
+            "name": "坦克300",
+            "desc": "2.0T自动京牌 | SUV5座",
+            "daily_price": "228",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 1913,
+            "name": "宝马X3",
+            "desc": "2.0T自动京牌 | SUV5座",
+            "daily_price": "258",
+            "bookable": true,
+            "self_service": false
+          },
+          {
+            "model_id": 5144,
+            "name": "方程豹钛7",
+            "desc": "1.5T自动京牌 | SUV5座",
+            "daily_price": "288",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 5200,
+            "name": "腾势Z9GT",
+            "desc": "2.0T自动京牌 | 三厢5座",
+            "daily_price": "318",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 5211,
+            "name": "比亚迪领汇M9",
+            "desc": "1.5T自动京牌 | 7座",
+            "daily_price": "328",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 5140,
+            "name": "小鹏P7+",
+            "desc": "49kWh增程京牌 | 三厢5座",
+            "daily_price": "338",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 2025,
+            "name": "奥迪A6L",
+            "desc": "2.0T自动京牌 | 三厢5座",
+            "daily_price": "348",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 4242,
+            "name": "理想L8",
+            "desc": "42kWh增程京牌 | SUV6座",
+            "daily_price": "368",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 4631,
+            "name": "岚图梦想家",
+            "desc": "1.5T自动京牌 | 7座",
+            "daily_price": "378",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 5188,
+            "name": "小米SU7",
+            "desc": "73kWh电动京牌 | 三厢5座",
+            "daily_price": "398",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 1850,
+            "name": "奥迪Q6",
+            "desc": "2.0T自动京牌 | SUV7座",
+            "daily_price": "398",
+            "bookable": true,
+            "self_service": true
+          }
+        ]
+      },
+      {
+        "dept_id": 141190,
+        "name": "珠市口地铁站自助点",
+        "address": "北京市东城区珠市口地铁站C口停车场",
+        "distance": "3.36km",
+        "distance_m": 3357.0,
+        "hours": "09:00-19:00",
+        "all_day": false,
+        "models": [
+          {
+            "model_id": 1906,
+            "name": "雪佛兰科鲁泽",
+            "desc": "1.5自动京牌 | 三厢5座",
+            "daily_price": "158",
+            "bookable": true,
+            "self_service": true
+          }
+        ]
+      },
+      {
+        "dept_id": 835,
+        "name": "方庄服务点",
+        "address": "北京市丰台区芳古园一区29号楼地下2层停车场（地铁5号线、14号线蒲黄榆站F出口向东10米地下停车场入口进）",
+        "distance": "4.02km",
+        "distance_m": 4019.0,
+        "hours": "08:00-21:00",
+        "all_day": false,
+        "models": [
+          {
+            "model_id": 1906,
+            "name": "雪佛兰科鲁泽",
+            "desc": "1.5自动京牌 | 三厢5座",
+            "daily_price": "138",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 1759,
+            "name": "大众朗逸",
+            "desc": "1.5自动京牌 | 三厢5座",
+            "daily_price": "148",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 4624,
+            "name": "比亚迪秦PLUS",
+            "desc": "1.5自动京牌 | 三厢5座",
+            "daily_price": "158",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 4617,
+            "name": "领克01",
+            "desc": "2.0T自动京牌 | SUV5座",
+            "daily_price": "168",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 1815,
+            "name": "日产天籁",
+            "desc": "2.0自动京牌 | 三厢5座",
+            "daily_price": "168",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 2018,
+            "name": "宝马3系",
+            "desc": "2.0T自动京牌 | 三厢5座",
+            "daily_price": "188",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 4950,
+            "name": "比亚迪海豹06",
+            "desc": "1.5自动京牌 | 三厢5座",
+            "daily_price": "188",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 4249,
+            "name": "大众迈腾",
+            "desc": "1.4T自动京牌 | 三厢5座",
+            "daily_price": "188",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 3948,
+            "name": "丰田凌放",
+            "desc": "2.0自动京牌 | SUV5座",
+            "daily_price": "188",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 5030,
+            "name": "零跑C10",
+            "desc": "28kWh增程京牌 | SUV5座",
+            "daily_price": "218",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 1801,
+            "name": "沃尔沃S90",
+            "desc": "2.0T自动京牌 | 三厢5座",
+            "daily_price": "218",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 2333,
+            "name": "北京BJ40",
+            "desc": "2.0T自动京牌 | SUV5座",
+            "daily_price": "218",
+            "bookable": true,
+            "self_service": false
+          },
+          {
+            "model_id": 5038,
+            "name": "尚界H5",
+            "desc": "32kWh增程京牌 | SUV5座",
+            "daily_price": "228",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 2116,
+            "name": "坦克300",
+            "desc": "2.0T自动京牌 | SUV5座",
+            "daily_price": "228",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 1822,
+            "name": "别克GL8",
+            "desc": "2.0T自动京牌 | 7座",
+            "daily_price": "228",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 5026,
+            "name": "吉利银河星耀8",
+            "desc": "1.5自动京牌 | 三厢5座",
+            "daily_price": "248",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 2562,
+            "name": "广汽传祺M8尊享版",
+            "desc": "2.0T自动京牌 | 7座",
+            "daily_price": "268",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 1948,
+            "name": "宝马5系",
+            "desc": "2.0T自动京牌 | 三厢5座",
+            "daily_price": "288",
+            "bookable": true,
+            "self_service": false
+          },
+          {
+            "model_id": 5141,
+            "name": "阿维塔06",
+            "desc": "31kWh增程京牌 | 三厢5座",
+            "daily_price": "318",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 4631,
+            "name": "岚图梦想家",
+            "desc": "1.5T自动京牌 | 7座",
+            "daily_price": "378",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 5145,
+            "name": "腾势D9",
+            "desc": "1.5T自动京牌 | 7座",
+            "daily_price": "408",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 4965,
+            "name": "问界M9六座版",
+            "desc": "52kWh增程京牌 | SUV6座",
+            "daily_price": "508",
+            "bookable": true,
+            "self_service": true
+          }
+        ]
+      },
+      {
+        "dept_id": 118778,
+        "name": "北京西站丽泽商务区希尔顿欢朋酒店自助点",
+        "address": "北京市西城区马连道东街2号丽泽商务区希尔顿欢朋酒店地面车场",
+        "distance": "4.25km",
+        "distance_m": 4252.0,
+        "hours": "09:00-19:00",
+        "all_day": false,
+        "models": [
+          {
+            "model_id": 5038,
+            "name": "尚界H5",
+            "desc": "32kWh增程京牌 | SUV5座",
+            "daily_price": "248",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 2562,
+            "name": "广汽传祺M8尊享版",
+            "desc": "2.0T自动京牌 | 7座",
+            "daily_price": "288",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 4631,
+            "name": "岚图梦想家",
+            "desc": "1.5T自动京牌 | 7座",
+            "daily_price": "398",
+            "bookable": true,
+            "self_service": true
+          }
+        ]
+      },
+      {
+        "dept_id": 143834,
+        "name": "丽泽商务区自助点",
+        "address": "北京市丰台区丰台区丽泽路22号新华社国家金融信息大厦，地下停车场B5层C区",
+        "distance": "4.34km",
+        "distance_m": 4336.0,
+        "hours": "09:00-19:00",
+        "all_day": false,
+        "models": [
+          {
+            "model_id": 5038,
+            "name": "尚界H5",
+            "desc": "32kWh增程京牌 | SUV5座",
+            "daily_price": "228",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 2116,
+            "name": "坦克300",
+            "desc": "2.0T自动京牌 | SUV5座",
+            "daily_price": "228",
+            "bookable": true,
+            "self_service": true
+          }
+        ]
+      },
+      {
+        "dept_id": 4270,
+        "name": "宋家庄汇琴购物中心服务点",
+        "address": "北京市丰台区汇琴购物中心东门，地下三层停车场",
+        "distance": "4.63km",
+        "distance_m": 4627.0,
+        "hours": "08:00-21:00",
+        "all_day": false,
+        "models": [
+          {
+            "model_id": 2109,
+            "name": "2022雪佛兰科鲁泽",
+            "desc": "1.5自动京牌 | 三厢5座",
+            "daily_price": "128",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 1906,
+            "name": "雪佛兰科鲁泽",
+            "desc": "1.5自动京牌 | 三厢5座",
+            "daily_price": "138",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 1759,
+            "name": "大众朗逸",
+            "desc": "1.5自动京牌 | 三厢5座",
+            "daily_price": "148",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 4622,
+            "name": "大众朗逸新锐",
+            "desc": "1.5自动京牌 | 三厢5座",
+            "daily_price": "148",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 4875,
+            "name": "丰田锋兰达",
+            "desc": "2.0自动京牌 | SUV5座",
+            "daily_price": "158",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 4624,
+            "name": "比亚迪秦PLUS",
+            "desc": "1.5自动京牌 | 三厢5座",
+            "daily_price": "158",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 4854,
+            "name": "比亚迪宋Pro新能源",
+            "desc": "1.5自动京牌 | SUV5座",
+            "daily_price": "168",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 1808,
+            "name": "大众帕萨特",
+            "desc": "1.4T自动京牌 | 三厢5座",
+            "daily_price": "168",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 1815,
+            "name": "日产天籁",
+            "desc": "2.0自动京牌 | 三厢5座",
+            "daily_price": "168",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 4629,
+            "name": "大众途岳",
+            "desc": "1.5T自动京牌 | SUV5座",
+            "daily_price": "168",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 1920,
+            "name": "别克君威",
+            "desc": "1.5T自动京牌 | 三厢5座",
+            "daily_price": "168",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 2583,
+            "name": "大众探歌",
+            "desc": "1.4T自动京牌 | SUV5座",
+            "daily_price": "178",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 2319,
+            "name": "丰田凯美瑞",
+            "desc": "2.0自动京牌 | 三厢5座",
+            "daily_price": "178",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 2053,
+            "name": "大众探岳",
+            "desc": "1.5T自动京牌 | SUV5座",
+            "daily_price": "188",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 3948,
+            "name": "丰田凌放",
+            "desc": "2.0自动京牌 | SUV5座",
+            "daily_price": "188",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 4249,
+            "name": "大众迈腾",
+            "desc": "1.4T自动京牌 | 三厢5座",
+            "daily_price": "188",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 4950,
+            "name": "比亚迪海豹06",
+            "desc": "1.5自动京牌 | 三厢5座",
+            "daily_price": "188",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 4954,
+            "name": "比亚迪海狮05",
+            "desc": "1.5自动京牌 | SUV5座",
+            "daily_price": "188",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 5034,
+            "name": "长安深蓝S07",
+            "desc": "31kWh增程京牌 | SUV5座",
+            "daily_price": "198",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 4856,
+            "name": "问界M7",
+            "desc": "40kWh增程京牌 | SUV5座",
+            "daily_price": "208",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 1801,
+            "name": "沃尔沃S90",
+            "desc": "2.0T自动京牌 | 三厢5座",
+            "daily_price": "218",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 2116,
+            "name": "坦克300",
+            "desc": "2.0T自动京牌 | SUV5座",
+            "daily_price": "228",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 1822,
+            "name": "别克GL8",
+            "desc": "2.0T自动京牌 | 7座",
+            "daily_price": "228",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 5200,
+            "name": "腾势Z9GT",
+            "desc": "2.0T自动京牌 | 三厢5座",
+            "daily_price": "318",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 4431,
+            "name": "理想L7",
+            "desc": "42kWh增程京牌 | SUV5座",
+            "daily_price": "328",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 5209,
+            "name": "别克GL8新能源",
+            "desc": "1.5T自动京牌 | 7座",
+            "daily_price": "368",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 4631,
+            "name": "岚图梦想家",
+            "desc": "1.5T自动京牌 | 7座",
+            "daily_price": "378",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 5145,
+            "name": "腾势D9",
+            "desc": "1.5T自动京牌 | 7座",
+            "daily_price": "408",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 5189,
+            "name": "问界M9六座版",
+            "desc": "42kWh增程京牌 | SUV6座",
+            "daily_price": "508",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 4965,
+            "name": "问界M9六座版",
+            "desc": "52kWh增程京牌 | SUV6座",
+            "daily_price": "508",
+            "bookable": true,
+            "self_service": true
+          }
+        ]
+      },
+      {
+        "dept_id": 175,
+        "name": "北京西站服务点",
+        "address": "北京市西城区广安门外大街371号楼后停车场内 （地铁7号线达官营站下车F出口向西300米）",
+        "distance": "4.86km",
+        "distance_m": 4856.0,
+        "hours": "00:00-24:00",
+        "all_day": true,
+        "models": [
+          {
+            "model_id": 1906,
+            "name": "雪佛兰科鲁泽",
+            "desc": "1.5自动京牌 | 三厢5座",
+            "daily_price": "138",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 1759,
+            "name": "大众朗逸",
+            "desc": "1.5自动京牌 | 三厢5座",
+            "daily_price": "148",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 2102,
+            "name": "大众捷达VS7",
+            "desc": "1.4T自动京牌 | SUV5座",
+            "daily_price": "148",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 2046,
+            "name": "大众途铠",
+            "desc": "1.5自动京牌 | SUV5座",
+            "daily_price": "148",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 4622,
+            "name": "大众朗逸新锐",
+            "desc": "1.5自动京牌 | 三厢5座",
+            "daily_price": "148",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 1899,
+            "name": "日产劲客",
+            "desc": "1.5自动京牌 | SUV5座",
+            "daily_price": "148",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 4875,
+            "name": "丰田锋兰达",
+            "desc": "2.0自动京牌 | SUV5座",
+            "daily_price": "158",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 4624,
+            "name": "比亚迪秦PLUS",
+            "desc": "1.5自动京牌 | 三厢5座",
+            "daily_price": "158",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 4628,
+            "name": "丰田卡罗拉锐放",
+            "desc": "2.0自动京牌 | SUV5座",
+            "daily_price": "158",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 4854,
+            "name": "比亚迪宋Pro新能源",
+            "desc": "1.5自动京牌 | SUV5座",
+            "daily_price": "168",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 5137,
+            "name": "领克03",
+            "desc": "1.5T自动京牌 | 三厢5座",
+            "daily_price": "168",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 5135,
+            "name": "吉利银河星耀6",
+            "desc": "1.5自动京牌 | 三厢5座",
+            "daily_price": "168",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 5143,
+            "name": "大众途岳新锐",
+            "desc": "1.5自动京牌 | SUV5座",
+            "daily_price": "168",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 2032,
+            "name": "大众宝来",
+            "desc": "1.2T自动京牌 | 三厢5座",
+            "daily_price": "168",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 4617,
+            "name": "领克01",
+            "desc": "2.0T自动京牌 | SUV5座",
+            "daily_price": "168",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 4629,
+            "name": "大众途岳",
+            "desc": "1.5T自动京牌 | SUV5座",
+            "daily_price": "168",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 1808,
+            "name": "大众帕萨特",
+            "desc": "1.4T自动京牌 | 三厢5座",
+            "daily_price": "168",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 1815,
+            "name": "日产天籁",
+            "desc": "2.0自动京牌 | 三厢5座",
+            "daily_price": "168",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 2319,
+            "name": "丰田凯美瑞",
+            "desc": "2.0自动京牌 | 三厢5座",
+            "daily_price": "178",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 2018,
+            "name": "宝马3系",
+            "desc": "2.0T自动京牌 | 三厢5座",
+            "daily_price": "188",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 2053,
+            "name": "大众探岳",
+            "desc": "1.5T自动京牌 | SUV5座",
+            "daily_price": "188",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 2060,
+            "name": "红旗H5",
+            "desc": "1.5T自动京牌 | 三厢5座",
+            "daily_price": "188",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 3948,
+            "name": "丰田凌放",
+            "desc": "2.0自动京牌 | SUV5座",
+            "daily_price": "188",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 4249,
+            "name": "大众迈腾",
+            "desc": "1.4T自动京牌 | 三厢5座",
+            "daily_price": "188",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 1878,
+            "name": "大众途观L",
+            "desc": "2.0T自动京牌 | SUV5座",
+            "daily_price": "188",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 5034,
+            "name": "长安深蓝S07",
+            "desc": "31kWh增程京牌 | SUV5座",
+            "daily_price": "198",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 4856,
+            "name": "问界M7",
+            "desc": "40kWh增程京牌 | SUV5座",
+            "daily_price": "208",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 2074,
+            "name": "奥迪A4L",
+            "desc": "2.0T自动京牌 | 三厢5座",
+            "daily_price": "208",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 2333,
+            "name": "北京BJ40",
+            "desc": "2.0T自动京牌 | SUV5座",
+            "daily_price": "218",
+            "bookable": true,
+            "self_service": false
+          },
+          {
+            "model_id": 1801,
+            "name": "沃尔沃S90",
+            "desc": "2.0T自动京牌 | 三厢5座",
+            "daily_price": "218",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 2116,
+            "name": "坦克300",
+            "desc": "2.0T自动京牌 | SUV5座",
+            "daily_price": "228",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 1822,
+            "name": "别克GL8",
+            "desc": "2.0T自动京牌 | 7座",
+            "daily_price": "228",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 2492,
+            "name": "路虎发现运动版",
+            "desc": "2.0T自动京牌 | SUV5座",
+            "daily_price": "248",
+            "bookable": true,
+            "self_service": false
+          },
+          {
+            "model_id": 5193,
+            "name": "问界M7",
+            "desc": "38kWh增程京牌 | SUV5座",
+            "daily_price": "258",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 1941,
+            "name": "奥迪Q5L",
+            "desc": "2.0T自动京牌 | SUV5座",
+            "daily_price": "258",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 1913,
+            "name": "宝马X3",
+            "desc": "2.0T自动京牌 | SUV5座",
+            "daily_price": "258",
+            "bookable": true,
+            "self_service": false
+          },
+          {
+            "model_id": 5194,
+            "name": "零跑C16",
+            "desc": "38kWh增程京牌 | SUV6座",
+            "daily_price": "268",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 5142,
+            "name": "大众途昂Pro",
+            "desc": "2.0T自动京牌 | SUV7座",
+            "daily_price": "268",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 5051,
+            "name": "日产N7",
+            "desc": "58kWh电动京牌 | 三厢5座",
+            "daily_price": "283",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 5144,
+            "name": "方程豹钛7",
+            "desc": "1.5T自动京牌 | SUV5座",
+            "daily_price": "288",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 1948,
+            "name": "宝马5系",
+            "desc": "2.0T自动京牌 | 三厢5座",
+            "daily_price": "288",
+            "bookable": true,
+            "self_service": false
+          },
+          {
+            "model_id": 5094,
+            "name": "广汽传祺M8大师",
+            "desc": "2.0T自动京牌 | 7座",
+            "daily_price": "298",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 1766,
+            "name": "大众威然",
+            "desc": "2.0T自动京牌 | 7座",
+            "daily_price": "308",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 5045,
+            "name": "理想L6",
+            "desc": "36kWh增程京牌 | SUV5座",
+            "daily_price": "308",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 5200,
+            "name": "腾势Z9GT",
+            "desc": "2.0T自动京牌 | 三厢5座",
+            "daily_price": "318",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 5141,
+            "name": "阿维塔06",
+            "desc": "31kWh增程京牌 | 三厢5座",
+            "daily_price": "318",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 5211,
+            "name": "比亚迪领汇M9",
+            "desc": "1.5T自动京牌 | 7座",
+            "daily_price": "328",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 4431,
+            "name": "理想L7",
+            "desc": "42kWh增程京牌 | SUV5座",
+            "daily_price": "328",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 2410,
+            "name": "理想L7",
+            "desc": "40kWh增程京牌 | SUV5座",
+            "daily_price": "328",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 4960,
+            "name": "特斯拉ModelY",
+            "desc": "62kWh电动京牌 | SUV5座",
+            "daily_price": "328",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 2025,
+            "name": "奥迪A6L",
+            "desc": "2.0T自动京牌 | 三厢5座",
+            "daily_price": "348",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 4627,
+            "name": "特斯拉Model3",
+            "desc": "62kWh电动京牌 | 三厢5座",
+            "daily_price": "348",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 1962,
+            "name": "奔驰E260L",
+            "desc": "2.0T自动京牌 | 三厢5座",
+            "daily_price": "358",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 4968,
+            "name": "享界S9",
+            "desc": "100kWh电动京牌 | 三厢5座",
+            "daily_price": "368",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 4631,
+            "name": "岚图梦想家",
+            "desc": "1.5T自动京牌 | 7座",
+            "daily_price": "378",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 2305,
+            "name": "别克GL8豪华版",
+            "desc": "2.0T自动京牌 | 7座",
+            "daily_price": "378",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 5146,
+            "name": "小米YU7",
+            "desc": "96kWh电动京牌 | SUV5座",
+            "daily_price": "408",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 1955,
+            "name": "奥迪A7L",
+            "desc": "2.0T自动京牌 | 三厢5座",
+            "daily_price": "418",
+            "bookable": true,
+            "self_service": false
+          },
+          {
+            "model_id": 5177,
+            "name": "小鹏X9",
+            "desc": "63kWh增程京牌 | 7座",
+            "daily_price": "428",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 5147,
+            "name": "岚图泰山",
+            "desc": "1.5T自动京牌 | SUV6座",
+            "daily_price": "448",
+            "bookable": true,
+            "self_service": false
+          },
+          {
+            "model_id": 5189,
+            "name": "问界M9六座版",
+            "desc": "42kWh增程京牌 | SUV6座",
+            "daily_price": "508",
+            "bookable": true,
+            "self_service": true
+          },
+          {
+            "model_id": 4965,
+            "name": "问界M9六座版",
+            "desc": "52kWh增程京牌 | SUV6座",
+            "daily_price": "508",
+            "bookable": true,
+            "self_service": true
+          }
+        ]
+      }
+    ]
+  },
+  "zuche_rules": {
+    "company": "神州租车",
+    "source": "https://cars.zuchecdn.com??static/lib/react.js,static/scripts/commons.js,static/scripts/runtime~index.js,static/scripts/index.js?v=2026091413",
+    "observed_at": "2026-11-06T08:04:52.875750+00:00",
+    "required_fees": "必缴费用包括：车辆租赁费、基础服务费、车辆整备费共三项。",
+    "other_fees": "其他费用包括：上门服务费、跨网点还车费、异地还车费、加油服务费、小时费等。"
+  },
+  "ehi_rules": {
+    "company": "一嗨租车",
+    "sources": [
+      "https://www.1hai.cn/Help/HelpContent?menuId=26&isLimitRules=False",
+      "https://www.1hai.cn/Help/HelpContent?menuId=24&isLimitRules=False"
+    ],
+    "observed_at": "2026-11-06T08:04:53.708886+00:00",
+    "rules": {
+      "车辆押金": "车辆押金0元（部分渠道订单以实际页面显示为准）",
+      "违章押金": "违章押金（可解冻/退）： 取车时/取车前，以“预授权”（冻结额度）形式支付，还车后如无违章，30天内由发卡银行自动解冻（恢复额度）；部分渠道订单以实际页面显示为准； 芝麻信用免押订单，解冻时间为30天内，微信支付分免押订单，解冻时间为30天内",
+      "延时还车": "如一嗨不同意延时还车/续租的，将视为“超期租赁”，按最高不超过同类车型车辆日租价格的200%来收取延时还车费",
+      "车损自付上限": "本方应承担轮胎（含轮毂）破损的维修费用及车辆维修费用中小于或等于1500元的部分"
+    },
+    "quotes": "一嗨选车页要登录才显示报价，本次未取到一嗨报价"
+  },
+  "raw": {
+    "file": "raw.json",
+    "sha256": "18af106ccbf94020f3c7b7722d4a4f03861305d3d9ea8a7fb2124c15ad3e2b7e"
+  },
+  "fetcher_version": "2.0.0"
+}

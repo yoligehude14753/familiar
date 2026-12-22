@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Connection problems spelled out (net/ConnIssue.kt, ui/ConnIssueUi.kt): routes tried and why, use another entry, sign in again -->
+<resources>
+    <string name="ci_tried_title">Routes tried:</string>
+    <string name="ci_route_fmt">%1$s (%2$s): %3$s</string>
+    <string name="ci_r_timeout">No response (timed out)</string>
+    <string name="ci_r_refused">Can\'t connect. Nothing is listening there, or it isn\'t on this network</string>
+    <string name="ci_r_dns">Can\'t resolve the name</string>
+    <string name="ci_r_tls">Secure connection failed</string>
+    <string name="ci_r_standby">Responded, but it isn\'t accepting connections right now</string>
+    <string name="ci_r_http_fmt">Responded, but Familiar isn\'t running there (HTTP %1$s)</string>
+    <string name="ci_r_unreachable">Network error</string>
+    <string name="ci_kind_lan">Local network</string>
+    <string name="ci_kind_tailscale">Tailscale</string>
+    <string name="ci_kind_public">Internet</string>
+    <string name="ci_kind_relay">Remote connection</string>
+    <string name="ci_kind_local">This device</string>
+    <string name="ci_change_entry">Use another address</string>
+    <string name="ci_relogin">Sign in again</string>
+    <string name="ci_details">Details</string>
+    <string name="ci_entry_body">Enter your Familiar server address (starting with http:// or https://). Familiar will try this address first.</string>
+    <string name="ci_relogin_confirm_title">Sign in again?</string>
+    <string name="ci_relogin_confirm_body">This clears the sign-in saved on this phone and signs in again with the address you entered. Your chats live on the server and aren\'t affected.</string>
+    <string name="ci_rejected_title">Sign-in needed</string>
+    <string name="ci_join_needed_title">This phone is not connected to a Familiar yet</string>
+    <string name="ci_join_needed_body">On your computer, open Familiar › Settings › Devices › Add phone or computer, then use Scan here to read that QR code. You can also tap Paste link and paste the join link from your computer.</string>
+    <string name="ci_rejected_short">Sign-in expired. Sign in again.</string>
+    <string name="ci_rejected_token">The server no longer accepts this phone\'s sign-in (it expired or was revoked).</string>
+    <string name="ci_rejected_core">The server at this address isn\'t the one you signed in to last time, so the old sign-in doesn\'t work there.</string>
+    <string name="ci_outdated_app_title">This app is out of date</string>
+    <string name="ci_outdated_app_body">Your Familiar server was updated and this app can no longer connect. Update the app to the latest version, then tap Retry.</string>
+    <string name="ci_outdated_core_title">Familiar server is out of date</string>
+    <string name="ci_outdated_core_body">This app is newer than your Familiar server and can\'t connect. Update the Familiar server first (on your own server, update Familiar there; if a friend shares it, ask them to update), then tap Retry.</string>
+</resources>

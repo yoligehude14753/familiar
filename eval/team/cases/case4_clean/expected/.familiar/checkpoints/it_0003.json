@@ -1,0 +1,24 @@
+{
+  "checkpoint_id": "ck_0002",
+  "it_id": "it_0003",
+  "id": "ck_0002",
+  "prompt": "按评审意见改一版最终方案，补里程碑表和风险",
+  "inputs": [
+    {
+      "path": "交付物/方案草案.md",
+      "sha": "sha256:c1292181b90b47b6101634df942b9c11832246fa8b3cfd3dfab301254d9eb1ed",
+      "bytes": 230,
+      "present": true
+    }
+  ],
+  "model": {
+    "id": "m_default",
+    "profile": "default"
+  },
+  "tools_allowed": [
+    "file.read",
+    "file.write"
+  ],
+  "external_actions": [],
+  "at": "2026-12-11T09:10:00+08:00"
+}

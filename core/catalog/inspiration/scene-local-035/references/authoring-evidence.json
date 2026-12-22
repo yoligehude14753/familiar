@@ -1,0 +1,81 @@
+{
+  "purpose": "原适配与来源核查细节，仅作生产证据，不是可执行fixture或 Familiar 运行记录",
+  "schema_migration": "冻结v1 catalog结构对齐；保持未运行、未核公开许可和媒体缺失的真实状态",
+  "authoring": {
+    "entry": {
+      "id": "scene-local-035",
+      "name": "视频产品验收台",
+      "skill_name": "video_product_delivery_audit",
+      "one_job": "审计视频产品的端到端交付",
+      "category": "Work and knowledge",
+      "version": 1,
+      "publish_state": "blocked",
+      "execution": {
+        "kind": "existing_agent_skill",
+        "descriptor": "skill.yaml",
+        "instructions": "SKILL.md",
+        "runtime": "Familiar 现有agent和媒体/文件能力",
+        "registration": "not_integrated",
+        "new_framework": false
+      },
+      "evidence_boundary": "历史报告只为方法来源，不作为经验证工作skill"
+    },
+    "prerequisites": {
+      "status": "blocked",
+      "required_inputs": [
+        "冻结产品/版本/任务清单",
+        "输入材料及许可",
+        "原生执行和adapter轨迹",
+        "独立阶段判据",
+        "两个真实可核验样本"
+      ],
+      "connections": [
+        "现有只读媒体与文件检查",
+        "新增测试所需被测产品服务及额度或设备"
+      ],
+      "blockers": [
+        "缺两套真实获许可任务、原生逐阶段记录与独立验收判据",
+        "缺对输入视频、声音、模型输出及产品标识的处理和公开许可",
+        "仅有历史报告不可作为本轮输入、运行或 Familiar 成绩",
+        "当前无被测服务/设备调用条件，且未授权安装、渲染或部署",
+        "缺 Familiar 真实run_id、三端读回及同版本连续实录"
+      ]
+    },
+    "fixture": {
+      "status": "blocked",
+      "selected": [],
+      "source_candidates": [
+        "~/Documents/video/output/research_benchmark_20260710_154124/strict_e2e/strict_manifest.json",
+        "~/Documents/video/output/research_benchmark_20260710_154124/strict_e2e/media_qc.json"
+      ],
+      "candidate_content_read": false,
+      "candidate_permission": "unknown",
+      "historical_report_not_fixture": true,
+      "expected": null,
+      "material_sets_run": 0,
+      "generated_replacement": false,
+      "run_enabled": false,
+      "manifest": "examples/demo/manifest.json",
+      "assets_manifest": "assets/manifest.json"
+    },
+    "media": {
+      "status": "blocked",
+      "gif": null,
+      "recording": null,
+      "icon": null,
+      "reason": "历史媒体非本技能当前版本运行录屏，许可未知",
+      "show_enabled": false
+    },
+    "verification": {
+      "definition_validation": "passed",
+      "business_execution": "blocked",
+      "generalization": "blocked",
+      "generalization_reason": "缺两套可核真实授权任务",
+      "demo_verified": false,
+      "familiar_run_id": null,
+      "runs": [],
+      "evidence": "references/verification.json",
+      "sources": "references/sources.json"
+    }
+  }
+}

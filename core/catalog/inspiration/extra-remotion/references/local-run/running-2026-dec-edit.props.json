@@ -1,0 +1,74 @@
+{
+  "title": "我的 2026 跑步年报",
+  "subtitle": "12 个月跑量排行",
+  "unit": "km",
+  "source": "数据：个人跑表记录（虚构）",
+  "rows": [
+    {
+      "name": "1月",
+      "value": 62.4,
+      "order": 0
+    },
+    {
+      "name": "2月",
+      "value": 48.0,
+      "order": 1
+    },
+    {
+      "name": "3月",
+      "value": 85.6,
+      "order": 2
+    },
+    {
+      "name": "4月",
+      "value": 112.3,
+      "order": 3
+    },
+    {
+      "name": "5月",
+      "value": 128.7,
+      "order": 4
+    },
+    {
+      "name": "6月",
+      "value": 96.5,
+      "order": 5
+    },
+    {
+      "name": "7月",
+      "value": 74.2,
+      "order": 6
+    },
+    {
+      "name": "8月",
+      "value": 81.9,
+      "order": 7
+    },
+    {
+      "name": "9月",
+      "value": 136.4,
+      "order": 8
+    },
+    {
+      "name": "10月",
+      "value": 158.8,
+      "order": 9
+    },
+    {
+      "name": "11月",
+      "value": 147.1,
+      "order": 10
+    },
+    {
+      "name": "12月",
+      "value": 172.0,
+      "order": 11
+    }
+  ],
+  "timing": {
+    "fps": 30,
+    "titleFrames": 60,
+    "stepFrames": 25,
+    "holdFrames": 90
+  }
+}

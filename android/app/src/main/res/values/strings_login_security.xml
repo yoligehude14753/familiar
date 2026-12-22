@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 登录安全：退出登录、退出所有其他设备、登录记录、登录安全通知（device-login-hardening）。旧的登录方式相关条目已整体删除 -->
+<resources>
+    <string name="ls_notice_title">登录动态</string>
+    <string name="ls_logout">退出登录</string>
+    <string name="ls_logout_failed">没退出成功，再试一次</string>
+    <string name="ls_logout_others">退出所有其他设备</string>
+    <string name="ls_logout_others_ask">除这台以外，其他设备都要重新登录。退出之前会先做一次系统验证。</string>
+    <string name="ls_logout_others_btn">退出其他设备</string>
+    <string name="ls_logout_others_done">其他设备已退出登录</string>
+    <string name="ls_failed">没做成，再试一次</string>
+    <string name="ls_history">登录记录</string>
+    <string name="ls_none">还没有记录</string>
+    <string name="ls_more_fmt">更多（%1$d）</string>
+    <string name="ls_fold">收起</string>
+    <string name="ls_sep">，</string>
+    <string name="ls_by_fmt">由 %1$s 允许</string>
+    <string name="ls_m_pairing">加入链接</string>
+    <string name="ls_m_local">本机</string>
+    <string name="ls_m_open">首次连接</string>
+    <string name="ls_r_local">本机</string>
+    <string name="ls_r_lan">局域网</string>
+    <string name="ls_r_tailscale">Tailscale</string>
+    <string name="ls_r_public">公网</string>
+    <string name="ls_r_relay">远程连接</string>
+    <string name="ls_p_android">一台安卓设备</string>
+    <string name="ls_p_ios">一台 iPhone</string>
+    <string name="ls_p_mac">一台 Mac</string>
+    <string name="ls_p_windows">一台 Windows 电脑</string>
+    <string name="ls_p_web">一个浏览器</string>
+    <string name="ls_p_device">一台设备</string>
+    <string name="ls_ev_joined_fmt">%1$s加入了</string>
+    <string name="ls_ev_joined_via_fmt">%1$s加入了（%2$s）</string>
+    <string name="ls_ev_logout_fmt">%1$s退出了登录</string>
+    <string name="ls_ev_logout_others_fmt">%1$s让其他设备全部退出了登录</string>
+    <string name="ls_ev_removed_fmt">%1$s被移除了</string>
+</resources>

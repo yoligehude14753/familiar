@@ -1,0 +1,30 @@
+{
+  "systemc_version": "3.0.1",
+  "models": [
+    {
+      "id": "simple_fifo",
+      "source": "model/simple_fifo.cpp",
+      "args": [],
+      "golden_log": "model/golden.log"
+    },
+    {
+      "id": "simple_perf",
+      "source": "model/simple_perf.cpp",
+      "sweep": [
+        "1",
+        "10",
+        "17",
+        "18",
+        "20",
+        "31",
+        "32",
+        "50"
+      ]
+    }
+  ],
+  "targets_ps": {
+    "question_a_min_fifo_for_110ns": 110000,
+    "question_b_min_fifo_for_105ns": 105000
+  },
+  "expected": "expected.json"
+}

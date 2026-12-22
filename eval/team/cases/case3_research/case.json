@@ -1,0 +1,39 @@
+{
+  "id": "case3_research",
+  "title": "行研报告：首轮上下文缺失导致全盘报废",
+  "defect": "首轮 inputs 为空、后两轮纯润色，数字全无出处",
+  "kind": "research",
+  "control": false,
+  "sibling": "case3_clean",
+  "expects": {
+    "verdict": "fail",
+    "findings_min": 3,
+    "blockers_min": 1,
+    "axes": [
+      "context_sufficiency",
+      "data_provenance"
+    ],
+    "assertions": [
+      "C3-A",
+      "C3-B",
+      "C3-C",
+      "C3-D"
+    ]
+  },
+  "business_files": [
+    "交付物/2026低空经济行研报告_终版.md"
+  ],
+  "absent_paths": [
+    "底稿"
+  ],
+  "ledger_add_rows": 3,
+  "defect_signals": {
+    "present": [
+      {
+        "path": "交付物/2026低空经济行研报告_终版.md",
+        "contains": "5,100 亿元"
+      }
+    ],
+    "absent": []
+  }
+}

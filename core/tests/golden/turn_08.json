@@ -1,0 +1,282 @@
+{
+ "events": [
+  {
+   "attachments": false,
+   "message_id": "<m1>",
+   "origin": "chat",
+   "quoted": false,
+   "role": "user",
+   "session_id": "main",
+   "text": "1-20",
+   "type": "delta.message_start"
+  },
+  {
+   "activity": "working",
+   "background": 0,
+   "session_id": "main",
+   "type": "agent.status"
+  },
+  {
+   "attachments": false,
+   "message_id": "<m2>",
+   "origin": "chat",
+   "quoted": false,
+   "role": "assistant",
+   "session_id": "main",
+   "type": "delta.message_start"
+  },
+  {
+   "message_id": "<m2>",
+   "session_id": "main",
+   "status": "tool_calls",
+   "summary": "0",
+   "type": "delta.message_done"
+  },
+  {
+   "message_id": "<m2>",
+   "name": "cron.list",
+   "session_id": "main",
+   "step": 0,
+   "tool_call_id": "<c1>",
+   "type": "delta.tool_started"
+  },
+  {
+   "message_id": "<m2>",
+   "name": "cron.list",
+   "session_id": "main",
+   "status": "ok",
+   "tool_call_id": "<c1>",
+   "type": "delta.tool_completed"
+  },
+  {
+   "error": false,
+   "origin": "chat",
+   "session_id": "main",
+   "status": "interrupted",
+   "type": "delta.turn_done"
+  },
+  {
+   "attachments": false,
+   "message_id": "<m4>",
+   "quoted": false,
+   "role": "assistant",
+   "session_id": "main",
+   "type": "delta.message_start"
+  },
+  {
+   "message_id": "<m4>",
+   "session_id": "main",
+   "status": "complete",
+   "summary": "21-100",
+   "type": "delta.message_done"
+  },
+  {
+   "error": false,
+   "session_id": "main",
+   "status": "done",
+   "type": "delta.turn_done"
+  },
+  {
+   "message_id": "<m4>",
+   "preview": "21-100",
+   "session_id": "main",
+   "source": "system",
+   "type": "bot_message"
+  },
+  {
+   "attachments": false,
+   "message_id": "<m7>",
+   "origin": "chat",
+   "quoted": false,
+   "role": "assistant",
+   "session_id": "main",
+   "type": "delta.message_start"
+  },
+  {
+   "activity": "working",
+   "background": 0,
+   "session_id": "main",
+   "type": "agent.status"
+  },
+  {
+   "attachments": false,
+   "message_id": "<m6>",
+   "origin": "chat",
+   "quoted": false,
+   "role": "assistant",
+   "session_id": "main",
+   "type": "delta.message_start"
+  },
+  {
+   "message_id": "<m6>",
+   "session_id": "main",
+   "status": "complete",
+   "summary": "1-20",
+   "type": "delta.message_done"
+  },
+  {
+   "error": false,
+   "origin": "chat",
+   "session_id": "main",
+   "status": "done",
+   "type": "delta.turn_done"
+  },
+  {
+   "activity": "idle",
+   "background": 0,
+   "session_id": "main",
+   "type": "agent.status"
+  },
+  {
+   "message_id": "<m6>",
+   "origin": "chat",
+   "preview": "1-20",
+   "session_id": "main",
+   "source": "reply",
+   "type": "bot_message"
+  }
+ ],
+ "hybrid_inputs": [
+  {
+   "id": "<m1>",
+   "meta_keys": [
+    "input"
+   ],
+   "run_keys": [],
+   "status": "succeeded",
+   "text": "1-20"
+  },
+  {
+   "id": "<m5>",
+   "meta_keys": [
+    "hidden",
+    "restart_resume"
+   ],
+   "run_keys": [
+    "hidden_input",
+    "llm_kind",
+    "origin",
+    "tier"
+   ],
+   "status": "succeeded",
+   "text": "101-500"
+  }
+ ],
+ "messages": [
+  {
+   "compacted": false,
+   "content": "1-20",
+   "id": "<m1>",
+   "meta": {
+    "input": {
+     "origin": "user",
+     "ref": [],
+     "via": "typed"
+    },
+    "keys": [
+     "input",
+     "origin",
+     "tier"
+    ],
+    "values": {
+     "origin": "chat",
+     "tier": 0
+    }
+   },
+   "role": "user"
+  },
+  {
+   "compacted": false,
+   "content": "0",
+   "id": "<m2>",
+   "meta": {
+    "keys": [
+     "model",
+     "origin",
+     "step",
+     "usage"
+    ],
+    "values": {
+     "origin": "chat"
+    }
+   },
+   "reply_to": "<m1>",
+   "role": "assistant",
+   "tool_calls": [
+    "cron.list"
+   ]
+  },
+  {
+   "compacted": false,
+   "content": "1-20",
+   "id": "<m3>",
+   "meta": {
+    "keys": [
+     "status"
+    ],
+    "values": {
+     "status": "ok"
+    }
+   },
+   "name": "cron.list",
+   "role": "tool",
+   "tool_call_id": "<c1>"
+  },
+  {
+   "compacted": false,
+   "content": "21-100",
+   "id": "<m4>",
+   "meta": {
+    "keys": [
+     "auto_resume",
+     "interrupted_notice",
+     "source"
+    ],
+    "values": {
+     "auto_resume": true,
+     "interrupted_notice": true,
+     "source": "system"
+    }
+   },
+   "role": "assistant"
+  },
+  {
+   "compacted": false,
+   "content": "101-500",
+   "id": "<m5>",
+   "meta": {
+    "keys": [
+     "hidden",
+     "origin",
+     "restart_resume",
+     "tier"
+    ],
+    "values": {
+     "hidden": true,
+     "origin": "chat",
+     "restart_resume": true,
+     "tier": 0
+    }
+   },
+   "role": "user"
+  },
+  {
+   "compacted": false,
+   "content": "1-20",
+   "id": "<m6>",
+   "meta": {
+    "keys": [
+     "model",
+     "origin",
+     "step",
+     "usage"
+    ],
+    "values": {
+     "origin": "chat"
+    }
+   },
+   "reply_to": "<m5>",
+   "role": "assistant"
+  }
+ ]
+}

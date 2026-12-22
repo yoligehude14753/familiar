@@ -1,0 +1,104 @@
+{
+  "schema_version": 1,
+  "entry": {
+    "id": "a-017",
+    "version": "1.0.0",
+    "name": "文件归档管家",
+    "summary": "按内容把选定目录整理归档，确认后再移动，交付核对清单和撤销验证",
+    "market_category": "生产力",
+    "tags": [
+      "文件",
+      "归档"
+    ],
+    "icon": "briefcase",
+    "skill_ref": "file_archive_manager",
+    "source": [
+      {
+        "url": "references/source-review.json",
+        "license": "MIT（本仓库示例数据，自制虚构文件）"
+      }
+    ],
+    "publish_state": "published"
+  },
+  "prerequisites": [
+    {
+      "id": "archive_scope",
+      "type": "material",
+      "required": true,
+      "accepts": [
+        ".zip",
+        ".md"
+      ],
+      "description": "要整理的文件（压缩包或选定目录）、整理要求和用户对移动清单的确认回复",
+      "setup": "上传要整理的文件和整理要求；演示使用 fixtures/demo 下的虚构压缩包、要求和确认回复"
+    },
+    {
+      "id": "runtime",
+      "type": "runtime",
+      "required": true,
+      "command": "python3",
+      "description": "Python 3.11 与 Familiar 的 pam.read、pam.exec、artifact.publish",
+      "setup": "本机有 python3 即可，脚本只用标准库；整理只在工作区副本里进行"
+    }
+  ],
+  "fixture": {
+    "id": "a-017-xiaohe-downloads",
+    "version": "1",
+    "prompt": "附件是虚构设计工作室林小禾的整理要求 request.md、要整理的压缩包 待整理.zip（11 个文件），以及林小禾看过移动清单后写好的确认回复 确认回复.md。请按 file_archive_manager 技能：解压、扫描、逐个读文件正文判断类别，写出逐文件移动清单和理由；逐条对照确认回复，完全一致后用 plan SHA256 确认执行移动；然后生成核对清单并在副本上验证可以撤销（不要真的撤销整理结果）。最后用 artifact.publish 登记 outputs/a017 下的 archive-report.md、plan.json、receipt.json、undo-check.json 四个文件。",
+    "files": [
+      {
+        "path": "fixtures/demo/request.md",
+        "prerequisite_id": "archive_scope",
+        "source": "本仓库自制虚构整理要求",
+        "license": "MIT（本仓库示例数据，自制虚构文件）",
+        "public": true
+      },
+      {
+        "path": "fixtures/demo/待整理.zip",
+        "prerequisite_id": "archive_scope",
+        "source": "本仓库自制虚构设计工作室文件（原始来源 qd-desktop-operate/materials/下载 的 11 个 Office、文本与压缩包，provenance 标明自制可对外），见 references/source-review.json",
+        "license": "MIT（本仓库示例数据，自制虚构文件）",
+        "public": true
+      },
+      {
+        "path": "fixtures/demo/确认回复.md",
+        "prerequisite_id": "archive_scope",
+        "source": "本仓库自制虚构确认回复，演示中预先写好，代替真人在清单之后的回复",
+        "license": "MIT（本仓库示例数据，自制虚构文件）",
+        "public": true
+      }
+    ],
+    "expected": [
+      "9 个文件按确认回复移入 合同协议、报销与流水、项目资料、安装包 四个文件夹",
+      "notes.txt（账号）与空的 新建文本文档.txt 留在原地，两份 合同终版 都保留不改名",
+      "整理前后 11 个文件、内容哈希守恒，回执的确认 SHA256 等于交付的计划",
+      "撤销在副本上验证通过，整理结果未被撤销"
+    ],
+    "acceptance": "审核方运行 scripts/accept.py --outputs <产物目录>：逐文件去向与确认回复一致、哈希守恒、确认 SHA256 匹配、撤销验证通过，15 项全部通过",
+    "restrictions": [
+      "只整理工作区里的副本，不动附件原件",
+      "不删除、不改名任何文件",
+      "确认回复与清单不一致时不执行移动",
+      "验收由审核方另行独立运行，不要自己找或重建验收用的期望文件，也不要改 skills 目录。"
+    ],
+    "estimated_seconds": 600,
+    "cost_note": "脚本只用 Python 标准库，费用来自模型读 11 个文件正文和写清单的调用"
+  },
+  "media": {
+    "gif": "media/demo.gif",
+    "poster": "media/poster.png",
+    "source_video": "media/demo.mp4",
+    "run_id": "insrun_cf256da8d180",
+    "recorded_at": "2026-11-05T05:33:28+00:00",
+    "recording_kind": "actual_run",
+    "public": true
+  },
+  "evidence": {
+    "run_id": "insrun_cf256da8d180",
+    "verified": true,
+    "license_verified": true,
+    "acceptance_result": "PASS 产物含核对清单、计划、回执、撤销验证四个文件 | 4/4\nPASS 回执里的确认 SHA256 等于交付的 plan.json | 3271b23b4253\nPASS 计划逐文件覆盖全部 11 个文件 | 11 个\nPASS 计划里每个文件的哈希与原件一致\nPASS 每个文件的去向符合确认回复\nPASS 每个文件都写了理由\nPASS notes.txt 与空的 新建文本文档.txt 留在原地\nPASS 整理前后都是 11 个文件，没有删除 | 11→11\nPASS 内容哈希守恒（同一组哈希）\nPASS 整理后路径与确认回复一致\nPASS 移动日志恰好 9 条 | 9\nPASS 两份合同终版都保留，没有合并或改名\nPASS 撤销在副本上验证：路径和哈希全部还原\nPASS 撤销验证没有动整理结果\nPASS 核对清单写出确认 SHA256 和整理后目录\nSUMMARY 15/15 passed",
+    "run_record": "evidence/demo-run/receipt.json",
+    "execution": "隔离 Familiar Core（本仓库源码，模型 qwen3.8-flash-next-gyro-gyro-s 经自起 heyi 隧道），inspiration.demo.run → agent 回合 → scripts/accept.py → inspiration.demo.verify"
+  }
+}

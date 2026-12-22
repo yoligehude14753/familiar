@@ -1,0 +1,18 @@
+{
+ "section": {
+  "id": "233:10902",
+  "x": 0,
+  "y": 29143,
+  "w": 3232,
+  "h": 1155
+ },
+ "fresh": false,
+ "frames": {
+  "settings/android/D1 数据控制": "327:4438",
+  "settings/android/D2 重置确认": "327:4490",
+  "settings/android/D3 导入记忆": "327:4557",
+  "settings/android/D4 报告问题": "327:4604",
+  "settings/android/D5 关于": "327:4686",
+  "settings/android/D6 开发者选项（示意）": "327:4743"
+ }
+}

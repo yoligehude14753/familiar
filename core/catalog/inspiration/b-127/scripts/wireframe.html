@@ -1,0 +1,76 @@
+<!doctype html>
+<!-- wb-study-checkin 线框稿源文件：手机 375 宽，内容全是占位，由 scripts/make_wireframe.py 截成 fixtures/wireframe.png；字体为 Noto Sans CJK SC（SIL OFL 1.1） -->
+<html lang="zh-CN"><head><meta charset="utf-8">
+<style>
+  @font-face{font-family:"PAM Noto Sans CJK SC";src:url("https://fonts.pam.invalid/noto-regular.ttf");font-weight:400}
+  @font-face{font-family:"PAM Noto Sans CJK SC";src:url("https://fonts.pam.invalid/noto-bold.ttf");font-weight:700}
+  *{font-family:"PAM Noto Sans CJK SC" !important}
+  body{margin:0;background:#eef0f2;font-family:"PAM Noto Sans CJK SC";color:#333}
+  .wrap{display:flex;gap:24px;padding:20px;align-items:flex-start}
+  .phone{width:375px;background:#fff;border:2px solid #999;border-radius:6px;padding:0 0 12px}
+  .cap{font-size:12px;color:#777;margin:0 0 6px 2px}
+  .bar{display:flex;justify-content:space-between;align-items:center;padding:12px 16px;border-bottom:1px dashed #bbb}
+  .bar b{font-size:18px}
+  .sec{padding:10px 16px}
+  .sec h3{font-size:14px;margin:0 0 8px;color:#555}
+  .row{display:flex;align-items:center;gap:10px;border:1px solid #ccc;border-radius:6px;padding:8px 10px;margin-bottom:8px}
+  .chk{width:44px;height:44px;border:2px solid #888;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;font-size:20px}
+  .chk.on{background:#cfcfcf}
+  .tag{font-size:11px;border:1px solid #999;border-radius:3px;padding:0 4px;color:#666}
+  .btn{border:2px dashed #888;border-radius:6px;text-align:center;padding:12px;color:#555}
+  .grid{display:grid;grid-template-columns:56px repeat(7,1fr);gap:3px;font-size:11px;text-align:center}
+  .grid div{height:30px;display:flex;align-items:center;justify-content:center;border:1px solid #ddd}
+  .grid .h{border:none;color:#777}
+  .grid .f{background:#cfcfcf}
+  .grid .t{outline:2px solid #555}
+  .grid .x{background:#f5f5f5;color:#bbb}
+  .cards{display:flex;gap:8px}
+  .card{flex:1;border:1px solid #ccc;border-radius:6px;padding:8px;text-align:center}
+  .card b{display:block;font-size:24px}
+  .note{font-size:11px;color:#777;border-top:1px dashed #bbb;margin:6px 16px 0;padding-top:8px}
+  .lbl{position:relative}
+  .n{display:inline-block;background:#555;color:#fff;border-radius:50%;width:18px;height:18px;font-size:11px;line-height:18px;text-align:center;margin-right:4px}
+  .legend{width:300px;font-size:13px;line-height:1.7;color:#444}
+  .legend p{margin:0 0 6px}
+</style></head><body>
+<div class="wrap">
+ <div>
+  <p class="cap">线框稿（只定结构，颜色和字号自己定）</p>
+  <div class="phone">
+   <div class="bar"><span><span class="n">1</span><b>昵称 的打卡</b></span><span>11月X日 周X</span></div>
+   <div class="sec"><h3><span class="n">2</span>今天</h3>
+    <div class="row"><div class="chk on"><svg width="22" height="22" viewBox="0 0 22 22" aria-label="已打勾"><path d="M4 11l5 5 9-10" fill="none" stroke="#333" stroke-width="3"/></svg></div><div>任务名 <span class="tag">学习</span><br><small>每天的量</small></div></div>
+    <div class="row"><div class="chk"></div><div>任务名 <span class="tag">学习</span><br><small>每天的量</small></div></div>
+    <div class="row"><div class="chk"></div><div>任务名 <span class="tag">运动</span><br><small>每天的量</small></div></div>
+    <div class="btn"><span class="n">3</span>＋ 加一个任务</div>
+   </div>
+   <div class="sec"><h3><span class="n">4</span>这周（周一到周日）</h3>
+    <div class="grid">
+     <div class="h"></div><div class="h">一</div><div class="h">二</div><div class="h">三</div><div class="h">四</div><div class="h">五</div><div class="h">六</div><div class="h">日</div>
+     <div class="h">任务A</div><div class="f"></div><div class="f"></div><div class="f"></div><div class="t"></div><div class="x"></div><div class="x"></div><div class="x"></div>
+     <div class="h">任务B</div><div class="f"></div><div></div><div class="f">补</div><div class="t"></div><div class="x"></div><div class="x"></div><div class="x"></div>
+     <div class="h">任务C</div><div class="x">-</div><div class="x">-</div><div class="f"></div><div class="t f"></div><div class="x"></div><div class="x"></div><div class="x"></div>
+    </div>
+    <p style="font-size:12px;margin:8px 0 0"><span class="n">5</span>这周打卡 N 次，全做完 N 天</p>
+   </div>
+   <div class="sec"><div class="cards">
+    <div class="card"><span class="n">6</span>连续<b>N 天</b></div>
+    <div class="card">最长连续<b>N 天</b></div>
+   </div><p style="font-size:11px;color:#777;margin:6px 0 0">规则一句话</p></div>
+   <div class="sec"><div class="cards"><div class="card"><span class="n">7</span>导出备份</div><div class="card">导入备份</div></div></div>
+   <p class="note"><span class="n">8</span>数据存在哪、会怎么丢，一两句</p>
+  </div>
+ </div>
+ <div class="legend">
+  <p><span class="n">1</span>昵称可不填。日期按手机本地时间。</p>
+  <p><span class="n">2</span>今天的任务，圆按钮至少 44×44，点一下打勾，再点取消。</p>
+  <p><span class="n">3</span>加任务：名称、学习或运动、每天的量（可空）。</p>
+  <p><span class="n">4</span>本周格子：深色是打了，「补」是补打，粗框是今天，浅灰是还没到或任务还没建。</p>
+  <p><span class="n">5</span>统计用孩子读得懂的话，每个任务这周几天放在下面给家长看。</p>
+  <p><span class="n">6</span>连续天数和最长连续，旁边一句规则。断了不显示红叉。</p>
+  <p><span class="n">7</span>导出、导入 JSON 备份，导入前确认覆盖。</p>
+  <p><span class="n">8</span>本地存储提醒，保存失败时这里或顶部变成醒目提示。</p>
+  <p>第一次打开没有数据时，今天列表放标「示例」的任务和「清掉示例」按钮。</p>
+ </div>
+</div>
+</body></html>

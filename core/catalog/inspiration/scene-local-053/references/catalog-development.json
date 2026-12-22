@@ -1,0 +1,58 @@
+{
+  "id": "scene-local-053",
+  "name": "H3推理性能实验台",
+  "package": "h3_inference_benchmark",
+  "category": "Work and knowledge",
+  "one_job": "测量指定 H3 模型推理与上下文性能",
+  "description": "固定获准文本样本，分开测冷/热延迟与实际 completion-token 吞吐，并保留上下文目标偏差、失败和历史不可比边界。",
+  "package_state": "local_parameterized_runner_and_history_audit",
+  "familiar_integration": "not_connected",
+  "dependencies": {
+    "python": ">=3.12",
+    "runtime_packages": [],
+    "market_runner": "missing",
+    "provider_access": "caller_supplied_openai_compatible_chat_completions_endpoint"
+  },
+  "run_id": null,
+  "publish_state": "blocked",
+  "readiness": "needs_fixture",
+  "demo": {
+    "run_enabled": false,
+    "show_enabled": false,
+    "gif": null,
+    "reason": "缺少授权且固定的文本样本、上下文档位、独立判据、Familiar runner 实际运行和同版本实录。"
+  },
+  "method": {
+    "source": "~/Documents/h3/artifacts/h3-speed-post-20260909/run-01/run-01-measured-summary.json",
+    "permission": "unknown",
+    "redistribution": "prohibited_until_verified",
+    "reuse_scope": "仅适配预热/测量分离、固定实验条件和逐次真实记录方法，不复制历史数据或将视频指标转换为文本 token 指标。"
+  },
+  "fixture": {
+    "state": "missing",
+    "public_input": null,
+    "expected_checklist": null,
+    "historical_response_fixture": null,
+    "reason": "历史数据公开再分发权未知且缺少文本 completion-token、上下文档位和独立评分信息。"
+  },
+  "media": {
+    "state": "missing",
+    "recording": null,
+    "gif": null,
+    "reason": "没有真实 Familiar run 和对应版本的验收实录，不生成占位或合成 GIF。"
+  },
+  "blockers": [
+    "历史作者、客户数据、第三方素材和公开再分发权尚未逐件确认。",
+    "尚无隔离且获准提交模型的固定文本样本及可重置回放日志。",
+    "准确历史源未给出上下文长度梯度或文本独立评分规则，不能从视频数据推造。",
+    "尚无当前模型服务版本、路由、额度及服务冷态的独立验证。",
+    "Familiar 市场 runner 和跨端任务提交/结果读回尚未接入。",
+    "没有同版本真实 Familiar 运行验收、许可复核或运行 GIF。"
+  ],
+  "test_command": "python3 -I -m unittest discover -s core/catalog/inspiration/scene-local-053/tests -v",
+  "local_verification": {
+    "kind": "sanitized_historical_structure_audit_plus_synthetic_algorithm_boundary_tests",
+    "familiar_run_id": null,
+    "publishable": false
+  }
+}

@@ -1,0 +1,61 @@
+{
+  "catalog": {"id": "a-138", "name": "销售录音教练", "market_category": "生产力"},
+  "review_date": "2026-11-04",
+  "review_scope": "source_review_only",
+  "status": "reviewed_with_publication_blockers",
+  "frozen_records_read": [
+    {"path": "~/Documents/familiar-capability-research/additional-review/development-batches.json", "entry": "batches.生产力 includes a-138", "sha256": "653268535a4818ed0efe9b1a4a4a2468fe835ed6c0154ea92bd8daecd33f4869"},
+    {"path": "~/Documents/familiar-capability-research/additional-review/phase1-skill-manifest.json", "entry": "skills[id=a-138]", "sha256": "33a7980168625a373d6c9ad180f4d30494cb2b6f2087f010ee875c77aa51aeff"},
+    {"path": "~/Documents/familiar-capability-research/additional-review/phase1-skill-contracts.json", "entry": "skills[id=a-138]", "sha256": "2d5af3f46ec8268297344d5eff55e21f9501965c47bfe0c01854d33ddf1f6478"},
+    {"path": "~/Documents/familiar-capability-research/additional-review/phase1-prerequisites.json", "entry": "skills[id=a-138]", "sha256": "1dcb2bbed428adc5ebc8008f4c876df406c8ae7e033e4e6bd9fa0a1222cd96b5"},
+    {"path": "~/Documents/familiar-capability-research/additional-review/phase1-display-names.json", "entry": "names[id=a-138]", "sha256": "06490fd4280caa21a995abd78599c7e8727c334cd6fb683d654f1acd7defad4a"}
+  ],
+  "plans_read": [
+    {"path": "~/Documents/familiar-capability-research/PHASE1_PRODUCT_PLAN.md", "sha256": "b01db654580663f23741bdb0c03dc0bf25aea72f8219fef83dec9abbe701ed40"},
+    {"path": "~/Documents/familiar-capability-research/PHASE1_ENGINEERING_PLAN.md", "sha256": "d85db04942d1bf6cc9b38356c926787ae309253496a778e0cd9d4b690597946e"}
+  ],
+  "contract": {"one_job": "按时间点复盘销售或试讲录音", "inputs": ["录音或有说话人的时间戳转写", "销售目标和评分量表或业务手册"], "outputs": ["每项有原话和时间证据的评分", "说话时长和问句计数", "三处替代表达和一个练习重点"], "boundary": "单次辅导不等于员工绩效结论"},
+  "source_root": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-call-review-coach",
+  "path_resolution": "file URL decoded. The declared materials, output and preview paths exist. rg omitted ignored files, direct absolute-path reads confirmed them. generalize is a separate historical case, not a replacement for the declared fixture.",
+  "evidence_files": [
+    {"path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-call-review-coach/entry.json", "sha256": "fda6f85a4f8c44a95790bca3a2e68558772f2c1cc266c858e2932133badf9e1a", "inspection": "Read actual skill.instructions, use variables, demo prompt and source references"},
+    {"path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-call-review-coach/materials/call.srt", "sha256": "bba1abaf7459d455655d0a3b26512871656146de88bf1f2efa10d306447d580e", "role": "designated_business_input", "inspection": "Read 51 speaker-labelled cues, 00:00:00.400 to 00:03:50.912"},
+    {"path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-call-review-coach/materials/course-brief.md", "sha256": "4531590a9020a8eabd1e54174bcf060e1f3c42c5a5d37cdfe0b1b6ee8d00c7c5", "role": "designated_business_input", "inspection": "Read fictional course ages, prices, discount authority and four scoring dimensions"},
+    {"path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-call-review-coach/materials/call.m4a", "sha256": "f0834941c187945ad133087938db33c0f44340d1529a3756b8e5d2a5ea91f896", "role": "designated_audio_input", "inspection": "ffprobe reports AAC mono 22050 Hz, 231.412018 seconds. No continuous listening performed in this review"},
+    {"path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-call-review-coach/output/metrics.py", "sha256": "4bf8baec3b800c608915a003c2dbd3445742757f5f6fe190d05193f236afe14e", "inspection": "Read complete parser and main, no execution"},
+    {"path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-call-review-coach/output/metrics.json", "sha256": "28be49b0134aedb4c1f25e085544c2199fe5faeb4414ac558239fb6236eb58cc", "inspection": "Read historical 51 cues, 161.9/44.9 seconds, ratio .783, 2 question marks, 58.1 second monologue"},
+    {"path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-call-review-coach/output/call-review.docx", "sha256": "121c2e3113090ed463226756ef1891e33c03e1248922c5128a930b073eb5251d", "inspection": "Read word/document.xml with Python -I stdlib ZIP/XML. Actual report contains 2/1/1/1 scores, 11 issues and three fixes. Did not regenerate or render"},
+    {"path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-call-review-coach/output/call-review.pdf", "sha256": "a600ec605b6642c74fb5675706ae53d2166839669d5453523b9c6fc89a4624f9", "inspection": "Hashed existing PDF only. Historical verify.md describes three pages, not independently revalidated here"},
+    {"path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-call-review-coach/output/_scripts/build_report.py", "sha256": "5107fda9145cfc384efdf36e9d14a6454c25182749abe71f39a6be5f704eeeea", "inspection": "Read argument interface, quote lookup q and first 125 lines. Scores, issues, fixes and summary are hardcoded for this case"},
+    {"path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-call-review-coach/output/_scripts/make_preview.py", "sha256": "32433f7a9a8ea609c3bfba4dd6b84700d53a7727516bbfa9aa9251266c036a4d", "inspection": "Read first 90 lines. Pillow draws score bars and quote cards from report data"},
+    {"path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-call-review-coach/preview/demo.gif", "sha256": "645ebd3be1cd1dbe28a930d90e3980ddedfb3a145b0773617416bd6df4157be4", "inspection": "Hashed only. Generator establishes result animation, not continuous Familiar execution recording"},
+    {"path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-call-review-coach/provenance.md", "sha256": "cad32c684fe716936a552d29e60b762f95648a5f4fe69fb368df29e46e05f348", "inspection": "Read complete material provenance and internal-only audio restriction"},
+    {"path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-call-review-coach/run.md", "sha256": "f08544ba7f82d6c3a147884e3443a442ddda750d64f8fd300d04b4bc25f6394a", "inspection": "Read historical workflow and parameter interface, not current run evidence"},
+    {"path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-call-review-coach/verify.md", "sha256": "e7169f88cfb8a1bdfa42475d1dcdf642fc94a63bde1c27c98b1549af9a3695b0", "inspection": "Read historical quote verification and known trial-schedule mismatch"}
+  ],
+  "additional_paths_read": [
+    "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-call-review-coach/_make_materials.py lines 1-100",
+    "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-call-review-coach/research.md lines 1-100",
+    "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-call-review-coach/materials/vendor/OFL-NotoSansCJK.txt lines 1-93"
+  ],
+  "external_reference": {"url": "https://cursor.com/docs/grok-bot/use-cases", "access": "WebFetch on 2026-11-04", "finding": "Current page describes Sales outbound, not sales call coaching. Documentation and sample prompts only, no call audio or transcript dataset and no explicit content reuse license. Do not treat the manifest URL as a verified current Sales Call Coach implementation", "content_sha256": null, "hash_reason": "WebFetch returns a model-extracted response rather than original response bytes"},
+  "licensing": {
+    "source_code": {"status": "local_user_project_no_public_license_verified", "evidence": "Historical repository origin is https://github.com/yoligehude14753/personal-ai-muse.git. No project-wide LICENSE was found at maxdepth 3. gh api license returned HTTP 404, later repository metadata lookup failed connecting to api.github.com. 404 does not establish a license or repository absence", "allowed_use": "Inspect and adapt within the authorized local project scope", "public_redistribution": "unknown, no SPDX license inferred from method references"},
+    "text_fixture": {"status": "self_authored_claim_documented", "evidence": "provenance.md lines 5-10 labels script, SRT, fictional names and course brief self-authored. course-brief.md explicitly labels institution fictional", "allowed_use": "Local review and production candidate. Provenance says SRT and brief 可用", "public_redistribution": "Audio restriction and source ownership confirmation must be resolved independently"},
+    "audio": {"status": "public_distribution_blocked", "evidence": "provenance.md line 5: 内部 demo。对外发布前确认 Apple 系统语音输出的使用条款. _make_materials.py uses macOS say Reed and Tingting", "allowed_use": "Existing internal demo reference", "missing": "Actual applicable Apple voice-output license for public downloadable audio, not merely macOS availability"},
+    "fonts": {"status": "OFL-1.1_text_read", "evidence_path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-call-review-coach/materials/vendor/OFL-NotoSansCJK.txt", "evidence": "Lines 46-77 permit bundling and redistribution subject to copyright/license notices and reserved font names. Font-specific copyright provenance must accompany subsets", "allowed_use": "Noto subsets only under OFL conditions. Does not grant rights to audio or application code"},
+    "gif": {"status": "historical_result_animation_only", "allowed_use": "Internal visual reference", "public_run_evidence": false}
+  },
+  "production_reuse_recommendation": {
+    "exact_reusable_path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-call-review-coach/output/metrics.py",
+    "method": "Reuse parse_time and parse_srt plus duration, punctuation-count and consecutive-turn calculations. Parameterize speaker labels. Generate judgment and rubric scores from the current transcript and handbook. Bind quotations by cue ID and assert exact substrings, as q does in build_report.py",
+    "parameters": {"srt": "materials/call.srt", "handbook": "materials/course-brief.md", "reviewed_speaker": "顾问", "other_speaker": "家长", "rubric": ["开场", "需求挖掘", "异议处理", "促成收尾"], "scoring_scale": "1-5", "output_directory": "new isolated run output directory"},
+    "verification_command_suggestion": "python3 -I ~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-call-review-coach/output/metrics.py ~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-call-review-coach/materials/call.srt <NEW_RUN_OUTPUT>/metrics.json",
+    "command_status": "suggestion_only_not_run",
+    "command_precondition": "Create and use a new isolated output directory in production. Treat discovery_questions and discovery_note from this legacy CLI as case-specific and exclude or replace them",
+    "validation": ["Compare calculable metrics to 51/.783/2/58.1 on the unchanged historical SRT", "Require every score and issue to cite an existing cue, speaker and exact quote", "Do not reproduce fixed SCORES, ISSUES, FIXES or total 5/20 for new materials", "Do not invent a Friday 18:30 trial slot because the handbook only establishes a regular class slot", "Empty transcripts, unknown speakers and absent reviewed-speaker turns must return explicit blockers instead of max() or division errors"],
+    "minimum_extraction": "Only SRT parser, metric formulas and quote-validation method. Do not inject the whole historical project, generator, answer key or preview pipeline"
+  },
+  "blockers": ["Public audio rights unresolved", "Legacy metrics hardcodes discovery_questions=0 and discovery_note", "Report script embeds sample-specific assessment", "Original audio has not been continuously listened to in this review", "No current Familiar run or continuous screen recording", "Current manifest web URL no longer substantiates the exact coaching use case"],
+  "execution_claims": {"adapter_written": false, "business_pipeline_run": false, "new_fixture_created": false, "new_output_created": false, "run_id": null, "gif_created": false, "remote_change": false, "dependencies_installed": false}
+}

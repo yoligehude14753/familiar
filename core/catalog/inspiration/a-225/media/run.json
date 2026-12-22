@@ -1,0 +1,34 @@
+{
+  "catalog_id": "a-225",
+  "run_id": "insrun_3ef98662cfa6",
+  "session_id": "ses_ff7c65d1e4a4",
+  "status": "needs_user",
+  "error": "产物已生成，尚未按 fixture.acceptance 验收",
+  "outputs": [
+    {
+      "artifact_id": "art_38aea725b259",
+      "title": "团队周报 · 青柚生活门店小程序 2.0 · 2026-W44",
+      "kind": "markdown",
+      "created_at": 1793809472836,
+      "file": {
+        "name": "团队周报-青柚生活门店小程序-2-0-2026-w44.md",
+        "ext": "md",
+        "mime": "text/markdown",
+        "size": 9439,
+        "mtime": 1793809472542,
+        "url": "/v1/artifacts/art_38aea725b259/file",
+        "viewer": ""
+      }
+    }
+  ],
+  "elapsed_seconds": 583,
+  "recorded_at": "2026-11-05T00:25:04+0800",
+  "recording_kind": "actual_run",
+  "video": "demo.mp4",
+  "gif": "demo.gif",
+  "poster": "poster.png",
+  "source_seconds": 583.6,
+  "gif_fast_segment_s": 571.2,
+  "gif_speedup": 49.4,
+  "gif_realtime_tail_s": 12.4
+}

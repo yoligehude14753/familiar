@@ -1,0 +1,5 @@
+name: a_264
+title: 经营流水看板
+description: 将销售流水整理为离线单文件看板，联动月份、门店与品类筛选并导出当前完整结果。
+category: Business
+include_in_prompt: false

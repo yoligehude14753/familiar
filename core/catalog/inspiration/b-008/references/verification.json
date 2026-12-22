@@ -1,0 +1,12 @@
+{
+  "id": "b-008",
+  "kind": "package_validation_only",
+  "command": "python3 -I - <<'PY'\nimport sys,json,hashlib\nfrom pathlib import Path\nsys.dont_write_bytecode=True\nsys.path.insert(0,'~/Documents/personal-ai-muse/.claude/worktrees/charming-rosalind-b02b2c/core/src')\nfrom pam.skills import Skills\nfrom pam import yamlish\nroot=Path('~/Documents/personal-ai-muse/.claude/worktrees/charming-rosalind-b02b2c/core/catalog/inspiration')\nfor id in ('b-008','b-160','a-099'):\n p=root/id\n errors=Skills.validate(yamlish.loads((p/'skill.yaml').read_text()),(p/'SKILL.md').read_text())\n docs=[json.loads(f.read_text()) for f in p.rglob('*.json')]\n assets=json.loads((p/'assets/manifest.json').read_text())['input_records']\n hashes=all(hashlib.sha256(Path(a['source']).read_bytes()).hexdigest()==a['sha256'] for a in assets)\n print(json.dumps({'id':id,'skill_errors':errors,'json_files_parsed':len(docs),'input_hashes_match':hashes},ensure_ascii=False))\n assert not errors and hashes\nPY",
+  "exit_code": 0,
+  "observed_result": {"id":"b-008","skill_errors":[],"json_files_parsed":3,"input_hashes_match":true},
+  "acceptance": "Core 原有 Skills.validate 通过，三个业务 JSON 可解析，原件哈希相符。此记录写入前执行，json_files_parsed 不含本记录文件",
+  "business_execution": "not_run",
+  "generalization": "blocked，未运行两套许可材料",
+  "familiar_run_id": null,
+  "limitations": ["只验证技能格式与登记一致性，不验证研究质量或联网能力", "不能作为 Familiar demo_verified"]
+}

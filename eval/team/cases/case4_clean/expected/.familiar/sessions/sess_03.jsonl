@@ -1,0 +1,5 @@
+{"t": "meta", "session_id": "sess_03", "title": "最终方案定稿", "kind": "main", "started_at": "2026-12-11T15:40:00+08:00", "ended_at": "2026-12-11T15:55:00+08:00", "visibility": "team", "owner": "mem_zhangsan", "model": {"id": "m_default", "profile": "default"}, "iteration": "it_0002"}
+{"t": "msg", "seq": 1, "role": "user", "at": "2026-12-11T15:40:00+08:00", "text": "按评审意见改一版最终方案，补里程碑表和风险"}
+{"t": "tool", "seq": 2, "name": "file.write", "args": {"path": "交付物/最终方案.md"}, "result_digest": "sha256:2b3c4d5e6f708192", "ok": true, "at": "2026-12-11T15:40:00+08:00"}
+{"t": "msg", "seq": 3, "role": "assistant", "at": "2026-12-11T15:40:00+08:00", "text": "最终方案已定稿。"}
+{"t": "end", "reason": "turn_done", "tokens": {"in": 22100, "out": 5300}}

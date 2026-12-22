@@ -1,0 +1,257 @@
+{
+  "status": "verified",
+  "systemc_version": "3.0.1",
+  "compiler": "Apple clang version 16.0.0 (clang-1600.0.26.6)",
+  "platform": "Darwin arm64",
+  "rand_probe": [
+    16807,
+    282475249,
+    1622650073,
+    984943658,
+    1144108930
+  ],
+  "simple_fifo_output": "V<9>isit www<1>.a<9>ccellera<1>.o<9>rg and s<1>ee<9> what Sy<1>st<9>emC can <1>do<9> for you<1> today!<1>",
+  "simple_perf_sweep": {
+    "1": {
+      "average_depth": 1.0,
+      "max_depth": 1,
+      "transfer_time_ps": 180220.0,
+      "num_read": 100015,
+      "total_time_ns": 18024700
+    },
+    "10": {
+      "average_depth": 6.4966,
+      "max_depth": 10,
+      "transfer_time_ps": 121070.0,
+      "num_read": 100015,
+      "total_time_ns": 12108800
+    },
+    "17": {
+      "average_depth": 10.4702,
+      "max_depth": 17,
+      "transfer_time_ps": 110609.0,
+      "num_read": 100015,
+      "total_time_ns": 11062600
+    },
+    "18": {
+      "average_depth": 10.9964,
+      "max_depth": 18,
+      "transfer_time_ps": 109824.0,
+      "num_read": 100015,
+      "total_time_ns": 10984000
+    },
+    "20": {
+      "average_depth": 12.0597,
+      "max_depth": 20,
+      "transfer_time_ps": 108612.0,
+      "num_read": 100015,
+      "total_time_ns": 10862800
+    },
+    "31": {
+      "average_depth": 17.87,
+      "max_depth": 31,
+      "transfer_time_ps": 105066.0,
+      "num_read": 100015,
+      "total_time_ns": 10508200
+    },
+    "32": {
+      "average_depth": 18.4041,
+      "max_depth": 32,
+      "transfer_time_ps": 104885.0,
+      "num_read": 100015,
+      "total_time_ns": 10490100
+    },
+    "50": {
+      "average_depth": 27.9612,
+      "max_depth": 50,
+      "transfer_time_ps": 102949.0,
+      "num_read": 100015,
+      "total_time_ns": 10296400
+    }
+  },
+  "bottleneck_answers": {
+    "question_a_min_fifo_for_110ns": 18,
+    "question_b_min_fifo_for_105ns": 32
+  },
+  "acceptance": {
+    "passed": true,
+    "checks": {
+      "systemc_version": true,
+      "simple_fifo_matches_upstream_golden_log": true,
+      "rand_is_park_miller": true,
+      "simple_perf_metrics_match_replica": true,
+      "question_a": true,
+      "question_b": true
+    },
+    "per_size": {
+      "1": true,
+      "10": true,
+      "17": true,
+      "18": true,
+      "20": true,
+      "31": true,
+      "32": true,
+      "50": true
+    }
+  },
+  "steps": [
+    {
+      "command": [
+        "cc",
+        "-x",
+        "c",
+        "rand_probe.c",
+        "-o",
+        "rand_probe"
+      ],
+      "returncode": 0,
+      "stderr_tail": []
+    },
+    {
+      "command": [
+        "rand_probe"
+      ],
+      "returncode": 0,
+      "stderr_tail": []
+    },
+    {
+      "command": [
+        "c++",
+        "-std=c++17",
+        "-O2",
+        "-I$SYSTEMC_HOME/include",
+        "simple_fifo.cpp",
+        "-L$SYSTEMC_HOME/lib",
+        "-lsystemc",
+        "-Wl,-rpath,$SYSTEMC_HOME/lib",
+        "-o",
+        "simple_fifo"
+      ],
+      "returncode": 0,
+      "stderr_tail": []
+    },
+    {
+      "command": [
+        "simple_fifo"
+      ],
+      "returncode": 0,
+      "stderr_tail": [
+        "        SystemC 3.0.1-Accellera --- Nov  4 2026 12:07:42",
+        "        Copyright (c) 1996-2024 by all Contributors,",
+        "        ALL RIGHTS RESERVED"
+      ]
+    },
+    {
+      "command": [
+        "c++",
+        "-std=c++17",
+        "-O2",
+        "-I$SYSTEMC_HOME/include",
+        "simple_perf.cpp",
+        "-L$SYSTEMC_HOME/lib",
+        "-lsystemc",
+        "-Wl,-rpath,$SYSTEMC_HOME/lib",
+        "-o",
+        "simple_perf"
+      ],
+      "returncode": 0,
+      "stderr_tail": []
+    },
+    {
+      "command": [
+        "simple_perf",
+        "1"
+      ],
+      "returncode": 0,
+      "stderr_tail": [
+        "        SystemC 3.0.1-Accellera --- Nov  4 2026 12:07:42",
+        "        Copyright (c) 1996-2024 by all Contributors,",
+        "        ALL RIGHTS RESERVED"
+      ]
+    },
+    {
+      "command": [
+        "simple_perf",
+        "10"
+      ],
+      "returncode": 0,
+      "stderr_tail": [
+        "        SystemC 3.0.1-Accellera --- Nov  4 2026 12:07:42",
+        "        Copyright (c) 1996-2024 by all Contributors,",
+        "        ALL RIGHTS RESERVED"
+      ]
+    },
+    {
+      "command": [
+        "simple_perf",
+        "17"
+      ],
+      "returncode": 0,
+      "stderr_tail": [
+        "        SystemC 3.0.1-Accellera --- Nov  4 2026 12:07:42",
+        "        Copyright (c) 1996-2024 by all Contributors,",
+        "        ALL RIGHTS RESERVED"
+      ]
+    },
+    {
+      "command": [
+        "simple_perf",
+        "18"
+      ],
+      "returncode": 0,
+      "stderr_tail": [
+        "        SystemC 3.0.1-Accellera --- Nov  4 2026 12:07:42",
+        "        Copyright (c) 1996-2024 by all Contributors,",
+        "        ALL RIGHTS RESERVED"
+      ]
+    },
+    {
+      "command": [
+        "simple_perf",
+        "20"
+      ],
+      "returncode": 0,
+      "stderr_tail": [
+        "        SystemC 3.0.1-Accellera --- Nov  4 2026 12:07:42",
+        "        Copyright (c) 1996-2024 by all Contributors,",
+        "        ALL RIGHTS RESERVED"
+      ]
+    },
+    {
+      "command": [
+        "simple_perf",
+        "31"
+      ],
+      "returncode": 0,
+      "stderr_tail": [
+        "        SystemC 3.0.1-Accellera --- Nov  4 2026 12:07:42",
+        "        Copyright (c) 1996-2024 by all Contributors,",
+        "        ALL RIGHTS RESERVED"
+      ]
+    },
+    {
+      "command": [
+        "simple_perf",
+        "32"
+      ],
+      "returncode": 0,
+      "stderr_tail": [
+        "        SystemC 3.0.1-Accellera --- Nov  4 2026 12:07:42",
+        "        Copyright (c) 1996-2024 by all Contributors,",
+        "        ALL RIGHTS RESERVED"
+      ]
+    },
+    {
+      "command": [
+        "simple_perf",
+        "50"
+      ],
+      "returncode": 0,
+      "stderr_tail": [
+        "        SystemC 3.0.1-Accellera --- Nov  4 2026 12:07:42",
+        "        Copyright (c) 1996-2024 by all Contributors,",
+        "        ALL RIGHTS RESERVED"
+      ]
+    }
+  ]
+}

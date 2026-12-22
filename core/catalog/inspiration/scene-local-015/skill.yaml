@@ -1,0 +1,7 @@
+name: embodied_action_preflight
+title: 具身控制试验场
+description: 准备 Matrix-Game 3.0 动作条件评测，固定鼠标与控制变量，核验四动作计划、帧契约和源码哈希，列出独立标签及真实运行证据缺项。
+category: Work and knowledge
+include_in_prompt: false
+ui_title_zh: 具身控制试验场
+ui_summary_zh: 我会核对动作计划和证据缺项，条件齐备后再评测控制结果。

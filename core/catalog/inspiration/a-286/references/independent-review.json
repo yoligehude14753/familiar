@@ -1,0 +1,56 @@
+{
+  "skill_id": "a-286",
+  "review_date": "2026-11-04",
+  "review_type": "independent_static_and_lightweight_checks",
+  "status": "blocked",
+  "publish_state": "blocked",
+  "frozen_contract": {
+    "path": "~/Documents/familiar-capability-research/additional-review/phase1-skill-contracts.json",
+    "id": "a-286",
+    "full_entry_read": true,
+    "file_sha256": "2d5af3f46ec8268297344d5eff55e21f9501965c47bfe0c01854d33ddf1f6478",
+    "assessment": "工作目标、单位约束、可行性、独立验算、固定 fixture 与媒体门槛相符；冻结 prerequisites 对精确输入及结果素材的许可为 unknown。历史 provenance 的自制声明未被误作本次再分发批准。"
+  },
+  "checks": [
+    {
+      "command": "python3 -I -B -c 'import sys,json,hashlib; from pathlib import Path; root=Path(\"~/Documents/personal-ai-muse/.claude/worktrees/charming-rosalind-b02b2c\"); sys.path.insert(0,str(root/\"core/src\")); from pam.skills import Skills; from pam.yamlish import loads\nfor sid in (\"a-286\",\"a-100\",\"a-290\"):\n p=root/\"core/catalog/inspiration\"/sid; files=sorted(f for f in p.rglob(\"*\") if f.is_file() and f.name!=\"independent-review.json\"); errors=Skills.validate(loads((p/\"skill.yaml\").read_text()),(p/\"SKILL.md\").read_text()); docs={f.relative_to(p).as_posix():json.loads(f.read_text()) for f in files if f.suffix==\".json\"}; assets=docs[\"assets/manifest.json\"][\"assets\"]; hashes=[hashlib.sha256(Path(a.get(\"source\",a.get(\"path\"))).read_bytes()).hexdigest()==a[\"sha256\"] for a in assets]; cat=docs[\"catalog.json\"]; demo=docs[\"examples/demo/manifest.json\"]; whitespace=[str(f.relative_to(p)) for f in files if any(l.rstrip()!=l for l in f.read_text().splitlines())]; scripts=[str(f.relative_to(p)) for f in files if f.suffix in (\".py\",\".sh\",\".js\",\".ts\") or f.is_symlink()]; state=cat[\"publish_state\"]==\"blocked\" and cat[\"verification\"][\"status\"]==\"not_run\" and cat[\"verification\"][\"familiar_run_id\"] is None and cat[\"media\"][\"gif\"] is None and not cat[\"fixture\"][\"materials\"] and demo[\"fixture\"] is None and demo[\"familiar_run_id\"] is None; print(json.dumps({\"id\":sid,\"files\":len(files),\"validation_errors\":errors,\"json_count\":len(docs),\"source_hashes_checked\":len(hashes),\"source_hashes_matched\":sum(hashes),\"blocked_state_consistent\":state,\"scripts_or_symlinks\":scripts,\"whitespace_errors\":whitespace},ensure_ascii=False)); assert not errors and all(hashes) and state and not scripts and not whitespace'",
+      "exit_code": 0,
+      "result_for_this_id": {
+        "files_excluding_review": 10,
+        "validation_errors": [],
+        "json_count": 5,
+        "source_hashes_checked": 3,
+        "source_hashes_matched": 3,
+        "blocked_state_consistent": true,
+        "scripts_or_symlinks": [],
+        "whitespace_errors": []
+      },
+      "scope": "本工作树 Skills.validate、JSON 解析、assets manifest 引用文件哈希、阻塞字段一致性及包内执行脚本/空白检查。只证明静态包检查，不证明建模业务正确或 Familiar 集成。"
+    }
+  ],
+  "source_review": {
+    "observed": [
+      "历史 problem.md 与 garden-sketch.png 的 provenance 声明自制可对外，但冻结 contract/prerequisites 对精确素材许可仍为 unknown；包正确保留原路径及 SHA-256，未复制或将其作为 fixture。哈希只标识字节，不证明许可。",
+      "检查历史 output/check.py 可见它写死 100 米原题、120 米变式及步长 0.5 枚举。该固定样例脚本未迁入当前包，也未运行；不能作为任意生活模型的通用性或全局最优性证据。",
+      "当前目录 10 个文件含模板与工作方法，没有输入题目、答案、执行脚本、实际运行结果或 GIF。技能明确要求约束回代及独立路径，但这些业务步骤尚无实际验收证据。"
+    ],
+    "public_fixture_approved": false,
+    "public_media_approved": false
+  },
+  "catalog_honesty": "catalog 与 demo manifest 均为 blocked，fixture/materials 为空，familiar_run_id、GIF/media 均为 null；与未获许可 fixture、未运行及未验媒体的事实一致。没有声称 Familiar 已验收、泛化已通过或媒体可展示。",
+  "scripts_and_generalization": {
+    "packaged_scripts_or_adapters": [],
+    "historical_script_assessed": "output/check.py 是固定数字与固定两题的案例核验代码，不是通用求解接口；未复制或执行。",
+    "generalization_status": "blocked: 没有运行固定许可 fixture 与第二套独立许可材料"
+  },
+  "changes": [],
+  "unverified": [
+    "逐项公开再分发许可及固定 fixture 批准",
+    "真实生活问题建模、变量单位和约束回代",
+    "主解与独立解法一致及连续模型全局最优论证",
+    "第二套独立许可材料上的泛化",
+    "Familiar 目标路由真实运行与 run_id",
+    "当前版本连续录像真实性、去标识及公开许可"
+  ],
+  "operations": "仅新增本 ID 独立审查记录；未修改其他 ID 或共享目录，未生成虚构输入/GIF，未安装、部署、commit 或 push。"
+}

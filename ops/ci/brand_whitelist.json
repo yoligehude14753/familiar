@@ -1,0 +1,86 @@
+{
+ "schema": 1,
+ "note": "白名单：每条必须是精确路径 + reason；目录必须写成 dir/**（裸目录会失败）。只许放历史、第三方与工具自身，不许放待清理的 WIP（eval/、e2e/ 是未跟踪 WIP，靠默认 --tracked 不看它们，不靠白名单洗白）。条目指向的文件被删或改名时，条目必须一起删掉，否则门禁失败。",
+ "whitelist": [
+  {
+   "path": ".kiro/**",
+   "reason": "改名前的 spec 与 Figma 原型归档，是历史而不是现行代码"
+  },
+  {
+   "path": "CHANGELOG.md",
+   "reason": "发布历史：每一版都如实记着当版的产品名，改了就是改错历史"
+  },
+  {
+   "path": "android/app/src/main/java/dev/yoli/pam/ui/ShareScreens.kt",
+   "reason": "Android 端要在本机认旧包发出去的算力链接（剪贴板 / 深链在 Core 连上之前就得解析），随包发布的 App 读不到 Core 的 core/src/pam/data/pre_rename_identity.json，历史口令前缀只能在这里写一次（ShareCode.HISTORIC_PREFIXES）；只做「输入宽容、输出规范」，展示与复制一律用当前前缀"
+  },
+  {
+   "path": "cli/data/uninstall-manifest.json",
+   "reason": "上面那份卸载清单在 cli/data 的同步副本（node cli/scripts/sync-data.mjs 生成），同一份历史标识符数据"
+  },
+  {
+   "path": "core/src/pam/data/pre_rename_identity.json",
+   "reason": "历史标识符数据表，迁移层与运行判定从这里读；逻辑里禁止出现旧名"
+  },
+  {
+   "path": "core/src/pam/data/uninstall_manifest.json",
+   "reason": "卸载清单（生成物）：要彻底删除就得列出旧 App 名/bundle id/label/旧数据目录，身份段按 pre_rename_identity.json 生成；这是数据不是逻辑"
+  },
+  {
+   "path": "docs/archive/**",
+   "reason": "归档文档，只读历史"
+  },
+  {
+   "path": "docs/reports/**",
+   "reason": "历史审计报告，记录的是当时的名字与当时的结论"
+  },
+  {
+   "path": "macos/Sources/PamMac/FirstOpen.swift",
+   "reason": "macOS 首次分流页要在连上 Core 之前解析剪贴板 / 深链里的算力链接，读不到身份表，历史口令前缀只能在这里写一次（FirstOpen.historicPrefixes，剥前缀按长度降序）；只做「输入宽容、输出规范」"
+  },
+  {
+   "path": "ops/ci/brand_aliases.json",
+   "reason": "别名表自身：表里必须有别名原文，否则谁也认不出它是别名"
+  },
+  {
+   "path": "ops/ci/brand_whitelist.json",
+   "reason": "本清单自身：reason 文案里要引用旧名，否则说不清在豁免什么"
+  },
+  {
+   "path": "ops/ci/check_brand.py",
+   "reason": "检查器自身：模式表、边界规则与注释里必须写出旧名"
+  },
+  {
+   "path": "ops/rename_rollback.sh",
+   "reason": "改名回滚脚本必须写真实的旧域名/旧标识符，否则回滚不了"
+  },
+  {
+   "path": "proto/codes_vectors.json",
+   "reason": "口令向量表（生成物，ops/ci/gen_codes.py 出）：里面必须有一条历史前缀的用例，否则六端没人验证改名前的旧口令还认不认；历史字面量由生成器从 core/src/pam/data/pre_rename_identity.json 的 share_code_prefixes 注入，手改会被 gen_codes.py --check 打回"
+  },
+  {
+   "path": "relay/share/codes.generated.js",
+   "reason": "口令生成物（ops/ci/gen_codes.py 出）：LEGACY_PREFIXES 常量就是改名前的口令前缀，由 core/src/pam/data/pre_rename_identity.json 的 share_code_prefixes 注入；中继要认旧口令就必须带这个字面量，手改会被 --check 打回"
+  },
+  {
+   "path": "relay/share/wrangler.legacy.jsonc",
+   "reason": "旧脚本名的唯一留存处：DO 存储按脚本名隔离，旧名是数据搬迁与排空的对象，写错就搬不到旧数据"
+  },
+  {
+   "path": "site/public/_site/codes.generated.js",
+   "reason": "同上，站点口令页 /s 的那一份（浏览器全局 window.FAMILIAR_CODES）：页面靠它认历史前缀的旧口令，s.html 里因此不写第二处前缀"
+  },
+  {
+   "path": "third_party/**",
+   "reason": "第三方源码、许可证与二进制原文，品牌不是本项目的"
+  },
+  {
+   "path": "web/src/lib/codes.generated.ts",
+   "reason": "同上，网页端那一份：findCode / normalizeCode / formatCode 从这里拿 LEGACY_PREFIXES，旧口令才能被识别并规范化成当前前缀"
+  },
+  {
+   "path": "windows/src/share-code.ts",
+   "reason": "Windows 壳（Electron 主进程）在 Core 可连之前就要从剪贴板 / 深链里取算力链接，读不到身份表，历史口令前缀只能在这里写一次（HISTORIC_PREFIXES）；只做「输入宽容、输出规范」"
+  }
+ ]
+}

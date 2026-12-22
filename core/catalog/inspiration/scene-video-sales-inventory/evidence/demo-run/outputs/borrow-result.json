@@ -1,0 +1,258 @@
+{
+  "as_of": "2026-11-04T10:00:00+08:00",
+  "snapshots": [
+    {
+      "file": "upl_1bd794515a7c-stock-sh.json",
+      "input_sha256": "8c581d13b136a7a55cebf9780e3af7d0076d63ca7166d3b7d3e57deb98b06482",
+      "source": "示例公司「澜川传感」WMS 只读导出 SH 库存池（虚构去标识示例）",
+      "snapshot_at": "2026-11-04T09:30:00+08:00",
+      "snapshot_age_seconds": 1800.0,
+      "status": "ok",
+      "error": null
+    },
+    {
+      "file": "upl_2d4c1fa80540-stock-sz.json",
+      "input_sha256": "6b5187190d4777a4e138cff58b4313076880e6b680551f3e02b3e493a6b81e7d",
+      "source": "示例公司「澜川传感」WMS 只读导出 SZ 库存池（虚构去标识示例）",
+      "snapshot_at": "2026-11-02T18:00:00+08:00",
+      "snapshot_age_seconds": 144000.0,
+      "status": "stale",
+      "error": null
+    },
+    {
+      "file": "upl_5f684bb7ce91-stock-bj.json",
+      "input_sha256": "cd2c219511515fd266d5ac9b38ce4caab346536d51ac05629cf904c51d6a5606",
+      "source": "示例公司「澜川传感」WMS 只读导出 BJ 库存池（虚构去标识示例，导出含重复行）",
+      "snapshot_at": "2026-11-04T09:45:00+08:00",
+      "snapshot_age_seconds": null,
+      "status": "blocked",
+      "error": "snapshot blocked: missing or duplicate reservation_id"
+    }
+  ],
+  "requests": [
+    {
+      "request_id": "LR-01",
+      "file": "upl_1bd794515a7c-stock-sh.json",
+      "sku": "VX-200",
+      "warehouse": "SH-A",
+      "unit": "piece",
+      "quantity": 3,
+      "purpose": "客户样机测试",
+      "start": "2026-11-05T09:00:00+08:00",
+      "return_by": "2026-11-07T18:00:00+08:00",
+      "decision": "conditionally_eligible",
+      "can_borrow": true,
+      "on_hand": 20,
+      "protected": 3,
+      "reserved_for_interval": 11,
+      "available": 6,
+      "raw_available": 6,
+      "blockers": [],
+      "reservation_evidence": [
+        {
+          "reservation_id": "R-101",
+          "order_ref": "SO-2026-1188",
+          "quantity": 6,
+          "start": "2026-11-04T08:00:00+08:00",
+          "end": "2026-11-06T12:00:00+08:00",
+          "status": "reserved"
+        },
+        {
+          "reservation_id": "R-106",
+          "order_ref": "LN-2026-0045",
+          "quantity": 3,
+          "start": "2026-11-01T10:00:00+08:00",
+          "end": "2026-11-06T18:00:00+08:00",
+          "status": "borrowed"
+        },
+        {
+          "reservation_id": "R-107",
+          "order_ref": "SO-2026-1210",
+          "quantity": 2,
+          "start": "2026-11-06T10:00:00+08:00",
+          "end": "2026-11-08T10:00:00+08:00",
+          "status": "reserved"
+        }
+      ],
+      "snapshot_age_seconds": 1800.0,
+      "error": null
+    },
+    {
+      "request_id": "LR-02",
+      "file": "upl_1bd794515a7c-stock-sh.json",
+      "sku": "VX-200",
+      "warehouse": "SH-A",
+      "unit": "piece",
+      "quantity": 2,
+      "purpose": "展会陈列",
+      "start": "2026-11-10T09:00:00+08:00",
+      "return_by": "2026-11-12T18:00:00+08:00",
+      "decision": "not_eligible",
+      "can_borrow": false,
+      "on_hand": 20,
+      "protected": 3,
+      "reserved_for_interval": 0,
+      "available": 17,
+      "raw_available": 17,
+      "blockers": [
+        "purpose_not_allowed"
+      ],
+      "reservation_evidence": [],
+      "snapshot_age_seconds": 1800.0,
+      "error": null
+    },
+    {
+      "request_id": "LR-03",
+      "file": "upl_1bd794515a7c-stock-sh.json",
+      "sku": "VX-310",
+      "warehouse": "SH-A",
+      "unit": "piece",
+      "quantity": 6,
+      "purpose": "兼容性验证",
+      "start": "2026-11-06T09:00:00+08:00",
+      "return_by": "2026-11-08T18:00:00+08:00",
+      "decision": "not_eligible",
+      "can_borrow": false,
+      "on_hand": 9,
+      "protected": 2,
+      "reserved_for_interval": 5,
+      "available": 2,
+      "raw_available": 2,
+      "blockers": [
+        "loan_limit_exceeded",
+        "insufficient_available_stock"
+      ],
+      "reservation_evidence": [
+        {
+          "reservation_id": "R-109",
+          "order_ref": "SO-2026-1220",
+          "quantity": 4,
+          "start": "2026-11-05T00:00:00+08:00",
+          "end": "2026-11-12T00:00:00+08:00",
+          "status": "reserved"
+        },
+        {
+          "reservation_id": "R-110",
+          "order_ref": "LN-2026-0050",
+          "quantity": 1,
+          "start": "2026-11-03T09:00:00+08:00",
+          "end": "2026-11-10T09:00:00+08:00",
+          "status": "borrowed"
+        }
+      ],
+      "snapshot_age_seconds": 1800.0,
+      "error": null
+    },
+    {
+      "request_id": "LR-04",
+      "file": "upl_1bd794515a7c-stock-sh.json",
+      "sku": "VX-200",
+      "warehouse": "SH-A",
+      "unit": "box",
+      "quantity": 1,
+      "purpose": "客户样机测试",
+      "start": "2026-11-05T09:00:00+08:00",
+      "return_by": "2026-11-06T18:00:00+08:00",
+      "decision": "rejected",
+      "can_borrow": false,
+      "available": null,
+      "blockers": [
+        "request_invalid"
+      ],
+      "reservation_evidence": [],
+      "error": "requested SKU/warehouse/unit absent from stock; units are never converted or mixed"
+    },
+    {
+      "request_id": "LR-05",
+      "file": "upl_1bd794515a7c-stock-sh.json",
+      "sku": "VX-200",
+      "warehouse": "SH-B",
+      "unit": "piece",
+      "quantity": 1,
+      "purpose": "客户样机测试",
+      "start": "2026-11-05T09:00:00+08:00",
+      "return_by": "2026-11-15T18:00:00+08:00",
+      "decision": "not_eligible",
+      "can_borrow": false,
+      "on_hand": 8,
+      "protected": 1,
+      "reserved_for_interval": 7,
+      "available": 0,
+      "raw_available": 0,
+      "blockers": [
+        "loan_duration_exceeded",
+        "insufficient_available_stock"
+      ],
+      "reservation_evidence": [
+        {
+          "reservation_id": "R-108",
+          "order_ref": "SO-2026-1199",
+          "quantity": 7,
+          "start": "2026-11-04T00:00:00+08:00",
+          "end": "2026-11-20T00:00:00+08:00",
+          "status": "reserved"
+        }
+      ],
+      "snapshot_age_seconds": 1800.0,
+      "error": null
+    },
+    {
+      "request_id": "LR-06",
+      "file": "upl_2d4c1fa80540-stock-sz.json",
+      "sku": "VX-200",
+      "warehouse": "SZ-1",
+      "unit": "piece",
+      "quantity": 2,
+      "purpose": "客户样机测试",
+      "start": "2026-11-05T09:00:00+08:00",
+      "return_by": "2026-11-06T18:00:00+08:00",
+      "decision": "needs_review",
+      "can_borrow": false,
+      "on_hand": 12,
+      "protected": 2,
+      "reserved_for_interval": 4,
+      "available": 6,
+      "raw_available": 6,
+      "blockers": [
+        "snapshot_stale"
+      ],
+      "reservation_evidence": [
+        {
+          "reservation_id": "R-201",
+          "order_ref": "SO-2026-1150",
+          "quantity": 4,
+          "start": "2026-11-03T00:00:00+08:00",
+          "end": "2026-11-06T00:00:00+08:00",
+          "status": "reserved"
+        }
+      ],
+      "snapshot_age_seconds": 144000.0,
+      "error": null
+    },
+    {
+      "request_id": "LR-07",
+      "file": "upl_5f684bb7ce91-stock-bj.json",
+      "decision": "blocked",
+      "can_borrow": false,
+      "available": null,
+      "blockers": [
+        "snapshot_blocked"
+      ],
+      "reservation_evidence": [],
+      "error": "snapshot blocked: missing or duplicate reservation_id",
+      "sku": "VX-410",
+      "warehouse": "BJ-2",
+      "unit": "piece",
+      "quantity": 2,
+      "purpose": "兼容性验证",
+      "start": "2026-11-05T09:00:00+08:00",
+      "return_by": "2026-11-06T18:00:00+08:00"
+    }
+  ],
+  "calculation": "available = max(0, on_hand - protected - SUM(active reserved/borrowed reservations overlapping [start,return_by))); conservative whole-interval sum, not peak concurrency",
+  "limits": [
+    "Read-only: does not reserve stock, change orders or place loans.",
+    "No replenishment assumption.",
+    "Conditional eligibility is a snapshot-based suggestion that the business owner must confirm against live stock."
+  ]
+}

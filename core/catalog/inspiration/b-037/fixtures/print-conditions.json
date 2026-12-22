@@ -1,0 +1,11 @@
+{
+  "source": "fixtures/request.md, section 打印机和材料, restated as structured fields",
+  "printer_model": "Bambu Lab A1",
+  "nozzle_mm": 0.4,
+  "build_plate": "Textured PEI Plate",
+  "bed_size_mm": [256, 256],
+  "material": "PETG",
+  "supports": "none wanted, print flat",
+  "fit": "clamp should grip a 24.8 to 25.1 mm melamine desk board by elastic interference",
+  "keepout_mm": {"below_desk_bottom_max": 40, "top_arm_max_reach": 60}
+}

@@ -1,0 +1,33 @@
+{
+  "id": "scene-local-060",
+  "kind": "local_algorithm_and_package_check",
+  "checked_at_utc": "2026-11-03T21:57:04Z",
+  "result": "passed",
+  "checks": [
+    {
+      "command": "python3 -I -m unittest discover -s core/catalog/inspiration/scene-local-060/tests -v",
+      "result": "13 tests passed"
+    },
+    {
+      "command": "python3 -I -m py_compile core/catalog/inspiration/scene-local-060/scripts/analyze_stability.py core/catalog/inspiration/scene-local-060/tests/test_analyze_stability.py",
+      "result": "passed"
+    },
+    {
+      "command": "Core Skills.validate(skill.yaml, SKILL.md)",
+      "result": "passed"
+    },
+    {
+      "command": "Parse catalog.json and references/sources.json",
+      "result": "passed"
+    }
+  ],
+  "service_requests_sent": 0,
+  "fixture_used": null,
+  "familiar_run_id": null,
+  "publishable": false,
+  "limitations": [
+    "This verifies package-local algorithm boundaries and authoring shape only.",
+    "It is not a model service stability measurement, a public demo, or Familiar integration evidence.",
+    "Historical materials remain excluded because redistribution permission and data clearance are unknown."
+  ]
+}

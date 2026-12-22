@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 设备页：删除这台设备传来的数据（devices.purge_data / devices.removed），global 渠道见 src/global/res/values/strings_purge.xml -->
+<resources>
+    <string name="purge_removed_devices">已移除的设备</string>
+    <string name="purge_removed_row_fmt">%1$s 移除 · 留着 %2$d 条记录</string>
+    <string name="purge_removed_at_fmt">%1$s 移除</string>
+    <string name="purge_action">删除这台设备传来的数据</string>
+    <string name="purge_removed_note">这台设备已经移除，但它之前传来的记录还在这台 Familiar 里。</string>
+    <string name="purge_title_fmt">删除“%1$s”传来的数据？</string>
+    <string name="purge_counting">正在清点…</string>
+    <string name="purge_nothing">这台设备传来的数据已经没有可删的了。</string>
+    <string name="purge_will_delete">会删掉下面这些，删之前自动做一份备份：</string>
+    <string name="purge_will_keep">下面这些也和它有关，但混着你自己的内容，不会删，需要的话你自己去处理：</string>
+    <string name="purge_only_this">只删能确定是这台设备传来的；其他设备的数据不动。</string>
+    <string name="purge_row_fmt">%1$s：%2$d 条</string>
+    <string name="purge_sample_fmt">比如：%1$s</string>
+    <string name="purge_sample_sep">；</string>
+    <string name="purge_load_failed">没能算出要删什么，请稍后再试</string>
+    <string name="purge_changed">数据刚刚有变化，已重新算了一遍，请再看一下</string>
+    <string name="purge_no_space">磁盘空间不够做删除前的备份，没有删</string>
+    <string name="purge_busy">正在处理另一项数据操作，稍后再试</string>
+    <string name="purge_failed">没能删除，请稍后再试</string>
+    <string name="purge_done">已删除</string>
+    <string name="purge_delete">删除</string>
+    <string name="purge_observations">采集到的记录</string>
+    <string name="purge_raw_files">截图等原始文件</string>
+    <string name="purge_sessions">AI 工具会话</string>
+    <string name="purge_memory_items">还没整理进记忆的条目</string>
+    <string name="purge_projects">理出来的项目</string>
+    <string name="purge_candidates">待接的事</string>
+    <string name="purge_goals">拉进来的目标</string>
+    <string name="purge_keep_mixed">也来自别的设备的记忆条目</string>
+    <string name="purge_keep_merged">已整理进长期记忆的条目</string>
+    <string name="purge_keep_claims">长期记忆里引用了它的</string>
+    <string name="purge_keep_goals">你聊过或有产物的目标</string>
+</resources>

@@ -1,0 +1,244 @@
+{
+  "catalog_id": "a-223",
+  "display_name": "会议纪要助手",
+  "review_date": "2026-11-04",
+  "scope": "source_review_only",
+  "status": "historical_fixture_present_rights_unknown_and_current_familiar_run_missing",
+  "frozen_records_read": {
+    "directory": "~/Documents/familiar-capability-research/additional-review",
+    "files": [
+      "development-batches.json",
+      "phase1-skill-manifest.json",
+      "phase1-skill-contracts.json",
+      "phase1-prerequisites.json",
+      "phase1-display-names.json"
+    ],
+    "plans_read": [
+      "~/Documents/familiar-capability-research/PHASE1_PRODUCT_PLAN.md",
+      "~/Documents/familiar-capability-research/PHASE1_ENGINEERING_PLAN.md"
+    ],
+    "record_selector": "id=a-223, development-batches.batches.生产力 contains a-223",
+    "contract": "把会议转写整理为决定与行动项。决定不与建议混写，每个行动有来源原句，未知负责人明确待定。",
+    "file_sha256": {
+      "development-batches.json": "653268535a4818ed0efe9b1a4a4a2468fe835ed6c0154ea92bd8daecd33f4869",
+      "phase1-skill-manifest.json": "33a7980168625a373d6c9ad180f4d30494cb2b6f2087f010ee875c77aa51aeff",
+      "phase1-skill-contracts.json": "2d5af3f46ec8268297344d5eff55e21f9501965c47bfe0c01854d33ddf1f6478",
+      "phase1-prerequisites.json": "1dcb2bbed428adc5ebc8008f4c876df406c8ae7e033e4e6bd9fa0a1222cd96b5",
+      "phase1-display-names.json": "06490fd4280caa21a995abd78599c7e8727c334cd6fb683d654f1acd7defad4a"
+    },
+    "plan_sha256": {
+      "~/Documents/familiar-capability-research/PHASE1_PRODUCT_PLAN.md": "b01db654580663f23741bdb0c03dc0bf25aea72f8219fef83dec9abbe701ed40",
+      "~/Documents/familiar-capability-research/PHASE1_ENGINEERING_PLAN.md": "d85db04942d1bf6cc9b38356c926787ae309253496a778e0cd9d4b690597946e"
+    }
+  },
+  "facts": [
+    "历史 demo 目录 ~/Documents/pam-wt-inspiration/inspiration/catalog/demos/sc-meeting-minutes 存在，包含 notes.txt、transcript.txt、DOCX/PDF 输出、校验记录和可重跑排版脚本。",
+    "速记与转写稿是由本机 _make_materials.py 生成的合成评审会场景，不是实际会议录音转写。原始音频不存在于指定样本，故仅支持文本输入路径，不能宣传录音转写能力。",
+    "notes.txt 与 transcript.txt 实际输入 SHA-256 分别为 bea6eb55b447b9f9d1daaff41f63839d665b6caf0054412414283fa34e9048c0 和 5968179036ee674d7b804b941c94fc200aa72b5d54f40ade258050bd3cae71c8。",
+    "历史校验记录声称 18 项通过，独立核决策、待办、负责人差异、出处时间戳、格式和 PDF 页数；这是历史 fixture 校验，不是本次 Familiar 技能运行。",
+    "输出 DOCX、PDF、check.md 已定位。分钟内容数据 minutes_content.py 是固定案例的手工答案，不能复制为新会议生成器。build_minutes.py 只负责排版。",
+    "demo.gif SHA 为 71118860433e72d02a49429823b3c5f45f327b7e4214a0198adf143746552821。预览脚本将 PDF 页面截图再拼动画帧；不是模型执行或连续屏幕录制，不能作为实录。"
+  ],
+  "read_sources": [
+    {
+      "path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/sc-meeting-minutes/run.md",
+      "sha256": "30c3c4e0613cf4a3f908fe7fc0a5d4c0ece43bbf8021feaf268212ae56f40805",
+      "role": "historical run record",
+      "read_sections": "environment, inputs, workflow, scripts, outputs and limitations"
+    },
+    {
+      "path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/sc-meeting-minutes/verify.md",
+      "sha256": "0b760260c50f2f58aaaab53ffde47803a976d92820c394b7c4abb351b2709aea",
+      "role": "historical independent verification",
+      "read_sections": "fixture traceability, expectations and explicit pending demo step"
+    },
+    {
+      "path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/sc-meeting-minutes/_make_materials.py",
+      "sha256": "5cb4c2b1fe46159bd4b32334063a51c2678da4ed0882d115b8eb18b3891f9958",
+      "role": "fixture generator",
+      "read_section": "header and source templates; emits synthetic notes/transcript and optional template copy"
+    },
+    {
+      "path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/sc-meeting-minutes/materials/notes.txt",
+      "sha256": "bea6eb55b447b9f9d1daaff41f63839d665b6caf0054412414283fa34e9048c0",
+      "size_bytes": 1166,
+      "role": "synthetic meeting notes input"
+    },
+    {
+      "path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/sc-meeting-minutes/materials/transcript.txt",
+      "sha256": "5968179036ee674d7b804b941c94fc200aa72b5d54f40ade258050bd3cae71c8",
+      "size_bytes": 5421,
+      "role": "synthetic transcript input; no audio source"
+    },
+    {
+      "path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/sc-meeting-minutes/output/check.md",
+      "sha256": "82b8e0eaaa49625b4ff986ee18310cc645a44a1cf324bde40069695cb9ca620f",
+      "size_bytes": 7652,
+      "role": "historical generated checker report"
+    },
+    {
+      "path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/sc-meeting-minutes/output/minutes-2026-11-04.docx",
+      "sha256": "f636e124db3842cc9bc270d98160bf6dd49250dfcc069aea501315abe6fb9a99",
+      "size_bytes": 42768,
+      "role": "historical reference output"
+    },
+    {
+      "path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/sc-meeting-minutes/output/minutes-2026-11-04.pdf",
+      "sha256": "ed155e2dce2793c33cd0ed55cb3a91afb0ad6f24629a54f680863d319a3d5e92",
+      "size_bytes": 262626,
+      "role": "historical reference rendering"
+    },
+    {
+      "path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/sc-meeting-minutes/output/_scripts/minutes_content.py",
+      "sha256": "94b545ee2554a45b360ecdd4825ca24dcee926d7defbb956b4fb1fdc6ab858d7",
+      "role": "case-specific fixed content, do not present as adaptable generator"
+    },
+    {
+      "path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/sc-meeting-minutes/output/_scripts/build_minutes.py",
+      "sha256": "c45425470801f897b0aa9069231abb1674044d69bf95ffdb19991034483a52f0",
+      "role": "reusable document-rendering mechanics after data decoupling"
+    },
+    {
+      "path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/sc-meeting-minutes/output/_scripts/check_minutes.py",
+      "sha256": "908d937ad6ebbbc1909195e6fdc470591e5830ca2a25153a4fef8a45cbd8c68e",
+      "role": "fixture-specific checker that imports fixed minutes_content and checks its expected wording"
+    },
+    {
+      "path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/sc-meeting-minutes/preview/_make_preview.py",
+      "sha256": "c74fd93206ed76b699440df04965c84ac497453107232d05124aa53dc5b0fd22",
+      "role": "rendered-page animation generator, not execution capture"
+    },
+    {
+      "path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/sc-meeting-minutes/materials/vendor/OFL-NotoSansCJK.txt",
+      "sha256": "6a73f9541c2de74158c0e7cf6b0a58ef774f5a780bf191f2d7ec9cc53efe2bf2",
+      "role": "font license evidence"
+    },
+    {
+      "path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/sc-meeting-minutes/materials/reference/workbuddy-meeting-minutes.html",
+      "sha256": "8575ee3d55646e55191ed08637ee8e8d7cb71506fa73799469523c252394657a",
+      "role": "third-party template reference, independent rights not established"
+    },
+    {
+      "path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/sc-meeting-minutes/entry.json",
+      "sha256": "68e1dbd3a51cf4f637aba30f1393e4e80cfe7fe3ce9a661b989512df135c4511",
+      "role": "historical skill instructions/prompt/expected, read in full relevant fields"
+    },
+    {
+      "path": "~/Documents/pam-wt-inspiration/inspiration/catalog/_backlog/sc-office.json",
+      "sha256": "95e7b3c60154e191c093dc6fed0403302f9dcd64b4aac09b709906971e008b44",
+      "record": "sc-meeting-minutes",
+      "role": "original backlog record, read as structured JSON"
+    },
+    {
+      "path": "~/Desktop/all/echo/minutes_kit/out/preview_check/data.json",
+      "sha256": "d6db5882888faafa94fe53dcfcf0ec150c6936ba2aa7ea7d0816e6280149ad9e",
+      "size_bytes": 3807,
+      "role": "actual Echo historical structured output read, not raw transcript input; contains A/B/C actors, summary, decisions and todos"
+    },
+    {
+      "path": "~/Downloads/场景演示视频/销售总监.mp4",
+      "sha256": "5071587a1969601f265b601d85d7a4c751018a6e5b2c9fea8ae27195042261d2",
+      "size_bytes": 103692439,
+      "role": "decoded source path, metadata/hash inspected only, not a meeting input or actual-run recording"
+    }
+  ],
+  "licenses": {
+    "code": {
+      "status": "not_individually_established",
+      "evidence": "No explicit code license for the local historical demo scripts was reviewed. Do not infer redistribution rights from local possession."
+    },
+    "font": {
+      "status": "OFL_1_1_evidence_present",
+      "evidence": "OFL-NotoSansCJK.txt full text read. OFL1.1 permits embedding and redistribution subject to license and copyright notice, prohibits selling font alone and use of Reserved Font Names for modified versions without permission. The local text has no font-specific copyright header, so bundled font metadata/renaming remains to check."
+    },
+    "reference_template": {
+      "status": "unknown",
+      "evidence": "entry.json demo.materials explicitly says WorkBuddy doc-typeset template is 只参考结构和字号，内部 demo 专用. This is an internal-use marker, not a public redistribution grant."
+    },
+    "fixture_and_outputs": {
+      "status": "unknown",
+      "evidence": "Synthetic origin is described by local generator, but no explicit grant to publish or redistribute source files, derived documents, names or company scenario was reviewed. Public redistribution remains blocked pending rights review."
+    },
+    "recording": {
+      "status": "not_a_run_recording",
+      "evidence": "The historical GIF is generated from static PDF page images and composed highlight frames."
+    }
+  },
+  "actual_input_files": [
+    {
+      "path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/sc-meeting-minutes/materials/transcript.txt",
+      "role": "meeting transcript text",
+      "notes": "synthetically generated transcript; not audio transcription"
+    },
+    {
+      "path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/sc-meeting-minutes/materials/notes.txt",
+      "role": "meeting notes",
+      "notes": "synthetically generated notes; contains deliberate discrepancy against transcript for decision/action evidence check"
+    },
+    {
+      "path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/sc-meeting-minutes/materials/reference/workbuddy-meeting-minutes.html",
+      "role": "format reference, not meeting input",
+      "notes": "third-party template rights unknown"
+    }
+  ],
+  "permission_and_distribution": {
+    "historical_inputs_outputs": "Method and provenance can be cited internally. Public download or display needs explicit fixture author/owner clearance and a privacy/content review. Do not publish names, company scenario or derived output solely because generator says synthetic.",
+    "font": "OFL 1.1 applies only to font files with accompanying license/notice; do not infer rights for demo assets.",
+    "template": "Do not redistribute WorkBuddy HTML template unless its terms permit it.",
+    "gif": "Never use existing demo.gif as real execution evidence."
+  },
+  "production_reuse": {
+    "exact_reusable_path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/sc-meeting-minutes/output/_scripts/build_minutes.py",
+    "method": "Reuse only python-docx layout operations (styles, fixed-width tables, repeatable headers, keep-together rows, page numbering) after replacing minutes_content.py with per-run structured evidence data. The summarization and extraction method is described in run.md: separate discussion, decisions, action, unresolved items; preserve direct source timestamps/quotes; mark missing owner or due date explicitly. Do not reuse hardcoded minutes_content or checker assertions as output. The available transcript is text, so audio capture/ASR is an unverified separate input route.",
+    "parameters": {
+      "transcript_file": "explicit per-run text path",
+      "notes_file": "optional explicit per-run text path",
+      "meeting_date_and_timezone": "explicit and validated",
+      "participant_roster": "only supplied identities",
+      "minutes_requirements": "document sections and output format",
+      "output_directory": "per-run empty output path"
+    },
+    "validation": "Compare each decision and action to exact transcript timestamp/source quote; retain disagreements between sources as unresolved; distinguish decision/proposal/open question; unknown owner/date stays unknown; ensure generated DOCX can open and inspect rendered pages. Familiar route and current generation must be run independently before release.",
+    "suggested_command_not_run": "python3 -I <adapted-checker.py> --materials <fixture-copy-dir> --out <new-run-output-dir>",
+    "script_boundaries": "Original build_minutes.py imports fixed local minutes_content.py. Original check_minutes.py imports the same fixed answers and shells out to LibreOffice/poppler. Do not run directly from source tree as a generalized workflow."
+  },
+  "gaps": [
+    {
+      "type": "rights",
+      "detail": "Public redistribution permission for fixture text, DOCX/PDF, third-party HTML template and preview assets is not established."
+    },
+    {
+      "type": "privacy",
+      "detail": "Even synthetic notes contain names and a company/project scenario; review/redact before publication."
+    },
+    {
+      "type": "audio",
+      "detail": "No real audio source is included; ASR execution is not evidenced."
+    },
+    {
+      "type": "current_run",
+      "detail": "Historical checks do not represent current Familiar integration, execution, output or recording."
+    },
+    {
+      "type": "external_source_unavailable",
+      "detail": "https://api.skillhub.cn/user_6113fd9f/meeting-and-brief returned HTTP 405 Method Not Allowed on direct GET. No readable upstream SKILL content, license or assets obtained from that URL. Do not infer implementation from its description."
+    },
+    {
+      "type": "echo_material_boundary",
+      "detail": "Echo minutes_kit contains real historical output data.json. Its source transcript, generated artifact linkage and public rights were not established, so do not inject the Echo project or treat output as new meeting input."
+    }
+  ],
+  "performed_actions": {
+    "external_send": false,
+    "meeting_recording": false,
+    "dependency_install": false,
+    "new_fixture_created": false,
+    "business_run": false,
+    "gif_created": false,
+    "git_commit": false
+  },
+  "actual_output_inspection": {
+    "method": "pandoc -t plain on exact DOCX path, stdout only",
+    "result": "文档实际包含7人出席、3项决策、8项待办、待认领/未明确字段、A5负责人与速记差异和3处转写更正。该读取验证文档真实可解析，未重做排版或PDF审片。"
+  }
+}

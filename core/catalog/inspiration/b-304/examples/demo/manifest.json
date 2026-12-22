@@ -1,0 +1,25 @@
+{
+  "skill_id": "b-304",
+  "state": "blocked",
+  "fixture": null,
+  "expected": "Three drafts preserve the same facts, figures, request, and conclusion strength without adding promises or blame.",
+  "source_candidates": [
+    {
+      "path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-tactful-message/materials/boundaries.md",
+      "sha256": "2d160299dca62629039cbc48e195402490ed83d1b224bbd4de34a0e86fc40b69",
+      "permission": "provenance.md:8 records self-authored/public use; content not reviewed in this run",
+      "use": "candidate only, not copied or executed"
+    },
+    {
+      "path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-tactful-message/materials/relationship-notes.md",
+      "sha256": "ece139fb8f667cd39f9019d8abca9250179b3d05d3280cd699f17b28cec58184",
+      "permission": "provenance.md:6 records self-authored/public use; content not reviewed in this run",
+      "use": "candidate only, not copied or executed"
+    }
+  ],
+  "blockers": [
+    "No run through the Familiar target agent route was performed.",
+    "Historical fixture contents and redaction were not verified for this run.",
+    "No recorded execution or approved matching media is available in this deliverable."
+  ]
+}

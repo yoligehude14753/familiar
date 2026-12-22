@@ -1,0 +1,11 @@
+{
+  "fixtures/data/*.csv, fixtures/data/brief.md": {
+    "source": "pam-wt-inspiration/inspiration/catalog/demos/wb-code-video/materials（自制，跑者小林为虚构）",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)"
+  },
+  "fixtures/remotion-project/": {
+    "source": "本包 2026-11-04 新建，依赖锁定 remotion 4.0.540、@remotion/cli 4.0.540、react 19.2.0",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)；Remotion 本体遵循 Remotion License，未随包分发"
+  },
+  "historical_note": "wb-code-video 历史成片由 Pillow 与 ffmpeg 生成，不是 Remotion 证据，未复制"
+}

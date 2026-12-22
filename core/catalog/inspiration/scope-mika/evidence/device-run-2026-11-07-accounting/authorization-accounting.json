@@ -1,0 +1,25 @@
+{
+  "device": "87be1e43",
+  "device_label": "UserRedmiK20Pro",
+  "device_model": "Redmi K20 Pro Premium Edition",
+  "android_version": "11",
+  "goal_sha256": "54ac834793c5c56c601c551d6880b556b1fbe78a54a2660c9637706a0c08569a",
+  "reference": "user_authorized_2026-11-07_non_root_scenario",
+  "account_scope": "mika_chat_only",
+  "app": "com.wangzan101.mika",
+  "device_lock_reference": "shared_device_lock_taken_2026-11-07",
+  "owner_authorized_device": true,
+  "task_authorized": true,
+  "no_payment_order_or_contact": true,
+  "task_id": "mika-k20-accounting-001",
+  "run_id": "mika-k20-accounting-1794058040",
+  "authorization_date": "2026-11-07",
+  "authorization_source": "coordinator_request_for_second_run",
+  "restrictions": {
+    "no_payment": true,
+    "no_order": true,
+    "no_contact_third_party": true,
+    "no_app_control": true,
+    "no_wechat_operation": true
+  }
+}

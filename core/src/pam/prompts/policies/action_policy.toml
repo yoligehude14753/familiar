@@ -1,0 +1,34 @@
+# action_policy 领域参数（CORE-ARCH-4 动作执行与卡片生命周期契约）。
+# 分级表本身写在 blocks/shared/action_policy.md（Tier 1 直接做 / Tier 2 出卡等确认 / Tier 3 主动触达边界）；
+# 这里只放 pam/turn/grounding.py 判「一次声称完成」用的词：它唯一的出口是一条结构化告警（unverified_completion_claim），
+# 不拦截、不改写模型输出、不在回复里加字。
+#
+# 红线：done / object 只放**通用动作词与通用动作对象**，不放任何具体业务对象、金额、人名、地名、单号或用例词
+# （写死用例词等于对着答案改卷）；也不做单一子串一票否决——一次声称要「完成说法 + 对象」在同一句里同时出现才算，
+# 前面四个字内有 没 / 未 / 不 / 别 / 无 的口头否定不算。宁可漏报，不要错报。
+
+[claim]
+# 完成说法（通用）。命中后还要在同一句里看到一个动作族的对象词（下面 [claim.<族>.object]）。
+done = ["设好", "设上了", "设上", "设了", "建好", "建了", "创建好", "开好", "记好", "记下了", "记录好了", "排好", "安排好", "安排上", "定好",
+        "建成了", "搞定了", "已经完成", "办好了", "发出去", "发出去了", "发好了", "已发出", "已发送", "提交了", "已提交", "下单了", "已下单",
+        "付了", "已付款", "清空了", "已经清空", "已经设", "已经建", "已经记", "已经开",
+        "set up", "created", "scheduled", "saved", "noted", "sent", "submitted"]
+
+# 动作族 → 对象词。族名与 grounding.py 的 FAMILIES 一一对应（那边写算「做成了」的工具与必备字段）。
+[claim.schedule]
+object = ["提醒", "定时", "日程", "闹钟", "每天", "每周", "remind", "reminder", "schedule"]
+
+[claim.todo]
+object = ["待办", "清单", "todo", "checklist"]
+
+[claim.goal]
+object = ["目标", "追踪", "goal", "tracking"]
+
+[claim.forget]
+object = ["清空", "忘掉", "忘记"]
+
+[claim.memory]
+object = ["记住", "记下", "记忆", "记着", "memory"]
+
+[claim.send]
+object = ["邮件", "短信", "消息", "发出", "发送", "微信", "email", "sms", "message"]

@@ -1,0 +1,9 @@
+name: meeting_asr_evaluator
+title: 会议转写评测台
+description: 按参考文本评测逐段会议 ASR 转写，计算字符错误率并分别核对替换、删除、插入和未覆盖片段；不调用 ASR 或把空转写当成静音。
+category: Work and knowledge
+include_in_prompt: false
+builtin: false
+status: active
+ui_title_zh: 会议转写评测台
+ui_summary_zh: 我会按参考转写逐段核算字符错误并列出未覆盖片段，不把本地评分冒充模型运行。

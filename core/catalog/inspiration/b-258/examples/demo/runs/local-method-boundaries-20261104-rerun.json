@@ -1,0 +1,82 @@
+{
+  "run_id": "b-258-local-20261103T215916Z-9b8ccdfb",
+  "started_at": "2026-11-03T21:59:16.223285+00:00",
+  "finished_at": "2026-11-03T21:59:16.492831+00:00",
+  "runtime": {
+    "python": "3.14.7 (main, Aug  5 2026, 10:29:49) [Clang 21.0.0 (clang-2100.1.1.101)]",
+    "platform": "macOS-26.5.1-arm64-arm-64bit-Mach-O"
+  },
+  "input_hashes": [
+    {
+      "path": "core/catalog/inspiration/b-258/scripts/story_ops.py",
+      "sha256": "640533c612ac834307078200b85c528175cfce2a39e3d60b3083e3fad4cfbf42"
+    },
+    {
+      "path": "core/tests/test_inspiration_b_258.py",
+      "sha256": "cede8fe16d132415f11c8ce5a491a3b22a4fcbefb08e62efc35f2ddea348e18c"
+    },
+    {
+      "path": "core/catalog/inspiration/b-258/assets/manifest.json",
+      "sha256": "1892754a9f5d53bd1b248380dfb616924b4af943ee08611dc5149d63bffb8ddf"
+    }
+  ],
+  "runs": [
+    {
+      "case": "asset-permission-preflight",
+      "command": [
+        "python3",
+        "-I",
+        "core/catalog/inspiration/b-258/scripts/story_ops.py",
+        "preflight",
+        "--asset-manifest",
+        "core/catalog/inspiration/b-258/assets/manifest.json"
+      ],
+      "exit_code": 0,
+      "status": "passed",
+      "observed": {
+        "status": "blocked_pending_permission",
+        "public_approved_assets": 0,
+        "excluded_assets": 17,
+        "demo_fixture_available": false,
+        "familiar_verified": false,
+        "publish_state": "blocked",
+        "reason": "No asset is marked public-approved; no historical child/story/audio asset may be used as a demo fixture."
+      },
+      "artifacts": []
+    },
+    {
+      "case": "adapter-method-boundaries",
+      "command": [
+        "python3",
+        "-I",
+        "core/tests/test_inspiration_b_258.py"
+      ],
+      "exit_code": 0,
+      "status": "passed",
+      "output": "......\n----------------------------------------------------------------------\nRan 6 tests in 0.117s\n\nOK\n",
+      "artifacts": "Temporary method probes were removed by unittest."
+    }
+  ],
+  "fixture_status": "blocked_pending_permission",
+  "authorized_fixture_run": false,
+  "generalization_run": false,
+  "recording": null,
+  "recording_missing_reason": "No licensed story/profile input or same-version Familiar session was available; no demo run was performed or recorded.",
+  "familiar_verified": false,
+  "publish_state": "blocked",
+  "verification_scope": [
+    "Python CLI asset permission preflight",
+    "temporary in-memory adapter boundary tests"
+  ],
+  "not_verified": [
+    "story generation",
+    "authorized story/audio output",
+    "audio listening",
+    "Familiar integration",
+    "GUI",
+    "scheduler",
+    "Android",
+    "continuous recording"
+  ],
+  "cli_checks_passed": true
+}

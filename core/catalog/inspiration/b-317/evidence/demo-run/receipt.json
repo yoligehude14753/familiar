@@ -1,0 +1,39 @@
+{
+ "catalog_id": "b-317",
+ "run_id": "insrun_5f197f0d10b6",
+ "session_id": "ses_26688f5182d0",
+ "status": "succeeded",
+ "error": null,
+ "outputs": [
+  "page 01",
+  "page 02",
+  "page 03",
+  "page 04",
+  "page 05",
+  "page 06",
+  "page 07",
+  "page 08",
+  "page 09",
+  "page 10",
+  "page 11",
+  "page 12",
+  "page 13",
+  "page 14",
+  "research deck",
+  "research deck",
+  "metrics",
+  "review"
+ ],
+ "acceptance_exit": 0,
+ "acceptance": "PASS 产物存在且非空: research-deck.pptx\nPASS 产物存在且非空: research-deck.pdf\nPASS 产物存在且非空: metrics.csv\nPASS 产物存在且非空: review.md\nPASS metrics.csv 列齐全: ['fiscal_year', 'formula', 'metric', 'source_accn', 'unit', 'value']\nPASS metrics.csv 35 行全部可由 SEC 底表复算\nPASS metrics.csv 含必需指标，缺: []\nPASS 演示稿为14页: 14\nPASS 无残留模板占位符: []\nPASS 未沿用旧草稿身份/评级/错误量级: []\nPASS 第13页写明未评级（无估值输入不给目标价）\nPASS 演示稿中所有 $/% 数字都在 metrics.csv 里: 未匹配 []\nPASS 第6页KPI含 FY2026营收 215.9\nPASS 第6页KPI含 营收同比 65.5\nPASS 第6页KPI含 毛利率 71.1\nPASS 第6页KPI含 净利润 120.1\nPASS 第9页挂有原生图表部件\nPASS 图表数值= FY2022–FY2026 营收(十亿美元) 复算 [26.9, 27.0, 60.9, 130.5, 215.9]，图中 [26.9, 27.0, 60.9, 130.5, 215.9]\nPASS 图表类别为 FY2022–FY2026: ['FY2022', 'FY2023', 'FY2024', 'FY2025', 'FY2026']\nPASS 图表标题标注单位十亿美元\nPASS 每页有来源、日期，有金额的页标注单位: []\nPASS PDF 可打开且为14页: 14\nPASS review.md 覆盖第1–14页: 缺 []\nPASS review.md 记录旧草稿 $3,500B 与 3500亿 的10倍量级冲突\n24/24 passed",
+ "seconds": 463,
+ "core_data_dir": "/tmp/pam-insp-b-317",
+ "model": "qwen3.8-flash-next-gyro-gyro-s",
+ "providers": [
+  "http://127.0.0.1:18898/v1"
+ ],
+ "media": {
+  "duration_s": 467.0,
+  "gif_speed": 11.68
+ }
+}

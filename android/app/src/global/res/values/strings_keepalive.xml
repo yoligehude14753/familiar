@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Per-manufacturer keep-alive steps (KeepAlive.steps; %1$s = app name) -->
+<resources>
+    <string name="ka_xiaomi_1">Step 1: On the page that opens, find %1$s and tap it</string>
+    <string name="ka_xiaomi_2">Step 2: Turn on “Allow system wake-up” and “Allow other apps to wake it up”</string>
+    <string name="ka_samsung_1">Step 1: After the auto-start page opens, tap “Battery”</string>
+    <string name="ka_samsung_2">Step 2: On the Battery page, choose “Unrestricted”</string>
+    <string name="ka_oppo_1">Step 1: On the page that opens from “Auto-start”, tap “Power consumption management”</string>
+    <string name="ka_oppo_2">Step 2: Turn on every switch on that page</string>
+    <string name="ka_vivo_1">Step 1: On the page that opens from “Auto-start”, find %1$s and turn its switch on</string>
+    <string name="ka_vivo_2">Step 2: Tap “Associated start-up”</string>
+    <string name="ka_vivo_3">Step 3: On the Associated start-up page, find %1$s and turn its switch on</string>
+    <string name="ka_honor_1">Step 1: On the page that opens, tap “App launch”</string>
+    <string name="ka_honor_2">Step 2: Find %1$s in the list and turn off “Manage automatically”</string>
+    <string name="ka_honor_3">Step 3: In the menu that pops up, turn on every switch</string>
+    <string name="ka_huawei_1">Step 1: On the page that opens, tap App launch</string>
+    <string name="ka_huawei_2">Step 2: Tap “App launch”</string>
+    <string name="ka_huawei_3">Step 3: Find %1$s and turn on the settings below</string>
+    <string name="ka_oneplus_1">The system\'s battery saving can put %1$s to sleep. Tap “Go to settings”, then on the page that opens tap “Battery &gt; Battery optimization”, find %1$s and set it to “Don\'t optimize”.</string>
+</resources>

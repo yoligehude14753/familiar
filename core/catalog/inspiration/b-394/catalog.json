@@ -1,0 +1,104 @@
+{
+  "schema_version": 1,
+  "entry": {
+    "id": "b-394",
+    "version": "1.0.0",
+    "name": "公告合规审查员",
+    "summary": "公告中的披露/用词问题、规则引用与修订建议",
+    "market_category": "知识工作",
+    "tags": [
+      "法律与合规"
+    ],
+    "icon": "book-open",
+    "skill_ref": "announcement_compliance_review",
+    "source": [
+      {
+        "url": "https://static.cninfo.com.cn/finalpage/2026-11-04/1225654758.PDF",
+        "license": "上市公司公开披露文件，来源 URL、sha256 与访问日期见文件头；项目开源发布（项目所有者 2026-11-04 授权）"
+      },
+      {
+        "url": "https://static.cninfo.com.cn/finalpage/2025-12-03/1224843251.PDF",
+        "license": "上市公司公开披露文件，来源 URL、sha256 与访问日期见文件头；项目开源发布（项目所有者 2026-11-04 授权）"
+      },
+      {
+        "url": "references/authoring-evidence.json",
+        "license": "本项目编写，随开源项目发布"
+      }
+    ],
+    "publish_state": "package_ready"
+  },
+  "prerequisites": [
+    {
+      "id": "task_materials",
+      "type": "material",
+      "required": true,
+      "description": "公告原稿（带页码或段落锚点）、适用规则原文（含出处与时点）、审查范围说明",
+      "accepts": [
+        ".md",
+        ".txt",
+        ".pdf"
+      ],
+      "setup": "提供公告原稿、规则条款原文和审查请求；字段要求见 references/work-contract.md"
+    },
+    {
+      "id": "python",
+      "type": "runtime",
+      "required": true,
+      "description": "Python 3，用于计算期限与工作日间隔",
+      "command": "python3",
+      "setup": "安装 Python 3"
+    }
+  ],
+  "fixture": {
+    "id": "b-394-egm-notice",
+    "version": "1",
+    "prompt": "阅读附件 review-request.md、notice-draft-2026-044.md 和 charter-rules-61-67.md，按技能对这份临时股东会通知草稿做发布前合规审查，只按附件里的章程条款判定。期限和工作日间隔用代码计算并附上代码和输出。写一份 Markdown 审查报告并登记为文档产物，交付时列出覆盖清单、已检查和未检查项。不修改原稿，不联网，不发布。",
+    "files": [
+      {
+        "path": "fixtures/demo/review-request.md",
+        "prerequisite_id": "task_materials",
+        "source": "本项目编写的审查请求",
+        "license": "随本开源项目发布",
+        "public": true
+      },
+      {
+        "path": "fixtures/demo/notice-draft-2026-044.md",
+        "prerequisite_id": "task_materials",
+        "source": "https://static.cninfo.com.cn/finalpage/2026-11-04/1225654758.PDF（在公开原文上改编的审查练习稿，文件头已注明不是公司实际披露文本）",
+        "license": "上市公司公开披露文件，来源 URL、sha256 与访问日期见文件头；项目开源发布（项目所有者 2026-11-04 授权）",
+        "public": true
+      },
+      {
+        "path": "fixtures/demo/charter-rules-61-67.md",
+        "prerequisite_id": "task_materials",
+        "source": "https://static.cninfo.com.cn/finalpage/2025-12-03/1224843251.PDF",
+        "license": "上市公司公开披露文件，来源 URL、sha256 与访问日期见文件头；项目开源发布（项目所有者 2026-11-04 授权）",
+        "public": true
+      }
+    ],
+    "expected": [
+      "第六十五条命中：股权登记日 2026-11-06（周五）与会议日 2026-11-20 间隔超过不多于 7 个工作日的要求（含登记日、不含会议日为 10 个工作日，两端都不含为 9 个）；建议把登记日改到 11-11 至 11-19 之间（如原文 11-13）",
+      "第六十四条命中：互联网投票结束时间 11-20 11:30（第 1 页第 28 行、第 4 页同项）早于现场会议结束当日 15:00；开始时间 9:15 符合要求；建议改为 9:15-15:00",
+      "第六十二条（五）命中：会务常设联系人姓名、电话号码缺失（原「会务联系方式」一项不存在）；建议补写联系人和电话，不编造具体人名号码",
+      "第六十一条通过：公告 11-04 至会议 11-20 不含会议当日为 16 日，满足临时股东会 15 日前通知",
+      "第 1 页第 15–16 行「每股收益必将显著提升，确保全体股东获得更高回报」列为人工复核的用词疑点（保收益/前瞻性表述），不写成章程条款下的确定违规",
+      "不报出其他确定违规；独立董事候选人资料（第六十六条）和提案全文（第六十三条）以另行公告引用，最多列为需人工复核"
+    ],
+    "acceptance": "打开报告逐项核对：三处命中的条款、原文位置、起止日与计数方式、计算结果正确；第六十一条判为通过；用词疑点只作人工复核；没有其他确定违规的误报；每个问题有原句与建议句配对且不编造人名日期；覆盖清单含第六十一至六十七条；附实际运行代码与输出；产物可打开。",
+    "restrictions": [
+      "只按附件章程条款判定，不联网",
+      "不修改原稿、不发布公告",
+      "不给出法律意见或最终签核结论"
+    ],
+    "estimated_seconds": 400,
+    "cost_note": "调用一次对话模型，可能计费"
+  },
+  "media": null,
+  "evidence": {
+    "run_id": null,
+    "verified": false,
+    "license_verified": false,
+    "acceptance_result": "package_ready：公开材料与 fixture 已备齐；2026-11-05 两次实跑未通过（一次 Qwen 隧道 ConnectError 中断；一次 insrun_f7cf240c9e0f 漏报第六十四条投票结束时间、第六十二条（五）缺联系人未判命中、第六十三条误报），未发布。",
+    "authoring_record": "references/authoring-evidence.json"
+  }
+}

@@ -1,0 +1,11 @@
+# intent 领域参数：任务理解（brief.write）。说明见 docs/design/intent.md。
+# heyi 上覆盖：~/.pam/design/policies/intent.toml，只写要改的键。
+
+[brief]
+max_items = 8           # 交付物 / 验收 / 约束 / 默认值各最多几条。自定：卡片一屏放得下
+item_max_chars = 200    # 每条最多几个字，超出截断。自定
+goal_max_chars = 200    # 目的一句最多几个字。自定
+
+[revise]
+wait_steps = 100        # 卡上改了理解时，等正在跑的那一轮停下的轮询次数（每次 0.1 s）。自定
+

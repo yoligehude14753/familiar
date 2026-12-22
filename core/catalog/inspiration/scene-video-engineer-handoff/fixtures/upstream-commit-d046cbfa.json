@@ -1,0 +1,13 @@
+{
+  "repository": "https://github.com/YosysHQ/picorv32",
+  "sha": "d046cbfa4986acb50ef6b6e5ff58e9cab543980b",
+  "message": "Add PICORV32_TESTBUG_nnn ifdefs for testing purposes",
+  "committed_at": "2019-06-30T09:30:18Z",
+  "html_url": "https://github.com/YosysHQ/picorv32/commit/d046cbfa4986acb50ef6b6e5ff58e9cab543980b",
+  "files": [
+    {
+      "filename": "picorv32.v",
+      "patch": "@@ -1326,7 +1326,13 @@ module picorv32 #(\n `ifndef PICORV32_REGS\n \talways @(posedge clk) begin\n \t\tif (resetn && cpuregs_write && latched_rd)\n+`ifdef PICORV32_TESTBUG_001\n+\t\t\tcpuregs[latched_rd ^ 1] <= cpuregs_wrdata;\n+`elsif PICORV32_TESTBUG_002\n+\t\t\tcpuregs[latched_rd] <= cpuregs_wrdata ^ 1;\n+`else\n \t\t\tcpuregs[latched_rd] <= cpuregs_wrdata;\n+`endif\n \tend\n \n \talways @* begin\n@@ -1995,8 +2001,16 @@ module picorv32 #(\n \t\t\trvfi_rd_wdata <= 0;\n \t\tend else\n \t\tif (cpuregs_write && !irq_state) begin\n+`ifdef PICORV32_TESTBUG_003\n+\t\t\trvfi_rd_addr <= latched_rd ^ 1;\n+`else\n \t\t\trvfi_rd_addr <= latched_rd;\n+`endif\n+`ifdef PICORV32_TESTBUG_004\n+\t\t\trvfi_rd_wdata <= latched_rd ? cpuregs_wrdata ^ 1 : 0;\n+`else\n \t\t\trvfi_rd_wdata <= latched_rd ? cpuregs_wrdata : 0;\n+`endif\n \t\tend else\n \t\tif (rvfi_valid) begin\n \t\t\trvfi_rd_addr <= 0;\n@@ -2037,7 +2051,11 @@ module picorv32 #(\n \tend\n \n \talways @* begin\n+`ifdef PICORV32_TESTBUG_005\n+\t\trvfi_pc_wdata = (dbg_irq_call ? dbg_irq_ret : dbg_insn_addr) ^ 4;\n+`else\n \t\trvfi_pc_wdata = dbg_irq_call ? dbg_irq_ret : dbg_insn_addr;\n+`endif\n \n \t\trvfi_csr_mcycle_rmask = 0;\n \t\trvfi_csr_mcycle_wmask = 0;"
+    }
+  ]
+}

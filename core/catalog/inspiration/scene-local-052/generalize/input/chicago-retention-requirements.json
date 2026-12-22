@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "frozen_by": "independent annotator (catalog maintainer), frozen before any replay graph was produced",
+  "basis": "Lead paragraph names drought, wind and wooden construction as spread causes; required: the wood fact plus the drought, dispatch-error, wind-ignition and waterworks causal edges. Rain fact and pumper count are optional.",
+  "facts": [
+    "k_wood"
+  ],
+  "edges": [
+    "x_rain_to_drought",
+    "x_error_to_growth",
+    "x_wind_to_ignition",
+    "x_waterworks_to_mains"
+  ]
+}

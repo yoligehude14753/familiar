@@ -1,0 +1,245 @@
+{
+  "id": "b-127",
+  "name": "习惯打卡管家",
+  "previous_display_name": "打卡习惯追踪",
+  "package_state": "partial_adapter_verified",
+  "schema_version": 1,
+  "fixture": {
+    "id": "b-127-demo-study-checkin",
+    "version": "1",
+    "prompt": "请用「习惯打卡管家」技能处理所附材料：按 fixtures/needs.md 的口径，以北京时间 2026-11-05 18:30 为今天，读取 fixtures/xiaolu-backup-2026-11-04.json，按我确认的操作批次 fixtures/demo-operations.json（新增跳绳、勾完今天四项、补打 11-03 口算）在副本上更新，导出新备份 backup-2026-11-05.json，并输出统计报告 report.json，告诉我本周逐任务天数、全项完成日、当前和最长连续。fixtures/broken-backup.json 是坏备份，请确认它被拒绝且不产出成功结果。fixtures/wireframe.png 仅作页面结构参考。",
+    "files": [
+      {
+        "path": "fixtures/xiaolu-backup-2026-11-04.json",
+        "prerequisite_id": "habits",
+        "source": "wb-study-checkin/materials/xiaolu-backup-2026-11-04.json",
+        "license": "自制虚构材料，可对外（见 references/provenance.md）",
+        "public": true
+      },
+      {
+        "path": "fixtures/demo-operations.json",
+        "prerequisite_id": "operations",
+        "source": "本包自制，按 wb-study-checkin/answer_key.json 步骤 1-5 写成操作批次",
+        "license": "自制虚构材料，可对外（见 references/provenance.md）",
+        "public": true
+      },
+      {
+        "path": "fixtures/broken-backup.json",
+        "prerequisite_id": "habits",
+        "source": "wb-study-checkin/materials/broken-backup.json（有意截断的负例）",
+        "license": "自制虚构材料，可对外（见 references/provenance.md）",
+        "public": true
+      },
+      {
+        "path": "fixtures/needs.md",
+        "prerequisite_id": "notes",
+        "source": "wb-study-checkin/materials/needs.md",
+        "license": "自制虚构材料，可对外（见 references/provenance.md）",
+        "public": true
+      },
+      {
+        "path": "fixtures/wireframe.png",
+        "prerequisite_id": "notes",
+        "source": "scripts/wireframe.html（改自 wb-study-checkin/_wireframe.html）经 scripts/make_wireframe.py 用 Noto Sans CJK SC 渲染",
+        "license": "自制可对外；渲染字体 Noto Sans CJK SC，SIL OFL 1.1",
+        "public": true
+      }
+    ],
+    "expected": [
+      "report.json：本周 2026-11-02 起共 13 次，阅读/口算/拉伸各 4 天、跳绳 1 天，全项完成 4 天（11-02 至 11-05），当前连续 8 天，最长连续 8 天",
+      "backup-2026-11-05.json：33 条记录，11-02 拉伸与 11-03 口算标 late=true，重读统计一致，原备份字节不变",
+      "broken-backup.json 以 invalid JSON 失败，无成功报告"
+    ],
+    "acceptance": "打开 report.json 与导出备份逐项重算周计数、全项完成日和连续天数，并核对输入/导出 SHA-256；坏备份必须非零退出。",
+    "restrictions": [
+      "只处理所附虚构材料",
+      "不发送通知",
+      "不写浏览器 localStorage",
+      "不覆盖原备份"
+    ],
+    "estimated_seconds": 90,
+    "cost_note": "本地 Python 标准库运行不计费；Familiar 模型调用可能计费"
+  },
+  "media": {
+    "gif": "media/demo.gif",
+    "poster": "media/poster.png",
+    "source_video": "media/demo.mp4",
+    "run_id": "insrun_2bc20f6d202b",
+    "recorded_at": "2026-11-04T11:49:22+00:00",
+    "recording_kind": "actual_run",
+    "public": true,
+    "icon": "media/icon.gif"
+  },
+  "evidence": {
+    "run_id": "insrun_2bc20f6d202b",
+    "verified": true,
+    "license_verified": true,
+    "acceptance_result": "独立核对通过（模型 qwen3.8-flash-next-gyro-gyro-s，经 heyi Qwen 直连隧道 127.0.0.1:18792/18794）：导出备份33条；本周13次（阅读/口算/拉伸各4天、跳绳1天）；按createdOn生效规则重算全项完成日11-02至11-05、当前连续8天、最长8天（截至11-05），与report.json一致；仅11-02拉伸与11-03口算标late；report.input_sha256=原备份15fc4ffedc6c7892且原备份未变；broken-backup.json以invalid JSON被拒、无成功报告。"
+  },
+  "entry": {
+    "id": "b-127",
+    "version": "1.0.0",
+    "name": "习惯打卡管家",
+    "summary": "按任务与日期记录习惯打卡，计算周完成与连续规则。",
+    "market_category": "生活健康",
+    "tags": [
+      "习惯",
+      "打卡"
+    ],
+    "icon": "calendar-check",
+    "skill_ref": "habit_checkin_manager",
+    "source": [
+      {
+        "url": "references/provenance.md",
+        "license": "自制虚构材料（wb-study-checkin 历史自制目录与本包脚本生成），可对外；无真实个人信息"
+      },
+      {
+        "url": "https://github.com/notofonts/noto-cjk",
+        "license": "SIL Open Font License 1.1（wireframe.png 渲染字体 Noto Sans CJK SC）"
+      }
+    ],
+    "publish_state": "retired",
+    "one_job": "按任务和日期记录个人习惯打卡并计算统计",
+    "inputs": [
+      "用户确认的任务、生效日期和本地日期",
+      "可选 study-checkin v1 JSON 备份",
+      "可选需要人工确认的 UTF-8 需求笔记"
+    ],
+    "outputs": [
+      "本周逐任务完成数",
+      "全项完成日期",
+      "当前与最长连续天数",
+      "不确定项和数据限制"
+    ],
+    "workflow": [
+      "确认任务与日期语义",
+      "读取或建立记录",
+      "校验有效日期及任务引用",
+      "计算周统计和连续规则",
+      "回报结果与未确认项"
+    ],
+    "execution": {
+      "kind": "local_cli",
+      "script": "scripts/checkin.py",
+      "command": [
+        "python3",
+        "-I",
+        "scripts/checkin.py",
+        "--backup",
+        "INPUT",
+        "--today",
+        "YYYY-MM-DD",
+        "--out",
+        "REPORT.json"
+      ],
+      "change_options": [
+        "--operations",
+        "--checked-at",
+        "--confirm-changes",
+        "--export"
+      ],
+      "contract": "references/work-contract.md",
+      "familiar_verified": false
+    },
+    "not_promised": [
+      "系统通知或推送",
+      "交互式网页或 localStorage 写入",
+      "跨设备同步",
+      "工作考勤代打卡",
+      "Familiar 集成或端到端成功"
+    ]
+  },
+  "prerequisites": [
+    {
+      "id": "python",
+      "type": "runtime",
+      "required": true,
+      "description": "Python 3.10+习惯记录统计",
+      "command": "python3",
+      "setup": "配置Python运行环境"
+    },
+    {
+      "id": "habits",
+      "type": "material",
+      "required": true,
+      "description": "study-checkin v1 习惯备份",
+      "accepts": [
+        ".json"
+      ],
+      "setup": "上传study-checkin v1备份并确认本地今天"
+    },
+    {
+      "id": "operations",
+      "type": "material",
+      "required": false,
+      "description": "用户确认的新增任务、补记或取消操作批次",
+      "accepts": [
+        ".json"
+      ],
+      "setup": "需要改记录时提供确认的操作文件"
+    },
+    {
+      "id": "notes",
+      "type": "material",
+      "required": false,
+      "description": "需求笔记、便签转写或页面线框图，供确认任务与日期",
+      "accepts": [
+        ".md",
+        ".txt",
+        ".png"
+      ],
+      "setup": "上传需求笔记或参考图"
+    }
+  ],
+  "execution_requirements": {
+    "execution_location": "mac",
+    "runtime": [
+      "Python 3.10+ standard library"
+    ],
+    "connections": [],
+    "network_required": false,
+    "android_access": "not used; no phone operation",
+    "external_dependencies": []
+  },
+  "blockers": [],
+  "generalization_fixture": {
+    "id": "b-127-generalize-ahe",
+    "version": "1",
+    "prompt": "请用「习惯打卡管家」技能处理 fixtures/generalize/needs-note.md 与 fixtures/generalize/ahe-backup-2026-12-06.json：今天是 2026-12-10 北京时间 21:00，按笔记新增冥想（12-08 起）并补回本周便签记录（操作批次 fixtures/generalize/confirmed-operations.json），导出新备份并给出 report.json；笔记中想取消的 12-05 散步属于上周，请用 fixtures/generalize/out-of-week-uncheck.json 验证会被拒绝并如实告知。",
+    "files": [
+      {
+        "path": "fixtures/generalize/ahe-backup-2026-12-06.json",
+        "prerequisite_id": "habits",
+        "source": "本包 scripts/make_generalize_materials.py 生成",
+        "license": "自制虚构材料，可对外（见 references/provenance.md）",
+        "public": true
+      },
+      {
+        "path": "fixtures/generalize/confirmed-operations.json",
+        "prerequisite_id": "operations",
+        "source": "本包自制，按 needs-note.md 便签表逐格写成",
+        "license": "自制虚构材料，可对外（见 references/provenance.md）",
+        "public": true
+      },
+      {
+        "path": "fixtures/generalize/out-of-week-uncheck.json",
+        "prerequisite_id": "operations",
+        "source": "本包自制负例",
+        "license": "自制虚构材料，可对外（见 references/provenance.md）",
+        "public": true
+      },
+      {
+        "path": "fixtures/generalize/needs-note.md",
+        "prerequisite_id": "notes",
+        "source": "本包自制虚构笔记",
+        "license": "自制虚构材料，可对外（见 references/provenance.md）",
+        "public": true
+      }
+    ],
+    "expected": [
+      "本周 2026-12-07 起共 13 次：喝水 4、散步 3、背单词 3、冥想 3；全项完成 2 天（12-07、12-09）；当前连续 1 天；最长连续 9 天（截至 12-07）",
+      "导出 54 条记录，本周 12-07 至 12-09 的补记标 late=true，今天的记录 late=false",
+      "跨周取消被拒绝，不产出导出"
+    ]
+  }
+}

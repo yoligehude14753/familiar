@@ -1,0 +1,11 @@
+name: app_creation
+title: 网页应用
+description: 用户要做一个网页、小工具、表单或带数据的小应用时用，讲先弄清用途、选静态页还是带后端、自己检查后再交付。
+category: Creation
+include_in_prompt: false
+builtin: true
+# 技能页给用户看的文案（memory-ui；第一人称，agent 不读）
+ui_title_zh: 做小应用
+ui_title_en: Building apps
+ui_summary_zh: 你想要一个网页或小工具时，我会做出来、自己试一遍，再交给你用。
+ui_summary_en: When you want a web page or small tool, I build it, try it myself and hand it over.

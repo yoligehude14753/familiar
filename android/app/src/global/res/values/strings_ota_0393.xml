@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- About page notes for the version being downloaded, and the notice when an automatic download starts; same keys as main/res/values/strings_ota_0393.xml -->
+<resources>
+    <string name="about_notes_incoming_fmt">What\'s new in %1$s</string>
+    <string name="about_notes_current_fmt">What changed in this version (%1$s)</string>
+    <string name="ota_auto_started_fmt">Downloading %1$s in the background. Progress is in your notifications; you\'ll be asked to install when it\'s ready</string>
+    <string name="update_cant_upgrade">Can\'t update</string>
+    <string name="update_newer_dev_fmt">This phone has development build %1$s, which is newer than the latest release %2$s, so it can\'t update directly. To go back to the release, reinstall the release APK from a computer with adb install -r -d (your data is kept).</string>
+    <string name="update_newer_fmt">This phone has %1$s, which is newer than the latest release %2$s, so it can\'t update directly.</string>
+    <string name="update_install_failed">Install didn\'t finish — tap to retry</string>
+    <string name="update_install_downgrade">Install didn\'t finish: the version on this phone is newer than this package, and Android doesn\'t allow downgrading in place.</string>
+    <string name="update_install_conflict">Install didn\'t finish: the app on this phone is signed differently from this package, so it can\'t be replaced in place.</string>
+    <string name="update_install_storage">Install didn\'t finish: the phone is out of storage. Free up some space and try again.</string>
+    <string name="update_install_invalid">Install didn\'t finish: the package didn\'t download completely. It was deleted and will download again when you retry.</string>
+    <string name="update_install_blocked">Install didn\'t finish: the system or a phone manager app blocked it.</string>
+    <string name="update_install_other">Install didn\'t finish, and the system didn\'t say why.</string>
+</resources>

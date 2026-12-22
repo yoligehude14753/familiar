@@ -1,0 +1,15 @@
+{
+  "source": "fixtures/request.md parts table, restated as structured fields (metres, glTF Y up, door faces +Z)",
+  "triangle_budget": 5000,
+  "ground": {"size_x": 12.0, "size_z": 10.0, "thickness": 0.1, "color": "#6FBF4A"},
+  "house_body": {"length_x": 4.0, "width_z": 3.0, "wall_height": 2.5, "color": "#A0703C"},
+  "roof": {"pitch_deg": 30.0, "pitch_range_deg": [25.0, 35.0], "overhang": 0.3, "thickness": 0.12, "ridge_axis": "x", "color": "#B5452F"},
+  "chimney": {"section": 0.5, "slope": "back", "side": "right", "min_above_ridge": 0.6, "color": "#8C8C8C"},
+  "door": {"width": 0.9, "height": 1.9, "wall": "front", "offset_x": -0.9, "thickness": 0.05, "color": "#5A3A1E"},
+  "windows": [
+    {"name": "window_1", "size": 0.8, "sill": 1.0, "wall": "front", "offset": 1.0, "thickness": 0.05, "color": "#A8D8F0"},
+    {"name": "window_2", "size": 0.8, "sill": 1.0, "wall": "left", "offset": 0.0, "thickness": 0.05, "color": "#A8D8F0"}
+  ],
+  "fence": {"size_x": 9.0, "size_z": 7.0, "height": 1.0, "picket_width": 0.08, "picket_thickness": 0.03,
+            "picket_pitch": 0.25, "rail_heights": [0.3, 0.75], "post_section": 0.1, "gate_width": 1.2, "color": "#F2EEE3"}
+}

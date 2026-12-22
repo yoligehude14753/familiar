@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 思考和过程展示（design-trace.md，ui/ChatTraceView.kt）；英文在 global/res/values/strings_trace.xml -->
+<resources>
+    <string name="tr_view">查看过程</string>
+    <string name="tr_steps_fmt">%1$d 步</string>
+    <string name="tr_took_fmt">用时 %1$s</string>
+    <string name="tr_unfinished">没做完</string>
+    <string name="tr_span_s">%1$d 秒</string>
+    <string name="tr_span_m">%1$d 分 %2$s 秒</string>
+    <string name="tr_span_h">%1$d 小时 %2$d 分</string>
+    <string name="tr_thinking">正在思考…</string>
+    <string name="tr_thought_fmt">思考了 %1$d 秒</string>
+    <string name="tr_more_fmt">前面还有 %1$d 步</string>
+    <string name="tr_process">过程</string>
+    <string name="tr_collapse">收起</string>
+    <string name="tr_expand">展开</string>
+    <string name="tr_failed">没成功</string>
+    <string name="tr_wait_you">等你确认</string>
+    <string name="tr_writing">整理回复</string>
+    <string name="tr_schedule_view">查看定时任务</string>
+    <string name="tr_schedule_add">设置定时任务</string>
+    <string name="tr_schedule_edit">调整定时任务</string>
+    <string name="tr_schedule_cancel">取消定时任务</string>
+    <string name="tr_schedule_missing">没有找到这个定时任务</string>
+    <string name="tr_chat_history">聊天记录</string>
+    <string name="tr_device">查看设备</string>
+</resources>

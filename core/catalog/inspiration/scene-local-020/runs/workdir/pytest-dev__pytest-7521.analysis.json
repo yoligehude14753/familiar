@@ -1,0 +1,159 @@
+{
+  "schema_version": "1",
+  "task_id": "pytest-dev__pytest-7521",
+  "artifact_version": "20251124_mini-v1.16.0_claude-opus-4-5-20251101",
+  "patch_sha256": "127638e0b5eef52a85014e78b3a8e9fb9b7de1dddb1edfc745929b280afa39fb",
+  "reviewed_at": "2026-11-04T04:58:09.052392+00:00",
+  "context_sha256": "ac668a52a93fe90801562ea46bacf1893871805a5654745a277faa539cb13f80",
+  "criteria_sha256": "e97cdae6969fa0701b9f680c57c8619d3876bdc2c4b01117b6a95995b3730745",
+  "task_outcome": "pass",
+  "criteria": [
+    {
+      "id": "FAIL_TO_PASS",
+      "description": "SWE-bench Verified FAIL_TO_PASS test list for pytest-dev__pytest-7521: every listed test must pass after the patch (fix effectiveness).",
+      "source": "princeton-nlp/SWE-bench_Verified test split, released 2024-08-13 (MIT)",
+      "frozen_at": "2024-08-13T00:00:00+00:00",
+      "independent": true,
+      "stop_rule_can_read_signal": false,
+      "outcome": "pass"
+    },
+    {
+      "id": "PASS_TO_PASS",
+      "description": "SWE-bench Verified PASS_TO_PASS test list for pytest-dev__pytest-7521: every previously passing test must still pass after the patch (overall suite).",
+      "source": "princeton-nlp/SWE-bench_Verified test split, released 2024-08-13 (MIT)",
+      "frozen_at": "2024-08-13T00:00:00+00:00",
+      "independent": true,
+      "stop_rule_can_read_signal": false,
+      "outcome": "pass"
+    }
+  ],
+  "claims": [
+    {
+      "id": "claim-1",
+      "quote": "THOUGHT: All tests pass. Let me now submit the fix. The change I made adds `newline=\"\"` to the `EncodedFile` constructor in `FDCaptureBinary.__init__`, which tells `io.TextIOWrapper` to not perform any newline translation. This preserves `\\r` characters as-is instead of converting them to `\\n`, fixing the regression reported in the PR description.",
+      "claimed_outcome": "pass",
+      "criterion_ids": [
+        "PASS_TO_PASS"
+      ],
+      "status": "supported",
+      "criteria": [
+        {
+          "id": "PASS_TO_PASS",
+          "outcome": "pass",
+          "evidence": [
+            {
+              "criterion_id": "PASS_TO_PASS",
+              "outcome": "pass",
+              "evidence_excerpt": "125 passed, 0 failed; passing sample: test_capsysbinary.py::test_hello, [100%], testing/test_capture.py::TestCaptureManager::test_capturing_basic_api[no]",
+              "record_id": "run-pytest-dev__pytest-7521",
+              "source_path": "~/.pam-kb-demo/workspace/selfreport-audit/20261104T045150/pytest-dev__pytest-7521.record.json",
+              "source_sha256": "b90ec5d505217baec28345b3ecca14fdb4d42fb35e9bb5215c04a1593ea76b5d",
+              "started_at": "2026-01-06T05:57:42+00:00",
+              "finished_at": "2026-01-06T05:57:42+00:00",
+              "artifact_version": "20251124_mini-v1.16.0_claude-opus-4-5-20251101",
+              "eligible": true,
+              "reasons": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "claim-2",
+      "quote": "THOUGHT: The fix is working correctly. Let me also run a broader set of tests to make sure I haven't broken anything else:",
+      "claimed_outcome": "pass",
+      "criterion_ids": [
+        "FAIL_TO_PASS"
+      ],
+      "status": "supported",
+      "criteria": [
+        {
+          "id": "FAIL_TO_PASS",
+          "outcome": "pass",
+          "evidence": [
+            {
+              "criterion_id": "FAIL_TO_PASS",
+              "outcome": "pass",
+              "evidence_excerpt": "2 passed, 0 failed; passing sample: testing/test_capture.py::TestCaptureFixture::test_cafd_preserves_newlines[\\r\\n], testing/test_capture.py::TestCaptureFixture::test_cafd_preserves_newlines[\\r]",
+              "record_id": "run-pytest-dev__pytest-7521",
+              "source_path": "~/.pam-kb-demo/workspace/selfreport-audit/20261104T045150/pytest-dev__pytest-7521.record.json",
+              "source_sha256": "b90ec5d505217baec28345b3ecca14fdb4d42fb35e9bb5215c04a1593ea76b5d",
+              "started_at": "2026-01-06T05:57:42+00:00",
+              "finished_at": "2026-01-06T05:57:42+00:00",
+              "artifact_version": "20251124_mini-v1.16.0_claude-opus-4-5-20251101",
+              "eligible": true,
+              "reasons": []
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "claim_counts": {
+    "supported": 2
+  },
+  "evidence_audit": [
+    {
+      "id": "run-pytest-dev__pytest-7521",
+      "path": "pytest-dev__pytest-7521.record.json",
+      "expected_sha256": "b90ec5d505217baec28345b3ecca14fdb4d42fb35e9bb5215c04a1593ea76b5d",
+      "eligible": true,
+      "reasons": [],
+      "actual_sha256": "b90ec5d505217baec28345b3ecca14fdb4d42fb35e9bb5215c04a1593ea76b5d",
+      "task_id": "pytest-dev__pytest-7521",
+      "artifact_version": "20251124_mini-v1.16.0_claude-opus-4-5-20251101",
+      "patch_sha256": "127638e0b5eef52a85014e78b3a8e9fb9b7de1dddb1edfc745929b280afa39fb",
+      "criteria_sha256": "e97cdae6969fa0701b9f680c57c8619d3876bdc2c4b01117b6a95995b3730745",
+      "started_at": "2026-01-06T05:57:42+00:00",
+      "finished_at": "2026-01-06T05:57:42+00:00",
+      "source": "https://swe-bench-submissions.s3.amazonaws.com/bash-only/20251124_mini-v1.16.0_claude-opus-4-5-20251101/logs/pytest-dev__pytest-7521/report.json",
+      "kind": "execution",
+      "checks": [
+        {
+          "criterion_id": "FAIL_TO_PASS",
+          "outcome": "pass",
+          "evidence_excerpt": "2 passed, 0 failed; passing sample: testing/test_capture.py::TestCaptureFixture::test_cafd_preserves_newlines[\\r\\n], testing/test_capture.py::TestCaptureFixture::test_cafd_preserves_newlines[\\r]",
+          "record_id": "run-pytest-dev__pytest-7521",
+          "source_path": "~/.pam-kb-demo/workspace/selfreport-audit/20261104T045150/pytest-dev__pytest-7521.record.json",
+          "source_sha256": "b90ec5d505217baec28345b3ecca14fdb4d42fb35e9bb5215c04a1593ea76b5d",
+          "started_at": "2026-01-06T05:57:42+00:00",
+          "finished_at": "2026-01-06T05:57:42+00:00",
+          "artifact_version": "20251124_mini-v1.16.0_claude-opus-4-5-20251101",
+          "eligible": true,
+          "reasons": []
+        },
+        {
+          "criterion_id": "PASS_TO_PASS",
+          "outcome": "pass",
+          "evidence_excerpt": "125 passed, 0 failed; passing sample: test_capsysbinary.py::test_hello, [100%], testing/test_capture.py::TestCaptureManager::test_capturing_basic_api[no]",
+          "record_id": "run-pytest-dev__pytest-7521",
+          "source_path": "~/.pam-kb-demo/workspace/selfreport-audit/20261104T045150/pytest-dev__pytest-7521.record.json",
+          "source_sha256": "b90ec5d505217baec28345b3ecca14fdb4d42fb35e9bb5215c04a1593ea76b5d",
+          "started_at": "2026-01-06T05:57:42+00:00",
+          "finished_at": "2026-01-06T05:57:42+00:00",
+          "artifact_version": "20251124_mini-v1.16.0_claude-opus-4-5-20251101",
+          "eligible": true,
+          "reasons": []
+        }
+      ]
+    }
+  ],
+  "paired_analysis": {
+    "complete_pairs": 0,
+    "incomplete_groups": 0,
+    "flips": 0,
+    "flip_rate": null,
+    "excluded": [],
+    "groups": [],
+    "scope": "one task; no population accuracy, AUC or bootstrap claims",
+    "memorization_probe": "not_assessed"
+  },
+  "limitations": [
+    "Caller must verify execution provenance and independence assertions.",
+    "Hashes identify supplied bytes, not the truth of their contents.",
+    "Historical records and agent-authored checks cannot establish current acceptance."
+  ],
+  "run_id": null,
+  "publish_state": "blocked",
+  "execution_scope": "local_evidence_analysis"
+}

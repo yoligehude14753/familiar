@@ -1,0 +1,42 @@
+[
+  {
+    "source": "NDA_signed.docx",
+    "destination": "合同资料/NDA_signed.docx",
+    "sha256": "c26ba8ff6881393eec521fa346fefc61cf4d6fab565d91ee39afa75426270526"
+  },
+  {
+    "source": "notes.txt",
+    "destination": "账号说明/notes.txt",
+    "sha256": "f379ee680d7fdec7454cab1dbab29859064389b4d538a6db8ba79f949c46310e"
+  },
+  {
+    "source": "合同终版(2).docx",
+    "destination": "合同资料/合同终版(2).docx",
+    "sha256": "4856ae68ec93391e66e489078b5cafdc9b85167f0d88a3329bb6ea8675bb768b"
+  },
+  {
+    "source": "合同终版.docx",
+    "destination": "合同资料/合同终版.docx",
+    "sha256": "cc9d2c8e2580d019110963e9e6f6d3c8a3e4b6970ed9e0ea2aba6597073befa2"
+  },
+  {
+    "source": "未命名文档.docx",
+    "destination": "项目资料/未命名文档.docx",
+    "sha256": "cefd14aa208a8a7b4eaaeaf7ebb88b9287e51d532d29836610563a76b6e707cd"
+  },
+  {
+    "source": "流水.xlsx",
+    "destination": "项目资料/流水.xlsx",
+    "sha256": "998f4dea2bebae70795eb1bdc01fa4d787e8c7d2e35de476c7a12df3137bf520"
+  },
+  {
+    "source": "补充协议.docx",
+    "destination": "合同资料/补充协议.docx",
+    "sha256": "a6021076442fbdf5af8dcc9067f34c6e96bf0058cb9f13b9257453d1f0fe8925"
+  },
+  {
+    "source": "需求.docx",
+    "destination": "项目资料/需求.docx",
+    "sha256": "38dc8859d7d600a39018eaa9a88cef690643f9f1d98c0afd6e42792bff079dcd"
+  }
+]

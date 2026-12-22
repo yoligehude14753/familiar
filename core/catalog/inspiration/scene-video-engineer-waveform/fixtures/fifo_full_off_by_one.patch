@@ -1,0 +1,12 @@
+--- a/rtl/axis_fifo.v
++++ b/rtl/axis_fifo.v
+@@ -197,7 +197,8 @@
+ reg [RAM_PIPELINE+1-1:0] m_axis_tvalid_pipe_reg = 0;
+ 
+ // full when first MSB different but rest same
+-wire full = wr_ptr_reg == (rd_ptr_reg ^ {1'b1, {ADDR_WIDTH{1'b0}}});
++// INJECTED BUG (package fixture): full asserts one entry early
++wire full = ((wr_ptr_reg - rd_ptr_reg) & {ADDR_WIDTH+1{1'b1}}) >= (2**ADDR_WIDTH - 1);
+ // empty when pointers match exactly
+ wire empty = wr_ptr_commit_reg == rd_ptr_reg;
+ // overflow within packet

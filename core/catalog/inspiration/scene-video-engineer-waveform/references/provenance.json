@@ -1,0 +1,50 @@
+{
+  "upstream": {
+    "repository": "https://github.com/alexforencich/verilog-axis",
+    "commit": "48ff7a7e2ef782cf778d47910cf85835c64b1bce",
+    "license": "MIT",
+    "license_file": "fixtures/rtl/COPYING.txt",
+    "files": [
+      {
+        "path": "fixtures/rtl/axis_fifo.v",
+        "url": "https://raw.githubusercontent.com/alexforencich/verilog-axis/48ff7a7e2ef782cf778d47910cf85835c64b1bce/rtl/axis_fifo.v",
+        "sha256": "aefddc67fc3552d919280424606fc6b048e61d7df9ee7ee0f8801c082c1cfc39",
+        "modified": false
+      },
+      {
+        "path": "fixtures/rtl/COPYING.txt",
+        "url": "https://raw.githubusercontent.com/alexforencich/verilog-axis/48ff7a7e2ef782cf778d47910cf85835c64b1bce/COPYING",
+        "sha256": "8ea57f95365e9b16a5b516f422b71269183a1ae53bab5878ae6d69039e58fe77",
+        "modified": false
+      }
+    ],
+    "download": "curl into a fresh mktemp -d directory, inspected as plain text before copying; no upstream code executed except compiling the Verilog with Icarus"
+  },
+  "self_made": [
+    {
+      "path": "fixtures/tb_axis_fifo.v",
+      "sha256": "a35d1c61379921d557956ed936e234ca24607103aa023ddaf9ad8a92989749d4",
+      "license": "用户授权内部与公开demo使用 (2026-11-04)",
+      "author": "written for this package on 2026-11-04"
+    },
+    {
+      "path": "fixtures/fifo_full_off_by_one.patch",
+      "sha256": "a4a9b319c59c45d0ca15608cfcd8c8be7b8064d57761a5458cc286bfd50c1392",
+      "license": "用户授权内部与公开demo使用 (2026-11-04)",
+      "author": "written for this package on 2026-11-04"
+    },
+    {
+      "path": "fixtures/waveform-case.json",
+      "sha256": "c0ac7cab598a57852b9948ec3349159c54df32a63881515b3eb2496fa4860070",
+      "license": "用户授权内部与公开demo使用 (2026-11-04)",
+      "author": "written for this package on 2026-11-04"
+    },
+    {
+      "path": "fixtures/expected.json",
+      "sha256": "05a08e52ac3b82452b98b9d309ef3e07560377f191db51e8780fee78826b51a1",
+      "license": "用户授权内部与公开demo使用 (2026-11-04)",
+      "author": "written for this package on 2026-11-04"
+    }
+  ],
+  "expected_result_independence": "fixtures/expected.json was derived by hand from the upstream RTL parameters and the testbench stimulus before the comparator existed. The comparator output is checked against it, not the other way round."
+}

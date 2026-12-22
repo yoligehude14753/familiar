@@ -1,0 +1,11 @@
+{
+  "status": "blocked",
+  "fixture": null,
+  "task_version": null,
+  "expected_result": "已定位实验记录与证据缺口",
+  "license_source": "~/Documents/试用期转正-本机产物对照清单.md",
+  "license_status": "unknown",
+  "reason": "没有获准公开的独立 fixture、训练权重或运行记录。不得把历史材料复制或当作本轮运行证据。",
+  "run_id": null,
+  "recording": null
+}

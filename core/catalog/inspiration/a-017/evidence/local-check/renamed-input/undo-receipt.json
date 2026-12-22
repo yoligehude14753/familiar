@@ -1,0 +1,8 @@
+{
+  "mode": "local_adapter",
+  "run_id": null,
+  "restored_files": 11,
+  "passed_checks": [
+    "original_paths_and_hashes_restored"
+  ]
+}

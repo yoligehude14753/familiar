@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 手机付款卡按这一下实际做的事起名（ui/ApprovalCards.kt PayStage）；中文在 main/res/values/strings_pay_stage.xml -->
+<resources>
+    <string name="apr_t_review">Review at checkout</string>
+    <string name="apr_h_review_fmt">%1$s wants to open checkout in %2$s to review</string>
+    <string name="apr_h_review_any_fmt">%1$s wants to open checkout to review</string>
+    <string name="apr_expired_review">Expired · checkout not opened.</string>
+    <string name="apr_denied_review">Denied · checkout not opened</string>
+    <string name="apr_allowed_review">Allowed · going to checkout to review</string>
+    <string name="apr_t_order">Place order</string>
+    <string name="apr_allowed_order">Order allowed</string>
+    <string name="apr_t_pay">Payment</string>
+    <string name="apr_h_pay_fmt">%1$s wants to pay in %2$s</string>
+    <string name="apr_h_pay_any_fmt">%1$s wants to pay</string>
+    <string name="apr_expired_paid">Expired · nothing paid.</string>
+    <string name="apr_denied_paid">Denied · nothing paid</string>
+    <string name="apr_items_partial">Only these items could be read. Check the full list on your phone.</string>
+</resources>

@@ -1,0 +1,11 @@
+name: flight_search
+title: 查航班
+description: 他问机票、某天从哪到哪有哪些航班、几点起降、哪家航司时用，先跑自带脚本读公开班表，不去抓网页，查不到就直说，不编航班也不编价格。
+category: Travel and local plans
+include_in_prompt: false
+builtin: true
+# 技能页给用户看的文案（memory-ui；第一人称，agent 不读）
+ui_title_zh: 查航班
+ui_title_en: Flight search
+ui_summary_zh: 你问某天从哪飞到哪时，我会查有哪些班次、几点起降、哪家航司；价格以购票 App 为准，你说订哪一班我再去手机上办。
+ui_summary_en: When you ask which flights run between two places on a day, I look up the flights, times and airlines. Prices are in your booking app, and I book on your phone once you pick one.

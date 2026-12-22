@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 排队列表（T-019，docs/design/chat-queue.md）：回复进行中发的话排在输入框上方 -->
+<resources>
+    <string name="q_region">排着的消息</string>
+    <string name="q_title_fmt">排着 %1$d 条</string>
+    <string name="q_send_now">立即发送</string>
+    <string name="q_send_now_desc">停掉这一轮，马上发这一条</string>
+    <string name="q_edit">编辑</string>
+    <string name="q_delete">删除</string>
+    <string name="q_more">更多</string>
+    <string name="q_to_side">移到新旁聊</string>
+    <string name="q_move_up">上移</string>
+    <string name="q_move_down">下移</string>
+    <string name="q_drag">拖动调整顺序</string>
+    <string name="q_editing">编辑中</string>
+    <string name="q_cancel_edit">取消编辑</string>
+    <string name="q_edit_hint">编辑不会暂停处理，保存成功后替换原消息</string>
+    <string name="q_images_fmt">%1$d 张图片</string>
+    <string name="q_files_fmt">%1$d 个文件</string>
+    <string name="q_moved_side">已移到新旁聊</string>
+    <string name="q_edit_gone">这条已经开始处理或已移除，改动未保存，草稿已保留</string>
+    <string name="q_retry">重试</string>
+    <string name="q_save">保存</string>
+    <string name="q_stop_next">停止这一轮，排着的下一条会接上</string>
+    <string name="q_failed">没办成，稍后再试</string>
+    <string name="steer_turn_queued">将插入当前这一轮</string>
+    <string name="steer_turn_delivered">已插入</string>
+    <string name="steer_turn_next">留到下一轮</string>
+    <string name="steer_turn_cancelled">没有插入</string>
+    <string name="steer_turn_rejected">没能插入</string>
+    <string name="steer_task_queued">待送达</string>
+    <string name="steer_task_delivered">已送达</string>
+    <string name="steer_task_next">留给下一件</string>
+    <string name="steer_task_cancelled">任务已停，没送达</string>
+    <string name="steer_task_rejected">没送达</string>
+    <string name="q_mode_steer">插入</string>
+    <string name="q_mode_queue">排队</string>
+    <string name="q_send_mode_fmt">发送：%1$s（长按选方式）</string>
+    <string name="q_send_mode_menu">选择发送方式</string>
+    <string name="busy_send_title">回复过程中再发消息</string>
+</resources>

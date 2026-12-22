@@ -1,0 +1,56 @@
+{
+  "source_file": "run-01-measured-summary.json",
+  "source_sha256": "49f8b913016787a41693fa7fb3bfa8cd98c02408dc1b68ba72c2aaa9495808ce",
+  "source_batch_records": [
+    {
+      "source_file": "batch-01.json",
+      "source_sha256": "63cfd8717743ff0e718270cec1d4af8052d36f2b99e519f41a0899f958bdc1d1",
+      "batch_id": 1,
+      "status": "COMPLETE",
+      "warmup_batch": true,
+      "measured_batch": false,
+      "worker_records": 3,
+      "timing_scope_present": true
+    }
+  ],
+  "method_kind": "historical_video_generation",
+  "warmup_batch_ids": [
+    1
+  ],
+  "measured_batch_ids": [
+    2,
+    3,
+    4
+  ],
+  "matched_measured_batches": 3,
+  "missing_measured_batch_ids": [],
+  "measured_batch_status_counts": {
+    "COMPLETE": 3
+  },
+  "measured_worker_attempts": 9,
+  "worker_successes": 9,
+  "worker_failures_or_unknown": 0,
+  "timing_field_coverage": {
+    "completion_seconds": 9,
+    "execution_seconds": 9,
+    "download_seconds": 9
+  },
+  "distinct_recorded_output_frame_counts": [
+    226
+  ],
+  "text_completion_token_fields_present": false,
+  "context_tier_fields_present": false,
+  "timing_scope_present": true,
+  "batch_timing_scope_record_count": 1,
+  "comparison": "not_comparable_to_text_completion_or_context_benchmarks",
+  "limitations": [
+    "Historical timings and video frame counts are not text token measurements.",
+    "The source contains no text completion-token usage or context-tier definition.",
+    "This structural audit does not authenticate the source or its redistribution rights."
+  ],
+  "verification_kind": "local_historical_structure_audit",
+  "generated_at": "2026-11-03T21:18:25.251974+00:00",
+  "run_id": null,
+  "familiar_run_id": null,
+  "publish_state": "blocked"
+}

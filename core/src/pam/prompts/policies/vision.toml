@@ -1,0 +1,35 @@
+# 送模型的图片：尺寸能力表和视觉服务端出错时怎么办（core/src/pam/base/image_fit.py；设计 docs/design/vision-guard.md）。
+# 所有经 LLMClient 发出去的图（聊天附件、手机截图、file.read 看图、画像读截图、浏览器截图、共享算力转发）发之前都按这里规整一次。
+# 查找顺序：config.toml [image_limits."<模型名或别名>"] > 下面第一条 match 命中的 [[model]] > [default]；每个键单独回退。
+
+[default]
+# 宽高都取 patch 的整数倍：视觉编码器按 patch（含合并）切块，不是倍数时服务端自己再缩一次、形状也更零碎
+patch = 32
+# 像素数上限：超过就等比缩小（4K 截图 8 Mpx，2 Mpx 已足够看清字）
+max_pixels = 2000000
+# 长边上限
+max_side = 1568
+# 短边下限：太小的图放大到至少这么宽（编码器至少要两块）
+min_side = 64
+# 长宽比上限：更细长的图在短边方向补白，不裁内容
+max_aspect = 8.0
+
+# 按上游模型名覆盖（glob，不分大小写）。只写和 [default] 不同的键。
+# 注意：在 <数据目录>/design/policies/vision.toml 覆盖时，[[model]] 是整组替换、不逐条合并——写了就要把下面这几条也抄上，
+# 否则包内的规则全部失效。数值写成 0、负数或字符串的键会被忽略（按上一级的值）并记一条配置警告。
+[[model]]
+match = ["qwen2-vl*", "qwen2.5-vl*", "qwen2.5-omni*"]
+patch = 28
+max_pixels = 1003520  # 1280 个图片 token × 28×28
+
+[[model]]
+match = ["qwen3*"]
+patch = 32
+max_pixels = 1048576  # 1024 个图片 token × 32×32：本机推理服务的读图上限，更大的图服务端也会缩到这里
+
+[errors]
+# 回包里出现这些（小写子串）就算视觉服务端出错（图片编码器挂了 / 起不来），不是请求本身的问题
+patterns = ["vision encoder", "image encoder", "picture reader", "image could not be read", "mmproj",
+            "failed to process image", "image processor", "visual encoder"]
+# 出过这种错的「来源 × 模型」冷却多久（秒）：期间排到备用后面，不拿同一张图在它上面来回重试
+cool_s = 120

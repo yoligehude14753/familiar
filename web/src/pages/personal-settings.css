@@ -1,0 +1,45 @@
+/* 设置中的服务、模型、助手与管理控件。由对应页面加载，颜色继承当前主题。 */
+.cn .cn-search { width: 100%; order: initial; }
+.cn .cn-search .search-ic { inset: 50% auto auto 14px; transform: translateY(-50%); width: 20px; height: 20px; display: grid; place-items: center; pointer-events: none; }
+.cn .cn-search .input { padding-inline: 44px 48px; min-height: 44px; border-radius: var(--r-12); }
+.cn .cn-search .cn-clear { width: 40px; height: 40px; right: 2px; }
+.cn .cn-status, .cn .cn-summary, .settings .vault-label, .pro-page .grow, .settings .bs-form { overflow-wrap: anywhere; }
+.cn .cn-link { padding-inline: 12px 16px; max-width: 48%; overflow-wrap: anywhere; color: var(--text-link); }
+.cn .cn-main { align-self: stretch; }
+.cn .cn-card .cn-name, .model-settings .dev-text > .t-body, .model-settings .mdl-main .dev-sub { white-space: normal; overflow-wrap: anywhere; }
+.model-settings .mdl-title .chip {
+  min-width: 0; max-width: 100%; height: auto; min-height: 22px; padding-block: 2px;
+  white-space: normal; overflow-wrap: anywhere; line-height: 1.4; border-radius: 11px;
+}
+.model-settings .mdl-actions { flex-wrap: wrap; }
+.model-settings .mdl-actions .btn, .model-settings .mdl-preset { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.model-settings .mdl-presets { gap: 8px; }
+.model-settings .mdl-preset { min-height: 36px; height: auto; padding: 6px 12px; border: 1px solid var(--fill-divider); background: var(--fill-primary); }
+.model-settings .mdl-preset.on, .pro-cap .seg button[aria-checked=true] { color: var(--text-link); background: var(--accent-bg); box-shadow: inset 0 0 0 1px var(--accent); }
+.model-settings .mdl-preset.on { border-color: transparent; }
+.settings .bs-form { gap: 16px; }
+.settings .bs-form .gi-err { color: var(--text-destructive); }
+.pro-cap { container-type: inline-size; }
+.pro-page .pro-cap .seg { max-width: 100%; }
+.pro-cap .seg button { justify-content: center; white-space: normal; overflow-wrap: anywhere; height: auto; min-height: 32px; }
+.admin .admin-grip { flex-shrink: 0; border-radius: var(--r-12); }
+@media (hover: hover) {
+  .model-settings .mdl-preset:not(.on):enabled:hover, .admin .admin-grip:hover, .cn .cn-link:enabled:hover { background: var(--fill-hover); }
+}
+@media (max-width: 760px) {
+  .model-settings .mdl-preset, .model-settings .mdl-handle, .settings .bs-toggle, .admin .admin-grip, .pro-cap .seg button, .settings .vault-del { min-height: 44px; min-width: 44px; }
+  .cn .cn-search .cn-clear { width: 44px; height: 44px; right: 0; }
+  .pro-cap .seg button { flex: 1 1 auto; padding-inline: 4px; }
+  .pro-page .pro-cap .seg { width: 100%; }
+  .model-settings .mdl-actions .btn { flex: 1 1 auto; }
+  .model-settings .dev-row:has(> select) { flex-wrap: wrap; }
+  .model-settings .dev-row:has(> select) > .dev-text { flex-basis: 140px; }
+  .model-settings .dev-row > select { max-width: 100%; }
+}
+/* 三档按文案分配宽度，放不下完整标签时改为纵排。 */
+@container (max-width: 280px) {
+  .pro-cap .seg { flex-direction: column; border-radius: var(--r-16); }
+}
+@container (max-width: 480px) {
+  .pro-cap .seg:lang(en) { flex-direction: column; border-radius: var(--r-16); }
+}

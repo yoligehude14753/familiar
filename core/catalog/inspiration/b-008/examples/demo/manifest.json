@@ -1,0 +1,15 @@
+{
+  "id": "b-008",
+  "status": "blocked",
+  "run_enabled": false,
+  "definition": "围绕明确问题建立可追溯证据链并完成研究报告",
+  "candidate_input_manifest": "../../assets/manifest.json",
+  "source_scope": "历史 question.md 明确仅据同目录八份快照，不允许额外联网补数据",
+  "expected_checks": "../../references/acceptance.md",
+  "fixture_copied": false,
+  "task_version": null,
+  "familiar_run_id": null,
+  "output": null,
+  "recording": null,
+  "blocked_by": ["原始八份快照内容/许可需逐件核查并绑定", "技能包尚未接入 Familiar 目标路由，未产生可复核报告", "未取得真实连续录屏"]
+}

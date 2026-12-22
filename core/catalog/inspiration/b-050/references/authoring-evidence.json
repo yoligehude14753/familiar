@@ -1,0 +1,54 @@
+{
+  "purpose": "原适配与来源核查细节，仅作生产证据，不是可执行fixture或 Familiar 运行记录",
+  "schema_migration": "冻结v1 catalog结构对齐；保持未运行、未核公开许可和媒体缺失的真实状态",
+  "authoring": {
+    "entry": {
+      "id": "b-050",
+      "name": "企业合规审查员",
+      "skill_name": "evidence_based_compliance_review",
+      "one_job": "将企业文件逐条对照指定合规规则",
+      "publish_state": "blocked",
+      "category": "Work and knowledge"
+    },
+    "prerequisites": {
+      "input": [
+        "企业文件及版本",
+        "适用地区与主体",
+        "用户提供或授权的规则原文与版本",
+        "审查立场与目标"
+      ],
+      "connections": [],
+      "runtime": [
+        "材料读取",
+        "规则拆分",
+        "证据定位",
+        "人工复核"
+      ],
+      "execution_evidence": "not_run",
+      "feasibility": "research/feasibility.md",
+      "blockers": [
+        "必要审查引擎和规则集未在本仓库验证",
+        "没有两套已许可真实材料和配套规则",
+        "没有目标 Core agent 路由和专业复核证据"
+      ]
+    },
+    "fixture": {
+      "state": "not_available",
+      "manifest": "examples/demo/manifest.json"
+    },
+    "media": {
+      "path": null,
+      "state": "blocked",
+      "reason": "没有经过许可核验且对应本版本实际运行的录屏。"
+    },
+    "verification": {
+      "run_id": null,
+      "commands": [
+        "Read frozen contract and prerequisite records",
+        "Read demo-PROMPT.md lines 11-35",
+        "SHA-256 checked for demo-PROMPT.md"
+      ],
+      "result": "Historical source path and hash only. No engine was run and no legal conclusion was generated. Feasibility gate remains blocked."
+    }
+  }
+}

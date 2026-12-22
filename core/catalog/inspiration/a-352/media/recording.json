@@ -1,0 +1,19 @@
+{
+  "catalog_id": "a-352",
+  "run_id": "insrun_b315e4340502",
+  "session_id": "ses_ca17c4267778",
+  "recorded_at": "2026-11-04T12:13:48+00:00",
+  "recording_kind": "actual_run",
+  "source": "Familiar web chat page of this run's session, recorded after the run finished",
+  "edit": "完整会话页从任务说明滚到产物卡片，未剪辑内容；GIF 等比加速到 6 秒，首帧为结果画面",
+  "bytes": {
+    "demo.mp4": 966834,
+    "demo.gif": 1692681,
+    "poster.png": 141978
+  },
+  "sha256": {
+    "demo.mp4": "b849ecdab62d06bd2dcd377ae2abd297cba42f7298df82bb3c59288793341ee1",
+    "demo.gif": "ab7a9d873fc6beb089943fcd78f444ea588606dbf37488aa40d6ec01aed197d3",
+    "poster.png": "942ae21347164b5914261fa321ebf7b26571cb619bf634e8dcb399b5d4555806"
+  }
+}

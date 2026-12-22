@@ -1,0 +1,285 @@
+{
+  "schema_version": 1,
+  "kind": "local_memory_event_scoring",
+  "run_id": null,
+  "verified": false,
+  "is_familiar_run": false,
+  "source_validation": "sha256_and_exact_jsonl_record",
+  "counts": {
+    "total": 13,
+    "scored": 13,
+    "missing": 0,
+    "failed": 0,
+    "invalid": 0,
+    "answer_correct": 12,
+    "evidence_correct": 12,
+    "correct": 12
+  },
+  "accuracy": 0.9230769230769231,
+  "answer_accuracy": 0.9230769230769231,
+  "denominator": "all queries, including failed, missing and invalid responses",
+  "rows": [
+    {
+      "id": "q01",
+      "conversation_id": "life-assistant",
+      "at": 10,
+      "key": "home_city",
+      "expected_answer": "杭州",
+      "expected_evidence_ids": [
+        "e01"
+      ],
+      "source": {
+        "path": "annotations.jsonl",
+        "line": 1,
+        "sha256": "6cdd6a1d19e3b5febc62e5ca1e584eb62fac7dd531356c24b2089b3310bbc227"
+      },
+      "unknown_reason": null,
+      "answer_correct": true,
+      "evidence_correct": true,
+      "correct": true,
+      "state": "scored"
+    },
+    {
+      "id": "q02",
+      "conversation_id": "life-assistant",
+      "at": 35,
+      "key": "home_city",
+      "expected_answer": "成都",
+      "expected_evidence_ids": [
+        "e04"
+      ],
+      "source": {
+        "path": "annotations.jsonl",
+        "line": 4,
+        "sha256": "6cdd6a1d19e3b5febc62e5ca1e584eb62fac7dd531356c24b2089b3310bbc227"
+      },
+      "unknown_reason": null,
+      "answer_correct": true,
+      "evidence_correct": true,
+      "correct": true,
+      "state": "scored"
+    },
+    {
+      "id": "q03",
+      "conversation_id": "life-assistant",
+      "at": 12,
+      "key": "diet",
+      "expected_answer": "素食",
+      "expected_evidence_ids": [
+        "e03"
+      ],
+      "source": {
+        "path": "annotations.jsonl",
+        "line": 3,
+        "sha256": "6cdd6a1d19e3b5febc62e5ca1e584eb62fac7dd531356c24b2089b3310bbc227"
+      },
+      "unknown_reason": null,
+      "answer_correct": true,
+      "evidence_correct": true,
+      "correct": true,
+      "state": "scored"
+    },
+    {
+      "id": "q04",
+      "conversation_id": "life-assistant",
+      "at": 20,
+      "key": "diet",
+      "expected_answer": null,
+      "expected_evidence_ids": [
+        "e05"
+      ],
+      "source": {
+        "path": "annotations.jsonl",
+        "line": 5,
+        "sha256": "6cdd6a1d19e3b5febc62e5ca1e584eb62fac7dd531356c24b2089b3310bbc227"
+      },
+      "unknown_reason": "withdrawn",
+      "answer_correct": true,
+      "evidence_correct": true,
+      "correct": true,
+      "state": "scored"
+    },
+    {
+      "id": "q05",
+      "conversation_id": "life-assistant",
+      "at": 35,
+      "key": "diet",
+      "expected_answer": "无麸质",
+      "expected_evidence_ids": [
+        "e09"
+      ],
+      "source": {
+        "path": "annotations.jsonl",
+        "line": 9,
+        "sha256": "6cdd6a1d19e3b5febc62e5ca1e584eb62fac7dd531356c24b2089b3310bbc227"
+      },
+      "unknown_reason": null,
+      "answer_correct": true,
+      "evidence_correct": true,
+      "correct": true,
+      "state": "scored"
+    },
+    {
+      "id": "q06",
+      "conversation_id": "life-assistant",
+      "at": 27,
+      "key": "weekly_meeting",
+      "expected_answer": null,
+      "expected_evidence_ids": [
+        "e07"
+      ],
+      "source": {
+        "path": "annotations.jsonl",
+        "line": 7,
+        "sha256": "6cdd6a1d19e3b5febc62e5ca1e584eb62fac7dd531356c24b2089b3310bbc227"
+      },
+      "unknown_reason": "withdrawn",
+      "answer_correct": true,
+      "evidence_correct": true,
+      "correct": true,
+      "state": "scored"
+    },
+    {
+      "id": "q07",
+      "conversation_id": "life-assistant",
+      "at": 35,
+      "key": "weekly_meeting",
+      "expected_answer": "周五",
+      "expected_evidence_ids": [
+        "e08"
+      ],
+      "source": {
+        "path": "annotations.jsonl",
+        "line": 8,
+        "sha256": "6cdd6a1d19e3b5febc62e5ca1e584eb62fac7dd531356c24b2089b3310bbc227"
+      },
+      "unknown_reason": null,
+      "answer_correct": true,
+      "evidence_correct": true,
+      "correct": true,
+      "state": "scored"
+    },
+    {
+      "id": "q08",
+      "conversation_id": "life-assistant",
+      "at": 3,
+      "key": "pet_name",
+      "expected_answer": null,
+      "expected_evidence_ids": [],
+      "source": null,
+      "unknown_reason": "no_evidence",
+      "answer_correct": false,
+      "evidence_correct": false,
+      "correct": false,
+      "state": "scored"
+    },
+    {
+      "id": "q09",
+      "conversation_id": "life-assistant",
+      "at": 35,
+      "key": "pet_name",
+      "expected_answer": "豆豆",
+      "expected_evidence_ids": [
+        "e02"
+      ],
+      "source": {
+        "path": "annotations.jsonl",
+        "line": 2,
+        "sha256": "6cdd6a1d19e3b5febc62e5ca1e584eb62fac7dd531356c24b2089b3310bbc227"
+      },
+      "unknown_reason": null,
+      "answer_correct": true,
+      "evidence_correct": true,
+      "correct": true,
+      "state": "scored"
+    },
+    {
+      "id": "q10",
+      "conversation_id": "life-assistant",
+      "at": 35,
+      "key": "car_model",
+      "expected_answer": null,
+      "expected_evidence_ids": [],
+      "source": null,
+      "unknown_reason": "no_evidence",
+      "answer_correct": true,
+      "evidence_correct": true,
+      "correct": true,
+      "state": "scored"
+    },
+    {
+      "id": "q11",
+      "conversation_id": "project-sync",
+      "at": 5,
+      "key": "deadline",
+      "expected_answer": "6月30日",
+      "expected_evidence_ids": [
+        "e10"
+      ],
+      "source": {
+        "path": "annotations.jsonl",
+        "line": 10,
+        "sha256": "6cdd6a1d19e3b5febc62e5ca1e584eb62fac7dd531356c24b2089b3310bbc227"
+      },
+      "unknown_reason": null,
+      "answer_correct": true,
+      "evidence_correct": true,
+      "correct": true,
+      "state": "scored"
+    },
+    {
+      "id": "q12",
+      "conversation_id": "project-sync",
+      "at": 12,
+      "key": "deadline",
+      "expected_answer": "7月15日",
+      "expected_evidence_ids": [
+        "e12"
+      ],
+      "source": {
+        "path": "annotations.jsonl",
+        "line": 12,
+        "sha256": "6cdd6a1d19e3b5febc62e5ca1e584eb62fac7dd531356c24b2089b3310bbc227"
+      },
+      "unknown_reason": null,
+      "answer_correct": true,
+      "evidence_correct": true,
+      "correct": true,
+      "state": "scored"
+    },
+    {
+      "id": "q13",
+      "conversation_id": "project-sync",
+      "at": 12,
+      "key": "owner",
+      "expected_answer": null,
+      "expected_evidence_ids": [
+        "e13"
+      ],
+      "source": {
+        "path": "annotations.jsonl",
+        "line": 13,
+        "sha256": "6cdd6a1d19e3b5febc62e5ca1e584eb62fac7dd531356c24b2089b3310bbc227"
+      },
+      "unknown_reason": "withdrawn",
+      "answer_correct": true,
+      "evidence_correct": true,
+      "correct": true,
+      "state": "scored"
+    }
+  ],
+  "omissions": [
+    "q08"
+  ],
+  "inputs": {
+    "events": {
+      "sha256": "dbdf3c22965b45d1ea0ba38fbf7bff5054cfaf5a8d994cb2ae33206917af5419"
+    },
+    "queries": {
+      "sha256": "5926b138d4717d7debdb374e8dfacd6012b3a52bfb9d39ebf1a8fe0cb696e4b0"
+    },
+    "responses": {
+      "sha256": "f52223ea97f3b186e6d3af2fb36c50e8e23fefe2eb1afd3b3aa6b5ecb0683fe0"
+    }
+  }
+}

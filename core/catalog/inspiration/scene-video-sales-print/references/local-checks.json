@@ -1,0 +1,44 @@
+{
+  "checked_at": "2026-11-03T20:48:01.805358+00:00",
+  "scope": "Local CLI and package checks only. Not a Familiar run or capability acceptance.",
+  "skills_validator_errors": [],
+  "commands": [
+    {
+      "argv": [
+        "/opt/homebrew/opt/python@3.14/bin/python3.14",
+        "-I",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "~/Documents/personal-ai-muse/.claude/worktrees/reverent-easley-3fcaac/core/catalog/inspiration/scene-video-sales-print/tests",
+        "-v"
+      ],
+      "exit_code": 0,
+      "stdout": "",
+      "stderr": "test_external_model_rejected (test_adapter.PrintBoundaries.test_external_model_rejected) ... ok\ntest_no_materials_no_preparation (test_adapter.PrintBoundaries.test_no_materials_no_preparation) ... ok\n\n----------------------------------------------------------------------\nRan 2 tests in 0.000s\n\nOK\n"
+    },
+    {
+      "argv": [
+        "/opt/homebrew/opt/python@3.14/bin/python3.14",
+        "-I",
+        "-B",
+        "scripts/prepare_job.py",
+        "--request",
+        "catalog.json"
+      ],
+      "exit_code": 2,
+      "stdout": "{\"stage\": \"blocked\", \"submitted\": false, \"device_status\": \"unknown\", \"error\": \"Missing print preparation fields: model, unit, printer_model, material, slicer_profile, authorization_scope\"}\n",
+      "stderr": ""
+    }
+  ],
+  "frozen_catalog_v1": {
+    "status": "pass",
+    "errors": [],
+    "display_name": "3D打印任务管家",
+    "fixture": null,
+    "media": null,
+    "publish_state": "blocked"
+  }
+}

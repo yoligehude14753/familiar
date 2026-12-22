@@ -1,0 +1,39 @@
+{
+  "input": {
+    "grade_and_curriculum": "",
+    "target_count_per_level": null,
+    "confirmed_mistakes": [
+      {
+        "source_problem_id": "",
+        "authorized_source_location": "",
+        "original_problem": "",
+        "student_work": "",
+        "confirmed_error_step": "",
+        "confirmed_error_cause": "",
+        "confirmed_by": "",
+        "knowledge_point": ""
+      }
+    ]
+  },
+  "exercise": {
+    "id": "",
+    "source_problem_id": "",
+    "level": "基础 | 巩固 | 迁移",
+    "prompt": "",
+    "target_step": "",
+    "structure_difference": "",
+    "difficulty_reason": "",
+    "wrong_path": "",
+    "correct_path": "",
+    "answers_distinguishable": null,
+    "independent_solution": "",
+    "ambiguity_check": "",
+    "acceptance": "not_checked"
+  },
+  "delivery": {
+    "student_sheet": "",
+    "separate_answer_sheet": "",
+    "coverage": [],
+    "uncovered": []
+  }
+}

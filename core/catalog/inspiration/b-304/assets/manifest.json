@@ -1,0 +1,53 @@
+{
+  "skill_id": "b-304",
+  "assets": [
+    {
+      "source": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-tactful-message/materials/boundaries.md",
+      "sha256": "2d160299dca62629039cbc48e195402490ed83d1b224bbd4de34a0e86fc40b69",
+      "license": "provenance.md:8 says self-authored and public use permitted",
+      "purpose": "not copied; historical fixture candidate only",
+      "redaction": "not reviewed in this run",
+      "public_state": "not_included"
+    },
+    {
+      "source": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-tactful-message/materials/relationship-notes.md",
+      "sha256": "ece139fb8f667cd39f9019d8abca9250179b3d05d3280cd699f17b28cec58184",
+      "license": "provenance.md:6 says self-authored and public use permitted",
+      "purpose": "not copied; historical fixture candidate only",
+      "redaction": "not reviewed in this run",
+      "public_state": "not_included"
+    },
+    {
+      "source": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-tactful-message/materials/situations.md",
+      "sha256": "02190903701d1a10eeceffb4c245b4637679874992ad9d4c09dfb9e19ca72ce3",
+      "license": "provenance.md:5 says self-authored and public use permitted",
+      "purpose": "not copied; historical fixture candidate only",
+      "redaction": "not reviewed in this run",
+      "public_state": "not_included"
+    },
+    {
+      "source": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-tactful-message/materials/schedule.xlsx",
+      "sha256": "8e6e2f4a2e32df7109e7a789263dce38bb19aa3b2ba7951d06eb4e6674ba86f8",
+      "license": "provenance.md:9 says self-authored and public use permitted",
+      "purpose": "not copied; historical fixture candidate only",
+      "redaction": "not reviewed in this run",
+      "public_state": "not_included"
+    },
+    {
+      "source": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-tactful-message/materials/style-sample.txt",
+      "sha256": "417bf1dad67b3d247be38095f155e7400c828137096a3bb0c76d7967a378f43f",
+      "license": "provenance.md:7 says self-authored and public use permitted",
+      "purpose": "not copied; historical fixture candidate only",
+      "redaction": "not reviewed in this run",
+      "public_state": "not_included"
+    },
+    {
+      "source": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-tactful-message/preview/demo.gif",
+      "sha256": "975f4117eb09077718ca701105e0e9786dbfada92d0f379dbd5c0709b5d1263f",
+      "license": "unknown; no distribution grant verified",
+      "purpose": "historical preview only",
+      "redaction": "not reviewed",
+      "public_state": "blocked"
+    }
+  ]
+}

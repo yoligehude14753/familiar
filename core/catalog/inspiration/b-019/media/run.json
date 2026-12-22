@@ -1,0 +1,195 @@
+{
+  "catalog_id": "b-019",
+  "run_id": "insrun_2c66d223b864",
+  "session_id": "ses_54a23a4a12d5",
+  "status": "succeeded",
+  "error": "产物已生成，尚未按 fixture.acceptance 验收",
+  "outputs": [
+    {
+      "artifact_id": "art_6866076a6873",
+      "title": "procurement",
+      "kind": "png",
+      "created_at": 1793816715809,
+      "file": {
+        "name": "procurement.png",
+        "ext": "png",
+        "mime": "image/png",
+        "size": 59819,
+        "mtime": 1793816687667,
+        "url": "/v1/artifacts/art_6866076a6873/file",
+        "viewer": "image"
+      }
+    },
+    {
+      "artifact_id": "art_926ea24e8382",
+      "title": "reimbursement",
+      "kind": "png",
+      "created_at": 1793816715814,
+      "file": {
+        "name": "reimbursement.png",
+        "ext": "png",
+        "mime": "image/png",
+        "size": 55569,
+        "mtime": 1793816699244,
+        "url": "/v1/artifacts/art_926ea24e8382/file",
+        "viewer": "image"
+      }
+    },
+    {
+      "artifact_id": "art_8c5637f6e5e9",
+      "title": "procurement",
+      "kind": "mmd",
+      "created_at": 1793816739741,
+      "file": {
+        "name": "procurement.mmd",
+        "ext": "mmd",
+        "mime": "application/vnd.chipnuts.karaoke-mmd",
+        "size": 725,
+        "mtime": 1793816603240,
+        "url": "/v1/artifacts/art_8c5637f6e5e9/file",
+        "viewer": ""
+      }
+    },
+    {
+      "artifact_id": "art_8a9539cf957f",
+      "title": "procurement",
+      "kind": "svg",
+      "created_at": 1793816739742,
+      "file": {
+        "name": "procurement.svg",
+        "ext": "svg",
+        "mime": "image/svg+xml",
+        "size": 19987,
+        "mtime": 1793816617337,
+        "url": "/v1/artifacts/art_8a9539cf957f/file",
+        "viewer": "image"
+      }
+    },
+    {
+      "artifact_id": "art_23f8b5b11b4f",
+      "title": "reimbursement",
+      "kind": "mmd",
+      "created_at": 1793816739743,
+      "file": {
+        "name": "reimbursement.mmd",
+        "ext": "mmd",
+        "mime": "application/vnd.chipnuts.karaoke-mmd",
+        "size": 518,
+        "mtime": 1793816617541,
+        "url": "/v1/artifacts/art_23f8b5b11b4f/file",
+        "viewer": ""
+      }
+    },
+    {
+      "artifact_id": "art_3e01e2285710",
+      "title": "reimbursement",
+      "kind": "svg",
+      "created_at": 1793816739743,
+      "file": {
+        "name": "reimbursement.svg",
+        "ext": "svg",
+        "mime": "image/svg+xml",
+        "size": 19558,
+        "mtime": 1793816630316,
+        "url": "/v1/artifacts/art_3e01e2285710/file",
+        "viewer": "image"
+      }
+    },
+    {
+      "artifact_id": "art_b61415bf020e",
+      "title": "procurement.graph",
+      "kind": "json",
+      "created_at": 1793816739745,
+      "file": {
+        "name": "procurement.graph.json",
+        "ext": "json",
+        "mime": "application/json",
+        "size": 1816,
+        "mtime": 1793816651283,
+        "url": "/v1/artifacts/art_b61415bf020e/file",
+        "viewer": ""
+      }
+    },
+    {
+      "artifact_id": "art_d89ed0f7ebb3",
+      "title": "reimbursement.graph",
+      "kind": "json",
+      "created_at": 1793816739747,
+      "file": {
+        "name": "reimbursement.graph.json",
+        "ext": "json",
+        "mime": "application/json",
+        "size": 1614,
+        "mtime": 1793816651288,
+        "url": "/v1/artifacts/art_d89ed0f7ebb3/file",
+        "viewer": ""
+      }
+    },
+    {
+      "artifact_id": "art_e4c834e04e22",
+      "title": "expected",
+      "kind": "json",
+      "created_at": 1793816739749,
+      "file": {
+        "name": "expected.json",
+        "ext": "json",
+        "mime": "application/json",
+        "size": 1697,
+        "mtime": 1793816651299,
+        "url": "/v1/artifacts/art_e4c834e04e22/file",
+        "viewer": ""
+      }
+    },
+    {
+      "artifact_id": "art_d70cc73df6cb",
+      "title": "procurement check",
+      "kind": "json",
+      "created_at": 1793816739749,
+      "file": {
+        "name": "procurement-check.json",
+        "ext": "json",
+        "mime": "application/json",
+        "size": 770,
+        "mtime": 1793816675703,
+        "url": "/v1/artifacts/art_d70cc73df6cb/file",
+        "viewer": ""
+      }
+    },
+    {
+      "artifact_id": "art_bed8fc0d16ce",
+      "title": "reimbursement check",
+      "kind": "json",
+      "created_at": 1793816739752,
+      "file": {
+        "name": "reimbursement-check.json",
+        "ext": "json",
+        "mime": "application/json",
+        "size": 794,
+        "mtime": 1793816675889,
+        "url": "/v1/artifacts/art_bed8fc0d16ce/file",
+        "viewer": ""
+      }
+    }
+  ],
+  "elapsed_seconds": 447,
+  "recorded_at": "2026-11-05T02:25:42+0800",
+  "recording_kind": "actual_run",
+  "video": "demo.mp4",
+  "model": [
+    "qwen3.8-flash-next-gyro-gyro-s"
+  ],
+  "gif": "demo.gif",
+  "poster": "poster.png",
+  "edit": {
+    "segments_seconds": [
+      [
+        0.0,
+        451.2
+      ]
+    ],
+    "kept_seconds": 451.2,
+    "gif_speedup": 90.24,
+    "gif_bytes": 322933,
+    "edit": "只剪掉模型处理中的静止等待段，画面未改动"
+  }
+}

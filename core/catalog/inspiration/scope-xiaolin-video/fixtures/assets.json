@@ -1,0 +1,7 @@
+{
+  "title_card": {
+    "src": "assets/title_card.png",
+    "kind": "image",
+    "label": "本包用 Pillow 自绘的渐变底图"
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "type": "object",
+  "properties": {
+    "videoUrl": {
+      "type": "string"
+    },
+    "durationSeconds": {
+      "type": "number",
+      "minimum": 0
+    },
+    "resolution": {
+      "type": "object",
+      "properties": {
+        "width": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": ["width", "height"],
+      "additionalProperties": false
+    },
+    "format": {
+      "type": "string",
+      "enum": ["mp4", "webm", "mov"]
+    }
+  },
+  "required": ["videoUrl", "durationSeconds", "resolution", "format"],
+  "additionalProperties": false
+}

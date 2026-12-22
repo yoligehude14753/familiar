@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- P16 双层权限（Android，英文）：与 main/res/values/strings_execution_mode.xml 一一对应 -->
+<resources>
+    <string name="em_zone_above">App permissions and safety floor</string>
+    <string name="em_zone_above_desc">Highest level: capabilities you turn off here and the floor we hold (credential protection, approvals for sending or paying, leak interception) stay closed even in Full access.</string>
+    <string name="em_zone_agent">Default agent permissions</string>
+    <string name="em_zone_agent_desc">Control which files the agent can access and which commands it can run.</string>
+    <string name="em_tier_read_only">View only</string>
+    <string name="em_tier_read_only_desc">The agent can read files in the workspace and approved folders and run read-only commands.</string>
+    <string name="em_tier_workspace">Workspace edit</string>
+    <string name="em_tier_workspace_desc">The agent can edit workspace files and run safe commands in the sandbox. Risky actions and changes outside the workspace require approval.</string>
+    <string name="em_tier_full">Full access</string>
+    <string name="em_tier_full_desc">The agent can access files and run commands beyond the workspace. App permissions and safety restrictions still apply.</string>
+    <string name="em_full_title">Allow full access?</string>
+    <string name="em_full_warning">The agent can read and modify files outside the workspace and run commands. This could cause data loss. App permissions, credential protection, and approvals for sending and payments still apply.</string>
+    <string name="em_full_confirm">Allow full access</string>
+    <string name="em_retry">Retry permissions</string>
+    <string name="em_switch_failed">Couldn\'t change permissions. Try again.</string>
+    <string name="authz_device_limit">Device limit reached (16). Remove one in Settings › Devices first.</string>
+</resources>

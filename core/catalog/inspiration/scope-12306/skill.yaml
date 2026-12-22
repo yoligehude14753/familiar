@@ -1,0 +1,8 @@
+name: train_ticket_booking_assistant
+title: 火车票预订助手
+description: 按乘车人、日期、路线与席别偏好核对获准的 12306 查询结果，并在明确确认后准备待支付预订。
+category: Travel and local plans
+include_in_prompt: false
+builtin: false
+ui_title_zh: 火车票预订助手
+ui_summary_zh: 核对车次、余票和条件；预订只到待支付，不自动付款。

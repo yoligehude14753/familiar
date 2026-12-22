@@ -1,0 +1,123 @@
+{
+  "schema_version": "source-review-v1",
+  "catalog_id": "a-004",
+  "display_name": "销售商机诊断师",
+  "review_date": "2026-11-04",
+  "scope": "source research only",
+  "status": "blocked_input_and_implementation",
+  "frozen_records": {
+    "root": "~/Documents/familiar-capability-research/additional-review",
+    "development_batch": "development-batches.json#/batches/生产力",
+    "manifest": "phase1-skill-manifest.json#/skills[id=a-004]",
+    "contract": "phase1-skill-contracts.json#/skills[id=a-004]",
+    "prerequisites": "phase1-prerequisites.json#/skills[id=a-004]",
+    "display_names": "phase1-display-names.json#/names[id=a-004]",
+    "read_all_corresponding_entries": true,
+    "contract_job": "基于商机证据识别成交风险与下一步",
+    "creation_strategy": "author"
+  },
+  "facts": [
+    "冻结来源只有 Grok Bot 场景说明、WorkBuddy 专家描述与销售总监剧情视频。未从这些来源定位到可复用管道评分函数、阶段退出规则文件或 CRM 示例表。",
+    "公开 use-cases 页面已直接打开，本次返回的正文没有 pipeline-analyst 专项说明、模板或业务输入下载。不能沿用研究记录将旧宣传描述当成当前公开实现。",
+    "video-sales-forecast 的历史标注是 79 至 104 秒近似区间、镜头 S05-03，内容声称下月增长 5%，源记录明确没有完整预测输入、算法与依据。视频不是商机数据。"
+  ],
+  "read_files": [
+    {"path":"~/Documents/familiar-capability-research/additional-review/development-batches.json","sha256":"653268535a4818ed0efe9b1a4a4a2468fe835ed6c0154ea92bd8daecd33f4869","read_scope":"production batch membership"},
+    {"path":"~/Documents/familiar-capability-research/PHASE1_PRODUCT_PLAN.md","sha256":"b01db654580663f23741bdb0c03dc0bf25aea72f8219fef83dec9abbe701ed40","read_scope":"materials reuse and license requirements"},
+    {"path":"~/Documents/familiar-capability-research/PHASE1_ENGINEERING_PLAN.md","sha256":"d85db04942d1bf6cc9b38356c926787ae309253496a778e0cd9d4b690597946e","read_scope":"source/package and current engine boundaries"},
+    {
+      "path": "~/Documents/familiar-capability-research/additional-review/phase1-skill-manifest.json",
+      "sha256": "33a7980168625a373d6c9ad180f4d30494cb2b6f2087f010ee875c77aa51aeff",
+      "read_scope": "a-004 full entry"
+    },
+    {
+      "path": "~/Documents/familiar-capability-research/additional-review/phase1-skill-contracts.json",
+      "sha256": "2d5af3f46ec8268297344d5eff55e21f9501965c47bfe0c01854d33ddf1f6478",
+      "read_scope": "a-004 full entry"
+    },
+    {
+      "path": "~/Documents/familiar-capability-research/additional-review/phase1-prerequisites.json",
+      "sha256": "1dcb2bbed428adc5ebc8008f4c876df406c8ae7e033e4e6bd9fa0a1222cd96b5",
+      "read_scope": "a-004 full entry"
+    },
+    {
+      "path": "~/Documents/familiar-capability-research/additional-review/phase1-display-names.json",
+      "sha256": "06490fd4280caa21a995abd78599c7e8727c334cd6fb683d654f1acd7defad4a",
+      "read_scope": "a-004 name entry"
+    },
+    {
+      "path": "~/Documents/familiar-capability-research/additional-review/video-scenes.json",
+      "sha256": "2a636fb016b0f552c0ef3ef150f5b60495c0f9f63ea69c97a332c4f066456f86",
+      "read_scope": "video-sales-forecast full entry, not a new viewing of the film"
+    }
+  ],
+  "sources": [
+    {
+      "source": "https://cursor.com/docs/grok-bot/use-cases",
+      "access_method": "WebFetch exact supplied URL",
+      "role": "method reference",
+      "inspection": "Fetched page did not expose pipeline-analyst-specific resources or licensing text",
+      "sha256": null,
+      "hash_limitation": "Tool returned a processed page summary, not raw bytes",
+      "redistribution": "No license established. Link and factual attribution only, do not copy platform text or artwork"
+    },
+    {
+      "source": "WorkBuddy 专家::SalesPipelineAnalyst",
+      "role": "marketing description",
+      "inspection": "Full prerequisite entry contains the source description. No corresponding local skill or executable was found in the checked WorkBuddy paths",
+      "local_search": [
+        "~/WorkBuddy",
+        "~/Documents/familiar-capability-research/additional-review"
+      ],
+      "license": "unknown",
+      "redistribution": "Description is not proof of an implementation or permission to redistribute an expert prompt"
+    },
+    {
+      "source_url_encoded": "file://~/Downloads/%E5%9C%BA%E6%99%AF%E6%BC%94%E7%A4%BA%E8%A7%86%E9%A2%91/%E9%94%80%E5%94%AE%E6%80%BB%E7%9B%91.mp4",
+      "path": "~/Downloads/场景演示视频/销售总监.mp4",
+      "exists": true,
+      "size_bytes": 103692439,
+      "sha256": "5071587a1969601f265b601d85d7a4c751018a6e5b2c9fea8ae27195042261d2",
+      "role": "historical story reference",
+      "inspection": "Read file bytes for hash and historical scene annotation. Film not newly played or treated as run evidence",
+      "license": "unknown for external video, people and voice rights",
+      "redistribution": "Internal method reference only pending rights evidence",
+      "business_input": false
+    }
+  ],
+  "specified_actual_inputs": [],
+  "license_review": {
+    "source_code": "No source implementation with a license was obtained. Do not label marketing pages or expert names as licensed code",
+    "materials": "No actual CRM data file has been selected. Story film external redistribution permission remains unknown",
+    "allowed_scope_now": "Source attribution and internal research only",
+    "public_demo_allowed": false
+  },
+  "production_reuse_recommendation": {
+    "reusable_path": "~/Documents/familiar-capability-research/additional-review/phase1-skill-contracts.json#/skills[id=a-004]/workflow",
+    "path_role": "Exact method specification only, no executable exists to reuse",
+    "method": "Read opportunities and follow-up evidence, check stated stage exit criteria, flag stagnation and missing evidence, apply explicit rules, list risks with source timestamps and next actions. Exclude lost opportunities from forecasts",
+    "required_parameters": [
+      "An authorized opportunities file with stable opportunity ID, amount, currency, stage and status",
+      "Follow-up evidence with timestamp, text and opportunity ID",
+      "as_of date and timezone",
+      "Stage exit rules, stagnation windows and forecast inclusion rules with an authorized source"
+    ],
+    "verification_command_suggestion": "python3 -I -c 'import csv,sys; r=list(csv.DictReader(open(sys.argv[1],encoding=\"utf-8-sig\"))); print(len(r), list(r[0]) if r else [])' /ABSOLUTE/PATH/TO/AUTHORIZED_OPPORTUNITIES.csv",
+    "command_status": "Suggested read-only input inventory after a real input is selected, not an existing fixture path and not a risk-analysis acceptance test",
+    "acceptance_after_implementation": [
+      "Every risk references original row or follow-up text and timestamp",
+      "Lost opportunities contribute zero to forecast",
+      "Published scoring rules reproduce each risk category",
+      "No client contacts or CRM edits"
+    ],
+    "do_not_inject": "Do not inject the entire research tree or story video into the production prompt"
+  },
+  "gaps": [
+    "Missing authorized actual CRM and follow-up input files",
+    "Missing explicit licensed scoring and stage exit rule implementation",
+    "Missing an independently checkable expectation for selected inputs",
+    "Missing current Familiar execution and real screen recording",
+    "No permission to manufacture replacement opportunities under this research assignment"
+  ],
+  "execution_evidence": {"run_id": null, "new_run_performed": false, "new_outputs_created": false, "gif_accepted_as_recording": false}
+}

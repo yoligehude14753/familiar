@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 手机付款卡逐样商品行（ui/ApprovalCards.kt PayLineRow、ui/PayLines.kt）；英文在 global/res/values/strings_pay_lines.xml -->
+<resources>
+    <string name="apr_line_keep_fmt">留下「%1$s」</string>
+    <string name="apr_line_less_fmt">「%1$s」少一件</string>
+    <string name="apr_line_more_fmt">「%1$s」多一件</string>
+    <string name="apr_line_qty_fmt">×%1$d</string>
+    <string name="apr_line_keep_one">至少要留一样</string>
+    <string name="apr_line_changed_note">批准后会先回购物车按这里改好，核对合计后再付款。</string>
+</resources>

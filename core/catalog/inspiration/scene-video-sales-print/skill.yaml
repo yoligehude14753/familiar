@@ -1,0 +1,5 @@
+name: inspiration_scene_video_sales_print
+title: "3D打印任务管家"
+description: "将确认后的模型与打印条件交给真实设备，并以设备反馈跟踪状态，断连保持未知。"
+category: Home
+include_in_prompt: false

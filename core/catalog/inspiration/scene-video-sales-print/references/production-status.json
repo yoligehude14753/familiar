@@ -1,0 +1,73 @@
+{
+  "package": {
+    "status": "validated",
+    "validator": "Catalog.validate + Skills.validate",
+    "errors": []
+  },
+  "local_run": {
+    "status": "slice_passed",
+    "checked_at": "2026-11-04",
+    "command": "python3 -I -B scripts/prepare_job.py --request fixtures/print-request.json --slice --out-dir references/local-run/slice-t18",
+    "exit_code": 0,
+    "stage": "sliced_awaiting_confirmation",
+    "slice_status": {
+      "client_version": "02.07.01.62",
+      "prediction_s": 2678,
+      "weight_g": 23.83,
+      "outside_plate": false,
+      "support_used": false,
+      "filament": {
+        "type": "PETG",
+        "used_g": 23.83,
+        "used_m": 7.93
+      },
+      "warnings": [
+        "bed_temperature_too_high_than_filament"
+      ],
+      "gcode_md5_matches": true,
+      "gcode_header": {
+        "model printing time": "44m 19s; total estimated time: 44m 38s",
+        "total layer number": "150",
+        "max_z_height": "30.00"
+      },
+      "gcode_config": {
+        "printer_model": "Bambu Lab A1",
+        "filament_type": "PETG",
+        "nozzle_diameter": "0.4",
+        "curr_bed_type": "Textured PEI Plate",
+        "enable_support": "0",
+        "layer_height": "0.2"
+      }
+    },
+    "outputs_sha256": {
+      "prepare-job-stdout.json": "612b75129f6932a25af9273b42cffc1dd20d10263ca11788a9fae79cdf8f8d11",
+      "slice-t18/filament.json": "754b23012aaa88c19f36f74d74c7a890f1f035d86105eb0fda7e26fea4c17637",
+      "slice-t18/machine.json": "be89af5ccc278f4b3fa69ff9823b662379963122a2a30e2d710c16148b8489a9",
+      "slice-t18/process.json": "92ac765e18a8b3212fa92f203a51c03fc9177d62f607b621d1a2b82e7f6e40b6",
+      "slice-t18/slice/job.3mf": "ced90afbd7f23b0fadbaa00ff570b8c12107b9f1b24ca6ba349725d93d36c817",
+      "slice-t18/slice/result.json": "d133ff4400e28481dcc835005b77fdf0f688fdbf98f4ca7cdf3364e0efa01f7b",
+      "slice-t18/slicer.log": "57bd2ed3ae6afd0e00a45a4675eee966ab6a5552c12503e8b139c98a3be32c48"
+    },
+    "note": "bare plate_1.gcode removed after slicing, identical G-code stays in slice/job.3mf with its md5 verified. Slicer warning bed_temperature_too_high_than_filament (textured plate 70 C above PETG vitrification 60 C in the preset) is reported as-is."
+  },
+  "device_submission": {
+    "status": "blocked",
+    "submitted": false,
+    "device_status": "unknown",
+    "reason": "No printer on this Mac and no verified job protocol or connector printer_job"
+  },
+  "familiar_run": {
+    "status": "not_run",
+    "run_id": null
+  },
+  "recording": {
+    "status": "blocked",
+    "media": null
+  },
+  "blockers": [
+    "Provide a user-owned printer and its official job protocol or LAN/cloud API docs",
+    "Configure connector printer_job and device capability 3d_print_job_status",
+    "Run a controlled submission with explicit per-job confirmation and real job id readback",
+    "Record a Familiar run after that"
+  ]
+}

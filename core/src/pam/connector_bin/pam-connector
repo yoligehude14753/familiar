@@ -1,0 +1,43 @@
+#!/bin/sh
+''''exec "${PAM_PYTHON:-python3}" "$0" "$@" #'''
+# 在 exec 里调连接器：pam-connector <连接器 id>[/<程序名>] <子命令> [参数…]。
+# exec 沙箱里读不到连接器凭据；这里只把子命令和参数经 $PAM_CONNECTOR_PROXY 交给 Core，由 Core 在沙箱外运行连接器程序，原样打印结果、照它的退出码退出。
+import json
+import os
+import socket
+import sys
+
+
+def fail(msg, code=9):
+    print(json.dumps({"status": "error", "error": msg}, ensure_ascii=False))
+    sys.exit(code)
+
+
+def main():
+    if len(sys.argv) < 3:
+        fail("用法：pam-connector <连接器 id> <子命令> [参数…]", 2)
+    addr, token = os.environ.get("PAM_CONNECTOR_PROXY", ""), os.environ.get("PAM_CONNECTOR_TOKEN", "")
+    if not addr or not token:
+        fail("只能在 Familiar 的 exec 里用")
+    host, _, port = addr.rpartition(":")
+    try:
+        with socket.create_connection((host, int(port)), timeout=10) as s:
+            s.settimeout(None)  # 写类子命令要等用户在审批卡上点
+            s.sendall(json.dumps({"token": token, "connector": sys.argv[1], "argv": sys.argv[2:]}).encode() + b"\n")
+            buf = b""
+            while True:
+                chunk = s.recv(65536)
+                if not chunk:
+                    break
+                buf += chunk
+        r = json.loads(buf)
+    except (OSError, ValueError) as e:
+        fail(f"连不上 Core 的连接器代调：{type(e).__name__}")
+    if r.get("error"):
+        fail(r["error"])
+    sys.stdout.write(r.get("stdout", ""))
+    sys.stderr.write(r.get("stderr", ""))
+    sys.exit(int(r.get("exit_code") or 0))
+
+
+main()

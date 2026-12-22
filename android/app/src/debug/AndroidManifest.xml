@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 只进 debug 包：真机探针（见 debug/PhoneProbe.kt），release 不带 -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <receiver android:name=".debug.PhoneProbe" android:exported="true" android:permission="android.permission.DUMP" />
+        <receiver android:name=".debug.VisionProbe" android:exported="true" android:permission="android.permission.DUMP" />
+        <receiver android:name=".debug.NodeProbe" android:exported="true" android:permission="android.permission.DUMP" />
+    </application>
+</manifest>

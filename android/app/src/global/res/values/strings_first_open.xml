@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- First-open screen (ui/FirstOpenScreen.kt): Scan + one paste box; the remote / cloud host entry is a single low-key line.
+     Terminology is 1 + N (Agent Computer): `1` = the computer or cloud host running Familiar, `N` = this phone. Chinese in main/res/values/strings_first_open.xml -->
+<resources>
+    <!-- first open: 1 + N — name the Agent Computer once, then say where the QR / join link comes from (onboarding wording, tightened) -->
+    <string name="fo_welcome_title">Connect to your Agent Computer</string>
+    <string name="fo_welcome_desc">Your Agent Computer is the computer or cloud host running Familiar. On it, open Settings › Devices › Add phone or computer to get a QR code or a join link: scan it with Scan to join below, or paste the link.</string>
+
+    <string name="fo_scan_btn">Scan to join</string>
+    <string name="fo_paste_join">Paste a join link</string>
+    <string name="fo_paste_box">Or paste a link</string>
+    <string name="fo_deploy_remote">Deploy to a remote / cloud host</string>
+
+    <string name="fo_compute_title">This is a compute link</string>
+    <string name="fo_compute_body">A phone does not redeem it. Send it to the computer running Familiar: once Familiar is installed there, its first screen picks this compute up automatically.</string>
+    <string name="fo_compute_share">Copy the download page and compute link, send to computer</string>
+    <string name="fo_compute_share_title">Send to your computer</string>
+    <string name="fo_compute_copied">The download page and compute link are copied. Just send them to your computer.</string>
+    <string name="fo_compute_dismiss">Not now</string>
+
+    <string name="fo_entry_label">Join link</string>
+    <string name="fo_entry_placeholder">familiar://join#…</string>
+    <string name="fo_entry_connect">Connect</string>
+    <string name="fo_entry_paste">Paste</string>
+    <string name="fo_entry_collapse">Hide</string>
+    <string name="fo_entry_invalid">That link is not one we recognise. Paste the join link from the Add phone or computer page on your computer.</string>
+    <string name="fo_entry_checking">Checking this address…</string>
+    <string name="fo_entry_unreachable">Cannot reach this address. Make sure the computer or server is on and online, or copy the link again from a signed-in device.</string>
+    <string name="join_retrying">The network is slow. Retrying…</string>
+    <string name="join_unreachable">Cannot reach the computer in this link. Make sure Familiar is running there and this phone can reach it, or generate a new link on the computer and try again.</string>
+    <string name="fo_relay_join_need">This address only works together with the join link from your computer. Paste the full link from the Add phone or computer page.</string>
+
+    <string name="fo_join_diag_title">Routes tried this time:</string>
+    <string name="fo_join_skipped_title">Routes skipped by policy:</string>
+    <string name="fo_join_skipped_wait">Available routes were skipped by the current network policy; no connection was attempted. Adjust network permissions and retry.</string>
+    <string name="fo_join_new_node">Retry with a new device ID</string>
+    <string name="fo_join_retry">Try again</string>
+    <string name="join_stop_wrong_core">This phone reached a different Familiar than the one it joined. Go back to the original one, or add this phone again on the computer.</string>
+    <string name="join_stop_removed">This phone was removed from Familiar. Add it again on the computer\'s Devices page, then tap Try again.</string>
+
+    <string name="join_album">Photos</string>
+    <string name="join_album_pick">Pick a QR from photos</string>
+    <string name="join_album_no_qr">No Familiar join code in this picture. Try a sharper one, or put the code inside the frame and scan it.</string>
+    <string name="join_album_no_image">This picture can’t be read. Try another JPG / PNG.</string>
+    <string name="join_album_failed">This phone has no usable photo picker. Scan with the camera, or paste the join link.</string>
+
+    <string name="chat_gate_title">This Familiar has no usable model yet</string>
+    <string name="chat_gate_body">Install a local model on your computer, add an API key, or paste a compute link a friend shared. After that you can chat here.</string>
+    <string name="chat_gate_cta">Settings › Models</string>
+
+    <string name="fo_start_using">Start using Familiar</string>
+
+    <string name="fo_back">Back</string>
+
+    <string name="dev_add_device">Add phone or computer</string>
+    <string name="dev_add_body">Open Familiar on the new device and tap Scan to read this QR code. You can also paste the join link below.</string>
+    <string name="dev_add_loading">Making a join link…</string>
+    <string name="dev_add_failed">Could not make a join link. Try again.</string>
+    <string name="dev_add_no_reachable">This computer has no entry another device can reach yet. Join the same Wi-Fi first, or turn on “Connect back to this computer from anywhere” on the Devices page.</string>
+    <string name="dev_add_relay_connecting">The remote connection is getting ready. Retrying automatically in a few seconds.</string>
+    <string name="dev_add_relay_unavailable">Remote connection failed: open or repair “Connect back to this computer from anywhere” on the Devices page.</string>
+    <string name="dev_add_expired">The join link expired. Make a new one.</string>
+    <string name="dev_add_copy">Copy join link</string>
+    <string name="dev_add_share">Send join link</string>
+    <string name="dev_add_refresh">Make a new one</string>
+    <string name="dev_add_retry">Try again</string>
+    <string name="dev_add_expiry">The link works once and expires in 24 hours.</string>
+    <string name="dev_add_copied">Join link copied</string>
+    <string name="dev_add_reach_same">Reachable on the same Wi-Fi</string>
+    <string name="dev_add_reach_remote">Remote connection ready</string>
+    <string name="dev_add_reach_both">Same Wi-Fi direct · remote ready</string>
+    <string name="dev_add_reach_loopback">This computer only listens on itself, so other devices can’t connect. Turn on a LAN entry or remote connection there, then make a new link.</string>
+    <string name="dev_add_reach_none">This computer has no entry other devices can reach yet. Turn on a LAN entry or remote connection there first.</string>
+    <string name="dev_add_reach_relay_pending">The remote connection is still getting ready. Join the same Wi-Fi first, or try again in a moment.</string>
+    <!-- D9: one-tap channel switch on no_reachable_entry (back to LAN + public); the QR code appears again by itself -->
+    <string name="dev_add_open_channel">Turn on LAN and public access</string>
+    <string name="dev_add_open_working">Turning the channel on…</string>
+    <string name="dev_add_open_failed">Could not turn the channel on. Check the network on that computer, then make a new link.</string>
+    <!-- D9/P1-2: the Core is already on “LAN and public”, yet the roster is still empty / loopback only — the switch
+         cannot create an address, so say the conclusion and the next step instead of handing out another 24-hour code -->
+    <string name="dev_add_open_stuck">This computer still has no address other devices can reach. Connect to Wi-Fi or plug in a network cable, then come back and tap “Make a new one”. For a remote connection, turn on “Connect back to this computer from anywhere” on that computer first.</string>
+    <!-- P1-3: the pending join links hit the cap (5 at most, 24 hours each) — retrying cannot work, revoke some or wait -->
+    <string name="dev_add_too_many">Too many join links are waiting on this computer (up to 5, each good for 24 hours). Revoke a few in Settings › Devices on that computer, then close and reopen this; or try again after they expire.</string>
+</resources>

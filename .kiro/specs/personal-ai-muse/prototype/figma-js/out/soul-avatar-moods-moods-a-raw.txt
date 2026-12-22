@@ -1,0 +1,2 @@
+{"isError":false,"saved":[],"structured":null}
+{"ok":true,"frame":"270:1008","name":"soul-avatar/avatar/moods 1/2","moods":["concerned","excited","happy","idle","listening","playful"],"shots":[{"id":"270:1008","name":"soul-avatar/avatar/moods 1/2","children":73,"texts":44}]}

@@ -1,0 +1,30 @@
+{
+  "checked_at": "2026-11-03T20:37:59.110566+00:00",
+  "validator": "pam.skills.Skills.validate",
+  "errors": [],
+  "adapter_ast_parse": {
+    "scripts/run_verification_cases.py": "passed"
+  },
+  "scope": "local package verification only, no Familiar run",
+  "missing_prerequisite_check": {
+    "command": [
+      "/opt/homebrew/opt/python@3.14/bin/python3.14",
+      "-I",
+      "~/Documents/personal-ai-muse/.claude/worktrees/reverent-easley-3fcaac/core/catalog/inspiration/scene-video-engineer-deadlock/scripts/run_verification_cases.py",
+      "--image",
+      "missing-real-model.vvp",
+      "--cases",
+      "missing-real-cases.json"
+    ],
+    "exit_code": 2,
+    "stdout": "",
+    "stderr": "usage: run_verification_cases.py [-h] --image IMAGE --cases CASES\n                                 [--timeout TIMEOUT]\nrun_verification_cases.py: error: a real compiled image and project-defined case file are required\n",
+    "assertion": "rejected missing real prerequisites"
+  },
+  "package_tests": {
+    "command": "python3 -I -m unittest discover -s core/catalog/inspiration/scene-video-engineer-deadlock/tests -v",
+    "tests_run": 2,
+    "result": "OK",
+    "exit_code": 0
+  }
+}

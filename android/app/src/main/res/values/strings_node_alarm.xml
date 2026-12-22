@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 闹钟与提醒节点命令（node/AlarmCommands.kt、ReminderCommands.kt）的文案 -->
+<resources>
+    <string name="nd_alarm_tap_set_title">点击设置闹钟</string>
+    <string name="nd_alarm_tap_set_body">%1$s — 无法后台打开时钟 App，点这里设置</string>
+    <string name="nd_alarm_tap_dismiss_title">点击关闭闹钟</string>
+    <string name="nd_alarm_tap_dismiss_body">%1$s — 点这里关闭</string>
+    <string name="nd_alarm_tap_dismiss_all_title">点击关闭所有闹钟</string>
+    <string name="nd_alarm_tap_dismiss_all_body">关闭所有闹钟 — 点这里执行</string>
+    <string name="nd_reminder_due">提醒：%1$s</string>
+    <string name="nd_dial_tap_title">点这里拨号</string>
+    <string name="nd_dial_tap_body">拨打 %1$s — Familiar 在后台不能直接拨，点这里打开拨号界面</string>
+</resources>

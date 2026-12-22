@@ -1,0 +1,108 @@
+{
+  "schema_version": 1,
+  "entry": {
+    "id": "a-004",
+    "version": "0.1.0",
+    "name": "销售商机诊断师",
+    "summary": "按商机原始证据和企业明确规则定位停滞、风险及后续动作",
+    "market_category": "生产力",
+    "tags": [
+      "销售",
+      "商机"
+    ],
+    "icon": "briefcase",
+    "skill_ref": "sales_opportunity_diagnostics",
+    "source": [
+      {
+        "url": "references/source-review.json",
+        "license": "MIT（本仓库示例数据）"
+      },
+      {
+        "url": "https://cursor.com/docs/grok-bot/use-cases",
+        "license": "MIT（本仓库示例数据）"
+      }
+    ],
+    "publish_state": "published"
+  },
+  "prerequisites": [
+    {
+      "id": "opportunities",
+      "type": "material",
+      "required": true,
+      "description": "授权CRM商机、带时间戳跟进、as_of及时区",
+      "setup": "提供授权导出与原文证据；当前没有业务夹具"
+    },
+    {
+      "id": "stage_rules",
+      "type": "material",
+      "required": true,
+      "description": "阶段退出标准、停滞阈值和预测纳入规则",
+      "setup": "提供企业批准规则及独立预期风险结果，不用剧情视频代替"
+    },
+    {
+      "id": "runtime",
+      "type": "runtime",
+      "required": true,
+      "description": "有日期时区和可追溯表格处理的执行环境",
+      "command": "python3",
+      "setup": "准备Python日期与表格处理环境，并核验 Familiar 模型及文件工具路径"
+    }
+  ],
+  "fixture": {
+    "id": "a-004-crm-demo",
+    "version": "1",
+    "prompt": "附件是商机导出 opportunities.csv、跟进记录 followups.json 和评分规则 rules.json（本仓库自造去标识示例）。请按 sales_opportunity_diagnostics 技能，基于 2024-04-01 as_of 日期和规则文件中的阶段退出标准、停滞阈值，逐条检查商机，识别停滞商机（距最后跟进超过该阶段阈值天数）、缺失证据和风险。用 artifact.create 产出两个文件：kind=json 的「商机诊断结果」和 kind=markdown 的「商机诊断报告」。诊断结果必须包含 risks/stagnant_opportunities（每项需 opportunity_id、风险类型、证据引用）、forecast（total_amount 和 included_opportunities，排除 Closed Lost）、next_actions。报告需列出每个风险的原始证据（商机ID、跟进时间戳、原文）。不要连接CRM、不要发送消息、不要修改数据。",
+    "files": [
+      {
+        "path": "fixtures/opportunities.csv",
+        "prerequisite_id": "opportunities",
+        "source": "本仓库自造去标识示例：虚构公司名、人名与金额，结构真实体现停滞、失单等场景",
+        "license": "MIT（本仓库示例数据）",
+        "public": true
+      },
+      {
+        "path": "fixtures/followups.json",
+        "prerequisite_id": "opportunities",
+        "source": "本仓库自造去标识示例：虚构跟进内容，时间戳真实反映停滞计算",
+        "license": "MIT（本仓库示例数据）",
+        "public": true
+      },
+      {
+        "path": "fixtures/rules.json",
+        "prerequisite_id": "stage_rules",
+        "source": "本仓库自造示例：明确阶段退出标准、停滞阈值和预测纳入规则",
+        "license": "MIT（本仓库示例数据）",
+        "public": true
+      }
+    ],
+    "expected": [
+      "诊断结果JSON包含停滞商机、风险清单、预测金额",
+      "每个风险能定位opportunity_id和时间戳证据",
+      "Closed Lost商机不进入预测金额",
+      "报告包含下一步建议"
+    ],
+    "acceptance": "scripts/accept.py检查产物包含风险列表、opportunity_id引用、forecast排除失单、next_actions存在",
+    "restrictions": [
+      "不连接外部CRM",
+      "不发送消息",
+      "不修改数据"
+    ],
+    "estimated_seconds": 0,
+    "cost_note": "模型调用费用取决于输入大小和生成报告长度"
+  },
+  "media": {
+    "gif": "media/demo.gif",
+    "poster": "media/poster.png",
+    "source_video": "media/demo.mp4",
+    "run_id": "insrun_f2a7139b444c",
+    "recorded_at": "2026-11-04T16:05:35+00:00",
+    "recording_kind": "actual_run",
+    "public": true
+  },
+  "evidence": {
+    "run_id": "insrun_f2a7139b444c",
+    "verified": true,
+    "license_verified": true,
+    "acceptance_result": "[PASS] Output directory exists\n[PASS] At least one output file | Found 1 JSON, 1 MD\n[PASS] Found diagnostic JSON output | art_6f79e6a2c1f6-商机诊断结果.json\n[PASS] Contains risk/stagnant list | Found 10 items\n[PASS] Risks include opportunity ID or evidence references\n[PASS] Forecast field exists\n[PASS] Closed Lost opportunities excluded from forecast\n[PASS] Contains next actions/recommendations\n[PASS] References opportunity IDs from input | Found 10 references\n[PASS] Includes timestamp or follow-up references\n\n============================================================\nResults: 10/10 checks passed"
+  }
+}

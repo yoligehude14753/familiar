@@ -1,0 +1,11 @@
+name: agent_self_report_auditor
+title: Agent自报核验器
+description: 核对Agent关于任务完成的自述与对应版本的真实运行证据及独立判据；用户要求核验完成声明、证据冲突或评审受自述影响时使用。
+category: Work and knowledge
+include_in_prompt: false
+builtin: false
+ui_title_zh: Agent自报核验器
+ui_title_en: Agent self-report auditor
+ui_summary_zh: 我逐条对照完成自述、可追溯运行证据和独立判据，并标明无法核实之处。
+ui_summary_en: I compare completion claims with traceable run evidence and independent criteria, marking anything that cannot be verified.
+status: active

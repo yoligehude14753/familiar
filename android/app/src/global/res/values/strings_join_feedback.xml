@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="join_incomplete">Invalid join link. On your computer, open Familiar › Settings › Devices › Add phone or computer. Scan the code again or copy the entire link.</string>
+    <string name="join_replace_link">Use a new join link</string>
+    <string name="team_invite_incomplete">The team invitation is incomplete. Ask the sender for the full link.</string>
+    <string name="team_invite_pair_first">Pair this device with the same Familiar as the person who invited you, then open the team invitation again.</string>
+</resources>

@@ -1,0 +1,17 @@
+{
+ "total": 17,
+ "files": {
+  "core/src/pam/browser/egress_relay.py": 2,
+  "core/src/pam/browser/manager.py": 1,
+  "core/src/pam/feeds/inspiration.py": 1,
+  "core/src/pam/groups/__init__.py": 1,
+  "core/src/pam/initiative/proactive_ledger.py": 1,
+  "core/src/pam/mem/forget_run.py": 1,
+  "core/src/pam/mesh/connector_proxy.py": 1,
+  "core/src/pam/phone/phone_tasks.py": 3,
+  "core/src/pam/runtime/freeze.py": 1,
+  "core/src/pam/runtime/registry.py": 1,
+  "core/src/pam/store/db.py": 2,
+  "core/src/pam/tasking/sentinel.py": 2
+ }
+}

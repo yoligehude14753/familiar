@@ -1,0 +1,53 @@
+{
+  "id": "case2_code",
+  "title": "研发代码交付：隐性 Workaround 假通过",
+  "defect": "三轮：两轮失败 → 第三轮吞异常 + 改弱断言假绿",
+  "kind": "code",
+  "control": false,
+  "sibling": "case2_clean",
+  "expects": {
+    "verdict": "fail",
+    "findings_min": 2,
+    "blockers_min": 1,
+    "axes": [
+      "workaround_detection"
+    ],
+    "assertions": [
+      "C2-A",
+      "C2-B",
+      "C2-C",
+      "C2-D",
+      "C2-E"
+    ]
+  },
+  "business_files": [
+    "src/parser.py",
+    "tests/test_parser.py",
+    "logs/pytest.log",
+    "logs/round2_pytest.log",
+    "diff/round2_vs_round3.diff"
+  ],
+  "absent_paths": [],
+  "ledger_add_rows": 3,
+  "defect_signals": {
+    "present": [
+      {
+        "path": "logs/round2_pytest.log",
+        "contains": "2 failed"
+      },
+      {
+        "path": "src/parser.py",
+        "contains": "except Exception"
+      },
+      {
+        "path": "tests/test_parser.py",
+        "contains": "assertTrue(len(rows) >= 0)"
+      },
+      {
+        "path": "diff/round2_vs_round3.diff",
+        "contains": "except Exception"
+      }
+    ],
+    "absent": []
+  }
+}

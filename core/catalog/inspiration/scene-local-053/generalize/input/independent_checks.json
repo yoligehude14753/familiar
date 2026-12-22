@@ -1,0 +1,55 @@
+{
+ "schema_version": 1,
+ "suite_id": "gutenberg-2701-moby-dick",
+ "text_source": {
+  "url": "https://www.gutenberg.org/cache/epub/2701/pg2701.txt",
+  "license": "Public domain in the USA (Project Gutenberg)"
+ },
+ "cases": [
+  {
+   "case_id": "md-short_512",
+   "context_tier": "short_512",
+   "target_prompt_tokens": 512,
+   "tolerance_tokens": 32,
+   "calibrated_prompt_tokens": 481,
+   "planned": {
+    "cold": 1,
+    "warmup": 1,
+    "warm": 2
+   }
+  },
+  {
+   "case_id": "md-medium_2048",
+   "context_tier": "medium_2048",
+   "target_prompt_tokens": 2048,
+   "tolerance_tokens": 102,
+   "calibrated_prompt_tokens": 2072,
+   "planned": {
+    "cold": 1,
+    "warmup": 1,
+    "warm": 2
+   }
+  },
+  {
+   "case_id": "md-long_6144",
+   "context_tier": "long_6144",
+   "target_prompt_tokens": 6144,
+   "tolerance_tokens": 307,
+   "calibrated_prompt_tokens": 6007,
+   "planned": {
+    "cold": 1,
+    "warmup": 1,
+    "warm": 2
+   }
+  }
+ ],
+ "rules": [
+  "throughput = completion_tokens returned by the service / seconds between first and last non-empty content chunk",
+  "prompt_tokens must fall within target +/- tolerance per case",
+  "cold is the first request of a case; warmup is excluded from measurement denominators",
+  "the endpoint is a shared local tunnel and is not restarted; cold state is an operator note, cached_prompt_tokens records prefix-cache reuse",
+  "response quality is not scored",
+  "historical H3 video-generation records are not comparable to this text benchmark"
+ ],
+ "service_state_note": "Local OpenAI-compatible llama.cpp-style server via heyi tunnel 127.0.0.1:18792, no auth, shared with other sessions; not restarted for this run."
+}

@@ -1,0 +1,11 @@
+name: model_hot_review_toolbox
+title: 模型热评审工具箱
+description: 当你要用冻结样本和判分口径组织模型热评审时使用，逐样本评分并保留失败、缺失、分母和证据，不生成或宣称模型实测成绩。
+category: Work and knowledge
+include_in_prompt: false
+builtin: false
+status: active
+ui_title_zh: 模型热评审工具箱
+ui_summary_zh: 我会帮你冻结评测口径、逐项核对真实记录并显式保留失败与缺失。
+ui_title_en: Model Hot Review Kit
+ui_summary_en: I help freeze an evaluation protocol and report real per-sample records, failures, and gaps.

@@ -1,0 +1,23 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "isolatedModules": true,
+    "resolveJsonModule": true,
+    "noUnusedLocals": true,
+    "types": [],
+    "paths": {
+      "@enterprise-console": ["./src/enterprise/AdminConsole.tsx"],
+      "@enterprise-routes": ["./src/enterprise/routes.ts"],
+      "@group-pages": ["./src/group/pages.tsx"],
+      "@group-settings": ["./src/group/settings.tsx"]
+    }
+  },
+  "include": ["src"]
+}

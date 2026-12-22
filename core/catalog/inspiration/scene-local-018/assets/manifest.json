@@ -1,0 +1,46 @@
+{
+  "id": "scene-local-018",
+  "policy": "Only independently approved public assets may enter an external demo. Local read permission does not grant redistribution.",
+  "materials": [
+    {
+      "source": "~/Documents/benchmark/native_runs/qwen35_1104_native_results.md",
+      "kind": "historical_report",
+      "use": "method_reference_only",
+      "permission": "unknown",
+      "transformations": "No source content copied or published. Method independently implemented.",
+      "redaction": "not_reviewed",
+      "public_state": "blocked",
+      "packaged_path": null
+    },
+    {
+      "source": "~/Documents/benchmark/native_runs/qwen35_1104_native_status.json",
+      "kind": "historical_native_status",
+      "use": "read_only_local_validation",
+      "permission": "unknown",
+      "transformations": "Temporary private derived report removed after validation. Receipt records only tool/input hashes and issue categories.",
+      "redaction": "not_reviewed",
+      "public_state": "blocked",
+      "packaged_path": null
+    },
+    {
+      "source": "references/work-contract.md#来源、许可与时点",
+      "kind": "native_structured_result_references",
+      "use": "read_only_local_field_checks",
+      "permission": "unknown",
+      "transformations": "Only structured score summaries inspected. No prompts, answers, responses, conversations, or upstream code redistributed.",
+      "redaction": "not_reviewed",
+      "public_state": "blocked",
+      "packaged_path": null
+    }
+  ],
+  "public_fixture": null,
+  "recording": null,
+  "gif": null,
+  "media_state": "missing",
+  "media_reason": "No accepted Familiar run to record. No synthetic GIF or substitute media created.",
+  "authored_artifacts": {
+    "permission": "authored_here",
+    "public_state": "pending_review",
+    "test_data_use": "ephemeral algorithm boundaries only, not demo or evaluation"
+  }
+}

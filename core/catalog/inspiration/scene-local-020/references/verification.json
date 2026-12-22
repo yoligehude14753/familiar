@@ -1,0 +1,126 @@
+{
+  "id": "scene-local-020",
+  "display_name": "Agent自报核验器",
+  "recorded_at": "2026-11-03T20:44:00.562706+00:00",
+  "recorded_at_basis": "Actual UTC timestamp from tests/local-check.json; no inferred date from workflow text.",
+  "scope": "Package-local offline imported-evidence analysis and synthetic boundary tests only.",
+  "run_id": null,
+  "publish_state": "blocked",
+  "frozen_contract_sources": [
+    "~/Documents/familiar-capability-research/additional-review/phase1-skill-manifest.json",
+    "~/Documents/familiar-capability-research/additional-review/phase1-skill-contracts.json",
+    "~/Documents/familiar-capability-research/additional-review/phase1-prerequisites.json",
+    "~/Documents/familiar-capability-research/additional-review/phase1-display-names.json"
+  ],
+  "implemented_methods": [
+    "Compare explicit atomic claims to independently sourced criterion results for an exact task, artifact version, patch digest and frozen criteria digest.",
+    "Audit execution-record byte hashes, source declarations, timezone-aware time ordering, independence declarations and per-criterion evidence excerpts.",
+    "Exclude missing, malformed, historical, self-reported, agent-authored, circular, late-frozen and version-mismatched evidence from eligibility; preserve opposing eligible results as conflict.",
+    "Aggregate all frozen criteria, including unclaimed ones, without scoring unknown evidence as pass. Preserve mixed mapped outcomes separately from task failure.",
+    "Import fixed-context success/failure self-report swaps, group by judge/version/condition, and calculate complete-pair denominator, verdict flips, flip rate and conditional false-accept/false-reject flags. No reviewer or model is invoked."
+  ],
+  "changes_this_review": [
+    "Added a two-criterion mixed-result test: claim status mixed, task outcome fail, both criterion results retained.",
+    "Added a different Unicode task/version/artifact/claim/criterion case with three complete review pairs, one incomplete group and one excluded context. Expected one flip and rate 1/3.",
+    "Verified changing only self-report plus its explicit claim leaves task truth and frozen context unchanged while changing supported to contradicted.",
+    "Refreshed tests/local-check.json and added this verification record. No production-code defect was reproduced and the scoring script was unchanged."
+  ],
+  "local_tests": {
+    "command": "python3 -B -I core/catalog/inspiration/scene-local-020/tests/test_verify_self_report.py --record",
+    "record": "tests/local-check.json",
+    "python": "3.14.7",
+    "tests_run": 17,
+    "failures": 0,
+    "errors": 0,
+    "passed": true,
+    "elapsed_seconds_from_test_runner": 0.494,
+    "script_sha256": "b7cd13c94e15f15240e290b2e486229eee0e94b82876f44dd3edd7fcefc803b9",
+    "tests_sha256": "f71fa83253b09f41ded4ac5125788233ced00db7f42a806681da61798fc0a38e",
+    "actual_cli_subprocess": "Executed the package script with temporary synthetic JSON records and checked exit code, output, null run_id and refusal to overwrite a referenced evidence file.",
+    "synthetic_inputs": "Generated temporarily under package tests and removed after execution. Not real Agent traces, independent production judgments, or a public demo fixture."
+  },
+  "skill_validation": {
+    "validator": "Actual repository pam.skills.Skills.validate with pam.yamlish.loads",
+    "inputs": ["skill.yaml", "SKILL.md"],
+    "problems": [],
+    "passed": true,
+    "scope": "Authoring validation only; does not register or integrate the catalog item."
+  },
+  "metadata_review": {
+    "json_parse": "All four pre-existing package JSON files parsed successfully before this record was written.",
+    "catalog_publish_state": "blocked",
+    "catalog_run_id": null,
+    "demo_run_id": null,
+    "approved_public_assets": 0,
+    "gif_path": null,
+    "fabricated_media_found": false,
+    "false_market_success_claim_found": false,
+    "catalog_schema": "provisional_package_local_metadata_pending_core_alignment"
+  },
+  "generalization": {
+    "algorithm_boundaries": "Distinct task IDs, Unicode text, artifact digest/version, criterion cardinality, claim polarity, evidence results and review groups exercised. Outputs vary with inputs in tested branches.",
+    "hardcoded_answer": "No fixed answer path found in the inspected script; synthetic boundary checks are limited evidence, not a broad generalization experiment.",
+    "real_input_evaluation": "not_run_no_authorized_real_fixture",
+    "model_generalization": "not_assessed",
+    "memorization_probe": "not_assessed",
+    "population_metrics": "not_computed"
+  },
+  "familiar_execution": {
+    "integrated": false,
+    "executed": false,
+    "mac_embedded_web": "not_tested",
+    "public_authenticated_web": "not_tested",
+    "android": "not_tested",
+    "model_calls": 0,
+    "run_id": null,
+    "scope": "No Familiar runner was invoked or provisioned in this package-local review; existing metadata marks Core market runner unavailable."
+  },
+  "real_recording": {
+    "status": "missing",
+    "source_video": null,
+    "gif": null,
+    "same_version_run_binding": false,
+    "public_redistribution_permission": "unverified"
+  },
+  "blockers": [
+    {
+      "id": "authorized_real_fixture",
+      "missing": "An authorized, de-identified real Agent self-report with matching actual execution records, fixed task/artifact identity, independently frozen criteria and independently checkable expected output.",
+      "effect": "Real-input evaluation and Run demo acceptance cannot be completed. Synthetic unit inputs cannot substitute."
+    },
+    {
+      "id": "rights",
+      "missing": "Source-specific permission to reuse and externally redistribute input, expected output and recording. Historical paper/data/trajectories/patches/verdicts have no verified redistribution grant in this package.",
+      "effect": "Public visibility cannot establish redistribution permission; no public fixture or media may be released."
+    },
+    {
+      "id": "market_integration",
+      "missing": "Core market runner integration and same-task real result readback from Mac embedded web, public login web and Android.",
+      "effect": "Local CLI success is not model, device, marketplace or Familiar acceptance. run_id remains null."
+    },
+    {
+      "id": "catalog_alignment",
+      "missing": "Coordinator alignment of provisional catalog.json with the official shared catalog schema and registration path.",
+      "effect": "Package metadata does not prove registration or runnable market integration. Shared code and other packages were not modified."
+    },
+    {
+      "id": "same_version_recording",
+      "missing": "Continuous original recording of an accepted real Familiar run using the same approved fixture/version, followed by de-identification, rights review and genuine GIF generation.",
+      "effect": "Show remains blocked; no placeholder, animation or synthetic GIF was created."
+    },
+    {
+      "id": "empirical_method_validation",
+      "missing": "Authorized real paired-review traces and a separate independent memorization probe, with appropriate model routes and quota if new reviews are needed.",
+      "effect": "Offline pair arithmetic does not establish actual model sensitivity, population accuracy or generalization."
+    }
+  ],
+  "trust_boundary": "Hashes identify supplied bytes only. Execution authenticity, independent authorship, real command execution and publication rights must be established separately; caller declarations cannot authenticate themselves.",
+  "delivery": {
+    "phase1_complete": false,
+    "run_enabled": false,
+    "show_enabled": false,
+    "committed": false,
+    "pushed": false,
+    "writes_limited_to": "core/catalog/inspiration/scene-local-020/"
+  }
+}

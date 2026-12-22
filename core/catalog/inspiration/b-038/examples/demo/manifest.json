@@ -1,0 +1,25 @@
+{
+  "id": "b-038-cabin-scene",
+  "version": "1.0.0",
+  "status": "package_ready",
+  "prompt": "按 fixtures/request.md、reference-sketch.png 与 scene-spec.json 建草坪小木屋低模场景，交付按英文名分节点的 GLB（米、Y 轴向上、门朝 +Z）和 1:100 毫米单体打印 STL，附检查报告。",
+  "files": [
+    "fixtures/request.md",
+    "fixtures/reference-sketch.png",
+    "fixtures/scene-spec.json"
+  ],
+  "expected": [
+    "GLB 读回有 ground、house_body、roof、chimney、door、window_1、window_2、fence 共 8 个命名节点，颜色与请求十六进制值一致，金属度 0",
+    "每个部件闭合，三角形总数不超过 5000",
+    "屋顶实测坡度 30 度落在 25 到 35 度，烟囱顶高出屋脊不少于 0.6m，独立算出屋脊高 2.5 + 1.5 tan30 + 0.12/cos30 = 3.505m",
+    "打印 STL 为单个闭合实体，底板 120 x 100mm，薄于 1mm 的部件加厚到 1mm，底板加厚到 2mm 并逐项记录"
+  ],
+  "acceptance": "所有尺寸、节点名、颜色和闭合性从导出的 GLB 与 STL 读回检查，与请求或独立计算一致才通过。查看器与转台未生成，不得声称已交付。",
+  "restrictions": [
+    "建模器只覆盖本规格的房体、人字顶、烟囱、门窗板和栅栏部件类型",
+    "不生成网页查看器与转台动图",
+    "未实物打印"
+  ],
+  "estimated_seconds": 60,
+  "cost_note": "本机 CPU 数秒，无GPU、无浏览器渲染。"
+}

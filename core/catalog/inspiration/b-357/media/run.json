@@ -1,0 +1,75 @@
+{
+  "catalog_id": "b-357",
+  "run_id": "insrun_b7facf799f28",
+  "session_id": "ses_c42573786799",
+  "status": "succeeded",
+  "error": "产物已生成，尚未按 fixture.acceptance 验收",
+  "outputs": [
+    {
+      "artifact_id": "art_4e3896d85c08",
+      "title": "clip 01",
+      "kind": "mp4",
+      "created_at": 1793817059781,
+      "file": {
+        "name": "clip-01.mp4",
+        "ext": "mp4",
+        "mime": "video/mp4",
+        "size": 627067,
+        "mtime": 1793816966807,
+        "url": "/v1/artifacts/art_4e3896d85c08/file",
+        "viewer": ""
+      }
+    },
+    {
+      "artifact_id": "art_2c406d5722e8",
+      "title": "clip 01",
+      "kind": "srt",
+      "created_at": 1793817059783,
+      "file": {
+        "name": "clip-01.srt",
+        "ext": "srt",
+        "mime": "application/x-subrip",
+        "size": 162,
+        "mtime": 1793816966813,
+        "url": "/v1/artifacts/art_2c406d5722e8/file",
+        "viewer": ""
+      }
+    },
+    {
+      "artifact_id": "art_b68376e002b2",
+      "title": "clips",
+      "kind": "json",
+      "created_at": 1793817059784,
+      "file": {
+        "name": "clips.json",
+        "ext": "json",
+        "mime": "application/json",
+        "size": 1126,
+        "mtime": 1793816966897,
+        "url": "/v1/artifacts/art_b68376e002b2/file",
+        "viewer": ""
+      }
+    }
+  ],
+  "elapsed_seconds": 170,
+  "recorded_at": "2026-11-05T02:31:05+0800",
+  "recording_kind": "actual_run",
+  "video": "demo.mp4",
+  "model": [
+    "qwen3.8-flash-next-gyro-gyro-s"
+  ],
+  "gif": "demo.gif",
+  "poster": "poster.png",
+  "edit": {
+    "segments_seconds": [
+      [
+        0.0,
+        173.6
+      ]
+    ],
+    "kept_seconds": 173.6,
+    "gif_speedup": 34.72,
+    "gif_bytes": 219336,
+    "edit": "只剪掉模型处理中的静止等待段，画面未改动"
+  }
+}

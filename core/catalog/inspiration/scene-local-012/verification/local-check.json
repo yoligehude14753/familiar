@@ -1,0 +1,14 @@
+{
+  "schema": "rtl-local-check-receipt.v1",
+  "checked_at": "2026-11-03T21:32:30.282549+00:00",
+  "command": "python3 -I core/catalog/inspiration/scene-local-012/scripts/verify_local.py --receipt core/catalog/inspiration/scene-local-012/verification/local-check.json",
+  "test_scope": "synthetic algorithm boundary tests only; not a demo fixture, RTL simulation, model evaluation, or Familiar run",
+  "tests_run": 10,
+  "failures": 0,
+  "errors": 0,
+  "process_exit_code": 0,
+  "familiar_run_id": null,
+  "run_id": null,
+  "publish_state": "blocked",
+  "publishable": false
+}

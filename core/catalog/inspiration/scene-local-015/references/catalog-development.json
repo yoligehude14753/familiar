@@ -1,0 +1,62 @@
+{
+  "id": "scene-local-015",
+  "name": "具身控制试验场",
+  "package": "embodied_action_preflight",
+  "category": "Work and knowledge",
+  "market_category": "知识工作",
+  "one_job": "评测世界模型或具身控制的任务行为",
+  "entry": "SKILL.md",
+  "descriptor": "skill.yaml",
+  "local_entry": "scripts/check_action_plan.py",
+  "package_state": "implemented_static_preflight",
+  "readiness": "research_only",
+  "publish_state": "blocked",
+  "run_id": null,
+  "familiar_integration": "not_connected",
+  "catalog_schema": "provisional_pending_coordinator_alignment",
+  "method": {
+    "candidate": "matrix-game-3.0",
+    "lane": "wm_action_intervention",
+    "scope": "action mapping, action-frame contract, static plan/source-hash checks, unexecuted result fields",
+    "scoring": "not_implemented_pending_independent_labels_and_scorer",
+    "sources": "references/sources.json"
+  },
+  "dependencies": {
+    "python": ">=3.10",
+    "runtime_packages": [],
+    "local": ["caller-provided plan JSON", "caller-provided interface audit JSON"],
+    "optional": ["authorized source snapshot for hash verification"],
+    "model_execution": "not_implemented",
+    "shared_market_runner": "missing"
+  },
+  "fixture": {
+    "state": "missing",
+    "public_input": null,
+    "expected_checklist": null,
+    "manifest": "examples/demo/manifest.json",
+    "boundary_tests": "tests/test_action_plan.py",
+    "boundary_tests_are_demo": false
+  },
+  "media": {
+    "state": "missing",
+    "recording": null,
+    "gif": null,
+    "asset_manifest": "assets/manifest.json"
+  },
+  "demo": {"run_enabled": false, "show_enabled": false, "run_id": null},
+  "local_verification": {
+    "record": "verification/local-check.json",
+    "real_template_report": "verification/template-preflight-rerun.json",
+    "kind": "static_preflight_and_algorithm_boundary_tests_only",
+    "familiar_run_id": null
+  },
+  "blockers": [
+    "No authorized redistributable fixed initial observation, prompt, hashes, attribution and de-identification approval.",
+    "Upstream source snapshot is unavailable locally; audit metadata is not a source verification or license.",
+    "Template controls remain unresolved and no frozen manifest exists.",
+    "No independent future-state/event labels or dedicated Matrix action correctness scorer.",
+    "No new model execution, per-rollout evidence, latency/resource data or remote resource scheduling and run authorization.",
+    "Core market runner and common Mac/web/Android task submission/result retrieval are not connected.",
+    "No accepted same-version Familiar run, continuous recording or licensed demo GIF."
+  ]
+}

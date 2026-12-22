@@ -1,0 +1,182 @@
+[
+  {
+    "name": "d1200x800 card: 卡片内出现 <video> + 播放键，没有〔打开〕",
+    "ok": false,
+    "note": "卡里没有 <video>\n\n0 !== 1\n"
+  },
+  {
+    "name": "d1200x800 card: 没点就读到首帧（海报），竖屏 1080x1920",
+    "ok": false,
+    "note": "page.waitForFunction: Timeout 60000ms exceeded."
+  },
+  {
+    "name": "d1200x800 card: 版式（完整在视口内、高度封顶、9:16、居中）",
+    "ok": false,
+    "note": "locator.scrollIntoViewIfNeeded: Timeout 30000ms exceeded.\nCall log:\n  - waiting for locator('.pw-card').filter({ hasText: '24 秒' }).first().locator('.iv')\n"
+  },
+  {
+    "name": "d1200x800 card: 点播放 → 原地播（currentTime 前进，不跳页 / 不开新页 / 不下载）",
+    "ok": false,
+    "note": "locator.click: Timeout 30000ms exceeded.\nCall log:\n  - waiting for locator('.pw-card').filter({ hasText: '24 秒' }).first().locator('.iv-play')\n"
+  },
+  {
+    "name": "d1200x800 card: 视频请求都是 Range → 206，没有整文件 200",
+    "ok": false,
+    "note": "card：没有取过这个视频的 /file?inline=1"
+  },
+  {
+    "name": "d1200x800 card: 播过之后「已处理」在后台记了，重进页面卡上仍是播放器",
+    "ok": false,
+    "note": "重进后卡上没有播放器\n\n0 !== 1\n"
+  },
+  {
+    "name": "d1200x800 chat: 成片内嵌，其余 7 个文件折叠成「过程文件 7 个」",
+    "ok": false,
+    "note": "成片没内嵌\n\n0 !== 1\n"
+  },
+  {
+    "name": "d1200x800 chat: 成片版式（竖屏 9:16 居中不出界）",
+    "ok": false,
+    "note": "page.waitForFunction: Timeout 60000ms exceeded."
+  },
+  {
+    "name": "d1200x800 chat: 点开「过程文件」展开成 8 张文件卡，再点收起",
+    "ok": false,
+    "note": "locator.click: Timeout 30000ms exceeded.\nCall log:\n  - waiting for locator('.msg').filter({ hasText: '成片 15 秒版在下面' }).first().locator('.proc-fold-head')\n"
+  },
+  {
+    "name": "d1200x800 chat: 点播放 → 原地播，Range → 206，不跳页",
+    "ok": false,
+    "note": "locator.click: Timeout 30000ms exceeded.\nCall log:\n  - waiting for locator('.msg').filter({ hasText: '成片 15 秒版在下面' }).first().locator('.iv-play')\n"
+  },
+  {
+    "name": "d1200x800 control: 只有一个文件的消息不折叠（没有成片）",
+    "ok": true,
+    "note": ""
+  },
+  {
+    "name": "d1200x800 control: 横屏 webm 内嵌，16:9 居中",
+    "ok": false,
+    "note": "Expected values to be strictly equal:\n\n0 !== 1\n"
+  },
+  {
+    "name": "d1024x680 card: 卡片内出现 <video> + 播放键，没有〔打开〕",
+    "ok": false,
+    "note": "卡里没有 <video>\n\n0 !== 1\n"
+  },
+  {
+    "name": "d1024x680 card: 没点就读到首帧（海报），竖屏 1080x1920",
+    "ok": false,
+    "note": "page.waitForFunction: Timeout 60000ms exceeded."
+  },
+  {
+    "name": "d1024x680 card: 版式（完整在视口内、高度封顶、9:16、居中）",
+    "ok": false,
+    "note": "locator.scrollIntoViewIfNeeded: Timeout 30000ms exceeded.\nCall log:\n  - waiting for locator('.pw-card').filter({ hasText: '24 秒' }).first().locator('.iv')\n"
+  },
+  {
+    "name": "d1024x680 card: 点播放 → 原地播（currentTime 前进，不跳页 / 不开新页 / 不下载）",
+    "ok": false,
+    "note": "locator.click: Timeout 30000ms exceeded.\nCall log:\n  - waiting for locator('.pw-card').filter({ hasText: '24 秒' }).first().locator('.iv-play')\n"
+  },
+  {
+    "name": "d1024x680 card: 视频请求都是 Range → 206，没有整文件 200",
+    "ok": false,
+    "note": "card：没有取过这个视频的 /file?inline=1"
+  },
+  {
+    "name": "d1024x680 card: 播过之后「已处理」在后台记了，重进页面卡上仍是播放器",
+    "ok": false,
+    "note": "重进后卡上没有播放器\n\n0 !== 1\n"
+  },
+  {
+    "name": "d1024x680 chat: 成片内嵌，其余 7 个文件折叠成「过程文件 7 个」",
+    "ok": false,
+    "note": "成片没内嵌\n\n0 !== 1\n"
+  },
+  {
+    "name": "d1024x680 chat: 成片版式（竖屏 9:16 居中不出界）",
+    "ok": false,
+    "note": "page.waitForFunction: Timeout 60000ms exceeded."
+  },
+  {
+    "name": "d1024x680 chat: 点开「过程文件」展开成 8 张文件卡，再点收起",
+    "ok": false,
+    "note": "locator.click: Timeout 30000ms exceeded.\nCall log:\n  - waiting for locator('.msg').filter({ hasText: '成片 15 秒版在下面' }).first().locator('.proc-fold-head')\n"
+  },
+  {
+    "name": "d1024x680 chat: 点播放 → 原地播，Range → 206，不跳页",
+    "ok": false,
+    "note": "locator.click: Timeout 30000ms exceeded.\nCall log:\n  - waiting for locator('.msg').filter({ hasText: '成片 15 秒版在下面' }).first().locator('.iv-play')\n"
+  },
+  {
+    "name": "d1024x680 control: 只有一个文件的消息不折叠（没有成片）",
+    "ok": true,
+    "note": ""
+  },
+  {
+    "name": "d1024x680 control: 横屏 webm 内嵌，16:9 居中",
+    "ok": false,
+    "note": "Expected values to be strictly equal:\n\n0 !== 1\n"
+  },
+  {
+    "name": "m390x844 card: 卡片内出现 <video> + 播放键，没有〔打开〕",
+    "ok": false,
+    "note": "卡里没有 <video>\n\n0 !== 1\n"
+  },
+  {
+    "name": "m390x844 card: 没点就读到首帧（海报），竖屏 1080x1920",
+    "ok": false,
+    "note": "page.waitForFunction: Timeout 60000ms exceeded."
+  },
+  {
+    "name": "m390x844 card: 版式（完整在视口内、高度封顶、9:16、居中）",
+    "ok": false,
+    "note": "locator.scrollIntoViewIfNeeded: Timeout 30000ms exceeded.\nCall log:\n  - waiting for locator('.pw-card').filter({ hasText: '24 秒' }).first().locator('.iv')\n"
+  },
+  {
+    "name": "m390x844 card: 点播放 → 原地播（currentTime 前进，不跳页 / 不开新页 / 不下载）",
+    "ok": false,
+    "note": "locator.click: Timeout 30000ms exceeded.\nCall log:\n  - waiting for locator('.pw-card').filter({ hasText: '24 秒' }).first().locator('.iv-play')\n"
+  },
+  {
+    "name": "m390x844 card: 视频请求都是 Range → 206，没有整文件 200",
+    "ok": false,
+    "note": "card：没有取过这个视频的 /file?inline=1"
+  },
+  {
+    "name": "m390x844 card: 播过之后「已处理」在后台记了，重进页面卡上仍是播放器",
+    "ok": false,
+    "note": "重进后卡上没有播放器\n\n0 !== 1\n"
+  },
+  {
+    "name": "m390x844 chat: 成片内嵌，其余 7 个文件折叠成「过程文件 7 个」",
+    "ok": false,
+    "note": "成片没内嵌\n\n0 !== 1\n"
+  },
+  {
+    "name": "m390x844 chat: 成片版式（竖屏 9:16 居中不出界）",
+    "ok": false,
+    "note": "page.waitForFunction: Timeout 60000ms exceeded."
+  },
+  {
+    "name": "m390x844 chat: 点开「过程文件」展开成 8 张文件卡，再点收起",
+    "ok": false,
+    "note": "locator.click: Timeout 30000ms exceeded.\nCall log:\n  - waiting for locator('.msg').filter({ hasText: '成片 15 秒版在下面' }).first().locator('.proc-fold-head')\n"
+  },
+  {
+    "name": "m390x844 chat: 点播放 → 原地播，Range → 206，不跳页",
+    "ok": false,
+    "note": "locator.click: Timeout 30000ms exceeded.\nCall log:\n  - waiting for locator('.msg').filter({ hasText: '成片 15 秒版在下面' }).first().locator('.iv-play')\n"
+  },
+  {
+    "name": "m390x844 control: 只有一个文件的消息不折叠（没有成片）",
+    "ok": true,
+    "note": ""
+  },
+  {
+    "name": "m390x844 control: 横屏 webm 内嵌，16:9 居中",
+    "ok": false,
+    "note": "Expected values to be strictly equal:\n\n0 !== 1\n"
+  }
+]

@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "revision": "demo-thresholds-2026-11-04",
+  "declared_by": "package author for the public demo, not an upstream PicoRV32 requirement",
+  "thresholds": [
+    {"id": "R1", "metric": "fmax", "subject": "xc7k70t-fbg676-3", "operator": ">=", "value": 450, "unit": "MHz"},
+    {"id": "R2", "metric": "fmax", "subject": "xcvu065-ffvc1517-2-e", "operator": ">=", "value": 500, "unit": "MHz"},
+    {"id": "R3", "metric": "slice_luts", "subject": "PicoRV32 (regular)", "operator": "<=", "value": 915, "unit": "LUT"},
+    {"id": "R4", "metric": "slice_luts", "subject": "PicoRV32 (large)", "operator": "<=", "value": 2048, "unit": "LUT"},
+    {"id": "R5", "metric": "slice_registers", "subject": "PicoRV32 (small)", "operator": "<=", "value": 450, "unit": "FF"}
+  ]
+}

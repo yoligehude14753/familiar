@@ -1,0 +1,146 @@
+{
+ "id": "b-125",
+ "name": "家电排障顾问",
+ "package_state": "adapter_boundary_tests_passed",
+ "schema_version": 1,
+ "fixture": null,
+ "media": null,
+ "evidence": {
+  "run_id": null,
+  "verified": false,
+  "license_verified": false,
+  "acceptance_result": "缺获准型号说明书与实际案例、素材和字体许可及同版本 Familiar 执行实录。"
+ },
+ "entry": {
+  "id": "b-125",
+  "version": "1.0.0",
+  "name": "家电排障顾问",
+  "summary": "依据症状和对应说明书逐步整理安全排障与维修交接。",
+  "market_category": "生活健康",
+  "tags": [
+   "家电",
+   "排障"
+  ],
+  "icon": "wrench",
+  "skill_ref": "appliance_troubleshooting_advisor",
+  "source": [
+   {
+    "url": "references/source-and-run-contract.md",
+    "license": "unknown"
+   }
+  ],
+  "publish_state": "retired",
+  "one_job": "根据家电症状和说明书引导安全分支排查",
+  "inputs": [
+   "用户明确选择的家电型号、症状和错误代码",
+   "用户提供且核对过的对应型号说明书信息",
+   "用户逐步回答及危险信号状态"
+  ],
+  "outputs": [
+   "来源可追溯的检查记录与用户原答",
+   "尚未排除的可能原因及未决问题",
+   "危险时停止提示与维修交接信息"
+  ],
+  "workflow": [
+   "确认型号症状和危险信号",
+   "核对用户指定的说明书内容",
+   "一次提出一个安全观察问题",
+   "依据用户回答更新未决分支",
+   "停止条件出现时交由专业人员",
+   "生成带来源和不确定性的交接记录"
+  ],
+  "execution": {
+   "kind": "local_cli",
+   "script": "scripts/triage.py",
+   "command": [
+    "python3",
+    "-I",
+    "core/catalog/inspiration/b-125/scripts/triage.py",
+    "--input",
+    "CASE.json",
+    "--out",
+    "REPORT.json"
+   ],
+   "contract": "references/source-and-run-contract.md",
+   "familiar_verified": false
+  },
+  "not_promised": [
+   "不替代专业维修，不诊断具体故障，不保证修复",
+   "不拆机、不做带电或高压测试、不提供燃气设备操作指引",
+   "不读取未授权文件、不联网、不控制设备",
+   "本地适配器和历史材料不代表 Familiar 集成验证通过"
+  ]
+ },
+ "prerequisites": [
+  {
+   "id": "python",
+   "type": "runtime",
+   "required": true,
+   "description": "Python 3.10+安全分支记录",
+   "command": "python3",
+   "setup": "配置Python运行环境"
+  },
+  {
+   "id": "case",
+   "type": "material",
+   "required": true,
+   "description": "用户核实的型号症状、危险信号、逐步回答及说明书引用JSON",
+   "accepts": [
+    ".json"
+   ],
+   "setup": "上传获准案例与对应型号说明书章节"
+  },
+  {
+   "id": "manual",
+   "type": "material",
+   "required": true,
+   "description": "对应型号且许可允许处理的说明书",
+   "accepts": [
+    ".pdf",
+    ".txt"
+   ],
+   "setup": "提供对应型号说明书及可引用页码"
+  }
+ ],
+ "execution_requirements": {
+  "execution_location": "mac",
+  "runtime": [
+   "Python 3.10+ standard library",
+   "用户自行提供并核实的 UTF-8 case JSON",
+   "对应型号说明书和可引用页码或章节"
+  ],
+  "connections": [],
+  "network_required": false,
+  "android_access": "not used; no phone operation",
+  "external_dependencies": []
+ },
+ "unverified_fixture": {
+  "status": "blocked_pending_material_permission",
+  "demo_manifest": "examples/demo/manifest.json",
+  "run_evidence": null,
+  "generalization": {
+   "status": "blocked_pending_authorized_materials_and_review",
+   "available_materials": "Historical generalization inputs exist externally, but individual permission is unknown; none are copied or run.",
+   "records_created": 0
+  }
+ },
+ "unverified_media": {
+  "show_demo": null,
+  "show_state": "blocked",
+  "reason": "Historical preview was not verified as continuous capture, current-version execution, or cleared for public redistribution."
+ },
+ "validation": {
+  "adapter": "scripts/triage.py",
+  "tests": "core/tests/test_inspiration_b_125.py",
+  "boundary_test_evidence": "examples/demo/runs/boundary-tests.json",
+  "boundary_test_status": "passed",
+  "familiar_verified": false,
+  "authorized_fixture_run": false
+ },
+ "blockers": [
+  "Specific historical materials have unknown redistribution permission in prerequisite records.",
+  "Manual PDF embedded system-font redistribution rights are unresolved.",
+  "No authorized real input set or permitted fixture run is available.",
+  "No same-version Familiar integration run or continuous recording exists."
+ ]
+}

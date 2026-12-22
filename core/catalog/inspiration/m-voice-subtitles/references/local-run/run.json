@@ -1,0 +1,67 @@
+{
+  "date": "2026-11-04",
+  "cwd": "core/catalog/inspiration/m-voice-subtitles",
+  "commands": [
+    {
+      "cmd": "python3 -I scripts/voice_subtitles.py --plan fixtures/narration.json --font fixtures/NotoSansCJKsc-Regular-voice-subset.ttf --output-dir references/local-run --name onboarding-excerpt",
+      "exit_code": 0
+    },
+    {
+      "cmd": "python3 -I scripts/check_output.py --plan fixtures/narration.json --output-dir references/local-run",
+      "exit_code": 0
+    }
+  ],
+  "tools": {
+    "ffmpeg": "8.1.2 /opt/homebrew/bin/ffmpeg (no drawtext or libass, captions burned as Pillow PNG overlays)",
+    "say": "macOS say, Reed (中文（中国大陆）) rate 170",
+    "python": "3.14 with Pillow 12.2.0"
+  },
+  "expected_independent": {
+    "rule": "cue1 starts at HEAD 1.0s, gap 0.25s on the same picture, 1.2s on a picture change, total = last cue end + TAIL 1.5s",
+    "checks": {
+      "cue1_start": 1.0,
+      "cue5_start": "cue4_end 10.292 + 1.2 = 11.492",
+      "total": "20.408 + 1.5 = 21.908",
+      "loudness": "-14 +-1 LUFS, peak <= -1 dBFS",
+      "voice_over_bed": ">= 18 dB"
+    }
+  },
+  "actual": {
+    "operation": "voice_music_subtitles",
+    "video": "onboarding-excerpt.mp4",
+    "srt": "captions.srt",
+    "total": 21.908,
+    "video_duration": 21.908,
+    "cues": 7,
+    "integrated_lufs": -14.7,
+    "true_peak_dbfs": -1.9,
+    "ducking": {
+      "bed_under_speech_db": -41.61,
+      "bed_in_picture_gap_db": -32.54,
+      "voice_lufs": -22.3
+    },
+    "voice": "Reed (中文（中国大陆）)",
+    "familiar_run": false
+  },
+  "check": true,
+  "inputs": {
+    "fixtures/NotoSansCJKsc-Regular-voice-subset.ttf": "296243e82804133cf5d9a64959bc676a89216fec9356a13d8a21f508ace57963",
+    "fixtures/OFL-NotoSansCJK.txt": "6a73f9541c2de74158c0e7cf6b0a58ef774f5a780bf191f2d7ec9cc53efe2bf2",
+    "fixtures/bgm-store-guitar.wav": "3d90df78d4515894fd64dd2876d7c651b36a38e44a12353c2c4ef582186a7478",
+    "fixtures/narration.json": "944e3494803c1d346eec7f08e12935cacea260f4b75c60054478917e4d43678b",
+    "fixtures/pics/pic1-open.png": "863958cb5723097f2a84a87d4740dc9830da5467dbc3e5202c86573b51046bec",
+    "fixtures/pics/pic2-espresso.png": "d708215adccd86aa8e884898be87703244ef9337390a18901d74d71796f24e8f"
+  },
+  "outputs": {
+    "references/local-run/bgm-ducked.wav": "4d1408f5b23bec50def9507041a741de9705ac76e3b682ee9351c2481e4f2d1e",
+    "references/local-run/captions.srt": "872afdf3367bc2a9cd80d38e8e12496267bf0ceef88c513e217ec9b4c561480c",
+    "references/local-run/check.json": "1484b7f9565d478c38cd14c11884b1db89f51a0a8188a050e595999df801dfd1",
+    "references/local-run/frame-cue6.png": "5ee74c100ff0e55d6a734c4e33f938df73ce8ae0e2b2d7f0ff22daa18413c737",
+    "references/local-run/onboarding-excerpt.mp4": "9ed1426d2c39838a3c9ad12aed7e4679d921ccdc0c3256412f783548bae61cba",
+    "references/local-run/report.json": "968a47146d4855557ebfc03bdcfc6537cf949d1e50ec1a183d46f321f2488ebd",
+    "references/local-run/stdout.json": "3f586c3831300c4bad3172d8b6c2bcc9c3bc0cc892521f7c8a2affcffac7ff58",
+    "references/local-run/timeline.json": "064c4612d346049c6a5e41a5c5eb2619b77bc461886bf704561c416dec6c1e6a",
+    "references/local-run/voice.wav": "b9156474dae867b9b33dc862b3b73934cf72a9384874102183e07ce3b4b0e8d6"
+  },
+  "familiar_run": false
+}

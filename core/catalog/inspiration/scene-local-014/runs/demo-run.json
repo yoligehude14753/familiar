@@ -1,0 +1,18 @@
+{
+  "catalog_id": "scene-local-014",
+  "request_id": "scene-local-014-c0ce0657e3bf",
+  "run_id": "insrun_2a8b4f5169a9",
+  "session_id": "ses_096277ed4d95",
+  "status": "needs_user",
+  "error": "产物已生成，尚未按 fixture.acceptance 验收",
+  "outputs": [
+    "art_1b9677125ebe"
+  ],
+  "downloaded": [
+    {
+      "artifact_id": "art_1b9677125ebe",
+      "path": "~/.pam-kb-demo/runs/scene-local-014/art_1b9677125ebe-scene-local-014-audit-report.json",
+      "bytes": 9459
+    }
+  ]
+}

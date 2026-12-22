@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Device notifications settings page (Settings > Services > Device notifications). -->
+<resources>
+    <string name="dn_title">Device notifications</string>
+    <string name="dn_blocked">Notification reading is off, tap to turn on</string>
+    <string name="dn_connect">Connect</string>
+    <string name="dn_go_settings">Continue in System Settings</string>
+    <string name="dn_access">Notification access</string>
+    <string name="dn_granted">Granted</string>
+    <string name="dn_not_granted">Not granted</string>
+    <string name="dn_open_settings">Open Settings</string>
+    <string name="dn_check_again">Check Again</string>
+    <string name="dn_scope_title">%1$s can access notifications</string>
+    <string name="dn_scope_all">From all apps</string>
+    <string name="dn_scope_selected">From selected apps</string>
+    <string name="dn_bg">Can\'t run reliably in the background?</string>
+    <string name="dn_bg_hint">Because of system limits, %1$s may not receive notifications reliably in the background. Complete this setting to fix it.</string>
+    <string name="dn_battery">Turn off battery optimization</string>
+    <string name="dn_autostart">Allow auto-start</string>
+    <string name="dn_disconnected">Device notifications disconnected. Turn off notification access in System Settings yourself.</string>
+    <string name="dn_your_device">Your Device</string>
+    <string name="dn_access_title">Allow notification access?</string>
+    <string name="dn_access_title_short">Notification access</string>
+    <string name="dn_access_body">To read and act on your notifications, %1$s needs notification listener access. You will be taken to System Settings.</string>
+    <string name="dn_continue">Continue</string>
+    <string name="dn_consent_body_agent">The agent will use and save information from your notifications, including new ones later.</string>
+    <string name="dn_consent_hint">You\'ll grant this in System Settings, then come back here to finish connecting.</string>
+    <string name="dn_keepalive">Keep running in background</string>
+    <string name="dn_keepalive_intro">To keep receiving notifications with the screen off or in the background, turn on these settings.</string>
+    <string name="dn_battery_sub">Power saving can put %1$s to sleep. Add %1$s to the battery optimization allowlist.</string>
+    <string name="dn_autostart_sub">Let %1$s restart if it gets closed</string>
+    <string name="dn_autostart_none_fmt">Couldn\'t open the auto-start settings. In System Settings → Apps → %1$s, find \"Auto-start\" or \"Run in background\" and turn it on.</string>
+    <string name="dn_set">Done</string>
+    <string name="dn_not_set">Not set</string>
+    <string name="dn_run_bg">Run in background</string>
+    <string name="dn_sys">System permission</string>
+    <string name="dn_disconnect">Disconnect</string>
+    <string name="dn_view">View</string>
+    <string name="dn_reconnect">Reconnect</string>
+</resources>

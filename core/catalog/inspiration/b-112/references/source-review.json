@@ -1,0 +1,93 @@
+{
+  "catalog_id": "b-112",
+  "display_name": "演示文稿设计师",
+  "review_date": "2026-11-04",
+  "scope": "source_review_only",
+  "status": "existing_fixture_located_public_code_migration_blocked",
+  "frozen_requirements": {
+    "root": "~/Documents/familiar-capability-research",
+    "entries_read_in_full": ["additional-review/phase1-skill-manifest.json#skills[id=b-112]", "additional-review/phase1-skill-contracts.json#skills[id=b-112]", "additional-review/phase1-prerequisites.json#skills[id=b-112]", "additional-review/phase1-display-names.json#names[id=b-112]"],
+    "file_sha256": {
+      "additional-review/development-batches.json": "653268535a4818ed0efe9b1a4a4a2468fe835ed6c0154ea92bd8daecd33f4869",
+      "additional-review/phase1-skill-manifest.json": "33a7980168625a373d6c9ad180f4d30494cb2b6f2087f010ee875c77aa51aeff",
+      "additional-review/phase1-skill-contracts.json": "2d5af3f46ec8268297344d5eff55e21f9501965c47bfe0c01854d33ddf1f6478",
+      "additional-review/phase1-prerequisites.json": "1dcb2bbed428adc5ebc8008f4c876df406c8ae7e033e4e6bd9fa0a1222cd96b5",
+      "additional-review/phase1-display-names.json": "06490fd4280caa21a995abd78599c7e8727c334cd6fb683d654f1acd7defad4a",
+      "PHASE1_PRODUCT_PLAN.md": "b01db654580663f23741bdb0c03dc0bf25aea72f8219fef83dec9abbe701ed40",
+      "PHASE1_ENGINEERING_PLAN.md": "d85db04942d1bf6cc9b38356c926787ae309253496a778e0cd9d4b690597946e"
+    },
+    "acceptance": ["文本和图表可编辑", "无裁切/字体缺失", "原稿数字不改变"],
+    "product_boundary": "冻结契约标basic，通用PPT与内置产物能力重叠，按灵感任务模板复用，不能冒称独有高级引擎"
+  },
+  "method_sources_read": [
+    {"path": "~/.agents/skills/pptx/SKILL.md", "sha256": "fef8eead6fad0416f15f617336e4ac75f68d841ba910c9bb9e74de7e8a6603f7", "finding": "html2pptx、OOXML编辑/模板填充、缩略图流程，是方法文档，不是业务输入，不能直接随包复制"},
+    {"path": "~/.agents/skills/pptx/LICENSE.txt", "sha256": "79f6d8f5b427252fa3b1c11ecdbdb6bf610b944f7530b4de78f770f38741cfaa", "finding": "Proprietary，明确禁止复制、派生及分发"},
+    {"path": "~/.workbuddy/plugins/marketplaces/codebuddy-plugins-official/plugins/pptx/SKILL.md", "sha256": "e5b0df918cbe9d62508b3cf808d73899633f82fc19f6258a25ef9f0de7e62125", "finding": "独立pptx skill，指向编辑/生成参考，宣称原生PPTX，须核其自身许可"},
+    {"path": "~/.workbuddy/plugins/marketplaces/codebuddy-plugins-official/plugins/pptx/LICENSE.txt", "sha256": "79f6d8f5b427252fa3b1c11ecdbdb6bf610b944f7530b4de78f770f38741cfaa", "finding": "与Agents pptx同一限制性许可证，不可因在插件市场就认为开源"},
+    {"path": "~/.workbuddy/plugins/marketplaces/cb_teams_marketplace/plugins/ppt-implement/skills/ppt-implement/SKILL.md", "sha256": "a0afa005258ceb40bcf886617975db708eb797ca9505a10652c3162e2dd70b99", "finding": "先写HTML slide-N.js，依赖预配置前端与5173服务，最后Export PPTX。Phase9固定输出生成完成不能作验收事实"},
+    {"path": "~/.workbuddy/plugins/marketplaces/cb_teams_marketplace/plugins/ppt-implement/skills/ppt-implement/scripts/export-ppt.js", "sha256": "4a2e0df0564a50a969be5b4412c8def2d7f0ff143414650de39e6c6863612c53", "finding": "参数pluginRoot projectDir，要求docs/project.json project_type=ppt和frontend/src/slides，写index.html、artifacts/.pptx_version，执行yarn build/build:slides，调用export/html2pptx.js，删除dist-slides。构建/导出catch可能吞错，不能只看exit=0。整工程副作用大，不作为最小复用入口"},
+    {"path": "~/.workbuddy/plugins/marketplaces/codebuddy-plugins-official/plugins/ppt-writer/skills/ppt-design/SKILL.md", "sha256": "731716d41fba1a82a27b946325636bf6510dfde0cc194a6a3e6bc16d5bcc4f3e", "finding": "配色/字体/布局建议与检查清单，无独立生成器或真实输入"},
+    {"path": "~/.workbuddy/plugins/marketplaces/codebuddy-plugins-official/plugins/ppt-writer/skills/content-generation/SKILL.md", "sha256": "bc1fe33f0e0605305c7f65f7c2c4fdf7285f2ac81e0d07b3e940361895569b6c", "finding": "SCQA/讲稿/大纲写作建议；示例量化故事不是事实输入"},
+    {"path": "~/.codex/plugins/cache/openai-primary-runtime/presentations/26.1025.11240", "exists": false, "finding": "冻结路径失效，已查相邻明确版本目录"},
+    {"path": "~/.codex/plugins/cache/openai-primary-runtime/presentations/26.1026.10807/skills/presentations/SKILL.md", "sha256": "7abcc85f66d28c019963374cea7249c290803e6e64d214f6cd0473bc17559230", "finding": "相邻安装版存在，默认Spaces、显式文件输出走local PPTX；@oai/artifact-tool，非python-pptx。它不是原冻结版本，未证明有适合 Familiar 分发的许可证，不复制"},
+    {"path": "~/.qoder/plugins/cache/qoder-marketplace/Presentations/0.1.2/skills/pptx/SKILL.md", "sha256": "eb094bf5163b3fed30820a0fd3a1c24d4172254cc381dfd19371f5214f30ee09", "finding": "本机Qoder PageSpec/MCP工作流，begin_deck/set_plan/put_page/apply_ops/check_deck/save_document；不运行或搬整套runtime，第三方字体许可不能扩大为Qoder引擎许可"},
+    {"path": "~/.qoder/plugins/cache/qoder-marketplace/Presentations/0.1.2/runtime/THIRD_PARTY_NOTICES.txt", "sha256": "d418dd988288d20da335be0404636c6ea2df2314312ea85bb795e419bc2edd16", "inspection": "仅第190-314行的前项尾部与Carlito字体OFL段已读，用于核字体，不代表审阅全部runtime或许可"},
+    {"path": "~/Documents/试用期转正-本机产物对照清单.md", "sha256": "f45e545c35e34242e50df987461b87a433d8fc4d04713342a396585351b0348b", "inspection": "已读前100行，Office历史记录说原始产物目录未定位。没有把这份索引当做汇报业务输入"}
+  ],
+  "historical_demo_root": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/qd-pptx-from-notes",
+  "demo_files_read": [
+    {"relative_to_demo_root": "entry.json", "sha256": "3d8a9604eabe1904f52dc3e6adcba93eff1913307e4651267960a6adaf39c713", "role": "historical_contract"},
+    {"relative_to_demo_root": "provenance.md", "sha256": "321ef6b669b57e8175ba4fc41f8f82a5a7c3d0f4927b4e4f99d01475703fc005", "role": "rights_evidence", "finding": "work-log/progress自制、品牌人名厂商金额全部虚构、可对外；answer_key内部。Qoder及Codex模板仅内部参考"},
+    {"relative_to_demo_root": "_make_materials.py", "sha256": "87c4079ad8ab5a4709289189aa09a229045f53bb8d37b4dcfc7dc17679031c09", "role": "generation_evidence_not_executed", "finding": "固定ROWS和LOG生成当前数据，非真实客户信息。本轮不运行、不新造样本"},
+    {"relative_to_demo_root": "materials/work-log-w6.md", "sha256": "7c76e9d6014b697dbc52d634b9c1e7b6b68b078de199d0f1d1e76ce3a3663018", "role": "actual_input", "finding": "完整64行已读，栗子咖啡W6项目流水，含延期、风险、方案A/B、费用、负责人、待确认预算与应剔除无关事项"},
+    {"relative_to_demo_root": "materials/progress.csv", "sha256": "4ceb5a94472bbe224c7e8ad51bacaf89af23179e35bb90c2be4c885503eee897", "role": "actual_input", "finding": "UTF-8 BOM，8条数据11列，W1-W8。W6计划85%、实际77%，W7/W8无实际值，不能补为0或预测"},
+    {"relative_to_demo_root": "output/_scripts/build_deck.py", "sha256": "a35034664493da75047188e21c2dac441d44dc7412252680d51989685294df9d", "role": "narrow_execution_source", "finding": "--materials DIR，--out FILE。生成8页PPTX含原生CategoryChartData/表格/备注。CSV数值动态，所有项目人名、日期、事实文字多数硬编码，log只是assert十个固定字符串，不能宣称对任意记录泛化"},
+    {"relative_to_demo_root": "output/check.py", "sha256": "8851f6907f8a4f3db8ed3d62707978ef63c72264e66781ef2c1ab0e43c8960e4", "role": "validation_source", "finding": "--materials DIR --out DIR --no-render，读回8页、图表、备注和数字，固定文件名launch-review.pptx。VISUAL字典存旧人工通过，运行仍直接追加为通过；stdout失败不导致非零退出。不能把重跑71/71或73/73当新目检"},
+    {"relative_to_demo_root": "output/launch-review.pptx", "sha256": "ea5f0603b1925ac1eaa6de16118ae3b85457f0ebae8bf6f5e5af3d8c2df0beb5", "role": "actual_historical_output", "inspection": "只读ZIP/XML，8 slide parts、1 native chart part、8 note parts；所有页a:t文字已读，W6的77%/85%、22缺陷、3P1、386人/1043订单/97.4%真实在文件。原生结构存在不等于已在PowerPoint实改验证"},
+    {"relative_to_demo_root": "output/launch-review.pdf", "sha256": "cce981ca0bab1bd8523e3c1d761889c8d4e02d4e5cdbab074117a998f675387f", "role": "historical_render", "inspection": "只核hash/size，未逐页读取PDF或本次重新渲染"},
+    {"relative_to_demo_root": "output/check-report.md", "sha256": "03161c87c7c06de3636004c0dd6e90711972ce0ac126e566b1de35b8c8ab0dca", "role": "historical_result", "finding": "旧73/73、600秒、1882字，不是当前 Familiar 验收"},
+    {"relative_to_demo_root": "run.md", "sha256": "8ec2e05828acb552e03746f2a242a60e711882a5b410deb8353aa5f977e46e39", "role": "historical_run_record"},
+    {"relative_to_demo_root": "verify.md", "sha256": "a24c44f34523ce1d17e65eef793785c2c01c2f85854bf1aa4168484117405c8d", "role": "historical_independent_review", "finding": "旧目检及剩余瑕疵：77%标签与75%网格线、中西文空格、字体选择问题。不移植为新运行通过"},
+    {"relative_to_demo_root": "answer_key.json", "sha256": "1f564754a041698c6cb211429a910d40e89c6df790895a46d2cd786bbcb80f22", "role": "internal_expected_not_runtime_input"},
+    {"relative_to_demo_root": "requirements.txt", "sha256": "696ad19da6638c312a29f89de051141b433f46800414e8de7738408ededd2118", "role": "dependency_pins", "finding": "python-pptx==1.0.2、lxml==6.1.3、pillow==13.0.0。渲染另需soffice/poppler及系统字体"},
+    {"relative_to_demo_root": "materials/fonts/OFL-Carlito.txt", "sha256": "54b6081232b40546e4c0ba2e80557517a4d43775be3e8479a52f06baa4955350", "role": "font_license_full_text_read"},
+    {"relative_to_demo_root": "materials/vendor/fonts/OFL.txt", "sha256": "6a73f9541c2de74158c0e7cf6b0a58ef774f5a780bf191f2d7ec9cc53efe2bf2", "role": "font_license_full_text_read", "finding": "OFL正文存在但没有版权头。若分发Noto子集，需要补确切原字体版权证据和modified font name合规核对"},
+    {"relative_to_demo_root": "preview/demo.gif", "sha256": "cf280d7cb973d15f3b9b9aa6084ada8acb27983fcfafe7fa40331e772830a7aa", "role": "unverified_historical_preview", "inspection": "只核hash/size。制作脚本未在本条output/_scripts定位，design.md搜索命中计划为输入文本+逐页渲染图+仿备注视图，不认定为连续执行实录"}
+  ],
+  "public_alternative_source_review": {
+    "url": "https://github.com/addsumtech/slides_maker",
+    "origin": "冻结prerequisites中的slides-maker市场描述明确指向此仓库",
+    "access_method": "gh api and gh repo view, read-only, no checkout/download/install",
+    "observed_head": "f7316d1c399235823e78b01b6d547897f6dcdbc4",
+    "skill_path": "skills/slide-maker/SKILL.md",
+    "skill_git_blob": "9c310aa53166e45e6a6a25fe7286ee981f26cc71",
+    "skill_content_sha256": "738f656d5f174fd279ceab00694599cc5cc2b26628991c8784df37bd26164625",
+    "inspection_scope": "读取了API内容及开头工作契约，输出316KB被截断，未声称全部正文/脚本已审。Git tree列明deckkit.py、lint_deck.py、render_deck.py等存在，未运行或审完，不能当已验证生产入口",
+    "license": {"spdx": "MIT", "root_and_skill_license_git_blob": "c5ac16186ff95cebec2b5d6b080934d4eaacddff", "evidence": "根LICENSE与skills/slide-maker/LICENSE相同。Copyright (c) 2026 Leo-Lyu. 允许使用、复制、修改和分发软件及文档，要求保留版权与许可文本", "material_scope": "仓库代码MIT不自动证明照片/字体/用户论文/客户样例可再分发。未挑选新数据或照片"}
+  },
+  "license_review": {
+    "restricted_skill_code": {"status": "do_not_copy_or_derive_for_distribution", "exact_evidence": "Agents与WorkBuddy pptx/LICENSE.txt lines 16-21: may not extract/retain outside Services, reproduce/copy except authorized temporary copies, create derivative works, distribute/sublicense/transfer", "decision": "只引用路径和必要事实，不搬SKILL正文、脚本、母版或素材到 Familiar 包"},
+    "other_local_engines": {"status": "unverified_distribution_license", "decision": "CodeBuddy ppt-implement/ppt-writer、本机Codex presentations、Qoder runtime未在本轮查明代码分发许可。字体THIRD_PARTY_NOTICES不替代引擎许可证。不整体迁移"},
+    "historical_data": {"evidence": "qd-pptx-from-notes/provenance.md:5-6与_make_materials.py固定LOG/ROWS", "permitted_scope_from_record": "work-log-w6.md和progress.csv是已有自制虚构素材且记录可对外，可作为同样例输入候选。保留虚构声明，不把人名和数值转为真实客户事实", "source_code_scope": "build_deck/check没有显式开源许可证，本机适配候选与公开分发分开核权"},
+    "fonts": {"license": "SIL OFL 1.1", "evidence": "Carlito版权头列tyPoland Lukasz Dziedzic及Reserved Font Name Carlito，OFL条件2要求随分发附版权和许可证，条件3限制修改版使用保留名。Noto子集provenance说保留原name表，其OFL文件无版权头", "decision": "优先系统字体，仅写字体名到PPTX。若随包分发二进制，核原字体版权、保留名/子集修改命名及完整OFL，不把字体许可扩大到Qoder代码"},
+    "recording": {"status": "not_verified_as_real_run", "decision": "历史GIF不作为当前Run/Show证据，需 Familiar 实际运行、编辑验证、真实录屏"}
+  },
+  "specified_actual_inputs": {
+    "directory": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/qd-pptx-from-notes/materials",
+    "files": ["work-log-w6.md", "progress.csv"],
+    "method_and_input_separation": "README/许可证/技能说明是方法和权利证据，真实汇报任务只读这两个业务文件。answer_key单独给核对者，不当模型输入。字体是运行依赖，不是项目事实。"
+  },
+  "production_reuse_recommendation": {
+    "entrypoint": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/qd-pptx-from-notes/output/_scripts/build_deck.py",
+    "method": "仅以历史8页案例做可编辑PPTX机制验证。保留原生CategoryChartData、表格、timed notes及逐点回读机制。把硬编码叙事、人名、日期、目标值改成结构化用户材料映射，未提供处保留待确认，不能照抄旧文本后声称泛化。长期实现优先 Familiar 已有文档能力或后续核完的MIT项目最小模块，不能整工程注入",
+    "parameters": {"build": ["--materials DIR", "--out PPTX_FILE"], "check": ["--materials DIR", "--out OUTPUT_DIR", "--no-render optional"]},
+    "suggested_build_command_not_executed": "\"$PYTHON_WITH_PPTX\" -I ~/Documents/pam-wt-inspiration/inspiration/catalog/demos/qd-pptx-from-notes/output/_scripts/build_deck.py --materials ~/Documents/pam-wt-inspiration/inspiration/catalog/demos/qd-pptx-from-notes/materials --out \"$RUN_OUTPUT/launch-review.pptx\"",
+    "suggested_validation_command_not_executed": "\"$PYTHON_WITH_PPTX_PIL\" -I ~/Documents/pam-wt-inspiration/inspiration/catalog/demos/qd-pptx-from-notes/output/check.py --materials ~/Documents/pam-wt-inspiration/inspiration/catalog/demos/qd-pptx-from-notes/materials --out \"$RUN_OUTPUT\" --no-render",
+    "validation_limit": "--no-render只做内容/结构子集且仍加入旧VISUAL通过，不能视为新视觉验收。脚本末尾不按失败退出，必须检查报告里的失败行；生产适配应去掉旧VISUAL或标未审。之后渲染逐页目检，实际修改文本与chart数据再保存重开证明可编辑，核原文数字与备注来源",
+    "expected_for_unchanged_fixture": {"slides": 8, "native_charts": 1, "notes": 8, "total_note_seconds": 600, "latest_actual_completion": "77%", "latest_plan": "85%", "future_actual_points": "W7/W8 empty, not zero"}
+  },
+  "blockers": ["未写适配或执行当前 Familiar 运行", "限制性pptx技能不能复制或派生分发", "其他本机引擎分发权未核清，旧Codex版本缺失", "历史build_deck和check含固定业务事实及旧人工通过，不能当通用技能", "Noto子集版权头和保留名规则待核，若不分发字体可用系统字体解除这部分依赖", "缺新输入泛化、真实PowerPoint编辑/渲染验收及对应实录"],
+  "unverified_source_urls": ["https://cursor.com/docs/grok-bot/use-cases", "https://api.skillhub.cn/user_f9ab891e/666-v2", "https://api.skillhub.cn/user_741c61d8/ai-ppt-skill", "https://api.skillhub.cn/laoxi/ppt-craft-master", "https://api.skillhub.cn/user_3b34947d/ppt-generator-skill", "https://api.skillhub.cn/user_f486c577/slides-maker"],
+  "unverified_url_note": "本轮未获取这些服务实现/接口或素材权利，保留冻结线索而非当可用连接器。已用冻结描述给出的GitHub仓库核对slides-maker代码许可。",
+  "actions_performed": "本机源码、业务输入、历史PPTX ZIP/XML只读检查与hash，GitHub只读许可/目录/契约读取，本JSON写入。未安装依赖、执行构建/导出/录制、创建替代数据或提交git。"
+}

@@ -1,0 +1,1000 @@
+{
+  "_generated": "身份字段（含 mac-keychain.services 与 verify 段的 label / 数据目录 / 端口）由 ops/ci/gen_identity_assets.py 按 profiles/*.toml 生成，不要手改：改身份去改配置档再重跑生成器；步骤顺序 / op / patterns 仍是本文件手写的，改结构请连同生成器一起改。`overlay` 记生成口径（none = 仓库里的投影；路径 = 发布机上用覆盖层补全过的产物，不进仓库），`_uncovered` 列的是覆盖层还没补的身份字段（那些字段的唯一性与清理范围都没被判定）。",
+  "overlay": "none",
+  "_uncovered": [
+    "internal 的 mac.gov.bundle_id = @inject:mac_gov_bundle_id",
+    "internal 的 mac.gov.launchd_label = @inject:mac_gov_launchd_label",
+    "internal 的 windows.gov.app_id = @inject:windows_gov_app_id",
+    "internal 的 windows.gov.nsis_guid = @inject:windows_gov_nsis_guid"
+  ],
+  "_about": "Familiar 彻底删除的清单（唯一一份）：`npx @yoliyoli/familiar uninstall`（cli/）和 Core 的 machine.uninstall（core/src/pam/datalife/uninstall.py）都按这里的步骤顺序执行。改这里之后跑 `node cli/scripts/sync-data.mjs` 同步 cli/data 里的副本，core/tests/test_uninstall_manifest.py 守着两份一致。 app_level: true 的步骤是桌面 App 自己的东西（安装包、钥匙串、协议注册、App 用户数据），machine.uninstall 不动它们，只有 `familiar uninstall` 做。",
+  "version": 1,
+  "ports": [
+    18820,
+    18840,
+    18860,
+    18861,
+    18870,
+    18871
+  ],
+  "relay_default": "https://relay.yoliyoli.uk",
+  "groups": {
+    "identity": [
+      "credentials",
+      "relay",
+      "share",
+      "logout"
+    ],
+    "storage": [
+      "data",
+      "backup"
+    ],
+    "engine": [
+      "engine-by-familiar"
+    ]
+  },
+  "vars": {
+    "_about": "~ 与 ${HOME} 是用户目录；${APPDATA} ${LOCALAPPDATA} ${USERPROFILE} ${TMP} 只在 Windows 有意义；${XDG_CONFIG_HOME} 没设置就是 ~/.config；${SYS_APPS} 是 /Applications，${SYS_TMP} 是 /tmp（环境变量 FAMILIAR_SYS_APPS / FAMILIAR_SYS_TMP 可换，测试用）",
+    "mac_apps": [
+      "${SYS_APPS}/Familiar 治理版.app",
+      "~/Applications/Familiar 治理版.app",
+      "${SYS_APPS}/Familiar 正式版.app",
+      "~/Applications/Familiar 正式版.app",
+      "${SYS_APPS}/Familiar Official.app",
+      "~/Applications/Familiar Official.app",
+      "${SYS_APPS}/Familiar.app",
+      "~/Applications/Familiar.app",
+      "${SYS_APPS}/Familiar Global.app",
+      "~/Applications/Familiar Global.app",
+      "${SYS_APPS}/Puse.app",
+      "~/Applications/Puse.app",
+      "${SYS_APPS}/Puse Global.app",
+      "~/Applications/Puse Global.app",
+      "${SYS_APPS}/Puse 正式版.app",
+      "~/Applications/Puse 正式版.app",
+      "${SYS_APPS}/Puse Official.app",
+      "~/Applications/Puse Official.app",
+      "${SYS_APPS}/Puse治理版.app",
+      "~/Applications/Puse治理版.app",
+      "${SYS_APPS}/Puse Parallel.app",
+      "~/Applications/Puse Parallel.app"
+    ],
+    "mac_bundle_ids": [
+      "app.familiar.mac",
+      "app.familiar.mac.global",
+      "dev.yoli.pam.mac",
+      "dev.yoli.pam.mac.global",
+      "app.puse.mac",
+      "app.puse.mac.global"
+    ]
+  },
+  "steps": [
+    {
+      "id": "share-revoke",
+      "group": "share",
+      "op": "share_revoke",
+      "platforms": [
+        "darwin",
+        "linux",
+        "win32"
+      ],
+      "core": true
+    },
+    {
+      "id": "relay-unclaim",
+      "group": "relay",
+      "op": "relay_unclaim",
+      "platforms": [
+        "darwin",
+        "linux",
+        "win32"
+      ],
+      "core": true,
+      "data_dirs": [
+        "~/.pam-gov",
+        "~/.familiar-official",
+        "~/.familiar-official-global",
+        "~/.pam-solo",
+        "~/.pam-par",
+        "~/.puse-official",
+        "~/.puse-official-global",
+        "~/.pam-own",
+        "~/.pam-core"
+      ]
+    },
+    {
+      "id": "device-logout",
+      "group": "logout",
+      "op": "device_logout",
+      "platforms": [
+        "darwin",
+        "linux",
+        "win32"
+      ],
+      "core": true
+    },
+    {
+      "id": "mac-launchd",
+      "group": "service",
+      "op": "launchd_remove",
+      "platforms": [
+        "darwin"
+      ],
+      "labels": [
+        {
+          "label": "app.familiar.core",
+          "plist": "~/Library/LaunchAgents/app.familiar.core.plist"
+        },
+        {
+          "label": "app.familiar.core.global",
+          "plist": "~/Library/LaunchAgents/app.familiar.core.global.plist"
+        },
+        {
+          "label": "uk.yoliyoli.pam-solo",
+          "plist": "~/Library/LaunchAgents/uk.yoliyoli.pam-solo.plist"
+        },
+        {
+          "label": "app.puse.core",
+          "plist": "~/Library/LaunchAgents/app.puse.core.plist"
+        },
+        {
+          "label": "app.puse.core.global",
+          "plist": "~/Library/LaunchAgents/app.puse.core.global.plist"
+        },
+        {
+          "label": "uk.yoliyoli.pam-core",
+          "plist": "~/Library/LaunchAgents/uk.yoliyoli.pam-core.plist"
+        }
+      ]
+    },
+    {
+      "id": "mac-kill",
+      "group": "service",
+      "op": "kill_match",
+      "platforms": [
+        "darwin"
+      ],
+      "patterns": [
+        {
+          "args": "Resources/Core/run-core",
+          "own": "core-tree"
+        },
+        {
+          "args": "pam.cli serve",
+          "own": "data-dir"
+        },
+        {
+          "args": "caffeinate -i -w",
+          "own": "caffeinate-of-own-pid"
+        },
+        {
+          "args": "familiar.cli serve",
+          "own": "data-dir"
+        }
+      ],
+      "own_roots": [
+        "${SYS_APPS}/Familiar 治理版.app",
+        "~/Applications/Familiar 治理版.app",
+        "${SYS_APPS}/Familiar 正式版.app",
+        "~/Applications/Familiar 正式版.app",
+        "${SYS_APPS}/Familiar Official.app",
+        "~/Applications/Familiar Official.app",
+        "${SYS_APPS}/Familiar.app",
+        "~/Applications/Familiar.app",
+        "${SYS_APPS}/Familiar Global.app",
+        "~/Applications/Familiar Global.app",
+        "${SYS_APPS}/Puse.app",
+        "~/Applications/Puse.app",
+        "${SYS_APPS}/Puse Global.app",
+        "~/Applications/Puse Global.app",
+        "${SYS_APPS}/Puse 正式版.app",
+        "~/Applications/Puse 正式版.app",
+        "${SYS_APPS}/Puse Official.app",
+        "~/Applications/Puse Official.app",
+        "${SYS_APPS}/Puse治理版.app",
+        "~/Applications/Puse治理版.app",
+        "${SYS_APPS}/Puse Parallel.app",
+        "~/Applications/Puse Parallel.app"
+      ]
+    },
+    {
+      "id": "linux-systemd",
+      "group": "service",
+      "op": "systemd_remove",
+      "platforms": [
+        "linux"
+      ],
+      "units": [
+        "pam-core-own.service",
+        "pam-core.service",
+        "familiar-backup.timer",
+        "familiar-backup.service"
+      ]
+    },
+    {
+      "id": "linux-kill",
+      "group": "service",
+      "op": "kill_match",
+      "match_data_dir": true,
+      "platforms": [
+        "linux"
+      ],
+      "patterns": [
+        {
+          "args": "pam-own/core/.venv/bin/pam serve",
+          "own": "data-dir"
+        },
+        {
+          "args": "pam.cli serve",
+          "own": "data-dir"
+        },
+        {
+          "args": "pam serve --host",
+          "own": "data-dir"
+        }
+      ]
+    },
+    {
+      "id": "linux-linger",
+      "group": "service",
+      "op": "linger_disable",
+      "platforms": [
+        "linux"
+      ],
+      "unless_other_enabled_units": true
+    },
+    {
+      "id": "win-kill",
+      "group": "service",
+      "op": "kill_match",
+      "platforms": [
+        "win32"
+      ],
+      "patterns": [
+        {
+          "args": "core-keeper.js",
+          "own": "core-tree"
+        },
+        {
+          "args": "pam.cli*serve*",
+          "own": "data-dir"
+        },
+        {
+          "args": "SetThreadExecutionState",
+          "own": "core-tree"
+        }
+      ],
+      "own_roots": [
+        "${LOCALAPPDATA}/Programs/FamiliarGov",
+        "${LOCALAPPDATA}/Programs/FamiliarOfficial",
+        "${LOCALAPPDATA}/Programs/FamiliarOfficialGlobal",
+        "${LOCALAPPDATA}/Programs/Familiar",
+        "${LOCALAPPDATA}/Programs/FamiliarPar",
+        "${LOCALAPPDATA}/Programs/puse-windows",
+        "${LOCALAPPDATA}/Programs/puseofficial-windows",
+        "${LOCALAPPDATA}/Programs/puseofficialglobal-windows",
+        "${LOCALAPPDATA}/Programs/pusegov-windows",
+        "${LOCALAPPDATA}/Programs/pusepar-windows"
+      ]
+    },
+    {
+      "id": "port-holder",
+      "group": "service",
+      "op": "kill_port",
+      "platforms": [
+        "darwin",
+        "linux",
+        "win32"
+      ],
+      "only_if_command_matches": [
+        "pam",
+        "Familiar",
+        "familiar",
+        "run-core",
+        "core-keeper"
+      ],
+      "ports": [
+        18820,
+        18840,
+        18860,
+        18861,
+        18870,
+        18871
+      ]
+    },
+    {
+      "id": "engine-by-familiar",
+      "group": "engine",
+      "op": "engine_remove",
+      "platforms": [
+        "darwin",
+        "linux",
+        "win32"
+      ],
+      "marker": "familiar-install.json",
+      "marker_dirs": [
+        "~/.local/share/strata",
+        "${LOCALAPPDATA}/Strata"
+      ],
+      "launchd": {
+        "label": "uk.yoliyoli.pam-engine",
+        "plist": "~/Library/LaunchAgents/uk.yoliyoli.pam-engine.plist"
+      },
+      "run_value": {
+        "key": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run",
+        "name": "com.yoliyoli.familiar.engine"
+      },
+      "systemd": {
+        "unit": "strata.service",
+        "require_text": "Familiar 自动安装"
+      }
+    },
+    {
+      "id": "mac-lsregister",
+      "group": "integration",
+      "op": "lsregister_unregister",
+      "platforms": [
+        "darwin"
+      ],
+      "apps": [
+        "${SYS_APPS}/Familiar 治理版.app",
+        "~/Applications/Familiar 治理版.app",
+        "${SYS_APPS}/Familiar 正式版.app",
+        "~/Applications/Familiar 正式版.app",
+        "${SYS_APPS}/Familiar Official.app",
+        "~/Applications/Familiar Official.app",
+        "${SYS_APPS}/Familiar.app",
+        "~/Applications/Familiar.app",
+        "${SYS_APPS}/Familiar Global.app",
+        "~/Applications/Familiar Global.app",
+        "${SYS_APPS}/Puse.app",
+        "~/Applications/Puse.app",
+        "${SYS_APPS}/Puse Global.app",
+        "~/Applications/Puse Global.app",
+        "${SYS_APPS}/Puse 正式版.app",
+        "~/Applications/Puse 正式版.app",
+        "${SYS_APPS}/Puse Official.app",
+        "~/Applications/Puse Official.app",
+        "${SYS_APPS}/Puse治理版.app",
+        "~/Applications/Puse治理版.app",
+        "${SYS_APPS}/Puse Parallel.app",
+        "~/Applications/Puse Parallel.app"
+      ],
+      "app_level": true
+    },
+    {
+      "id": "win-protocol",
+      "group": "integration",
+      "op": "reg_delete_tree",
+      "platforms": [
+        "win32"
+      ],
+      "keys": [
+        "HKCU\\Software\\Classes\\familiar-gov",
+        "HKCU\\Software\\Classes\\familiar-official",
+        "HKCU\\Software\\Classes\\familiar-official-global",
+        "HKCU\\Software\\Classes\\familiar",
+        "HKCU\\Software\\Classes\\familiar-par",
+        "HKCU\\Software\\Classes\\puse",
+        "HKCU\\Software\\Classes\\puseofficial",
+        "HKCU\\Software\\Classes\\puseofficialglobal",
+        "HKCU\\Software\\Classes\\pusegov",
+        "HKCU\\Software\\Classes\\pusepar"
+      ],
+      "app_level": true
+    },
+    {
+      "id": "win-autostart",
+      "group": "integration",
+      "op": "reg_delete_value",
+      "platforms": [
+        "win32"
+      ],
+      "values": [
+        {
+          "key": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run",
+          "name": "app.familiar.windows"
+        },
+        {
+          "key": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run",
+          "name": "app.familiar.windows"
+        },
+        {
+          "key": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run",
+          "name": "app.familiar.windows.core"
+        },
+        {
+          "key": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run",
+          "name": "app.familiar.windows.core"
+        },
+        {
+          "key": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run",
+          "name": "app.familiar.windows.global"
+        },
+        {
+          "key": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run",
+          "name": "app.familiar.windows.global"
+        },
+        {
+          "key": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run",
+          "name": "app.familiar.windows.global.core"
+        },
+        {
+          "key": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run",
+          "name": "app.familiar.windows.global.core"
+        },
+        {
+          "key": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run",
+          "name": "com.yoliyoli.familiar"
+        },
+        {
+          "key": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run",
+          "name": "com.yoliyoli.familiar"
+        },
+        {
+          "key": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run",
+          "name": "com.yoliyoli.familiar.core"
+        },
+        {
+          "key": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run",
+          "name": "com.yoliyoli.familiar.core"
+        },
+        {
+          "key": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run",
+          "name": "org.example.familiar.par"
+        },
+        {
+          "key": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run",
+          "name": "org.example.familiar.par"
+        },
+        {
+          "key": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run",
+          "name": "org.example.familiar.par.core"
+        },
+        {
+          "key": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run",
+          "name": "org.example.familiar.par.core"
+        },
+        {
+          "key": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run",
+          "name": "app.puse.windows"
+        },
+        {
+          "key": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run",
+          "name": "app.puse.windows"
+        },
+        {
+          "key": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run",
+          "name": "app.puse.windows.core"
+        },
+        {
+          "key": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run",
+          "name": "app.puse.windows.core"
+        },
+        {
+          "key": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run",
+          "name": "app.puse.windows.global"
+        },
+        {
+          "key": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run",
+          "name": "app.puse.windows.global"
+        },
+        {
+          "key": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run",
+          "name": "app.puse.windows.global.core"
+        },
+        {
+          "key": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run",
+          "name": "app.puse.windows.global.core"
+        },
+        {
+          "key": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run",
+          "name": "org.example.puse.par"
+        },
+        {
+          "key": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run",
+          "name": "org.example.puse.par"
+        },
+        {
+          "key": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run",
+          "name": "org.example.puse.par.core"
+        },
+        {
+          "key": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run",
+          "name": "org.example.puse.par.core"
+        }
+      ]
+    },
+    {
+      "id": "mac-keychain",
+      "group": "credentials",
+      "op": "keychain_delete",
+      "platforms": [
+        "darwin"
+      ],
+      "services": [
+        "dev.yoli.pam.refresh_token",
+        "dev.yoli.pam.refresh_token.app.familiar.mac",
+        "dev.yoli.pam.refresh_token.app.familiar.mac.global",
+        "dev.yoli.pam.refresh_token.dev.yoli.pam.mac.global",
+        "dev.yoli.pam.refresh_token.app.puse.mac",
+        "dev.yoli.pam.refresh_token.app.puse.mac.global",
+        "dev.yoli.pam.vault",
+        "dev.yoli.pam.vault.app.familiar.mac",
+        "dev.yoli.pam.vault.app.familiar.mac.global",
+        "dev.yoli.pam.vault.dev.yoli.pam.mac.global",
+        "dev.yoli.pam.vault.app.puse.mac",
+        "dev.yoli.pam.vault.app.puse.mac.global"
+      ],
+      "app_level": true
+    },
+    {
+      "id": "mac-defaults",
+      "group": "credentials",
+      "op": "defaults_delete",
+      "platforms": [
+        "darwin"
+      ],
+      "domains": [
+        "app.familiar.mac",
+        "app.familiar.mac.global",
+        "dev.yoli.pam.mac",
+        "dev.yoli.pam.mac.global",
+        "app.puse.mac",
+        "app.puse.mac.global"
+      ],
+      "app_level": true
+    },
+    {
+      "id": "mac-tcc",
+      "group": "credentials",
+      "op": "tcc_reset",
+      "platforms": [
+        "darwin"
+      ],
+      "bundle_ids": [
+        "app.familiar.mac",
+        "app.familiar.mac.global",
+        "dev.yoli.pam.mac",
+        "dev.yoli.pam.mac.global",
+        "app.puse.mac",
+        "app.puse.mac.global"
+      ],
+      "app_level": true
+    },
+    {
+      "id": "win-credman",
+      "group": "credentials",
+      "op": "credman_delete",
+      "platforms": [
+        "win32"
+      ],
+      "app_level": true,
+      "match_any": [
+        "app.familiar.windows",
+        "app.familiar.windows.global",
+        "com.yoliyoli.familiar",
+        "org.example.familiar.par",
+        "app.puse.windows",
+        "app.puse.windows.global",
+        "org.example.puse.par"
+      ]
+    },
+    {
+      "id": "uv-by-familiar",
+      "group": "program",
+      "op": "uv_cleanup",
+      "platforms": [
+        "linux",
+        "darwin"
+      ],
+      "marker": "uv-installed-by-familiar",
+      "data_dirs": [
+        "~/.pam-gov",
+        "~/.familiar-official",
+        "~/.familiar-official-global",
+        "~/.pam-solo",
+        "~/.pam-par",
+        "~/.puse-official",
+        "~/.puse-official-global",
+        "~/.pam-own",
+        "~/.pam-core"
+      ],
+      "paths": [
+        "~/.local/bin/uv",
+        "~/.local/bin/uvx",
+        "~/.cache/uv"
+      ]
+    },
+    {
+      "id": "win-uninstaller",
+      "group": "program",
+      "op": "nsis_uninstall",
+      "platforms": [
+        "win32"
+      ],
+      "app_level": true,
+      "dirs": [
+        "${LOCALAPPDATA}/Programs/FamiliarGov",
+        "${LOCALAPPDATA}/Programs/FamiliarOfficial",
+        "${LOCALAPPDATA}/Programs/FamiliarOfficialGlobal",
+        "${LOCALAPPDATA}/Programs/Familiar",
+        "${LOCALAPPDATA}/Programs/FamiliarPar",
+        "${LOCALAPPDATA}/Programs/puse-windows",
+        "${LOCALAPPDATA}/Programs/puseofficial-windows",
+        "${LOCALAPPDATA}/Programs/puseofficialglobal-windows",
+        "${LOCALAPPDATA}/Programs/pusegov-windows",
+        "${LOCALAPPDATA}/Programs/pusepar-windows"
+      ],
+      "exes": [
+        "Uninstall FamiliarGov.exe",
+        "Uninstall FamiliarOfficial.exe",
+        "Uninstall FamiliarOfficialGlobal.exe",
+        "Uninstall Familiar.exe",
+        "Uninstall FamiliarPar.exe",
+        "Uninstall puse.exe",
+        "Uninstall puseofficial.exe",
+        "Uninstall puseofficialglobal.exe",
+        "Uninstall pusegov.exe",
+        "Uninstall pusepar.exe"
+      ],
+      "registry_guids": [
+        "",
+        "53b27023-8f57-4b4e-9697-20055677bc78",
+        "5574c43a-a3cc-464c-8f20-263890e3ae67",
+        "dc5d7196-f2ac-551f-bc6f-40d72c4e3154",
+        "55a9596c-b1e8-4d49-9dac-5e1ae69dada1",
+        "",
+        "",
+        "",
+        "",
+        ""
+      ],
+      "registry_keys": {
+        "uninstall": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{guid}",
+        "install": "HKCU\\Software\\{guid}"
+      }
+    },
+    {
+      "id": "data-dirs",
+      "group": "data",
+      "op": "path_remove",
+      "platforms": [
+        "darwin",
+        "linux",
+        "win32"
+      ],
+      "paths": [
+        "~/.pam-gov",
+        "~/.familiar-official",
+        "~/.familiar-official-global",
+        "~/.pam-solo",
+        "~/.pam-par",
+        "~/.puse-official",
+        "~/.puse-official-global",
+        "~/.pam-own",
+        "~/.pam-core"
+      ]
+    },
+    {
+      "id": "app-userdata",
+      "group": "data",
+      "op": "path_remove",
+      "platforms": [
+        "win32"
+      ],
+      "paths": [
+        "${APPDATA}/Familiar 治理版",
+        "${LOCALAPPDATA}/Familiar 治理版",
+        "${APPDATA}/Familiar 正式版",
+        "${LOCALAPPDATA}/Familiar 正式版",
+        "${APPDATA}/Familiar Official",
+        "${LOCALAPPDATA}/Familiar Official",
+        "${APPDATA}/Familiar",
+        "${LOCALAPPDATA}/Familiar",
+        "${APPDATA}/Familiar Parallel",
+        "${LOCALAPPDATA}/Familiar Parallel",
+        "${APPDATA}/Puse",
+        "${LOCALAPPDATA}/Puse",
+        "${APPDATA}/Puse 正式版",
+        "${LOCALAPPDATA}/Puse 正式版",
+        "${APPDATA}/Puse Official",
+        "${LOCALAPPDATA}/Puse Official",
+        "${APPDATA}/Puse治理版",
+        "${LOCALAPPDATA}/Puse治理版",
+        "${APPDATA}/Puse Parallel",
+        "${LOCALAPPDATA}/Puse Parallel"
+      ],
+      "app_level": true
+    },
+    {
+      "id": "data-legacy",
+      "group": "data",
+      "op": "path_remove",
+      "platforms": [
+        "darwin",
+        "linux",
+        "win32"
+      ],
+      "legacy": true,
+      "paths": [
+        "~/.pam"
+      ],
+      "require_any": [
+        "config.toml",
+        "pam.db",
+        "keys",
+        "secrets"
+      ]
+    },
+    {
+      "id": "mac-app-data",
+      "group": "data",
+      "op": "path_remove",
+      "platforms": [
+        "darwin"
+      ],
+      "paths": [
+        "~/Library/Application Support/FamiliarGov",
+        "~/Library/Application Support/FamiliarOfficial",
+        "~/Library/Application Support/FamiliarOfficialGlobal",
+        "~/Library/Application Support/Familiar",
+        "~/Library/Application Support/Familiar 治理版",
+        "~/Library/Application Support/Familiar 正式版",
+        "~/Library/Application Support/Familiar Official",
+        "~/Library/Application Support/Familiar Global",
+        "~/Library/Application Support/Puse",
+        "~/Library/Application Support/Puse Global",
+        "~/Library/Application Support/Puse 正式版",
+        "~/Library/Application Support/Puse Official",
+        "~/Library/Application Support/Puse治理版",
+        "~/Library/Application Support/Puse Parallel",
+        "~/Library/Application Support/app.familiar.mac",
+        "~/Library/Application Support/app.familiar.mac.global",
+        "~/Library/Application Support/dev.yoli.pam.mac",
+        "~/Library/Application Support/dev.yoli.pam.mac.global",
+        "~/Library/Application Support/app.puse.mac",
+        "~/Library/Application Support/app.puse.mac.global",
+        "~/Library/Caches/Familiar 治理版",
+        "~/Library/Caches/Familiar 正式版",
+        "~/Library/Caches/Familiar Official",
+        "~/Library/Caches/Familiar",
+        "~/Library/Caches/Familiar Global",
+        "~/Library/Caches/Puse",
+        "~/Library/Caches/Puse Global",
+        "~/Library/Caches/Puse 正式版",
+        "~/Library/Caches/Puse Official",
+        "~/Library/Caches/Puse治理版",
+        "~/Library/Caches/Puse Parallel",
+        "~/Library/Caches/app.familiar.mac",
+        "~/Library/Caches/app.familiar.mac.global",
+        "~/Library/Caches/dev.yoli.pam.mac",
+        "~/Library/Caches/dev.yoli.pam.mac.global",
+        "~/Library/Caches/app.puse.mac",
+        "~/Library/Caches/app.puse.mac.global",
+        "~/Library/Logs/Familiar 治理版",
+        "~/Library/Logs/Familiar 正式版",
+        "~/Library/Logs/Familiar Official",
+        "~/Library/Logs/Familiar",
+        "~/Library/Logs/Familiar Global",
+        "~/Library/Logs/Puse",
+        "~/Library/Logs/Puse Global",
+        "~/Library/Logs/Puse 正式版",
+        "~/Library/Logs/Puse Official",
+        "~/Library/Logs/Puse治理版",
+        "~/Library/Logs/Puse Parallel",
+        "~/Library/Logs/app.familiar.mac",
+        "~/Library/Logs/app.familiar.mac.global",
+        "~/Library/Logs/dev.yoli.pam.mac",
+        "~/Library/Logs/dev.yoli.pam.mac.global",
+        "~/Library/Logs/app.puse.mac",
+        "~/Library/Logs/app.puse.mac.global",
+        "~/Library/HTTPStorages/Familiar 治理版",
+        "~/Library/HTTPStorages/Familiar 正式版",
+        "~/Library/HTTPStorages/Familiar Official",
+        "~/Library/HTTPStorages/Familiar",
+        "~/Library/HTTPStorages/Familiar Global",
+        "~/Library/HTTPStorages/Puse",
+        "~/Library/HTTPStorages/Puse Global",
+        "~/Library/HTTPStorages/Puse 正式版",
+        "~/Library/HTTPStorages/Puse Official",
+        "~/Library/HTTPStorages/Puse治理版",
+        "~/Library/HTTPStorages/Puse Parallel",
+        "~/Library/HTTPStorages/app.familiar.mac",
+        "~/Library/HTTPStorages/app.familiar.mac.global",
+        "~/Library/HTTPStorages/dev.yoli.pam.mac",
+        "~/Library/HTTPStorages/dev.yoli.pam.mac.global",
+        "~/Library/HTTPStorages/app.puse.mac",
+        "~/Library/HTTPStorages/app.puse.mac.global",
+        "~/Library/WebKit/Familiar 治理版",
+        "~/Library/WebKit/Familiar 正式版",
+        "~/Library/WebKit/Familiar Official",
+        "~/Library/WebKit/Familiar",
+        "~/Library/WebKit/Familiar Global",
+        "~/Library/WebKit/Puse",
+        "~/Library/WebKit/Puse Global",
+        "~/Library/WebKit/Puse 正式版",
+        "~/Library/WebKit/Puse Official",
+        "~/Library/WebKit/Puse治理版",
+        "~/Library/WebKit/Puse Parallel",
+        "~/Library/WebKit/app.familiar.mac",
+        "~/Library/WebKit/app.familiar.mac.global",
+        "~/Library/WebKit/dev.yoli.pam.mac",
+        "~/Library/WebKit/dev.yoli.pam.mac.global",
+        "~/Library/WebKit/app.puse.mac",
+        "~/Library/WebKit/app.puse.mac.global",
+        "~/Library/Saved Application State/Familiar 治理版.savedState",
+        "~/Library/Saved Application State/Familiar 正式版.savedState",
+        "~/Library/Saved Application State/Familiar Official.savedState",
+        "~/Library/Saved Application State/Familiar.savedState",
+        "~/Library/Saved Application State/Familiar Global.savedState",
+        "~/Library/Saved Application State/Puse.savedState",
+        "~/Library/Saved Application State/Puse Global.savedState",
+        "~/Library/Saved Application State/Puse 正式版.savedState",
+        "~/Library/Saved Application State/Puse Official.savedState",
+        "~/Library/Saved Application State/Puse治理版.savedState",
+        "~/Library/Saved Application State/Puse Parallel.savedState",
+        "~/Library/Saved Application State/app.familiar.mac.savedState",
+        "~/Library/Saved Application State/app.familiar.mac.global.savedState",
+        "~/Library/Saved Application State/dev.yoli.pam.mac.savedState",
+        "~/Library/Saved Application State/dev.yoli.pam.mac.global.savedState",
+        "~/Library/Saved Application State/app.puse.mac.savedState",
+        "~/Library/Saved Application State/app.puse.mac.global.savedState"
+      ],
+      "app_level": true
+    },
+    {
+      "id": "win-profile-data",
+      "group": "data",
+      "op": "path_remove",
+      "platforms": [
+        "win32"
+      ],
+      "paths": [
+        "${LOCALAPPDATA}/familiar-gov-windows-updater",
+        "${LOCALAPPDATA}/familiar-official-windows-updater",
+        "${LOCALAPPDATA}/familiar-official-global-windows-updater",
+        "${LOCALAPPDATA}/familiar-windows-updater",
+        "${LOCALAPPDATA}/familiar-par-windows-updater",
+        "${LOCALAPPDATA}/puseofficial-windows-updater",
+        "${LOCALAPPDATA}/puseofficialglobal-windows-updater",
+        "${LOCALAPPDATA}/pusegov-windows-updater",
+        "${LOCALAPPDATA}/pusepar-windows-updater",
+        "${LOCALAPPDATA}/puse-updater",
+        "${LOCALAPPDATA}/puse-windows-updater"
+      ],
+      "app_level": true
+    },
+    {
+      "id": "backups",
+      "group": "backup",
+      "op": "path_remove",
+      "platforms": [
+        "darwin",
+        "linux"
+      ],
+      "paths": [
+        "~/pam-backups",
+        "~/.local/share/familiar"
+      ]
+    },
+    {
+      "id": "mac-app",
+      "group": "program",
+      "op": "path_remove",
+      "platforms": [
+        "darwin"
+      ],
+      "paths": [
+        "${SYS_APPS}/Familiar 治理版.app",
+        "~/Applications/Familiar 治理版.app",
+        "${SYS_APPS}/Familiar 正式版.app",
+        "~/Applications/Familiar 正式版.app",
+        "${SYS_APPS}/Familiar Official.app",
+        "~/Applications/Familiar Official.app",
+        "${SYS_APPS}/Familiar.app",
+        "~/Applications/Familiar.app",
+        "${SYS_APPS}/Familiar Global.app",
+        "~/Applications/Familiar Global.app",
+        "${SYS_APPS}/Puse.app",
+        "~/Applications/Puse.app",
+        "${SYS_APPS}/Puse Global.app",
+        "~/Applications/Puse Global.app",
+        "${SYS_APPS}/Puse 正式版.app",
+        "~/Applications/Puse 正式版.app",
+        "${SYS_APPS}/Puse Official.app",
+        "~/Applications/Puse Official.app",
+        "${SYS_APPS}/Puse治理版.app",
+        "~/Applications/Puse治理版.app",
+        "${SYS_APPS}/Puse Parallel.app",
+        "~/Applications/Puse Parallel.app"
+      ],
+      "require_text": {
+        "file": "Contents/Info.plist",
+        "contains": "PamMac"
+      },
+      "app_level": true
+    },
+    {
+      "id": "code-dirs",
+      "group": "program",
+      "op": "path_remove",
+      "platforms": [
+        "darwin",
+        "linux"
+      ],
+      "paths": [
+        "~/pam-own",
+        "~/pam-own.new",
+        "~/pam-own.old"
+      ]
+    },
+    {
+      "id": "win-app-dir",
+      "group": "program",
+      "op": "path_remove",
+      "platforms": [
+        "win32"
+      ],
+      "paths": [
+        "${LOCALAPPDATA}/Programs/FamiliarGov",
+        "${LOCALAPPDATA}/Programs/FamiliarOfficial",
+        "${LOCALAPPDATA}/Programs/FamiliarOfficialGlobal",
+        "${LOCALAPPDATA}/Programs/Familiar",
+        "${LOCALAPPDATA}/Programs/FamiliarPar",
+        "${LOCALAPPDATA}/Programs/puse-windows",
+        "${LOCALAPPDATA}/Programs/puseofficial-windows",
+        "${LOCALAPPDATA}/Programs/puseofficialglobal-windows",
+        "${LOCALAPPDATA}/Programs/pusegov-windows",
+        "${LOCALAPPDATA}/Programs/pusepar-windows"
+      ],
+      "app_level": true
+    },
+    {
+      "id": "installer-leftovers",
+      "group": "leftover",
+      "op": "path_remove",
+      "platforms": [
+        "darwin",
+        "linux"
+      ],
+      "paths": [
+        "${SYS_TMP}/pam_install.sh",
+        "${SYS_TMP}/pam-uninstall-*.py",
+        "${SYS_TMP}/familiar-install-*"
+      ]
+    },
+    {
+      "id": "win-installer-leftovers",
+      "group": "leftover",
+      "op": "path_remove",
+      "platforms": [
+        "win32"
+      ],
+      "paths": [
+        "${TMP}/Familiar-Setup.exe",
+        "${TMP}/familiar-install-*"
+      ]
+    }
+  ],
+  "verify": {
+    "darwin": [
+      "launchctl list | grep -F -e app.familiar.core -e app.familiar.core.global -e uk.yoliyoli.pam-solo -e app.puse.core -e app.puse.core.global -e uk.yoliyoli.pam-core",
+      "ls -d \"$HOME/.pam-gov\" \"$HOME/.familiar-official\" \"$HOME/.familiar-official-global\" \"$HOME/.pam-solo\" \"$HOME/.pam-par\" \"$HOME/.puse-official\" \"$HOME/.puse-official-global\" \"$HOME/.pam-own\" \"$HOME/.pam-core\" \"$HOME/Applications/Familiar 治理版.app\" \"$HOME/Applications/Familiar 正式版.app\" \"$HOME/Applications/Familiar Official.app\" \"$HOME/Applications/Familiar.app\" \"$HOME/Applications/Familiar Global.app\" \"$HOME/Applications/Puse.app\" \"$HOME/Applications/Puse Global.app\" \"$HOME/Applications/Puse 正式版.app\" \"$HOME/Applications/Puse Official.app\" \"$HOME/Applications/Puse治理版.app\" \"$HOME/Applications/Puse Parallel.app\" \"/Applications/Familiar 治理版.app\" \"/Applications/Familiar 正式版.app\" \"/Applications/Familiar Official.app\" \"/Applications/Familiar.app\" \"/Applications/Familiar Global.app\" \"/Applications/Puse.app\" \"/Applications/Puse Global.app\" \"/Applications/Puse 正式版.app\" \"/Applications/Puse Official.app\" \"/Applications/Puse治理版.app\" \"/Applications/Puse Parallel.app\" \"$HOME/pam-backups\"",
+      "for s in dev.yoli.pam.refresh_token dev.yoli.pam.refresh_token.app.familiar.mac dev.yoli.pam.refresh_token.app.familiar.mac.global dev.yoli.pam.refresh_token.dev.yoli.pam.mac.global dev.yoli.pam.refresh_token.app.puse.mac dev.yoli.pam.refresh_token.app.puse.mac.global dev.yoli.pam.vault dev.yoli.pam.vault.app.familiar.mac dev.yoli.pam.vault.app.familiar.mac.global dev.yoli.pam.vault.dev.yoli.pam.mac.global dev.yoli.pam.vault.app.puse.mac dev.yoli.pam.vault.app.puse.mac.global; do security find-generic-password -s \"$s\"; done",
+      "lsof -nP -iTCP:18820,18840,18860,18861,18870,18871 -sTCP:LISTEN"
+    ],
+    "linux": [
+      "systemctl --user list-unit-files | grep -i -E 'pam|familiar'",
+      "ls -d \"$HOME/.pam-gov\" \"$HOME/.familiar-official\" \"$HOME/.familiar-official-global\" \"$HOME/.pam-solo\" \"$HOME/.pam-par\" \"$HOME/.puse-official\" \"$HOME/.puse-official-global\" \"$HOME/.pam-own\" \"$HOME/.pam-core\" \"$HOME/pam-backups\" /tmp/pam_install.sh",
+      "ss -ltnp | grep -E '18820|18840|18860|18861|18870|18871'",
+      "loginctl show-user $USER -p Linger"
+    ],
+    "win32": [
+      "for %k in (familiar-gov familiar-official familiar-official-global familiar familiar-par puse puseofficial puseofficialglobal pusegov pusepar) do @reg query HKCU\\Software\\Classes\\%k",
+      "reg query \"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\" | findstr /i /C:\"app.familiar.windows\" /C:\"app.familiar.windows.global\" /C:\"com.yoliyoli.familiar\" /C:\"org.example.familiar.par\" /C:\"app.puse.windows\" /C:\"app.puse.windows.global\" /C:\"org.example.puse.par\"",
+      "dir %USERPROFILE%\\.pam-gov %USERPROFILE%\\.familiar-official %USERPROFILE%\\.familiar-official-global %USERPROFILE%\\.pam-solo %USERPROFILE%\\.pam-par %USERPROFILE%\\.puse-official %USERPROFILE%\\.puse-official-global %USERPROFILE%\\.pam-own %USERPROFILE%\\.pam-core %LOCALAPPDATA%\\familiar-gov-windows-updater %LOCALAPPDATA%\\familiar-official-windows-updater %LOCALAPPDATA%\\familiar-official-global-windows-updater %LOCALAPPDATA%\\familiar-windows-updater %LOCALAPPDATA%\\familiar-par-windows-updater %LOCALAPPDATA%\\puseofficial-windows-updater %LOCALAPPDATA%\\puseofficialglobal-windows-updater %LOCALAPPDATA%\\pusegov-windows-updater %LOCALAPPDATA%\\pusepar-windows-updater %LOCALAPPDATA%\\puse-updater %LOCALAPPDATA%\\puse-windows-updater",
+      "netstat -ano | findstr \"18820 18840 18860 18861 18870 18871\""
+    ]
+  }
+}

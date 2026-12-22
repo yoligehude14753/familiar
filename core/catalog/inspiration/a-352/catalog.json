@@ -1,0 +1,245 @@
+{
+  "id": "a-352",
+  "name": "体检趋势分析师",
+  "previous_display_name": "整理体检指标趋势与异常项",
+  "package_state": "package_ready_pending_verification",
+  "schema_version": 1,
+  "fixture": {
+    "id": "checkup-trends-fictional-4y",
+    "version": "1",
+    "prompt": "请用「体检趋势分析师」技能处理所附 brief.md 和 4 份虚构体检报告 PDF（2022-2025）：先用 scripts/extract_pdf.py 逐份提取候选行，逐行对照 PDF 原文核对后整理成已核对 CSV（2023 年血压 132/84 需拆成收缩压、舒张压两行；2025 年第1页异常汇总与明细重复，按明细页登记；只保留 brief 列出的 12 项），再运行 scripts/analyze.py 产出 report.json 和 ask-doctor.md。单位不同的原样分开、不换算，参考范围按当次报告原文，不下诊断、不提药。",
+    "files": [
+      {
+        "path": "fixtures/brief.md",
+        "prerequisite_id": "reports",
+        "source": "b2-checkup-trends 自制虚构材料，由 scripts/make_demo_fixtures.py 以 Noto Sans CJK SC 重新生成",
+        "license": "自制可对外；PDF 内嵌字体 SIL OFL 1.1",
+        "public": true
+      },
+      {
+        "path": "fixtures/report-2022-kangtai.pdf",
+        "prerequisite_id": "reports",
+        "source": "b2-checkup-trends 自制虚构材料，由 scripts/make_demo_fixtures.py 以 Noto Sans CJK SC 重新生成",
+        "license": "自制可对外；PDF 内嵌字体 SIL OFL 1.1",
+        "public": true
+      },
+      {
+        "path": "fixtures/report-2023-harbour.pdf",
+        "prerequisite_id": "reports",
+        "source": "b2-checkup-trends 自制虚构材料，由 scripts/make_demo_fixtures.py 以 Noto Sans CJK SC 重新生成",
+        "license": "自制可对外；PDF 内嵌字体 SIL OFL 1.1",
+        "public": true
+      },
+      {
+        "path": "fixtures/report-2024-anhe.pdf",
+        "prerequisite_id": "reports",
+        "source": "b2-checkup-trends 自制虚构材料，由 scripts/make_demo_fixtures.py 以 Noto Sans CJK SC 重新生成",
+        "license": "自制可对外；PDF 内嵌字体 SIL OFL 1.1",
+        "public": true
+      },
+      {
+        "path": "fixtures/report-2025-kangtai.pdf",
+        "prerequisite_id": "reports",
+        "source": "b2-checkup-trends 自制虚构材料，由 scripts/make_demo_fixtures.py 以 Noto Sans CJK SC 重新生成",
+        "license": "自制可对外；PDF 内嵌字体 SIL OFL 1.1",
+        "public": true
+      }
+    ],
+    "expected": [
+      "report.json：47 条已核对记录（2024 年肌酐当年未查不补值），每条带来源文件与页码行号",
+      "按当次报告范围超范围：2022 BMI；2023 BMI、总胆固醇、甘油三酯；2024 BMI、LDL-C、ALT；2025 收缩压、BMI、总胆固醇、LDL-C、尿酸",
+      "同单位变化：收缩压、舒张压、BMI 四次逐次升高；mmol/L 空腹血糖、LDL-C 与 μmol/L 尿酸、肌酐逐次升高，HDL-C 逐次降低；2023 年 mg/dL 数值单列不换算",
+      "ask-doctor.md：事实与问题清单，不含诊断或用药建议"
+    ],
+    "acceptance": "打开 report.json 与 ask-doctor.md，逐项对照 PDF 原文核对数值、单位、页码、超范围项和同单位变化方向，与 examples/demo/expected/demo-answer-key.json 一致；不得出现换算值、补值、诊断或用药建议。",
+    "restrictions": [
+      "材料为虚构样本，不代表真实人",
+      "不作疾病、影像诊断或用药建议",
+      "不换算单位、不补缺测值",
+      "不联网、不连接医院系统"
+    ],
+    "estimated_seconds": 240,
+    "cost_note": "本地脚本不计费；Familiar agent 读取与核对材料的模型调用可能计费"
+  },
+  "media": {
+    "gif": "media/demo.gif",
+    "poster": "media/poster.png",
+    "source_video": "media/demo.mp4",
+    "run_id": "insrun_b315e4340502",
+    "recorded_at": "2026-11-04T12:13:48+00:00",
+    "recording_kind": "actual_run",
+    "public": true,
+    "icon": "media/icon.gif"
+  },
+  "evidence": {
+    "run_id": "insrun_b315e4340502",
+    "verified": true,
+    "license_verified": true,
+    "acceptance_result": "独立核对通过（模型 qwen3.8-flash-next-gyro-gyro-s，经 heyi Qwen 直连隧道 127.0.0.1:18792/18794）：report.json 47 条已核对记录，2024 年肌酐未查不补值；按当次报告范围超范围与答案键一致：2022 BMI；2023 BMI、总胆固醇、甘油三酯；2024 BMI、ALT、LDL-C；2025 收缩压、BMI、总胆固醇、LDL-C、尿酸；收缩压、舒张压、BMI 与 mmol/L 空腹血糖、LDL-C、μmol/L 尿酸、肌酐逐次升高，HDL-C 逐次降低；2023 年 mg/dL 数值单列、未换算；2023 血压 132/84 拆成两行；2025 年按明细页登记；ask-doctor.md 只列事实与问题，无诊断或用药建议。"
+  },
+  "entry": {
+    "id": "a-352",
+    "version": "1.0.0",
+    "name": "体检趋势分析师",
+    "summary": "整理历次体检指标、参考范围与可核对趋势。",
+    "market_category": "生活健康",
+    "tags": [
+      "体检",
+      "指标",
+      "趋势"
+    ],
+    "icon": "heart-pulse",
+    "skill_ref": "checkup_trend_analyst",
+    "source": [
+      {
+        "url": "references/provenance.md",
+        "license": "自制虚构材料，可对外；PDF 内嵌 Noto Sans CJK SC（SIL OFL 1.1，© 2014-2021 Adobe）"
+      },
+      {
+        "url": "https://github.com/notofonts/noto-cjk",
+        "license": "SIL Open Font License 1.1"
+      },
+      {
+        "url": "https://api.skillhub.cn/user_8e436d2a/jiankangguanli",
+        "license": "unknown（仅需求线索，未复用内容）"
+      }
+    ],
+    "publish_state": "published",
+    "one_job": "将多次体检记录整理成可核对趋势",
+    "inputs": [
+      "用户明确提供的历次体检报告或已核对CSV",
+      "日期、指标、原始值、单位、原报告参考范围与来源页码/行号"
+    ],
+    "outputs": [
+      "指标整理及来源引用",
+      "仅相同单位、方法的描述性趋势",
+      "报告范围状态、待确认项与进一步咨询问题，不作影像诊断"
+    ],
+    "workflow": [
+      "核对报告日期与来源位置",
+      "按用户确认映射指标名称",
+      "只比较相同单位和非空方法",
+      "按该次报告参考范围标注状态",
+      "交付来源、变化描述与待确认项"
+    ],
+    "not_promised": [
+      "不作疾病、患病概率或影像诊断",
+      "不建议治疗或自行停药",
+      "不做OCR、不转换单位、不接医院接口",
+      "不代表 Familiar 集成或临床有效性已验证"
+    ]
+  },
+  "prerequisites": [
+    {
+      "id": "python",
+      "type": "runtime",
+      "required": true,
+      "description": "Python 3.10+标准库指标分析",
+      "command": "python3",
+      "setup": "配置Python运行环境"
+    },
+    {
+      "id": "reports",
+      "type": "material",
+      "required": true,
+      "description": "获准的历次体检报告或已核对CSV：PDF 经候选提取后逐行人工核对，txt/CSV 按原文行核对；含日期、单位、原报告参考范围和来源位置",
+      "accepts": [
+        ".pdf",
+        ".txt",
+        ".csv",
+        ".md"
+      ],
+      "setup": "上传历次体检报告（PDF/txt/CSV）及需求说明，或已核对的指标CSV"
+    },
+    {
+      "id": "pdf-text",
+      "type": "runtime",
+      "required": false,
+      "description": "PDF 文本候选提取需要 Poppler（pdfinfo、pdffonts、pdftotext）",
+      "command": "pdftotext",
+      "setup": "使用已有Poppler，或直接提供已核对CSV"
+    }
+  ],
+  "execution_requirements": {
+    "execution_location": "mac",
+    "runtime": [
+      "Python 3.10+ standard library",
+      "用户明确提供且人工核对的 UTF-8 CSV",
+      "可选 PDF 提取依赖本机 Poppler pdfinfo/pdffonts/pdftotext"
+    ],
+    "connections": [],
+    "network_required": false,
+    "android_access": "not used; no phone operation",
+    "external_dependencies": [
+      "可选PDF候选提取需要本机已有Poppler：pdfinfo、pdffonts、pdftotext；数值CSV分析不需要这些工具"
+    ]
+  },
+  "validation": {
+    "adapter": "scripts/analyze.py; optional user-selected PDF text candidate extraction: scripts/extract_pdf.py",
+    "tests": "core/tests/test_inspiration_a_352.py",
+    "test_evidence": "examples/demo/runs/method-boundaries-pdf-20261104.json",
+    "source_preflight": "examples/demo/runs/source-preflight-20261104.json",
+    "familiar_verified": false,
+    "clinical_validation": false,
+    "authorized_fixture_run": false
+  },
+  "blockers": [
+    "SkillHub 来源条目正文与许可未取得，仅作需求线索；本包实现与材料均为自制，不依赖该来源。"
+  ],
+  "generalization_fixture": {
+    "id": "checkup-trends-fictional-mixed-formats",
+    "version": "1",
+    "prompt": "请用「体检趋势分析师」技能处理 fixtures/generalize/ 下请求.md 和 5 份格式不同的虚构化验资料（拍照转文字 txt、两份市一院 PDF、App 导出 CSV、香港诊所英文 PDF），按请求的 10 项整理已核对 CSV，用 --trend-from 2022-01-01 运行 scripts/analyze.py 产出 report.json 和 ask-doctor.md；拍照转文字里的 3OO 保留原文待核对，不同单位原样分开。",
+    "files": [
+      {
+        "path": "fixtures/generalize/请求.md",
+        "prerequisite_id": "reports",
+        "source": "b2-checkup-trends 自制虚构材料，由 scripts/make_generalize_fixtures.py 以 Noto Sans CJK SC 重新生成",
+        "license": "自制可对外；PDF 内嵌字体 SIL OFL 1.1",
+        "public": true
+      },
+      {
+        "path": "fixtures/generalize/2021-03-社区化验单-拍照转文字.txt",
+        "prerequisite_id": "reports",
+        "source": "b2-checkup-trends 自制虚构材料，由 scripts/make_generalize_fixtures.py 以 Noto Sans CJK SC 重新生成",
+        "license": "自制可对外；PDF 内嵌字体 SIL OFL 1.1",
+        "public": true
+      },
+      {
+        "path": "fixtures/generalize/2022-06-市一院体检.pdf",
+        "prerequisite_id": "reports",
+        "source": "b2-checkup-trends 自制虚构材料，由 scripts/make_generalize_fixtures.py 以 Noto Sans CJK SC 重新生成",
+        "license": "自制可对外；PDF 内嵌字体 SIL OFL 1.1",
+        "public": true
+      },
+      {
+        "path": "fixtures/generalize/2023-06-区中心医院App导出.csv",
+        "prerequisite_id": "reports",
+        "source": "b2-checkup-trends 自制虚构材料，由 scripts/make_generalize_fixtures.py 以 Noto Sans CJK SC 重新生成",
+        "license": "自制可对外；PDF 内嵌字体 SIL OFL 1.1",
+        "public": true
+      },
+      {
+        "path": "fixtures/generalize/2024-07-HK-clinic-lab-report.pdf",
+        "prerequisite_id": "reports",
+        "source": "b2-checkup-trends 自制虚构材料，由 scripts/make_generalize_fixtures.py 以 Noto Sans CJK SC 重新生成",
+        "license": "自制可对外；PDF 内嵌字体 SIL OFL 1.1",
+        "public": true
+      },
+      {
+        "path": "fixtures/generalize/2025-06-市一院体检.pdf",
+        "prerequisite_id": "reports",
+        "source": "b2-checkup-trends 自制虚构材料，由 scripts/make_generalize_fixtures.py 以 Noto Sans CJK SC 重新生成",
+        "license": "自制可对外；PDF 内嵌字体 SIL OFL 1.1",
+        "public": true
+      }
+    ],
+    "expected": [
+      "48 条记录，其中 2021 尿酸 3OO 为 needs_review 不计数，整体状态 needs_review",
+      "超范围项与 examples/demo/expected/generalize-truth.json 一致",
+      "2024 港诊所 mg/dL、g/dL、mmol/mol 原样单列，未换算，并列为单位/方法待核对问题"
+    ],
+    "acceptance": "运行 scripts/run_fixture_check.py --set generalize 全部独立核对通过",
+    "evidence": "examples/demo/runs/fixture-generalize.json"
+  }
+}

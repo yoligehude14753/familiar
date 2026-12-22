@@ -1,0 +1,71 @@
+{
+  "schema": "math-reasoning-score.v1",
+  "summary": {
+    "total": 8,
+    "scored": 8,
+    "correct": 8,
+    "incorrect": 0,
+    "failed": 0,
+    "missing": 0,
+    "invalid": 0,
+    "accuracy": 1.0
+  },
+  "samples": [
+    {
+      "id": "gsm8k-test-0",
+      "score_status": "scored",
+      "correct": true,
+      "gold_normalized": "18",
+      "prediction_normalized": "18"
+    },
+    {
+      "id": "gsm8k-test-7",
+      "score_status": "scored",
+      "correct": true,
+      "gold_normalized": "160",
+      "prediction_normalized": "160"
+    },
+    {
+      "id": "gsm8k-test-19",
+      "score_status": "scored",
+      "correct": true,
+      "gold_normalized": "6",
+      "prediction_normalized": "6"
+    },
+    {
+      "id": "gsm8k-test-33",
+      "score_status": "scored",
+      "correct": true,
+      "gold_normalized": "70",
+      "prediction_normalized": "70"
+    },
+    {
+      "id": "gsm8k-test-58",
+      "score_status": "scored",
+      "correct": true,
+      "gold_normalized": "57",
+      "prediction_normalized": "57"
+    },
+    {
+      "id": "gsm8k-test-101",
+      "score_status": "scored",
+      "correct": true,
+      "gold_normalized": "6",
+      "prediction_normalized": "6"
+    },
+    {
+      "id": "gsm8k-test-250",
+      "score_status": "scored",
+      "correct": true,
+      "gold_normalized": "17",
+      "prediction_normalized": "17"
+    },
+    {
+      "id": "gsm8k-test-512",
+      "score_status": "scored",
+      "correct": true,
+      "gold_normalized": "120",
+      "prediction_normalized": "120"
+    }
+  ]
+}

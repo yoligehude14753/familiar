@@ -1,0 +1,125 @@
+{
+ "events": [
+  {
+   "error": false,
+   "origin": "proactive",
+   "session_id": "main",
+   "status": "cancelled",
+   "type": "delta.turn_done"
+  },
+  {
+   "activity": "working",
+   "background": 0,
+   "session_id": "main",
+   "type": "agent.status"
+  },
+  {
+   "attachments": false,
+   "message_id": "<m3>",
+   "origin": "chat",
+   "quoted": false,
+   "role": "assistant",
+   "session_id": "main",
+   "type": "delta.message_start"
+  },
+  {
+   "message_id": "<m3>",
+   "session_id": "main",
+   "status": "complete",
+   "summary": "1-20",
+   "type": "delta.message_done"
+  },
+  {
+   "error": false,
+   "origin": "chat",
+   "session_id": "main",
+   "status": "done",
+   "type": "delta.turn_done"
+  },
+  {
+   "message_id": "<m3>",
+   "origin": "chat",
+   "preview": "1-20",
+   "session_id": "main",
+   "source": "reply",
+   "type": "bot_message"
+  },
+  {
+   "activity": "idle",
+   "background": 0,
+   "session_id": "main",
+   "type": "agent.status"
+  }
+ ],
+ "hybrid_inputs": [
+  {
+   "id": "<m2>",
+   "meta_keys": [
+    "input"
+   ],
+   "run_keys": [],
+   "status": "succeeded",
+   "text": "1-20"
+  }
+ ],
+ "messages": [
+  {
+   "compacted": true,
+   "content": "1-20",
+   "id": "<m1>",
+   "meta": {
+    "keys": [
+     "hidden",
+     "origin",
+     "tier"
+    ],
+    "values": {
+     "hidden": true,
+     "origin": "proactive",
+     "tier": 5
+    }
+   },
+   "role": "user"
+  },
+  {
+   "compacted": false,
+   "content": "1-20",
+   "id": "<m2>",
+   "meta": {
+    "input": {
+     "origin": "user",
+     "ref": [],
+     "via": "typed"
+    },
+    "keys": [
+     "input",
+     "origin",
+     "tier"
+    ],
+    "values": {
+     "origin": "chat",
+     "tier": 0
+    }
+   },
+   "role": "user"
+  },
+  {
+   "compacted": false,
+   "content": "1-20",
+   "id": "<m3>",
+   "meta": {
+    "keys": [
+     "model",
+     "origin",
+     "step",
+     "usage"
+    ],
+    "values": {
+     "origin": "chat"
+    }
+   },
+   "reply_to": "<m2>",
+   "role": "assistant"
+  }
+ ]
+}

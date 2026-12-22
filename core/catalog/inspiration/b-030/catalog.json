@@ -1,0 +1,201 @@
+{
+ "schema_version": 1,
+ "entry": {
+  "id": "b-030",
+  "version": "1.0.0",
+  "name": "素材剪辑台",
+  "summary": "按叙事目标剪辑已授权素材并交付可追溯成片",
+  "market_category": "多模态",
+  "tags": [
+   "视频剪辑",
+   "时间线"
+  ],
+  "icon": "film",
+  "skill_ref": "inspiration_b_030",
+  "source": [
+   {
+    "url": "references/provenance.json",
+    "license": "用户授权内部与公开demo使用 (2026-11-04); 自制虚构店庆素材，画面为 Pillow 逐帧绘制，c4 与 c6 人声为 macOS say 合成，系统语音的再分发条款未单独审查"
+   },
+   {
+    "url": "scripts/rough_cut.py",
+    "license": "用户授权内部与公开demo使用 (2026-11-04); 本包自写的按审片结论排剪辑点、跑通剪辑图核对与编码成片的脚本，字幕默认用 macOS STHeiti 字体渲染，系统字体的再分发条款未单独审查"
+   }
+  ],
+  "publish_state": "published"
+ },
+ "prerequisites": [
+  {
+   "id": "source_media",
+   "type": "material",
+   "required": true,
+   "description": "用户授权的原始视频和音频",
+   "accepts": [
+    ".mp4",
+    ".mov",
+    ".mkv",
+    ".wav",
+    ".mp3",
+    ".m4a"
+   ],
+   "setup": "将原素材复制到任务工作目录并确认授权，不改写源文件"
+  },
+  {
+   "id": "edit_brief",
+   "type": "material",
+   "required": true,
+   "description": "叙事目标、时长、画幅、语言及声音要求，以及审片后的剪辑方案",
+   "accepts": [
+    ".md",
+    ".txt",
+    ".json"
+   ],
+   "setup": "记录必须使用和排除的素材、坏段、主体位置、需保留的原话和交付条件"
+  },
+  {
+   "id": "renderer",
+   "type": "runtime",
+   "required": true,
+   "description": "ffmpeg 与 ffprobe 执行剪辑图、静音检测和读回检查",
+   "command": "ffmpeg",
+   "setup": "安装 ffmpeg 6 以上，需含 libx264 与 aac 编码器"
+  },
+  {
+   "id": "python",
+   "type": "runtime",
+   "required": true,
+   "description": "Python 3 与 Pillow，用于生成字幕图层和帧比对",
+   "command": "python3",
+   "setup": "python3 需能 import PIL，或用 uv run --with pillow==12.2.0"
+  }
+ ],
+ "fixture": {
+  "id": "b-030-cafe-anniversary",
+  "version": "1.0.0",
+  "prompt": "按 fixtures/request.txt 把 fixtures/media 的 8 段素材剪成 40 秒左右、不超过 45 秒的竖屏店庆片，两句原话整句保留并压低音乐，横拍素材裁成竖屏不留黑边，给我剪辑点表。",
+  "expected": [
+   "8 段共 39.2 秒",
+   "c4 原话在成片 12.31 到 16.03 秒，c6 在 20.91 到 24.38 秒",
+   "BGM 在原话处压低约 14 dB",
+   "横拍裁切 608x1080，c4 左边 752，c6 左边 272",
+   "只在最后 1.5 秒淡出黑场"
+  ],
+  "acceptance": "rough_cut.py verify 的 6 项检查全部通过，cut-list.csv 和 edit.edl 与 expected.json 一致，并人工看过各段中点帧",
+  "restrictions": [
+   "不改写源素材",
+   "不用重复帧凑时长",
+   "字幕不得挡住主体",
+   "未经用户批准不发布"
+  ],
+  "estimated_seconds": 60,
+  "cost_note": "本地 CPU，verify 约 30 秒，render 编码约 1 分钟",
+  "files": [
+   {
+    "path": "fixtures/media/bgm.m4a",
+    "prerequisite_id": "source_media",
+    "source": "cx-video-rough-cut/generalize/input 自制虚构素材 bgm.m4a",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)",
+    "public": true
+   },
+   {
+    "path": "fixtures/media/c1.mp4",
+    "prerequisite_id": "source_media",
+    "source": "cx-video-rough-cut/generalize/input 自制虚构素材 c1.mp4",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)",
+    "public": true
+   },
+   {
+    "path": "fixtures/media/c3.mp4",
+    "prerequisite_id": "source_media",
+    "source": "cx-video-rough-cut/generalize/input 自制虚构素材 c3.mp4",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)",
+    "public": true
+   },
+   {
+    "path": "fixtures/media/c4.mp4",
+    "prerequisite_id": "source_media",
+    "source": "cx-video-rough-cut/generalize/input 自制虚构素材 c4.mp4",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)",
+    "public": true
+   },
+   {
+    "path": "fixtures/media/c6.mp4",
+    "prerequisite_id": "source_media",
+    "source": "cx-video-rough-cut/generalize/input 自制虚构素材 c6.mp4",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)",
+    "public": true
+   },
+   {
+    "path": "fixtures/media/c7.mp4",
+    "prerequisite_id": "source_media",
+    "source": "cx-video-rough-cut/generalize/input 自制虚构素材 c7.mp4",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)",
+    "public": true
+   },
+   {
+    "path": "fixtures/media/c8.mp4",
+    "prerequisite_id": "source_media",
+    "source": "cx-video-rough-cut/generalize/input 自制虚构素材 c8.mp4",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)",
+    "public": true
+   },
+   {
+    "path": "fixtures/media/img2041.mov",
+    "prerequisite_id": "source_media",
+    "source": "cx-video-rough-cut/generalize/input 自制虚构素材 img2041.mov",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)",
+    "public": true
+   },
+   {
+    "path": "fixtures/media/img2057.mov",
+    "prerequisite_id": "source_media",
+    "source": "cx-video-rough-cut/generalize/input 自制虚构素材 img2057.mov",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)",
+    "public": true
+   },
+   {
+    "path": "fixtures/request.txt",
+    "prerequisite_id": "edit_brief",
+    "source": "cx-video-rough-cut 虚构需求",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)",
+    "public": true
+   },
+   {
+    "path": "fixtures/edit-plan.json",
+    "prerequisite_id": "edit_brief",
+    "source": "依据需求与审片整理的剪辑方案",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)",
+    "public": true
+   },
+   {
+    "path": "fixtures/expected.json",
+    "prerequisite_id": "edit_brief",
+    "source": "按方案和素材实测手算的期望值",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)",
+    "public": true
+   }
+  ]
+ },
+ "media": {
+  "gif": "media/demo.gif",
+  "poster": "media/poster.png",
+  "icon": "media/icon.gif",
+  "source_video": "media/demo.mp4",
+  "run_id": "insrun_1d7b2ff0ce60",
+  "recorded_at": "2026-11-05T04:16:33+08:00",
+  "recording_kind": "actual_run",
+  "public": true
+ },
+ "evidence": {
+  "run_id": "insrun_1d7b2ff0ce60",
+  "verified": true,
+  "license_verified": true,
+  "acceptance_result": "通过：agent 原样运行包内 rough_cut.py（脚本和 12 个 fixture 与包内哈希一致），plan 后 verify 六项全过：8 段 39.2 秒，c4 原话在 12.313 到 16.027 秒，c6 在 20.909 到 24.383 秒，BGM 压低 14.0 dB（期望 14.0），中点帧均差 0 到 1.77，字幕在安全区，唯一黑段 38.57 到 39.17 秒在最后 1.5 秒淡出内。我用干净副本重跑 plan，cut-list.csv、edit.edl、timeline.json 与 agent 生成的逐字节一致，起点、时长、裁切（608x1080，c4 左边 752，c6 左边 272）和原话窗口都与 expected.json 一致。交付的 cut-list.csv 数值与脚本输出相同，只在第 3、8 段理由补了避开后段跑焦和最后 1.5 秒淡出，与 edit-plan 相符。我逐段看过 8 张中点帧：横拍裁切无黑边，人脸完整，字幕不挡主体。agent 按包内规则在 render 前停下请用户批准，成片未编码，fixture 验收不要求成片。不足：edit.edl 第二次复制时相对路径写错，落在 skills/outputs/ 下没有登记为产物（内容与脚本输出一致），qc-report 写的 edit.edl 已交付不准确。",
+  "run_record": "media/run.json",
+  "verified_at": "2026-11-05T04:27:01+08:00",
+  "model": [
+   "qwen3.8-flash-next-gyro-gyro-s"
+  ],
+  "execution": "隔离 Familiar Core（本分支源码，模型 qwen3.8-flash-next-gyro-gyro-s 经 heyi Qwen 直连隧道），inspiration.demo.run → agent 回合 → inspiration.demo.verify"
+ }
+}

@@ -1,0 +1,27 @@
+VCD info: dumpfile injected.vcd opened for output.
+IN  cycle=4 data=0
+IN  cycle=5 data=1
+IN  cycle=6 data=2
+IN  cycle=7 data=3
+IN  cycle=8 data=4
+IN  cycle=9 data=5
+IN  cycle=10 data=6
+IN  cycle=11 data=7
+IN  cycle=12 data=8
+OUT cycle=21 data=0
+IN  cycle=22 data=9
+OUT cycle=22 data=1
+IN  cycle=23 data=10
+OUT cycle=23 data=2
+IN  cycle=24 data=11
+OUT cycle=24 data=3
+OUT cycle=25 data=4
+OUT cycle=26 data=5
+OUT cycle=27 data=6
+OUT cycle=28 data=7
+OUT cycle=29 data=8
+OUT cycle=30 data=9
+OUT cycle=31 data=10
+OUT cycle=32 data=11
+DONE sent=12 received=12
+tb_axis_fifo.v:58: $finish called at 455000 (1ps)

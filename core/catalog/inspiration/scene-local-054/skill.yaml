@@ -1,0 +1,5 @@
+name: video_node_route_audit
+title: 视频节点路由评测台
+description: 固定视频节点 A/B 条件，核验模型路由身份、尝试状态、结构化输出与独立检查，并隔离参数差异、缓存和失败。
+category: Work and knowledge
+include_in_prompt: false

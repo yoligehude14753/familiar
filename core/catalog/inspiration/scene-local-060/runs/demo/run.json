@@ -1,0 +1,30 @@
+{
+  "catalog_id": "scene-local-060",
+  "request_id": "scene-local-060-e81014033329",
+  "run_id": "insrun_76e5a2c6a3a0",
+  "session_id": "ses_acfc73158f2c",
+  "status": "needs_user",
+  "error": "产物已生成，尚未按 fixture.acceptance 验收",
+  "outputs": [
+    "art_12fbbdbfbb89",
+    "art_dfaed49ef81a",
+    "art_73c4007be8a6"
+  ],
+  "downloaded": [
+    {
+      "artifact_id": "art_12fbbdbfbb89",
+      "path": "~/.pam-kb-demo/runs/scene-local-060-attempt3/art_12fbbdbfbb89-scene-local-060-trace.json",
+      "bytes": 10774
+    },
+    {
+      "artifact_id": "art_dfaed49ef81a",
+      "path": "~/.pam-kb-demo/runs/scene-local-060-attempt3/art_dfaed49ef81a-scene-local-060-report.json",
+      "bytes": 2328
+    },
+    {
+      "artifact_id": "art_73c4007be8a6",
+      "path": "~/.pam-kb-demo/runs/scene-local-060-attempt3/art_73c4007be8a6-scene-local-060-report.md",
+      "bytes": 1354
+    }
+  ]
+}

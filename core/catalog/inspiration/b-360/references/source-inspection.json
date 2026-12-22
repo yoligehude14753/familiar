@@ -1,0 +1,23 @@
+{
+  "inspected_sources": [
+    {
+      "source": "file://~/Documents/CAD/runs/101/REPORT.md",
+      "sha256": "e31de4516627c5c204a31f0998780185ae4406dadc6196f4926637d2b8a6eeeb",
+      "license": "unknown",
+      "copied": false,
+      "role": "implementation_or_method_reference",
+      "license_evidence": "No distribution grant for this exact local source or media has been verified in this task"
+    },
+    {
+      "source": "file://~/Documents/CAD/vendor/cadgenbench/src/cadgenbench/common/validity.py",
+      "sha256": "b60aa19e292d3105e7fc9798833b1b8caf348762da40b0562eb8f3be87dd7d99",
+      "license": "unknown",
+      "copied": false,
+      "role": "implementation_or_method_reference",
+      "license_evidence": "No distribution grant for this exact local source or media has been verified in this task"
+    }
+  ],
+  "public_assets": [],
+  "synthetic_fixture_created": false,
+  "note": "Original adapters reference inspected interfaces only. No source code or media copied."
+}

@@ -1,0 +1,273 @@
+// 干什么：settings-connectors（连接器页）两端共用：中英文案、颜色 token、图标、行/卡/页头/搜索/状态块等画法、区块（Section）定位与原型连线
+// 怎么跑：不单独执行；由 figma-proto.py connectors-mac|connectors-android 拼在 lib.js 之后、connectors-mac.js / connectors-android.js 之前
+// 需要：本地 text styles type-*（type-styles.js 建的）；规格 ~/Documents/pam-muse-ref/specs/settings-connectors.md §5、§8
+const SECTION_GAP = 400;           // 新建区块时离页面现有内容底部的距离
+const ST = {};
+for (const s of await figma.getLocalTextStylesAsync()) if (s.name.startsWith("type-")) { await figma.loadFontAsync(s.fontName); ST[s.name] = s.id; }
+const FALLBACK = { "type-page-title": 22, "type-section": 13, "type-card-title": 15, "type-body": 14, "type-caption": 12 };
+
+// 文案：规格 §8。界面上不出现 id、协议名、配置文件、路径、命令、原始错误
+const COPY = {
+  zh: {
+    title: "连接器", search: "搜索连接器", connected: "已连接", available: "可用", connect: "连接", disconnect: "断开连接",
+    notSet: "未设置", checking: "正在检查…", ok: "已连接", rejected: "账号或密码被拒绝", unreachable: "暂时连不上服务器",
+    checkFail: "没能检查连接", off: "未连接", notSetNote: "还没有设置这个账号，暂时不能在应用里添加。",
+    loadFail: "连接器加载失败", retry: "重试", empty: "还没有连接器", noMatch: "没有找到连接器", clearSearch: "清除搜索",
+    connectFail: "没能连接，请稍后再试", disconnectFail: "没能断开连接，请稍后再试",
+    items: [
+      { key: "mail", name: "邮箱", icon: "letter", st: "connected", account: "m***@example.com",
+        summary: "让 Puse 读取你的邮箱，帮你找邮件、看正文和附件列表。只读，不会发信、标记已读或删除邮件。" },
+      { key: "cal", name: "日历", icon: "calendar", st: "disconnected",
+        summary: "让 Puse 查看你的日历和日程，支持 iCloud、Fastmail、Nextcloud 等日历服务。只读，不会新建、修改或删除日程。" },
+      { key: "drive", name: "网盘", icon: "plug", st: "not_configured",
+        summary: "查看网盘里的文件和文件夹。只读，不会上传、修改或删除文件。" },
+    ],
+  },
+  en: {
+    title: "Connectors", search: "Search connectors", connected: "Connected", available: "Available", connect: "Connect", disconnect: "Disconnect",
+    notSet: "Not set up", checking: "Checking…", ok: "Connected", rejected: "Account or password was rejected", unreachable: "Can't reach the server right now",
+    checkFail: "Couldn't check the connection", off: "Not connected", notSetNote: "This account isn't set up yet. You can't add it in the app yet.",
+    loadFail: "Couldn't load connectors", retry: "Retry", empty: "No connectors yet", noMatch: "No connectors found", clearSearch: "Clear search",
+    connectFail: "Couldn't connect. Try again later.", disconnectFail: "Couldn't disconnect. Try again later.",
+    items: [
+      { key: "mail", name: "Email", icon: "letter", st: "connected", account: "m***@example.com",
+        summary: "Lets Puse read your mailbox to find messages and read their content and attachment lists. Read-only: it never sends, marks as read, or deletes mail." },
+      { key: "cal", name: "Calendar", icon: "calendar", st: "disconnected",
+        summary: "Lets Puse see your calendars and events from iCloud, Fastmail, Nextcloud, and similar services. Read-only: it never creates, changes, or deletes events." },
+      { key: "drive", name: "Cloud drive", icon: "plug", st: "not_configured",
+        summary: "Views files and folders in your cloud drive. Read-only: it never uploads, changes, or deletes files." },
+    ],
+  },
+};
+
+// 颜色：桌面取 web/src/styles.css 浅色 token，Android 取 ui/Theme.kt 的 Muse 浅色
+const TOK = {
+  mac: { page: "#FCFCFC", card: "#FFFFFF", text: ["#111112", 1], text2: ["#000409", 0.59], text3: ["#000711", 0.55], divider: ["#000000", 0.1],
+    fill2: "#F3F4F5", fill3: "#E9EAEB", accent: "#0064D4", danger: "#C01F37", green: "#07B123", amber: "#E2A20A", grey: "#71757B",
+    toastBg: "#111112", toastFg: "#FCFCFC", btnFill: ["#000000", 0.05] },
+  android: { page: "#FAFAFA", card: "#FFFFFF", text: ["#111418", 1], text2: ["#5F646C", 1], text3: ["#80868F", 1], divider: ["#E6E7EA", 1],
+    fill2: "#F1F2F4", fill3: "#E9EAED", accent: "#0860F0", danger: "#C4262E", green: "#14833B", amber: "#A25E00", grey: "#80868F",
+    toastBg: "#111418", toastFg: "#FAFAFA", btnFill: ["#FFFFFF", 1] },
+};
+// 尺寸：规格 §5.5、§5.6、§5.11（行高 52、图标方块 32/圆角 8、详情图标 40）
+const DIM = {
+  mac: { back: 36, backStroke: false, search: 40, row: 52, ico: 32, icoIn: 20, big: 40, bigIn: 24, pill: 30, toastR: 999 },
+  android: { back: 46, backStroke: true, search: 42, row: 52, ico: 32, icoIn: 20, big: 40, bigIn: 24, pill: 36, toastR: 16 },
+};
+
+// 图标：统一图标集（design/icons/svg，描边 1.5），PI() 由 figma-proto.py 注入；尺寸只用 16 / 20 / 24；概念名与 web Connectors.tsx ICONS 同表（mail → letter）
+const ic = (parent, k, size, col) => PI(parent, k, size, col);
+// 文字：只用 type-* 样式；颜色按 [hex, alpha]
+async function tx(parent, s, style, col, o = {}) {
+  const t = figma.createText(); t.fontName = R; t.characters = s; t.fontSize = FALLBACK[style] || 14;
+  if (ST[style]) await t.setTextStyleIdAsync(ST[style]);
+  t.fills = [solid(col[0], col[1])]; t.textAlignHorizontal = o.align || "LEFT"; t.name = o.name || s.slice(0, 24);
+  parent.appendChild(t);
+  if (o.fill) { t.layoutSizingHorizontal = "FILL"; t.textAutoResize = "HEIGHT"; }
+  else if (o.w) { t.textAutoResize = "HEIGHT"; t.resize(o.w, t.height); }
+  else t.textAutoResize = "WIDTH_AND_HEIGHT";
+  if (o.lines) { t.textTruncation = "ENDING"; t.maxLines = o.lines; }
+  return t;
+}
+const fixH = (n, h) => { n.layoutSizingVertical = "FIXED"; n.resize(n.width, h); n.layoutSizingHorizontal = "FILL"; return n; };
+// 图标方块：白底 + 1 像素浅边（ios-04 多色 logo 的底），线性图标
+function icoBox(parent, k, size, inner, tk) { const b = box(parent, "图标方块", size, size, solid(tk.card), size > 32 ? 10 : 8); b.strokes = [solid(tk.divider[0], tk.divider[1])]; b.strokeWeight = 1; b.strokeAlign = "INSIDE"; ic(b, k, inner, tk.text2); return b; }
+// 分隔线左右跟卡片内边距 16 走，左端和图标方块对齐（ios-04，web 与 Android 一致）
+function hline(parent, tk) {
+  const w = AL(parent, "分隔线", "HORIZONTAL", { pad: [0, 0, 0, 0] }); fillW(w);
+  const d = figma.createRectangle(); d.name = "线"; d.resize(10, 1); d.fills = [solid(tk.divider[0], tk.divider[1])]; w.appendChild(d); d.layoutSizingHorizontal = "FILL"; return w;
+}
+function ccard(parent, name, tk, plat, pad) {
+  const c = AL(parent, name, "VERTICAL", { pad: pad || [0, 16, 0, 16], fill: solid(tk.card), r: 24 }); fillW(c);
+  if (plat === "android") { c.strokes = [solid(tk.divider[0], tk.divider[1])]; c.strokeWeight = 1; c.strokeAlign = "INSIDE"; }
+  else c.effects = [
+    { type: "DROP_SHADOW", color: { r: 0, g: 0, b: 0, a: 0.04 }, offset: { x: 0, y: 1 }, radius: 2, spread: 0, visible: true, blendMode: "NORMAL" },
+    { type: "DROP_SHADOW", color: { r: 0, g: 0, b: 0, a: 0.05 }, offset: { x: 0, y: 4 }, radius: 16, spread: 0, visible: true, blendMode: "NORMAL" }];
+  return c;
+}
+function pillBtn(parent, s, tk, d, col) {
+  const b = AL(parent, "按钮 / " + s, "HORIZONTAL", { pad: [0, 14, 0, 14], fill: solid(tk.btnFill[0], tk.btnFill[1]), r: d.pill / 2, cross: "CENTER", align: "CENTER" });
+  if (tk === TOK.android) { b.strokes = [solid(tk.divider[0], tk.divider[1])]; b.strokeWeight = 1; b.strokeAlign = "INSIDE"; }
+  b.counterAxisSizingMode = "FIXED"; b.resize(b.width, d.pill); b.primaryAxisSizingMode = "AUTO";
+  return tx(b, s, "type-body", col || tk.text).then(() => b);
+}
+// 页头：圆形返回钮在左；标题居中（Muse 自己居中的例外，规格 §5.2）；右侧空
+async function header(col, title, tk, d, W) {
+  const h = figma.createFrame(); h.name = "页头"; h.fills = []; h.resize(W, d.back + 8); col.appendChild(h); h.layoutSizingHorizontal = "FILL";
+  const t = await tx(h, title, "type-card-title", tk.text, { align: "CENTER", name: "标题" });
+  t.textAutoResize = "HEIGHT"; t.resize(W - 2 * (d.back + 8), t.height); t.x = d.back + 8; t.y = Math.round((d.back - t.height) / 2);
+  const b = box(h, "返回", d.back, d.back, solid(d.backStroke ? tk.card : tk.fill2), d.back / 2); b.x = 0; b.y = 0;
+  if (d.backStroke) { b.strokes = [solid(tk.divider[0], tk.divider[1])]; b.strokeWeight = 1; b.strokeAlign = "INSIDE"; }
+  ic(b, "back", d.back > 40 ? 24 : 20, tk.text);
+  return h;
+}
+async function searchPill(col, L, tk, d, q) {
+  // 白色胶囊，无描边无阴影（ios-04），两端一致
+  const p = AL(col, "搜索框", "HORIZONTAL", { gap: 8, pad: [0, 8, 0, 14], fill: solid(tk.card), r: d.search / 2, cross: "CENTER" });
+  fixH(p, d.search);
+  ic(p, "search", 16, tk.text3);
+  await tx(p, q || L.search, "type-body", q ? tk.text : tk.text3, { fill: true, lines: 1, name: q ? "输入" : "占位" });
+  if (q) { const c = box(p, "清空搜索", 28, 28, null, 14); ic(c, "close", 16, tk.text2); }
+  return p;
+}
+async function sectionLabel(col, s, tk) {
+  const w = AL(col, "分区 / " + s, "HORIZONTAL", { pad: [10, 16, 0, 16] }); fillW(w);
+  await tx(w, s, "type-section", tk.text2);
+  return w;
+}
+// 连接器行三种：已连接 → 灰 >；已断开 → 蓝字「连接」；凭据没填 → 灰字「未设置」+ 灰 >（能进详情，规格 §5.5）
+async function row(parent, it, L, tk, d) {
+  const r = AL(parent, "行 / " + it.name, "HORIZONTAL", { gap: 12, cross: "CENTER" }); fixH(r, d.row);
+  icoBox(r, it.icon, d.ico, d.icoIn, tk);
+  await tx(r, it.name, "type-body", tk.text, { fill: true, lines: 1, name: "名称" });
+  if (it.st === "connected") ic(r, "chev", 20, tk.text3).name = "进入";
+  else if (it.st === "disconnected") await tx(r, L.connect, "type-body", [tk.accent, 1], { name: "连接 按钮" });
+  else { await tx(r, L.notSet, "type-caption", tk.text3, { name: "未设置" }); ic(r, "chev", 20, tk.text3).name = "进入"; }
+  return r;
+}
+async function listCard(col, name, items, L, tk, d, plat) {
+  const c = ccard(col, "卡片 / " + name, tk, plat);
+  for (let i = 0; i < items.length; i++) { if (i) hline(c, tk); await row(c, items[i], L, tk, d); }
+  return c;
+}
+function stText(it, L) { return it.st === "connected" ? L.ok + (it.account ? " · " + it.account : "") : it.st === "disconnected" ? L.off : L.notSet; }
+function stColor(it, tk) { return it.st === "connected" ? tk.green : tk.grey; }
+async function detailCard(col, it, L, tk, d, plat) {
+  const c = ccard(col, "卡片 / 概要", tk, plat, [16, 16, 16, 16]); c.itemSpacing = 12;
+  const top = AL(c, "名称与状态", "HORIZONTAL", { gap: 12, cross: "CENTER" }); fillW(top);
+  icoBox(top, it.icon, d.big, d.bigIn, tk);
+  const v = AL(top, "文字", "VERTICAL", { gap: 2 }); fillW(v);
+  await tx(v, it.name, "type-card-title", tk.text, { fill: true, lines: 1, name: "名称" });
+  const s = AL(v, "状态行", "HORIZONTAL", { gap: 6, cross: "CENTER" }); dot(s, stColor(it, tk), 8);
+  await tx(s, stText(it, L), "type-caption", tk.text3, { name: "状态" });
+  await tx(c, it.summary, "type-body", tk.text2, { fill: true, name: "说明" });
+  if (it.st === "not_configured") await tx(c, L.notSetNote, "type-caption", tk.text3, { fill: true, name: "未设置说明" });
+  return c;
+}
+async function actionCard(col, it, L, tk, d, plat) {
+  const c = ccard(col, "卡片 / 操作", tk, plat);
+  const r = AL(c, "操作行", "HORIZONTAL", { cross: "CENTER" }); fixH(r, d.row);
+  const off = it.st === "connected";
+  await tx(r, off ? L.disconnect : L.connect, "type-body", [off ? tk.danger : tk.accent, 1], { name: off ? "断开连接 按钮" : "连接 按钮" });
+  return c;
+}
+async function emptyBlock(col, title, action, tk, d, caption) {
+  const b = AL(col, "状态块", "VERTICAL", { gap: 12, pad: [8, 16, 0, 16] }); fillW(b);
+  await tx(b, title, caption ? "type-caption" : "type-card-title", caption ? tk.text3 : tk.text, { fill: true, name: "状态文字" });
+  if (action) await pillBtn(b, action, tk, d);
+  return b;
+}
+function skeleton(col, tk, plat) {
+  const c = ccard(col, "骨架", tk, plat);
+  for (let i = 0; i < 2; i++) {
+    if (i) hline(c, tk);
+    const r = AL(c, "骨架行", "HORIZONTAL", { gap: 12, cross: "CENTER" }); fixH(r, 52);
+    const a = figma.createRectangle(); a.name = "骨架块"; a.resize(32, 32); a.cornerRadius = 8; a.fills = [solid(tk.fill3)]; r.appendChild(a);
+    const b = figma.createRectangle(); b.name = "骨架条"; b.resize(i ? 96 : 140, 12); b.cornerRadius = 6; b.fills = [solid(tk.fill3)]; r.appendChild(b);
+  }
+  return c;
+}
+// 一屏的内容：kind = list | search | nomatch | loading | failed | empty | detail
+async function buildScreen(col, kind, L, plat, o = {}) {
+  const tk = TOK[plat], d = DIM[plat], W = col.width;
+  if (kind === "detail") {
+    const it = L.items.find(x => x.key === o.item);
+    await header(col, it.name, tk, d, W);
+    await detailCard(col, it, L, tk, d, plat);
+    if (it.st !== "not_configured") { const g = figma.createFrame(); g.name = "间距"; g.fills = []; g.resize(1, 1); col.appendChild(g); await actionCard(col, it, L, tk, d, plat); }
+    return;
+  }
+  await header(col, L.title, tk, d, W);
+  if (kind === "loading") { skeleton(col, tk, plat); return; }
+  if (kind === "failed") { await emptyBlock(col, L.loadFail, L.retry, tk, d); return; }
+  if (kind === "empty") { await emptyBlock(col, L.empty, null, tk, d, true); return; }
+  const q = kind === "search" ? o.q : kind === "nomatch" ? o.q : "";
+  await searchPill(col, L, tk, d, q);
+  if (kind === "nomatch") { await emptyBlock(col, L.noMatch, L.clearSearch, tk, d); return; }
+  const shown = kind === "search" ? L.items.filter(x => x.name.includes(q)) : L.items;
+  const con = shown.filter(x => x.st === "connected"), av = shown.filter(x => x.st !== "connected");
+  if (con.length) { await sectionLabel(col, L.connected, tk); await listCard(col, L.connected, con, L, tk, d, plat); }
+  if (av.length) { await sectionLabel(col, L.available, tk); await listCard(col, L.available, av, L, tk, d, plat); }
+}
+// 区块：同名 Section 原地清空重建（位置不动）；第一次建时放在页面现有内容下方，最后检查不和别的顶层节点重叠
+async function section(page, name) {
+  let s = page.children.find(n => n.name === name && (n.type === "SECTION" || n.type === "FRAME"));
+  let fresh = false;
+  if (s) for (const k of [...s.children]) k.remove();
+  else {
+    fresh = true;
+    try { s = figma.createSection(); } catch (e) { s = figma.createFrame(); s.fills = []; s.clipsContent = false; }
+    page.appendChild(s); s.name = name;
+    const others = page.children.filter(n => n !== s);
+    s.x = 0; s.y = Math.round(Math.max(0, ...others.map(n => n.y + n.height)) + SECTION_GAP);
+  }
+  return { s, fresh };
+}
+function fit(s, page, pad = 80) {
+  const w = Math.max(...s.children.map(n => n.x + n.width)) + pad, h = Math.max(...s.children.map(n => n.y + n.height)) + pad;
+  if (s.type === "SECTION") s.resizeWithoutConstraints(w, h); else s.resize(w, h);
+  let moved = 0;
+  for (let i = 0; i < 20; i++) {
+    const hit = page.children.filter(n => n !== s && n.x < s.x + s.width && n.x + n.width > s.x && n.y < s.y + s.height && n.y + n.height > s.y);
+    if (!hit.length) break;
+    s.y = Math.round(Math.max(...hit.map(n => n.y + n.height)) + SECTION_GAP); moved++;
+  }
+  return { x: s.x, y: s.y, w: Math.round(s.width), h: Math.round(s.height), moved };
+}
+const LINKS = [];
+async function link(src, dst, label) {
+  if (!src || !dst) { LINKS.push("跳过 " + label); return; }
+  try {
+    await src.setReactionsAsync([{ trigger: { type: "ON_CLICK" }, actions: [{ type: "NODE", destinationId: dst.id, navigation: "NAVIGATE", transition: { type: "DISSOLVE", easing: { type: "EASE_OUT" }, duration: 0.2 }, preserveScrollPosition: false }] }]);
+    LINKS.push(label);
+  } catch (e) { LINKS.push("失败 " + label + "：" + String(e).slice(0, 80)); }
+}
+// 帧上方的标注：标题 24 号 Medium + 备注 16 号灰字，宽度跟帧一样（标注，不是界面文字）
+function label(sec, title, note, x, y, w) {
+  const g = AL(sec, "settings-connectors/标签 · " + title.slice(0, 40), "VERTICAL", { gap: 4 });
+  g.counterAxisSizingMode = "FIXED"; g.resize(w, 10); g.primaryAxisSizingMode = "AUTO";
+  T(g, title, 24, INK, MD, { fill: true }); if (note) T(g, note, 16, GREY, R, { fill: true });
+  g.x = x; g.y = y - g.height - 16; return g;
+}
+// 画面清单（两端同一套）：[行, 列, 语言, 类型, 参数, 标题, 备注]
+const SCREENS = [
+  [0, 0, "zh", "list", {}, "列表（三种行：已连接 >、可用 + 连接、可用 + 未设置）", "网盘＝后台学会的连接器示例，没有图标时用插头"],
+  [0, 1, "zh", "search", { q: "邮" }, "列表 · 搜索中", "只在本地过滤；没有行的分区连分区名一起隐藏；有输入时右侧出清空钮"],
+  [0, 2, "zh", "nomatch", { q: "相册" }, "列表 · 搜索无结果", "「清除搜索」清空输入，回到完整列表"],
+  [0, 3, "zh", "loading", {}, "列表 · 加载中", "两行骨架，不写字"],
+  [0, 4, "zh", "failed", {}, "列表 · 加载失败", "不显示原始错误；「重试」重新拉列表"],
+  [0, 5, "zh", "empty", {}, "列表 · 空", "Core 返回 0 个连接器"],
+  [1, 0, "zh", "detail", { item: "mail" }, "详情 · 已连接", "进页先显示「正在检查…」，检查结果的其他取值见说明板（1 macOS 页）"],
+  [1, 1, "zh", "detail", { item: "cal" }, "详情 · 未连接", "点「连接」后原地变成已连接，不弹提示"],
+  [1, 2, "zh", "detail", { item: "drive" }, "详情 · 未设置", "没有操作按钮"],
+  [2, 0, "en", "list", {}, "Puse Global · Connectors", ""],
+  [2, 1, "en", "detail", { item: "mail" }, "Puse Global · Detail · Connected", ""],
+  [2, 2, "en", "detail", { item: "drive" }, "Puse Global · Detail · Not set up", ""],
+];
+const pick = (f, n) => f && f.findOne(x => x.name === n);
+// 原型连线：列表行 → 详情；详情返回 → 列表；「清除搜索」「重试」→ 列表
+async function wire(F) {
+  await link(pick(F["zh:list"], "行 / 邮箱"), F["zh:detail:mail"], "邮箱行 → 详情已连接");
+  await link(pick(F["zh:list"], "行 / 日历"), F["zh:detail:cal"], "日历行 → 详情未连接");
+  await link(pick(F["zh:list"], "行 / 网盘"), F["zh:detail:drive"], "网盘行 → 详情未设置");
+  for (const k of ["zh:detail:mail", "zh:detail:cal", "zh:detail:drive"]) await link(pick(F[k], "返回"), F["zh:list"], k + " 返回");
+  await link(pick(F["zh:nomatch"], "按钮 / 清除搜索"), F["zh:list"], "清除搜索 → 列表");
+  await link(pick(F["zh:failed"], "按钮 / 重试"), F["zh:list"], "重试 → 列表");
+  await link(pick(F["en:list"], "行 / Email"), F["en:detail:mail"], "Email → Detail");
+  await link(pick(F["en:list"], "行 / Cloud drive"), F["en:detail:drive"], "Cloud drive → Detail");
+  for (const k of ["en:detail:mail", "en:detail:drive"]) await link(pick(F[k], "返回"), F["en:list"], k + " back");
+}
+// 按清单画全部画面；mk(name, lang) 返回 { f, col }
+async function screens(sec, mk, plat, W, gapx, rowy, top, prefix) {
+  const F = {};
+  for (const [r, c, lang, kind, o, title, note] of SCREENS) {
+    const x = 80 + c * (W + gapx), y = top + r * rowy;
+    const { f, col } = await mk("settings-connectors/" + plat + "/" + (lang === "en" ? "en/" : "") + title, lang);
+    await buildScreen(col, kind, COPY[lang], plat, o);
+    f.x = x; f.y = y;
+    label(sec, prefix + " · " + title, note, x, y, W);
+    F[lang + ":" + kind + (o.item ? ":" + o.item : "")] = f;
+  }
+  await wire(F);
+  return F;
+}

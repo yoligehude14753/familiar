@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 目标页「主动发现」、目标详情「自动推进」、主动出口卡（M61 起旧主动结果卡已删）-->
+<resources>
+    <string name="pw_goal_fmt">目标：%1$s</string>
+    <string name="pw_open">打开</string>
+    <string name="pw_undo">撤销</string>
+    <string name="pw_failed">没成功，稍后再试</string>
+    <string name="pd_card_changed">卡片已更新，本次操作未执行。</string>
+    <string name="pd_review">查看最新内容</string>
+    <string name="pd_apply_changes">确认修改</string>
+    <string name="pd_not_now">暂不</string>
+    <string name="pd_no_receipt">没收到回执。重新连接后，请先查看这张卡的状态。</string>
+    <string name="pw_discoveries">主动发现</string>
+    <string name="pw_plan_section">自动推进</string>
+    <string name="pw_plan_steps_fmt">已完成 %1$d/%2$d 步</string>
+    <string name="pw_plan_next_fmt">接下来：%1$s</string>
+    <string name="pw_step_done">已完成</string>
+    <string name="pw_step_running">正在做</string>
+    <string name="pw_step_failed">没做成</string>
+    <string name="pw_step_skipped">没做</string>
+    <string name="pw_step_stopped">已停止</string>
+    <string name="pw_step_pending">待做</string>
+    <string name="pw_see_process">看过程</string>
+    <string name="pw_by_familiar">Familiar 主动做的</string>
+    <string name="gd_by_familiar">Familiar 主动做的</string>
+    <string name="pd_sec_done">已完成</string>
+    <string name="pd_sec_suggest">建议</string>
+    <string name="pd_dismiss">不要</string>
+    <string name="pd_mute">不再提醒</string>
+    <string name="pd_muted_now">不再提醒这类了</string>
+    <string name="pd_muted_now_fmt">不再提醒「%1$s」这类了</string>
+    <string name="pd_removed">你说了不要</string>
+    <string name="pd_gone">这一项已经不在了</string>
+    <string name="pd_sec_one_step">差一步</string>
+    <string name="pd_empty">暂无发现</string>
+    <string name="pd_removed_fmt">好，「%1$s」我收起来了</string>
+    <string name="pd_remove_failed">没能收起来，稍后再试</string>
+    <string name="pd_busy">正在回复，等这条说完再点</string>
+    <string name="pd_idea_unavailable">这个点子现在不能开始</string>
+    <string name="pd_undone">已撤销</string>
+    <string name="pd_wrong">好，这条撤回了，以后不按它做</string>
+    <string name="pd_retry">好，重新处理这条，办完会告诉你</string>
+    <string name="pc_heading_fmt">今天替你办了 %1$d 件事</string>
+    <string name="pc_mute_done">好，这类事我以后不管了。想恢复，到设置里的主动消息。</string>
+    <string name="pc_said_fmt">你回了：%1$s</string>
+    <string name="pc_picked_fmt">你点了「%1$s」</string>
+    <string name="pc_note_acted">已处理</string>
+    <string name="pc_note_expired">已过期</string>
+    <string name="pc_open_side">去旁聊看看</string>
+    <string name="pd_src_chat">来自：聊天</string>
+    <string name="pd_src_goal">来自：目标</string>
+    <string name="pd_src_feed">来自：动态</string>
+    <string name="pd_src_web">来自：网页</string>
+</resources>

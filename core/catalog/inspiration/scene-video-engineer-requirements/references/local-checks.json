@@ -1,0 +1,38 @@
+{
+  "checked_at": "2026-11-04",
+  "scope": "Local package/schema checks only. No engineering checker, Familiar runtime, remote integration, or media rendering was invoked.",
+  "skills_validator": {
+    "command": "uv run --offline --no-sync --project core pytest -q core/catalog/inspiration/scene-video-engineer-requirements/tests/test_package_contract.py",
+    "problems": [],
+    "result": "passed"
+  },
+  "catalog_checks": {
+    "problems": [],
+    "frozen_name": "芯片需求管理台",
+    "frozen_market_category": "多模态",
+    "publish_state": "blocked",
+    "result": "passed"
+  },
+  "unit_tests": {
+    "python_compile": {
+      "command": "python3 -m py_compile core/catalog/inspiration/scene-video-engineer-requirements/tests/test_package_contract.py",
+      "result": "passed"
+    },
+    "package_specific": {
+      "command": "uv run --offline --no-sync --project core pytest -q core/catalog/inspiration/scene-video-engineer-requirements/tests/test_package_contract.py",
+      "result": "3 passed"
+    },
+    "shared_frozen_schema_assigned_item": {
+      "command": "uv run --offline --no-sync --project core pytest -q core/tests/test_inspiration_multimodal_packages.py -k scene-video-engineer-requirements",
+      "result": "1 passed, 24 deselected"
+    },
+    "shared_frozen_schema_full_suite": {
+      "command": "uv run --offline --no-sync --project core pytest -q core/tests/test_inspiration_multimodal_packages.py",
+      "result": "23 passed, 2 failed",
+      "unrelated_failures": [
+        "b-019: Skills.validate reports a banned semicolon in that package's SKILL.md.",
+        "scene-video-engineer-compare: that package directory is absent in this checkout."
+      ]
+    }
+  }
+}

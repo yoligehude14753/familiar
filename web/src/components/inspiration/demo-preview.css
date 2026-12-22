@@ -1,0 +1,4 @@
+.demo-preview-floating { position: fixed; z-index: 1200; width: min(480px, calc(100vw - 32px)); max-height: min(420px, calc(100vh - 32px)); overflow: auto; padding: 16px; box-sizing: border-box; background: var(--fill-primary); color: var(--text-primary); border: 1px solid var(--fill-divider); border-radius: var(--r-12); box-shadow: var(--float-shadow); }
+.demo-preview { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.demo-preview-media { display: block; width: 100%; max-height: min(68vh, 720px); object-fit: contain; background: #111; border-radius: var(--r-8); }
+.demo-preview-meta { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; color: var(--text-secondary); }

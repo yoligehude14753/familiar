@@ -1,0 +1,18 @@
+{
+  "skill_id": "a-290",
+  "version": "0.1.0-draft",
+  "status": "blocked",
+  "fixture": null,
+  "expected_output": ["A4题目页", "独立答案页", "方法提示", "计算和实际渲染核对记录"],
+  "license_sources": "references/provenance.md",
+  "historical_assets_copied": false,
+  "familiar_run_id": null,
+  "media": null,
+  "blockers": [
+    "冻结合同尚未核准固定输入再分发许可",
+    "没有第二套独立真实许可材料",
+    "旧脚本固定题型与配额且代码再分发许可未知，未迁移",
+    "没有本次计算、实际PDF渲染检查或 Familiar 运行记录",
+    "没有当前任务版本的连续实录"
+  ]
+}

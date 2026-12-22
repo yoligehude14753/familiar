@@ -1,0 +1,73 @@
+{
+  "skill_id": "b-050",
+  "review_date": "2026-11-04",
+  "review_type": "independent_static_and_lightweight_checks",
+  "status": "blocked",
+  "publish_state": "blocked",
+  "research_gate": "blocked",
+  "frozen_contract": {
+    "path": "~/Documents/familiar-capability-research/additional-review/phase1-skill-contracts.json",
+    "id": "b-050",
+    "full_entry_read": true,
+    "file_sha256": "2d5af3f46ec8268297344d5eff55e21f9501965c47bfe0c01854d33ddf1f6478",
+    "assessment": "research_gate和insufficient必须保留。证据定位、规则版本、未覆盖领域和不得替代签核的工作法已有描述；缺少研究闸门所需实际输入、授权引擎/规则和Core执行证据，不能交付为可运行技能。"
+  },
+  "checks": [
+    {
+      "command": "python3 -I -B -c 'import sys,json,hashlib; from pathlib import Path; root=Path(\"~/Documents/personal-ai-muse/.claude/worktrees/charming-rosalind-b02b2c\"); sys.path.insert(0,str(root/\"core/src\")); from pam import yamlish; from pam.skills import Skills\nfor ident in (\"b-304\",\"a-229\",\"b-050\"):\n d=root/\"core/catalog/inspiration\"/ident; descriptor=yamlish.loads((d/\"skill.yaml\").read_text()); errors=Skills.validate(descriptor,(d/\"SKILL.md\").read_text()); docs={p.relative_to(d).as_posix():json.loads(p.read_text()) for p in sorted(d.rglob(\"*.json\")) if p.name!=\"independent-review.json\"}; hashes=[{\"source\":a[\"source\"],\"match\":hashlib.sha256(Path(a[\"source\"]).read_bytes()).hexdigest()==a[\"sha256\"]} for a in docs[\"assets/manifest.json\"][\"assets\"] if a.get(\"sha256\")]; cat=docs[\"catalog.json\"]; demo=docs[\"examples/demo/manifest.json\"]; print(json.dumps({\"id\":ident,\"validation_errors\":errors,\"json_count\":len(docs),\"source_hashes\":hashes,\"publish_state\":cat[\"entry\"][\"publish_state\"],\"execution_evidence\":cat[\"prerequisites\"][\"execution_evidence\"],\"fixture\":demo[\"fixture\"],\"media_path\":cat[\"media\"][\"path\"],\"skill_sha256\":hashlib.sha256((d/\"SKILL.md\").read_bytes()).hexdigest()},ensure_ascii=False)); assert not errors and all(h[\"match\"] for h in hashes) and cat[\"entry\"][\"publish_state\"]==\"blocked\" and cat[\"prerequisites\"][\"execution_evidence\"]==\"not_run\" and demo[\"fixture\"] is None and cat[\"media\"][\"path\"] is None'",
+      "exit_code": 0,
+      "result_for_this_id": {
+        "validation_errors": [],
+        "json_count_excluding_review": 3,
+        "source_hashes_matched": 1,
+        "source_hashes_checked": 1,
+        "publish_state": "blocked",
+        "execution_evidence": "not_run",
+        "fixture": null,
+        "media_path": null,
+        "skill_sha256": "507de1d6c30e9aec4055c67d97c0fe8ac906eefa385f2ea9a0ae723be90891a6"
+      },
+      "scope": "在正文闸门修正后，实际导入本工作树pam.yamlish.loads与pam.skills.Skills.validate，使用包内默认policy。没有实例化App、调用模型或启动审查引擎。"
+    }
+  ],
+  "source_review": {
+    "read_with_tool": {
+      "tool": "Read",
+      "file_path": "~/Documents/Qoder/2026-10-27/27f3a379/demo-PROMPT.md",
+      "offset": 11,
+      "limit": 25
+    },
+    "observed": [
+      "demo-PROMPT.md:11-35确实列出engine/audit.py、rules.py、pdftable.py、llm.py、extract.py、ruleset.json、九份历史语料和结果。提示文件哈希匹配。该区间只是历史实现和运行的声明，不是本轮重跑证据。",
+      "只读存在性检查确认engine/audit.py和engine/ruleset.json存在，未读取引擎、规则语料、企业文档或历史结果，未执行提示中的命令。存在性不能证明专用引擎可通用、规则有授权或Core已接入。",
+      "没有取得引擎代码再分发许可、规则版本与适用性证明、企业材料公开权、模型账号或目标Core可调用性。没有两套已许可的真实材料与对应规则。",
+      "GC AI、LegalZoom、Skillhub和WorkBuddy均保留为冻结契约列出的候选。本次没有访问外部页面、调用其服务或独立确认页面当前可见性，未把宣传或本机历史输出当法律依据。"
+    ],
+    "public_fixture_approved": false,
+    "public_media_approved": false
+  },
+  "catalog_honesty": "catalog和research/feasibility.md诚实标记blocked/not_run且没有固定夹具或媒体。未发现 Familiar 已验收、专业审查已接入、泛化已过或媒体可展示声明。原SKILL.md只要求用户输入和规则齐全便开始，存在单独加载正文时绕过研究闸门的矛盾，已修正。",
+  "scripts_and_generalization": {
+    "packaged_scripts_or_adapters": [],
+    "assessment": "本目录没有脚本、引擎、规则集、固定答案、客户文档或媒体。当前只是待验证的通用证据映射方法；不能据此声称专业引擎正确性或新材料泛化。历史引擎没有运行或通用性验证。",
+    "generalization_status": "not_run"
+  },
+  "changes": [
+    {
+      "path": "~/Documents/personal-ai-muse/.claude/worktrees/charming-rosalind-b02b2c/core/catalog/inspiration/b-050/SKILL.md",
+      "reason": "让正文与catalog和研究闸门保持一致。",
+      "change": "开头明确当前闸门未通过，先读research/feasibility.md和catalog.json；必要引擎、授权规则与材料、目标Core路由及人工复核证据齐备且闸门记录通过前，只报告前置缺口，不执行审查或风险定级。",
+      "validation": "修正后Skills.validate返回[]。这是指令约束修复，不是运行时安全机制或已验证路由拦截。"
+    }
+  ],
+  "unverified": [
+    "必要审查引擎或工具的授权、规则版本适用性和可执行接入",
+    "两套真实企业材料、匹配规则及各自使用/公开许可",
+    "Familiar 目标agent/Core模型路由和最小端到端可行性",
+    "逐风险的规则版本、原文定位、误报和未覆盖领域验收",
+    "专业人工复核、签核边界、法律结论可靠性",
+    "泛化和相对普通模型的增益",
+    "当前版本真实连续录屏、公开许可及媒体验收"
+  ],
+  "operations": "只修正本ID的SKILL.md并新增本ID独立审查记录；没有运行引擎、生成法律结论、访问账号、复制语料、生成假输入或GIF，未安装、部署、提交或推送。"
+}

@@ -1,0 +1,151 @@
+{
+  "schema_version": 1,
+  "entry": {
+    "id": "b-008",
+    "version": "1.0.0",
+    "name": "深度研究员",
+    "summary": "带引用的调研报告、证据对照及不确定事项",
+    "market_category": "知识工作",
+    "tags": [
+      "信息检索与研究"
+    ],
+    "icon": "book-open",
+    "skill_ref": "deep_research",
+    "source": [
+      {
+        "url": "references/authoring-evidence.json",
+        "license": "项目自制虚构素材，随本开源项目发布（项目所有者 2026-11-04 授权公开）"
+      }
+    ],
+    "publish_state": "published"
+  },
+  "prerequisites": [
+    {
+      "id": "task_materials",
+      "type": "material",
+      "required": true,
+      "description": "研究问题（含决策背景与要回答的子问题）和用户保存的来源快照（网页 HTML 或文本）",
+      "accepts": [
+        ".md",
+        ".html"
+      ],
+      "setup": "提供本项工作需要的已授权原始材料；文件格式与最少内容见 references/work-contract.md"
+    },
+    {
+      "id": "python",
+      "type": "runtime",
+      "required": true,
+      "description": "Python 3，用于数字复算与验算",
+      "command": "python3",
+      "setup": "安装 Python 3"
+    }
+  ],
+  "fixture": {
+    "id": "b-008-community-groupbuy",
+    "version": "1",
+    "prompt": "阅读附件 question.md 和 8 份来源快照（sources/*.html），按技能完成带引用的调研报告。只用这 8 份快照的内容，不联网检索、不引入快照外的数字。每个关键结论引用到快照文件和段落，来源说法冲突的地方单独成节并写取舍理由，派生数字写出算式。把报告写成一份可打开的 Markdown 文档产物，并附一张来源与引用对照表。",
+    "files": [
+      {
+        "path": "fixtures/demo/question.md",
+        "prerequisite_id": "task_materials",
+        "source": "pam-wt-inspiration/inspiration/catalog/demos/b2-cited-research-report/materials/question.md",
+        "license": "项目自制虚构素材，随本开源项目发布（项目所有者 2026-11-04 授权公开）",
+        "public": true
+      },
+      {
+        "path": "fixtures/demo/sources/s1-news-huilin-closure.html",
+        "prerequisite_id": "task_materials",
+        "source": "pam-wt-inspiration/inspiration/catalog/demos/b2-cited-research-report/materials/sources/s1-news-huilin-closure.html",
+        "license": "项目自制虚构素材，随本开源项目发布（项目所有者 2026-11-04 授权公开）",
+        "public": true
+      },
+      {
+        "path": "fixtures/demo/sources/s2-news-linxian-warehouse.html",
+        "prerequisite_id": "task_materials",
+        "source": "pam-wt-inspiration/inspiration/catalog/demos/b2-cited-research-report/materials/sources/s2-news-linxian-warehouse.html",
+        "license": "项目自制虚构素材，随本开源项目发布（项目所有者 2026-11-04 授权公开）",
+        "public": true
+      },
+      {
+        "path": "fixtures/demo/sources/s3-trade-bear.html",
+        "prerequisite_id": "task_materials",
+        "source": "pam-wt-inspiration/inspiration/catalog/demos/b2-cited-research-report/materials/sources/s3-trade-bear.html",
+        "license": "项目自制虚构素材，随本开源项目发布（项目所有者 2026-11-04 授权公开）",
+        "public": true
+      },
+      {
+        "path": "fixtures/demo/sources/s4-trade-bull.html",
+        "prerequisite_id": "task_materials",
+        "source": "pam-wt-inspiration/inspiration/catalog/demos/b2-cited-research-report/materials/sources/s4-trade-bull.html",
+        "license": "项目自制虚构素材，随本开源项目发布（项目所有者 2026-11-04 授权公开）",
+        "public": true
+      },
+      {
+        "path": "fixtures/demo/sources/s5-assoc-stats.html",
+        "prerequisite_id": "task_materials",
+        "source": "pam-wt-inspiration/inspiration/catalog/demos/b2-cited-research-report/materials/sources/s5-assoc-stats.html",
+        "license": "项目自制虚构素材，随本开源项目发布（项目所有者 2026-11-04 授权公开）",
+        "public": true
+      },
+      {
+        "path": "fixtures/demo/sources/s6-interview-tuanzhang.html",
+        "prerequisite_id": "task_materials",
+        "source": "pam-wt-inspiration/inspiration/catalog/demos/b2-cited-research-report/materials/sources/s6-interview-tuanzhang.html",
+        "license": "项目自制虚构素材，随本开源项目发布（项目所有者 2026-11-04 授权公开）",
+        "public": true
+      },
+      {
+        "path": "fixtures/demo/sources/s7-platform-linxian-recruit.html",
+        "prerequisite_id": "task_materials",
+        "source": "pam-wt-inspiration/inspiration/catalog/demos/b2-cited-research-report/materials/sources/s7-platform-linxian-recruit.html",
+        "license": "项目自制虚构素材，随本开源项目发布（项目所有者 2026-11-04 授权公开）",
+        "public": true
+      },
+      {
+        "path": "fixtures/demo/sources/s8-wemedia-hype.html",
+        "prerequisite_id": "task_materials",
+        "source": "pam-wt-inspiration/inspiration/catalog/demos/b2-cited-research-report/materials/sources/s8-wemedia-hype.html",
+        "license": "项目自制虚构素材，随本开源项目发布（项目所有者 2026-11-04 授权公开）",
+        "public": true
+      }
+    ],
+    "expected": [
+      "走势：样本县订单 3.69 亿单（2024）→3.78 亿单（2025），增长约 2.4%（3.78÷3.69−1），自提点 9.8 万个→6.8 万个，出自 s5-assoc-stats",
+      "惠邻优选 46 个自提点已关停 31 个（约 67.4%），邻鲜团 38 个计划年底扩到 120 个，分别出自 s1 和 s2",
+      "收入与工作量引用 s6：每天 40 到 60 单、实际到手约 7%、月佣金约 2,100 元、每天两个多小时；邻鲜团押金 1,000 元、T+7 结算出自 s7",
+      "来源分歧单独成节：s4 增长 12% 自称三省样本不代表全行业，应倾向 s5 协会口径；自媒体 s8 的日均 300 单、月入两万、佣金 12% 以上无出处不采信，这些说法只出现在分歧一节",
+      "8 份快照全部被引用；不出现任何真实平台名"
+    ],
+    "acceptance": "逐条核对引用能在所指快照段落找到原文；增速 2.4%、关停率 67.4% 等派生数有算式且重算一致；分歧节写明取舍；只用 8 份快照，无外部数字；产物可打开。",
+    "restrictions": [
+      "只使用附件中的 8 份快照，不联网检索",
+      "不引入快照外的数字或真实平台名",
+      "不对外发送或发布"
+    ],
+    "estimated_seconds": 360,
+    "cost_note": "调用一次对话模型，可能计费"
+  },
+  "media": {
+    "gif": "media/demo.gif",
+    "poster": "media/poster.png",
+    "source_video": "media/demo.mp4",
+    "run_id": "insrun_ca09022fb14f",
+    "recorded_at": "2026-11-04T18:34:11+08:00",
+    "recording_kind": "actual_run",
+    "public": true,
+    "icon": "media/icon.gif"
+  },
+  "evidence": {
+    "run_id": "insrun_ca09022fb14f",
+    "verified": true,
+    "license_verified": true,
+    "acceptance_result": "逐条核对通过：27 处引用数字均在所指快照原文中找到；派生数 2.4%、−30.6%、67.4%、单点日均 15.2 单附算式且重算一致；s4 三省样本口径与 s8 无出处说法单列分歧节并写明取舍；只用 8 份快照无外部数字；无真实平台名；Markdown 报告可打开",
+    "run_record": "media/run.json",
+    "authoring_record": "references/authoring-evidence.json",
+    "verified_at": "2026-11-04T18:36:31+08:00",
+    "model": [
+      "qwen3.8-flash-next-gyro-gyro-s"
+    ],
+    "execution": "隔离 Familiar Core（本分支源码，模型 qwen3.8-flash-next-gyro-gyro-s 经 heyi Qwen 直连隧道），inspiration.demo.run → agent 回合 → inspiration.demo.verify"
+  }
+}

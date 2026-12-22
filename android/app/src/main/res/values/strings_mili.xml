@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- mili 小窝与蛋壳衣橱 -->
+<resources>
+    <string name="mili_bond">熟悉度</string>
+    <string name="mili_bond_new">刚认识，还有点怕生</string>
+    <string name="mili_bond_mid">混熟了</string>
+    <string name="mili_bond_close">黏你</string>
+    <string name="mili_hint">摸摸头，点点脸蛋，或按住不动把我拎起来。连点 6 下我会晕。</string>
+    <!-- 互动时冒的话（Den.kt 的 tap/tapShy/tickle/pet/dizzy/lifted/land） -->
+    <string-array name="mili_say_tap"><item>咦？</item><item>嗯？</item><item>在呢</item><item>找我？</item><item>嘿</item></string-array>
+    <string-array name="mili_say_tap_shy"><item>……！</item><item>（缩）</item></string-array>
+    <string-array name="mili_say_tickle"><item>哈哈痒！</item><item>别挠啦</item><item>哈哈</item></string-array>
+    <string-array name="mili_say_pet"><item>呼噜噜…</item><item>再摸一下</item><item>舒服～</item></string-array>
+    <string-array name="mili_say_dizzy"><item>晕了晕了</item><item>\@_\@</item></string-array>
+    <string-array name="mili_say_lifted"><item>放我下来！</item><item>高！</item></string-array>
+    <string-array name="mili_say_land"><item>嗯。</item><item>落地了</item></string-array>
+
+    <string name="mili_wardrobe">蛋壳衣橱</string>
+    <string name="mili_change">换装</string>
+    <string name="mili_collapse">收起</string>
+    <string name="mili_wearing_fmt">今天穿 · %1$s</string>
+    <string name="mili_bare">今天不穿蛋壳</string>
+    <string name="mili_hint_wardrobe">每天按心情换一套。你选的会穿到今天结束。</string>
+    <string name="mili_local_only">仅保存在这台设备上</string>
+    <string name="mili_offline">重新连接后才能换装</string>
+    <string name="mili_failed">换装没有保存，请稍后再试</string>
+    <!-- 顺序与 MILI_OUTFITS、MOODS 一致 -->
+    <string-array name="mili_outfits">
+        <item>原味白壳</item><item>取下蛋壳</item><item>彩虹波点</item><item>彩糖针</item>
+        <item>春日方格</item><item>四色星星</item><item>糖果斜格</item><item>蜡笔星空</item>
+        <item>黑白波点</item><item>星光贴纸</item><item>焦糖豹纹</item><item>圣诞菱格</item><item>新年金浪</item>
+    </string-array>
+    <string-array name="mili_moods">
+        <item>悠闲自在</item><item>想听你说说</item><item>有点好奇</item><item>干劲十足</item>
+        <item>想打个盹</item><item>今天很开心</item><item>兴致勃勃</item><item>满心惊喜</item>
+        <item>有点牵挂</item><item>想静一静</item><item>有点小得意</item><item>想玩一会儿</item>
+    </string-array>
+</resources>

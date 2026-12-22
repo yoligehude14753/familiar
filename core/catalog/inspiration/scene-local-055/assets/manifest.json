@@ -1,0 +1,26 @@
+{
+  "schema": "familiar-skill-assets.v1",
+  "skill_id": "scene-local-055",
+  "assets": [],
+  "method_sources": [
+    {
+      "path": "~/Documents/api/local-meeting-bridge/benchmarks/results/asr-usage-20260807/runtime",
+      "type": "private runtime evidence locator",
+      "permission": "private",
+      "public_state": "prohibited_until_verified",
+      "copied": false
+    },
+    {
+      "path": "PolyAI/MInDS-14 zh-CN corpus referenced by source builder",
+      "type": "crowdsourced utterances, not meeting audio",
+      "permission": "dataset-level CC-BY-4.0 label noted; exact clip/voice/derivative rights unverified",
+      "public_state": "not_approved",
+      "copied": false
+    }
+  ],
+  "fixture_state": "missing",
+  "media_state": "missing",
+  "recording": null,
+  "gif": null,
+  "reason": "No approved meeting audio or corresponding expected transcript. No Familiar run has occurred, so no screen recording or GIF was created."
+}

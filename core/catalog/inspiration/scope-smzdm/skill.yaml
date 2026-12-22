@@ -1,0 +1,8 @@
+name: smzdm_price_comparison
+title: 值得买比价助手
+description: 核对值得买历史样本与京东或淘天当前同款价的来源、时间、规格和优惠条件，缺证据显示 N/A。
+category: Shopping
+include_in_prompt: false
+builtin: false
+ui_title_zh: 值得买比价助手
+ui_summary_zh: 按来源、时点和适用条件核对同款价格，未核字段明确留空。

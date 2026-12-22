@@ -1,0 +1,35 @@
+{
+  "id": "scene-video-sales-inventory",
+  "review_date": "2026-11-04",
+  "initial_state": "references目录为空；先前sources:4超时，没有本项审查文件",
+  "frozen_records_read": [
+    "phase1-skill-manifest.json skills[id=scene-video-sales-inventory]",
+    "phase1-skill-contracts.json skills[id=scene-video-sales-inventory]",
+    "phase1-prerequisites.json skills[id=scene-video-sales-inventory]",
+    "phase1-display-names.json names[id=scene-video-sales-inventory]"
+  ],
+  "source": "~/Downloads/场景演示视频/销售总监.mp4",
+  "inspection": "只确认声明原片存在；未观看、未复制、未把剧情数字转换成库存数据",
+  "business_input_search": {
+    "scope": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos，按inventory/bom/库存/BOM文件名检索；阶段契约声明的准确输入清单",
+    "result": "没有定位到本项授权库存、占用订单与客户用途输入；契约自身也声明待定位",
+    "limit": "未扫描全部用户磁盘或连接生产系统"
+  },
+  "licensing": "原片许可unknown；没有可公开库存数据或已验证库存连接器",
+  "implementation_basis": "按冻结业务契约独立编写只读计算器，不迁移视频或未授权代码",
+  "blockers": [],
+  "fixture": [
+    "fixtures/stock-sh.json",
+    "fixtures/stock-sz.json",
+    "fixtures/stock-bj.json"
+  ],
+  "material_reuse_check_2026_11": {
+    "checked": [
+      "本包 fixtures/、examples/、evidence/（此前均无输入素材）",
+      "references/source-review.json 记录的原片 ~/Downloads/场景演示视频/销售总监.mp4（存在，但契约禁止作为Run输入）",
+      "~/Documents/pam-wt-inspiration/inspiration/catalog/demos 按 inventory/stock/库存 文件名检索（仅命中 b2-chapter-tutor-quiz 的教学笔记，不是库存快照）"
+    ],
+    "result": "无可复用的库存/订单输入，按用户决定新造去标识示例数据",
+    "licensing": "开源项目，自造示例数据以 MIT 随仓库发布"
+  }
+}

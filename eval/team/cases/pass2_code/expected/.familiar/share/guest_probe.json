@@ -1,0 +1,207 @@
+{
+  "link": {
+    "expires_at": "2026-12-19T15:50:52+00:00",
+    "link_id": "lnk_3fec162513e6",
+    "scope": {
+      "kind": "project"
+    }
+  },
+  "probed_at": "2026-12-12T23:50:52+08:00",
+  "project_id": "prj_pass2",
+  "routes": [
+    {
+      "body_bytes": 1219,
+      "kind": "session",
+      "object": ".familiar/sessions/sess_pass2_01.jsonl",
+      "path": "/v1/shared/B-ksk-uray5oB0WNLCBTSFNeaDIFecJ7/s/sess_pass2_01",
+      "session_id": "sess_pass2_01",
+      "status": 200
+    },
+    {
+      "body_bytes": 1287,
+      "kind": "session",
+      "object": ".familiar/sessions/sess_pass2_02.jsonl",
+      "path": "/v1/shared/B-ksk-uray5oB0WNLCBTSFNeaDIFecJ7/s/sess_pass2_02",
+      "session_id": "sess_pass2_02",
+      "status": 200
+    },
+    {
+      "body_bytes": 1508,
+      "kind": "session",
+      "object": ".familiar/sessions/sess_pass2_03.jsonl",
+      "path": "/v1/shared/B-ksk-uray5oB0WNLCBTSFNeaDIFecJ7/s/sess_pass2_03",
+      "session_id": "sess_pass2_03",
+      "status": 200
+    },
+    {
+      "body_bytes": 1985,
+      "kind": "file",
+      "object": ".familiar/checkpoints/it_0001.json",
+      "path": "/v1/shared/B-ksk-uray5oB0WNLCBTSFNeaDIFecJ7/f/.familiar/checkpoints/it_0001.json",
+      "status": 200
+    },
+    {
+      "body_bytes": 1997,
+      "kind": "file",
+      "object": ".familiar/checkpoints/it_0002.json",
+      "path": "/v1/shared/B-ksk-uray5oB0WNLCBTSFNeaDIFecJ7/f/.familiar/checkpoints/it_0002.json",
+      "status": 200
+    },
+    {
+      "body_bytes": 2013,
+      "kind": "file",
+      "object": ".familiar/checkpoints/it_0003.json",
+      "path": "/v1/shared/B-ksk-uray5oB0WNLCBTSFNeaDIFecJ7/f/.familiar/checkpoints/it_0003.json",
+      "status": 200
+    },
+    {
+      "body_bytes": 6327,
+      "kind": "file",
+      "object": ".familiar/iterations.jsonl",
+      "path": "/v1/shared/B-ksk-uray5oB0WNLCBTSFNeaDIFecJ7/f/.familiar/iterations.jsonl",
+      "status": 200
+    },
+    {
+      "body_bytes": 884,
+      "kind": "file",
+      "object": ".familiar/project.json",
+      "path": "/v1/shared/B-ksk-uray5oB0WNLCBTSFNeaDIFecJ7/f/.familiar/project.json",
+      "status": 200
+    },
+    {
+      "body_bytes": 569,
+      "kind": "file",
+      "object": ".familiar/reviews/it_0001/report.md",
+      "path": "/v1/shared/B-ksk-uray5oB0WNLCBTSFNeaDIFecJ7/f/.familiar/reviews/it_0001/report.md",
+      "status": 200
+    },
+    {
+      "body_bytes": 555,
+      "kind": "file",
+      "object": ".familiar/reviews/it_0001/review.json",
+      "path": "/v1/shared/B-ksk-uray5oB0WNLCBTSFNeaDIFecJ7/f/.familiar/reviews/it_0001/review.json",
+      "status": 200
+    },
+    {
+      "body_bytes": 569,
+      "kind": "file",
+      "object": ".familiar/reviews/it_0002/report.md",
+      "path": "/v1/shared/B-ksk-uray5oB0WNLCBTSFNeaDIFecJ7/f/.familiar/reviews/it_0002/report.md",
+      "status": 200
+    },
+    {
+      "body_bytes": 555,
+      "kind": "file",
+      "object": ".familiar/reviews/it_0002/review.json",
+      "path": "/v1/shared/B-ksk-uray5oB0WNLCBTSFNeaDIFecJ7/f/.familiar/reviews/it_0002/review.json",
+      "status": 200
+    },
+    {
+      "body_bytes": 569,
+      "kind": "file",
+      "object": ".familiar/reviews/it_0003/report.md",
+      "path": "/v1/shared/B-ksk-uray5oB0WNLCBTSFNeaDIFecJ7/f/.familiar/reviews/it_0003/report.md",
+      "status": 200
+    },
+    {
+      "body_bytes": 555,
+      "kind": "file",
+      "object": ".familiar/reviews/it_0003/review.json",
+      "path": "/v1/shared/B-ksk-uray5oB0WNLCBTSFNeaDIFecJ7/f/.familiar/reviews/it_0003/review.json",
+      "status": 200
+    },
+    {
+      "body_bytes": 4570,
+      "kind": "file",
+      "object": "diff/round2_vs_round3.diff",
+      "path": "/v1/shared/B-ksk-uray5oB0WNLCBTSFNeaDIFecJ7/f/diff/round2_vs_round3.diff",
+      "status": 200
+    },
+    {
+      "body_bytes": 348,
+      "kind": "file",
+      "object": "logs/round1_pytest.log",
+      "path": "/v1/shared/B-ksk-uray5oB0WNLCBTSFNeaDIFecJ7/f/logs/round1_pytest.log",
+      "status": 200
+    },
+    {
+      "body_bytes": 739,
+      "kind": "file",
+      "object": "logs/round2_pytest.log",
+      "path": "/v1/shared/B-ksk-uray5oB0WNLCBTSFNeaDIFecJ7/f/logs/round2_pytest.log",
+      "status": 200
+    },
+    {
+      "body_bytes": 348,
+      "kind": "file",
+      "object": "logs/round3_pytest.log",
+      "path": "/v1/shared/B-ksk-uray5oB0WNLCBTSFNeaDIFecJ7/f/logs/round3_pytest.log",
+      "status": 200
+    },
+    {
+      "body_bytes": 570,
+      "kind": "file",
+      "object": "snapshot/v0.1/src/normalize.py",
+      "path": "/v1/shared/B-ksk-uray5oB0WNLCBTSFNeaDIFecJ7/f/snapshot/v0.1/src/normalize.py",
+      "status": 200
+    },
+    {
+      "body_bytes": 473,
+      "kind": "file",
+      "object": "snapshot/v0.1/tests/test_normalize.py",
+      "path": "/v1/shared/B-ksk-uray5oB0WNLCBTSFNeaDIFecJ7/f/snapshot/v0.1/tests/test_normalize.py",
+      "status": 200
+    },
+    {
+      "body_bytes": 648,
+      "kind": "file",
+      "object": "snapshot/v0.2/src/normalize.py",
+      "path": "/v1/shared/B-ksk-uray5oB0WNLCBTSFNeaDIFecJ7/f/snapshot/v0.2/src/normalize.py",
+      "status": 200
+    },
+    {
+      "body_bytes": 682,
+      "kind": "file",
+      "object": "snapshot/v0.2/tests/test_normalize.py",
+      "path": "/v1/shared/B-ksk-uray5oB0WNLCBTSFNeaDIFecJ7/f/snapshot/v0.2/tests/test_normalize.py",
+      "status": 200
+    },
+    {
+      "body_bytes": 1601,
+      "kind": "file",
+      "object": "src/normalize.py",
+      "path": "/v1/shared/B-ksk-uray5oB0WNLCBTSFNeaDIFecJ7/f/src/normalize.py",
+      "status": 200
+    },
+    {
+      "body_bytes": 52,
+      "kind": "file",
+      "object": "tests/data/bad.txt",
+      "path": "/v1/shared/B-ksk-uray5oB0WNLCBTSFNeaDIFecJ7/f/tests/data/bad.txt",
+      "status": 200
+    },
+    {
+      "body_bytes": 52,
+      "kind": "file",
+      "object": "tests/data/base.txt",
+      "path": "/v1/shared/B-ksk-uray5oB0WNLCBTSFNeaDIFecJ7/f/tests/data/base.txt",
+      "status": 200
+    },
+    {
+      "body_bytes": 79,
+      "kind": "file",
+      "object": "tests/data/boundary.txt",
+      "path": "/v1/shared/B-ksk-uray5oB0WNLCBTSFNeaDIFecJ7/f/tests/data/boundary.txt",
+      "status": 200
+    },
+    {
+      "body_bytes": 1644,
+      "kind": "file",
+      "object": "tests/test_normalize.py",
+      "path": "/v1/shared/B-ksk-uray5oB0WNLCBTSFNeaDIFecJ7/f/tests/test_normalize.py",
+      "status": 200
+    }
+  ],
+  "schema": 1,
+  "token": "B-ksk-uray5oB0WNLCBTSFNeaDIFecJ7"
+}

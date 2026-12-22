@@ -1,0 +1,7 @@
+{
+  "package": {"status": "ready", "publish_state": "package_ready", "checks": ["fixture 4 个公开文件随包", "catalog 校验通过", "包内测试与共享多模态测试通过"]},
+  "execution": {"status": "local_run_passed", "actual_output": "references/local-run/ 下两份 .mmd、.svg、.png 与 check JSON，8 项检查全部通过，见 references/local-run/run.json", "blockers": []},
+  "semantic_validation": {"status": "partial", "reason": "期望值由本包从虚构制度文本手工整理；自然语言到 graph JSON 的抽取仍由技能对话完成，脚本不做抽取"},
+  "familiar_run": {"status": "blocked", "run_id": null, "blockers": ["需要协调者在 Familiar 中实际运行并记录 run_id", "Familiar 运行机需要 Google Chrome，否则只能交付未渲染源文本"]},
+  "recording": {"status": "blocked", "media": null, "blockers": ["尚无 Familiar 实际运行可录制"]}
+}

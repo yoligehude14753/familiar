@@ -1,0 +1,49 @@
+{
+  "schema_version": 1,
+  "entry": {
+    "id": "scene-local-058",
+    "version": "1.0.0",
+    "name": "视频微调实验台",
+    "summary": "已定位实验记录与证据缺口",
+    "market_category": "知识工作",
+    "tags": [
+      "Agent与模型工具"
+    ],
+    "icon": "book-open",
+    "skill_ref": "video_finetune_evidence_review",
+    "source": [
+      {
+        "url": "file://~/Documents/%E8%AF%95%E7%94%A8%E6%9C%9F%E8%BD%AC%E6%AD%A3-%E6%9C%AC%E6%9C%BA%E4%BA%A7%E7%89%A9%E5%AF%B9%E7%85%A7%E6%B8%85%E5%8D%95.md",
+        "license": "unknown"
+      }
+    ],
+    "publish_state": "blocked"
+  },
+  "prerequisites": [
+    {
+      "id": "task_materials",
+      "type": "material",
+      "required": true,
+      "description": "微调会话与实验材料",
+      "accepts": [],
+      "setup": "提供本项工作需要的已授权原始材料；文件格式与最少内容见 references/work-contract.md"
+    },
+    {
+      "id": "familiar_agent",
+      "type": "runtime",
+      "required": true,
+      "description": "Familiar 现有Agent执行与文件读写能力；未在当前 Familiar 端验证。依赖说明：可重跑评测入口（逐项须从历史材料抽离/确认）；任务输入/参考答案或独立判据；调用轨迹、运行状态及结果报告",
+      "command": "pam",
+      "setup": "使用集成本灵感库的Core版本；执行通过本包SKILL.md，不直接安装或执行包脚本。"
+    }
+  ],
+  "fixture": null,
+  "media": null,
+  "evidence": {
+    "run_id": null,
+    "verified": false,
+    "license_verified": false,
+    "acceptance_result": "blocked：尚未完成本版本 Familiar 实际运行、第二套材料泛化、来源与资产公开许可核查及对应实录。逐项具体缺项及已执行轻量检查见 references/authoring-evidence.json 与独立复核记录。",
+    "authoring_record": "references/authoring-evidence.json"
+  }
+}

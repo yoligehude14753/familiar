@@ -1,0 +1,101 @@
+{
+  "schema": "scene-local-001.catalog.v1",
+  "entry": {
+    "id": "scene-local-001",
+    "name": "instruction_following_checker",
+    "title": "指令遵循检验器",
+    "category": "Work and knowledge",
+    "market_category": "知识工作",
+    "kind": "local_skill_package",
+    "one_job": "按机器可判约束评测指令遵循",
+    "status": "implemented_local_method_package",
+    "familiar_integrated": false,
+    "run_id": null,
+    "publish_state": "blocked"
+  },
+  "method": {
+    "source": "~/Documents/benchmark/native_runs/ifeval",
+    "source_record": "Google Research IFEval; commit 8dadc6c56e2c2e51a9dd7e0d4bf2840922b4b6c0",
+    "reuse_scope": "Stable key pairing, instruction_id_list plus kwargs rule invocation, per-rule booleans, strict all-rules sample aggregation, fixed sample denominator, and per-rule reporting.",
+    "implementation_scope": "Independently authored checker subset; explicitly unsupported IDs and non-deterministic defaults fail closed. Sentence count is excluded because the upstream checker depends on an external sentence tokenizer.",
+    "permission": "private_method_reference; upstream source code is Apache-2.0 but local run records, prompts, answers, reports, and media are not covered by that license",
+    "copied_source_code": false,
+    "historical_results_used": false,
+    "supported_rule_ids": [
+      "keyword:existence",
+      "keyword:frequency",
+      "keyword:forbidden_words",
+      "length:number_words",
+      "length:number_paragraphs",
+      "length:nth_paragraph_first_word",
+      "content:number_placeholders",
+      "content:postscript",
+      "format:number_bullet_lists",
+      "format:json_format",
+      "punctuation:no_comma"
+    ]
+  },
+  "dependencies": {
+    "python": ">=3.10",
+    "runtime": "Python standard library only",
+    "models_or_external_services": [],
+    "shared_familiar_runner": "not_available_in_core"
+  },
+  "input_contract": {
+    "samples": "JSONL records with unique stable key, prompt, instruction_id_list and matching kwargs array",
+    "evaluation_metadata": "evaluation ID and version are required CLI arguments and are retained in the report",
+    "responses": "JSONL records keyed by the same stable key with response text",
+    "duplicate_input_or_response_keys": "rejected",
+    "missing_response": "retained as a failed sample in the fixed denominator",
+    "empty_response": "retained as a failed sample in the fixed denominator",
+    "unexpected_response_key": "rejected"
+  },
+  "fixture": {
+    "status": "blocked_missing_authorized_public_fixture",
+    "path": null,
+    "expected_results": null,
+    "historical_response_fixture": null,
+    "specific_material_files": [],
+    "reason": "No approved public/de-identified input, independently checkable expected results, or redistribution decision exists. Historical private source materials were not copied and no substitute demo fixture was created."
+  },
+  "local_method_checks": {
+    "test_command": "python3 -I -m unittest discover -s core/catalog/inspiration/scene-local-001/tests -v",
+    "self_check_command": "python3 -I core/catalog/inspiration/scene-local-001/scripts/evaluate_ifeval.py --self-check --receipt core/catalog/inspiration/scene-local-001/verification/local-check.json",
+    "self_check_data": "ephemeral in-memory boundary records only",
+    "is_demo": false,
+    "is_model_measurement": false,
+    "is_familiar_run": false,
+    "familiar_run_id": null,
+    "publishable": false
+  },
+  "media": {
+    "status": "missing",
+    "recording": null,
+    "gif": null,
+    "reason": "No current same-version Familiar run or continuous recording exists. No placeholder or synthetic GIF was created."
+  },
+  "assets": [
+    {"path": "skill.yaml", "kind": "skill_descriptor", "permission": "authored_here", "public": "pending_review"},
+    {"path": "SKILL.md", "kind": "workflow_skill", "permission": "authored_here_from_frozen_method", "public": "pending_review"},
+    {"path": "references/work-contract.md", "kind": "input_output_contract", "permission": "authored_here", "public": "pending_review"},
+    {"path": "references/acceptance.md", "kind": "acceptance_contract", "permission": "authored_here", "public": "pending_review"},
+    {"path": "references/sources.json", "kind": "source_and_permission_record", "permission": "authored_here", "public": "pending_review"},
+    {"path": "scripts/evaluate_ifeval.py", "kind": "parameterized_local_rule_evaluator", "permission": "independently_authored", "public": "pending_review"},
+    {"path": "tests/test_evaluate_ifeval.py", "kind": "ephemeral_algorithm_boundary_tests", "permission": "authored_here", "public": "not_a_demo"},
+    {"path": "verification/local-check.json", "kind": "local_algorithm_self_check_receipt", "permission": "generated_local_check", "public": "not_a_demo"}
+  ],
+  "blockers": [
+    "The upstream path is a private method reference and no specific material files were approved; historical test prompts, responses, model results, and reports were not copied.",
+    "Redistribution permission for local inputs, answers, generated outputs, and any media is unverified; public visibility is not treated as permission.",
+    "No approved, de-identified public fixture or independent expected-result file exists.",
+    "The package implements a deterministic checker subset and is not yet validated against authorized real evaluation records.",
+    "The shared Core/Familiar market runner and result storage are not available in this package, so run_id remains null and publish_state remains blocked.",
+    "No same-version real Familiar run was recorded, so Run and Show remain disabled and no GIF is available."
+  ],
+  "demo": {
+    "run_enabled": false,
+    "show_enabled": false,
+    "gif": null,
+    "reason": "Requires approved fixture, independent expected results, permissions review, shared runner integration, successful real Familiar execution, and reviewed continuous recording."
+  }
+}

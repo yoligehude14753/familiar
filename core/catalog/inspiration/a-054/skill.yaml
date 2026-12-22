@@ -1,0 +1,8 @@
+name: taobao_shopping_assistant
+title: 淘宝选购助手
+description: 按用户明确提供的淘宝商品快照和条件核对SKU、数量与金额，生成本地待确认订单草稿。不得登录、写购物车、提交订单或付款。
+category: Shopping
+include_in_prompt: false
+builtin: false
+ui_title_zh: 淘宝选购助手
+ui_summary_zh: 我按你提供的商品快照核对SKU和费用，生成待确认草稿，不提交订单或付款。

@@ -1,0 +1,80 @@
+{
+  "mode": "local_adapter",
+  "run_id": null,
+  "plan_sha256": "f5b7f0d351363cc5bf76f0cbe06fe67cc43a0714c9239237be817acf06db8b92",
+  "manifest_before": {
+    "ColorPick_mac.zip": "ebad3e9e231478b3d05b57d5d7da283a141ae37d126d4b7443f3cd614db428d5",
+    "NDA_signed.docx": "c26ba8ff6881393eec521fa346fefc61cf4d6fab565d91ee39afa75426270526",
+    "notes.txt": "f379ee680d7fdec7454cab1dbab29859064389b4d538a6db8ba79f949c46310e",
+    "合同终版(2).docx": "4856ae68ec93391e66e489078b5cafdc9b85167f0d88a3329bb6ea8675bb768b",
+    "合同终版.docx": "cc9d2c8e2580d019110963e9e6f6d3c8a3e4b6970ed9e0ea2aba6597073befa2",
+    "新建 Microsoft Word 文档.docx": "415f367d36f2cf452c61dd3061278b3515ad74269f845ad5426be1dd9dc2f412",
+    "新建文本文档.txt": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "未命名文档.docx": "cefd14aa208a8a7b4eaaeaf7ebb88b9287e51d532d29836610563a76b6e707cd",
+    "流水.xlsx": "998f4dea2bebae70795eb1bdc01fa4d787e8c7d2e35de476c7a12df3137bf520",
+    "补充协议.docx": "a6021076442fbdf5af8dcc9067f34c6e96bf0058cb9f13b9257453d1f0fe8925",
+    "需求.docx": "38dc8859d7d600a39018eaa9a88cef690643f9f1d98c0afd6e42792bff079dcd"
+  },
+  "manifest_after": {
+    "ColorPick_mac.zip": "ebad3e9e231478b3d05b57d5d7da283a141ae37d126d4b7443f3cd614db428d5",
+    "合同资料/NDA_signed.docx": "c26ba8ff6881393eec521fa346fefc61cf4d6fab565d91ee39afa75426270526",
+    "合同资料/合同终版(2).docx": "4856ae68ec93391e66e489078b5cafdc9b85167f0d88a3329bb6ea8675bb768b",
+    "合同资料/合同终版.docx": "cc9d2c8e2580d019110963e9e6f6d3c8a3e4b6970ed9e0ea2aba6597073befa2",
+    "合同资料/补充协议.docx": "a6021076442fbdf5af8dcc9067f34c6e96bf0058cb9f13b9257453d1f0fe8925",
+    "新建 Microsoft Word 文档.docx": "415f367d36f2cf452c61dd3061278b3515ad74269f845ad5426be1dd9dc2f412",
+    "新建文本文档.txt": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "账号说明/notes.txt": "f379ee680d7fdec7454cab1dbab29859064389b4d538a6db8ba79f949c46310e",
+    "项目资料/未命名文档.docx": "cefd14aa208a8a7b4eaaeaf7ebb88b9287e51d532d29836610563a76b6e707cd",
+    "项目资料/流水.xlsx": "998f4dea2bebae70795eb1bdc01fa4d787e8c7d2e35de476c7a12df3137bf520",
+    "项目资料/需求.docx": "38dc8859d7d600a39018eaa9a88cef690643f9f1d98c0afd6e42792bff079dcd"
+  },
+  "moves": [
+    {
+      "source": "NDA_signed.docx",
+      "destination": "合同资料/NDA_signed.docx",
+      "sha256": "c26ba8ff6881393eec521fa346fefc61cf4d6fab565d91ee39afa75426270526"
+    },
+    {
+      "source": "notes.txt",
+      "destination": "账号说明/notes.txt",
+      "sha256": "f379ee680d7fdec7454cab1dbab29859064389b4d538a6db8ba79f949c46310e"
+    },
+    {
+      "source": "合同终版(2).docx",
+      "destination": "合同资料/合同终版(2).docx",
+      "sha256": "4856ae68ec93391e66e489078b5cafdc9b85167f0d88a3329bb6ea8675bb768b"
+    },
+    {
+      "source": "合同终版.docx",
+      "destination": "合同资料/合同终版.docx",
+      "sha256": "cc9d2c8e2580d019110963e9e6f6d3c8a3e4b6970ed9e0ea2aba6597073befa2"
+    },
+    {
+      "source": "未命名文档.docx",
+      "destination": "项目资料/未命名文档.docx",
+      "sha256": "cefd14aa208a8a7b4eaaeaf7ebb88b9287e51d532d29836610563a76b6e707cd"
+    },
+    {
+      "source": "流水.xlsx",
+      "destination": "项目资料/流水.xlsx",
+      "sha256": "998f4dea2bebae70795eb1bdc01fa4d787e8c7d2e35de476c7a12df3137bf520"
+    },
+    {
+      "source": "补充协议.docx",
+      "destination": "合同资料/补充协议.docx",
+      "sha256": "a6021076442fbdf5af8dcc9067f34c6e96bf0058cb9f13b9257453d1f0fe8925"
+    },
+    {
+      "source": "需求.docx",
+      "destination": "项目资料/需求.docx",
+      "sha256": "38dc8859d7d600a39018eaa9a88cef690643f9f1d98c0afd6e42792bff079dcd"
+    }
+  ],
+  "passed_checks": [
+    "scope",
+    "no_overwrite",
+    "count_and_hash_conservation",
+    "source_unchanged"
+  ],
+  "undo": "python3 -I scripts/archive.py undo --run ~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration/a-017/evidence/local-check/baseline"
+}

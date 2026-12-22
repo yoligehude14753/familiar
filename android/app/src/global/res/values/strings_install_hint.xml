@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 互装建议（ui/InstallHint.kt）：global 渠道英文 -->
+<resources>
+    <string name="ih_computer_title">Get Familiar on your computer too</string>
+    <string name="ih_computer_body">On your computer it can see your files, browsing history and AI chats, so it helps better.</string>
+    <string name="ih_share_link">Send to computer</string>
+    <string name="ih_shared">Follow these steps on your computer</string>
+    <string name="ih_no_link">Couldn\'t make a join link, so only the download link was included</string>
+    <string name="ih_send_text">Set up Familiar on my computer and connect it to the Familiar on my phone:\n1. Open %1$s in the computer\'s browser and install Familiar.\n2. Open it, paste the join link below and click \"Connect\".\n%2$s\nThe link works once and expires in 24 hours. Don\'t share it.</string>
+    <string name="ih_send_text_no_link">Set up Familiar on my computer: open %1$s in the computer\'s browser and install Familiar. Then tap \"Send to computer\" on this card in Familiar on the phone again to get a join link.</string>
+    <string name="ih_no_thanks">No thanks</string>
+</resources>

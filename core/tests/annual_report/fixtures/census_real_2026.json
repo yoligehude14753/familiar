@@ -1,0 +1,758 @@
+{
+ "schema": "pam.annual_report.census/1",
+ "year": 2026,
+ "timezone": "Asia/Shanghai",
+ "language": "zh",
+ "empty": false,
+ "scan": {
+  "agents": [
+   "antigravity",
+   "claude",
+   "codex",
+   "cursor",
+   "devin",
+   "dsh",
+   "gemini",
+   "grok",
+   "hermes",
+   "opencode",
+   "pi",
+   "qoder"
+  ],
+  "files": 12340,
+  "sessions": 11717,
+  "bytes": 14181901426,
+  "elapsed_ms": 245296,
+  "estimated_sessions": 2659,
+  "estimated_share": 0.0003,
+  "cache_hit": 0,
+  "cache_miss": 12340,
+  "skipped_sources": 0,
+  "blocked_sessions": 0
+ },
+ "tokens": {
+  "input": 5358411833,
+  "cached_input": 92121563076,
+  "cache_write": 2824859472,
+  "output": 359680250,
+  "total": 100664514631,
+  "input_ratio": 0.9964,
+  "output_ratio": 0.0036,
+  "cache_hit_ratio": 0.9184,
+  "new_input_ratio": 0.0532,
+  "read_ratio": 0.9432,
+  "write_ratio": 0.0036
+ },
+ "cost": {
+  "usd": 76091.57,
+  "cache_savings_usd": 239862.85,
+  "raw_cost_usd": 315954.42,
+  "currency": "USD",
+  "by_model": [
+   {
+    "model": "claude-opus-5.5",
+    "name": "Claude Opus 5.5",
+    "usd": 47886.34,
+    "brand_id": "anthropic",
+    "share": 0.6293,
+    "proxied": "claude-opus-4-8"
+   },
+   {
+    "model": "gpt-6-astra",
+    "name": "GPT-6 Astra",
+    "usd": 14137.52,
+    "brand_id": "openai",
+    "share": 0.1858,
+    "proxied": ""
+   },
+   {
+    "model": "gpt-6.1-sol",
+    "name": "GPT-6.1 Sol",
+    "usd": 6982.5,
+    "brand_id": "openai",
+    "share": 0.0918,
+    "proxied": ""
+   }
+  ],
+  "long_context_sessions": 606,
+  "service_tiers": {
+   "standard": 1174
+  }
+ },
+ "sessions": {
+  "human": 4660,
+  "spawned": 7057,
+  "total": 11717,
+  "with_usage": 11141,
+  "estimated": 2659
+ },
+ "agents": [
+  {
+   "id": "dsh",
+   "name": "DSH",
+   "brand_id": "dsh",
+   "sessions": 4904,
+   "human": 454,
+   "tokens": 53365039841,
+   "usd": 916.39,
+   "share": 0.5301
+  },
+  {
+   "id": "codex",
+   "name": "Codex",
+   "brand_id": "codex",
+   "sessions": 2995,
+   "human": 476,
+   "tokens": 23570194025,
+   "usd": 22355.33,
+   "share": 0.2341
+  },
+  {
+   "id": "claude",
+   "name": "Claude Code",
+   "brand_id": "claude_code",
+   "sessions": 1491,
+   "human": 1403,
+   "tokens": 20708018756,
+   "usd": 48185.79,
+   "share": 0.2057
+  },
+  {
+   "id": "pi",
+   "name": "Pi",
+   "brand_id": "pi",
+   "sessions": 130,
+   "human": 130,
+   "tokens": 1597840716,
+   "usd": 4524.03,
+   "share": 0.0159
+  },
+  {
+   "id": "antigravity",
+   "name": "Antigravity",
+   "brand_id": "antigravity",
+   "sessions": 162,
+   "human": 162,
+   "tokens": 743227672,
+   "usd": 8.0,
+   "share": 0.0074
+  },
+  {
+   "id": "devin",
+   "name": "Devin CLI",
+   "brand_id": "devin",
+   "sessions": 15,
+   "human": 15,
+   "tokens": 342671205,
+   "usd": 99.0,
+   "share": 0.0034
+  },
+  {
+   "id": "opencode",
+   "name": "OpenCode",
+   "brand_id": "opencode",
+   "sessions": 40,
+   "human": 40,
+   "tokens": 308367675,
+   "usd": 2.93,
+   "share": 0.0031
+  },
+  {
+   "id": "qoder",
+   "name": "Qoder",
+   "brand_id": "qoder",
+   "sessions": 174,
+   "human": 174,
+   "tokens": 19271526,
+   "usd": 0.0,
+   "share": 0.0002
+  },
+  {
+   "id": "cursor",
+   "name": "Cursor",
+   "brand_id": "cursor",
+   "sessions": 1783,
+   "human": 1783,
+   "tokens": 9743977,
+   "usd": 0.0,
+   "share": 0.0001
+  },
+  {
+   "id": "grok",
+   "name": "Grok CLI",
+   "brand_id": "grok",
+   "sessions": 12,
+   "human": 12,
+   "tokens": 81000,
+   "usd": 0.04,
+   "share": 0.0
+  },
+  {
+   "id": "gemini",
+   "name": "Gemini CLI",
+   "brand_id": "gemini_cli",
+   "sessions": 1,
+   "human": 1,
+   "tokens": 55485,
+   "usd": 0.04,
+   "share": 0.0
+  },
+  {
+   "id": "hermes",
+   "name": "Hermes",
+   "brand_id": "hermes",
+   "sessions": 10,
+   "human": 10,
+   "tokens": 2753,
+   "usd": 0.0,
+   "share": 0.0
+  }
+ ],
+ "models": [
+  {
+   "id": "deepseek-v4.1-flash",
+   "name": "DeepSeek V4.1 Flash",
+   "brand_id": "deepseek",
+   "sessions": 4847,
+   "tokens": 53569614056,
+   "usd": 919.57,
+   "share": 0.5322
+  },
+  {
+   "id": "claude-opus-5.5",
+   "name": "Claude Opus 5.5",
+   "brand_id": "anthropic",
+   "sessions": 1141,
+   "tokens": 20601701299,
+   "usd": 47886.34,
+   "share": 0.2047
+  },
+  {
+   "id": "gpt-6.1-sol",
+   "name": "GPT-6.1 Sol",
+   "brand_id": "openai",
+   "sessions": 386,
+   "tokens": 10128452862,
+   "usd": 6982.5,
+   "share": 0.1006
+  },
+  {
+   "id": "gpt-6-astra",
+   "name": "GPT-6 Astra",
+   "brand_id": "openai",
+   "sessions": 984,
+   "tokens": 4864100836,
+   "usd": 14137.52,
+   "share": 0.0483
+  },
+  {
+   "id": "gpt-5.6-sol",
+   "name": "GPT-5.6 Sol",
+   "brand_id": "openai",
+   "sessions": 663,
+   "tokens": 4121174078,
+   "usd": 2615.72,
+   "share": 0.0409
+  },
+  {
+   "id": "gpt-5.6-luna",
+   "name": "GPT-5.6 Luna",
+   "brand_id": "openai",
+   "sessions": 170,
+   "tokens": 802284265,
+   "usd": 25.28,
+   "share": 0.008
+  },
+  {
+   "id": "claude-sonnet-5",
+   "name": "Claude Sonnet 5",
+   "brand_id": "anthropic",
+   "sessions": 74,
+   "tokens": 657421311,
+   "usd": 2568.38,
+   "share": 0.0065
+  },
+  {
+   "id": "claude-opus-4-6",
+   "name": "Claude Opus 4.6",
+   "brand_id": "anthropic",
+   "sessions": 56,
+   "tokens": 247718970,
+   "usd": 730.5,
+   "share": 0.0025
+  },
+  {
+   "id": "gpt-5.5",
+   "name": "GPT-5.5",
+   "brand_id": "openai",
+   "sessions": 27,
+   "tokens": 89452307,
+   "usd": 85.58,
+   "share": 0.0009
+  },
+  {
+   "id": "gpt-5.6-terra",
+   "name": "GPT-5.6 Terra",
+   "brand_id": "openai",
+   "sessions": 31,
+   "tokens": 88776966,
+   "usd": 26.05,
+   "share": 0.0009
+  }
+ ],
+ "projects": {
+  "count": 78,
+  "excluded": 3255,
+  "passersby": 164,
+  "unnamed": 4,
+  "identity_schema": 1,
+  "top": [
+   {
+    "project_id": "pam.project:prj_fixture_pm",
+    "name": "Pm Deliverable Assets",
+    "provenance": {
+     "kind": "product_registry",
+     "source": "test_fixture",
+     "field": "fixture.project_id+name",
+     "record_id": "prj_fixture_pm"
+    },
+    "sessions": 3281,
+    "tokens": 36751191049,
+    "quotes": [
+     "你分尽可能多的subagent，去清晰、高效的执行这个吧，不要有遗漏 已写好：[非图片任务交接书]( )。 可直接转发下面这段： > 请执行 。 > > 实际仓库是 ，先读仓库 AGENTS.md，保留已有未提交修改。 > > **图片、生",
+     "那你去调用啊，为什么要零调用，用ds去跑就行了呀",
+     "这个做完了，你可以引入，然后继续高并发的做完吧 本轮图片制作已完成：[图片交付说明]( )。 - 用指定 API 生成 **3张商品照片＋1张地图底图**，完成 **1张商品视角编辑**，均已接入页面。 - 精确重绘日期、金额、选择状态和按",
+     "继续，刚刚subagent可能中断了，你也恢复起来，加上去吧",
+     "Session 3DSH b0040a93 │ .gemini │ 10 个并发 Worker（E01–E10） 全写独立新模块 → Lead 单点挂载 build_g / funnel / runner → Wave 3 真启 Core ",
+     "继续，我刚刚重启了电脑，你别在本机跑测试或者构建都放到daheng 或者heyi上去，然后继续用尽可能高的并发快点搞完吧",
+     "用尽可能多的并发，尽快去高质量的搞完吧 Session 1 与 Session 2 已修完所有 P0/P1（含 Bg.thread 崩溃、runs.toml 登记、ingest_sources 源 ID 黑名单、blocked_folder",
+     "你来用尽可能高的并发继续迭代这些吧，记得别搞什么门禁什么CI了，我说的 2. 特色功能「2026 年终总结」（发给年终总结功能对话） • 文档：.gemini 0/plan-annual-report.md • 范围：只在 Familiar",
+     "你来用尽可能高的并发继续迭代这些吧，记得别搞什么门禁什么CI了，我说的 2. 特色功能「2026 年终总结」（发给年终总结功能对话） • 文档：.gemini 0/plan-annual-report.md • 范围：只在 Familiar",
+     "你从代码角度，最高并发，重新看一遍这里的所有lean反馈的结果，验证一遍"
+    ]
+   },
+   {
+    "project_id": "pam.project:prj_fixture_remote",
+    "name": "Remote Ai",
+    "provenance": {
+     "kind": "product_registry",
+     "source": "test_fixture",
+     "field": "fixture.project_id+name",
+     "record_id": "prj_fixture_remote"
+    },
+    "sessions": 694,
+    "tokens": 11391917374,
+    "quotes": [
+     "只回复 OK",
+     "请从 1 数到 30，每行一个数字，不要解释",
+     "Reply with exactly WORKER_OK and nothing else. Do not use tools.",
+     "只回复两个字：收到",
+     "Reply with exactly WORKER_OK and nothing else.",
+     "Reply with exactly PASEO_DSH_OK and nothing else. Do not use tools.",
+     "Reply with exactly OPERATOR_SPAWN_OK and nothing else. Do not use tools.",
+     "你去把workbuddy这个对话继承过来继续吧",
+     "之前给huyiran的，她装不上了，你排查一下，看下可能有什么问题吧",
+     "你能去查日志搞清楚吗？"
+    ]
+   },
+   {
+    "project_id": "pam.project:prj_fixture_cad",
+    "name": "CAD",
+    "provenance": {
+     "kind": "product_registry",
+     "source": "test_fixture",
+     "field": "fixture.project_id+name",
+     "record_id": "prj_fixture_cad"
+    },
+    "sessions": 428,
+    "tokens": 10057003411,
+    "quotes": [
+     "# AGENTS.md instructions # Codex Global Guide - 默认使用简体中文回复用户；技术名词可保留英文原文。 ## 文本输出规则 - 只写有依据的内容。材料不足就先查；查不到就追问、缩小范围、缩短输出或",
+     "你的知识库截止日志是什么时候，不要联网搜素直接回答",
+     "# AGENTS.md instructions # Codex Global Guide - 默认使用简体中文回复用户；技术名词可保留英文原文。 ## 文本输出规则 - 只写有依据的内容。材料不足就先查；查不到就追问、缩小范围、缩短输出或",
+     "# Files mentioned by the user: ## codex-clipboard-91aa3736-35de-436c-b55b-be5c23729e06.png: Image attachment: true Disti",
+     "# AGENTS.md instructions # Codex Global Guide - 默认使用简体中文回复用户；技术名词可保留英文原文。 ## 文本输出规则 - 只写有依据的内容。材料不足就先查；查不到就追问、缩小范围、缩短输出或",
+     "# Files mentioned by the user: ## codex-clipboard-91aa3736-35de-436c-b55b-be5c23729e06.png: Image attachment: true Disti",
+     "你开启尽可能多的subagent或者新对话去完成这个任务吧，你别测试了，把进度都对齐，然后和我确认",
+     "V4有什么区别吗",
+     "# AGENTS.md instructions # Codex Global Guide - 默认使用简体中文回复用户；技术名词可保留英文原文。 ## 文本输出规则 - 只写有依据的内容。材料不足就先查；查不到就追问、缩小范围、缩短输出或",
+     "# AGENTS.md instructions # Codex Global Guide - 默认使用简体中文回复用户；技术名词可保留英文原文。 ## 文本输出规则 - 只写有依据的内容。材料不足就先查；查不到就追问、缩小范围、缩短输出或"
+    ]
+   },
+   {
+    "project_id": "pam.project:prj_fixture_orbit",
+    "name": "Orbit",
+    "provenance": {
+     "kind": "product_registry",
+     "source": "test_fixture",
+     "field": "fixture.project_id+name",
+     "record_id": "prj_fixture_orbit"
+    },
+    "sessions": 1230,
+    "tokens": 7168212535,
+    "quotes": [
+     "# AGENTS.md instructions # Codex Global Guide - 默认使用简体中文回复用户；技术名词可保留英文原文。 ## 文本输出规则 - 只写有依据的内容。材料不足就先查；查不到就追问、缩小范围、缩短输出或",
+     "# Files mentioned by the user: ## codex-clipboard-dac389e6-67d0-4385-8a4d-10b1a6dc173a.png: Image attachment: true Disti",
+     "# AGENTS.md instructions # Codex Global Guide - 默认使用简体中文回复用户；技术名词可保留英文原文。 ## 文本输出规则 - 只写有依据的内容。材料不足就先查；查不到就追问、缩小范围、缩短输出或",
+     "# Files mentioned by the user: ## codex-clipboard-9a0bdeb3-9622-4e67-9bb1-2ce39942ed16.png: Image attachment: true ## co",
+     "那你直接去读那个对话啊",
+     "# AGENTS.md instructions # Codex Global Guide - 默认使用简体中文回复用户；技术名词可保留英文原文。 ## 文本输出规则 - 只写有依据的内容。材料不足就先查；查不到就追问、缩小范围、缩短输出或",
+     "# Files mentioned by the user: ## codex-clipboard-0e12b079-bad8-4b21-9621-4f33139d1000.png: Image attachment: true Disti",
+     "# AGENTS.md instructions # Codex Global Guide - 默认使用简体中文回复用户；技术名词可保留英文原文。 ## 文本输出规则 - 只写有依据的内容。材料不足就先查；查不到就追问、缩小范围、缩短输出或",
+     "# Files mentioned by the user: ## codex-clipboard-bf51257f-4fd0-4481-9c4f-729795d487de.png: Image attachment: true Disti",
+     "# AGENTS.md instructions # Codex Global Guide - 默认使用简体中文回复用户；技术名词可保留英文原文。 ## 文本输出规则 - 只写有依据的内容。材料不足就先查；查不到就追问、缩小范围、缩短输出或"
+    ]
+   },
+   {
+    "project_id": "pam.project:prj_fixture_default",
+    "name": "Default Workspace",
+    "provenance": {
+     "kind": "product_registry",
+     "source": "test_fixture",
+     "field": "fixture.project_id+name",
+     "record_id": "prj_fixture_default"
+    },
+    "sessions": 841,
+    "tokens": 5221427530,
+    "quotes": [
+     "我之前有一个remote ai 的说明文档 还是产品文档，昨天我整理了的，你能帮我找到吗？",
+     "你帮我copy一份这个文件，",
+     "还要分移动版 和 桌面版，而且你得完整，还有用框或者说显著的标记好，让任何人一看就懂",
+     "@韩彬的全写好了是吗？",
+     "@ 帮我总结这个内容，转成 md 吧，并且补充一些内容吧",
+     "@ @ ；去做这个",
+     "你去帮我执行这个，我还需要什么",
+     "用rea去执行这个",
+     "你帮我把我历史的投研相关的内容都整理一下，包括我们实践过的框架，还有实际投资买出来的教训，还有投研平台 boom那一套，你都帮我整理起来。然后结合；session-6cbc3ccc-b465-4f86-83c9-cb31d150db68；这",
+     "boom还有好几版，还有一个完全基于量化和信号搞的；你搞清楚，然后分尽可能多的并发去搞吧"
+    ]
+   }
+  ]
+ },
+ "channels": [
+  {
+   "id": "official_subscription",
+   "share": 0.999823,
+   "usd": 3.05
+  },
+  {
+   "id": "local",
+   "share": 0.000177,
+   "usd": 0.01
+  }
+ ],
+ "activity": {
+  "days_active": 177,
+  "first_day": "2026-01-27",
+  "last_day": "2026-12-17",
+  "streak_days": 22,
+  "streak_start": "2026-05-05",
+  "streak_end": "2026-05-26",
+  "longest_session_minutes": 1440,
+  "busiest_day": {
+   "date": "2026-12-14",
+   "tokens": 8442518912,
+   "sessions": 816,
+   "turns": 1395,
+   "project": "Pm Deliverable Assets",
+   "agents": [
+    "dsh",
+    "codex",
+    "antigravity",
+    "claude",
+    "opencode"
+   ],
+   "quotes": [
+    "你分尽可能多的subagent，去清晰、高效的执行这个吧，不要有遗漏 已写好：[非图片任务交接书]( )。 可直接转发下面这段： > 请执行 。 > > 实际仓库是 ，先读仓库 AGENTS.md，保留已有未提交修改。 > > **图片、生",
+    "那你去调用啊，为什么要零调用，用ds去跑就行了呀",
+    "这个做完了，你可以引入，然后继续高并发的做完吧 本轮图片制作已完成：[图片交付说明]( )。 - 用指定 API 生成 **3张商品照片＋1张地图底图**，完成 **1张商品视角编辑**，均已接入页面。 - 精确重绘日期、金额、选择状态和按",
+    "继续，刚刚subagent可能中断了，你也恢复起来，加上去吧",
+    "Session 3DSH b0040a93 │ .gemini │ 10 个并发 Worker（E01–E10） 全写独立新模块 → Lead 单点挂载 build_g / funnel / runner → Wave 3 真启 Core ",
+    "继续，我刚刚重启了电脑，你别在本机跑测试或者构建都放到daheng 或者heyi上去，然后继续用尽可能高的并发快点搞完吧",
+    "用尽可能多的并发，尽快去高质量的搞完吧 Session 1 与 Session 2 已修完所有 P0/P1（含 Bg.thread 崩溃、runs.toml 登记、ingest_sources 源 ID 黑名单、blocked_folder",
+    "你来用尽可能高的并发继续迭代这些吧，记得别搞什么门禁什么CI了，我说的 2. 特色功能「2026 年终总结」（发给年终总结功能对话） • 文档：.gemini 0/plan-annual-report.md • 范围：只在 Familiar",
+    "你来用尽可能高的并发继续迭代这些吧，记得别搞什么门禁什么CI了，我说的 2. 特色功能「2026 年终总结」（发给年终总结功能对话） • 文档：.gemini 0/plan-annual-report.md • 范围：只在 Familiar",
+    "你从代码角度，最高并发，重新看一遍这里的所有lean反馈的结果，验证一遍"
+   ]
+  },
+  "latest_night": {
+   "date": "2026-12-17",
+   "local_time": "03:57",
+   "agent": "Antigravity",
+   "agent_id": "antigravity",
+   "project": "unknown",
+   "text": "你是 Familiar v0.6.1-rc6 的独立 Review 者。请只做审阅与给出可执行清单，不要改代码。 背景：总控已把 12 路 Worker 的分支按批次合流到 （分支 release/oss-rc6-hardening，HEA"
+  },
+  "night_share": 0.1686,
+  "night_sessions": 1975,
+  "weekend_share": 0.1702,
+  "weekend_days": 37,
+  "median_active_day_sessions": 11.0,
+  "subagent_ratio": 0.6023,
+  "avg_user_chars": 182.45,
+  "heatmap": [
+   {
+    "date": "2026-01-01",
+    "tokens": 0,
+    "sessions": 0
+   },
+   {
+    "date": "2026-01-02",
+    "tokens": 0,
+    "sessions": 0
+   },
+   {
+    "date": "2026-01-03",
+    "tokens": 0,
+    "sessions": 0
+   },
+   {
+    "date": "2026-01-04",
+    "tokens": 0,
+    "sessions": 0
+   },
+   {
+    "date": "2026-01-05",
+    "tokens": 0,
+    "sessions": 0
+   },
+   {
+    "date": "2026-01-06",
+    "tokens": 0,
+    "sessions": 0
+   },
+   {
+    "date": "2026-01-07",
+    "tokens": 0,
+    "sessions": 0
+   },
+   {
+    "date": "2026-01-08",
+    "tokens": 0,
+    "sessions": 0
+   },
+   {
+    "date": "2026-01-09",
+    "tokens": 0,
+    "sessions": 0
+   },
+   {
+    "date": "2026-01-10",
+    "tokens": 0,
+    "sessions": 0
+   }
+  ],
+  "heatmap_quantiles": [
+   38508,
+   832280,
+   665068106,
+   1534222447
+  ],
+  "hourly": [
+   549,
+   538,
+   300,
+   248,
+   337,
+   151,
+   237,
+   228,
+   178,
+   221,
+   607,
+   784,
+   679,
+   404,
+   633,
+   754,
+   686,
+   565,
+   592,
+   653,
+   373,
+   594,
+   797,
+   609
+  ]
+ },
+ "keywords": {
+  "top": [
+   {
+    "word": "继续",
+    "count": 1009
+   },
+   {
+    "word": "用户",
+    "count": 955
+   },
+   {
+    "word": "分支",
+    "count": 730
+   },
+   {
+    "word": "先读",
+    "count": 717
+   },
+   {
+    "word": "内容",
+    "count": 640
+   },
+   {
+    "word": "任务",
+    "count": 601
+   },
+   {
+    "word": "仓库",
+    "count": 543
+   },
+   {
+    "word": "项目",
+    "count": 489
+   },
+   {
+    "word": "测试",
+    "count": 485
+   },
+   {
+    "word": "代码",
+    "count": 466
+   },
+   {
+    "word": "使用",
+    "count": 444
+   },
+   {
+    "word": "失败",
+    "count": 425
+   }
+  ],
+  "phrases": [
+   {
+    "phrase": "继续",
+    "count": 427
+   },
+   {
+    "phrase": "先读",
+    "count": 150
+   },
+   {
+    "phrase": "你是Familiar",
+    "count": 138
+   }
+  ]
+ },
+ "notes": [
+  "价格快照 2026-12-16"
+ ],
+ "archetype": {
+  "id": "TOKEN_FURNACE",
+  "name": "算力熔炉",
+  "confidence": 0.129,
+  "scores": [
+   {
+    "id": "TOKEN_FURNACE",
+    "score": 1.0
+   },
+   {
+    "id": "POLYGLOT_TINKERER",
+    "score": 1.0
+   },
+   {
+    "id": "FLEET_COMMANDER",
+    "score": 0.945
+   },
+   {
+    "id": "CACHE_ARCHIVIST",
+    "score": 0.861
+   },
+   {
+    "id": "SPRINT_GHOST",
+    "score": 0.675
+   },
+   {
+    "id": "MIDNIGHT_DIPLOMAT",
+    "score": 0.666
+   },
+   {
+    "id": "NIGHT_ALCHEMIST",
+    "score": 0.605
+   },
+   {
+    "id": "DAYLIGHT_CRAFTSMAN",
+    "score": 0.589
+   },
+   {
+    "id": "MARATHON_MONK",
+    "score": 0.568
+   },
+   {
+    "id": "BUG_WHISPERER",
+    "score": 0.497
+   },
+   {
+    "id": "SHIPPER",
+    "score": 0.365
+   },
+   {
+    "id": "SOLO_COMPANION",
+    "score": 0.0
+   }
+  ],
+  "subtag": "+ 一天烧掉一座机房",
+  "radar": [
+   {
+    "axis": "深度",
+    "value": 1.0
+   },
+   {
+    "axis": "广度",
+    "value": 1.0
+   },
+   {
+    "axis": "节律",
+    "value": 0.812
+   },
+   {
+    "axis": "自主",
+    "value": 0.927
+   }
+  ]
+ },
+ "badges": [
+  {
+   "id": "big_spender",
+   "label": "千亿烧钱大户",
+   "desc": "全年 100.66B Token，无缓存原价 $315,954",
+   "tier": "high",
+   "metric": 315954.42
+  },
+  {
+   "id": "multi_agent",
+   "label": "工具收集癖",
+   "desc": "横跨 11 款 AI Agent",
+   "tier": "high",
+   "metric": 11.0
+  },
+  {
+   "id": "grinder",
+   "label": "真·肝帝",
+   "desc": "连肝 22 天不带喘，全年 177 天在干活",
+   "tier": "high",
+   "metric": 22.0
+  },
+  {
+   "id": "night_owl",
+   "label": "凌晨四点在岗",
+   "desc": "16.9% 在半夜，最晚 03:57",
+   "tier": "high",
+   "metric": 0.1686
+  },
+  {
+   "id": "burst_sprinter",
+   "label": "突击赶工王",
+   "desc": "12-14 单日 816 个 Session（平时的 74.2 倍）",
+   "tier": "mid",
+   "metric": 74.18181818181819
+  }
+ ]
+}

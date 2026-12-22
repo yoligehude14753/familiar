@@ -1,0 +1,12 @@
+{
+  "rule": "bulk_route_failover",
+  "contract": "分块续传上传：大文件选路与换路",
+  "note": "bases 是候选顺序（direct = 直连 / 公网 https，conn = 第二条加密连接，tunnel = 聊天隧道，总在最后）；events 逐个喂给换路器：fail = 普通失败，hard = TLS 失败或超时，ok = 这一块成功。expect 是每个事件之后当前用第几条（从 0 起）。PUT 回 429 too_many_uploads 不是失败，不喂给换路器。",
+  "cases": [
+    {"name": "直连连续两次失败换到隧道，之后不回绕", "input": {"bases": ["direct", "tunnel"], "events": ["fail", "fail", "fail", "fail"]}, "expect": [0, 1, 1, 1]},
+    {"name": "成功一次清零连续失败", "input": {"bases": ["direct", "tunnel"], "events": ["fail", "ok", "fail", "fail"]}, "expect": [0, 0, 0, 1]},
+    {"name": "TLS 失败或超时立刻换", "input": {"bases": ["direct", "tunnel"], "events": ["hard", "hard", "fail"]}, "expect": [1, 1, 1]},
+    {"name": "第二条加密连接和直连同一规则", "input": {"bases": ["conn", "tunnel"], "events": ["fail", "fail", "fail"]}, "expect": [0, 1, 1]},
+    {"name": "只有隧道：怎么失败都留在隧道", "input": {"bases": ["tunnel"], "events": ["fail", "hard", "fail", "ok"]}, "expect": [0, 0, 0, 0]}
+  ]
+}

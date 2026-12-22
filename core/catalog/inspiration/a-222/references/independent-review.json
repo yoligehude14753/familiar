@@ -1,0 +1,95 @@
+{
+  "schema": "pam-independent-review/v1",
+  "id": "a-222",
+  "reviewed_at": "2026-11-04",
+  "status": "blocked",
+  "identity": {
+    "frozen_name": "产品需求文档助手",
+    "package_name": "产品需求文档助手",
+    "frozen_one_job": "把会议事实和数据整理为可追溯PRD",
+    "assessment": "ID、中文名称、范围及 workflow 和冻结契约相符。Skill 要求区分事实、估计、推断、冲突和待决项，并逐条追溯；未发现固定答案或案例专用业务代码。"
+  },
+  "contract_gaps": [
+    {
+      "item": "冻结 package_contents 所列 adapters/或scripts/执行入口",
+      "result": "未提供；包内无业务代码。",
+      "impact": "通用执行入口、路径/模型配置和样例解耦没有实现或验证；Familiar 路由未接入。",
+      "status": "blocked"
+    },
+    {
+      "item": "固定 demo 的任务输出与对应 expected/check",
+      "result": "只有预期文档类别和验收说明，无本版运行产物或可执行检查。",
+      "impact": "不能据此认定 PRD 任务、统计复算或验收完成。",
+      "status": "blocked"
+    }
+  ],
+  "source_and_fixture_review": {
+    "primary_inputs": [
+      {
+        "path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/sc-idea-to-spec/materials/口述转写.txt",
+        "sha256": "51c91d62058b2183ceb6087d984fb5048d842fd31c94d988a5286b4d9f5b9ff0",
+        "sha256_match": true,
+        "provenance": "provenance.md:7 声明由项目旧素材改写、项目自有且可对外。"
+      },
+      {
+        "path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/sc-idea-to-spec/materials/上月报名收费.csv",
+        "sha256": "a69b3e0fb125808e119a10522137b63868d0f566a89c6a60e4a1a9fad237fd71",
+        "sha256_match": true,
+        "provenance": "provenance.md:8 声明按固定规则生成、项目自有且可对外。"
+      },
+      {
+        "path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/sc-idea-to-spec/materials/页面草图.png",
+        "sha256": "06b2b6b51fe82bb8c275426c8c6e9a8a53527ccee43b0dac675ce71dd55220d0",
+        "sha256_match": true,
+        "provenance": "provenance.md:9 声明项目自有且可对外；嵌入字体为 OFL 1.1，包未包含字体或草图。"
+      }
+    ],
+    "license_boundary": "对外可用依据是来源项目 provenance.md 的自我声明及冻结契约记录；本审查核对了路径、声明和哈希，不构成独立法律鉴定或对全部 CSV/转写内容的隐私审计。doc-generator 的本机 SKILL.md 只作方法参考：其 frontmatter 标记 author=user，但未发现再分发授权；包未复制原文，不能据此主张该来源可再分发。",
+    "format_checks": {
+      "csv": "138 data rows, 17 columns, all rows have 17 columns; parsing is structural only.",
+      "png": "PNG signature valid, 1800x1250; visual requirement mapping was not tested."
+    },
+    "generalization": {
+      "status": "blocked_not_run",
+      "permission": "unknown",
+      "files_identified_by_hash": true,
+      "files": ["周例会纪要.md", "请求.md", "预约登记本-拍照转文字.txt"],
+      "result": "仅核对登记哈希；未读取执行、复制或传给模型。没有许可，不作泛化通过结论。"
+    }
+  },
+  "media": {
+    "gif": null,
+    "run_id": null,
+    "run_enabled": false,
+    "show_enabled": false,
+    "assessment": "历史 GIF 未确认连续真实运行来源、当前版本对应关系及公开授权；没有可展示媒体。"
+  },
+  "checks": [
+    {
+      "command": "python3 -I -c 'import sys,json,hashlib; from pathlib import Path; r=Path(\"~/Documents/personal-ai-muse/.claude/worktrees/charming-rosalind-b02b2c/core\"); sys.path.insert(0,str(r/\"src\")); from pam.skills import Skills; from pam import yamlish; sid=\"a-222\"; p=r/\"catalog/inspiration\"/sid; probs=Skills.validate(yamlish.loads((p/\"skill.yaml\").read_text()),(p/\"SKILL.md\").read_text()); docs=[json.loads(f.read_text()) for f in p.rglob(\"*.json\")]; inputs=json.loads((p/\"catalog.json\").read_text())[\"fixture\"][\"inputs\"]; hashes=[hashlib.sha256(Path(x[\"path\"]).read_bytes()).hexdigest()==x[\"sha256\"] for x in inputs]; print(json.dumps({\"id\":sid,\"problems\":probs,\"json_parsed\":len(docs),\"input_hashes_match\":hashes})); assert not probs and all(hashes)'",
+      "result": "pass",
+      "output": "problems=[]; json_parsed=4; input_hashes_match=[true,true,true]"
+    },
+    {
+      "command": "python3 -I -c 'import csv,json; p=\"~/Documents/pam-wt-inspiration/inspiration/catalog/demos/sc-idea-to-spec/materials/上月报名收费.csv\"; rows=list(csv.reader(open(p,encoding=\"utf-8-sig\",newline=\"\"))); print(json.dumps({\"data_rows\":len(rows)-1,\"columns\":len(rows[0]),\"row_widths\":sorted(set(map(len,rows)))}))'",
+      "result": "pass",
+      "output": "138 data rows; 17 columns; row_widths=[17]"
+    },
+    {
+      "command": "python3 -I -c 'import struct; p=\"~/Documents/pam-wt-inspiration/inspiration/catalog/demos/sc-idea-to-spec/materials/页面草图.png\"; b=open(p,\"rb\").read(24); assert b[:8]==bytes.fromhex(\"89504e470d0a1a0a\"); print(*struct.unpack(\">II\",b[16:24]))'",
+      "result": "pass",
+      "output": "1800 1250"
+    },
+    {
+      "command": "python3 -I -c 'import json,hashlib; from pathlib import Path; root=Path(\"~/Documents/pam-wt-inspiration/inspiration/catalog/demos\"); ids={\"a-292\":root/\"b2-chapter-tutor-quiz/generalize/input\",\"a-222\":root/\"sc-idea-to-spec/generalize/input\",\"a-225\":root/\"sc-weekly-report/generalize/input\"}; base=Path(\"~/Documents/personal-ai-muse/.claude/worktrees/charming-rosalind-b02b2c/core/catalog/inspiration\");\nfor sid,d in ids.items():\n g=json.loads((base/sid/\"references/generalization.json\").read_text()); rows=[]\n for item in g[\"files\"]:\n  p=d/item[\"name\"]; digest=hashlib.sha256(p.read_bytes()).hexdigest() if p.is_file() else None; rows.append({\"file\":str(p),\"exists\":p.is_file(),\"sha256_matches\":digest==item[\"sha256\"],\"sha256\":digest})\n print(json.dumps({\"id\":sid,\"permission\":g[\"permission\"],\"candidate_files\":rows},ensure_ascii=False)); assert all(x[\"exists\"] and x[\"sha256_matches\"] for x in rows)'",
+      "result": "pass",
+      "output": "All 3 registered generalization files exist and match their recorded SHA-256; permission remains unknown; files were not executed."
+    }
+  ],
+  "not_verified": [
+    "Current-version PRD generation, factual traceability, statistical recalculation, rendering, or stakeholder acceptance.",
+    "Familiar agent routing, cross-platform integration, or a Familiar run_id.",
+    "Generalization on the second input set; permission is unknown.",
+    "Historical recording continuity, version match, public license, or any current GIF."
+  ]
+}

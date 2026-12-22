@@ -1,0 +1,15 @@
+{
+  "checked_at": "2026-11-03T20:37:59.046906+00:00",
+  "validator": "pam.skills.Skills.validate",
+  "errors": [],
+  "adapter_ast_parse": {
+    "scripts/run_fixed_source.py": "passed"
+  },
+  "scope": "local package verification only, no Familiar run",
+  "package_tests": {
+    "command": "python3 -I -m unittest discover -s core/catalog/inspiration/m-voice-subtitles/tests -v",
+    "tests_run": 2,
+    "result": "OK",
+    "exit_code": 0
+  }
+}

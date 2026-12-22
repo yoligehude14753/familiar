@@ -1,0 +1,76 @@
+/* 两栏（BUG-10 / BUG-33）：目录只剩侧栏这一份（≥761px 由 Sidebar.tsx 原地换成 5 组设置目录），正文自己占满主区。 */
+.page-anim:has(> .set-pane), .set-pane { min-height: 100%; }
+/* 目录、分组与主导航共用 .sb-tabs，分组按内容撑高，统一由目录滚动。 */
+.sidebar .sb-set-group { flex: none; margin-top: 12px; }
+.sidebar .sb-set-title { padding: 4px 10px; color: var(--text-secondary); }
+.sidebar .sb-set-back { color: var(--text-secondary); }
+/* ≥761px 时目录在侧栏里、顶上就有「← 返回」：分类第一层的页里那个返回键不再重复画（推进去的详情页照旧自带）。 */
+@media (min-width: 761px) {
+  /* 一级列表按容器宽度布局（窄屏随容器收），但给一个合理上限：宽屏下行内动作不再被推到 900px 外。
+     详情页维持默认 760 阅读宽度。 */
+  .set-pane[data-top] > .page-inner { --content-max: min(100%, 960px); }
+  .set-pane[data-top] > .settings > .cn-head > .set-back { display: none; }
+}
+/* 右侧控件保持可点，说明、文件名和标识符在自己的列内换行。 */
+.set-pane .settings .set-group {
+  --squircle-radius: 16px; border-radius: var(--squircle-radius); corner-shape: round;
+  border: 1px solid var(--fill-divider); box-shadow: none; overflow-wrap: anywhere;
+}
+.set-pane .settings .set-group > .set-row { min-height: 52px; padding-inline: 16px; }
+.set-pane .settings .set-account > .set-row { min-height: 72px; }
+.set-pane .set-account-action { flex: none; color: var(--text-secondary); }
+.set-pane .settings .set-group > .set-row:not(.sna-row, .dev-row, .perm-row, .ds-row, .vault-row, .mdl-row) { padding-block: 12px; }
+.set-pane .settings .set-group > button:focus-visible { outline-offset: -3px; }
+.set-pane .set-row > .grow, .set-pane .set-row > code, .set-pane .set-account .t-card-title { min-width: 0; overflow-wrap: anywhere; }
+.set-pane .set-row > :is(.set-chev, .icon-btn, .switch) { flex: none; }
+.set-pane .sna-row .grow, .set-pane .perm-text, .set-pane .dev-text { gap: 2px; }
+.set-pane .set-row :is(.t-body, .perm-name), .set-pane .pro-rows .t-card-title { font: var(--type-list); }
+.set-pane .set-chev > svg { width: 16px; height: 16px; }
+.set-pane .settings .set-sec-title, .set-pane .settings > h2.t-section,
+.set-pane .settings :is(.pro-page, .perm, .ds) section > h2.t-section {
+  margin: 24px 0 10px; padding: 0; font: var(--type-card-title); color: var(--text-primary);
+}
+.set-pane .settings :is(.pro-page, .perm, .ds) section > h2.t-section { margin-top: 0; }
+.set-pane :is(.admin-h, .net-title) { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.set-pane .admin-h .t-caption { color: var(--text-secondary); }
+.set-pane .pro-page { gap: 0; }
+.set-pane .pro-page section { margin-top: 24px; }
+.set-pane .pro-page .pro-rows > * { min-height: 52px; }
+.set-pane .pro-page .pro-rows .t-caption { color: var(--text-secondary); }
+.set-pane .pro-cap > .grow { display: flex; flex-direction: column; }
+.set-pane .pro-rows > .pro-times { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.set-pane .pro-times label { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.set-pane .pro-times .pro-time { max-width: 100%; min-width: 0; }
+.set-pane .set-group > .dc-export-row { gap: 4px; padding: 0 8px 0 0; }
+.dc-export-row > .set-row { display: flex; align-items: center; gap: 12px; min-width: 0; padding-inline: 16px 0; }
+.dc-export-row > .icon-btn { flex: none; }
+.set-pane .settings .set-group > .net-opt { align-items: center; }
+.set-pane .perm-row .perm-pick, .set-pane .perm-revoke { flex: none; min-height: 36px; }
+.set-pane .settings .ds .set-group > .ds-device { padding-inline-start: 48px; }
+.set-pane .ds-main .ds-danger { width: fit-content; text-align: start; }
+.set-pane .settings .cn-head + h2.t-section { margin-top: 0; }
+.set-pane .set-group button[role=radio][aria-checked=true] { background: var(--fill-primary); }
+.set-pane .set-group button[role=radio][aria-checked=true] .t-body { color: var(--text-link); }
+@media (hover: hover) {
+  .set-pane .set-group > button.set-row:not(:disabled):hover { background: var(--fill-hover); }
+}
+.set-pane .set-group > button.set-row:not(:disabled):active { background: var(--accent-btn-bg); }
+@media (max-width: 760px), (pointer: coarse) {
+  .set-pane :is(.sna-link, .perm-revoke, .perm-row .perm-pick, .ds-danger) { min-width: 44px; min-height: 44px; }
+}
+@media (max-width: 760px) {
+  .set-pane .set-row > .btn.ghost.set-action { max-width: 50%; white-space: normal; }
+}
+@media (max-width: 540px) {
+  .set-pane .pro-times label { flex-direction: column; align-items: stretch; gap: 4px; }
+  .set-pane .pro-times .pro-time { width: 100%; min-height: 44px; padding-inline: 8px; }
+  .set-pane .set-group > .set-row.dc-backup { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; }
+  .set-pane .dc-backup > .ico { display: none; }
+  .set-pane .dc-backup > .grow { grid-column: 1 / -1; }
+  .set-pane .dc-backup .btn { white-space: normal; justify-self: start; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .set-pane .set-hit { transition: none; }
+}
+
+.set-pane .perm-redlines .perm-row { cursor: default; }

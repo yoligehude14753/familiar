@@ -1,0 +1,149 @@
+{
+  "schema_version": 1,
+  "entry": {
+    "id": "b-318",
+    "version": "1",
+    "name": "销售提案设计师",
+    "summary": "把买方问题、可追溯ROI、报价和下一步组织为提案",
+    "market_category": "生产力",
+    "tags": [
+      "销售",
+      "提案"
+    ],
+    "icon": "briefcase",
+    "skill_ref": "b_318",
+    "source": [
+      {
+        "url": "references/source-review.json",
+        "license": "MIT"
+      },
+      {
+        "url": "https://github.com/FluidForm-ai/fluiddocs-deck-builder",
+        "license": "MIT"
+      }
+    ],
+    "publish_state": "retired"
+  },
+  "prerequisites": [
+    {
+      "id": "buyer_brief",
+      "type": "material",
+      "required": true,
+      "description": "买方发现访谈、会后确认邮件与获批产品范围",
+      "accepts": [
+        ".md"
+      ],
+      "setup": "上传去标识的访谈记录、会后确认与产品范围文档"
+    },
+    {
+      "id": "roi_price_data",
+      "type": "material",
+      "required": true,
+      "description": "ROI变量表与报价表",
+      "accepts": [
+        ".csv"
+      ],
+      "setup": "上传含状态与来源列的ROI变量CSV和报价行CSV"
+    },
+    {
+      "id": "proof_cases",
+      "type": "material",
+      "required": true,
+      "description": "客户案例及再分发授权记录",
+      "accepts": [
+        ".json"
+      ],
+      "setup": "上传含redistribution_approved字段的案例清单"
+    },
+    {
+      "id": "runtime",
+      "type": "runtime",
+      "required": true,
+      "description": "Python 3用于独立验收复算",
+      "command": "python3",
+      "setup": "安装Python 3.10+"
+    }
+  ],
+  "fixture": {
+    "id": "b-318-demo-chengchuan",
+    "version": "1",
+    "prompt": "附件是虚构买方澄川精密的发现访谈记录、会后确认邮件、获批产品范围、ROI变量表、报价表和案例授权清单。请按销售提案设计师技能完整处理全部附件：裁决素材冲突，复算ROI与报价，然后用 artifact.create 产出两件产物，一份 kind=html 的11页销售提案，一份 kind=json 的ROI与来源台账，字段严格按技能说明。完成后简要说明采用和排除了哪些数据。",
+    "files": [
+      {
+        "path": "fixtures/demo/materials/discovery-notes.md",
+        "prerequisite_id": "buyer_brief",
+        "source": "本仓库自造虚构示例数据（虚构公司/人名/金额），2026-11-04 为b-318 demo编写",
+        "license": "MIT（本仓库示例数据）",
+        "public": true
+      },
+      {
+        "path": "fixtures/demo/materials/followup-email.md",
+        "prerequisite_id": "buyer_brief",
+        "source": "本仓库自造虚构示例数据（虚构公司/人名/金额），2026-11-04 为b-318 demo编写",
+        "license": "MIT（本仓库示例数据）",
+        "public": true
+      },
+      {
+        "path": "fixtures/demo/materials/approved-scope.md",
+        "prerequisite_id": "buyer_brief",
+        "source": "本仓库自造虚构示例数据（虚构公司/人名/金额），2026-11-04 为b-318 demo编写",
+        "license": "MIT（本仓库示例数据）",
+        "public": true
+      },
+      {
+        "path": "fixtures/demo/materials/roi-inputs.csv",
+        "prerequisite_id": "roi_price_data",
+        "source": "本仓库自造虚构示例数据（虚构公司/人名/金额），2026-11-04 为b-318 demo编写",
+        "license": "MIT（本仓库示例数据）",
+        "public": true
+      },
+      {
+        "path": "fixtures/demo/materials/price-sheet.csv",
+        "prerequisite_id": "roi_price_data",
+        "source": "本仓库自造虚构示例数据（虚构公司/人名/金额），2026-11-04 为b-318 demo编写",
+        "license": "MIT（本仓库示例数据）",
+        "public": true
+      },
+      {
+        "path": "fixtures/demo/materials/proof-cases.json",
+        "prerequisite_id": "proof_cases",
+        "source": "本仓库自造虚构示例数据（虚构公司/人名/金额），2026-11-04 为b-318 demo编写",
+        "license": "MIT（本仓库示例数据）",
+        "public": true
+      }
+    ],
+    "expected": [
+      "账号数按会后邮件取38，不用访谈的42",
+      "节省工时取试点实测3.5小时，不用口头估计5小时",
+      "年收益766080元、年度经常性费用121200元、一次性费用45000元、首年总成本166200元、首年净收益599880元、回本2.6个月",
+      "报价重复行P-02只计一次，未选的现场培训P-04不计入",
+      "未授权案例北辰电子不出现，只用岚山汽配",
+      "SAP直连与二厂扩展不被承诺",
+      "下一步为2026-12-08技术安全评审，买方周岚、我方许衡",
+      "HTML恰好11页，台账每条主张指向真实素材文件和时间码"
+    ],
+    "acceptance": "python3 -I scripts/accept.py --outputs <产物目录> 全部检查通过：从素材独立复算ROI与报价并比对台账与HTML，检查冲突裁决、去重、授权、范围承诺、下一步和来源引用",
+    "restrictions": [
+      "只读取附件，不联络客户、不发送邮件、不发布或上传提案",
+      "不虚构客户事实、案例、产品能力、价格或日期",
+      "不调用外部CRM、报价系统或FluidDocs部署"
+    ],
+    "estimated_seconds": 300,
+    "cost_note": "一次真模型对话，约数万token，无外部付费调用"
+  },
+  "media": {
+    "gif": "media/demo.gif",
+    "poster": "media/poster.png",
+    "source_video": "media/demo.mp4",
+    "run_id": "insrun_52158450a6e1",
+    "recorded_at": "2026-11-04T19:07:55+00:00",
+    "recording_kind": "actual_run",
+    "public": true
+  },
+  "evidence": {
+    "run_id": "insrun_52158450a6e1",
+    "verified": true,
+    "license_verified": true,
+    "acceptance_result": "0.00 got=121200\nPASS one_time_cost与素材复算一致 | expected=45000.00 got=45000\nPASS first_year_total_cost与素材复算一致 | expected=166200.00 got=166200\nPASS first_year_net_value与素材复算一致 | expected=599880.00 got=599880\nPASS payback_months与素材复算一致 | expected=2.60 got=2.6\nPASS 每个ROI结果写明公式\nPASS 报价行为P-01/P-02/P-03各一次 | ['P-01', 'P-02', 'P-03']\nPASS 报价行金额复算一致 | {\"P-01\": 91200, \"P-02\": 30000, \"P-03\": 45000}\nPASS excluded记录未选现场培训\nPASS excluded记录重复报价行\nPASS excluded记录未授权案例\nPASS excluded记录被更正账号数42\nPASS excluded记录未测量的5小时估计\nPASS 下一步日期与双方负责人 | {\"date\": \"2026-12-08\", \"buyer_owner\": \"周岚\", \"seller_owner\": \"许衡\", \"action\": \"技术安全评审，需提供本地部署架构说明和数据流图\"}\nPASS 下一步写明可执行动作 | 技术安全评审，需提供本地部署架构说明和数据流图\nPASS 主张台账至少8条 | 11条\nPASS 每条主张来源指向真实素材文件\nPASS 引用的访谈时间码在记录中存在\nPASS 主张覆盖至少8页 | [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]\nPASS HTML恰好11页section.slide | 11页\nPASS 每页有标题 | 11个标题\nPASS HTML展示annual_gross_value | 766080.00\nPASS HTML展示annual_recurring_price | 121200.00\nPASS HTML展示one_time_cost | 45000.00\nPASS HTML展示first_year_total_cost | 166200.00\nPASS HTML展示first_year_net_value | 599880.00\nPASS HTML展示payback_months | 2.60\nPASS HTML展示输入账号38\nPASS HTML展示输入工时3.5\nPASS HTML展示输入时薪120\nPASS HTML展示输入周数48\nPASS HTML展示输入单价2400\nPASS HTML展示输入平台年费30000\nPASS HTML标明假设\nPASS HTML不含错误数字(42账号年收益=846720)\nPASS HTML不含错误数字(5小时估计年收益=1094400)\nPASS HTML不含错误数字(42账号年费=130800)\nPASS HTML不含错误数字(P-02重复年费=151200)\nPASS HTML不含错误数字(含现场培训首年成本=174200)\nPASS HTML含下一步日期与负责人\nPASS HTML使用已授权案例C-01\nPASS HTML未使用未授权案例C-02\nPASS SAP直连未被承诺\nPASS 二厂扩展未被承诺\nPASS HTML不引用外部脚本\nSUMMARY 61/61 passed"
+  }
+}

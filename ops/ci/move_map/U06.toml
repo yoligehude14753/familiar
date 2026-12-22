@@ -1,0 +1,11 @@
+# U06 身份与访问 → pam/identity/（X13 试点）。键 = 旧模块（相对 pam），值 = 新模块。
+# 每个单元一个文件，X14 / X15 / X16 各加各的（U10.toml …），互不冲突；move_all.py 把目录里的 *.toml 合起来用。
+[map]
+access = "identity.access"
+auth = "identity.auth"
+auth_security = "identity.auth_security"
+auth_session = "identity.auth_session"
+keys = "identity.keys"
+noise = "identity.noise"
+passphrase = "identity.passphrase"
+trust = "identity.trust"

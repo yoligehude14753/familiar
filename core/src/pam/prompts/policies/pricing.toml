@@ -1,0 +1,102 @@
+# 后台用付费 key 的每日上限旁边那个「约多少钱」（pam.bg_paid）：认得的服务商按公开价估，认不出的只写 token 数。
+# 每条：preset = 设置 › 模型 里的服务商（openai / anthropic / deepseek / kimi / bailian / openrouter；custom 不估），
+# match = 模型名的正则（不分大小写，从头匹配，先写的先用），in / out = 每百万 token 的输入 / 输出价，currency = CNY / USD。
+# 价格是各家公开价目表的快照（2026-11），只用来写「约」：缓存命中、阶梯价、促销都不算；对不上就改这里（<data_dir>/design/policies/pricing.toml 覆盖）。
+
+[[models]]
+preset = "deepseek"
+match = "deepseek-(chat|reasoner)"
+in = 2.0
+out = 3.0
+currency = "CNY"
+
+[[models]]
+preset = "kimi"
+match = "kimi-k2"
+in = 4.0
+out = 16.0
+currency = "CNY"
+
+[[models]]
+preset = "bailian"
+match = "qwen-max"
+in = 2.4
+out = 9.6
+currency = "CNY"
+
+[[models]]
+preset = "bailian"
+match = "qwen-plus"
+in = 0.8
+out = 2.0
+currency = "CNY"
+
+[[models]]
+preset = "bailian"
+match = "qwen-turbo|qwen-flash"
+in = 0.3
+out = 0.6
+currency = "CNY"
+
+[[models]]
+preset = "openai"
+match = "gpt-4o-mini"
+in = 0.15
+out = 0.6
+currency = "USD"
+
+[[models]]
+preset = "openai"
+match = "gpt-4o"
+in = 2.5
+out = 10.0
+currency = "USD"
+
+[[models]]
+preset = "openai"
+match = "gpt-4\\.1-mini"
+in = 0.4
+out = 1.6
+currency = "USD"
+
+[[models]]
+preset = "openai"
+match = "gpt-4\\.1"
+in = 2.0
+out = 8.0
+currency = "USD"
+
+[[models]]
+preset = "openai"
+match = "gpt-5-mini"
+in = 0.25
+out = 2.0
+currency = "USD"
+
+[[models]]
+preset = "openai"
+match = "gpt-5(-|$)"
+in = 1.25
+out = 10.0
+currency = "USD"
+
+[[models]]
+preset = "anthropic"
+match = "claude-(3-5-)?haiku"
+in = 0.8
+out = 4.0
+currency = "USD"
+
+[[models]]
+preset = "anthropic"
+match = "claude-(sonnet|3-7-sonnet|3-5-sonnet)"
+in = 3.0
+out = 15.0
+currency = "USD"
+
+[[models]]
+preset = "anthropic"
+match = "claude-opus"
+in = 15.0
+out = 75.0
+currency = "USD"

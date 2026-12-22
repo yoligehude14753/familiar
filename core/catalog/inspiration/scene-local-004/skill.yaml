@@ -1,0 +1,6 @@
+name: information_extraction_evaluator
+title: 信息抽取评测台
+description: 对照独立字段答案核验结构化抽取、数值单位和原文偏移，报告字段分母、错误、执行失败与未知项。
+category: Work and knowledge
+include_in_prompt: false
+builtin: false

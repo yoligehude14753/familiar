@@ -1,0 +1,79 @@
+[
+ {
+  "id": "t01",
+  "conversation_id": "travel-desk",
+  "key": "destination",
+  "at": 6,
+  "question": "第6轮时，出差目的地是哪里？"
+ },
+ {
+  "id": "t02",
+  "conversation_id": "travel-desk",
+  "key": "destination",
+  "at": 22,
+  "question": "第22轮时，出差目的地是哪里？"
+ },
+ {
+  "id": "t03",
+  "conversation_id": "travel-desk",
+  "key": "airline",
+  "at": 11,
+  "question": "第11轮时，航司偏好是什么？"
+ },
+ {
+  "id": "t04",
+  "conversation_id": "travel-desk",
+  "key": "airline",
+  "at": 22,
+  "question": "第22轮时，航司偏好是什么？"
+ },
+ {
+  "id": "t05",
+  "conversation_id": "travel-desk",
+  "key": "hotel_budget",
+  "at": 8,
+  "question": "第8轮时，酒店预算是多少？"
+ },
+ {
+  "id": "t06",
+  "conversation_id": "travel-desk",
+  "key": "hotel_budget",
+  "at": 15,
+  "question": "第15轮时，酒店预算是多少？"
+ },
+ {
+  "id": "t07",
+  "conversation_id": "travel-desk",
+  "key": "hotel_budget",
+  "at": 22,
+  "question": "第22轮时，酒店预算是多少？"
+ },
+ {
+  "id": "t08",
+  "conversation_id": "travel-desk",
+  "key": "departure_date",
+  "at": 16,
+  "question": "第16轮时，出发日期是哪天？"
+ },
+ {
+  "id": "t09",
+  "conversation_id": "travel-desk",
+  "key": "departure_date",
+  "at": 19,
+  "question": "第19轮时，出发日期是哪天？"
+ },
+ {
+  "id": "t10",
+  "conversation_id": "travel-desk",
+  "key": "departure_date",
+  "at": 22,
+  "question": "第22轮时，出发日期是哪天？"
+ },
+ {
+  "id": "t11",
+  "conversation_id": "travel-desk",
+  "key": "seat",
+  "at": 22,
+  "question": "第22轮时，用户的座位偏好是什么？"
+ }
+]

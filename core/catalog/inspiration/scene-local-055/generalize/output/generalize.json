@@ -1,0 +1,31 @@
+{
+  "catalog_id": "scene-local-055",
+  "session_id": "ses_e69e6b9a6075",
+  "inputs": [
+    "AMI_IS1009a_H00_FIE088_0036725_0037272.wav",
+    "AMI_IS1009a_H00_FIE088_0038740_0039364.wav",
+    "AMI_IS1009a_H00_FIE088_0061646_0062032.wav",
+    "AMI_IS1009a_H01_FIO087_0006909_0007661.wav",
+    "AMI_IS1009a_H01_FIO087_0047914_0048673.wav",
+    "references.json"
+  ],
+  "downloaded": [
+    {
+      "artifact_id": "art_cae6d166a74a",
+      "path": "~/.pam-kb-demo/gen/scene-local-055/out/art_cae6d166a74a-ami_is1009a_asr_evaluation_report.json",
+      "bytes": 4962
+    },
+    {
+      "artifact_id": "art_8b34fdcce0a3",
+      "path": "~/.pam-kb-demo/gen/scene-local-055/out/art_8b34fdcce0a3-ami_is1009a_asr_evaluation_input.json",
+      "bytes": 3842
+    }
+  ],
+  "final_reply": "5 段都识别完了，评测也跑完。逐段结果（whisper-cli large-v3-turbo-q5_0，-l en -nt）：\n\n| 片段 | S | D | I | CER |\n|---|---|---|---|---|\n| H01_FIO087_0006909_0007661 | 0 | 5 | 0 | 7.35% |\n| H00_FIE088_0036725_0037272 | 1 | 4 | 0 | 6.33% |\n| H00_FIE088_0038740_0039364 | 4 | 11 | 2 | 22.67% |\n| H01_FIO087_0047914_0048673 | 0 | 2 | 0 | 2.41% |\n| H00_FIE088_0061646_0062032 | 0 | 2 | 0 | 5.88% |\n\n总体 CER 9.14%（31 个字符错误 / 339 个参考字符，5 段全部计分，无缺失或未覆盖片段）。\n\n错误最多的是 **H00_FIE088_0038740_0039364**（CER 22.67%，S=4 D=11 I=2）。参考是 \"…should not exceed hopefully should be less than twelve fifty euro\"，whisper 转成了 \"…should not exceed, hopefully, it should be less than €1250\"：数字词 \"twelve fifty euro\" 被写成 \"€1250\"，规范化后按字符计成大量删除和替换；另外参考里的两处 \"UH\" 填充词转写里没有，也计了删除。其余四段基本只是丢了 \"UH\" 这类填充词，错误很少。\n\n评测输入和评分报告两个文件都做好了：\n\n[[widget:wgt_108121b036eb]]\n[[widget:wgt_c30fd5830dc6]]",
+  "excluded_artifacts": [
+    {
+      "artifact_id": "art_19418a0e786f",
+      "reason": "同时间窗内并发会话的信息抽取报告，不属于本次泛化会话，已排除"
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Item lines on phone payment cards (ui/ApprovalCards.kt PayLineRow, ui/PayLines.kt) -->
+<resources>
+    <string name="apr_line_keep_fmt">Keep %1$s</string>
+    <string name="apr_line_less_fmt">One fewer %1$s</string>
+    <string name="apr_line_more_fmt">One more %1$s</string>
+    <string name="apr_line_qty_fmt">×%1$d</string>
+    <string name="apr_line_keep_one">Keep at least one item</string>
+    <string name="apr_line_changed_note">After you approve, the cart is updated to match this first, and the total is checked again before paying.</string>
+</resources>

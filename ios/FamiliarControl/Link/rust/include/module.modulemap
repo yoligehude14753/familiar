@@ -1,0 +1,4 @@
+module PokiLauncherFFI {
+    header "poki_launcher.h"
+    export *
+}

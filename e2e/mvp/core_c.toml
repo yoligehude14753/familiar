@@ -1,0 +1,111 @@
+# MVP 核心集-丙：要真实安装或真实设备才判得了的检查项（pam-muse-ref/product/FAMILIAR-MVP测试样例-2026-11-10.md §2「接入与安装」「装完首屏」
+# 「只有手机的用户」、§6.1）。发版后有条件才跑（optional）。
+# auto = run_core_c.py 能自动跑的部分（子命令名）；manual = 人工步骤；needs = 跑这项要的条件。
+# 每种接入情况都判（§2）：输入次数等于规定；不出现终端命令；不要求填地址 / 模型名 / 协议 / 端口；进度页每步有名字和预计时长并自动前进；
+#   失败有原因和重试；就绪后模型、执行环境、独立数据空间、主动产出四样都在（只有手机的用户：模型、数据空间、操作手机、主动产出）。
+# limit_s = 时间目标（秒），先设后调。
+
+[[item]]
+id = "S0-phone-only-pick"
+cap = "A1"
+title = "S0 啥都不用配，选一个来源（只有手机的用户；老用户换设备）"
+limit_s = 60
+needs = "一台没装过 Familiar 的安卓机（或清掉数据），cn / global 包各一次"
+manual = """
+1. 装最新 APK，打开，开始计时。
+2. 只做 App 让你做的选择（选一个来源：免费算力 / 口令 / 自己的 key），记下每一次输入和点击。
+3. 到聊天能回复为止停表。记：总时长、输入次数、有没有让你填地址 / 模型名 / 端口、有没有出现终端命令。
+4. 就绪页核对四样：模型（发一句有回复）、数据空间（设置 › 数据源 列出手机上的源）、操作手机（无障碍 / 设备节点在线）、主动产出（主动开关开着）。
+5. 老用户换设备：用已有账号在新手机登录，重复 1–4，聊天历史和记忆要在。
+"""
+
+[[item]]
+id = "S1-own-machine"
+cap = "A1"
+title = "S1 装 Core 到自己机器（没算力有服务器；没算力没服务器有电脑）"
+limit_s = 240
+auto = "s1"
+needs = "一台 Linux 机器（脚本在那台机器上跑，用假 HOME 模拟新用户，不动现有 Core）；电脑版另需一台没装过的 Mac"
+manual = """
+自动部分：python3 e2e/mvp/run_core_c.py s1 --mode oneliner   # 公网一键命令，照新用户原样跑
+          python3 e2e/mvp/run_core_c.py s1 --mode selfhost --src <仓库>   # 仓库里的 ops/self_host.sh
+          python3 e2e/mvp/run_core_c.py s1 --mode app      # Mac / Android App 经 SSH 跑的同一条安装命令（App 里只填一行 ssh user@host 和密码）
+          python3 e2e/mvp/run_core_c.py s1 --mode server   # 在服务器上直接跑不带参数的命令，装完打印二维码和加入链接（假中继）
+人工部分（App 路径）：Mac App › 装到自己的机器 → 按 App 提示走完，计时、记输入次数，看进度页每步有没有名字、预计时长、自动前进；
+  中途断网一次，看失败原因和「重试」是否从断点续上。
+"""
+
+[[item]]
+id = "S2-engine-detect"
+cap = "A1"
+title = "S2 引擎权重齐全：探测、登记、自检（有算力）"
+limit_s = 300
+auto = "s1"
+needs = "装 Core 的那台机器上已经有跑着的推理引擎（daheng：Strata 127.0.0.1:18099）"
+manual = """
+自动部分随 s1 一起跑：读安装输出里的 DETECT_RESULT，看找没找到引擎；等新装的 Core 自己把它登记成来源（models.list.usable，记等了几秒）；
+  再对它跑 models.test 的 quick 自检，计时。登记不靠 App：Core 启动后自己做（pam/model/engines.py）。
+人工部分：App 装完直接进就绪页、模型一行已经是找到的引擎，中间不点「测试并登记」，不填地址 / 模型名。
+"""
+
+[[item]]
+id = "S3-install-engine"
+cap = "A2"
+title = "S3 要装推理引擎（有 GPU 无引擎，≤ 10 min 不含下权重）"
+limit_s = 600
+optional = true
+needs = "一台有 NVIDIA 显卡、没装任何推理引擎的 Linux 机器；e2e/own_machine/test_install_engine.sh 只验脚本协议（ENGINE_FAKE_INSTALL=1），不算真装"
+manual = """
+App 检测结果页点「安装推理引擎」，计时到 /v1/models 可达（不含下权重），看进度每步有名字和预计时长；装完 Core 自己登记（models.autosetup），App 不用再点。
+"""
+
+[[item]]
+id = "S4-weights-fallback"
+cap = "A1"
+title = "S4 要下权重；期间先用免费算力，好了自动切回"
+optional = true
+needs = "官方免费算力入口（核心集-甲 A1-free-compute 现为未到位）"
+manual = """
+下权重期间发一句，回复来自免费算力（看本轮实际来源）；权重好了再发一句，来源自动切回本机引擎，不用手动改。
+"""
+
+[[item]]
+id = "S5-phone-scan-mac"
+cap = "A1"
+title = "S5 手机扫码接电脑（有电脑用户的手机，≤ 1 min）"
+limit_s = 60
+needs = "装好 Familiar 的 Mac + 一台没接过这台 Mac 的安卓机"
+manual = """
+Mac 上打开「手机接入」二维码，手机扫码，计时到手机聊天能回复。记输入次数；不能要求手动填地址。
+接好后在手机上说一句要用电脑本机能力的话（如「电脑下载文件夹有多少个文件」），回答来自电脑（T5-9 的前置条件）。
+"""
+
+[[item]]
+id = "A3-first-screen"
+cap = "A3"
+title = "装完首屏：接上了哪些数据来源、各读到多少条（与设备实际对照）；首屏示例引用刚读到的数据，点一下能直接跑"
+needs = "刚装好的手机或 Mac，设备上有真实数据；核心集-甲 A3-first-screen 现为未到位（首屏示例接口未实现）"
+manual = """
+1. 装完不做任何操作，记首屏显示的数据来源和条数；对照设备上实际有的（通讯录人数、日历事件数、短信条数、浏览历史条数）。
+2. 首屏示例：每条是否引用了刚读到的数据（人名、事件、网址）；点一下是否直接开跑、不用再输入。
+自动部分：核心集-乙 A3-ingest-count 已对线上 Core 列出各源条数并核对 sources.observations 总数。
+"""
+
+[[item]]
+id = "P-phone-only"
+cap = "A1"
+title = "只有手机的用户：不连电脑时重跑一遍可跑的部分"
+needs = "一台只接 Core、没接任何电脑的安卓机"
+manual = """
+拔掉 / 退出所有 Mac 客户端，只用手机重跑：核心集-乙（在手机上发：并发三条旁聊、回复中退到后台再回来）、S0、装完首屏。
+就绪四样换成：模型、数据空间、操作手机、主动产出。
+"""
+
+[[item]]
+id = "QR-scan-join"
+cap = "A1"
+title = "扫码接入：分享口令 / 配对码的二维码，扫完直接可用"
+needs = "两台设备：一台出码（分享方或 Mac），一台扫码"
+manual = """
+分享方在 设置 › 共享算力 出口令二维码，另一台扫码，计时到能聊天；扫码后不再要求手输口令。扫过期 / 撤销的码给出原因。
+"""

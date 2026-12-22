@@ -1,0 +1,34 @@
+{
+  "catalog_id": "a-099",
+  "run_id": "insrun_ba3764f9aea8",
+  "session_id": "ses_579e9872b813",
+  "status": "needs_user",
+  "error": "产物已生成，尚未按 fixture.acceptance 验收",
+  "outputs": [
+    {
+      "artifact_id": "art_1f21a651c61f",
+      "title": "小满 第12练 逐题批改结果",
+      "kind": "markdown",
+      "created_at": 1793769462635,
+      "file": {
+        "name": "小满-第12练-逐题批改结果.md",
+        "ext": "md",
+        "mime": "text/markdown",
+        "size": 9634,
+        "mtime": 1793769462456,
+        "url": "/v1/artifacts/art_1f21a651c61f/file",
+        "viewer": ""
+      }
+    }
+  ],
+  "elapsed_seconds": 381,
+  "recorded_at": "2026-11-04T13:18:42+0800",
+  "recording_kind": "actual_run",
+  "video": "demo.mp4",
+  "gif": "demo.gif",
+  "poster": "poster.png",
+  "source_seconds": 366.4,
+  "gif_fast_segment_s": 354.6,
+  "gif_speedup": 29.07,
+  "gif_realtime_tail_s": 11.8
+}

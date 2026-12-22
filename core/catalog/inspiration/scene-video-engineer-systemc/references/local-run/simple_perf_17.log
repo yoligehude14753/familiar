@@ -1,0 +1,7 @@
+
+Fifo size is: 17
+Average fifo fill depth: 10.4702
+Maximum fifo fill depth: 17
+Average transfer time per character: 110609 ps
+Total characters transferred: 100015
+Total time: 11062600 ns

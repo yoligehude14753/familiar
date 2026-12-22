@@ -1,0 +1,5 @@
+node_modules/
+# 无团队版（VITE_GROUP=0）的产物目录：vite.config.ts 按 LOCALE+GROUP 选 dist / dist-en / dist-nogroup / dist-en-nogroup，
+# 前两个已在仓库根 .gitignore 里，这两个是这版新加的（产物跟 dist 一样不入库）
+dist-nogroup/
+dist-en-nogroup/

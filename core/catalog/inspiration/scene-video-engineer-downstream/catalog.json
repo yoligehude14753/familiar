@@ -1,0 +1,181 @@
+{
+  "schema_version": 1,
+  "entry": {
+    "id": "scene-video-engineer-downstream",
+    "version": "1.0.0",
+    "name": "工程变更追踪器",
+    "summary": "从显式工程依赖关系生成下游影响候选清单并标出未知依赖",
+    "market_category": "多模态",
+    "tags": [
+      "工程变更",
+      "依赖追踪",
+      "影响分析"
+    ],
+    "icon": "git-branch",
+    "skill_ref": "inspiration_scene_video_engineer_downstream",
+    "source": [
+      {
+        "url": "https://github.com/YosysHQ/picorv32/tree/ef203c2b0a3fb793280f5114941416c425c5b461",
+        "license": "ISC"
+      },
+      {
+        "url": "file://~/Documents/familiar-capability-research/additional-review/phase1-skill-contracts.json#scene-video-engineer-downstream",
+        "license": "unknown"
+      },
+      {
+        "url": "file://~/Downloads/场景演示视频/工程师.mp4",
+        "license": "private, rights and engineering evidence unverified"
+      }
+    ],
+    "publish_state": "package_ready"
+  },
+  "prerequisites": [
+    {
+      "id": "change_record",
+      "type": "material",
+      "required": true,
+      "description": "带有唯一标识和版本的实际工程变更记录",
+      "accepts": [
+        ".json",
+        ".xml",
+        ".yaml"
+      ],
+      "setup": "提供已批准的变更ID和源模型/模块版本，例如上游提交的 sha 与补丁"
+    },
+    {
+      "id": "dependency_source",
+      "type": "material",
+      "required": true,
+      "description": "RTL 源文件与构建规则，或由工程工具导出的模块依赖关系",
+      "accepts": [
+        ".v",
+        ".json",
+        ".xml",
+        ".txt"
+      ],
+      "setup": "提供同一版本的 Verilog 源文件与 Makefile，或经工程负责人核对的依赖导出"
+    },
+    {
+      "id": "python",
+      "type": "runtime",
+      "required": true,
+      "description": "运行依赖提取与遍历脚本的 Python 3",
+      "command": "python3",
+      "setup": "安装 Python 3.10 或更新版本"
+    },
+    {
+      "id": "iverilog",
+      "type": "runtime",
+      "required": true,
+      "description": "用 Icarus Verilog 展开实例树，交叉核对静态解析的模块边",
+      "command": "iverilog",
+      "setup": "安装 Icarus Verilog 12 或更新版本，例如 brew install icarus-verilog"
+    },
+    {
+      "id": "engineering_owner",
+      "type": "connection",
+      "required": false,
+      "description": "工程系统中的下游签收状态",
+      "connector_id": "engineering_change_tracker",
+      "setup": "真实项目中配置实际系统连接并定义签收读回方式，演示只输出候选清单"
+    }
+  ],
+  "fixture": {
+    "id": "picorv32-de92ce54-impact",
+    "version": "2026-11-04",
+    "prompt": "PicoRV32 上游提交 de92ce54 修改了 picorv32.v 的移位译码，从 RTL 实例化关系和 picosoc Makefile 找出所有下游模块与构建目标，并列出无法核对的依赖。",
+    "files": [
+      {
+        "path": "fixtures/change-de92ce54.json",
+        "prerequisite_id": "change_record",
+        "source": "https://github.com/YosysHQ/picorv32/commit/de92ce54e8a3f24f2adc6b5d04de35e4edb873e5",
+        "license": "ISC License, Copyright (C) 2015-2021 Claire Xenia Wolf, see fixtures/PICORV32-LICENSE.txt",
+        "public": true
+      },
+      {
+        "path": "fixtures/expected-result.json",
+        "prerequisite_id": "change_record",
+        "source": "package author, manual reading of sources and Makefile",
+        "license": "用户授权内部与公开demo使用 (2026-11-04), package-authored",
+        "public": true
+      },
+      {
+        "path": "fixtures/picorv32.v",
+        "prerequisite_id": "dependency_source",
+        "source": "https://github.com/YosysHQ/picorv32/tree/ef203c2b0a3fb793280f5114941416c425c5b461/picorv32.v",
+        "license": "ISC License, Copyright (C) 2015-2021 Claire Xenia Wolf, see fixtures/PICORV32-LICENSE.txt",
+        "public": true
+      },
+      {
+        "path": "fixtures/picosoc.v",
+        "prerequisite_id": "dependency_source",
+        "source": "https://github.com/YosysHQ/picorv32/tree/ef203c2b0a3fb793280f5114941416c425c5b461/picosoc/picosoc.v",
+        "license": "ISC License, Copyright (C) 2015-2021 Claire Xenia Wolf, see fixtures/PICORV32-LICENSE.txt",
+        "public": true
+      },
+      {
+        "path": "fixtures/simpleuart.v",
+        "prerequisite_id": "dependency_source",
+        "source": "https://github.com/YosysHQ/picorv32/tree/ef203c2b0a3fb793280f5114941416c425c5b461/picosoc/simpleuart.v",
+        "license": "ISC License, Copyright (C) 2015-2021 Claire Xenia Wolf, see fixtures/PICORV32-LICENSE.txt",
+        "public": true
+      },
+      {
+        "path": "fixtures/spimemio.v",
+        "prerequisite_id": "dependency_source",
+        "source": "https://github.com/YosysHQ/picorv32/tree/ef203c2b0a3fb793280f5114941416c425c5b461/picosoc/spimemio.v",
+        "license": "ISC License, Copyright (C) 2015-2021 Claire Xenia Wolf, see fixtures/PICORV32-LICENSE.txt",
+        "public": true
+      },
+      {
+        "path": "fixtures/hx8kdemo.v",
+        "prerequisite_id": "dependency_source",
+        "source": "https://github.com/YosysHQ/picorv32/tree/ef203c2b0a3fb793280f5114941416c425c5b461/picosoc/hx8kdemo.v",
+        "license": "ISC License, Copyright (C) 2015-2021 Claire Xenia Wolf, see fixtures/PICORV32-LICENSE.txt",
+        "public": true
+      },
+      {
+        "path": "fixtures/icebreaker.v",
+        "prerequisite_id": "dependency_source",
+        "source": "https://github.com/YosysHQ/picorv32/tree/ef203c2b0a3fb793280f5114941416c425c5b461/picosoc/icebreaker.v",
+        "license": "ISC License, Copyright (C) 2015-2021 Claire Xenia Wolf, see fixtures/PICORV32-LICENSE.txt",
+        "public": true
+      },
+      {
+        "path": "fixtures/picosoc-Makefile.txt",
+        "prerequisite_id": "dependency_source",
+        "source": "https://github.com/YosysHQ/picorv32/tree/ef203c2b0a3fb793280f5114941416c425c5b461/picosoc/Makefile",
+        "license": "ISC License, Copyright (C) 2015-2021 Claire Xenia Wolf, see fixtures/PICORV32-LICENSE.txt",
+        "public": true
+      },
+      {
+        "path": "fixtures/PICORV32-LICENSE.txt",
+        "prerequisite_id": "dependency_source",
+        "source": "https://github.com/YosysHQ/picorv32/tree/ef203c2b0a3fb793280f5114941416c425c5b461/COPYING",
+        "license": "ISC License, Copyright (C) 2015-2021 Claire Xenia Wolf, see fixtures/PICORV32-LICENSE.txt",
+        "public": true
+      }
+    ],
+    "expected": [
+      "变更落在 module picorv32",
+      "下游模块为 picorv32_axi、picorv32_wb、picosoc、hx8kdemo、icebreaker",
+      "受影响构建目标 19 个，固件目标不受影响",
+      "SB_IO 与 ice40up5k_spram 列为未知依赖",
+      "picosoc、picorv32_axi、picorv32_wb 的 iverilog 实例树与静态解析一致"
+    ],
+    "acceptance": "python3 -I scripts/build_dependency_graph.py --change fixtures/change-de92ce54.json --out-dir <临时目录> 退出码 0，结果与 fixtures/expected-result.json 一致",
+    "restrictions": [
+      "只覆盖夹具中的 6 个源文件与 picosoc Makefile",
+      "不联系负责人，签收状态保持 unconfirmed"
+    ],
+    "estimated_seconds": 5,
+    "cost_note": "本地解析与 3 次 iverilog 展开，无网络与付费调用"
+  },
+  "media": null,
+  "evidence": {
+    "run_id": null,
+    "verified": false,
+    "license_verified": false,
+    "acceptance_result": "本地已从 PicoRV32 源码与 Makefile 提取依赖并对上游提交 de92ce54 完成影响遍历，与人工推导一致；未同步签收，尚无 Familiar 运行与录屏。"
+  }
+}

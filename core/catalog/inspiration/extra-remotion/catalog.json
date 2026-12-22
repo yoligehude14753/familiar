@@ -1,0 +1,192 @@
+{
+ "schema_version": 1,
+ "entry": {
+  "id": "extra-remotion",
+  "version": "1.0.0",
+  "name": "数据动画工作室",
+  "summary": "将结构化数据和分镜交给 Remotion 工程，产出可重渲染的视频与源代码",
+  "market_category": "多模态",
+  "tags": [
+   "Remotion",
+   "数据动画",
+   "视频"
+  ],
+  "icon": "chart-no-axes-combined",
+  "skill_ref": "inspiration_extra_remotion",
+  "source": [
+   {
+    "url": "references/provenance.json",
+    "license": "用户授权内部与公开demo使用 (2026-11-04); 自制虚构跑量数据与需求，本包新建的最小 Remotion 工程与自写准备、检查、渲染脚本"
+   },
+   {
+    "url": "https://github.com/remotion-dev/remotion",
+    "license": "Remotion License; remotion 与 @remotion/cli 4.0.540 运行时由 npm ci 按锁文件安装，未随包分发，个人与 3 人以内团队免费，更大的商用公司需购买公司许可"
+   }
+  ],
+  "publish_state": "published"
+ },
+ "prerequisites": [
+  {
+   "id": "storyboard_data",
+   "type": "material",
+   "required": true,
+   "description": "可核对的分镜、数据及字段口径",
+   "accepts": [
+    ".md",
+    ".json",
+    ".csv"
+   ],
+   "setup": "提供来源、字段定义、单位和逐项正确答案"
+  },
+  {
+   "id": "remotion_project",
+   "type": "material",
+   "required": true,
+   "description": "本次授权修改的 Remotion 工程，含 package.json 与锁文件",
+   "accepts": [
+    ".json",
+    ".tsx",
+    ".ts",
+    ".jsx",
+    ".js"
+   ],
+   "setup": "提供工程路径和允许修改范围"
+  },
+  {
+   "id": "node",
+   "type": "runtime",
+   "required": true,
+   "description": "Node.js 与 npm，用于 npm ci 安装锁定的 Remotion 依赖并执行 remotion render",
+   "command": "npx",
+   "setup": "安装 Node.js 20 以上；首次渲染需要能访问 npm 仓库"
+  },
+  {
+   "id": "ffprobe",
+   "type": "runtime",
+   "required": true,
+   "description": "ffprobe 检查渲染结果的编码、帧数与时长",
+   "command": "ffprobe",
+   "setup": "安装 ffmpeg"
+  }
+ ],
+ "fixture": {
+  "id": "extra-remotion-running-2026",
+  "version": "1.0.0",
+  "prompt": "用 fixtures/remotion-project 把 fixtures/data/running-2026.csv 渲染成跑量排行动画，再换 running-2026-dec-edit.csv 用同一工程重渲，核对两条视频的第一名、合计和总结句。",
+  "expected": [
+   "running-2026 第一名 10月 158.8 km，合计 1236.4 km",
+   "dec-edit 第一名 12月 172.0 km，合计 1303.9 km",
+   "两条视频均为 h264、30fps、450 帧、15 秒、9:16",
+   "末帧总结句由数据计算"
+  ],
+  "acceptance": "prepare 输出与 fixtures/expected.json 一致，render_project.py 的 7 项检查全部通过，并人工查看末帧排行、强调色与安全区",
+  "restrictions": [
+   "只用 Remotion 渲染，不换 HyperFrames 或其他渲染器",
+   "不改写 fixture 源文件",
+   "名次由程序计算"
+  ],
+  "estimated_seconds": 240,
+  "cost_note": "本地 CPU 渲染约 1 到 2 分钟每条，首次 npm ci 约 250MB 下载",
+  "files": [
+   {
+    "path": "fixtures/data/running-2026.csv",
+    "prerequisite_id": "storyboard_data",
+    "source": "wb-code-video/materials/running-2026.csv 自制虚构跑量数据",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)",
+    "public": true
+   },
+   {
+    "path": "fixtures/data/running-2026-dec-edit.csv",
+    "prerequisite_id": "storyboard_data",
+    "source": "wb-code-video/materials/running-2026-dec-edit.csv 改 12 月的变体",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)",
+    "public": true
+   },
+   {
+    "path": "fixtures/data/brief.md",
+    "prerequisite_id": "storyboard_data",
+    "source": "wb-code-video/materials/brief.md 自制虚构需求",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)",
+    "public": true
+   },
+   {
+    "path": "fixtures/expected.json",
+    "prerequisite_id": "storyboard_data",
+    "source": "依据 CSV 手算的总量、名次、总结句与帧数",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)",
+    "public": true
+   },
+   {
+    "path": "fixtures/remotion-project/package.json",
+    "prerequisite_id": "remotion_project",
+    "source": "本包新建的最小 Remotion 工程",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)",
+    "public": true
+   },
+   {
+    "path": "fixtures/remotion-project/package-lock.json",
+    "prerequisite_id": "remotion_project",
+    "source": "npm install 生成的锁文件",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)",
+    "public": true
+   },
+   {
+    "path": "fixtures/remotion-project/tsconfig.json",
+    "prerequisite_id": "remotion_project",
+    "source": "本包新建",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)",
+    "public": true
+   },
+   {
+    "path": "fixtures/remotion-project/src/index.ts",
+    "prerequisite_id": "remotion_project",
+    "source": "本包新建",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)",
+    "public": true
+   },
+   {
+    "path": "fixtures/remotion-project/src/Root.tsx",
+    "prerequisite_id": "remotion_project",
+    "source": "本包新建",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)",
+    "public": true
+   },
+   {
+    "path": "fixtures/remotion-project/src/RunningRanking.tsx",
+    "prerequisite_id": "remotion_project",
+    "source": "本包新建",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)",
+    "public": true
+   },
+   {
+    "path": "fixtures/remotion-project/src/ranking.ts",
+    "prerequisite_id": "remotion_project",
+    "source": "本包新建",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)",
+    "public": true
+   }
+  ]
+ },
+ "media": {
+  "gif": "media/demo.gif",
+  "poster": "media/poster.png",
+  "icon": "media/icon.gif",
+  "source_video": "media/demo.mp4",
+  "run_id": "insrun_f16172a3a162",
+  "recorded_at": "2026-11-05T03:07:26+08:00",
+  "recording_kind": "actual_run",
+  "public": true
+ },
+ "evidence": {
+  "run_id": "insrun_f16172a3a162",
+  "verified": true,
+  "license_verified": true,
+  "acceptance_result": "通过：独立复核 agent 原样运行包内 prepare_chart_data.py 与 render_project.py，还原的 remotion-project 与包内 fixture 一致（只多一个空的 vendor 目录）。用同样参数在干净目录重跑 prepare，两份 props 与 agent 逐字节相同，第一名、合计与总结句与 expected.json 一致：running-2026 为 10月 158.8 km、合计 1236.4 km，dec-edit 为 12月 172.0 km、合计 1303.9 km。两条视频 ffprobe 均为 h264、30fps、450 帧、15.000s、540x960（9:16，包内默认 scale 0.5），12.0s 与 14.9s 帧几乎相同，末尾定格约 3 秒。人工看末帧：第一名柱子为强调色，总结句由数据算出，按全分辨率换算文字距上 216px、距下 122px、左 60px，在安全区内。agent 说底部小字距下约 114px，复测是压缩噪点，不是文字。",
+  "run_record": "media/run.json",
+  "verified_at": "2026-11-05T03:40:30+08:00",
+  "model": [
+   "qwen3.8-flash-next-gyro-gyro-s"
+  ],
+  "execution": "隔离 Familiar Core（本分支源码，模型 qwen3.8-flash-next-gyro-gyro-s 经 heyi Qwen 直连隧道），inspiration.demo.run → agent 回合 → inspiration.demo.verify"
+ }
+}

@@ -1,0 +1,10 @@
+{
+  "id": "scene-local-055",
+  "method": "NFKC规范化后按字符动态规划计算S/D/I与CER，单列识别失败、缺失、空转写与显式静音",
+  "tests": {"command": "python3 -I -B -m unittest discover -s core/catalog/inspiration/scene-local-055/tests -q", "passed": 10, "failed": 0, "kind": "local_algorithm_boundary_only"},
+  "fix": "初次执行发现全角字母未折叠，增加NFKC并公开规范化口径；新增不同会议文本的全角与半角等价回归测试。",
+  "schema_validation": {"status": "passed", "validator": "inspiration-core/core/src/pam/inspiration_catalog.py:Catalog.validate", "errors": []},
+  "execution": {"status": "blocked", "run_id": null, "model_called": false, "generalization": "仅算法边界，未评估ASR模型泛化", "gif": null},
+  "blockers": ["缺获准公开、去标识化的固定会议音频及独立参考转写", "缺实际ASR执行记录及同版本 Familiar run验收", "缺真实运行连续录屏与GIF"],
+  "publish_state": "blocked"
+}

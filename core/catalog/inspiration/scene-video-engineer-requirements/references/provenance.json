@@ -1,0 +1,47 @@
+{
+  "sources": [
+    {
+      "source": "https://github.com/YosysHQ/picorv32",
+      "license": "ISC",
+      "copied_as_fixture": true,
+      "public": true,
+      "files": {
+        "README.md@d9d5220071ee290e588126b06ac2cb94ce59392c -> fixtures/picorv32-README-d9d52200.md": "640bfb9c740ccdcd24121e6fe8da518a829205f73081d61c86b53e715f2ef463",
+        "README.md@31588b871e0258f28a6daa5a34a6ad53ab11f267 -> fixtures/picorv32-README-31588b87.md": "a303e2b4f4f8f7c327d77afa217606fcea27f705560be51974f8db851b652312",
+        "scripts/vivado/synth_area_top.v@ef203c2b -> fixtures/synth_area_top.v": "761af16546237f9efd11fdfd9babce0e40e02a0fe9ba455c1f5128350f831102",
+        "COPYING@ef203c2b -> fixtures/PICORV32-LICENSE.txt": "041ebc727233e5bf096dd41260cbb81014d3d29ca007a15f3b1807d4e9ff288e",
+        "commit 31588b87 API response (reduced) -> references/upstream-commit-31588b87.json": "24c0d44da3cc6f5a692eacbc7319142054a6fde93746e8476721174aa70825c7"
+      },
+      "method": "gh api contents ?ref=<commit> into a fresh mktemp dir, inspected before copy, downloaded 2026-11-04"
+    },
+    {
+      "source": "file://~/Downloads/%E5%9C%BA%E6%99%AF%E6%BC%94%E7%A4%BA%E8%A7%86%E9%A2%91/%E5%B7%A5%E7%A8%8B%E5%B8%88.mp4",
+      "role": "private narrative scenario reference",
+      "exists_at_inspection": true,
+      "permission": "unknown",
+      "public": false,
+      "copied_as_fixture": false,
+      "adaptation": "Used only as the research-designated scenario reference. No frames, audio, transcript, or media copied.",
+      "restriction": "Its story figures are not engineering data. Do not use as a Run fixture or actual-run recording. Public reuse rights and any people/audio rights remain unverified."
+    },
+    {
+      "source": "file://~/Documents/familiar-capability-research/additional-review/phase1-skill-contracts.json#scene-video-engineer-requirements",
+      "role": "assigned capability contract",
+      "permission": "local research record; not a public engineering fixture",
+      "copied_as_fixture": false
+    }
+  ],
+  "public_assets": [
+    "fixtures/picorv32-README-d9d52200.md",
+    "fixtures/picorv32-README-31588b87.md",
+    "fixtures/thresholds.json",
+    "fixtures/expected-result.json",
+    "fixtures/synth_area_top.v",
+    "fixtures/PICORV32-LICENSE.txt"
+  ],
+  "license_boundary": "Fixtures are ISC upstream files or package-authored files under the user grant of 2026-11-04. The scenario MP4 is still not copied.",
+  "package_authored": {
+    "fixtures/thresholds.json": "da61515679bde42bf6435fb7c0195a65bbe31b4ddb012909e0021a7507f294ab",
+    "fixtures/expected-result.json": "9bdbb317982e46f55aff55c363677dca8f4435e4dbb71701f87d53f25914417d"
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "rules": [
+    {
+      "id": "big-move",
+      "title": "单日涨跌幅超过3%",
+      "symbols": ["sh600519", "sz000001", "sz300750"],
+      "source": ["sina_hq", "eastmoney_push2"],
+      "logic": "AND",
+      "conditions": [{"field": "abs_change_pct", "operator": "gte", "threshold": 0.03, "unit": "fraction"}],
+      "window_start": "09:30:00+08:00",
+      "window_end": "15:00:00+08:00",
+      "max_age_seconds": 180,
+      "cooldown_seconds": 1800
+    },
+    {
+      "id": "heavy-turnover",
+      "title": "当日成交额超过50亿元",
+      "symbols": ["sh600519", "sz000001", "sz300750"],
+      "source": ["sina_hq", "eastmoney_push2"],
+      "logic": "AND",
+      "conditions": [{"field": "amount", "operator": "gte", "threshold": 5000000000, "unit": "CNY"}],
+      "window_start": "09:30:00+08:00",
+      "window_end": "15:00:00+08:00",
+      "max_age_seconds": 180,
+      "cooldown_seconds": 1800
+    }
+  ]
+}

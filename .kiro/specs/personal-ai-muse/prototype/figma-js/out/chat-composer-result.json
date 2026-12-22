@@ -1,0 +1,169 @@
+{
+ "bar": true,
+ "nav": true,
+ "avatar": true,
+ "styles": 7,
+ "n": 40,
+ "frames": [
+  {
+   "id": "282:4169",
+   "name": "chat-composer/Android · 中文 · 空 · 占位「消息」+ 麦克风"
+  },
+  {
+   "id": "282:4233",
+   "name": "chat-composer/Android · 中文 · 多行输入 · 发送键"
+  },
+  {
+   "id": "282:4297",
+   "name": "chat-composer/Android · 中文 · 点 + · 照片 / 文件"
+  },
+  {
+   "id": "282:4370",
+   "name": "chat-composer/Android · 中文 · 附件上传中 · 传完前不能发送"
+  },
+  {
+   "id": "282:4459",
+   "name": "chat-composer/Android · 中文 · 附件没传上去 · 点一下重传"
+  },
+  {
+   "id": "282:4549",
+   "name": "chat-composer/Android · 中文 · 单个超过 4 GB · 当场拒收"
+  },
+  {
+   "id": "282:4626",
+   "name": "chat-composer/Android · 中文 · 超过 10 个附件 · 当场拒收"
+  },
+  {
+   "id": "282:4733",
+   "name": "chat-composer/Android · 中文 · 输入 / · 命令菜单（点选补全，不直接发）"
+  },
+  {
+   "id": "282:4830",
+   "name": "chat-composer/Android · 中文 · 点麦克风 · 提示语音输入还没开通"
+  },
+  {
+   "id": "282:4896",
+   "name": "chat-composer/Android · 中文 · 回复中 · 停止键（新写的字留在框里）"
+  },
+  {
+   "id": "282:4976",
+   "name": "chat-composer/Android · 中文 · 已发出 · 用户气泡里的图片与文件"
+  },
+  {
+   "id": "282:5057",
+   "name": "chat-composer/Android · 中文 · 发送失败 · 重发"
+  },
+  {
+   "id": "282:5128",
+   "name": "chat-composer/Android · 中文 · 没连上 · 发送灰掉、附件等待上传"
+  },
+  {
+   "id": "282:5203",
+   "name": "chat-composer/Android · 中文 · 从其他 App 分享进来 · 预填不自动发"
+  },
+  {
+   "id": "282:5267",
+   "name": "chat-composer/Android · English · 空 · 占位「消息」+ 麦克风"
+  },
+  {
+   "id": "282:5331",
+   "name": "chat-composer/Android · English · 点 + · 照片 / 文件"
+  },
+  {
+   "id": "282:5404",
+   "name": "chat-composer/Android · English · 附件上传中 · 传完前不能发送"
+  },
+  {
+   "id": "282:5493",
+   "name": "chat-composer/Android · English · 输入 / · 命令菜单（点选补全，不直接发）"
+  },
+  {
+   "id": "282:5590",
+   "name": "chat-composer/Android · English · 回复中 · 停止键（新写的字留在框里）"
+  },
+  {
+   "id": "282:5670",
+   "name": "chat-composer/Android · English · 已发出 · 用户气泡里的图片与文件"
+  },
+  {
+   "id": "282:5751",
+   "name": "chat-composer/Android · English · 发送失败 · 重发"
+  },
+  {
+   "id": "282:5823",
+   "name": "chat-composer/桌面 · 中文 · 空 · 占位「消息」+ 麦克风"
+  },
+  {
+   "id": "282:5904",
+   "name": "chat-composer/桌面 · 中文 · 多行输入 · 发送键"
+  },
+  {
+   "id": "282:5985",
+   "name": "chat-composer/桌面 · 中文 · 拖文件进来 · 输入框描边高亮（点 + 直接弹系统文件框）"
+  },
+  {
+   "id": "282:6066",
+   "name": "chat-composer/桌面 · 中文 · 附件上传中 · 传完前不能发送"
+  },
+  {
+   "id": "282:6172",
+   "name": "chat-composer/桌面 · 中文 · 附件没传上去 · 点一下重传"
+  },
+  {
+   "id": "282:6279",
+   "name": "chat-composer/桌面 · 中文 · 单个超过 4 GB · 当场拒收"
+  },
+  {
+   "id": "282:6373",
+   "name": "chat-composer/桌面 · 中文 · 超过 10 个附件 · 当场拒收"
+  },
+  {
+   "id": "282:6497",
+   "name": "chat-composer/桌面 · 中文 · 输入 / · 命令菜单（点选补全，不直接发）"
+  },
+  {
+   "id": "282:6613",
+   "name": "chat-composer/桌面 · 中文 · 点麦克风 · 提示语音输入还没开通"
+  },
+  {
+   "id": "282:6696",
+   "name": "chat-composer/桌面 · 中文 · 回复中 · 停止键（新写的字留在框里）"
+  },
+  {
+   "id": "282:6793",
+   "name": "chat-composer/桌面 · 中文 · 已发出 · 用户气泡里的图片与文件"
+  },
+  {
+   "id": "282:6891",
+   "name": "chat-composer/桌面 · 中文 · 发送失败 · 重发"
+  },
+  {
+   "id": "282:6979",
+   "name": "chat-composer/桌面 · 中文 · 没连上 · 发送灰掉、附件等待上传"
+  },
+  {
+   "id": "282:7071",
+   "name": "chat-composer/桌面 · English · 空 · 占位「消息」+ 麦克风"
+  },
+  {
+   "id": "282:7152",
+   "name": "chat-composer/桌面 · English · 附件上传中 · 传完前不能发送"
+  },
+  {
+   "id": "282:7258",
+   "name": "chat-composer/桌面 · English · 输入 / · 命令菜单（点选补全，不直接发）"
+  },
+  {
+   "id": "282:7374",
+   "name": "chat-composer/桌面 · English · 回复中 · 停止键（新写的字留在框里）"
+  },
+  {
+   "id": "282:7471",
+   "name": "chat-composer/桌面 · English · 已发出 · 用户气泡里的图片与文件"
+  },
+  {
+   "id": "282:7569",
+   "name": "chat-composer/桌面 · English · 发送失败 · 重发"
+  }
+ ]
+}

@@ -1,0 +1,23 @@
+{
+  "id": "scene-local-054",
+  "task_version": "video-node-route-audit@1",
+  "state": "blocked",
+  "run_id": null,
+  "run_enabled": false,
+  "show_enabled": false,
+  "fixture": null,
+  "materials": [],
+  "expected_output": "节点及模型路由A/B结果",
+  "expected_checklist": null,
+  "license_record": null,
+  "recording": null,
+  "gif": null,
+  "missing": [
+    "经授权、可公开且去标识的固定视频节点输入快照",
+    "匹配prompt/schema/目标时长版本的独立输出检查表",
+    "来自真实运行且可回放的逐attempt路由/响应证据",
+    "Core市场runner与三端入口",
+    "真实 Familiar run验收及同版本实录"
+  ],
+  "boundary": "本目录不含演示夹具。tests中的瞬时算法边界数据不是替代夹具，也不证明视频节点已通过。"
+}

@@ -1,0 +1,32 @@
+# U05 LLM 管理器 → pam/model/（X15）。键 = 旧模块（相对 pam），值 = 新模块。
+[map]
+compute_kind = "model.compute_kind"
+concurrency = "model.concurrency"
+context_fit = "model.context_fit"
+engine_probe = "model.engine_probe"
+engine_win = "model.engine_win"
+engines = "model.engines"
+inline_calls = "model.inline_calls"
+kind_call = "model.kind_call"
+llm = "model.llm"
+llm_json = "model.llm_json"
+llm_kinds = "model.llm_kinds"
+model_errors = "model.model_errors"
+model_gate = "model.model_gate"
+model_sources = "model.model_sources"
+reasoning = "model.reasoning"
+share_receive = "model.share_receive"
+share_relay = "model.share_relay"
+thinking = "model.thinking"
+tokens = "model.tokens"
+vision_route = "model.vision_route"
+
+[[patch]]
+file = "core/tests/test_model_ports.py"
+old = 'if p.parent == SRC / "pam" and p.name in CTX_OWNERS:'
+new = 'if p.is_relative_to(SRC / "pam") and p.relative_to(SRC / "pam").as_posix() in CTX_OWNERS:'
+
+[[patch]]
+file = "core/tests/test_kind_require.py"
+old = 'if p.name not in allowed or p.parent != SRC if _calls'
+new = 'if str(p.relative_to(SRC)) not in allowed if _calls'

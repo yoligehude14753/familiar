@@ -1,0 +1,12 @@
+cards-widgets/Android · 中文 · 选项卡 · 可选（追问的答案是几个短选项）	/tmp/pam-figma-shots/cards-widgets/Android_·_中文_·_选项卡_·_可选_追问的答案是几个短选项_.png
+cards-widgets/Android · 中文 · 选项卡 · 已选、下一组发送中、回复中置灰	/tmp/pam-figma-shots/cards-widgets/Android_·_中文_·_选项卡_·_已选_下一组发送中_回复中置灰.png
+cards-widgets/Android · 中文 · 清单卡（点一项代发）+ 链接卡（只显示域名）	/tmp/pam-figma-shots/cards-widgets/Android_·_中文_·_清单卡_点一项代发_链接卡_只显示域名_.png
+cards-widgets/Android · 中文 · 简报卡 · 要点结果直接出卡（F49）	/tmp/pam-figma-shots/cards-widgets/Android_·_中文_·_简报卡_·_要点结果直接出卡_F49_.png
+cards-widgets/Android · 中文 · 简报阅读层	/tmp/pam-figma-shots/cards-widgets/Android_·_中文_·_简报阅读层.png
+cards-widgets/Android · 中文 · 聊天点子卡 · 未开始 / 进行中	/tmp/pam-figma-shots/cards-widgets/Android_·_中文_·_聊天点子卡_·_未开始_进行中.png
+cards-widgets/Android · 中文 · 地点卡 · 多个地点	/tmp/pam-figma-shots/cards-widgets/Android_·_中文_·_地点卡_·_多个地点.png
+cards-widgets/Android · English · Options card · ready	/tmp/pam-figma-shots/cards-widgets/Android_·_English_·_Options_card_·_ready.png
+cards-widgets/Android · English · Options card · picked, sending, greyed while replying	/tmp/pam-figma-shots/cards-widgets/Android_·_English_·_Options_card_·_picked_sending_greyed_while_replying.png
+cards-widgets/Android · English · Briefing card · points shown in chat (F49)	/tmp/pam-figma-shots/cards-widgets/Android_·_English_·_Briefing_card_·_points_shown_in_chat_F49_.png
+cards-widgets/Android · English · Briefing reader	/tmp/pam-figma-shots/cards-widgets/Android_·_English_·_Briefing_reader.png
+cards-widgets/Android · English · Places card · several places	/tmp/pam-figma-shots/cards-widgets/Android_·_English_·_Places_card_·_several_places.png

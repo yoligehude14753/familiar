@@ -1,0 +1,62 @@
+/* 列表、详情、设置沿主区的同一条中线排版。标题和操作共用 44px 行。 */
+.page-anim[data-layout] .page-inner .page-inner { width: auto; max-width: none; margin: 0; padding: 0; }
+.page-anim[data-layout] :is(.feed-head, .goals-head, .art-head, .cn-head, .gd-nav, .idd-nav) {
+  display: flex; position: sticky; top: 0; z-index: 4; align-items: center; gap: 12px;
+  min-height: 44px; padding: 0; margin-block: 0 24px; background: var(--bg-primary);
+}
+.page-anim[data-layout] :is(.feed-head, .goals-head, .art-head, .cn-head, .gd-nav, .idd-nav)::before {
+  content: ''; position: absolute; z-index: -1; inset: 0 calc(-1 * var(--ui-gutter)); background: inherit; pointer-events: none;
+}
+.page[data-scrolled] :is(.feed-head, .goals-head, .art-head, .cn-head, .gd-nav, .idd-nav)::before { box-shadow: 0 1px 0 var(--fill-divider); }
+.page-anim :is(.feed-head, .goals-head, .art-head, .cn-head, .gd-nav) h1 {
+  min-width: 0; margin: 0; font: var(--type-page-title); text-align: start; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+}
+.page-anim .cn-head > :is(h1, .cn-title) { flex: 1; min-width: 0; text-align: start; }
+.page-anim .cn-head > span[aria-hidden]:empty { display: none; }
+.page-anim .cn-head > .set-back { flex: none; margin: 0; background: transparent; box-shadow: none; color: var(--text-secondary); }
+@media (hover: hover) { .page-anim .cn-head .set-back:hover { background: var(--fill-hover); color: var(--text-link); } }
+@media (max-width: 1099px) {
+  .page-anim .cn-head > .set-back { margin-inline-start: -10px; }
+}
+@media (min-width: 1100px) {
+  .page-anim .cn-head > .set-back { position: absolute; left: -42px; top: 6px; width: 32px; height: 32px; }
+}
+@media (max-width: 760px) {
+  .page-anim[data-layout] :is(.feed-head, .goals-head, .art-head, .cn-head, .gd-nav, .idd-nav) { gap: 8px; }
+  .page-anim .cn-head .set-back { width: 44px; height: 44px; }
+}
+@media (min-width: 761px) {
+  .page-anim[data-layout] :is(.as-page, .idd-body, .idd-foot, .ap-body.col) {
+    width: calc(100% - 2 * var(--ui-gutter)); max-width: var(--content-max); margin-inline: auto; padding-inline: 0;
+  }
+  .page-anim[data-layout] :is(.idd-top, .ap-top) {
+    display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 8px max(var(--ui-gutter), calc((100% - var(--content-max)) / 2));
+  }
+  .page-anim[data-layout] :is(.idd-top-title, .ap-title) { flex: 1; min-width: 0; text-align: left; }
+  .page-anim[data-layout] :is(.idd-top, .ap-top) :is(.set-back, .icon-btn.idd-round, .icon-btn.ap-round) { margin: 0; background: transparent; box-shadow: none; color: var(--text-secondary); }
+}
+@media (hover: hover) and (pointer: fine) and (min-width: 761px) {
+  /* 选择行为 */
+  .shell { -webkit-user-select: none; user-select: none; }
+  .shell :is(.bubble:not(.card-host, .typing), .ap-doc, .ap-pv-text, .ap-code-body, input, textarea, [contenteditable="true"], .selectable) { -webkit-user-select: text; user-select: text; }
+
+  /* ⌘K 命令面板（pages/Search.tsx CommandPalette）：屏幕上方居中的浮层，宽 640，结果在浮层里滚；选中只有一行（键盘、鼠标共用同一个高亮） */
+  .cmdk-overlay { position: fixed; inset: 0; z-index: 70; display: flex; justify-content: center; align-items: flex-start; padding-top: 12vh; background: var(--fill-dialog-overlay); animation: fade var(--dur-fast) var(--ease-out); }
+  .cmdk { width: min(640px, calc(100vw - 64px)); max-height: min(560px, 76vh); display: flex; flex-direction: column; overflow: hidden; border-radius: 14px; background: var(--fill-primary); box-shadow: var(--float-shadow); animation: enter var(--dur-fast) var(--ease-out); }
+  .cmdk .as-page { max-width: none; width: 100%; padding: 0; margin: 0; display: flex; flex-direction: column; min-height: 0; flex: 1; }
+  .cmdk .as-bar { position: static; margin: 0; padding: 0 8px 0 16px; height: 52px; flex: none; border-bottom: 1px solid var(--fill-divider); background: transparent; }
+  .cmdk .as-field, .cmdk .as-field:focus-within { height: 52px; padding: 0; background: transparent; border-radius: 0; box-shadow: none; } /* 面板本身就是焦点所在，输入框不再描边 */
+  .cmdk .as-field input { font-size: 16px; }
+  .cmdk .as-cancel { display: none; }
+  .cmdk .as-esc { flex: none; }
+  .cmdk .as-scroll { flex: 1; min-height: 0; overflow: auto; padding: 8px; scroll-padding-block: 8px; }
+  .cmdk .as-group { margin-bottom: 8px; }
+  .cmdk .as-group > .t-section, .cmdk .as-head { padding: 0 8px; margin: 8px 0 4px; }
+  .cmdk .as-row { min-height: 48px; padding: 6px 8px; border-radius: 8px; }
+  .cmdk .as-hint, .cmdk .as-state { padding: 4px 8px; }
+  .cmdk .as-foot { flex: none; display: flex; gap: 16px; padding: 8px 16px; border-top: 1px solid var(--fill-divider); color: var(--text-tertiary); }
+  .cmdk .as-foot kbd { margin-right: 4px; }
+}
+@media (hover: hover) and (pointer: fine) and (min-width: 761px) and (prefers-reduced-motion: reduce) {
+  .cmdk, .cmdk-overlay { animation: none; }
+}

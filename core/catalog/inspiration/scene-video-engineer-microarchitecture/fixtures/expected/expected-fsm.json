@@ -1,0 +1,130 @@
+{
+ "note": "按 picorv32.v L1172–L1179 的 localparam 与 L1486 起 case(cpu_state) 里每处 cpu_state<= 人工核对；仿真用 testbench_ez 复位释放后 200 拍",
+ "sources": {
+  "picorv32.v": "0836050971b3c6cdd28ac3b1e5719a67fb645161912bef1e472e63995ceb0622",
+  "testbench_ez.v": "bc4bb99e07b5f49fcd0ae8cd3ccb6d071cf318a4d242853aecaa207c7d152be1"
+ },
+ "states": {
+  "trap": 128,
+  "fetch": 64,
+  "ld_rs1": 32,
+  "ld_rs2": 16,
+  "exec": 8,
+  "shift": 4,
+  "stmem": 2,
+  "ldmem": 1
+ },
+ "transitions": {
+  "exec->fetch": [
+   1816,
+   1825
+  ],
+  "fetch->ld_rs1": [
+   1574
+  ],
+  "ld_rs1->exec": [
+   1648,
+   1722,
+   1750
+  ],
+  "ld_rs1->fetch": [
+   1603,
+   1610,
+   1621,
+   1639,
+   1656,
+   1665,
+   1676,
+   1685,
+   1694
+  ],
+  "ld_rs1->ld_rs2": [
+   1615,
+   1754
+  ],
+  "ld_rs1->ldmem": [
+   1701
+  ],
+  "ld_rs1->shift": [
+   1710,
+   1742
+  ],
+  "ld_rs1->stmem": [
+   1738
+  ],
+  "ld_rs1->trap": [
+   1612,
+   1623
+  ],
+  "ld_rs2->exec": [
+   1800
+  ],
+  "ld_rs2->fetch": [
+   1775,
+   1782
+  ],
+  "ld_rs2->shift": [
+   1792
+  ],
+  "ld_rs2->stmem": [
+   1788
+  ],
+  "ld_rs2->trap": [
+   1784
+  ],
+  "ldmem->fetch": [
+   1909
+  ],
+  "shift->fetch": [
+   1834
+  ],
+  "stmem->fetch": [
+   1873
+  ]
+ },
+ "observed": {
+  "exec->fetch": 9,
+  "fetch->ld_rs1": 28,
+  "ld_rs1->exec": 9,
+  "ld_rs1->ldmem": 9,
+  "ld_rs1->stmem": 9,
+  "ldmem->fetch": 9,
+  "stmem->fetch": 9
+ },
+ "instruction_paths": {
+  "addi": [
+   [
+    "fetch",
+    "ld_rs1",
+    "exec"
+   ]
+  ],
+  "j": [
+   [
+    "fetch"
+   ]
+  ],
+  "li": [
+   [
+    "fetch",
+    "ld_rs1",
+    "exec"
+   ]
+  ],
+  "lw": [
+   [
+    "fetch",
+    "ld_rs1",
+    "ldmem"
+   ]
+  ],
+  "sw": [
+   [
+    "fetch",
+    "ld_rs1",
+    "stmem"
+   ]
+  ]
+ },
+ "animation_cycles": 60
+}

@@ -1,0 +1,34 @@
+# 客户端下发配置（docs/design/hotcfg.md §2）：Core 在 hello_ok.client_config = {values, rev} 发给 web / Mac / Windows / Android，
+# 覆盖文件 <data_dir>/design/policies/client.toml 改了就推 config.updated {values, rev}，端上整份替换并缓存。
+# 包内默认值一律是「空」（空字符串、0）：空的键不下发，端上用自己打包的默认值（各端各自的文案和链接）；覆盖文件写了非空的值才盖过去，改回空或删掉就回到端上默认。
+# 这里列出的是端上认的全部键（ops/hotcfg.sh 按这里的类型校验）；类型不对的 Core 也不下发（pam/conf/client_config.py）。
+# 改法：ops/hotcfg.sh set client links.download "https://…" --apply；文案：ops/hotcfg.sh set client 'text.zh."share.gift_sub"' "…" --apply（不加 --apply 只预览）
+
+[links]
+download = ""                 # 下载页：安装建议卡、没连上服务器的页、设备页「还没装？」（英文端自己加 lang=en）
+
+[route]
+switch_down_max_ratio = 0.0   # 连着一条线路时，换到更近一档（比如局域网）的线路：它量过的延迟超过当前的这么多倍
+switch_down_max_cost_ms = 0.0 #   且超过这么多毫秒，就不换（两条都满足才不换）；0 = 端上默认（3 倍、1000 毫秒）
+
+[media]
+prefetch_max_mb = 0.0         # 手机收到带视频的卡 / 文件卡后，在 Wi-Fi 下后台预取的单个文件上限（MB）；0 = 端上默认（200 MB）
+prefetch_off = false          # true = 不预取（点开才下，下载仍断点续传）；false = 端上默认（预取开着）
+bulk_min_mb = 8               # 文件达到这么大（MB），名册里有 https 入口或在局域网时，走独立的 HTTP 连接（带 X-Pam-Bulk），不占聊天那条加密连接；没有直连入口仍走隧道
+bulk_parallel = 2             # 直连时同时传几块 / 几个文件
+
+[text.zh]
+"share.gift_sub" = ""                 # 共享算力分享卡（没领过的那张）标题下面那句
+"share.foot" = ""                     # 分享卡最下面一行
+"install_hint.phone.title" = ""       # 电脑上「把 Familiar 装到手机上」卡片的标题
+"install_hint.phone.body" = ""        #   正文
+"install_hint.computer.title" = ""    # 手机上「在电脑上也装 Familiar」卡片的标题
+"install_hint.computer.body" = ""     #   正文
+
+[text.en]
+"share.gift_sub" = ""
+"share.foot" = ""
+"install_hint.phone.title" = ""
+"install_hint.phone.body" = ""
+"install_hint.computer.title" = ""
+"install_hint.computer.body" = ""

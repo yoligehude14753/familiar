@@ -1,0 +1,38 @@
+{
+  "package": {
+    "status": "ready",
+    "checks": [
+      "public ISC fixture pinned by commit and sha256",
+      "get_for_run returns package_ready"
+    ]
+  },
+  "execution": {
+    "status": "local_run_passed",
+    "actual_output": "references/local-run/requirements-diff.json",
+    "run_record": "references/local-run/run-record.json"
+  },
+  "familiar_run": {
+    "status": "blocked",
+    "run_id": null,
+    "blockers": [
+      "No Familiar run id exists, the coordinator must run the demo and record it."
+    ]
+  },
+  "recording": {
+    "status": "blocked",
+    "media": null,
+    "blockers": [
+      "No actual Familiar run occurred."
+    ]
+  },
+  "fixture": {
+    "status": "available",
+    "public": true,
+    "reason": "PicoRV32 README revisions d9d52200 and 31588b87 under ISC plus package-authored thresholds."
+  },
+  "remaining_blockers": [
+    "Parser is specific to the PicoRV32 README evaluation tables, other specs need their own table mapping.",
+    "Thresholds are demo values, a real project owner must supply real ones.",
+    "No synthesis tool runs here, numbers are taken from the documents."
+  ]
+}

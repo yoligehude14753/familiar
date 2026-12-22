@@ -1,0 +1,63 @@
+{
+  "skill_id": "a-229",
+  "review_date": "2026-11-04",
+  "review_type": "independent_static_and_lightweight_checks",
+  "status": "blocked",
+  "publish_state": "blocked",
+  "frozen_contract": {
+    "path": "~/Documents/familiar-capability-research/additional-review/phase1-skill-contracts.json",
+    "id": "a-229",
+    "full_entry_read": true,
+    "file_sha256": "2d5af3f46ec8268297344d5eff55e21f9501965c47bfe0c01854d33ddf1f6478",
+    "assessment": "单文件HTML、事实追溯、离线核心内容和移动无横滚均有工作法和验收描述，但没有真实输入、输出HTML或执行证据。"
+  },
+  "checks": [
+    {
+      "command": "python3 -I -B -c 'import sys,json,hashlib; from pathlib import Path; root=Path(\"~/Documents/personal-ai-muse/.claude/worktrees/charming-rosalind-b02b2c\"); sys.path.insert(0,str(root/\"core/src\")); from pam import yamlish; from pam.skills import Skills\nfor ident in (\"b-304\",\"a-229\",\"b-050\"):\n d=root/\"core/catalog/inspiration\"/ident; descriptor=yamlish.loads((d/\"skill.yaml\").read_text()); errors=Skills.validate(descriptor,(d/\"SKILL.md\").read_text()); docs={p.relative_to(d).as_posix():json.loads(p.read_text()) for p in sorted(d.rglob(\"*.json\")) if p.name!=\"independent-review.json\"}; hashes=[{\"source\":a[\"source\"],\"match\":hashlib.sha256(Path(a[\"source\"]).read_bytes()).hexdigest()==a[\"sha256\"]} for a in docs[\"assets/manifest.json\"][\"assets\"] if a.get(\"sha256\")]; cat=docs[\"catalog.json\"]; demo=docs[\"examples/demo/manifest.json\"]; print(json.dumps({\"id\":ident,\"validation_errors\":errors,\"json_count\":len(docs),\"source_hashes\":hashes,\"publish_state\":cat[\"entry\"][\"publish_state\"],\"execution_evidence\":cat[\"prerequisites\"][\"execution_evidence\"],\"fixture\":demo[\"fixture\"],\"media_path\":cat[\"media\"][\"path\"],\"skill_sha256\":hashlib.sha256((d/\"SKILL.md\").read_bytes()).hexdigest()},ensure_ascii=False)); assert not errors and all(h[\"match\"] for h in hashes) and cat[\"entry\"][\"publish_state\"]==\"blocked\" and cat[\"prerequisites\"][\"execution_evidence\"]==\"not_run\" and demo[\"fixture\"] is None and cat[\"media\"][\"path\"] is None'",
+      "exit_code": 0,
+      "result_for_this_id": {
+        "validation_errors": [],
+        "json_count_excluding_review": 3,
+        "source_hashes_matched": 3,
+        "source_hashes_checked": 3,
+        "publish_state": "blocked",
+        "execution_evidence": "not_run",
+        "fixture": null,
+        "media_path": null,
+        "skill_sha256": "4dc48a327ce8b2ad8df01bdd21b76eb1deaf4f858c43e847f9d511b94be29faa"
+      },
+      "scope": "实际导入本工作树 pam.yamlish.loads 与 pam.skills.Skills.validate，使用包内默认policy。通过仅证明格式、JSON语法、源文件哈希和阻塞字段。"
+    }
+  ],
+  "source_review": {
+    "read_with_tool": {
+      "tool": "Read",
+      "file_path": "~/.agents/skills/html_one_pager/SKILL.md",
+      "coverage": "全部106行"
+    },
+    "observed": [
+      "历史SKILL.md确有Kami设计规则、专用色板、字体和固定数量SVG等要求，文件中没有明确授予该技能文本再分发的许可证。当前方法没有复制该配色、字号表、固定字符数要求、示例HTML或调用提示词。",
+      "html_one_pager/SKILL.md与两份历史HTML的SHA-256均匹配assets manifest。哈希相等不能证明输入数据、作者、客户或媒体再发布权。",
+      "gaobohui_images与调研输出候选目录存在。没有检查其中图像、报告、许可或内部信息；两份历史HTML只核对文件字节哈希，未进行内容或浏览器渲染验收。",
+      "本目录没有事实输入文件、输出HTML、图像或录屏，demo.fixture=null。源技能是方法参考，不能充当可运行演示输入。"
+    ],
+    "public_fixture_approved": false,
+    "public_media_approved": false
+  },
+  "catalog_honesty": "blocked/not_run、fixture=not_available、media.path=null与现有材料一致。description与ui_summary表述技能目标，没有当前 Familiar 验收声明。没有实际HTML，不能因自包含方法指令或历史页面存在就称离线、窄屏、数字可回溯或媒体展示已通过。",
+  "scripts_and_generalization": {
+    "packaged_scripts_or_adapters": [],
+    "assessment": "没有生成器、适配脚本、固定样例答案或复制历史页面。工作法按用户输入组织事实和页面，没有固定主题或输出内容。通用工作法的实际正确性与泛化均未运行验证。",
+    "generalization_status": "not_run"
+  },
+  "changes": [],
+  "unverified": [
+    "两套许可明确且去标识的实际简报材料与可追溯事实来源",
+    "历史HTML、报告、图片及方法文本的再分发许可和来源权利",
+    "Familiar 目标agent/Core模型路由与实际HTML生成",
+    "输出HTML离线打开、窄屏无横滚及数字和派生值回溯",
+    "新材料泛化和相对普通模型增益",
+    "当前版本真实录屏、原始录像、公开许可和媒体验收"
+  ],
+  "operations": "只新增本ID独立审查记录；未生成假输入或HTML样例，未复制历史页面和图片，未安装、部署、提交或推送。"
+}

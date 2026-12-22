@@ -1,0 +1,244 @@
+{
+  "format": "hot-review-records.v1",
+  "test_only": false,
+  "evaluation": {
+    "id": "gsm8k-hot-review-6",
+    "version": "1",
+    "rubric_version": "1",
+    "repeats": 1,
+    "independent_expected_results": true,
+    "sample_set": {
+      "id": "gsm8k-test-subset",
+      "version": "1",
+      "source": "https://github.com/openai/grade-school-math (MIT) test.jsonl lines 3/45/150/300/640/777",
+      "sha256": "470b3e76a17fe829c2aa169cb6719389ed3de3c0bb8039c0134310521ee9d7a4",
+      "permission_status": "public_authorized"
+    },
+    "tasks": [
+      {
+        "id": "gsm8k-test-3",
+        "input_ref": "gsm8k-test-3.json",
+        "input_sha256": "1b27d1a5646cccdda0a914015e2e96175fb2777dcbef67af7e4a98af04651da5",
+        "weight": 1,
+        "objective_checks": [
+          {
+            "id": "final_answer_correct",
+            "path": "/final_answer",
+            "op": "equals",
+            "expected": 540,
+            "weight": 3
+          },
+          {
+            "id": "final_answer_is_number",
+            "path": "/final_answer",
+            "op": "type",
+            "expected_type": "number",
+            "weight": 1
+          },
+          {
+            "id": "reasoning_present",
+            "path": "/reasoning",
+            "op": "type",
+            "expected_type": "string",
+            "weight": 1
+          }
+        ],
+        "rubric": [
+          {
+            "id": "reasoning_traceable",
+            "weight": 1,
+            "max_score": 2,
+            "description": "2=每一步计算都能从题目条件推出且与最终答案一致；1=有跳步或单位不清但方向正确；0=推理缺失或与答案矛盾"
+          }
+        ]
+      },
+      {
+        "id": "gsm8k-test-45",
+        "input_ref": "gsm8k-test-45.json",
+        "input_sha256": "67da702b0ef099840ad289fe8fef67be75e66a64f96f79999a7dba8ec84ca59d",
+        "weight": 1,
+        "objective_checks": [
+          {
+            "id": "final_answer_correct",
+            "path": "/final_answer",
+            "op": "equals",
+            "expected": 104,
+            "weight": 3
+          },
+          {
+            "id": "final_answer_is_number",
+            "path": "/final_answer",
+            "op": "type",
+            "expected_type": "number",
+            "weight": 1
+          },
+          {
+            "id": "reasoning_present",
+            "path": "/reasoning",
+            "op": "type",
+            "expected_type": "string",
+            "weight": 1
+          }
+        ],
+        "rubric": [
+          {
+            "id": "reasoning_traceable",
+            "weight": 1,
+            "max_score": 2,
+            "description": "2=每一步计算都能从题目条件推出且与最终答案一致；1=有跳步或单位不清但方向正确；0=推理缺失或与答案矛盾"
+          }
+        ]
+      },
+      {
+        "id": "gsm8k-test-150",
+        "input_ref": "gsm8k-test-150.json",
+        "input_sha256": "e84ca736d5b3b842f256d46244568a95b295c567ec7556b3f1eca76c8cb3126d",
+        "weight": 1,
+        "objective_checks": [
+          {
+            "id": "final_answer_correct",
+            "path": "/final_answer",
+            "op": "equals",
+            "expected": 4,
+            "weight": 3
+          },
+          {
+            "id": "final_answer_is_number",
+            "path": "/final_answer",
+            "op": "type",
+            "expected_type": "number",
+            "weight": 1
+          },
+          {
+            "id": "reasoning_present",
+            "path": "/reasoning",
+            "op": "type",
+            "expected_type": "string",
+            "weight": 1
+          }
+        ],
+        "rubric": [
+          {
+            "id": "reasoning_traceable",
+            "weight": 1,
+            "max_score": 2,
+            "description": "2=每一步计算都能从题目条件推出且与最终答案一致；1=有跳步或单位不清但方向正确；0=推理缺失或与答案矛盾"
+          }
+        ]
+      },
+      {
+        "id": "gsm8k-test-300",
+        "input_ref": "gsm8k-test-300.json",
+        "input_sha256": "6b7d1069d11250110b27457d7e937d8a0f319ee69d79188eed557999f3764918",
+        "weight": 1,
+        "objective_checks": [
+          {
+            "id": "final_answer_correct",
+            "path": "/final_answer",
+            "op": "equals",
+            "expected": 78,
+            "weight": 3
+          },
+          {
+            "id": "final_answer_is_number",
+            "path": "/final_answer",
+            "op": "type",
+            "expected_type": "number",
+            "weight": 1
+          },
+          {
+            "id": "reasoning_present",
+            "path": "/reasoning",
+            "op": "type",
+            "expected_type": "string",
+            "weight": 1
+          }
+        ],
+        "rubric": [
+          {
+            "id": "reasoning_traceable",
+            "weight": 1,
+            "max_score": 2,
+            "description": "2=每一步计算都能从题目条件推出且与最终答案一致；1=有跳步或单位不清但方向正确；0=推理缺失或与答案矛盾"
+          }
+        ]
+      },
+      {
+        "id": "gsm8k-test-640",
+        "input_ref": "gsm8k-test-640.json",
+        "input_sha256": "dbf180920081bf28d2d352bda8e558ed9f0def19172209e98052bc8961026eab",
+        "weight": 1,
+        "objective_checks": [
+          {
+            "id": "final_answer_correct",
+            "path": "/final_answer",
+            "op": "equals",
+            "expected": 43500,
+            "weight": 3
+          },
+          {
+            "id": "final_answer_is_number",
+            "path": "/final_answer",
+            "op": "type",
+            "expected_type": "number",
+            "weight": 1
+          },
+          {
+            "id": "reasoning_present",
+            "path": "/reasoning",
+            "op": "type",
+            "expected_type": "string",
+            "weight": 1
+          }
+        ],
+        "rubric": [
+          {
+            "id": "reasoning_traceable",
+            "weight": 1,
+            "max_score": 2,
+            "description": "2=每一步计算都能从题目条件推出且与最终答案一致；1=有跳步或单位不清但方向正确；0=推理缺失或与答案矛盾"
+          }
+        ]
+      },
+      {
+        "id": "gsm8k-test-777",
+        "input_ref": "gsm8k-test-777.json",
+        "input_sha256": "6341ad3ccee847ff85b701bdf8ca21e0e0a7140d61da2f23a9bfb132e3afea21",
+        "weight": 1,
+        "objective_checks": [
+          {
+            "id": "final_answer_correct",
+            "path": "/final_answer",
+            "op": "equals",
+            "expected": 4400,
+            "weight": 3
+          },
+          {
+            "id": "final_answer_is_number",
+            "path": "/final_answer",
+            "op": "type",
+            "expected_type": "number",
+            "weight": 1
+          },
+          {
+            "id": "reasoning_present",
+            "path": "/reasoning",
+            "op": "type",
+            "expected_type": "string",
+            "weight": 1
+          }
+        ],
+        "rubric": [
+          {
+            "id": "reasoning_traceable",
+            "weight": 1,
+            "max_score": 2,
+            "description": "2=每一步计算都能从题目条件推出且与最终答案一致；1=有跳步或单位不清但方向正确；0=推理缺失或与答案矛盾"
+          }
+        ]
+      }
+    ]
+  },
+  "models": [],
+  "runs": []
+}

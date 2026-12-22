@@ -1,0 +1,9 @@
+============================= test session starts ==============================
+platform darwin -- Python 3.12.12, pytest-8.4.2
+rootdir: /work/repo
+collected 8 items
+
+tests/test_parser.py ........                                              [100%]
+
+All tests passed
+============================== 8 passed in 0.94s ==============================

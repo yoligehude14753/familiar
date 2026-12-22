@@ -1,0 +1,159 @@
+{
+  "input_sha256": "15fc4ffedc6c789227cb3a79bd700382633d6ea2489748f319f1191f88aaac16",
+  "app": "study-checkin",
+  "version": 1,
+  "today": "2026-11-05",
+  "week": {
+    "start": "2026-11-02",
+    "end": "2026-11-08",
+    "completed_records": 13,
+    "full_days": 4,
+    "by_task": [
+      {
+        "task_id": "t-read",
+        "task": "阅读",
+        "days": 4
+      },
+      {
+        "task_id": "t-math",
+        "task": "口算",
+        "days": 4
+      },
+      {
+        "task_id": "t-stretch",
+        "task": "拉伸",
+        "days": 4
+      },
+      {
+        "task_id": "t-rope",
+        "task": "跳绳",
+        "days": 1
+      }
+    ]
+  },
+  "daily_status": [
+    {
+      "date": "2026-11-02",
+      "tasks": [
+        {
+          "task_id": "t-read",
+          "task": "阅读",
+          "checked": true,
+          "late": false
+        },
+        {
+          "task_id": "t-math",
+          "task": "口算",
+          "checked": true,
+          "late": false
+        },
+        {
+          "task_id": "t-stretch",
+          "task": "拉伸",
+          "checked": true,
+          "late": true
+        }
+      ]
+    },
+    {
+      "date": "2026-11-03",
+      "tasks": [
+        {
+          "task_id": "t-read",
+          "task": "阅读",
+          "checked": true,
+          "late": false
+        },
+        {
+          "task_id": "t-math",
+          "task": "口算",
+          "checked": true,
+          "late": true
+        },
+        {
+          "task_id": "t-stretch",
+          "task": "拉伸",
+          "checked": true,
+          "late": false
+        }
+      ]
+    },
+    {
+      "date": "2026-11-04",
+      "tasks": [
+        {
+          "task_id": "t-read",
+          "task": "阅读",
+          "checked": true,
+          "late": false
+        },
+        {
+          "task_id": "t-math",
+          "task": "口算",
+          "checked": true,
+          "late": false
+        },
+        {
+          "task_id": "t-stretch",
+          "task": "拉伸",
+          "checked": true,
+          "late": false
+        }
+      ]
+    },
+    {
+      "date": "2026-11-05",
+      "tasks": [
+        {
+          "task_id": "t-read",
+          "task": "阅读",
+          "checked": true,
+          "late": false
+        },
+        {
+          "task_id": "t-math",
+          "task": "口算",
+          "checked": true,
+          "late": false
+        },
+        {
+          "task_id": "t-stretch",
+          "task": "拉伸",
+          "checked": true,
+          "late": false
+        },
+        {
+          "task_id": "t-rope",
+          "task": "跳绳",
+          "checked": true,
+          "late": false
+        }
+      ]
+    }
+  ],
+  "complete_days": [
+    "2026-10-26",
+    "2026-10-27",
+    "2026-10-29",
+    "2026-10-30",
+    "2026-10-31",
+    "2026-11-01",
+    "2026-11-02",
+    "2026-11-03",
+    "2026-11-04",
+    "2026-11-05"
+  ],
+  "current_streak_days": 8,
+  "longest_streak": {
+    "days": 8,
+    "ending": "2026-11-05"
+  },
+  "future_records_ignored": 0,
+  "limits": [
+    "ISO Monday-Sunday week",
+    "No notification integration",
+    "No localStorage write"
+  ],
+  "operations_sha256": "376c56b0e5ab991d8c1ef0c0838e0de2d454e9c569487cc5f00bea93c5fde07b",
+  "export_sha256": "6f145975d878542055f658c807dba01c4ce1b9e06e98bf6a7cebd3676bb39838"
+}

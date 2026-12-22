@@ -1,0 +1,7 @@
+artifacts-preview/Android · 中文 · 文档（markdown）	https://www.figma.com/api/mcp/asset/72abc5e2-6730-427f-9149-9f0f02c707b2.png
+artifacts-preview/Android · 中文 · ⋯ 菜单展开	https://www.figma.com/api/mcp/asset/77a6bae6-0cc3-461b-b030-328419c7f0e5.png
+artifacts-preview/Android · 中文 · 代码（高亮）	https://www.figma.com/api/mcp/asset/77beeaf0-039f-46d3-a8b5-3a9c4cc1dc27.png
+artifacts-preview/Android · 中文 · 删除确认	https://www.figma.com/api/mcp/asset/614fa8c7-84bc-41f7-be0d-f2873d53f3eb.png
+artifacts-preview/Android · English · 文档（markdown）	https://www.figma.com/api/mcp/asset/b452ca6a-8ac5-4e2c-a9a1-d88a49ad5437.png
+artifacts-preview/Android · English · ⋯ 菜单展开	https://www.figma.com/api/mcp/asset/bde7ba53-95ce-48a7-8cce-69a917a6dc4b.png
+artifacts-preview/Android · English · 删除确认	https://www.figma.com/api/mcp/asset/016cf4ff-4064-4919-9a4d-66f0744bc585.png

@@ -1,0 +1,9 @@
+name: life_math_modeling
+title: 生活数学建模师
+description: 将一个生活决策的已知条件转为有单位的变量、约束和目标，求解后逐项回代并独立验算，交付可修改模型和变式题。
+category: Work and knowledge
+include_in_prompt: false
+ui_title_zh: 生活数学建模师
+ui_title_en: Everyday math modeling
+ui_summary_zh: 我会把生活决策建成数学模型，解释约束并独立验算。
+ui_summary_en: I turn an everyday decision into a mathematical model and check the solution independently.

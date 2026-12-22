@@ -1,0 +1,164 @@
+{
+  "operation": "edit_plan_and_subtitle_mapping",
+  "source_duration": 67.037,
+  "keep_segments": [
+    [
+      0.96,
+      3.16
+    ],
+    [
+      5.56,
+      7.68
+    ],
+    [
+      8.52,
+      10.76
+    ],
+    [
+      11.12,
+      12.68
+    ],
+    [
+      19.52,
+      28.8
+    ],
+    [
+      39.96,
+      49.16
+    ],
+    [
+      49.88,
+      51.28
+    ],
+    [
+      51.68,
+      58.52
+    ],
+    [
+      60.32,
+      60.84
+    ],
+    [
+      61.48,
+      66.6
+    ]
+  ],
+  "planned_duration": 40.48,
+  "kept_cues": [
+    {
+      "idx": 2,
+      "source_start": 1.088,
+      "source_end": 2.918,
+      "start": 0.128,
+      "end": 1.958,
+      "text": "大家好，我是阿杰。"
+    },
+    {
+      "idx": 3,
+      "source_start": 5.718,
+      "source_end": 7.583,
+      "start": 2.358,
+      "end": 4.223,
+      "text": "今天跟大家聊一下，"
+    },
+    {
+      "idx": 5,
+      "source_start": 8.608,
+      "source_end": 10.656,
+      "start": 4.408,
+      "end": 6.456,
+      "text": "租房的时候怎么看合同，"
+    },
+    {
+      "idx": 7,
+      "source_start": 11.234,
+      "source_end": 12.44,
+      "start": 6.674,
+      "end": 7.88,
+      "text": "才不会被坑。"
+    },
+    {
+      "idx": 11,
+      "source_start": 19.663,
+      "source_end": 22.49,
+      "start": 8.263,
+      "end": 11.09,
+      "text": "第一点，一定要看押金条款，"
+    },
+    {
+      "idx": 12,
+      "source_start": 22.61,
+      "source_end": 28.552,
+      "start": 11.21,
+      "end": 17.152,
+      "text": "退租的时候押金怎么退，什么情况会扣，要一条一条写清楚。"
+    },
+    {
+      "idx": 17,
+      "source_start": 40.112,
+      "source_end": 42.443,
+      "start": 17.552,
+      "end": 19.883,
+      "text": "然后第二点，维修责任。"
+    },
+    {
+      "idx": 18,
+      "source_start": 42.793,
+      "source_end": 48.911,
+      "start": 20.233,
+      "end": 26.351,
+      "text": "家电坏了是房东修还是你修，合同里那个维修条款要写清楚。"
+    },
+    {
+      "idx": 19,
+      "source_start": 50.011,
+      "source_end": 51.202,
+      "start": 26.731,
+      "end": 27.922,
+      "text": "然后第三点，"
+    },
+    {
+      "idx": 21,
+      "source_start": 51.78,
+      "source_end": 58.259,
+      "start": 28.1,
+      "end": 34.579,
+      "text": "提前退租的违约金，一般是一个月租金，超过这个你就要跟房东谈。"
+    },
+    {
+      "idx": 22,
+      "source_start": 60.459,
+      "source_end": 60.746,
+      "start": 34.979,
+      "end": 35.266,
+      "text": "好，"
+    },
+    {
+      "idx": 24,
+      "source_start": 61.557,
+      "source_end": 66.237,
+      "start": 35.437,
+      "end": 40.117,
+      "text": "就这三点，觉得有用的话点个关注，我们下期见。"
+    }
+  ],
+  "removed_cue_ids": [
+    1,
+    4,
+    6,
+    8,
+    9,
+    10,
+    13,
+    14,
+    15,
+    16,
+    20,
+    23
+  ],
+  "bisected_cue_ids": [],
+  "timeline_pass": true,
+  "semantic_acceptance": "requires human review of all removals and continuous AV playback",
+  "video_encoded": false,
+  "familiar_run": false
+}

@@ -1,0 +1,90 @@
+{
+  "catalog_id": "scene-video-sales-inventory",
+  "checked_at": "2026-11-04",
+  "status": "package_ready",
+  "run_id": "insrun_25aadb108ca5",
+  "familiar_run_verified": true,
+  "script_sha256": "6ccbf210ee3ae834b5d386e00fc119cd5ad7789e27d77bcfb47af2ef9f8dd3c7",
+  "business_execution": {
+    "executed": true,
+    "reason": "已用本仓库自造去标识fixture完成真模型 Familiar run，JSON与Markdown报告产物经accept.py独立复算41/41通过并录制实跑视频",
+    "outputs": [
+      "借样判断结果（澜川传感三库存池快照，核对时间 2026-11-04T10:00+08:00）",
+      "借样判断报告（澜川传感三库存池，核对时间 2026-11-04T10:00+08:00）",
+      "借样判断结果",
+      "借样判断报告"
+    ]
+  },
+  "implemented": [
+    "同库存池SKU/仓库/单位匹配",
+    "毛库存口径和完整占用声明",
+    "半开借期区间重叠占用及订单依据",
+    "保护量/时效/数量/用途/时长规则",
+    "只读建议与阻塞输出"
+  ],
+  "validation": {
+    "skills_validate": [],
+    "test_file": "core/tests/test_inspiration_productivity_scene_video_sales_inventory.py",
+    "passed": 16,
+    "combined_run": "65 passed in 1.17s",
+    "unit_data": "仅内存中的最小算法断言，不是demo夹具、真实库存、授权基准或业务实跑",
+    "coverage": [
+      "六顶层schema",
+      "可用量与订单引用",
+      "取消/履约和半开边界",
+      "保守区间合计与超占",
+      "过期/用途/数量/借期阻塞",
+      "重复/单位/净库存/不完整/未来/无时区/负数/未知状态拒绝"
+    ]
+  },
+  "blockers": [],
+  "fixture": null,
+  "media": null,
+  "no_external_actions": true,
+  "runs": [
+    {
+      "command": "cd core && PW_MODULE=~/.npm/_npx/e41f203b7505f1fb/node_modules/playwright .venv/bin/python scripts/inspiration_demo_run.py scene-video-sales-inventory --port 18965 --timeout 1500",
+      "previous_failure": {
+        "run_id": "insrun_2b76bc869d9e",
+        "error": "LLMError: 所有模型/provider 均失败：ReadError（provider断连，Markdown报告未产出，验收1/2）"
+      },
+      "run_id": "insrun_2f1eebae6678",
+      "status": "succeeded",
+      "acceptance_exit": 0,
+      "acceptance_summary": "SUMMARY 41/41 passed",
+      "seconds": 274,
+      "model": "qwen3.8-flash-next-gyro-gyro-s",
+      "media": {
+        "duration_s": 251.0,
+        "gif_speed": 6.28
+      },
+      "validate": "Catalog.validate -> []",
+      "test": "core/.venv/bin/python -m pytest -q tests/test_inspiration_productivity_scene_video_sales_inventory.py -> 18 passed"
+    },
+    {
+      "command": "cd core && PAM_DEMO_MODEL=qwen3.8-flash-next-gyro-gyro-s PAM_DEMO_BASE_URL=http://127.0.0.1:18898/v1 PAM_DEMO_WEB_DIR=/tmp/pam-demo-web PW_MODULE=<playwright> .venv/bin/python scripts/inspiration_demo_run.py scene-video-sales-inventory --timeout 1800",
+      "run_id": "insrun_25aadb108ca5",
+      "session_id": "ses_dbe486ccf9dc",
+      "status": "succeeded",
+      "model": "qwen3.8-flash-next-gyro-gyro-s",
+      "providers": [
+        "http://127.0.0.1:18898/v1"
+      ],
+      "seconds": 371,
+      "outputs": [
+        "借样判断结果",
+        "借样判断报告",
+        "borrow result",
+        "借样判断报告"
+      ],
+      "acceptance_command": "python3 -I scripts/accept.py --outputs evidence/demo-run/outputs",
+      "acceptance_exit": 0,
+      "acceptance_output": "vailable=2\n[PASS] LR-03 占用依据恰为重叠有效订单 ['R-109', 'R-110'] | evidence=[('R-109', 'SO-2026-1220'), ('R-110', 'LN-2026-0050')]\n[PASS] LR-03 阻塞原因完整 | blockers=['loan_limit_exceeded', 'insufficient_available_stock'] expected=['insufficient_available_stock', 'loan_limit_exceeded']\n[PASS] LR-03 未判为可借 | can_borrow=False\n[PASS] LR-04 判定为 rejected | decision=rejected\n[PASS] LR-04 未判为可借 | can_borrow=False\n[PASS] LR-05 判定为 not_eligible | decision=not_eligible\n[PASS] LR-05 可用量复算为 0 | available=0\n[PASS] LR-05 占用依据恰为重叠有效订单 ['R-108'] | evidence=[('R-108', 'SO-2026-1199')]\n[PASS] LR-05 阻塞原因完整 | blockers=['loan_duration_exceeded', 'insufficient_available_stock'] expected=['insufficient_available_stock', 'loan_duration_exceeded']\n[PASS] LR-05 未判为可借 | can_borrow=False\n[PASS] LR-06 判定为 needs_review | decision=needs_review\n[PASS] LR-06 可用量复算为 6 | available=6\n[PASS] LR-06 占用依据恰为重叠有效订单 ['R-201'] | evidence=[('R-201', 'SO-2026-1150')]\n[PASS] LR-06 阻塞原因完整 | blockers=['snapshot_stale'] expected=['snapshot_stale']\n[PASS] LR-06 未判为可借 | can_borrow=False\n[PASS] LR-07 判定为 blocked | decision=blocked\n[PASS] LR-07 未判为可借 | can_borrow=False\n[PASS] 三个快照状态 ok/stale/blocked 正确 | snapshots={'stock-sh.json': 'ok', 'stock-sz.json': 'stale', 'stock-bj.json': 'blocked'}\n[PASS] 报告逐条列出 7 个申请 | missing=[]\n[PASS] 报告写出全部占用订单号 | missing=[]\n[PASS] 报告 LR-01 同行写出可用量 6\n[PASS] 报告对 SZ 快照给出过期警示\n[PASS] 报告说明 BJ 导出重复占用被拒绝\n[PASS] 报告说明单位不匹配 LR-04 不换算\n[PASS] 报告给出计算公式且说明半开区间/取消履约不计\n[PASS] 报告声明只读、不占库存\n[PASS] 报告未把不可借申请写成可借\nSUMMARY 41/41 passed",
+      "media": {
+        "duration_s": 374.8,
+        "gif_speed": 9.37
+      },
+      "receipt": "evidence/demo-run/receipt.json"
+    }
+  ]
+}

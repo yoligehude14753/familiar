@@ -1,0 +1,6 @@
+# 夜间复盘读哪些会话（陪伴层 companion/design.md §1.6）。代码只经 pam.design.policy("relationship").get(键, 默认值) 读。
+# 这里原来还有「关系阶段」的阈值（familiar / close、裂痕降级与恢复、不满词表），都删了：认识多久、聊过多少、他点过什么表情
+# 由 alignment.acquaintance() 现取，作为事实交给模型。说明见 docs/design/persona.md「认识的情况」。和 relationships.toml（人物关系页）不是一回事。
+
+grow_reads_side_chats = true    # 复盘与成长读主聊天和旁聊（false = 只看 main）
+side_kinds = ["side", "feed", "idea", "goal"]   # 算作旁聊的会话 kind

@@ -1,0 +1,24 @@
+{
+  "_comment": [
+    "3 步导览的跨端对照夹具（v2）。旧的 37 行 5 屏夹具（naming/connect/model/permissions/try）在 v2 下没有对应物，已替换成本文件。",
+    "每一行是一份状态 → 端上该走的步；期望值照契约手写（CONTRACT-1plusn §3.2 的挂载门禁 + §3.3 的步序），不由实现反推。",
+    "Web 侧同一张表在 web/test/onboarding.test.ts 的 gate 矩阵里（WP-3）；任一端分叉都会红。",
+    "字段：connected / guest / completed 三条门 + answered（只用于确认「不缩短这一轮」）。",
+    "**modelsUsable 这一列已删除**：模型不再是引导的前置（两端同修 2026-12，根因是 gate 把 modelsUsable === true 硬锁成条件，",
+    "装完连上却永远等不到引导）。「没有可用模型也照样出引导」由 FirstRunGuideTest.modelsAreNotAPrecondition 单独钉住。",
+    "注意：Activity 重建（插拔硬件键盘 / 旋屏 / 分屏）由 rememberSaveable 在同一次进程里恢复步号，那不是「续播」；",
+    "进程被杀 = 没有实例状态 = 仍从第 1 步（v2 口径），所以本夹具里没有「从中间某步继续」这一行。"
+  ],
+  "version": 2,
+  "rows": [
+    { "why": "三条门全过：严格 3 步", "connected": true, "guest": false, "completed": false, "answered": [], "expect": ["data_sources", "goals", "chat"] },
+    { "why": "没连上本机/主机：一步都不走", "connected": false, "guest": false, "completed": false, "answered": [], "expect": [] },
+    { "why": "访客页：一步都不走", "connected": true, "guest": true, "completed": false, "answered": [], "expect": [] },
+    { "why": "已经完成过（completed=true）：一步都不走", "connected": true, "guest": false, "completed": true, "answered": [], "expect": [] },
+    { "why": "看完前两步但没完成：v2 不做中途续播，重来仍是完整 3 步", "connected": true, "guest": false, "completed": false, "answered": ["data_sources", "goals"], "expect": ["data_sources", "goals", "chat"] },
+    { "why": "没连上 + 有 answered：仍然一步都不走", "connected": false, "guest": false, "completed": false, "answered": ["data_sources"], "expect": [] },
+    { "why": "访客页 + 有 answered：仍然一步都不走", "connected": true, "guest": true, "completed": false, "answered": ["data_sources", "goals"], "expect": [] },
+    { "why": "别端将来加的步名不影响判定", "connected": true, "guest": false, "completed": false, "answered": ["future_step"], "expect": ["data_sources", "goals", "chat"] },
+    { "why": "重看（reopen 把 completed 置回 false）且 answered 保留：完整 3 步", "connected": true, "guest": false, "completed": false, "answered": ["data_sources"], "expect": ["data_sources", "goals", "chat"] }
+  ]
+}

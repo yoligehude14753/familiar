@@ -1,0 +1,25 @@
+{
+  "built_at": "2026-12-13T15:47:32+08:00",
+  "checkpoint_id": "ck_0002",
+  "external_actions": [],
+  "id": "ck_0002",
+  "inputs": [
+    {
+      "bytes": 595,
+      "path": "交付物/最终方案.md",
+      "present": true,
+      "sha": "e5768b03e35484889330bd7b3b2e9e3d144f8986bfe9eb4059404fac6d1deb77",
+      "sha256": "e5768b03e35484889330bd7b3b2e9e3d144f8986bfe9eb4059404fac6d1deb77"
+    }
+  ],
+  "it_id": "it_0002",
+  "model": {
+    "id": "m_default",
+    "profile": "default"
+  },
+  "prompt": "按评审意见改一版最终方案，补里程碑表和风险",
+  "session_id": "sess_03",
+  "tools_allowed": [
+    "file.write"
+  ]
+}

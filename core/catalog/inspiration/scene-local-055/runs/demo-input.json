@@ -1,0 +1,96 @@
+{
+  "schema": "meeting-asr-evaluation.v1",
+  "record": {
+    "asr_model": "whisper.cpp ggml-large-v3-turbo-q5_0",
+    "runner": "whisper-cli 1.9.1（本机 /opt/homebrew/bin/whisper-cli，参数 -l en -nt）",
+    "run_time": "2026-11-04 13:05 CST（Asia/Shanghai）",
+    "audio_source": "uploads/inspiration（AMI 会议 EN2002a，ihm 分段录音，CC BY 4.0）",
+    "reference_source": "AMI Meeting Corpus, meeting EN2002a, individual headset mic (ihm) test split, via https://huggingface.co/datasets/edinburghcstr/ami"
+  },
+  "segments": [
+    {
+      "id": "AMI_EN2002a_H02_FEO072_0064139_0064653",
+      "audio_ref": "uploads/inspiration/upl_c070c753fed5-AMI_EN2002a_H02_FEO072_0064139_0064653.wav",
+      "reference": {
+        "text": "YOU OPEN THE WINDOW YOU READ THROUGH IT YOU MIGHT CLICK ON YOU KNOW CLOSE IT AGAIN STRAIGHT AWAY",
+        "source": "edinburghcstr/ami ihm test row 28"
+      },
+      "hypothesis": {
+        "text": "you open the window, you read through it, you might close it again straight away.",
+        "status": "recognized",
+        "source": "whisper-cli large-v3-turbo-q5_0"
+      },
+      "benchmark_ref": "ami-reference-transcripts.v1 (edinburghcstr/ami ihm test split, CC BY 4.0)"
+    },
+    {
+      "id": "AMI_EN2002a_H01_FEO070_0069723_0070329",
+      "audio_ref": "uploads/inspiration/upl_79e6d848ebde-AMI_EN2002a_H01_FEO070_0069723_0070329.wav",
+      "reference": {
+        "text": "YEAH UH CHANGE THE CONTENTS OF THE SAME WINDOW LIKE FROM TRANSCRIPTION TO SUMMARY",
+        "source": "edinburghcstr/ami ihm test row 52"
+      },
+      "hypothesis": {
+        "text": "Yeah, change the contents of the same window, like from transcription to summary.",
+        "status": "recognized",
+        "source": "whisper-cli large-v3-turbo-q5_0"
+      },
+      "benchmark_ref": "ami-reference-transcripts.v1 (edinburghcstr/ami ihm test split, CC BY 4.0)"
+    },
+    {
+      "id": "AMI_EN2002a_H00_MEE073_0077098_0077878",
+      "audio_ref": "uploads/inspiration/upl_a5631878b18b-AMI_EN2002a_H00_MEE073_0077098_0077878.wav",
+      "reference": {
+        "text": "HAVE ALL THESE SORT OF USING THE SAME WINDOW AND SO WE CAN PUT A LOT OF AND PROBABLY MUTUALLY UM WHATE DISTINCT YEAH",
+        "source": "edinburghcstr/ami ihm test row 94"
+      },
+      "hypothesis": {
+        "text": "have all these sort of using the same window. And so we can put a lot of-- and probably mutually distinct.",
+        "status": "recognized",
+        "source": "whisper-cli large-v3-turbo-q5_0"
+      },
+      "benchmark_ref": "ami-reference-transcripts.v1 (edinburghcstr/ami ihm test split, CC BY 4.0)"
+    },
+    {
+      "id": "AMI_EN2002a_H00_MEE073_0089197_0089641",
+      "audio_ref": "uploads/inspiration/upl_d2fc9254bd9c-AMI_EN2002a_H00_MEE073_0089197_0089641.wav",
+      "reference": {
+        "text": "ACTUALLY IS THE CODE ACCESSIBLE LIKE THE THE GUI STUFF THAT YOU'VE DONE YEAH",
+        "source": "edinburghcstr/ami ihm test row 41"
+      },
+      "hypothesis": {
+        "text": "Actually, is the code accessible? Like the GUI stuff that you've done?",
+        "status": "recognized",
+        "source": "whisper-cli large-v3-turbo-q5_0"
+      },
+      "benchmark_ref": "ami-reference-transcripts.v1 (edinburghcstr/ami ihm test split, CC BY 4.0)"
+    },
+    {
+      "id": "AMI_EN2002a_H03_MEE071_0143627_0144045",
+      "audio_ref": "uploads/inspiration/upl_9f4860b48605-AMI_EN2002a_H03_MEE071_0143627_0144045.wav",
+      "reference": {
+        "text": "COMMEN COMMENTING IT OUT ONE BIT AT A TIME AND RUNNING IT DOES IT WORK YEAH",
+        "source": "edinburghcstr/ami ihm test row 75"
+      },
+      "hypothesis": {
+        "text": "Commenting it out one bit at a time and running it. Does it work? Yeah. Yeah.",
+        "status": "recognized",
+        "source": "whisper-cli large-v3-turbo-q5_0"
+      },
+      "benchmark_ref": "ami-reference-transcripts.v1 (edinburghcstr/ami ihm test split, CC BY 4.0)"
+    },
+    {
+      "id": "AMI_EN2002a_H02_FEO072_0178441_0178929",
+      "audio_ref": "uploads/inspiration/upl_b64d10ad3f7b-AMI_EN2002a_H02_FEO072_0178441_0178929.wav",
+      "reference": {
+        "text": "AND THEN THEN WE COULD DISCUSS IT NEXT MEETING WHICH OPTIONS WE REALLY WANNA INCLUDE",
+        "source": "edinburghcstr/ami ihm test row 182"
+      },
+      "hypothesis": {
+        "text": "and then we could discuss at the next meeting which options we really want to include.",
+        "status": "recognized",
+        "source": "whisper-cli large-v3-turbo-q5_0"
+      },
+      "benchmark_ref": "ami-reference-transcripts.v1 (edinburghcstr/ami ihm test split, CC BY 4.0)"
+    }
+  ]
+}

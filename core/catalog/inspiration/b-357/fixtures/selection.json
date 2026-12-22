@@ -1,0 +1,11 @@
+{
+  "source_video": "fixtures/lecture-window.mp4",
+  "source_srt": "fixtures/lecture-window.srt",
+  "clips": [
+    {"first_cue": 3, "last_cue": 4, "title": "一三七复习法怎么排",
+     "reason": "第3句点出方法名，第4句给出当天、第三天、第七天的具体安排，开头不靠指代词，可独立看懂。"}
+  ],
+  "rejects": [
+    {"first_cue": 1, "last_cue": 2, "reason": "第1句以「这个」指代上文，第2句只是过渡提问，没有方法内容。"}
+  ]
+}

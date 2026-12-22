@@ -1,0 +1,96 @@
+{
+  "schema_version": 1,
+  "entry": {
+    "id": "a-172",
+    "version": "1.0.0",
+    "name": "转化漏斗分析师",
+    "summary": "计算转化漏斗并定位最大损失环节",
+    "market_category": "生产力",
+    "tags": [
+      "漏斗",
+      "销售分析"
+    ],
+    "icon": "filter",
+    "skill_ref": "inspiration_a_172",
+    "source": [
+      {
+        "url": "references/source-review.json",
+        "license": "MIT"
+      }
+    ],
+    "publish_state": "published"
+  },
+  "prerequisites": [
+    {
+      "id": "counts",
+      "type": "material",
+      "required": true,
+      "description": "授权 CSV 阶段人数及一致的时间窗、去重和封闭漏斗口径",
+      "accepts": [
+        ".csv",
+        ".md"
+      ],
+      "setup": "提供step,metric,users,note并确认同一人群"
+    },
+    {
+      "id": "python",
+      "type": "runtime",
+      "required": true,
+      "description": "Python 3 标准库",
+      "command": "python3",
+      "setup": "安装 Python 3"
+    }
+  ],
+  "fixture": {
+    "id": "a-172-funnel-demo",
+    "version": "1",
+    "prompt": "用本包技能处理附件里的虚构豆壳挂耳咖啡 2026 年 10 月漏斗数据和需求说明：把两个附件按原文件名复制到工作目录，读取 brief.md 中的时间窗、去重人群说明、四个阶段定义和日期范围，运行技能自带的 scripts/analyze_funnel.py 生成漏斗转化 JSON、离线可修改分析页 HTML 和分析结论 Markdown。计算成功后立即用 pam.artifact_publish 登记生成的三个文件（标题分别为「漏斗转化数据」「漏斗分析页」「分析结论」），然后结束本轮，回复里写上三个 embed_token，并报告整体转化率和最大损失环节。",
+    "files": [
+      {
+        "path": "fixtures/demo/materials/funnel-2026-10.csv",
+        "prerequisite_id": "counts",
+        "source": "本仓库复用历史 WorkBuddy 胶囊 prompt 示例数值（1000/200/80/20），步骤名和口径说明自制",
+        "license": "MIT（本仓库示例数据）",
+        "public": true
+      },
+      {
+        "path": "fixtures/demo/materials/brief.md",
+        "prerequisite_id": "counts",
+        "source": "本仓库自制虚构豆壳挂耳咖啡运营材料，人物店铺虚构，验收数字按公式手算",
+        "license": "MIT（本仓库示例数据）",
+        "public": true
+      }
+    ],
+    "expected": [
+      "整体转化率 2.0%",
+      "访客数→加购人数流失 800 人，流失率 80.0%，标记为人数最多和比例最高",
+      "JSON 包含三行转化数据，SHA256 匹配输入",
+      "HTML 离线且内嵌数据一致，修改访客数为 300 后整体转化率变为 6.7%"
+    ],
+    "acceptance": "运行方另行独立复算来源 1000→200→80→20 得 20.0%/40.0%/25.0% 及 2.0% 整体，核对产物 JSON 与来源逐行一致且 SHA256 匹配，HTML 离线且内嵌数据一致，在断网浏览器中改访客数为 300 核对整体转化率变为 6.7% 且标记移动正确，analysis.md 含 2.0%、800、待验证至少三次、不含显著/导致等语言。",
+    "restrictions": [
+      "仅使用本包附带的虚构材料，不生成、改写或替换业务样本",
+      "JSON 和 HTML 由技能计算脚本生成，不手写数据或删减内嵌明细",
+      "验收由运行方执行，不自行运行 accept.py，不安装浏览器或 npm 包",
+      "不执行外部发送、支付、发布或写入账号操作，不联网"
+    ],
+    "estimated_seconds": 120,
+    "cost_note": "一次 Familiar 模型运行，约数次工具调用，计算与验收为本地脚本，不额外调用模型。"
+  },
+  "media": {
+    "gif": "media/demo.gif",
+    "poster": "media/poster.png",
+    "source_video": "media/demo.mp4",
+    "run_id": "insrun_e7233a891138",
+    "recorded_at": "2026-11-04T11:17:46+00:00",
+    "recording_kind": "actual_run",
+    "public": true,
+    "icon": "media/icon.gif"
+  },
+  "evidence": {
+    "run_id": "insrun_e7233a891138",
+    "verified": true,
+    "license_verified": true,
+    "acceptance_result": "[PASS] 来源 CSV 可读\n[PASS] 来源四阶段\n[PASS] 来源人数：[1000, 200, 80, 20]\n[PASS] 来源转化率：['20.0', '40.0', '25.0']\n[PASS] 来源流失人数：[800, 120, 60]\n[PASS] 来源流失率：['80.0', '60.0', '75.0']\n[PASS] 来源整体转化：2.0\n[PASS] 来源 SHA256：25262d24c90e5794\n[PASS] 产物中有 JSON\n[PASS] JSON 可解析\n[PASS] JSON 有 rows\n[PASS] JSON 三行\n[PASS] JSON 转化率\n[PASS] JSON 流失人数\n[PASS] JSON 流失率\n[PASS] JSON 分母\n[PASS] JSON 用户数\n[PASS] JSON 最大流失人数标记\n[PASS] JSON 最大流失率标记\n[PASS] JSON 整体转化：2.0\n[PASS] JSON 输入哈希：25262d24c90e5794\n[PASS] JSON 时间窗起\n[PASS] JSON 时间窗止\n[PASS] JSON 人群口径\n[PASS] JSON 阶段名称\n[PASS] 产物中有 HTML\n[PASS] HTML 离线无外链脚本\n[PASS] HTML 离线无外链样式\n[PASS] HTML 含标题\n[PASS] HTML 含示例数据说明\n[PASS] HTML 含整体转化率\n[PASS] HTML 含漏斗图\n[PASS] HTML 内嵌数据\n[PASS] HTML 内嵌数据可解析\n[PASS] HTML 内嵌行数：4\n[PASS] HTML 内嵌阶段人数\n[PASS] 浏览器核对环境：node=~/.local/state/fnm_multishells/6553_1793789811530/bin/node PW_MODULE=~/.npm/_npx/e41f203b7505f1fb/node_modules/playwright\n[PASS] 浏览器脚本运行\n[PASS] 浏览器核对通过\n[PASS] 产物中有分析结论\n[PASS] 结论含整体转化率：需要 2.0\n[PASS] 结论含最大流失环节\n[PASS] 结论含最大流失人数\n[PASS] 结论含最大流失率\n[PASS] 结论含待验证标记：出现 7 次\n[PASS] 结论不含显著性语言\n[PASS] 结论不含因果语言\n[PASS] 结论含样本提醒\n\n结果：48/48 通过，全部验收通过"
+  }
+}

@@ -1,0 +1,83 @@
+{
+  "schema": "scene-local-002.catalog.v1",
+  "entry": {
+    "id": "scene-local-002",
+    "name": "math_reasoning_evaluator",
+    "title": "数学推理评测台",
+    "category": "Work and knowledge",
+    "market_category": "知识工作",
+    "kind": "local_skill_package",
+    "one_job": "按参考答案评测数学和多跳推理",
+    "status": "implemented_local_method_package",
+    "familiar_integrated": false,
+    "run_id": null,
+    "publish_state": "blocked"
+  },
+  "method": {
+    "source": "~/Documents/benchmark/native_runs/gsm8k",
+    "source_record": "EleutherAI/lm-evaluation-harness commit 97a5e2c710e2b56b9dd48f367bb6fe87bbb2c176; GSM8K test rows 0-49, 5-shot historical task definition",
+    "reuse_scope": "Strict #### final-answer extraction, independently supplied gold answer, exact numeric comparison, and per-sample accounting for scored and unscored states.",
+    "implementation_scope": "Independently authored standard-library JSONL evaluator; no dataset material, upstream evaluator source, historical gateway, or shared runner copied.",
+    "permission": "private_method_reference; public redistribution permission for GSM8K and local run material is unknown",
+    "copied_source_code": false,
+    "historical_results_used": false
+  },
+  "dependencies": {
+    "python": ">=3.10",
+    "runtime": "Python standard library only",
+    "models_or_external_services": [],
+    "shared_familiar_runner": "not_available_in_core"
+  },
+  "input_contract": {
+    "records": "JSONL records with unique id, question, gold_answer, prediction; optional status, error, model, elapsed_ms",
+    "gold_answer": "Separate reference value; plain numeric text or #### followed by numeric text",
+    "prediction": "Model response text; a final numeric answer is scored only after the first #### marker",
+    "failed": "status=failed; retained in failed count and excluded from scored denominator",
+    "missing": "Absent, null, or blank prediction when status is not failed; retained in missing count",
+    "invalid": "Prediction has no valid #### numeric final answer or gold is not a supported single numeric value; retained as unscored",
+    "duplicate_ids": "rejected"
+  },
+  "scoring": {
+    "answer_extraction": "First #### marker, then require the following leading value to be one complete numeric token; no flexible reasoning-text extraction",
+    "normalization": "Trim surrounding whitespace, permit one leading dollar sign, validate/remove conventional thousands commas, discard a terminal sentence period, compare as Decimal",
+    "accuracy": "correct / scored; failed, missing, and invalid are shown separately and excluded from both numerator and denominator",
+    "evidence": "Per-record id, score state, parsed normalized values when available, correctness, and reason; source text is not duplicated into report"
+  },
+  "fixture": {
+    "status": "blocked_missing_authorized_public_fixture",
+    "path": null,
+    "expected_results": null,
+    "historical_response_fixture": null,
+    "specific_material_files": [],
+    "reason": "No authorized public/de-identified question-answer fixture, independent expected-results file, or redistribution decision exists. Historical private records were not copied and no substitute demo fixture was created."
+  },
+  "local_method_checks": {
+    "test_command": "python3 -I -m unittest discover -s core/catalog/inspiration/scene-local-002/tests -v",
+    "self_check_command": "python3 -I core/catalog/inspiration/scene-local-002/scripts/evaluate_math.py --self-check --receipt core/catalog/inspiration/scene-local-002/verification/local-check.json",
+    "self_check_data": "ephemeral in-memory boundary records only",
+    "is_demo": false,
+    "is_model_measurement": false,
+    "is_familiar_run": false,
+    "familiar_run_id": null,
+    "publishable": false
+  },
+  "media": {
+    "status": "missing",
+    "recording": null,
+    "gif": null,
+    "reason": "No current same-version Familiar run or continuous recording exists. No placeholder or synthetic GIF was created."
+  },
+  "blockers": [
+    "GSM8K redistribution permission and permission for local historical inputs, responses, and reports are unverified; no source materials are included.",
+    "No approved de-identified fixture or independent expected-result file exists.",
+    "The package has deterministic local scoring but has not been validated against authorized real evaluation records.",
+    "The shared Core/Familiar market runner and result storage are not available in this package, so run_id remains null and publish_state remains blocked.",
+    "No same-version real Familiar run or reviewed recording exists; Run and Show are disabled and no GIF is available."
+  ],
+  "demo": {
+    "run_enabled": false,
+    "show_enabled": false,
+    "gif": null,
+    "reason": "Requires an approved fixture, independent expected results, permissions review, shared runner integration, successful real Familiar execution, and reviewed continuous recording."
+  }
+}

@@ -1,0 +1,272 @@
+# XcodeGen spec for the iPhone app. Generate with `cd ios && xcodegen generate`;
+# Familiar.xcodeproj is not checked in.
+# Signing (team, style, identity, profile) and the version numbers are passed in by
+# ios/fastlane/Fastfile at archive time; keep them out of this file.
+#
+# 两个 App 共用一份源码：
+#   Familiar         标准版，dev.yoli.pam.ios，走 TestFlight / App Store。
+#   FamiliarControl  操控版，dev.yoli.pam.ios.control，侧载；标准版全部源码 + ios/FamiliarControl/，
+#                内嵌回环 VPN 扩展 FamiliarTunnel（dev.yoli.pam.ios.control.tunnel）。
+# 私有接口的代码、类名字符串、/System/Developer 路径只许出现在 ios/FamiliarControl/ 和 ios/FamiliarTunnel/；
+# 标准版 target 不编这两个目录（ios/scripts/check_std_clean.sh 在 CI 上查编出来的标准版）。
+# 共用代码里要区分时用 `#if FAMILIAR_CONTROL`。
+name: Familiar
+options:
+  bundleIdPrefix: dev.yoli.pam
+  deploymentTarget:
+    iOS: "17.0"
+  developmentLanguage: zh-Hans
+settings:
+  base:
+    MARKETING_VERSION: "0.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    SWIFT_VERSION: "5.0"
+    # 和其它端一致的显示版本号（可以是四段，如 0.3.9.58）；App Store 的 MARKETING_VERSION 只能三段
+    FAMILIAR_DISPLAY_VERSION: $(MARKETING_VERSION)
+    FAMILIAR_CONTROL_APP_GROUP: group.dev.yoli.pam.ios.control
+    FAMILIAR_SHARE_APP_GROUP: group.dev.yoli.pam.ios
+targetTemplates:
+  # 标准版和操控版共有的部分；targets 里数组追加、字典合并
+  FamiliarApp:
+    type: application
+    platform: iOS
+    sources:
+      - path: Familiar
+        excludes: ["**/*.md", "Info.plist", "*.entitlements"]
+      # 平台无关的纯 Swift 逻辑直接编进 App（没有单独模块，不用 import）；在 Mac 上单测：bash ios/scripts/test_familiarkit.sh
+      # Control/、PhoneTask/ 是操控版自动化层和截图引擎的纯逻辑，只编进 FamiliarControl（下面单独加）
+      - path: FamiliarKit/Sources/FamiliarKit
+        excludes: ["Control/**", "PhoneTask/**"]
+      # 审批实时活动的数据结构和按钮意图：两个 App 和小组件扩展都要编（ios-std 的目录，没合进来时跳过）
+      - path: FamiliarWidgets/Shared
+        optional: true
+    settings:
+      base:
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        GENERATE_INFOPLIST_FILE: NO
+    info:
+      properties:
+        CFBundleDevelopmentRegion: zh_CN
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        FamiliarDisplayVersion: $(FAMILIAR_DISPLAY_VERSION)
+        LSRequiresIPhoneOS: true
+        ITSAppUsesNonExemptEncryption: false
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        # 用户自己的 Core 常是局域网 / 自建域名上的 http 地址，地址由用户给，没法列白名单
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+          NSAllowsLocalNetworking: true
+        NSCameraUsageDescription: 扫电脑上 Familiar 显示的二维码加入；在对话里拍照发给 Familiar。
+        NSPhotoLibraryUsageDescription: 从相册选图片发给 Familiar；读新拍的照片和截图里的文字，记住对你有用的事，验证码、付款码这类不读。
+        NSMicrophoneUsageDescription: 用语音输入和 Familiar 对话。
+        NSFaceIDUsageDescription: 打开应用锁后，用面容 ID 解锁 Familiar。
+        # 原生能力（ios/Familiar/Node，docs/design/ios-node.md §6）
+        NSCalendarsFullAccessUsageDescription: 读你的日程，帮你提前准备；你让它建日程时写进日历。
+        NSRemindersFullAccessUsageDescription: 读你的提醒事项，帮你排先后；你让它记的事写进提醒事项。
+        NSContactsUsageDescription: 认出消息和日程里的人；你让它存联系人时写进通讯录。
+        NSLocationWhenInUseUsageDescription: 知道你大概在哪，给出附近相关的建议。
+        NSLocationAlwaysAndWhenInUseUsageDescription: 你换了地方（约 500 米以上）时告诉 Familiar，用来记下行程、按地点提醒。
+        # 没有这条用途说明时 HealthNode 一律回 unavailable（不碰 HealthKit）
+        NSHealthShareUsageDescription: 读你在「健康」里的步数、心率、睡眠和锻炼，在你问起或帮你安排作息时参考；不写入、不改你的健康数据。
+        NSAlarmKitUsageDescription: 你让我定闹钟时，用 iPhone 的闹钟准时叫你，静音和专注模式下也会响。
+        BGTaskSchedulerPermittedIdentifiers: [dev.yoli.pam.ios.refresh]
+targets:
+  Familiar:
+    templates: [FamiliarApp]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.yoli.pam.ios
+        PRODUCT_NAME: Familiar
+        CODE_SIGN_ENTITLEMENTS: Familiar/Familiar.entitlements
+    info:
+      path: Familiar/Info.plist
+      properties:
+        CFBundleDisplayName: Familiar
+        CFBundleURLTypes:
+          - CFBundleURLName: dev.yoli.pam.ios
+            CFBundleURLSchemes: [familiar]
+        NSLocalNetworkUsageDescription: Familiar 要连接你局域网里的电脑上运行的 Familiar。
+        # remote-notification：静默推送撤掉已处理的通知；fetch：后台刷新时补传照片和日历增量
+        UIBackgroundModes: [remote-notification, fetch]
+        NSSupportsLiveActivities: true
+        # 分享扩展、小组件和 App 共用的 App Group（键名不用 FamiliarAppGroup：那是操控版的标记，干净检查会拦）
+        FamiliarShareGroup: $(FAMILIAR_SHARE_APP_GROUP)
+    dependencies:
+      - target: FamiliarWidgets
+      - target: FamiliarShare
+
+  # 小组件扩展：审批实时活动（锁屏 / 灵动岛）、锁屏小组件、控制中心按钮。源码归 ios-std，没合进来时是个空扩展
+  FamiliarWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: FamiliarWidgets
+        excludes: ["**/*.md", "Info.plist", "*.entitlements"]
+        optional: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.yoli.pam.ios.widgets
+        PRODUCT_NAME: FamiliarWidgets
+        CODE_SIGN_ENTITLEMENTS: FamiliarWidgets/FamiliarWidgets.entitlements
+        APPLICATION_EXTENSION_API_ONLY: YES
+        TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: NO
+    info:
+      path: FamiliarWidgets/Info.plist
+      properties:
+        CFBundleDisplayName: Familiar
+        CFBundleDevelopmentRegion: zh_CN
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        FamiliarShareGroup: $(FAMILIAR_SHARE_APP_GROUP)
+        NSSupportsLiveActivities: true
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+
+  # 分享扩展：文字 / 链接 / 图片放进 App Group 的待发队列，App 连上 Core 后发进主聊天。源码归 ios-std
+  FamiliarShare:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: FamiliarShare
+        excludes: ["**/*.md", "Info.plist", "*.entitlements"]
+        optional: true
+      # 扩展和 App 共用的数据格式；写成目录 + includes：文件还没合进来时匹配为空（单个文件标 optional 仍会加引用、编译报缺文件）
+      - path: FamiliarKit/Sources/FamiliarKit/Node
+        includes: ["ShareItem.swift"]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.yoli.pam.ios.share
+        PRODUCT_NAME: FamiliarShare
+        CODE_SIGN_ENTITLEMENTS: FamiliarShare/FamiliarShare.entitlements
+        APPLICATION_EXTENSION_API_ONLY: YES
+        TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: NO
+    info:
+      path: FamiliarShare/Info.plist
+      properties:
+        CFBundleDisplayName: Familiar
+        CFBundleDevelopmentRegion: zh_CN
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        FamiliarShareGroup: $(FAMILIAR_SHARE_APP_GROUP)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
+          NSExtensionAttributes:
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsText: true
+              NSExtensionActivationSupportsWebURLWithMaxCount: 1
+              NSExtensionActivationSupportsImageWithMaxCount: 5
+              NSExtensionActivationSupportsFileWithMaxCount: 5
+
+  FamiliarControl:
+    templates: [FamiliarApp]
+    deploymentTarget: "17.4"
+    sources:
+      - path: FamiliarControl
+        # Link/rust：launcher 源码和构建目录（编成静态库另链）；Link/Tests：Mac 上跑的单测
+        excludes: ["**/*.md", "Info.plist", "*.entitlements", "*.xcconfig", "Link/rust/**", "Link/Tests/**"]
+      - path: FamiliarKit/Sources/FamiliarKit/Control
+        optional: true
+      - path: FamiliarKit/Sources/FamiliarKit/PhoneTask
+        optional: true
+    dependencies:
+      - target: FamiliarTunnel
+      - sdk: NetworkExtension.framework
+    configFiles:
+      Debug: FamiliarControl/FamiliarControl.xcconfig
+      Release: FamiliarControl/FamiliarControl.xcconfig
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.yoli.pam.ios.control
+        PRODUCT_NAME: FamiliarControl
+        CODE_SIGN_ENTITLEMENTS: FamiliarControl/FamiliarControl.entitlements
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) FAMILIAR_CONTROL
+        # 进程内自动化的 Objective-C（ios/FamiliarControl/Automation/Native，搬自 Poki）；外层头文件归 ios-release，
+        # 自动化层的头文件还没合进来时也能编
+        SWIFT_OBJC_BRIDGING_HEADER: FamiliarControl/FamiliarControl-Bridging-Header.h
+        CLANG_ENABLE_OBJC_ARC: YES
+        # 接通层的 Rust launcher（Poki native/launcher + idevice，ios/FamiliarControl/Link/rust/build_ios.sh 编出静态库）；
+        # Swift 里 import PokiLauncherFFI（modulemap，不占 bridging header）。链接参数在 FamiliarControl.xcconfig：静态库编出来了才链
+        SWIFT_INCLUDE_PATHS: $(inherited) $(PROJECT_DIR)/FamiliarControl/Link/rust/include
+        LIBRARY_SEARCH_PATHS: $(inherited) $(PROJECT_DIR)/FamiliarControl/Link/rust/build/ios
+        # 挂上开发者磁盘镜像后运行时 dlopen 的 XCTest 库（ios/FamiliarControl/Automation）
+        LD_RUNPATH_SEARCH_PATHS: $(inherited) @executable_path/Frameworks /System/Developer/usr/lib /System/Developer/Library/PrivateFrameworks /System/Developer/Library/Frameworks
+    info:
+      path: FamiliarControl/Info.plist
+      properties:
+        CFBundleDisplayName: Familiar 操控
+        FamiliarAppGroup: $(FAMILIAR_CONTROL_APP_GROUP)
+        # ops/iphone/prepare.sh 经 house_arrest（VendDocuments）把配对文件放进「文稿」，App 打开时收下
+        UIFileSharingEnabled: true
+        # 和标准版同一个 scheme，加入链接两边都能打开
+        CFBundleURLTypes:
+          - CFBundleURLName: dev.yoli.pam.ios.control
+            CFBundleURLSchemes: [familiar]
+        NSLocalNetworkUsageDescription: Familiar 要连接你局域网里的电脑上运行的 Familiar，并连上这台 iPhone 自己，替你在别的 App 里操作。
+        NSBonjourServices: [_remotepairing-pairable-host._tcp, _remotepairing-manual-pairing._tcp]
+        # location / audio：替你操作期间留在后台不被挂起（不记录、不上传位置）
+        UIBackgroundModes: [remote-notification, fetch, location, audio]
+        NSSupportsLiveActivities: true
+        # 配对文件经隔空投送 / 文件 App 打开到 Familiar 操控（拷进来再读，不就地改）
+        LSSupportsOpeningDocumentsInPlace: false
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Pairing File
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [dev.yoli.pam.pairing, com.apple.property-list]
+        UTImportedTypeDeclarations:
+          - UTTypeIdentifier: dev.yoli.pam.pairing
+            UTTypeDescription: iPhone pairing file
+            UTTypeConformsTo: [public.data]
+            UTTypeTagSpecification:
+              public.filename-extension: [mobiledevicepairing]
+
+  FamiliarTunnel:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "17.4"
+    sources:
+      - path: FamiliarTunnel
+        excludes: ["**/*.md", "Info.plist", "*.entitlements"]
+    dependencies:
+      - sdk: NetworkExtension.framework
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.yoli.pam.ios.control.tunnel
+        PRODUCT_NAME: FamiliarTunnel
+        CODE_SIGN_ENTITLEMENTS: FamiliarTunnel/FamiliarTunnel.entitlements
+        APPLICATION_EXTENSION_API_ONLY: YES
+        TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: NO
+    info:
+      path: FamiliarTunnel/Info.plist
+      properties:
+        CFBundleDisplayName: Familiar 本机连接
+        CFBundleDevelopmentRegion: zh_CN
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        FamiliarAppGroup: $(FAMILIAR_CONTROL_APP_GROUP)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.networkextension.packet-tunnel
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).PacketTunnelProvider
+schemes:
+  Familiar:
+    build:
+      targets:
+        Familiar: all
+    archive:
+      config: Release
+  FamiliarControl:
+    build:
+      targets:
+        FamiliarControl: all
+        FamiliarTunnel: all
+    archive:
+      config: Release

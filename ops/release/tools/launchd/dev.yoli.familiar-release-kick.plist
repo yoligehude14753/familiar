@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Familiar 合入后防抖发版：每分钟跑 release_kick.sh，待发标记满 10 分钟且发版锁空闲就 kickstart dev.yoli.familiar-release。安装：install_agent.sh dev.yoli.familiar-release-kick -->
+<plist version="1.0"><dict>
+  <key>Label</key><string>dev.yoli.familiar-release-kick</string>
+  <key>ProgramArguments</key><array>
+    <string>/bin/bash</string><string>/Users/yoligehude/Documents/pam-muse-ref/tools/release_kick.sh</string>
+  </array>
+  <key>StartInterval</key><integer>60</integer>
+  <key>StandardOutPath</key><string>/Users/yoligehude/.pam/logs/release-kick.log</string>
+  <key>StandardErrorPath</key><string>/Users/yoligehude/.pam/logs/release-kick.log</string>
+  <key>ProcessType</key><string>Background</string>
+</dict></plist>

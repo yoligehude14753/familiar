@@ -1,0 +1,132 @@
+{
+  "schema_version": 1,
+  "entry": {
+    "id": "b-317",
+    "version": "1",
+    "name": "投行路演设计师",
+    "summary": "按可追溯财务口径组织研究页序、图表与来源说明",
+    "market_category": "生产力",
+    "tags": [
+      "投行",
+      "路演"
+    ],
+    "icon": "briefcase",
+    "skill_ref": "b_317",
+    "source": [
+      {
+        "url": "references/source-review.json",
+        "license": "ISC（ppt_ib_deck 本地包元数据，母版与旧草稿按用户决定随开源项目再分发）"
+      },
+      {
+        "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001045810.json",
+        "license": "美国联邦政府公开数据（SEC EDGAR，无版权限制）"
+      }
+    ],
+    "publish_state": "published"
+  },
+  "prerequisites": [
+    {
+      "id": "research",
+      "type": "material",
+      "required": true,
+      "description": "研究要求、财务底表与旧草稿：要求写明交付物和口径，底表逐行带期间、单位、accn 与 filed 日期",
+      "accepts": [
+        ".json",
+        ".csv"
+      ],
+      "setup": "提供研究要求 JSON、带来源的财务底表 CSV（如 10-K XBRL 导出）和可选的旧版字段草稿"
+    },
+    {
+      "id": "template",
+      "type": "material",
+      "required": true,
+      "description": "14页研究母版，含命名占位符",
+      "accepts": [
+        ".pptx"
+      ],
+      "setup": "提供可编辑 PPTX 母版"
+    },
+    {
+      "id": "python",
+      "type": "runtime",
+      "required": true,
+      "description": "Python 3.10+ 运行渲染与计算脚本",
+      "command": "python3",
+      "setup": "安装 Python 3"
+    },
+    {
+      "id": "renderer",
+      "type": "runtime",
+      "required": true,
+      "description": "LibreOffice 逐页渲染 PDF",
+      "command": "soffice",
+      "setup": "安装 LibreOffice（brew install --cask libreoffice）"
+    }
+  ],
+  "fixture": {
+    "id": "b-317-nvda-fy2026",
+    "version": "1",
+    "prompt": "附件是一份研究要求 research-brief.json、NVIDIA 10-K 年度 XBRL 财务底表 nvda-sec-financials.csv、旧版字段草稿 legacy-draft.json 和14页研究母版 ib_master.pptx。请按本技能流程，严格依照 research-brief.json 的 deliverables、data_rules 和 deck_rules，用底表重新计算指标，改写母版字段与过时的固定文字，在第9页放原生营收柱状图，渲染出 outputs/research-deck.pptx 与 outputs/research-deck.pdf，写出 outputs/metrics.csv 和 outputs/review.md，并用 artifact.publish 逐个登记这四个文件。",
+    "files": [
+      {
+        "path": "fixtures/demo/research-brief.json",
+        "prerequisite_id": "research",
+        "source": "本包编写的研究要求（交付物、口径、页面规则），为本次 demo 新写",
+        "license": "MIT（本仓库示例数据）",
+        "public": true
+      },
+      {
+        "path": "fixtures/demo/nvda-sec-financials.csv",
+        "prerequisite_id": "research",
+        "source": "SEC EDGAR companyfacts CIK0001045810（2026-11-04 下载）中 10-K 年度 Revenues/GrossProfit/OperatingIncomeLoss/NetIncomeLoss/R&D 事实，FY2020–FY2026，保留跨年度重复申报行",
+        "license": "美国联邦政府公开数据（SEC EDGAR，无版权限制）",
+        "public": true
+      },
+      {
+        "path": "fixtures/demo/legacy-draft.json",
+        "prerequisite_id": "research",
+        "source": "复用 ~/.agents/skills/ppt_ib_deck/example_data.json（sha256 67418b47…，原样复制）",
+        "license": "ISC（ppt_ib_deck 本地包；按用户决定随开源项目再分发）",
+        "public": true
+      },
+      {
+        "path": "fixtures/demo/ib_master.pptx",
+        "prerequisite_id": "template",
+        "source": "复用 ~/.agents/skills/ppt_ib_deck/ib_master.pptx（sha256 1d39849c…，原样复制）",
+        "license": "ISC（ppt_ib_deck 本地包；按用户决定随开源项目再分发）",
+        "public": true
+      }
+    ],
+    "expected": [
+      "outputs/research-deck.pptx：14页、无残留占位符、第9页原生柱状图数值等于 FY2022–FY2026 营收（十亿美元）",
+      "outputs/research-deck.pdf：同稿14页逐页渲染",
+      "outputs/metrics.csv：每行可由底表最新 filed 行复算，accn 正确，含 FY2026 营收 215.9、同比 65.5%、毛利率 71.1%、净利润 120.1",
+      "演示稿每页有来源和日期，金额页标注十亿美元，所有 $/% 数字可在 metrics.csv 找到",
+      "不沿用旧草稿的机构署名、BUY/$850/+25% 与 $3,500B 量级错误，第13页为未评级",
+      "outputs/review.md：第1–14页检查记录与旧草稿10倍量级冲突说明"
+    ],
+    "acceptance": "python3 -I scripts/accept.py --outputs <运行产物目录>：独立读取底表复算全部指标与图表数据，逐页检查来源/日期/单位、禁用旧值、14页PPTX与PDF，全部通过 exit 0",
+    "restrictions": [
+      "不构成投资建议，不给评级、目标价或估值",
+      "只用附件数据，不联网检索行情或一致预期",
+      "不登录账户、不对外发送或发布报告"
+    ],
+    "estimated_seconds": 600,
+    "cost_note": "一次真模型运行，约数十次工具调用；本机渲染不产生外部费用"
+  },
+  "media": {
+    "gif": "media/demo.gif",
+    "poster": "media/poster.png",
+    "source_video": "media/demo.mp4",
+    "run_id": "insrun_5f197f0d10b6",
+    "recorded_at": "2026-11-04T19:16:10+00:00",
+    "recording_kind": "actual_run",
+    "public": true
+  },
+  "evidence": {
+    "run_id": "insrun_5f197f0d10b6",
+    "verified": true,
+    "license_verified": true,
+    "acceptance_result": "PASS 产物存在且非空: research-deck.pptx\nPASS 产物存在且非空: research-deck.pdf\nPASS 产物存在且非空: metrics.csv\nPASS 产物存在且非空: review.md\nPASS metrics.csv 列齐全: ['fiscal_year', 'formula', 'metric', 'source_accn', 'unit', 'value']\nPASS metrics.csv 35 行全部可由 SEC 底表复算\nPASS metrics.csv 含必需指标，缺: []\nPASS 演示稿为14页: 14\nPASS 无残留模板占位符: []\nPASS 未沿用旧草稿身份/评级/错误量级: []\nPASS 第13页写明未评级（无估值输入不给目标价）\nPASS 演示稿中所有 $/% 数字都在 metrics.csv 里: 未匹配 []\nPASS 第6页KPI含 FY2026营收 215.9\nPASS 第6页KPI含 营收同比 65.5\nPASS 第6页KPI含 毛利率 71.1\nPASS 第6页KPI含 净利润 120.1\nPASS 第9页挂有原生图表部件\nPASS 图表数值= FY2022–FY2026 营收(十亿美元) 复算 [26.9, 27.0, 60.9, 130.5, 215.9]，图中 [26.9, 27.0, 60.9, 130.5, 215.9]\nPASS 图表类别为 FY2022–FY2026: ['FY2022', 'FY2023', 'FY2024', 'FY2025', 'FY2026']\nPASS 图表标题标注单位十亿美元\nPASS 每页有来源、日期，有金额的页标注单位: []\nPASS PDF 可打开且为14页: 14\nPASS review.md 覆盖第1–14页: 缺 []\nPASS review.md 记录旧草稿 $3,500B 与 3500亿 的10倍量级冲突\n24/24 passed"
+  }
+}

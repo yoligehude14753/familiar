@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "id": "scene-local-052",
+  "version": "1.0.0",
+  "status": "blocked",
+  "fixture": null,
+  "expected": null,
+  "materials": [],
+  "authorization": "unknown",
+  "run_enabled": false,
+  "show_enabled": false,
+  "reason": "没有获准公开的真实原文、图及独立判据，也没有对应 Familiar run 与实录。单元测试不是 demo。"
+}

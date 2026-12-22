@@ -1,0 +1,14 @@
+{
+  "id": "scene-local-028",
+  "state": "blocked",
+  "task_version": null,
+  "fixture": null,
+  "expected_checks": null,
+  "run_id": null,
+  "gif": null,
+  "source_permission": "private / method_reference",
+  "authorization_source": null,
+  "replacement_fixture_created": false,
+  "tests_are_demo": false,
+  "missing": ["public-approved input assets", "independent expected checks", "shared runner integration", "actual Familiar Run", "same-version real recording", "redistribution and redaction approval"]
+}

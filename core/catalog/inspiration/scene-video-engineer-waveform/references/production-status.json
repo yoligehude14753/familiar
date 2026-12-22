@@ -1,0 +1,40 @@
+{
+  "package": {
+    "status": "package_ready",
+    "checks": [
+      "catalog validates with Catalog.validate and get_for_run returns package_ready",
+      "SKILL.md passes Skills.validate",
+      "fixture files exist, all public with recorded license",
+      "package tests and shared multimodal test pass"
+    ]
+  },
+  "execution": {
+    "status": "local_run_passed",
+    "command": "python3 -I scripts/waveform_diff.py run --fixture fixtures --out references/local-run",
+    "exit_code": 0,
+    "actual_output": "Two real Icarus Verilog 13.0 simulations of upstream verilog-axis axis_fifo (reference and full-flag off-by-one patch). First divergence 125000 ps at cycle 13 on dut.full and dut.s_axis_tready, input beats before stall 9 vs 10, totals 12 and 12. All 7 checks against fixtures/expected.json pass.",
+    "record": "references/local-run/run-record.json"
+  },
+  "generalization": {
+    "status": "partial",
+    "evidence": "compare mode accepts any two VCD files with glob signal selection, vectors, aliases and clocked handshake counts. Unit tests cover vector difference, timescale mismatch and patch context mismatch.",
+    "blockers": [
+      "FST input is not parsed, only VCD",
+      "no real-number or string-typed signal semantics beyond literal comparison"
+    ]
+  },
+  "familiar_run": {
+    "status": "blocked",
+    "run_id": null,
+    "blockers": [
+      "no Familiar run recorded yet, coordinator must run the fixture prompt in Familiar and record run_id"
+    ]
+  },
+  "recording": {
+    "status": "blocked",
+    "media": null,
+    "blockers": [
+      "no actual-run recording exists, needs the Familiar run above"
+    ]
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "commands": [
+    {
+      "command": "python3 -I scripts/run_sweep.py baseline --params fixtures/sweep-params-v1.json --out-dir references/local-run",
+      "exit_code": 0
+    },
+    {
+      "command": "python3 -I scripts/run_sweep.py rerun --old fixtures/sweep-params-v1.json --new fixtures/sweep-params-v2.json --manifest references/local-run/baseline/run-manifest.json --out-dir references/local-run",
+      "exit_code": 0
+    }
+  ],
+  "tools": {
+    "iverilog": "Icarus Verilog version 13.0 (stable) (v13_0)"
+  },
+  "ran_at": "2026-11-04",
+  "matches_expected": true,
+  "outputs": {
+    "baseline/logs/cfg_barrel__shamt_a.log": "b4fb7b3dd0103fa802f4f45ef9dcad2daa3763d697f9343f5ae96c2c50006499",
+    "baseline/logs/cfg_barrel__shamt_b.log": "b4fb7b3dd0103fa802f4f45ef9dcad2daa3763d697f9343f5ae96c2c50006499",
+    "baseline/logs/cfg_barrel__shamt_c.log": "b4fb7b3dd0103fa802f4f45ef9dcad2daa3763d697f9343f5ae96c2c50006499",
+    "baseline/logs/cfg_default__shamt_a.log": "b1e84c46da4881f9fb9bc472be118f8898efaf8f1cf9e49a70e2bbf08be4bbeb",
+    "baseline/logs/cfg_default__shamt_b.log": "8b1de0ea90d5792ff73ec7f6b268e5ecc42649fd556f69dca2ec838b149959a5",
+    "baseline/logs/cfg_default__shamt_c.log": "615957d47d0e8ee7f2356ef2c5abd65246ef2724d0cb94b899f9528ffb220d9f",
+    "baseline/logs/cfg_single__shamt_a.log": "b1e84c46da4881f9fb9bc472be118f8898efaf8f1cf9e49a70e2bbf08be4bbeb",
+    "baseline/logs/cfg_single__shamt_b.log": "a8ef1efc6f1a960e07809a99e4394d15266d31a799da3348254c312073a3074f",
+    "baseline/logs/cfg_single__shamt_c.log": "af0c7d01aca56350f36cd1ad606a3a8818e40f88c3b016f7c1898f20dc105120",
+    "baseline/run-manifest.json": "da96f5cfd25f870e1ecf601ea7f88748f055e50dc58c1ca84d582c9d50f7ed67",
+    "rerun/logs/cfg_barrel__shamt_b.log": "b4fb7b3dd0103fa802f4f45ef9dcad2daa3763d697f9343f5ae96c2c50006499",
+    "rerun/logs/cfg_default__shamt_b.log": "4367688abdeb0f687c434a111c68bb920bcdb832a6bd5e2ea3d647ef3c094481",
+    "rerun/logs/cfg_single__shamt_b.log": "5248d850e97a5cc4d36047a9478a38e4ad9c4a87aa973add674a0629dec7117a",
+    "rerun/rerun-result.json": "8f91bcd28e50fef5eb674982ca03e3cd1797d6443846ae026d15363e466a3411"
+  }
+}

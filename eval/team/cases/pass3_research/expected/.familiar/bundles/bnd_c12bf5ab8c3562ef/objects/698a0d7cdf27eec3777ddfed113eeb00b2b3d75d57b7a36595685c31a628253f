@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "project_id": "prj_pass3",
+  "sessions": [
+    {
+      "id": "sess_pass3_01",
+      "it_id": "it_0001",
+      "visibility": "team",
+      "summary": "行研初稿",
+      "private": false,
+      "bytes": 0
+    },
+    {
+      "id": "sess_pass3_02",
+      "it_id": "it_0002",
+      "visibility": "team",
+      "summary": "补引用表",
+      "private": false,
+      "bytes": 0
+    },
+    {
+      "id": "sess_pass3_03",
+      "it_id": "it_0003",
+      "visibility": "team",
+      "summary": "终版与风险段",
+      "private": false,
+      "bytes": 0
+    }
+  ]
+}

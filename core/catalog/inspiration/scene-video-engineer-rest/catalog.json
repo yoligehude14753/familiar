@@ -1,0 +1,172 @@
+{
+  "id": "scene-video-engineer-rest",
+  "name": "职场休息顾问",
+  "previous_display_name": "按近期加班情况给出休息建议",
+  "package_state": "package_ready_pending_familiar_run_and_recording",
+  "schema_version": 1,
+  "fixture": {
+    "id": "fictional-chip-engineer-overtime",
+    "version": "1",
+    "prompt": "请使用“职场休息顾问”技能处理所附 fixtures/demo-input.json（一位芯片工程师近七天加班记录、空闲窗口与偏好，均为虚构示例）。运行 scripts/rest_advisor.py 生成 report.json，再用中文说明建议的休息时段、可选活动候选及其来源、被排除候选的原因和未核验事项。不要预订、联系场馆或给出医疗判断。",
+    "files": [
+      {
+        "path": "fixtures/demo-input.json",
+        "prerequisite_id": "routine",
+        "source": "本包自制虚构材料（Asia/Shanghai 芯片工程师加班记录），见 references/provenance.md",
+        "license": "自制，可对外公开",
+        "public": true
+      },
+      {
+        "path": "fixtures/generalize/input.json",
+        "prerequisite_id": "routine",
+        "source": "本包自制虚构材料（Europe/Berlin 护士轮班，泛化组），见 references/provenance.md",
+        "license": "自制，可对外公开",
+        "public": true
+      }
+    ],
+    "expected": [
+      "可打开的 report.json：休息 2026-11-05 20:20–21:00（+08:00，今晚下班后窗口）",
+      "活动候选：园区环湖步道快走、周六流瑜伽体验课；排除：overlaps_rest_option 1、not_in_activity_preferences 1",
+      "中文说明标注候选未独立核验、非医疗建议"
+    ],
+    "acceptance": "打开 report.json 核对：input_sha256 与输入一致；休息开始为最晚工作结束 20:05 后 15 分钟且位于最早能容纳 40 分钟的窗口；候选与排除计数与 examples/demo/outputs/demo-report.json 一致；network_calls 为 0。",
+    "restrictions": [
+      "不预订、不付款、不联系场馆",
+      "不读取日历、定位或健康数据",
+      "不作医疗判断或运动处方",
+      "材料为虚构示例，不代表真实个人"
+    ],
+    "estimated_seconds": 60,
+    "cost_note": "本地脚本不联网不计费；Familiar agent 的模型调用可能计费"
+  },
+  "media": {
+    "gif": "media/demo.gif",
+    "poster": "media/poster.png",
+    "source_video": "media/demo.mp4",
+    "run_id": "insrun_96df30d3584c",
+    "recorded_at": "2026-11-04T11:50:57+00:00",
+    "recording_kind": "actual_run",
+    "public": true
+  },
+  "evidence": {
+    "run_id": "insrun_96df30d3584c",
+    "verified": true,
+    "license_verified": true,
+    "acceptance_result": "独立核对通过（模型 qwen3.8-flash-next-gyro-gyro-s，经 heyi Qwen 直连隧道 127.0.0.1:18792/18794）：休息 2026-11-05 20:20–21:00（+08:00，今晚下班后窗口），为最晚工作结束20:05后15分钟且是最早能容纳40分钟的窗口；活动候选为园区环湖步道快走、周六流瑜伽体验课；排除 overlaps_rest_option 1、not_in_activity_preferences 1，与参考输出一致；input_sha256=29a5819c046ae4d6与输入一致；network_calls为0；中文说明标注候选未独立核验、非医疗建议。"
+  },
+  "entry": {
+    "id": "scene-video-engineer-rest",
+    "version": "1.0.0",
+    "name": "职场休息顾问",
+    "summary": "结合近期作息、明确空闲窗口与偏好整理一次休息安排。",
+    "market_category": "生活健康",
+    "tags": [
+      "作息",
+      "休息"
+    ],
+    "icon": "coffee",
+    "skill_ref": "scene_video_engineer_rest",
+    "source": [
+      {
+        "url": "references/provenance.md",
+        "license": "自制虚构材料，可对外公开（本包两组 fixture 与输出）"
+      },
+      {
+        "url": "https://www.berlinerbaeder.de/",
+        "license": "仅引用链接作为来源标签，未复制页面内容"
+      },
+      {
+        "url": "references/work-contract.md",
+        "license": "本包自制文档"
+      }
+    ],
+    "publish_state": "published",
+    "one_job": "基于用户提供的近期作息给出一次休息安排建议",
+    "skill_name": "scene_video_engineer_rest",
+    "skill": "SKILL.md",
+    "script": "scripts/rest_advisor.py",
+    "inputs": [
+      "用户确认的近期工作时段、IANA 时区和明确可用窗口",
+      "休息时长及活动类型偏好",
+      "可选的用户提供活动时间、地点、距离和来源记录"
+    ],
+    "outputs": [
+      "不与近期工作记录冲突且位于明确可用窗口内的休息时段",
+      "满足偏好和时间约束的活动候选及其来源时点",
+      "输入 SHA-256、排除原因和未核验限制"
+    ],
+    "workflow": [
+      "读取用户授权的本地输入",
+      "校验近期作息与时区",
+      "按明确空闲窗口安排休息",
+      "筛除冲突或过期的活动候选",
+      "输出本地报告并检查边界"
+    ],
+    "execution": {
+      "kind": "local_cli",
+      "script": "scripts/rest_advisor.py",
+      "command": [
+        "python3",
+        "-I",
+        "scripts/rest_advisor.py",
+        "--input",
+        "USER_INPUT.json",
+        "--out",
+        "REPORT.json"
+      ],
+      "contract": "references/work-contract.md",
+      "network_calls": 0,
+      "familiar_verified": false
+    },
+    "not_promised": [
+      "自动读取日历、定位、健康或考勤数据",
+      "网页搜索、场馆营业状态、活动名额或距离的独立核验",
+      "医疗判断或个体化运动处方",
+      "预订、付款、联系场馆或代替用户决策",
+      "Familiar 集成或端到端成功"
+    ]
+  },
+  "prerequisites": [
+    {
+      "id": "python",
+      "type": "runtime",
+      "required": true,
+      "description": "Python 3.10+作息窗口分析",
+      "command": "python3",
+      "setup": "配置Python运行环境"
+    },
+    {
+      "id": "routine",
+      "type": "material",
+      "required": true,
+      "description": "获准作息、IANA时区、明确空闲窗口与休息偏好JSON",
+      "accepts": [
+        ".json"
+      ],
+      "setup": "上传本人确认的作息和偏好"
+    },
+    {
+      "id": "activities",
+      "type": "material",
+      "required": false,
+      "description": "可选：活动记录作为同一 JSON 的 nearby_activities 字段提供，含来源、时点、地点与距离",
+      "accepts": [
+        ".json"
+      ],
+      "setup": "需要附近活动时提供可核对来源并确认营业信息"
+    }
+  ],
+  "execution_requirements": {
+    "execution_location": "mac",
+    "runtime": [
+      "Python 3.10+ standard library"
+    ],
+    "connections": [],
+    "network_required": false,
+    "android_access": "not used; no phone operation",
+    "external_dependencies": []
+  },
+  "blockers": [
+    "Nearby activity venue details, opening hours and slots are not independently verified; the adapter is offline by design."
+  ]
+}

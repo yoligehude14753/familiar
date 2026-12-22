@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 记忆页文案（pam-muse-ref/specs/memory-ui.md）。界面不出现文件名、id、分数。 -->
+<resources>
+    <string name="mem_title">记忆</string>
+    <string name="mem_search">搜索记忆</string>
+    <string name="mem_clear">清除</string>
+    <string name="mem_no_match">没有找到相关的记忆</string>
+    <string name="mem_long_term">长期记忆</string>
+    <string name="mem_long_empty">还没有长期记忆</string>
+    <string name="mem_persona">性格与身份</string>
+    <string name="mem_soul">说话方式</string>
+    <string name="mem_careful">谨慎修改</string>
+    <string name="mem_identity">身份</string>
+    <string name="mem_about">关于你</string>
+    <string name="mem_updated_fmt">更新于 %1$s</string>
+    <string name="mem_profile_empty">我还不太了解你。跟我说说怎么称呼你、你在意什么。</string>
+    <string name="mem_profile_empty_known_fmt">还没有个人简介，已有 %1$d 条记忆。</string>
+    <string name="mem_show_more">展开</string>
+    <string name="mem_show_less">收起</string>
+    <string name="mem_edit">编辑</string>
+    <!-- 身份页（memory-ui E22）：逐字段只读 -->
+    <string name="id_name">名字</string>
+    <string name="id_creature">形态</string>
+    <string name="id_vibe">气质</string>
+    <string name="id_emoji">签名 emoji</string>
+    <string name="id_tagline">一句话</string>
+    <string name="id_description">描述</string>
+    <string name="id_unset">还没定</string>
+    <string name="id_avatar">头像</string>
+    <string name="id_avatar_default">默认形象</string>
+    <string name="id_avatar_set">已设置</string>
+    <string name="mem_ask">你记得我什么？</string>
+    <string name="mem_ask_offline">连接断了，恢复后再发</string>
+    <string name="mem_ask_busy">我还在回复，等会儿再发</string>
+    <string name="mem_delete_title">删除这条记忆？</string>
+    <string name="mem_delete_body">我会忘掉这条，以后整理也不会再记回来。聊天记录里的原话还在，要删可以去删那几条消息。</string>
+    <string name="mem_deleted">已删除</string>
+    <string name="mem_delete_conflict">这条记忆刚刚被改过了，已刷新</string>
+    <string name="mem_delete_failed">没能删除，稍后再试</string>
+    <string name="mem_ph_user">比如：怎么称呼你、你在哪个时区、你在意的事</string>
+    <string name="mem_ph_memory">每行写一件值得记住的事</string>
+    <string name="mem_save_failed">没能保存，稍后再试</string>
+    <string name="mem_secret_rejected">这里不存密码、验证码、证件号、卡号这类内容</string>
+    <string name="mem_offline">连接断了，恢复后才能修改</string>
+    <string name="mem_changed">刚刚被改过了</string>
+    <string name="mem_load_latest">载入最新</string>
+    <string name="mem_leave_title">放弃修改？</string>
+    <string name="mem_leave_body">你改的内容还没保存。</string>
+    <string name="mem_keep_editing">继续编辑</string>
+    <string name="mem_discard">放弃</string>
+    <string name="mem_conflict_body">你编辑的时候，我也改了这里。用最新的内容，还是用你的修改覆盖？</string>
+    <string name="mem_use_latest">用最新的</string>
+    <string name="mem_overwrite">用我的覆盖</string>
+    <!-- 最近的变化（人设改动一键撤销，companion §1.6） -->
+    <string name="pc_title">性格最近的调整</string>
+    <string name="pc_note">这是我最近改的地方，不合适就撤销。</string>
+    <string name="pc_empty">还没有变化。</string>
+    <string name="pc_because_fmt">因为你说过%1$s</string>
+    <string name="pc_undone">已撤销</string>
+    <string name="pc_more">显示更多</string>
+    <string name="pc_confirm_title">撤销这个变化？</string>
+    <string name="pc_confirm_body">我会改回之前的样子。</string>
+    <string name="pc_failed">没能撤销，稍后再试</string>
+    <string name="mem_about_ai_meta">我整理的，不是你写的</string>
+    <string name="mem_about_pending">我会每天根据记住的事和近期对话整理一段关于你的话，今天还没整理好。你也可以点「编辑」自己写。</string>
+    <string name="mem_about_off">你关掉了「关于你」的自动整理。想让我每天整理一次，可以重新打开。</string>
+    <string name="mem_about_reenable">重新打开自动整理</string>
+    <string name="mem_about_clear">清除我整理的</string>
+    <string name="mem_about_clear_title">清除我整理的这段？</string>
+    <string name="mem_about_clear_body">只清除我写的这一段，你自己写的不动。清除后我不会再自动补回来，之后可以随时重新打开。</string>
+    <string name="mem_about_cleared">已清除，不再自动整理</string>
+    <string name="mem_about_enabled">已打开</string>
+    <string name="mem_about_failed">没能保存，稍后再试</string>
+</resources>

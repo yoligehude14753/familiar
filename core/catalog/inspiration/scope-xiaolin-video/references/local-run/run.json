@@ -1,0 +1,128 @@
+{
+  "date": "2026-11-04",
+  "cwd": "core/catalog/inspiration/scope-xiaolin-video",
+  "commands": [
+    {
+      "cmd": "python3 -I scripts/check_facts.py fixtures/episode.json fixtures/facts.json",
+      "exit_code": 0
+    },
+    {
+      "cmd": "python3 -I scripts/run_timeline.py --episode fixtures/episode.json --facts fixtures/facts.json --assets fixtures/assets.json --host fixtures/host.json --art fixtures/art --out $TMPDIR/run1 --render --crf 30",
+      "exit_code": 0,
+      "wall_seconds_first_full_render": 215,
+      "note": "output dir was a fresh temp dir; node_modules (151 MB) stayed there, deliverables copied into references/local-run"
+    }
+  ],
+  "tools": {
+    "upstream": "https://github.com/andyhuo520/digital-human-koubo @ f661a6c047bb74ea306ef58aeb1d461a52c01871, scripts/build_timeline.py and templates/engine vendored under scripts/upstream (MIT, LICENSE and NOTICE.md copied)",
+    "remotion": "remotion and @remotion/cli 4.0.408, react 19.0.0, installed by npm into the temp engine (lockfile in references/local-run/engine-package-lock.json); Remotion license: free for individuals and companies of up to 3 people",
+    "browser": "system Google Chrome via --browser-executable",
+    "voice": "macOS say Tingting rate 200",
+    "ffmpeg": "8.1.2"
+  },
+  "expected_independent": {
+    "facts_from_primary_sources": {
+      "f1": "2023年3月10日硅谷银行被加州金融保护与创新部关闭, FDIC 任接管人",
+      "f2": "截至2022年12月31日, 总资产约2090亿美元",
+      "f3": "截至2022年12月31日, 总存款约1754亿美元",
+      "f4": "受保存款最晚3月13日周一上午可全额取用",
+      "f5": "2023年3月12日, 监管宣布对硅谷银行和签名银行的存款人全额保护, 包括超出保险上限的部分",
+      "f6": "美联储同日设立银行定期融资计划 BTFP, 提供最长一年的贷款",
+      "f7": "2023年4月28日, 美联储发布由副主席巴尔主导的硅谷银行监管复盘"
+    },
+    "bar_values": {
+      "总资产": "209.0 billion USD = 2090 亿美元",
+      "总存款": "175.4 billion USD = 1754 亿美元"
+    },
+    "timeline_rule": "upstream build_timeline: beat duration = beat audio + 0.18 s gap, chapter b01 2.4 s, meta.duration = sum + 0.6 s"
+  },
+  "actual": {
+    "beats": [
+      [
+        "b01",
+        0.0,
+        2.4,
+        "off"
+      ],
+      [
+        "b02",
+        2.4,
+        9.453,
+        "off"
+      ],
+      [
+        "b03",
+        9.453,
+        17.698,
+        "pip"
+      ],
+      [
+        "b04",
+        17.698,
+        25.51,
+        "pip"
+      ],
+      [
+        "b05",
+        25.51,
+        29.228,
+        "off"
+      ]
+    ],
+    "subs": 15,
+    "duration_meta": 29.828,
+    "render": {
+      "codec": [
+        "h264",
+        "aac"
+      ],
+      "size": [
+        1920,
+        1080
+      ],
+      "duration": 29.888,
+      "integrated_lufs": -18.3,
+      "peak_dbfs": -5.5
+    },
+    "visual_review": "contact.jpg: chapter card, datestack 3月10日, bar 2,090亿美元 with source FDIC 2023-03-10, steps card with source 美联储 2023-03-12, kinetic 3月13日 周一, subtitles readable, pip avatar is a Pillow-drawn abstract figure, no real presenter"
+  },
+  "inputs": {
+    "fixtures/art/anchor.png": "2137a49e2e41670c23d199bde8c4b5bf69f8d7c3ab1ec722bf0f71663c059a64",
+    "fixtures/art/title_card.png": "a2357b2a13df58b3fead16fbcd51bfa37355cb08e375f06bcce35a675188b0a1",
+    "fixtures/assets.json": "c4bb7d41b8b9602f59fb9a8902aa5325dde5cd78faf54a0fea6c535cc4f5ac89",
+    "fixtures/episode.json": "7c7a344a6513c069815a678d2695561902223bfd1bd33318bd27a7f1c5011082",
+    "fixtures/facts.json": "a196e8bcfe152bc04d84174c9b1f45a61486f4a4a3b08108b1abfd242195effc",
+    "fixtures/host.json": "515a880c832231eb38b4995041e28cfee8e0554f03f434fb071b444ea5a9bc7d"
+  },
+  "vendored": {
+    "scripts/upstream/LICENSE": "bf8256f13e2c5a8165f21a483f316c353afa863cbd3a173557741101a0e922be",
+    "scripts/upstream/NOTICE.md": "d3ce53e47efc434e3f424deed555fa60df592cd20c40dee1676698e84e5a6fe8",
+    "scripts/upstream/build_timeline.py": "90676070a3c6169ce0f4a95009c5c031a7c7dedd6cfb4ed6a14252b32b252073",
+    "scripts/upstream/engine/package.json": "0e7bf3c616244ab7b617c21d25df549d80e79d5b878b76eecf439ca41b7028dd",
+    "scripts/upstream/engine/package.upstream.json": "5d8fd54fff4a3299df236e592ce5f0aafbec0edf02d1095e492359a939a087d6",
+    "scripts/upstream/engine/public/timeline.json": "ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356",
+    "scripts/upstream/engine/remotion.config.ts": "c6a9b3d1addb3a27288ee6b31c9e41c74472a824e08246458ba9853f02f3f768",
+    "scripts/upstream/engine/src/Episode.tsx": "81081ee7c379ac8c9caf5fd0efdee24f0cee6c3f249e4dfc251ffbaddcbc65d5",
+    "scripts/upstream/engine/src/Root.tsx": "a8ff2576457822554b3abc9736fa5f9d15dc853baa59efe302ba3547eeaf1bac",
+    "scripts/upstream/engine/src/components/Host.tsx": "94136fdcb63e784de7ec5692032555a1d4536c24b5526d7a7d43613418b1392b",
+    "scripts/upstream/engine/src/components/Misc.tsx": "cb072ec6440c7b5a1b71c8ef9bd19ac67a99849caa2e5b9d518f5e005c6941ae",
+    "scripts/upstream/engine/src/components/Overlays.tsx": "645d32f451b31d2f9ea91347aa8f142653ca6806051b7efef20c11462e8e8c46",
+    "scripts/upstream/engine/src/components/Stage.tsx": "793a4c676f244647f80568929a17e1549cc7b7e908f3781898c8088ded055af4",
+    "scripts/upstream/engine/src/index.ts": "b9900e8f2d9dd0508919db76ded7f60ef532157750339d786c3c395643fc6675",
+    "scripts/upstream/engine/src/lib/theme.ts": "25d9e1824ec50057f2c7a273172ea6a15e9c2cd9630aa1359fd189a90d2464ee",
+    "scripts/upstream/engine/src/lib/types.ts": "b213ae6b199544ad43e31b9bba83089b255aef12a2dad1114262a1ffaeb43a19",
+    "scripts/upstream/engine/tsconfig.json": "6aa4a9fc46246c7360b64294a192080061fa5d80b91221434caa8347dc1a5c28"
+  },
+  "outputs": {
+    "references/local-run/build_timeline.log": "5138d7122db1ec19e75470c77fe74c579615eddc5be774f257d3d984b0dddb28",
+    "references/local-run/contact.jpg": "9ba26436e1c13a52d5b0840871843bba5c0812f5cced976fbfcc0a998eeba7b6",
+    "references/local-run/engine-package-lock.json": "5c911fd050c0a54a757803257d7e62eb4f9de4dc3a8da17798f962cc0be1d014",
+    "references/local-run/engine-public/timeline.json": "95ebf449d2157a71b195a6ea76d976347fabc7d523b90c9266dd3b16b2113c6c",
+    "references/local-run/episode.mp4": "544f6a97243ddfc8d453901c19a44cdcaa4093403ab1dd1e85a3a96c0cb05efb",
+    "references/local-run/fact-check.json": "9d73b41133363a401a4cad331fda0a1fcfe22f515aa7ea1be08abe37efe7ac15",
+    "references/local-run/narration/timings.json": "75c790eb92f7aa8444b3860a1562953efea24ac286b531f85644dac0c00fb631",
+    "references/local-run/render.log": "2278c5f3985147d74b75706025bacc21ced2d54f34ccdfb0d8b2b86d17fcf2fc",
+    "references/local-run/report.json": "05113cbdacd411c4ff3dee14ebdac67f67c1b5cc8d296194e52ecc18336ef3ad"
+  },
+  "familiar_run": false
+}

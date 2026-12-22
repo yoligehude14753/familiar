@@ -1,0 +1,95 @@
+# 陪伴层参数草案。实现时按领域拆进 core/src/pam/prompts/policies/<领域>.toml，
+# 代码只经 pam.design.policy("<领域>").get(键, 默认值) 读；~/.pam/design/policies/ 同名文件按键覆盖，下一轮生效。
+# 说明见同目录 design.md 对应章节。
+
+[persona]                       # design §1
+presets = ["default", "quiet", "lively"]
+dial_step_max = 0.05            # 单次、单旋钮
+dial_week_max = 0.05            # 7 天累计
+dial_evidence_min = 3
+soul_additions_per_night = 2
+mention_change_threshold = 0.15 # 累计变化达到才在对话里提一句
+catchphrase_min_gap_turns = 10
+signature_emoji.cooldown_replies = 6
+late_night_mention_per_night = 1
+
+[persona.preset.quiet]
+verbosity = 0.2
+playfulness = 0.2
+initiative = 0.5
+
+[persona.preset.lively]
+warmth = 0.75
+playfulness = 0.65
+initiative = 1.2
+
+[relationship]                  # design §1.5
+familiar = { active_days = 7, user_messages = 80, positive_signals = 5 }
+close = { active_days = 30, user_messages = 400, rupture_free_days = 30 }
+demote_on_rupture = true
+recover_after_repair_days = 7
+grow_reads_side_chats = true
+
+[memory]                        # design §3
+note_tool = true                # 主聊天用 memory.note，不直接改 MEMORY.md
+explicit_confidence = 1.0
+dedup_similarity = 0.88
+state_default_valid_days = 14
+event_valid_after_days = 3
+decay_days = 60                 # salience=1 未强化即降回日记
+retry_max = 3
+callbacks_per_reply = 1
+uncertain_confidence = 0.7      # 低于此用问句确认
+portrait_chars = 200
+boundary_always_inject = true
+search_triggers = ["上次", "之前", "那次", "你记得", "我说过", "last time", "remember"]
+
+[proactive]                     # design §4
+budget_base = { new = 2, familiar = 3, close = 4 }
+urgent_daily_max = 3
+min_interval_minutes = 120
+quiet_default = ["23:00", "08:00"]
+quiet_learn_days = 14
+in_app_active_minutes = 5       # 5 分钟内活跃 → 直接进对话不推送
+dedup_fingerprint_similarity = 0.85
+dedup_window_days = 7
+goal_stall_days = 7
+morning.enabled = true
+morning.max_lines = 5
+share.enabled = true
+share.per_week = 1
+
+[proactive.category]            # 单类每日上限；min_stage 为最低关系阶段
+A_commitment = { cap = 0, tier = "high", min_stage = "new" }        # 0 = 不限
+B_before     = { cap = 3, tier = "high", min_stage = "new" }
+C_after      = { cap = 1, tier = "regular", min_stage = "familiar" }
+D_goal       = { cap_per_goal_week = 1, tier = "regular", min_stage = "familiar" }
+E_delivery   = { merge = true, tier = "regular", min_stage = "new" }
+F_discovery  = { cap = 2, tier = "regular", min_stage = "new" }
+G_morning    = { cap = 1, tier = "regular", min_stage = "familiar" }
+H_share      = { cap_week = 1, tier = "regular", min_stage = "close", needs_prior_positive = true }
+
+[proactive.lead_time]
+meeting_minutes = 15
+travel_evening_before = "20:00"
+deadline_days = 1
+
+[proactive.backoff]             # design §4.5
+ignored_hours = 24
+ignore_streak_half = 3          # → 预算 ×0.5
+ignore_streak_minimal = 5       # → 只剩 A/B/urgent
+minimal_days = 7
+category_thumbs_down_cooldown_days = 14
+
+[restraint]                     # design §5
+questions_per_reply = 1
+promise_check = true
+promise_patterns = ["提醒你", "到时候告诉你", "回头我", "明天我再", "好了叫你", "I'll remind", "I'll let you know"]
+
+[soul]                          # design §2，补 policies/soul.toml
+visible_origins_add = ["proactive"]
+fallback_keywords = { "谢谢" = "happy", "哈哈" = "playful", "太好了" = "excited", "抱歉" = "concerned", "糟了" = "concerned", "晚安" = "sleepy" }
+same_mood_max_turns = 3
+set_state_per_turn = 1
+stage_cap = { new = { excited = 0.5, playful = 0.5 } }
+daily_baseline_boost = 1.2

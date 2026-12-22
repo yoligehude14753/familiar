@@ -1,0 +1,7 @@
+# 部署包只带函数本体：测试、缓存、本地策略文件都不进 OSS 里的函数 zip
+__pycache__/
+*.py[cod]
+.pytest_cache/
+test_handler.py
+lifecycle.xml
+README.md

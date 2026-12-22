@@ -1,0 +1,1551 @@
+{
+  "fileKey": "UmuhRkGShhFgNfXJaKD1ag",
+  "pages": [
+    {
+      "id": "0:1",
+      "name": "0 令牌与组件",
+      "children": [
+        {
+          "id": "83:234",
+          "name": "A 颜色",
+          "type": "FRAME",
+          "x": 80,
+          "y": 80,
+          "w": 1600,
+          "h": 760
+        },
+        {
+          "id": "83:314",
+          "name": "B 字号",
+          "type": "FRAME",
+          "x": 80,
+          "y": 1000,
+          "w": 1600,
+          "h": 560
+        },
+        {
+          "id": "83:337",
+          "name": "C 圆角与间距",
+          "type": "FRAME",
+          "x": 80,
+          "y": 1720,
+          "w": 1600,
+          "h": 620
+        },
+        {
+          "id": "85:2",
+          "name": "D 组件",
+          "type": "FRAME",
+          "x": 80,
+          "y": 2500,
+          "w": 1600,
+          "h": 5335.35009765625
+        }
+      ]
+    },
+    {
+      "id": "1:2",
+      "name": "1 macOS",
+      "children": [
+        {
+          "id": "20:2",
+          "name": "M1 聊天",
+          "type": "FRAME",
+          "x": 0,
+          "y": 0,
+          "w": 1440,
+          "h": 900
+        },
+        {
+          "id": "21:2",
+          "name": "M1b 聊天 · 斜杠命令",
+          "type": "FRAME",
+          "x": 1640,
+          "y": 0,
+          "w": 1440,
+          "h": 900
+        },
+        {
+          "id": "22:2",
+          "name": "M3 聊天 · 执行中（浏览器任务卡：接管 / 停止任务）",
+          "type": "FRAME",
+          "x": 3280,
+          "y": 0,
+          "w": 1440,
+          "h": 900
+        },
+        {
+          "id": "23:2",
+          "name": "M2 聊天 · 审批卡（更多决策已展开）",
+          "type": "FRAME",
+          "x": 4920,
+          "y": 0,
+          "w": 1440,
+          "h": 900
+        },
+        {
+          "id": "25:2",
+          "name": "标签 · M1 聊天",
+          "type": "TEXT",
+          "x": 0,
+          "y": -60,
+          "w": 102,
+          "h": 34
+        },
+        {
+          "id": "25:3",
+          "name": "标签 · M1b 聊天 · 斜杠命令",
+          "type": "TEXT",
+          "x": 1640,
+          "y": -60,
+          "w": 254,
+          "h": 34
+        },
+        {
+          "id": "25:4",
+          "name": "标签 · M3 聊天 · 执行中（浏览器任务卡：接管 / 停止任务）",
+          "type": "TEXT",
+          "x": 3280,
+          "y": -60,
+          "w": 658,
+          "h": 34
+        },
+        {
+          "id": "25:5",
+          "name": "标签 · M2 聊天 · 审批卡（更多决策已展开）",
+          "type": "TEXT",
+          "x": 4920,
+          "y": -60,
+          "w": 464,
+          "h": 34
+        },
+        {
+          "id": "27:2",
+          "name": "M3b 云电脑（设置 · 云电脑：浏览器任务列表，接管 / 停止）",
+          "type": "FRAME",
+          "x": 0,
+          "y": 1300,
+          "w": 1440,
+          "h": 900
+        },
+        {
+          "id": "28:2",
+          "name": "M4 动态",
+          "type": "FRAME",
+          "x": 1640,
+          "y": 1300,
+          "w": 1440,
+          "h": 900
+        },
+        {
+          "id": "29:2",
+          "name": "M5 动态 · 编辑指令",
+          "type": "FRAME",
+          "x": 3280,
+          "y": 1300,
+          "w": 1440,
+          "h": 900
+        },
+        {
+          "id": "30:2",
+          "name": "M6 点子",
+          "type": "FRAME",
+          "x": 4920,
+          "y": 1300,
+          "w": 1440,
+          "h": 900
+        },
+        {
+          "id": "31:2",
+          "name": "标签 · M3b 云电脑（设置 · 云电脑：浏览器任务列表，接管 / 停止）",
+          "type": "TEXT",
+          "x": 0,
+          "y": 1240,
+          "w": 759,
+          "h": 34
+        },
+        {
+          "id": "31:3",
+          "name": "标签 · M4 动态",
+          "type": "TEXT",
+          "x": 1640,
+          "y": 1240,
+          "w": 107,
+          "h": 34
+        },
+        {
+          "id": "31:4",
+          "name": "标签 · M5 动态 · 编辑指令",
+          "type": "TEXT",
+          "x": 3280,
+          "y": 1240,
+          "w": 241,
+          "h": 34
+        },
+        {
+          "id": "31:5",
+          "name": "标签 · M6 点子",
+          "type": "TEXT",
+          "x": 4920,
+          "y": 1240,
+          "w": 107,
+          "h": 34
+        },
+        {
+          "id": "32:2",
+          "name": "M7 目标 + 定时任务追踪",
+          "type": "FRAME",
+          "x": 0,
+          "y": 2600,
+          "w": 1440,
+          "h": 900
+        },
+        {
+          "id": "33:2",
+          "name": "M7b 定时任务 · 运行记录",
+          "type": "FRAME",
+          "x": 1640,
+          "y": 2600,
+          "w": 1440,
+          "h": 900
+        },
+        {
+          "id": "34:2",
+          "name": "M8 目标详情（时间线 / 建议 / 绑定任务）",
+          "type": "FRAME",
+          "x": 3280,
+          "y": 2600,
+          "w": 1440,
+          "h": 900
+        },
+        {
+          "id": "35:2",
+          "name": "M9 产物",
+          "type": "FRAME",
+          "x": 4920,
+          "y": 2600,
+          "w": 1440,
+          "h": 900
+        },
+        {
+          "id": "36:2",
+          "name": "M7 目标 + 定时任务追踪",
+          "type": "TEXT",
+          "x": 0,
+          "y": 2540,
+          "w": 306,
+          "h": 34
+        },
+        {
+          "id": "36:3",
+          "name": "M7b 定时任务 · 运行记录",
+          "type": "TEXT",
+          "x": 1640,
+          "y": 2540,
+          "w": 313,
+          "h": 34
+        },
+        {
+          "id": "36:4",
+          "name": "M8 目标详情（时间线 / 建议 / 绑定任务）",
+          "type": "TEXT",
+          "x": 3280,
+          "y": 2540,
+          "w": 520,
+          "h": 34
+        },
+        {
+          "id": "36:5",
+          "name": "M9 产物",
+          "type": "TEXT",
+          "x": 4920,
+          "y": 2540,
+          "w": 107,
+          "h": 34
+        },
+        {
+          "id": "37:2",
+          "name": "M10 设置 · 记忆",
+          "type": "FRAME",
+          "x": 0,
+          "y": 3900,
+          "w": 1440,
+          "h": 900
+        },
+        {
+          "id": "38:2",
+          "name": "M10b 设置 · Core 状态",
+          "type": "FRAME",
+          "x": 1640,
+          "y": 3900,
+          "w": 1440,
+          "h": 900
+        },
+        {
+          "id": "39:2",
+          "name": "M11 登录",
+          "type": "FRAME",
+          "x": 3280,
+          "y": 3900,
+          "w": 1440,
+          "h": 900
+        },
+        {
+          "id": "40:2",
+          "name": "M12 本地模式提示（已切到本机）",
+          "type": "FRAME",
+          "x": 4920,
+          "y": 3900,
+          "w": 1440,
+          "h": 900
+        },
+        {
+          "id": "41:2",
+          "name": "标签 · M10 设置 · 记忆",
+          "type": "TEXT",
+          "x": 0,
+          "y": 3840,
+          "w": 199,
+          "h": 34
+        },
+        {
+          "id": "41:3",
+          "name": "标签 · M10b 设置 · Core 状态",
+          "type": "TEXT",
+          "x": 1640,
+          "y": 3840,
+          "w": 288,
+          "h": 34
+        },
+        {
+          "id": "41:4",
+          "name": "标签 · M11 登录",
+          "type": "TEXT",
+          "x": 3280,
+          "y": 3840,
+          "w": 116,
+          "h": 34
+        },
+        {
+          "id": "41:5",
+          "name": "标签 · M12 本地模式提示（已切到本机）",
+          "type": "TEXT",
+          "x": 4920,
+          "y": 3840,
+          "w": 428,
+          "h": 34
+        },
+        {
+          "id": "86:16",
+          "name": "组 / 导航与输入",
+          "type": "FRAME",
+          "x": 32,
+          "y": 80,
+          "w": 1536,
+          "h": 260
+        },
+        {
+          "id": "86:32",
+          "name": "组 / 导航与输入",
+          "type": "FRAME",
+          "x": 32,
+          "y": 80,
+          "w": 1536,
+          "h": 260
+        },
+        {
+          "id": "86:81",
+          "name": "组 / 导航与输入",
+          "type": "FRAME",
+          "x": 32,
+          "y": 80,
+          "w": 1536,
+          "h": 260
+        },
+        {
+          "id": "86:144",
+          "name": "组 / 审批与任务",
+          "type": "FRAME",
+          "x": 32,
+          "y": 380,
+          "w": 1536,
+          "h": 260
+        },
+        {
+          "id": "86:164",
+          "name": "组 / 审批与任务",
+          "type": "FRAME",
+          "x": 32,
+          "y": 380,
+          "w": 1536,
+          "h": 260
+        }
+      ]
+    },
+    {
+      "id": "1:3",
+      "name": "2 Android",
+      "children": [
+        {
+          "id": "42:2",
+          "name": "a1 参考 · 19-side-chat.png",
+          "type": "FRAME",
+          "x": 904,
+          "y": 60,
+          "w": 412,
+          "h": 915
+        },
+        {
+          "id": "42:3",
+          "name": "a2 参考 · 11-notification-approval.png",
+          "type": "FRAME",
+          "x": 2452,
+          "y": 60,
+          "w": 412,
+          "h": 915
+        },
+        {
+          "id": "42:4",
+          "name": "a3 参考 · 14-feed-expanded-reacted.png",
+          "type": "FRAME",
+          "x": 4000,
+          "y": 60,
+          "w": 412,
+          "h": 915
+        },
+        {
+          "id": "42:5",
+          "name": "a2 参考 · 35-approval-menu.png",
+          "type": "FRAME",
+          "x": 2000,
+          "y": 60,
+          "w": 412,
+          "h": 915
+        },
+        {
+          "id": "42:6",
+          "name": "a1 参考 · 05b-tool-running.png",
+          "type": "FRAME",
+          "x": 0,
+          "y": 60,
+          "w": 412,
+          "h": 915
+        },
+        {
+          "id": "42:7",
+          "name": "a2 参考 · 05e-approval-allowed.png",
+          "type": "FRAME",
+          "x": 2904,
+          "y": 60,
+          "w": 412,
+          "h": 915
+        },
+        {
+          "id": "42:8",
+          "name": "a1 参考 · 03-slash-menu.png",
+          "type": "FRAME",
+          "x": 452,
+          "y": 60,
+          "w": 412,
+          "h": 915
+        },
+        {
+          "id": "42:9",
+          "name": "a3 参考 · 15-feed-generating-skeleton.png",
+          "type": "FRAME",
+          "x": 4452,
+          "y": 60,
+          "w": 412,
+          "h": 915
+        },
+        {
+          "id": "45:2",
+          "name": "A1 聊天",
+          "type": "FRAME",
+          "x": 1356,
+          "y": 60,
+          "w": 412,
+          "h": 915
+        },
+        {
+          "id": "45:47",
+          "name": "A2 审批卡",
+          "type": "FRAME",
+          "x": 3356,
+          "y": 60,
+          "w": 412,
+          "h": 915
+        },
+        {
+          "id": "45:112",
+          "name": "A3 动态",
+          "type": "FRAME",
+          "x": 4904,
+          "y": 60,
+          "w": 412,
+          "h": 915
+        },
+        {
+          "id": "45:172",
+          "name": "A1 标题",
+          "type": "TEXT",
+          "x": 0,
+          "y": 0,
+          "w": 1800,
+          "h": 36.400001525878906
+        },
+        {
+          "id": "45:173",
+          "name": "A2 标题",
+          "type": "TEXT",
+          "x": 2000,
+          "y": 0,
+          "w": 1800,
+          "h": 36.400001525878906
+        },
+        {
+          "id": "45:174",
+          "name": "A3 标题",
+          "type": "TEXT",
+          "x": 4000,
+          "y": 0,
+          "w": 1800,
+          "h": 36.400001525878906
+        },
+        {
+          "id": "58:2",
+          "name": "a7 参考 · 17-permission-location.png",
+          "type": "FRAME",
+          "x": 12000,
+          "y": 60,
+          "w": 412,
+          "h": 915
+        },
+        {
+          "id": "58:3",
+          "name": "a7 参考 · 16-settings.png",
+          "type": "FRAME",
+          "x": 12452,
+          "y": 60,
+          "w": 412,
+          "h": 915
+        },
+        {
+          "id": "58:4",
+          "name": "a8 参考 · 01-login.png",
+          "type": "FRAME",
+          "x": 14000,
+          "y": 60,
+          "w": 412,
+          "h": 915
+        },
+        {
+          "id": "58:5",
+          "name": "a8 参考 · 02-onboarding.png",
+          "type": "FRAME",
+          "x": 14452,
+          "y": 60,
+          "w": 412,
+          "h": 915
+        },
+        {
+          "id": "58:6",
+          "name": "a8 参考 · 03-battery-whitelist.png",
+          "type": "FRAME",
+          "x": 14904,
+          "y": 60,
+          "w": 412,
+          "h": 915
+        },
+        {
+          "id": "58:7",
+          "name": "A7 设备命令权限（当前实现：按需弹系统权限 + 设置页）",
+          "type": "FRAME",
+          "x": 12904,
+          "y": 60,
+          "w": 412,
+          "h": 915
+        },
+        {
+          "id": "58:56",
+          "name": "A8 登录 + 首次引导（电池白名单、自启动）",
+          "type": "FRAME",
+          "x": 15356,
+          "y": 60,
+          "w": 412,
+          "h": 915
+        },
+        {
+          "id": "58:70",
+          "name": "A9 云电脑（聊天里的浏览器任务卡）",
+          "type": "FRAME",
+          "x": 16000,
+          "y": 60,
+          "w": 412,
+          "h": 915
+        },
+        {
+          "id": "58:114",
+          "name": "A7 设备命令权限（当前实现：按需弹系统权限 + 设置页） 标题",
+          "type": "TEXT",
+          "x": 12000,
+          "y": 0,
+          "w": 1900,
+          "h": 38
+        },
+        {
+          "id": "58:115",
+          "name": "A8 登录 + 首次引导（电池白名单、自启动） 标题",
+          "type": "TEXT",
+          "x": 14000,
+          "y": 0,
+          "w": 1900,
+          "h": 38
+        },
+        {
+          "id": "58:116",
+          "name": "A9 云电脑（聊天里的浏览器任务卡） 标题",
+          "type": "TEXT",
+          "x": 16000,
+          "y": 0,
+          "w": 1900,
+          "h": 38
+        },
+        {
+          "id": "59:2",
+          "name": "a5 参考 · 23-goals-tree.png",
+          "type": "FRAME",
+          "x": 8000,
+          "y": 60,
+          "w": 412,
+          "h": 915
+        },
+        {
+          "id": "59:3",
+          "name": "a4 参考 · 21-idea-executing.png",
+          "type": "FRAME",
+          "x": 6452,
+          "y": 60,
+          "w": 412,
+          "h": 915
+        },
+        {
+          "id": "59:4",
+          "name": "a5 参考 · 26-task-result.png",
+          "type": "FRAME",
+          "x": 8904,
+          "y": 60,
+          "w": 412,
+          "h": 915
+        },
+        {
+          "id": "59:5",
+          "name": "a4 参考 · 19-idea-scores.png",
+          "type": "FRAME",
+          "x": 6000,
+          "y": 60,
+          "w": 412,
+          "h": 915
+        },
+        {
+          "id": "59:6",
+          "name": "a5 参考 · 27-runs-sheet.png",
+          "type": "FRAME",
+          "x": 8452,
+          "y": 60,
+          "w": 412,
+          "h": 915
+        },
+        {
+          "id": "59:7",
+          "name": "a6 参考 · 30-artifacts-grid.png",
+          "type": "FRAME",
+          "x": 10000,
+          "y": 60,
+          "w": 412,
+          "h": 915
+        },
+        {
+          "id": "59:8",
+          "name": "a6 参考 · 32-artifact-markdown-preview.png",
+          "type": "FRAME",
+          "x": 10452,
+          "y": 60,
+          "w": 412,
+          "h": 915
+        },
+        {
+          "id": "61:62",
+          "name": "底栏 / 5 tab",
+          "type": "COMPONENT_SET",
+          "x": 0,
+          "y": 1100,
+          "w": 412,
+          "h": 88
+        },
+        {
+          "id": "61:99",
+          "name": "A4 点子",
+          "type": "FRAME",
+          "x": 6904,
+          "y": 60,
+          "w": 412,
+          "h": 915
+        },
+        {
+          "id": "61:159",
+          "name": "A5 目标 + 定时任务",
+          "type": "FRAME",
+          "x": 9356,
+          "y": 60,
+          "w": 412,
+          "h": 915
+        },
+        {
+          "id": "61:201",
+          "name": "A6 产物",
+          "type": "FRAME",
+          "x": 10904,
+          "y": 60,
+          "w": 412,
+          "h": 915
+        },
+        {
+          "id": "61:249",
+          "name": "A4 标题",
+          "type": "TEXT",
+          "x": 6000,
+          "y": 0,
+          "w": 1800,
+          "h": 36.400001525878906
+        },
+        {
+          "id": "61:250",
+          "name": "A5 标题",
+          "type": "TEXT",
+          "x": 8000,
+          "y": 0,
+          "w": 1800,
+          "h": 36.400001525878906
+        },
+        {
+          "id": "61:251",
+          "name": "A6 标题",
+          "type": "TEXT",
+          "x": 10000,
+          "y": 0,
+          "w": 1800,
+          "h": 36.400001525878906
+        }
+      ]
+    },
+    {
+      "id": "1:4",
+      "name": "3 流程",
+      "children": [
+        {
+          "id": "91:336",
+          "name": "流程 1 · 动态 Discuss → 聊天",
+          "type": "FRAME",
+          "x": 0,
+          "y": 0,
+          "w": 1280,
+          "h": 500
+        },
+        {
+          "id": "91:876",
+          "name": "流程 2 · 点子 → 执行 → 产物",
+          "type": "FRAME",
+          "x": 0,
+          "y": 560,
+          "w": 1920,
+          "h": 500
+        },
+        {
+          "id": "91:1609",
+          "name": "流程 3 · 定时任务",
+          "type": "FRAME",
+          "x": 0,
+          "y": 1120,
+          "w": 2560,
+          "h": 500
+        },
+        {
+          "id": "91:2784",
+          "name": "流程 4 · 审批",
+          "type": "FRAME",
+          "x": 0,
+          "y": 1680,
+          "w": 1920,
+          "h": 500
+        },
+        {
+          "id": "91:3775",
+          "name": "流程 5 · 登录与本地模式",
+          "type": "FRAME",
+          "x": 0,
+          "y": 2240,
+          "w": 1920,
+          "h": 500
+        }
+      ]
+    }
+  ],
+  "macOS": {
+    "m1": {
+      "id": "20:2",
+      "name": "M1 聊天",
+      "w": 1440,
+      "h": 900
+    },
+    "navigation": {
+      "id": "20:6",
+      "name": "Navigation - 主导航",
+      "type": "FRAME",
+      "x": 0,
+      "y": 0,
+      "w": 76,
+      "h": 900,
+      "layoutMode": "VERTICAL",
+      "itemSpacing": 6,
+      "padding": {
+        "top": 16,
+        "right": 0,
+        "bottom": 16,
+        "left": 0
+      },
+      "fills": [
+        {
+          "type": "SOLID",
+          "visible": true,
+          "opacity": 1,
+          "blendMode": "NORMAL",
+          "color": {
+            "r": 0.9490196108818054,
+            "g": 0.9490196108818054,
+            "b": 0.9490196108818054
+          },
+          "boundVariables": {}
+        }
+      ],
+      "children": [
+        {
+          "id": "20:59",
+          "name": "Container:margin",
+          "type": "FRAME",
+          "x": 19.5,
+          "y": 16,
+          "w": 36,
+          "h": 48,
+          "layoutMode": "VERTICAL",
+          "itemSpacing": 0,
+          "padding": {
+            "top": 0,
+            "right": 0,
+            "bottom": 12,
+            "left": 0
+          },
+          "fills": []
+        },
+        {
+          "id": "20:15",
+          "name": "Button",
+          "type": "FRAME",
+          "x": 7.5,
+          "y": 70,
+          "w": 60,
+          "h": 55,
+          "layoutMode": "VERTICAL",
+          "itemSpacing": 2,
+          "padding": {
+            "top": 8,
+            "right": 0,
+            "bottom": 6,
+            "left": 0
+          },
+          "fills": [
+            {
+              "type": "SOLID",
+              "visible": true,
+              "opacity": 0.05000000074505806,
+              "blendMode": "NORMAL",
+              "color": {
+                "r": 0,
+                "g": 0,
+                "b": 0
+              },
+              "boundVariables": {}
+            }
+          ]
+        },
+        {
+          "id": "20:21",
+          "name": "Button",
+          "type": "FRAME",
+          "x": 7.5,
+          "y": 131,
+          "w": 60,
+          "h": 55,
+          "layoutMode": "VERTICAL",
+          "itemSpacing": 2,
+          "padding": {
+            "top": 8,
+            "right": 0,
+            "bottom": 6,
+            "left": 0
+          },
+          "fills": []
+        },
+        {
+          "id": "20:27",
+          "name": "Button",
+          "type": "FRAME",
+          "x": 7.5,
+          "y": 192,
+          "w": 60,
+          "h": 55,
+          "layoutMode": "VERTICAL",
+          "itemSpacing": 2,
+          "padding": {
+            "top": 8,
+            "right": 0,
+            "bottom": 6,
+            "left": 0
+          },
+          "fills": []
+        },
+        {
+          "id": "20:32",
+          "name": "Button",
+          "type": "FRAME",
+          "x": 7.5,
+          "y": 253,
+          "w": 60,
+          "h": 55,
+          "layoutMode": "VERTICAL",
+          "itemSpacing": 2,
+          "padding": {
+            "top": 8,
+            "right": 0,
+            "bottom": 6,
+            "left": 0
+          },
+          "fills": []
+        },
+        {
+          "id": "20:37",
+          "name": "Button",
+          "type": "FRAME",
+          "x": 7.5,
+          "y": 314,
+          "w": 60,
+          "h": 55,
+          "layoutMode": "VERTICAL",
+          "itemSpacing": 2,
+          "padding": {
+            "top": 8,
+            "right": 0,
+            "bottom": 6,
+            "left": 0
+          },
+          "fills": []
+        },
+        {
+          "id": "20:47",
+          "name": "Container",
+          "type": "FRAME",
+          "x": 37.49995040893555,
+          "y": 375,
+          "w": 0.00009999999747378752,
+          "h": 389.0000305175781,
+          "layoutMode": "NONE",
+          "itemSpacing": 0,
+          "padding": {
+            "top": 0,
+            "right": 0,
+            "bottom": 0,
+            "left": 0
+          },
+          "fills": []
+        },
+        {
+          "id": "20:48",
+          "name": "Button - 快速切换（⌘K）",
+          "type": "FRAME",
+          "x": 7.5,
+          "y": 770,
+          "w": 60,
+          "h": 53,
+          "layoutMode": "VERTICAL",
+          "itemSpacing": 2,
+          "padding": {
+            "top": 8,
+            "right": 0,
+            "bottom": 6,
+            "left": 0
+          },
+          "fills": []
+        },
+        {
+          "id": "20:54",
+          "name": "Button",
+          "type": "FRAME",
+          "x": 7.5,
+          "y": 829,
+          "w": 60,
+          "h": 55,
+          "layoutMode": "VERTICAL",
+          "itemSpacing": 2,
+          "padding": {
+            "top": 8,
+            "right": 0,
+            "bottom": 6,
+            "left": 0
+          },
+          "fills": []
+        }
+      ]
+    },
+    "settingsButton": {
+      "id": "20:54",
+      "name": "Button",
+      "type": "FRAME",
+      "w": 60,
+      "h": 55,
+      "fills": [],
+      "text": "",
+      "children": [
+        {
+          "id": "20:55",
+          "name": "Icon",
+          "type": "FRAME",
+          "w": 22,
+          "h": 22,
+          "fills": [],
+          "text": "",
+          "children": [
+            {
+              "id": "20:56",
+              "name": "Vector",
+              "type": "VECTOR",
+              "w": 16.5,
+              "h": 16.5,
+              "fills": [],
+              "text": "",
+              "children": []
+            }
+          ]
+        },
+        {
+          "id": "20:58",
+          "name": "设置",
+          "type": "TEXT",
+          "w": 22,
+          "h": 17,
+          "fills": [
+            {
+              "type": "SOLID",
+              "visible": true,
+              "opacity": 0.5899999737739563,
+              "blendMode": "NORMAL",
+              "color": {
+                "r": 0,
+                "g": 0.01568627543747425,
+                "b": 0.03529411926865578
+              },
+              "boundVariables": {}
+            }
+          ],
+          "text": "设置",
+          "fontSize": 11,
+          "fontName": {
+            "family": "Inter",
+            "style": "Regular",
+            "variationSettings": {
+              "wght": 400,
+              "slnt": 0
+            }
+          },
+          "children": []
+        }
+      ]
+    }
+  },
+  "android": {
+    "a1": {
+      "id": "45:2",
+      "name": "A1 聊天",
+      "w": 412,
+      "h": 915
+    },
+    "topBar": {
+      "id": "45:5",
+      "name": "顶部栏",
+      "type": "FRAME",
+      "w": 412,
+      "h": 72,
+      "layoutMode": "NONE",
+      "itemSpacing": 0,
+      "padding": {
+        "top": 14,
+        "right": 14,
+        "bottom": 14,
+        "left": 14
+      },
+      "fills": [],
+      "children": [
+        {
+          "id": "45:6",
+          "name": "菜单按钮",
+          "type": "FRAME",
+          "w": 46,
+          "h": 46,
+          "fills": [
+            {
+              "type": "SOLID",
+              "visible": true,
+              "opacity": 1,
+              "blendMode": "NORMAL",
+              "color": {
+                "r": 1,
+                "g": 1,
+                "b": 1
+              },
+              "boundVariables": {}
+            }
+          ],
+          "text": "",
+          "children": [
+            {
+              "id": "45:7",
+              "name": "菜单图标",
+              "type": "TEXT",
+              "w": 46,
+              "h": 28.600000381469727,
+              "fills": [
+                {
+                  "type": "SOLID",
+                  "visible": true,
+                  "opacity": 1,
+                  "blendMode": "NORMAL",
+                  "color": {
+                    "r": 0.06666667014360428,
+                    "g": 0.06666667014360428,
+                    "b": 0.07058823853731155
+                  },
+                  "boundVariables": {}
+                }
+              ],
+              "text": "☰",
+              "fontSize": 22,
+              "fontName": {
+                "family": "Noto Sans SC",
+                "style": "Bold",
+                "variationSettings": {
+                  "wght": 700
+                }
+              },
+              "children": []
+            }
+          ]
+        },
+        {
+          "id": "45:8",
+          "name": "Muse 标识",
+          "type": "FRAME",
+          "w": 74,
+          "h": 70,
+          "fills": [],
+          "text": "",
+          "children": [
+            {
+              "id": "45:9",
+              "name": "Muse 头像",
+              "type": "RECTANGLE",
+              "w": 40,
+              "h": 40,
+              "fills": [
+                {
+                  "type": "SOLID",
+                  "visible": true,
+                  "opacity": 1,
+                  "blendMode": "NORMAL",
+                  "color": {
+                    "r": 0.9372549057006836,
+                    "g": 0.8980392217636108,
+                    "b": 0.8352941274642944
+                  },
+                  "boundVariables": {}
+                }
+              ],
+              "text": "",
+              "children": []
+            },
+            {
+              "id": "45:10",
+              "name": "Muse 表情",
+              "type": "TEXT",
+              "w": 36,
+              "h": 16,
+              "fills": [
+                {
+                  "type": "SOLID",
+                  "visible": true,
+                  "opacity": 1,
+                  "blendMode": "NORMAL",
+                  "color": {
+                    "r": 0.06666667014360428,
+                    "g": 0.06666667014360428,
+                    "b": 0.07058823853731155
+                  },
+                  "boundVariables": {}
+                }
+              ],
+              "text": "•ᴗ•",
+              "fontSize": 12,
+              "fontName": {
+                "family": "Noto Sans SC",
+                "style": "Medium",
+                "variationSettings": {
+                  "wght": 500
+                }
+              },
+              "children": []
+            },
+            {
+              "id": "45:11",
+              "name": "标题胶囊",
+              "type": "RECTANGLE",
+              "w": 74,
+              "h": 25,
+              "fills": [
+                {
+                  "type": "SOLID",
+                  "visible": true,
+                  "opacity": 1,
+                  "blendMode": "NORMAL",
+                  "color": {
+                    "r": 1,
+                    "g": 1,
+                    "b": 1
+                  },
+                  "boundVariables": {}
+                }
+              ],
+              "text": "",
+              "children": []
+            },
+            {
+              "id": "45:12",
+              "name": "页面标题",
+              "type": "TEXT",
+              "w": 74,
+              "h": 18.200000762939453,
+              "fills": [
+                {
+                  "type": "SOLID",
+                  "visible": true,
+                  "opacity": 1,
+                  "blendMode": "NORMAL",
+                  "color": {
+                    "r": 0.06666667014360428,
+                    "g": 0.06666667014360428,
+                    "b": 0.07058823853731155
+                  },
+                  "boundVariables": {}
+                }
+              ],
+              "text": "Muse",
+              "fontSize": 14,
+              "fontName": {
+                "family": "Noto Sans SC",
+                "style": "Bold",
+                "variationSettings": {
+                  "wght": 700
+                }
+              },
+              "children": []
+            }
+          ]
+        },
+        {
+          "id": "45:13",
+          "name": "设置按钮",
+          "type": "FRAME",
+          "w": 46,
+          "h": 46,
+          "fills": [
+            {
+              "type": "SOLID",
+              "visible": true,
+              "opacity": 1,
+              "blendMode": "NORMAL",
+              "color": {
+                "r": 1,
+                "g": 1,
+                "b": 1
+              },
+              "boundVariables": {}
+            }
+          ],
+          "text": "",
+          "children": [
+            {
+              "id": "45:14",
+              "name": "设置图标",
+              "type": "TEXT",
+              "w": 46,
+              "h": 32.5,
+              "fills": [
+                {
+                  "type": "SOLID",
+                  "visible": true,
+                  "opacity": 1,
+                  "blendMode": "NORMAL",
+                  "color": {
+                    "r": 0.06666667014360428,
+                    "g": 0.06666667014360428,
+                    "b": 0.07058823853731155
+                  },
+                  "boundVariables": {}
+                }
+              ],
+              "text": "⚙",
+              "fontSize": 25,
+              "fontName": {
+                "family": "Noto Sans SC",
+                "style": "Bold",
+                "variationSettings": {
+                  "wght": 700
+                }
+              },
+              "children": []
+            }
+          ]
+        }
+      ]
+    },
+    "settingsButton": {
+      "id": "45:13",
+      "name": "设置按钮",
+      "type": "FRAME",
+      "w": 46,
+      "h": 46,
+      "fills": [
+        {
+          "type": "SOLID",
+          "visible": true,
+          "opacity": 1,
+          "blendMode": "NORMAL",
+          "color": {
+            "r": 1,
+            "g": 1,
+            "b": 1
+          },
+          "boundVariables": {}
+        }
+      ],
+      "text": "",
+      "children": [
+        {
+          "id": "45:14",
+          "name": "设置图标",
+          "type": "TEXT",
+          "w": 46,
+          "h": 32.5,
+          "fills": [
+            {
+              "type": "SOLID",
+              "visible": true,
+              "opacity": 1,
+              "blendMode": "NORMAL",
+              "color": {
+                "r": 0.06666667014360428,
+                "g": 0.06666667014360428,
+                "b": 0.07058823853731155
+              },
+              "boundVariables": {}
+            }
+          ],
+          "text": "⚙",
+          "fontSize": 25,
+          "fontName": {
+            "family": "Noto Sans SC",
+            "style": "Bold",
+            "variationSettings": {
+              "wght": 700
+            }
+          },
+          "children": []
+        }
+      ]
+    }
+  },
+  "components": {
+    "id": "85:2",
+    "name": "D 组件",
+    "children": [
+      {
+        "id": "103:245",
+        "name": "D 组件",
+        "type": "TEXT",
+        "w": 94,
+        "h": 38
+      },
+      {
+        "id": "103:246",
+        "name": "组 · 导航与输入",
+        "type": "FRAME",
+        "layoutMode": "VERTICAL",
+        "w": 1520,
+        "h": 1306
+      },
+      {
+        "id": "103:261",
+        "name": "组 · 聊天消息",
+        "type": "FRAME",
+        "layoutMode": "VERTICAL",
+        "w": 1520,
+        "h": 801.8499755859375
+      },
+      {
+        "id": "103:276",
+        "name": "组 · 审批与任务",
+        "type": "FRAME",
+        "layoutMode": "VERTICAL",
+        "w": 1520,
+        "h": 587
+      },
+      {
+        "id": "103:288",
+        "name": "组 · 动态与点子",
+        "type": "FRAME",
+        "layoutMode": "VERTICAL",
+        "w": 1520,
+        "h": 480
+      },
+      {
+        "id": "103:300",
+        "name": "组 · 目标与定时任务",
+        "type": "FRAME",
+        "layoutMode": "VERTICAL",
+        "w": 1520,
+        "h": 462
+      },
+      {
+        "id": "103:312",
+        "name": "组 · 产物与状态",
+        "type": "FRAME",
+        "layoutMode": "VERTICAL",
+        "w": 1520,
+        "h": 1048.5
+      },
+      {
+        "id": "103:324",
+        "name": "组 · Android",
+        "type": "FRAME",
+        "layoutMode": "VERTICAL",
+        "w": 1520,
+        "h": 232
+      }
+    ]
+  },
+  "sample": {
+    "id": "103:249",
+    "name": "格 · 导航栏 / 侧边",
+    "type": "FRAME",
+    "layoutMode": "VERTICAL",
+    "padding": {
+      "top": 24,
+      "right": 24,
+      "bottom": 20,
+      "left": 24
+    },
+    "fills": [
+      {
+        "type": "SOLID",
+        "visible": true,
+        "opacity": 1,
+        "blendMode": "NORMAL",
+        "color": {
+          "r": 0.9529411792755127,
+          "g": 0.95686274766922,
+          "b": 0.9607843160629272
+        },
+        "boundVariables": {}
+      }
+    ],
+    "text": "",
+    "children": [
+      {
+        "id": "85:41",
+        "name": "导航栏 / 侧边",
+        "type": "COMPONENT",
+        "layoutMode": "VERTICAL",
+        "padding": {
+          "top": 16,
+          "right": 0,
+          "bottom": 16,
+          "left": 0
+        },
+        "fills": [
+          {
+            "type": "SOLID",
+            "visible": true,
+            "opacity": 1,
+            "blendMode": "NORMAL",
+            "color": {
+              "r": 0.9490196108818054,
+              "g": 0.9490196108818054,
+              "b": 0.9490196108818054
+            },
+            "boundVariables": {}
+          }
+        ],
+        "text": ""
+      },
+      {
+        "id": "103:250",
+        "name": "导航栏 / 侧边",
+        "type": "TEXT",
+        "padding": {},
+        "fills": [
+          {
+            "type": "SOLID",
+            "visible": true,
+            "opacity": 1,
+            "blendMode": "NORMAL",
+            "color": {
+              "r": 0.06666667014360428,
+              "g": 0.06666667014360428,
+              "b": 0.07058823853731155
+            },
+            "boundVariables": {}
+          }
+        ],
+        "text": "导航栏 / 侧边"
+      },
+      {
+        "id": "103:251",
+        "name": "来源：M1",
+        "type": "TEXT",
+        "padding": {},
+        "fills": [
+          {
+            "type": "SOLID",
+            "visible": true,
+            "opacity": 1,
+            "blendMode": "NORMAL",
+            "color": {
+              "r": 0.41960784792900085,
+              "g": 0.4313725531101227,
+              "b": 0.45098039507865906
+            },
+            "boundVariables": {}
+          }
+        ],
+        "text": "来源：M1"
+      }
+    ]
+  }
+}

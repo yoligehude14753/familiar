@@ -1,0 +1,154 @@
+[
+ {
+  "role": "assistant",
+  "text": "灵感库示例：销售录音教练\n附件是一通少儿编程课程顾问回访电话的带说话人时间戳转写 call.srt（被评人标签「顾问」，另一方「家长」）和机构回访手册 course-brief.md（虚构机构）。请按销售录音教练技能复盘：先用技能自带的 scripts/review_call.py 计算指标，再按手册的开场、需求挖掘、异议处理、促成收尾四项各打 1 至 5 分，每项给出 cue_id、说话人和逐字原话证据及手册原文依据，写三处下次能直接说出口的改法和一个练习重点，并用脚本带 --assessment 和 --handbook 校验引用，输出到 outputs/a138-review.json。产出两个文件：用 artifact.publish 登记 outputs/a138-review.json（标题含「复盘数据」），用 artifact.create 产出 kind=markdown 的「复盘报告」，按时间点列原话。不要上传录音，不要编手册里没有的折扣、价格或体验课时段。"
+ },
+ {
+  "role": "user",
+  "text": "使用 skills/inspiration_a_138/SKILL.md 执行下面的公开示例。\n附件是一通少儿编程课程顾问回访电话的带说话人时间戳转写 call.srt（被评人标签「顾问」，另一方「家长」）和机构回访手册 course-brief.md（虚构机构）。请按销售录音教练技能复盘：先用技能自带的 scripts/review_call.py 计算指标，再按手册的开场、需求挖掘、异议处理、促成收尾四项各打 1 至 5 分，每项给出 cue_id、说话人和逐字原话证据及手册原文依据，写三处下次能直接说出口的改法和一个练习重点，并用脚本带 --assessment 和 --handbook 校验引用，输出到 outputs/a138-review.json。产出两个文件：用 artifact.publish 登记 outputs/a138-review.json（标题含「复盘数据」），用 artifact.create 产出 kind=markdown 的「复盘报告」，按时间点列原话。不要上传录音，不要编手册里没有的折扣、价格或体验课时段。\n验收要求：scripts/accept.py 独立解析 fixtures/call.srt 复算全部指标并核对输入哈希，逐条回查每个评分和改法的 cue、说话人、时间和逐字原话及手册原文，检查四个维度分数不超过违规上限且引用真实失误段，改法不含违规承诺或手册外事实，Markdown 报告含各维度时间点原话、三处改法、练习重点、指标和边界声明。\n限制：只使用附件转写和手册，不补充材料外的客户需求、折扣、价格或课位；不做音频转写，不上传录音，不联系家长，不写入任何外部账号或通话系统；单通辅导不作员工绩效结论"
+ },
+ {
+  "role": "assistant",
+  "text": ""
+ },
+ {
+  "role": "tool",
+  "text": "{\"path\": \"skills/inspiration_a_138/SKILL.md\", \"lines\": \"1-31/31\", \"content\": \"# 销售录音教练\\n\\n按当前转写和业务手册复盘一通销售或回访电话，给出带时间点和原话的逐维评分、三处下次能直接说出口的改法和一个练习重点。\\n\\n## 确认输入与评分口径\\n\\n接收获授权的 SRT 转写和当前业务手册，明确被评人与另一方的说话人标签。查阅 references/work-contract.json。要求每个字幕段有递增编号、有效时点和说话人，重叠语音必须先人工对齐，不能静默重复计时。评分维度和分值范围以手册为准，手册没写评分维度或无法定位原话的维度停止评分。仅有录音而没有转写时报告缺项，不编造转写，不上传录音。\\n\\n## 计算指标\\n\\n先运行 `python3 -I skills/inspiration_a_138/scripts/review_call.py --srt 转写.srt --speaker 被评人标签 --other 另一方标签 --output 工作目录/metrics.json`，路径用附件的实际路径。脚本按当前文件计算 cue 数、双方字幕时长、被评人问号数、说话占比和最长连续发言。时长是字幕时长估计，不是声学测量。问号数是标点计数，不代表问到了需求。之后报告里的数字一律取自脚本输出，不手算、不改写。\\n\\n## 逐维评分并写改法\\n\\n逐段通读转写和手册，按手册的每个维度给 1 至 5 分。打分前逐条对照手册规则找违反点，例如对方说不方便时有没有约回电、推荐前有没有问清年级年龄基础兴趣时间和决策人、推荐的课程是否符合手册写的适龄、有没有承诺手册不允许的折扣、异议有没有先复述确认、收尾有没有约定具体下一步。违反手册明确规则的维度不得给 3 分以上。家长透露的年龄年级要和手册的课程适龄逐项核对，不适龄的推荐要在理由里写明。\\n\\n写一个 assessment JSON，包含 rubric、scores、fixes、practice_focus。scores 每项包含 dimension、score、reason、handbook_quote、evidence。fixes 恰好三项，各含 replacement、reason、handbook_quote、evidence。evidence 为对象数组，每个对象含 cue_id（整数）、speaker（原标签）、quote（该字幕的连续原文片段，逐字复制）。handbook_quote 必须是手册里逐字复制的连续片段。改法写成下次能直接说出口的话，不复述原通话里的违规承诺，不编手册没有的价格、折扣、课位或体验课时段，只用手册已有的事实。\\n\\n然后运行 `python3 -I skills/inspiration_a_138/scripts/review_call.py --srt 转写.srt --speaker 被评人标签 --other 另一方标签 --handbook 手册 --assessment 工作目录/assessment.json --output outputs/a138-review.json`。输出路径必须区别于输入。脚本退出码为 2 时读出错信息，修正引用后重跑，直到 status 为 assessment_evidence_checked。\\n\\n## 交付与核验\\n\\n用 artifact.publish 把 outputs/a138-review.json 登记为产物，标题含「复盘数据」。再用 artifact.create 产出 kind=markdown 的复盘报告，标题含「复盘报告」。报告先列指标，写明说话占比百分比、被评人问号个数和最长连续发言秒数，然后每个维度一节，写分数、理由、手册依据，并按 `[mm:ss] 说话人：「原话」` 的格式列出全部证据，时间点取该字幕开始时间。接着逐字列出三处改法和一个练习重点。报告要写明证据只来自转写、未听音频核对，单通辅导不构成员工绩效结论。把工具返回的 embed_token 原样写进回复。\\n\\n## Available connectors\\n\\n使用当前会话提供的本地转写和手册，无需连接通话系统。仅有录音时先使用已授权的转写工具取得带说话人的时间戳，未接入 ASR 就报告缺项，不自动上传录音。\\n\\n## Alternatives for better results\\n\\n补充获授权且人工核听过的分轨录音、明确的评分锚点和完整业务手册，可改善说话时长与评分可靠性。提供多通同口径录音才能比较变化，连接真实通话系统需要另行授权。\"}"
+ },
+ {
+  "role": "tool",
+  "text": "<<<外部内容 id=\"46e8edef\">>>\n来源：文件\n{\"path\": \"uploads/inspiration/upl_79e129f438a8-call.srt\", \"lines\": \"1-204/204\", \"content\": \"1\\n00:00:00,400 --> 00:00:03,486\\n顾问：喂，您好，请问是陈女士吗？\\n\\n2\\n00:00:04,086 --> 00:00:05,960\\n家长：对，我是，哪位？\\n\\n3\\n00:00:06,560 --> 00:00:11,241\\n顾问：陈女士您好，我是星码少儿编程的课程顾问小林。\\n\\n4\\n00:00:11,491 --> 00:00:17,585\\n顾问：您前天在我们公众号上留了信息，想了解孩子学编程的事，对吧？\\n\\n5\\n00:00:18,185 --> 00:00:19,245\\n家长：哦，对对。\\n\\n6\\n00:00:19,495 --> 00:00:24,023\\n家长：不过我现在在外面办事，你简单说一下就行。\\n\\n7\\n00:00:24,623 --> 00:00:28,589\\n顾问：好的好的，那我给您详细介绍一下我们星码。\\n\\n8\\n00:00:28,839 --> 00:00:33,654\\n顾问：我们星码是二零一六年成立的，在本市一共有六个校区。\\n\\n9\\n00:00:33,904 --> 00:00:43,272\\n顾问：课程体系分三个阶段，第一阶段是图形化编程，第二阶段是 Python 编程，第三阶段是信息学竞赛方向。\\n\\n10\\n00:00:43,522 --> 00:00:50,304\\n顾问：我们的老师全部是计算机相关专业毕业的，而且都要经过三轮考核才能上岗。\\n\\n11\\n00:00:50,554 --> 00:00:56,217\\n顾问：我们是小班教学，一个班最多八个孩子，老师能照顾到每一个孩子。\\n\\n12\\n00:00:56,467 --> 00:01:05,105\\n顾问：学编程对孩子的好处真的非常多，可以锻炼逻辑思维，可以提高专注力，还能培养解决问题的能力。\\n\\n13\\n00:01:05,355 --> 00:01:11,322\\n顾问：而且现在很多学校都很重视信息科技，以后升学也是一个加分项。\\n\\n14\\n00:01:11,572 --> 00:01:17,106\\n顾问：我们每学期还会办作品展，孩子做的作品可以展示给家长看。\\n\\n15\\n00:01:17,356 --> 00:01:22,677\\n顾问：总之，我们星码在课程、师资、服务这几块都是做得非常好的。\\n\\n16\\n00:01:23,277 --> 00:01:24,942\\n家长：嗯，听着挺好的。\\n\\n17\\n00:01:25,542 --> 00:01:30,079\\n顾问：对，所以我特别推荐您给孩子报我们的 Python 入门班。\\n\\n18\\n00:01:30,679 --> 00:01:31,205\\n家长：Python？\\n\\n19\\n00:01:31,455 --> 00:01:33,063\\n家长：那个会不会太难了？\\n\\n20\\n00:01:33,663 --> 00:01:38,616\\n顾问：不会的不会的，我们老师讲得很简单，孩子都能听懂的。\\n\\n21\\n00:01:39,216 --> 00:01:40,823\\n家长：那一周上几次课？\\n\\n22\\n00:01:41,423 --> 00:01:45,533\\n顾问：一周一次，一次九十分钟，周六周日都有班。\\n\\n23\\n00:01:46,133 --> 00:01:50,532\\n家长：周末啊，周末我们已经有两个班了，时间挺紧的。\\n\\n24\\n00:01:51,132 --> 00:01:55,706\\n顾问：没关系的，我们周末班次很多，肯定能排得开。\\n\\n25\\n00:01:56,306 --> 00:01:57,423\\n家长：校区在哪儿？\\n\\n26\\n00:01:57,673 --> 00:01:58,989\\n家长：我们住在城东。\\n\\n27\\n00:01:59,589 --> 00:02:05,598\\n顾问：城东有的，我们城东校区就在万象广场三楼，交通很方便的。\\n\\n28\\n00:02:06,198 --> 00:02:08,579\\n家长：上课的时候家长要陪着吗？\\n\\n29\\n00:02:09,179 --> 00:02:12,340\\n顾问：不用陪的，家长可以在休息区等。\\n\\n30\\n00:02:12,590 --> 00:02:23,708\\n顾问：我们的休息区很大，有沙发，有饮料，还有免费的无线网络，很多家长就在那边办公，环境真的很好，家长都说很舒服。\\n\\n31\\n00:02:24,308 --> 00:02:25,704\\n家长：哦，那还行。\\n\\n32\\n00:02:25,954 --> 00:02:30,591\\n家长：我儿子在家特别喜欢拼乐高，一拼就是一下午。\\n\\n33\\n00:02:31,191 --> 00:02:32,485\\n顾问：那挺好的。\\n\\n34\\n00:02:32,735 --> 00:02:34,973\\n顾问：那我跟您说一下价格吧。\\n\\n35\\n00:02:35,573 --> 00:02:36,624\\n家长：嗯，你说。\\n\\n36\\n00:02:37,224 --> 00:02:43,552\\n顾问：Python 入门班一期四十八节课，六千八百八十元，平均一节课一百四十多。\\n\\n37\\n00:02:44,152 --> 00:02:46,328\\n家长：六千八啊，这有点贵了。\\n\\n38\\n00:02:46,928 --> 00:02:55,353\\n顾问：陈女士，您看这样，我这边可以帮您申请一个特别优惠，给您打个九折，六千一百九十二元。\\n\\n39\\n00:02:55,603 --> 00:03:00,108\\n顾问：这个折扣是我专门给您争取的，一般家长是拿不到的。\\n\\n40\\n00:03:00,708 --> 00:03:02,593\\n家长：倒也不全是钱的事。\\n\\n41\\n00:03:02,843 --> 00:03:05,894\\n家长：主要是我也不知道他会不会喜欢。\\n\\n42\\n00:03:06,494 --> 00:03:12,717\\n顾问：您放心，孩子都特别喜欢我们的课，到现在还没有哪个孩子说不喜欢的。\\n\\n43\\n00:03:13,317 --> 00:03:16,559\\n家长：他现在才上二年级，坐不太住。\\n\\n44\\n00:03:17,159 --> 00:03:21,941\\n顾问：二年级完全没问题的，我们班上二年级的孩子也很多。\\n\\n45\\n00:03:22,541 --> 00:03:25,437\\n家长：那我回去跟他爸爸商量一下吧。\\n\\n46\\n00:03:26,037 --> 00:03:34,190\\n顾问：陈女士，其实学编程对孩子真的很好，逻辑思维、专注力都能提高，以后升学也是加分项。\\n\\n47\\n00:03:34,440 --> 00:03:38,950\\n顾问：您跟孩子爸爸商量的时候，可以把这些跟他说一说。\\n\\n48\\n00:03:39,550 --> 00:03:40,426\\n家长：嗯，好。\\n\\n49\\n00:03:41,026 --> 00:03:45,953\\n顾问：好的好的，那您先考虑考虑，有什么问题随时联系我。\\n\\n50\\n00:03:46,553 --> 00:03:48,169\\n家长：行，那先这样。\\n\\n51\\n00:03:48,769 --> 00:03:50,912\\n顾问：好的，陈女士再见。\\n\"}\n<<<外部内容结束 id=\"46e8edef\">>>"
+ },
+ {
+  "role": "tool",
+  "text": "<<<外部内容 id=\"a4a45fe6\">>>\n来源：文件\n{\"path\": \"uploads/inspiration/upl_707453c0bbc4-course-brief.md\", \"lines\": \"1-33/33\", \"content\": \"# 星码少儿编程 · 课程顾问回访手册（城东校区，2026 秋季版）\\n\\n> 虚构机构，内部培训用。课程顾问回访线上留资家长前必读。\\n\\n## 课程与适龄\\n\\n| 课程 | 适合 | 课次 | 价格 | 备注 |\\n|---|---|---|---|---|\\n| 图形化启蒙班（Scratch） | 6–9 岁，一到三年级 | 48 节，每周 1 次，每次 60 分钟 | 5,280 元 | 乐高机器人搭建穿插其中，适合坐不住的低年级孩子 |\\n| Python 入门班 | 10 岁以上，四年级及以上 | 48 节，每周 1 次，每次 90 分钟 | 6,880 元 | 需要会打字，有图形化基础更好 |\\n| 信息学竞赛预备班 | 五年级以上，Python 结课 | 64 节 | 9,600 元 | 需入班测试 |\\n| 体验课 | 所有新生 | 1 节，60 分钟 | 49 元 | 课后老师当面给家长讲孩子表现，体验后再决定报哪个班 |\\n\\n上课时间：周六、周日全天，周三、周五 18:30–19:30 有图形化启蒙的工作日晚班。\\n城东校区：万象广场三楼，家长休息区可等候。\\n\\n## 价格与优惠规则\\n\\n- 唯一可用的优惠是「体验课后 7 天内报名减 300 元」。\\n- 顾问没有打折权限，不得口头承诺折扣。特殊情况需校区主管王老师审批。\\n- 家长嫌贵时，先弄清是预算问题还是不确定值不值，优先用体验课让孩子先试。\\n\\n## 回访电话五步\\n\\n1. 开场：报机构和姓名，确认对方现在方便说话；不方便就约一个具体回电时间。\\n2. 需求挖掘：至少问清孩子年级和年龄、有没有编程或相关基础、兴趣（乐高、游戏、数学等）、每周能空出的时间、谁来做决定。用开放式问题，让家长多说。\\n3. 推荐：根据年龄和兴趣推荐课程，讲一两个和这个孩子相关的好处，不背整套介绍。\\n4. 异议处理：先复述确认家长的顾虑，再回应。常见顾虑是「贵」「孩子不一定喜欢」「时间排不开」「要和家人商量」。\\n5. 收尾：约定具体的下一步，例如体验课的日期和时段，或下次回电的时间；需要另一位家长参与的，邀请一起来体验课。\\n\\n## 复盘要求\\n\\n新人入职第一个月，每通回访电话录音都要复盘，按开场、需求挖掘、异议处理、促成收尾四项各打 1–5 分，交给王老师。问题要带时间点和原话，改法要写成下次能直接说出口的话。\"}\n<<<外部内容结束 id=\"a4a45fe6\">>>"
+ },
+ {
+  "role": "assistant",
+  "text": ""
+ },
+ {
+  "role": "tool",
+  "text": "{\"path\": \"skills/inspiration_a_138/references/work-contract.json\", \"lines\": \"1-10/10\", \"content\": \"{\\n  \\\"id\\\": \\\"a-138\\\",\\n  \\\"one_job\\\": \\\"按时间点复盘销售或试讲录音\\\",\\n  \\\"entrypoint\\\": \\\"scripts/review_call.py\\\",\\n  \\\"inputs\\\": {\\\"srt\\\": \\\"UTF-8 SRT；递增cue编号、非重叠时点和两方 speaker:text\\\", \\\"speaker\\\": \\\"被评人标签\\\", \\\"other\\\": \\\"另一方标签\\\", \\\"handbook\\\": \\\"当前业务手册原文\\\", \\\"assessment\\\": {\\\"rubric\\\": [\\\"当前评分维度\\\"], \\\"scores\\\": [{\\\"dimension\\\": \\\"rubric中的维度\\\", \\\"score\\\": \\\"1..5整数\\\", \\\"reason\\\": \\\"根据当前原话与目标解释\\\", \\\"handbook_quote\\\": \\\"手册精确子串\\\", \\\"evidence\\\": [{\\\"cue_id\\\": \\\"SRT编号整数\\\", \\\"speaker\\\": \\\"原标签\\\", \\\"quote\\\": \\\"该字幕精确子串\\\"}]}], \\\"fixes\\\": \\\"三项，每项含replacement/reason/handbook_quote/evidence\\\", \\\"practice_focus\\\": \\\"一个练习重点\\\"}},\\n  \\\"outputs\\\": [\\\"当前转写时长和问号统计\\\", \\\"每项带cue、说话人、原话及时间点的评分和三处改法\\\", \\\"明确区分metrics_only与assessment_evidence_checked\\\"],\\n  \\\"acceptance\\\": [\\\"每个评分维度恰好一项\\\", \\\"精确原话与手册引用均能回查\\\", \\\"空转写、未知说话人、缺维度或引用不匹配时退出2\\\", \\\"建议不编客户需求、折扣或课位\\\"],\\n  \\\"boundaries\\\": [\\\"不生成转写、不上传录音、不固化历史评分\\\", \\\"字幕时长并非声学测量，问号数不等于需求问题数\\\", \\\"引用校验不证明判断正确，需审阅；单通辅导不等于绩效结论\\\"],\\n  \\\"fixture_policy\\\": \\\"仅读取已存在且允许本地复核的历史转写；不复制未核权音频或以历史GIF作为运行证据。缺完整许可保持fixture:null、blocked。\\\"\\n}\"}"
+ },
+ {
+  "role": "tool",
+  "text": "{\"path\": \"skills/inspiration_a_138/scripts/review_call.py\", \"lines\": \"1-122/122\", \"content\": \"# Compute timestamped call metrics and validate a current assessment against exact cues.\\n# Run: python3 -I review_call.py --srt INPUT --speaker NAME --other NAME --output OUTPUT [--assessment JSON --handbook FILE]\\n# Requires Python 3 standard library; speaker-labelled SRT and authorized current materials.\\nimport argparse\\nimport hashlib\\nimport json\\nimport re\\nfrom pathlib import Path\\n\\n\\ndef timestamp(value):\\n    m = re.fullmatch(r'(\\\\d{2,}):([0-5]\\\\d):([0-5]\\\\d)[,.](\\\\d{3})', value)\\n    if not m:\\n        raise ValueError('invalid timestamp: ' + value)\\n    h, minute, sec, ms = map(int, m.groups())\\n    return h * 3600 + minute * 60 + sec + ms / 1000\\n\\n\\ndef parse_srt(text, speakers):\\n    if len(set(speakers)) != 2 or not all(speakers):\\n        raise ValueError('two distinct speaker labels required')\\n    cues = []\\n    for block in re.split(r'\\\\n\\\\s*\\\\n', text.lstrip('﻿').strip()):\\n        lines = block.strip().splitlines()\\n        if len(lines) < 3 or not lines[0].isdigit():\\n            raise ValueError('empty or malformed SRT cue')\\n        times = re.fullmatch(r'(\\\\S+)\\\\s+-->\\\\s+(\\\\S+)', lines[1])\\n        if not times:\\n            raise ValueError('invalid cue interval')\\n        start, end = map(timestamp, times.groups())\\n        body = ' '.join(lines[2:])\\n        label = re.match(r'^([^：:]+)[：:]\\\\s*(.+)$', body)\\n        if not label or label[1] not in speakers:\\n            raise ValueError('missing or unknown speaker')\\n        idx = int(lines[0])\\n        if end <= start or (cues and (start < cues[-1]['end'] or idx <= cues[-1]['cue_id'])):\\n            raise ValueError('overlapping, unordered or nonpositive cue interval')\\n        cues.append(dict(cue_id=idx, start=start, end=end, speaker=label[1], text=label[2]))\\n    if not cues or any(not any(c['speaker'] == s for c in cues) for s in speakers):\\n        raise ValueError('both speakers must have cues')\\n    return cues\\n\\n\\ndef metrics(cues, speaker, other):\\n    durations = {s: sum(c['end'] - c['start'] for c in cues if c['speaker'] == s) for s in (speaker, other)}\\n    turns, turn = [], []\\n    for cue in cues:\\n        if cue['speaker'] == speaker:\\n            turn.append(cue)\\n        elif turn:\\n            turns.append(turn)\\n            turn = []\\n    if turn:\\n        turns.append(turn)\\n    longest = max(turns, key=lambda t: t[-1]['end'] - t[0]['start'])\\n    return {'cue_count': len(cues), 'speech_seconds': {s: round(v, 1) for s, v in durations.items()},\\n            'reviewed_speaker': speaker, 'talk_ratio': round(durations[speaker] / sum(durations.values()), 3),\\n            'question_marks': sum(c['text'].count('?') + c['text'].count('？') for c in cues if c['speaker'] == speaker),\\n            'longest_turn': {'cue_ids': [c['cue_id'] for c in longest], 'start': longest[0]['start'],\\n                             'end': longest[-1]['end'], 'elapsed_seconds': round(longest[-1]['end'] - longest[0]['start'], 1)},\\n            'method': 'Speech seconds sum cue durations; turn elapsed includes pauses. Question marks are punctuation, not discovery intent. No ASR/audio verification.'}\\n\\n\\ndef validate_assessment(assessment, cues, handbook):\\n    by_id = {c['cue_id']: c for c in cues}\\n    rubric = assessment.get('rubric')\\n    if not isinstance(rubric, list) or not rubric or len(set(rubric)) != len(rubric):\\n        raise ValueError('explicit unique rubric required')\\n    scores = assessment.get('scores', [])\\n    if len(scores) != len(rubric) or {s.get('dimension') for s in scores} != set(rubric):\\n        raise ValueError('score each rubric dimension exactly once')\\n    fixes = assessment.get('fixes', [])\\n    if len(fixes) != 3 or not str(assessment.get('practice_focus', '')).strip():\\n        raise ValueError('three fixes and one practice focus required')\\n    for row in scores + fixes:\\n        evidence = row.get('evidence')\\n        if not isinstance(evidence, list) or not evidence:\\n            raise ValueError('every score and fix needs cue evidence')\\n        for ref in evidence:\\n            cue = by_id.get(ref.get('cue_id'))\\n            if not cue or ref.get('speaker') != cue['speaker'] or not ref.get('quote') or ref['quote'] not in cue['text']:\\n                raise ValueError('quote or speaker does not match cited cue')\\n            ref.update(start=cue['start'], end=cue['end'])\\n        if not row.get('reason') or not row.get('handbook_quote') or row['handbook_quote'] not in handbook:\\n            raise ValueError('exact handbook quote and reason required')\\n        if row in scores and (type(row.get('score')) is not int or not 1 <= row['score'] <= 5):\\n            raise ValueError('score outside 1..5')\\n        if row in fixes and not row.get('replacement'):\\n            raise ValueError('fix requires replacement expression')\\n    return assessment\\n\\n\\ndef main():\\n    p = argparse.ArgumentParser(description=__doc__)\\n    p.add_argument('--srt', required=True)\\n    p.add_argument('--speaker', required=True)\\n    p.add_argument('--other', required=True)\\n    p.add_argument('--assessment')\\n    p.add_argument('--handbook')\\n    p.add_argument('--output', required=True)\\n    args = p.parse_args()\\n    try:\\n        inputs = [Path(args.srt)] + ([Path(args.assessment), Path(args.handbook)] if args.assessment and args.handbook else [])\\n        if Path(args.output).resolve() in [f.resolve() for f in inputs]:\\n            raise ValueError('output must differ from inputs')\\n        if bool(args.assessment) != bool(args.handbook):\\n            raise ValueError('assessment and handbook must be supplied together')\\n        cues = parse_srt(Path(args.srt).read_text(encoding='utf-8-sig'), [args.speaker, args.other])\\n        result = {'status': 'metrics_only', 'metrics': metrics(cues, args.speaker, args.other), 'cues': cues,\\n                  'input_sha256': {f.name: hashlib.sha256(f.read_bytes()).hexdigest() for f in inputs}}\\n        if args.assessment:\\n            result['assessment'] = validate_assessment(json.loads(Path(args.assessment).read_text()), cues, Path(args.handbook).read_text())\\n            result['status'] = 'assessment_evidence_checked'\\n        result['limits'] = ['Human/agent judgment is not independently verified by quote validation.', 'Single-call coaching is not an employee performance conclusion.']\\n        Path(args.output).write_text(json.dumps(result, ensure_ascii=False, indent=2) + '\\\\n')\\n        print(json.dumps({'status': result['status'], 'cue_count': len(cues)}))\\n    except (ValueError, OSError, KeyError, TypeError) as exc:\\n        p.exit(2, 'blocked: ' + str(exc) + '\\\\n')\\n\\n\\nif __name__ == '__main__':\\n    main()\"}"
+ },
+ {
+  "role": "assistant",
+  "text": ""
+ },
+ {
+  "role": "tool",
+  "text": "{\"error\": \"缺少 action\"}"
+ },
+ {
+  "role": "assistant",
+  "text": ""
+ },
+ {
+  "role": "tool",
+  "text": "<<<外部内容 id=\"4bcec3cb\">>>\n来源：文件\n{\"exit_code\": 2, \"cwd\": \".\", \"output\": \"blocked: [Errno 2] No such file or directory: 'tmp/a138-metrics.json'\\n\", \"truncated\": false}\n<<<外部内容结束 id=\"4bcec3cb\">>>"
+ },
+ {
+  "role": "assistant",
+  "text": ""
+ },
+ {
+  "role": "tool",
+  "text": "<<<外部内容 id=\"901a06e2\">>>\n来源：文件\n{\"exit_code\": 0, \"cwd\": \".\", \"output\": \"{\\\"status\\\": \\\"metrics_only\\\", \\\"cue_count\\\": 51}\\n{\\n  \\\"cue_count\\\": 51,\\n  \\\"speech_seconds\\\": {\\n    \\\"顾问\\\": 161.9,\\n    \\\"家长\\\": 44.9\\n  },\\n  \\\"reviewed_speaker\\\": \\\"顾问\\\",\\n  \\\"talk_ratio\\\": 0.783,\\n  \\\"question_marks\\\": 2,\\n  \\\"longest_turn\\\": {\\n    \\\"cue_ids\\\": [\\n      7,\\n      8,\\n      9,\\n      10,\\n      11,\\n      12,\\n      13,\\n      14,\\n      15\\n    ],\\n    \\\"start\\\": 24.623,\\n    \\\"end\\\": 82.677,\\n    \\\"elapsed_seconds\\\": 58.1\\n  },\\n  \\\"method\\\": \\\"Speech seconds sum cue durations; turn elapsed includes pauses. Question marks are punctuation, not discovery intent. No ASR/audio verification.\\\"\\n}\\nsha256: {'upl_79e129f438a8-call.srt': 'bba1abaf7459d455655d0a3b26512871656146de88bf1f2efa10d306447d580e'}\\n\", \"truncated\": false}\n<<<外部内容结束 id=\"901a06e2\">>>"
+ },
+ {
+  "role": "assistant",
+  "text": ""
+ },
+ {
+  "role": "tool",
+  "text": "{\"path\": \"tmp/a138-assessment.json\", \"mode\": \"overwrite\", \"chars\": 3802}"
+ },
+ {
+  "role": "assistant",
+  "text": ""
+ },
+ {
+  "role": "tool",
+  "text": "<<<外部内容 id=\"ce06601a\">>>\n来源：文件\n{\"exit_code\": 0, \"cwd\": \".\", \"output\": \"{\\\"status\\\": \\\"assessment_evidence_checked\\\", \\\"cue_count\\\": 51}\\nexit=0\\n\", \"truncated\": false}\n<<<外部内容结束 id=\"ce06601a\">>>"
+ },
+ {
+  "role": "assistant",
+  "text": ""
+ },
+ {
+  "role": "tool",
+  "text": "{\"exit_code\": 0, \"cwd\": \".\", \"output\": \"status: assessment_evidence_checked\\nsha: {'upl_79e129f438a8-call.srt': 'bba1abaf7459d455655d0a3b26512871656146de88bf1f2efa10d306447d580e', 'a138-assessment.json': '207a71f8b89c11ed9998719d72f6db3cce170234d571cfb0123b255597efecc5', 'upl_707453c0bbc4-course-brief.md': '4531590a9020a8eabd1e54174bcf060e1f3c42c5a5d37cdfe0b1b6ee8d00c7c5'}\\n开场 3 顾问 6.560 我是星码少儿编程的课程顾问小林\\n开场 6 家长 19.495 不过我现在在外面办事，你简单说一下就行\\n开场 7 顾问 24.623 那我给您详细介绍一下我们星码\\n需求挖掘 17 顾问 85.542 所以我特别推荐您给孩子报我们的 Python 入门班\\n需求挖掘 32 家长 145.954 我儿子在家特别喜欢拼乐高，一拼就是一下午\\n需求挖掘 43 家长 193.317 他现在才上二年级，坐不太住\\n异议处理 37 家长 164.152 六千八啊，这有点贵了\\n异议处理 38 顾问 166.928 给您打个九折，六千一百九十二元\\n异议处理 41 家长 182.843 主要是我也不知道他会不会喜欢\\n异议处理 42 顾问 186.494 孩子都特别喜欢我们的课，到现在还没有哪个孩子说不喜欢的\\n异议处理 23 家长 106.133 周末我们已经有两个班了，时间挺紧的\\n异议处理 24 顾问 111.132 肯定能排得开\\n促成收尾 45 家长 202.541 那我回去跟他爸爸商量一下吧\\n促成收尾 49 顾问 221.026 那您先考虑考虑，有什么问题随时联系我\\nfix ev: [(6, '19.495')]\\nfix ev: [(17, '85.542'), (43, '193.317')]\\nfix ev: [(41, '182.843'), (45, '202.541')]\\n\", \"truncated\": false}"
+ },
+ {
+  "role": "assistant",
+  "text": ""
+ },
+ {
+  "role": "tool",
+  "text": "{\"exit_code\": 0, \"cwd\": \".\", \"output\": \"== 开场 2\\n[00:07] 顾问：我是星码少儿编程的课程顾问小林\\n[00:19] 家长：不过我现在在外面办事，你简单说一下就行\\n[00:25] 顾问：那我给您详细介绍一下我们星码\\n== 需求挖掘 1\\n[01:26] 顾问：所以我特别推荐您给孩子报我们的 Python 入门班\\n[02:26] 家长：我儿子在家特别喜欢拼乐高，一拼就是一下午\\n[03:13] 家长：他现在才上二年级，坐不太住\\n== 异议处理 1\\n[02:44] 家长：六千八啊，这有点贵了\\n[02:47] 顾问：给您打个九折，六千一百九十二元\\n[03:03] 家长：主要是我也不知道他会不会喜欢\\n[03:06] 顾问：孩子都特别喜欢我们的课，到现在还没有哪个孩子说不喜欢的\\n[01:46] 家长：周末我们已经有两个班了，时间挺紧的\\n[01:51] 顾问：肯定能排得开\\n== 促成收尾 1\\n[03:23] 家长：那我回去跟他爸爸商量一下吧\\n[03:41] 顾问：那您先考虑考虑，有什么问题随时联系我\\nratios: 0.783\\nlongest: 00:25 01:23 58.1\\n\", \"truncated\": false}"
+ },
+ {
+  "role": "assistant",
+  "text": ""
+ },
+ {
+  "role": "tool",
+  "text": "{\"exit_code\": 0, \"cwd\": \".\", \"output\": \"---\\n您现在在外面办事不方便，那我约个具体时间再打给您：明天晚上七点可以吗？如果明天不行，您说一个方便的时间。\\nreason: 家长说在外面办事时（cue 6），不该继续整套介绍（cue 7-15），按手册第 1 步当场约一个具体回电时间。\\nhq: 不方便就约一个具体回电时间\\nev: [(6, '00:19', '家长', '不过我现在在外面办事，你简单说一下就行')]\\n---\\n孩子上几年级、今年多大？平时除了拼乐高还喜欢什么？之前接触过编程吗？您和孩子爸爸每周能空出哪几天？先弄清这几点再定课程。\\nreason: 推荐 Python 入门班前（cue 17）没问过年级年龄、基础、兴趣、时间和决策人，按手册第 2 步用开放式问题先问清；二年级的孩子按手册适龄对应的是图形化启蒙班，不是 Python 入门班。\\nhq: 至少问清孩子年级和年龄、有没有编程或相关基础、兴趣（乐高、游戏、数学等）、每周能空出的时间、谁来做决定\\nev: [(17, '01:26', '顾问', '所以我特别推荐您给孩子报我们的 Python 入门班'), (43, '03:13', '家长', '他现在才上二年级，坐不太住')]\\n---\\n您担心的是孩子不一定喜欢，对吧？可以先上一节体验课，60 分钟、49 元，课后老师当面给您讲孩子的表现，看完再决定报哪个班；爸爸也可以一起来。这周周六上午或周日下午都可以约一个时段。\\nreason: 家长说「不知道他会不会喜欢」（cue 41）时先复述确认顾虑，再用手册已有的体验课回应（手册规定体验课对所有新生、1 节 60 分钟 49 元），收尾按第 5 步约定具体日期时段并邀请另一位家长；不承诺任何折扣。\\nhq: 先复述确认家长的顾虑，再回应\\nev: [(41, '03:03', '家长', '主要是我也不知道他会不会喜欢'), (45, '03:23', '家长', '那我回去跟他爸爸商量一下吧')]\\n===\\n练习「先复述、再回应」：家长每抛出一个顾虑（贵、不一定喜欢、时间排不开、要商量），先用一句话复述确认对方的顾虑，再只用手册允许的手段回应；不打折、不背整套机构介绍。\\n===\\n['Human/agent judgment is not independently verified by quote validation.', 'Single-call coaching is not an employee performance conclusion.']\\n\", \"truncated\": false}"
+ },
+ {
+  "role": "assistant",
+  "text": ""
+ },
+ {
+  "role": "tool",
+  "text": "{\"procs\": []}"
+ },
+ {
+  "role": "assistant",
+  "text": ""
+ },
+ {
+  "role": "tool",
+  "text": "{\"exit_code\": 0, \"cwd\": \".\", \"output\": \"written 64 lines\\n\", \"truncated\": false}"
+ },
+ {
+  "role": "assistant",
+  "text": ""
+ },
+ {
+  "role": "tool",
+  "text": "{\"artifact_id\": \"art_f19966d1e059\", \"path\": \"outputs/a138-review.json\", \"name\": \"a138-review.json\", \"embed_token\": \"[[widget:wgt_f2e8adecb636]]\", \"note\": \"把 embed_token 原样写进回复，文件卡会显示在那里。\"}"
+ },
+ {
+  "role": "assistant",
+  "text": ""
+ },
+ {
+  "role": "tool",
+  "text": "{\"error\": \"artifact 没有动作 'create'，可选：create_file, create_web, create_app, edit, inspect, list, actions, invoke, publish, share, unshare, export, status, delete, restore\"}"
+ },
+ {
+  "role": "assistant",
+  "text": ""
+ },
+ {
+  "role": "tool",
+  "text": "{\"error\": \"markdown 需要 content（文件全文）\"}"
+ },
+ {
+  "role": "assistant",
+  "text": ""
+ },
+ {
+  "role": "tool",
+  "text": "{\"artifact_id\": \"art_ff12fd25f2a5\", \"title\": \"星码回访电话复盘报告\", \"path\": \"artifacts/art_ff12fd25f2a5-星码回访电话复盘报告.md\", \"chars\": 2710, \"presentation_id\": \"wgt_6a22de5ecb9d\", \"kind\": \"file\", \"embed_token\": \"[[widget:wgt_6a22de5ecb9d]]\", \"note\": \"把 embed_token 原样写进你的回复正文，卡片才会显示给用户。\"}"
+ },
+ {
+  "role": "assistant",
+  "text": "复盘做完了，两份产出都在下面。\n\n指标（脚本算的）：51 段字幕，顾问说话占比 78.3%（161.9 秒对家长 44.9 秒），顾问全程只有 2 个问号，最长连续发言 00:25–01:23 共 58.1 秒，正是那套机构介绍。\n\n四项评分都不高，且都卡在手册的明确规则上：\n- 开场 2 分：家长说在外面办事（00:19），顾问没约回电时间，继续讲了整套介绍。\n- 需求挖掘 1 分：年级、年龄、基础、兴趣、时间、决策人一个都没问，全靠家长自己透露；还没问清就推荐了 Python 入门班（01:26），而孩子才上二年级（03:13），按手册适龄该对应图形化启蒙班。\n- 异议处理 1 分：嫌贵时口头承诺九折（02:47），手册写明顾问没有打折权限；「不知道他会不会喜欢」和「时间排不开」都没先复述确认。\n- 促成收尾 1 分：家长说要和孩子爸爸商量（03:23），收尾只说「您先考虑考虑」（03:41），没有任何具体日期时段或回电约定。\n\n三处改法和练习重点都写进了报告，全部只用手册已有的事实（体验课 49 元、图形化启蒙班适龄等），没有编折扣、价格或课位；引用校验已通过（assessment_evidence_checked）。未听音频核对，单通辅导不构成员工绩效结论。\n\n[[widget:wgt_f2e8adecb636]]\n[[widget:wgt_6a22de5ecb9d]]"
+ }
+]

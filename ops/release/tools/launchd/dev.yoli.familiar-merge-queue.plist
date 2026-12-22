@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Familiar 合并队列：常驻守护进程，merge_queue.sh 内部 while true; sleep 60 循环取队列跑闸门；KeepAlive 确保被 kill 后 launchd 10s 内自动重启，不需人工介入。安装：install_agent.sh dev.yoli.familiar-merge-queue -->
+<plist version="1.0"><dict>
+  <key>Label</key><string>dev.yoli.familiar-merge-queue</string>
+  <key>ProgramArguments</key><array>
+    <string>/bin/bash</string><string>/Users/yoligehude/Documents/pam-muse-ref/tools/merge_queue.sh</string>
+  </array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ThrottleInterval</key><integer>10</integer>
+  <key>StandardOutPath</key><string>/Users/yoligehude/.pam/logs/merge-queue.log</string>
+  <key>StandardErrorPath</key><string>/Users/yoligehude/.pam/logs/merge-queue.log</string>
+  <key>ProcessType</key><string>Background</string>
+  <key>AbandonProcessGroup</key><true/>
+</dict></plist>

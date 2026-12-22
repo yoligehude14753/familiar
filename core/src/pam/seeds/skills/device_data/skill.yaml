@@ -1,0 +1,11 @@
+name: device_data
+title: 手机里的通讯录和日历
+description: 要找手机里的联系人、看手机日历里的安排时用，讲先看哪台设备在线、数据可能不全要说明、改动先确认。
+category: Personal planning
+include_in_prompt: false
+builtin: true
+# 技能页给用户看的文案（memory-ui；第一人称，agent 不读）
+ui_title_zh: 手机通讯录和日历
+ui_title_en: Phone contacts and calendar
+ui_summary_zh: 你要找手机里的联系人或看手机日历时，我会去读，读不全时也会告诉你。
+ui_summary_en: When you need a contact or event from your phone, I look it up and tell you if the data might be incomplete.

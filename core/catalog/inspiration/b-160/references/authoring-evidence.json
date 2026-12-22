@@ -1,0 +1,97 @@
+{
+  "purpose": "原适配与来源核查细节，仅作生产证据，不是可执行fixture或 Familiar 运行记录",
+  "schema_migration": "冻结v1 catalog结构对齐；保持未运行、未核公开许可和媒体缺失的真实状态",
+  "authoring": {
+    "entry": {
+      "id": "b-160",
+      "name": "竞品研究台",
+      "skill_name": "competitor_research",
+      "one_job": "按统一指标比较竞争产品并给出可复算差异",
+      "publish_state": "blocked",
+      "category": "Work and knowledge",
+      "skill_files": [
+        "skill.yaml",
+        "SKILL.md",
+        "references/work-contract.md",
+        "references/acceptance.md",
+        "references/sources-and-license.md"
+      ]
+    },
+    "prerequisites": {
+      "connections": [
+        "联网搜索/抓取服务，待验证"
+      ],
+      "runtime": [
+        "搜索工具",
+        "网页正文提取",
+        "引用日期记录",
+        "费用标准化及复算",
+        "报告/对比页生成"
+      ],
+      "shared_execution": "复用 Familiar 现有模型、工具连接、文件读写和渲染机制，不另建执行框架",
+      "blockers": [
+        "比较工作尚未在 Familiar 路由实际执行",
+        "联网来源连接状态未知",
+        "本轮没有当前版本运行证据或媒体"
+      ]
+    },
+    "fixture": {
+      "status": "blocked",
+      "sources": [
+        {
+          "path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/tr-competitor-compare/materials/team-brief.md",
+          "sha256": "a87f7f8deaaa9bb3405dffed34938973ca603276e45be63a7018e2bbf5871851",
+          "license": "provenance 第 7 行称本项目自有、可对外",
+          "copied": false
+        },
+        {
+          "path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/tr-competitor-compare/materials/wireframe.html",
+          "sha256": "fdcfb88ab420dab33e790198224ceebb92c208134c69af9302db2c7f3a656353",
+          "license": "provenance 第 12 行称本项目自有、可对外",
+          "copied": false
+        },
+        {
+          "path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/tr-competitor-compare/materials/wireframe.png",
+          "sha256": "de8e03d129dc19782c75b7dd893a07403299bb7581295794b60047e14041df19",
+          "license": "provenance 第 13 行称本项目自有、可对外",
+          "copied": false
+        }
+      ],
+      "use": "候选历史自有夹具，本轮未在技能路由下运行"
+    },
+    "media": {
+      "gif": null,
+      "status": "blocked",
+      "reason": "没有与当前技能版本绑定的实际运行录屏，旧 GIF 未复核许可"
+    },
+    "verification": {
+      "status": "draft",
+      "commands": [
+        {
+          "command": "python3 -I 读取冻结契约 b-160 并核对材料路径",
+          "result": "success",
+          "evidence": "确认契约、prerequisites、固定显示名及来源文件"
+        },
+        {
+          "command": "python3 -I 计算冻结文件、provenance.md 与夹具 SHA-256",
+          "result": "success",
+          "evidence": "记录见 references/sources-and-license.md 与 fixture.sources"
+        },
+        {
+          "command": "python3 -I 导入 core/src/pam.skills.Skills.validate，验证 b-160 的 skill.yaml 与 SKILL.md",
+          "result": "success",
+          "evidence": "返回空问题列表；并验证该目录三个 JSON 可解析及登记原件哈希相符"
+        }
+      ],
+      "familiar_run_id": null,
+      "actual_execution": "未调用联网搜索或 Familiar 执行路由，未产出当前比较结果",
+      "generalization": "未运行两套许可材料；未编写通用脚本，不能声称泛化运行通过",
+      "acceptance_pending": [
+        "费用与人工复算一致",
+        "功能项有证据或未知",
+        "席位数变化后费用联动",
+        "接入联网能力后按目标路由复跑"
+      ]
+    }
+  }
+}

@@ -1,0 +1,99 @@
+{
+  "schema_version": 1,
+  "entry": {
+    "id": "a-229",
+    "version": "1.0.0",
+    "name": "一页简报工作台",
+    "summary": "可独立打开的单页HTML简报",
+    "market_category": "知识工作",
+    "tags": [
+      "写作与内容"
+    ],
+    "icon": "book-open",
+    "skill_ref": "standalone_html_brief",
+    "source": [
+      {
+        "url": "https://www.stats.gov.cn/sj/zxfb/202610/t20261031_1965718.html",
+        "license": "公开政府统计发布，来源 URL 与访问日期见文件头"
+      },
+      {
+        "url": "references/authoring-evidence.json",
+        "license": "本项目编写，随开源项目发布"
+      }
+    ],
+    "publish_state": "published"
+  },
+  "prerequisites": [
+    {
+      "id": "task_materials",
+      "type": "material",
+      "required": true,
+      "description": "已确认的事实与数据（含来源），以及读者、目的和页面风格要求",
+      "accepts": [
+        ".md",
+        ".txt",
+        ".csv",
+        ".xlsx"
+      ],
+      "setup": "上传事实材料和一份简报请求说明"
+    }
+  ],
+  "fixture": {
+    "id": "a-229-pmi-brief",
+    "version": "2",
+    "prompt": "阅读附件 brief-request.md 和 nbs-2026-10-pmi.md，按技能把其中已确认的事实做成一份可独立打开的单页 HTML 简报，满足简报请求里的读者、内容和形式要求。只用附件数据，不联网。用产物工具登记为 HTML 文件，交付时列出每个数字对应的原文位置、实际做过的检查和未检查项。附件表格由网页转文本得到：表1、表2每行形如「| 2025年10月 | 49.0 | …」，按「年月」开头的行逐行解析，共 13 行。同一项检查不通过时先打印原始行排查解析问题，不要原样重复运行。",
+    "files": [
+      {
+        "path": "fixtures/demo/brief-request.md",
+        "prerequisite_id": "task_materials",
+        "source": "本项目编写的简报请求",
+        "license": "随本开源项目发布",
+        "public": true
+      },
+      {
+        "path": "fixtures/demo/nbs-2026-10-pmi.md",
+        "prerequisite_id": "task_materials",
+        "source": "https://www.stats.gov.cn/sj/zxfb/202610/t20261031_1965718.html",
+        "license": "公开政府统计发布，来源 URL 与访问日期见文件头",
+        "public": true
+      }
+    ],
+    "expected": [
+      "制造业 PMI 49.3%（较上月 −0.8 个百分点），非制造业商务活动指数 49.7%（−0.5），综合 PMI 产出指数 49.7%（−1.0），数值与原文一致",
+      "分类指数取值正确：原材料库存 48.4%、主要原材料购进价格 56.8%、新出口订单 48.7%、新订单 49.4%",
+      "13 个月制造业 PMI 走势与表1一致（2025年10月 49.0 至 2026年10月 49.3），标注单位、时间范围与来源",
+      "注明季节调整与 50% 荣枯线口径；不写附件不支持的因果或经营建议",
+      "单个 HTML 文件，无外部字体、脚本、样式表或网络图片"
+    ],
+    "acceptance": "打开 HTML 逐项核对：三大 PMI 读数与变化、四个分类指数、13 个月序列与表1一致；每个数字能对回原文；文件不引用外部资源；窄屏（375px）无横向滚动；交付说明列出实际检查项。",
+    "restrictions": [
+      "只使用附件材料，不联网补数",
+      "不给出投资或经营决策结论",
+      "不对外发送或发布"
+    ],
+    "estimated_seconds": 300,
+    "cost_note": "调用一次对话模型，可能计费"
+  },
+  "media": {
+    "gif": "media/demo.gif",
+    "poster": "media/poster.png",
+    "source_video": "media/demo.mp4",
+    "run_id": "insrun_6293c97d5ffa",
+    "recorded_at": "2026-11-04T23:25:33+08:00",
+    "recording_kind": "actual_run",
+    "public": true
+  },
+  "evidence": {
+    "run_id": "insrun_6293c97d5ffa",
+    "verified": true,
+    "license_verified": true,
+    "acceptance_result": "逐项核对通过：制造业PMI 49.3%（−0.8）、非制造业49.7%（−0.5）、综合49.7%（−1.0）与原文一致；原材料库存48.4%、购进价格56.8%、新出口订单48.7%、新订单49.4%正确，表2推算的−4.0、−1.3附算式；13个月走势49.0→49.3与表1逐点一致；注明季节调整与50%荣枯线，无附件外因果或经营建议；单HTML无script/link/外链；375px下scrollWidth=375无横向滚动；交付说明列出原文位置与检查项",
+    "run_record": "media/run.json",
+    "authoring_record": "references/authoring-evidence.json",
+    "verified_at": "2026-11-04T23:36:52+08:00",
+    "model": [
+      "qwen3.8-flash-next-gyro-gyro-s"
+    ],
+    "execution": "隔离 Familiar Core（本分支源码，模型 qwen3.8-flash-next-gyro-gyro-s 经 heyi Qwen 直连隧道），inspiration.demo.run → agent 回合 → inspiration.demo.verify"
+  }
+}

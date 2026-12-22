@@ -1,0 +1,105 @@
+{
+  "schema_version": 1,
+  "entry": {
+    "id": "a-223",
+    "version": "1",
+    "name": "会议纪要助手",
+    "summary": "会议要点、决定、负责人和行动待办",
+    "market_category": "生产力",
+    "tags": [
+      "会议",
+      "纪要"
+    ],
+    "icon": "briefcase",
+    "skill_ref": "a_223",
+    "source": [
+      {
+        "url": "references/source-review.json",
+        "license": "MIT"
+      }
+    ],
+    "publish_state": "published"
+  },
+  "prerequisites": [
+    {
+      "id": "transcript",
+      "type": "material",
+      "required": true,
+      "description": "带时间戳和说话人的会议转写文本",
+      "accepts": [
+        ".txt"
+      ],
+      "setup": "提供UTF-8转写文本，每行以[mm:ss]时间戳和说话人开头，示例用fixtures/transcript.txt"
+    },
+    {
+      "id": "notes",
+      "type": "material",
+      "required": false,
+      "description": "可选的会议速记，用于比对负责人和结论差异",
+      "accepts": [
+        ".txt"
+      ],
+      "setup": "提供同场会议的速记文本，示例用fixtures/notes.txt"
+    },
+    {
+      "id": "runtime",
+      "type": "runtime",
+      "required": true,
+      "description": "Python 3用于运行包内验收脚本",
+      "command": "python3",
+      "setup": "安装Python 3.10以上"
+    }
+  ],
+  "fixture": {
+    "id": "a-223-existing-input",
+    "version": "1",
+    "prompt": "附件是「消息中心改版」需求评审会的自动转写稿 transcript.txt 和记录人速记 notes.txt。请按会议纪要助手技能整理纪要：区分决定、未决事项和行动项，每个决定和行动给出转写时间戳和逐字原句，没人认领的负责人写待认领，没说的截止日期写未明确，列出速记与转写的差异和转写错字更正。用 artifact.create 产出两个文件，一个 kind=json 的结构化提取（标题含 minutes-data），一个 kind=markdown 的会议纪要正文。不要发送纪要或执行任何行动项。",
+    "files": [
+      {
+        "path": "fixtures/transcript.txt",
+        "prerequisite_id": "transcript",
+        "source": "历史本地 demo sc-meeting-minutes/materials（_make_materials.py 生成的虚构评审会），按 references/source-review.json 记录的 SHA-256 原样复制",
+        "license": "MIT（本仓库示例数据，虚构人物与场景）",
+        "public": true
+      },
+      {
+        "path": "fixtures/notes.txt",
+        "prerequisite_id": "notes",
+        "source": "历史本地 demo sc-meeting-minutes/materials（_make_materials.py 生成的虚构评审会），按 references/source-review.json 记录的 SHA-256 原样复制",
+        "license": "MIT（本仓库示例数据，虚构人物与场景）",
+        "public": true
+      }
+    ],
+    "expected": [
+      "3项决定：04:10三个tab、10:45营销推送每天最多2条、27:05按12月2号提测",
+      "未决事项含12:20 AB测试、19:40红点方案、20:50历史归档",
+      "7项行动：许晴高保真下周三、苏蔓点击率基线未明确、退订文案法务待认领下周例会前、周一帆红点评估周五、陈默接口文档分表13号、何苗用例27号前、林舟改PRD明天",
+      "材料差异：速记写陈默评估红点，转写17:50是周一帆认领",
+      "转写更正：平控为频控、洪点为红点、提策为提测",
+      "参会者7人，时区未明确"
+    ],
+    "acceptance": "scripts/accept.py逐条核对：每个决定、未决和行动的原句逐字出现在所引时间戳的转写行，决定恰为3项且不含诉求、提议或暂缓项，7项行动负责人和截止日期与原话一致，待认领和未明确保留可见，速记差异与3处转写更正齐全，Markdown纪要与结构化提取一致。",
+    "restrictions": [
+      "只使用附件中的转写和速记，不补充材料外的人名、日期或时区",
+      "不做音频转写，不发送纪要，不执行行动项，不写入任何外部账号"
+    ],
+    "estimated_seconds": 300,
+    "cost_note": "一次真模型对话，约数万token，按所配模型计费；估算值来自同类单轮文本整理任务，实际以运行记录为准。"
+  },
+  "media": {
+    "gif": "media/demo.gif",
+    "poster": "media/poster.png",
+    "source_video": "media/demo.mp4",
+    "run_id": "insrun_0d4076c8141d",
+    "recorded_at": "2026-11-04T18:50:02+00:00",
+    "recording_kind": "actual_run",
+    "public": true,
+    "icon": "media/icon.gif"
+  },
+  "evidence": {
+    "run_id": "insrun_0d4076c8141d",
+    "verified": true,
+    "license_verified": true,
+    "acceptance_result": "al unsubscribe copy 待认领 before next weekly | {\"task\": \"对接法务审核退订文案\", \"owner\": \"待认领\", \"due\": \"下周例会前\", \"source\": \"transcript.txt [14:50]\", \"quote\": \"对，这个得在下周例会前弄完。谁去对一下法务？\"}\nPASS action red-dot effort estimate owned by 周一帆 due 周五 | {\"task\": \"评估红点统一重构的工作量\", \"owner\": \"周一帆\", \"due\": \"周五\", \"source\": \"transcript.txt [17:50]\", \"quote\": \"这个工作量我来评估，周五给你\"}\nPASS action 陈默 API doc + sharding plan due 13号 | {\"task\": \"出接口文档和消息表分表方案\", \"owner\": \"陈默\", \"due\": \"13 号\", \"source\": \"transcript.txt [25:05]\", \"quote\": \"接口文档和消息表的分表方案 13 号给，开发大概两周\"}\nPASS action 何苗 test cases due 27号前 | {\"task\": \"写完测试用例，提测前给大家过一遍\", \"owner\": \"何苗\", \"due\": \"27 号前\", \"source\": \"transcript.txt [26:20]\", \"quote\": \"测试用例我 27 号前写完，赶在提测前给大家过一遍\"}\nPASS action 林舟 PRD update due 明天 | {\"task\": \"按今天的结论改完 PRD，排期同步给各方\", \"owner\": \"林舟\", \"due\": \"明天\", \"source\": \"transcript.txt [27:30]\", \"quote\": \"我明天把 PRD 按今天的结论改完，排期同步给各方\"}\nPASS action owners only from roster or 待认领 | 何苗,周一帆,待认领,林舟,苏蔓,许晴,陈默\nPASS every action has nonempty due\nPASS discrepancy: notes say 陈默, transcript says 周一帆 for red-dot estimate | 红点工作量评估的负责人：速记记为「工作量评估→陈默周五」，转写里是周一帆认领「这个工作量我来评估，周五给你」，以转写为准transcript.txt[17:50]/notes.txt高保真：速记写「许高保真+空状态，下周三」，与转写一致；退订文案两边都记为没人认领、下周例会前，与转写一致transcript.txt[14:50]/notes.txt\nPASS transcript correction 平控->频控 at 13:15\nPASS transcript correction 洪点->红点 at 17:50\nPASS transcript correction 提策->提测 at 26:20\nPASS markdown keeps 待认领 and 未明确 visible\nPASS markdown cites decision and action timestamps\nPASS markdown names every action owner\nSUMMARY 35/35 passed"
+  }
+}

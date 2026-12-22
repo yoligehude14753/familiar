@@ -1,0 +1,58 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Familiar 功能结构总览（手机闭环为主线）",
+    "output": "docs/features/overview.html",
+    "quality_profile": "showcase",
+    "locale": "zh-CN",
+    "repository": {
+      "url": "https://github.com/yoligehude14753/personal-ai-muse.git",
+      "revision": "2c2768020de9e282647b752068d555b7d2bf44fd",
+      "link_mode": "local-only"
+    }
+  },
+  "components": [
+    {"id": "users", "type": "external", "label": "用户", "sublabel": "手机 / Mac / Windows / 网页", "pos": [40, 200], "size": [130, 64], "sources": [{"path": "docs/features/README.md", "line": 19, "end_line": 20}]},
+    {"id": "clients", "type": "frontend", "label": "各端 App", "sublabel": "android/ macos/ windows/ web/", "pos": [240, 200], "size": [150, 64], "sources": [{"path": "docs/features/README.md", "line": 19, "end_line": 21}]},
+    {"id": "gateway", "type": "backend", "label": "网关", "sublabel": "entry/ · /v1/noise 加密", "pos": [470, 200], "size": [140, 64], "sources": [{"path": "docs/features/README.md", "line": 83, "end_line": 83}]},
+    {"id": "agent", "type": "backend", "label": "Agent 回合", "sublabel": "turn/ · 工具与审批", "pos": [690, 200], "size": [140, 64], "sources": [{"path": "ARCHITECTURE_FEATURE_LEDGER.md", "line": 13, "end_line": 19}]},
+    {"id": "phone", "type": "backend", "label": "手机任务", "sublabel": "phone/ · 付款判定在 Core", "pos": [910, 200], "size": [150, 64], "sources": [{"path": "docs/features/README.md", "line": 30, "end_line": 31}]},
+    {"id": "hands", "type": "frontend", "label": "手机执行端", "sublabel": "Android hands/ · 引擎与副屏", "pos": [1180, 200], "size": [160, 64], "sources": [{"path": "docs/features/README.md", "line": 30, "end_line": 34}]},
+    {"id": "helper", "type": "security", "label": "shell 助手", "sublabel": "<包>:helper · uid 2000", "pos": [1430, 200], "size": [140, 64], "tag": "建副屏 / 注入 / 授权", "sources": [{"path": "docs/features/phone-helper.md", "line": 8, "end_line": 12}]},
+    {"id": "a11y", "type": "frontend", "label": "无障碍服务", "sublabel": "读屏 · 主屏点按", "pos": [1180, 360], "size": [160, 64], "sources": [{"path": "docs/features/phone-helper.md", "line": 26, "end_line": 34}]},
+    {"id": "models", "type": "cloud", "label": "模型来源", "sublabel": "model/ · 平台 / 自己的 key", "pos": [690, 40], "size": [140, 64], "sources": [{"path": "docs/features/README.md", "line": 72, "end_line": 73}]},
+    {"id": "memory", "type": "backend", "label": "记忆与主动", "sublabel": "mem/ · initiative/", "pos": [690, 360], "size": [140, 64], "sources": [{"path": "docs/features/README.md", "line": 62, "end_line": 62}]},
+    {"id": "db", "type": "database", "label": "数据目录", "sublabel": "store/ · 一目录一 Core", "pos": [690, 500], "size": [140, 64], "sources": [{"path": "docs/features/README.md", "line": 86, "end_line": 86}]},
+    {"id": "approvals", "type": "security", "label": "审批卡", "sublabel": "jobs/approval_card.py", "pos": [940, 360], "size": [140, 64], "tag": "对外发送 / 付款", "sources": [{"path": "docs/features/README.md", "line": 44, "end_line": 44}]},
+    {"id": "daily-session", "type": "backend", "label": "会话回合", "sublabel": "Agent.run_turn", "pos": [400, 700], "size": [160, 64], "sources": [{"path": "core/src/pam/turn/agent.py", "line": 880, "end_line": 891}]},
+    {"id": "daily-loop", "type": "backend", "label": "共享推进循环", "sublabel": "run_loop", "pos": [700, 700], "size": [160, 64], "sources": [{"path": "core/src/pam/base/loop_contract.py", "line": 153, "end_line": 183}]},
+    {"id": "daily-job", "type": "backend", "label": "后台作业步骤", "sublabel": "Workflow.model", "pos": [1000, 700], "size": [160, 64], "sources": [{"path": "core/src/pam/jobs/pipeline.py", "line": 562, "end_line": 576}]}
+  ],
+  "boundaries": [
+    {"kind": "region", "label": "Core 进程（治理版 gov-live = daheng:18880）", "wraps": ["gateway", "agent", "phone", "models", "memory", "db", "approvals"]},
+    {"kind": "region", "label": "手机（治理版包名 .gov，与日常包并存）", "wraps": ["hands", "helper", "a11y"]},
+    {"kind": "region", "label": "日常 Core 候选 · 未部署", "wraps": ["daily-session", "daily-loop", "daily-job"]}
+  ],
+  "connections": [
+    {"id": "users-to-clients", "from": "users", "to": "clients", "label": "操作"},
+    {"id": "clients-to-gateway", "from": "clients", "to": "gateway", "label": "加密 WS / RPC", "variant": "emphasis"},
+    {"id": "gateway-to-agent", "from": "gateway", "to": "agent", "label": "对话"},
+    {"id": "agent-to-models", "from": "agent", "to": "models", "label": "模型调用", "fromSide": "top", "toSide": "bottom"},
+    {"id": "agent-to-memory", "from": "agent", "to": "memory", "label": "记笔记 / 预取", "fromSide": "bottom", "toSide": "top"},
+    {"id": "memory-to-db", "from": "memory", "to": "db", "label": "读写", "fromSide": "bottom", "toSide": "top"},
+    {"id": "agent-to-phone", "from": "agent", "to": "phone", "label": "phone.use"},
+    {"id": "phone-to-approvals", "from": "phone", "to": "approvals", "label": "付款先出卡", "variant": "security", "fromSide": "bottom", "toSide": "top"},
+    {"id": "phone-to-hands", "from": "phone", "to": "hands", "label": "phone.task.* 回调"},
+    {"id": "hands-to-helper", "from": "hands", "to": "helper", "label": "副屏 / 注入 / 授权", "variant": "dashed"},
+    {"id": "hands-to-a11y", "from": "hands", "to": "a11y", "label": "读屏", "fromSide": "bottom", "toSide": "top"},
+    {"id": "daily-session-to-loop", "from": "daily-session", "to": "daily-loop", "label": "会话适配器"},
+    {"id": "daily-job-to-loop", "from": "daily-job", "to": "daily-loop", "label": "作业适配器"}
+  ],
+  "cards": [
+    {"dot": "cyan", "title": "主路径", "items": ["各端经加密连接进网关，一个数据目录只有一个 Core", "手机任务的付款判定和确认卡全在 Core，旧手机端不升级也生效"]},
+    {"dot": "emerald", "title": "手机闭环", "items": ["shell 助手负责副屏与输入注入，无障碍服务读取界面", "没有助手时任务落在主屏前台，治理版前台核对与选屏策略以观察当日的记录为准"]},
+    {"dot": "violet", "title": "日常 Core 候选", "items": ["会话写入聊天历史。后台作业使用自己的步骤上下文和运行记录。", "共享驱动逐步请求模型，依次执行获准工具并记录结果。"]},
+    {"dot": "rose", "title": "证据边界", "items": ["治理版主线依据 2026-11-19 观察记录，各端读回历史尚未验证", "日常候选依据分支代码 2c2768020，尚未部署"]}
+  ]
+}

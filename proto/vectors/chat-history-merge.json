@@ -1,0 +1,165 @@
+{
+  "rule": "chat-history-merge",
+  "contract": "chat.history 合并（端上）",
+  "note": "fn=mergeHistory：local 是本地列表，page 是不带 before 拉回的最新一页，deleted 是本端记着删过的 id；expect 是合并后的 id 顺序，streaming 给出时逐条断言。fn=mergeQueue：mine 是本地排队列表，core 是 Core 给的排队列表。消息字段：id、role、text、streaming、cmid、failed（发送失败的本地气泡）。web 读 web/test/chatSync.test.ts，Android 读 ChatSyncVectorsTest.kt。",
+  "cases": [
+    {
+      "name": "stale_page_keeps_echoed_user",
+      "why": "r2 S08-F2 / S09-F1：请求发出后本端又发了一句（ack 回没回都一样），回来的旧页里没有它",
+      "input": {
+        "fn": "mergeHistory",
+        "local": [
+          {"id": "u1", "role": "user", "text": "早"},
+          {"id": "a1", "role": "assistant", "text": "早上好"},
+          {"id": "local_1", "role": "user", "text": "再问一句", "cmid": "cm_x0000001"}
+        ],
+        "page": [
+          {"id": "u1", "role": "user", "text": "早"},
+          {"id": "a1", "role": "assistant", "text": "早上好"}
+        ]
+      },
+      "expect": {"ids": ["u1", "a1", "local_1"]}
+    },
+    {
+      "name": "echoed_user_claimed_by_cmid",
+      "why": "规则 1：页里有同 cmid 的那条就用页里的，本地乐观气泡不再多留一条",
+      "input": {
+        "fn": "mergeHistory",
+        "local": [
+          {"id": "u1", "role": "user", "text": "早"},
+          {"id": "local_1", "role": "user", "text": "再问一句", "cmid": "cm_x0000001"}
+        ],
+        "page": [
+          {"id": "u1", "role": "user", "text": "早"},
+          {"id": "cm_x0000001", "role": "user", "text": "再问一句"}
+        ]
+      },
+      "expect": {"ids": ["u1", "cm_x0000001"]}
+    },
+    {
+      "name": "stale_page_cannot_reopen_streaming",
+      "why": "r2 S08-F3：本地已收口的回复，旧页里还标着进行中，不采用",
+      "input": {
+        "fn": "mergeHistory",
+        "local": [
+          {"id": "u1", "role": "user", "text": "讲个笑话"},
+          {"id": "a1", "role": "assistant", "text": "讲完了"}
+        ],
+        "page": [
+          {"id": "u1", "role": "user", "text": "讲个笑话"},
+          {"id": "a1", "role": "assistant", "text": "", "streaming": true}
+        ]
+      },
+      "expect": {"ids": ["u1", "a1"], "streaming": {"a1": false}, "text": {"a1": "讲完了"}}
+    },
+    {
+      "name": "deleted_not_revived",
+      "why": "r2 S09-F2：删过的消息不被迟到的页放回来",
+      "input": {
+        "fn": "mergeHistory",
+        "deleted": ["d1"],
+        "local": [
+          {"id": "u1", "role": "user", "text": "早"}
+        ],
+        "page": [
+          {"id": "u1", "role": "user", "text": "早"},
+          {"id": "d1", "role": "assistant", "text": "删掉的那条"}
+        ]
+      },
+      "expect": {"ids": ["u1"]}
+    },
+    {
+      "name": "older_kept",
+      "why": "r2 S09-F4：往上翻出来的更早消息，重拉最新一页时保留（两端一致）",
+      "input": {
+        "fn": "mergeHistory",
+        "local": [
+          {"id": "o1", "role": "user", "text": "很早"},
+          {"id": "o2", "role": "assistant", "text": "很早的回复"},
+          {"id": "o3", "role": "user", "text": "早"},
+          {"id": "u1", "role": "user", "text": "问"},
+          {"id": "a1", "role": "assistant", "text": "答"}
+        ],
+        "page": [
+          {"id": "u1", "role": "user", "text": "问"},
+          {"id": "a1", "role": "assistant", "text": "答"},
+          {"id": "a2", "role": "assistant", "text": "补一句"}
+        ]
+      },
+      "expect": {"ids": ["o1", "o2", "o3", "u1", "a1", "a2"]}
+    },
+    {
+      "name": "live_local_kept",
+      "why": "还在流式的本地消息、页里没有的照旧留着",
+      "input": {
+        "fn": "mergeHistory",
+        "local": [
+          {"id": "u1", "role": "user", "text": "问"},
+          {"id": "a2", "role": "assistant", "text": "写到一半", "streaming": true}
+        ],
+        "page": [
+          {"id": "u1", "role": "user", "text": "问"}
+        ]
+      },
+      "expect": {"ids": ["u1", "a2"], "streaming": {"a2": true}}
+    },
+    {
+      "name": "failed_local_kept_until_core_has_cmid",
+      "why": "没发出去的本地气泡留着可重发；Core 已有它的 cmid（只是 ack 丢了）就不再留第二条",
+      "input": {
+        "fn": "mergeHistory",
+        "local": [
+          {"id": "local_1", "role": "user", "text": "断线时发的", "cmid": "cm_a0000001", "failed": true},
+          {"id": "local_2", "role": "user", "text": "其实到了", "cmid": "cm_b0000001", "failed": true}
+        ],
+        "page": [
+          {"id": "cm_b0000001", "role": "user", "text": "其实到了"}
+        ]
+      },
+      "expect": {"ids": ["cm_b0000001", "local_1"]}
+    },
+    {
+      "name": "page_is_truth_for_core_messages",
+      "why": "Core 来的消息（不带 cmid、不在流式）页里没有了就去掉，不靠本地留",
+      "input": {
+        "fn": "mergeHistory",
+        "local": [
+          {"id": "u1", "role": "user", "text": "问"},
+          {"id": "x1", "role": "assistant", "text": "Core 已经没有这条"}
+        ],
+        "page": [
+          {"id": "u1", "role": "user", "text": "问"}
+        ]
+      },
+      "expect": {"ids": ["u1"]}
+    },
+    {
+      "name": "queue_ack_lost_dedup",
+      "why": "r2 S08-F1：排队的那句 ack 丢了，本地 id 还是 local_…，Core 队列里用 cmid 当 id，按 cmid 去重只剩一条",
+      "input": {
+        "fn": "mergeQueue",
+        "mine": [
+          {"id": "local_1", "text": "顺便看看发票", "cmid": "cm_x0000001", "local": true}
+        ],
+        "core": [
+          {"id": "cm_x0000001", "text": "顺便看看发票"}
+        ]
+      },
+      "expect": {"ids": ["cm_x0000001"]}
+    },
+    {
+      "name": "queue_keeps_unacked_local",
+      "why": "Core 还没收到的本地排队项接在后面",
+      "input": {
+        "fn": "mergeQueue",
+        "mine": [
+          {"id": "local_1", "text": "第二句", "cmid": "cm_y0000001", "local": true}
+        ],
+        "core": [
+          {"id": "q1", "text": "第一句"}
+        ]
+      },
+      "expect": {"ids": ["q1", "local_1"]}
+    }
+  ]
+}

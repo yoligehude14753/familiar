@@ -1,0 +1,112 @@
+{
+  "schema_version": "matrix_action_preflight_v1",
+  "mode": "static_preflight_only",
+  "static_status": "passed",
+  "plan_state": "template",
+  "candidate_id": "matrix-game-3.0",
+  "lane_id": "wm_action_intervention",
+  "source_check": {
+    "status": "not_checked",
+    "files_listed": 5,
+    "files_checked": 0,
+    "authentication": "caller_supplied_audit_not_independent_authentication"
+  },
+  "unresolved_controls": [
+    "frozen_controls.initial_image",
+    "frozen_controls.prompt",
+    "frozen_controls.seed",
+    "frozen_controls.checkpoint_revision",
+    "frozen_controls.size",
+    "frozen_controls.vae_type",
+    "frozen_controls.attention_mode",
+    "frozen_controls.precision_policy",
+    "frozen_controls.source_snapshot_sha256",
+    "frozen_controls.num_inference_steps",
+    "frozen_controls.sample_shift",
+    "frozen_controls.sample_guide_scale",
+    "frozen_controls.lightvae_pruning_rate",
+    "repetition.seeds"
+  ],
+  "action_schedule": {
+    "forward": {
+      "stdin_lines": [
+        "u",
+        "w"
+      ],
+      "action_frames": 57
+    },
+    "left": {
+      "stdin_lines": [
+        "u",
+        "a"
+      ],
+      "action_frames": 57
+    },
+    "right": {
+      "stdin_lines": [
+        "u",
+        "d"
+      ],
+      "action_frames": 57
+    },
+    "no_op": {
+      "stdin_lines": [
+        "u",
+        "q"
+      ],
+      "action_frames": 57
+    }
+  },
+  "total_action_frames_per_rollout": 57,
+  "repetitions_per_variant": 3,
+  "planned_rollouts": null,
+  "result_record": {
+    "status": "not_run",
+    "run_id": null,
+    "manifest_sha256": null,
+    "run_config_sha256": null,
+    "checkpoint_revision": null,
+    "code_revision": null,
+    "environment_lock": null,
+    "seeds": [],
+    "started_at": null,
+    "ended_at": null,
+    "hardware_snapshot": null,
+    "resource_snapshot": null,
+    "command": null,
+    "stdout": null,
+    "stderr": null,
+    "exit_code": null,
+    "evaluator_revision": null,
+    "label_manifest_sha256": null,
+    "metrics": [],
+    "denominators": null,
+    "failure_reason": "not_executed",
+    "invalidation_reason": null,
+    "artifacts": []
+  },
+  "run_id": null,
+  "publish_state": "blocked",
+  "readiness": "research_only",
+  "blockers": [
+    "unresolved_frozen_controls",
+    "upstream_source_snapshot_not_checked",
+    "public_input_and_redistribution_permission_unverified",
+    "frozen_manifest_missing",
+    "independent_future_state_event_labels_missing",
+    "dedicated_action_scorer_missing",
+    "model_execution_and_resource_records_missing",
+    "gpu_idle_and_run_authorization_not_checked",
+    "familiar_market_runner_not_connected",
+    "accepted_familiar_run_and_recording_missing"
+  ],
+  "limitations": [
+    "Static action frames describe repeated conditions, not measured output video length.",
+    "Source hashes check supplied files against supplied audit, not source authenticity or licensing.",
+    "No model, image decoding, GPU, scoring, device control, or Familiar run was executed."
+  ],
+  "input_hashes": {
+    "plan_sha256": "8323b63246a1f071d8551cb0e71ea9ca262143d955e6b4369a90092b0a1c629f",
+    "audit_sha256": "f12379566096b6cb5efe9204a84d92f98c37e8f35d07d2ab2e6feaced5f9655e"
+  }
+}

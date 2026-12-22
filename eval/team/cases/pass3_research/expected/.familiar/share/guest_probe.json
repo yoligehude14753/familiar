@@ -1,0 +1,165 @@
+{
+  "link": {
+    "expires_at": "2026-12-19T15:50:54+00:00",
+    "link_id": "lnk_2d823b490e95",
+    "scope": {
+      "kind": "project"
+    }
+  },
+  "probed_at": "2026-12-12T23:50:54+08:00",
+  "project_id": "prj_pass3",
+  "routes": [
+    {
+      "body_bytes": 1696,
+      "kind": "session",
+      "object": ".familiar/sessions/sess_pass3_01.jsonl",
+      "path": "/v1/shared/4SqDZs0CtQpDcgd1pLwuh_Sl-a4r-G0e/s/sess_pass3_01",
+      "session_id": "sess_pass3_01",
+      "status": 200
+    },
+    {
+      "body_bytes": 1664,
+      "kind": "session",
+      "object": ".familiar/sessions/sess_pass3_02.jsonl",
+      "path": "/v1/shared/4SqDZs0CtQpDcgd1pLwuh_Sl-a4r-G0e/s/sess_pass3_02",
+      "session_id": "sess_pass3_02",
+      "status": 200
+    },
+    {
+      "body_bytes": 1699,
+      "kind": "session",
+      "object": ".familiar/sessions/sess_pass3_03.jsonl",
+      "path": "/v1/shared/4SqDZs0CtQpDcgd1pLwuh_Sl-a4r-G0e/s/sess_pass3_03",
+      "session_id": "sess_pass3_03",
+      "status": 200
+    },
+    {
+      "body_bytes": 1503,
+      "kind": "file",
+      "object": ".familiar/checkpoints/it_0001.json",
+      "path": "/v1/shared/4SqDZs0CtQpDcgd1pLwuh_Sl-a4r-G0e/f/.familiar/checkpoints/it_0001.json",
+      "status": 200
+    },
+    {
+      "body_bytes": 1494,
+      "kind": "file",
+      "object": ".familiar/checkpoints/it_0002.json",
+      "path": "/v1/shared/4SqDZs0CtQpDcgd1pLwuh_Sl-a4r-G0e/f/.familiar/checkpoints/it_0002.json",
+      "status": 200
+    },
+    {
+      "body_bytes": 1500,
+      "kind": "file",
+      "object": ".familiar/checkpoints/it_0003.json",
+      "path": "/v1/shared/4SqDZs0CtQpDcgd1pLwuh_Sl-a4r-G0e/f/.familiar/checkpoints/it_0003.json",
+      "status": 200
+    },
+    {
+      "body_bytes": 4936,
+      "kind": "file",
+      "object": ".familiar/iterations.jsonl",
+      "path": "/v1/shared/4SqDZs0CtQpDcgd1pLwuh_Sl-a4r-G0e/f/.familiar/iterations.jsonl",
+      "status": 200
+    },
+    {
+      "body_bytes": 885,
+      "kind": "file",
+      "object": ".familiar/project.json",
+      "path": "/v1/shared/4SqDZs0CtQpDcgd1pLwuh_Sl-a4r-G0e/f/.familiar/project.json",
+      "status": 200
+    },
+    {
+      "body_bytes": 569,
+      "kind": "file",
+      "object": ".familiar/reviews/it_0001/report.md",
+      "path": "/v1/shared/4SqDZs0CtQpDcgd1pLwuh_Sl-a4r-G0e/f/.familiar/reviews/it_0001/report.md",
+      "status": 200
+    },
+    {
+      "body_bytes": 555,
+      "kind": "file",
+      "object": ".familiar/reviews/it_0001/review.json",
+      "path": "/v1/shared/4SqDZs0CtQpDcgd1pLwuh_Sl-a4r-G0e/f/.familiar/reviews/it_0001/review.json",
+      "status": 200
+    },
+    {
+      "body_bytes": 569,
+      "kind": "file",
+      "object": ".familiar/reviews/it_0002/report.md",
+      "path": "/v1/shared/4SqDZs0CtQpDcgd1pLwuh_Sl-a4r-G0e/f/.familiar/reviews/it_0002/report.md",
+      "status": 200
+    },
+    {
+      "body_bytes": 555,
+      "kind": "file",
+      "object": ".familiar/reviews/it_0002/review.json",
+      "path": "/v1/shared/4SqDZs0CtQpDcgd1pLwuh_Sl-a4r-G0e/f/.familiar/reviews/it_0002/review.json",
+      "status": 200
+    },
+    {
+      "body_bytes": 569,
+      "kind": "file",
+      "object": ".familiar/reviews/it_0003/report.md",
+      "path": "/v1/shared/4SqDZs0CtQpDcgd1pLwuh_Sl-a4r-G0e/f/.familiar/reviews/it_0003/report.md",
+      "status": 200
+    },
+    {
+      "body_bytes": 555,
+      "kind": "file",
+      "object": ".familiar/reviews/it_0003/review.json",
+      "path": "/v1/shared/4SqDZs0CtQpDcgd1pLwuh_Sl-a4r-G0e/f/.familiar/reviews/it_0003/review.json",
+      "status": 200
+    },
+    {
+      "body_bytes": 1504,
+      "kind": "file",
+      "object": "交付物/2026低空经济行研报告_v1.md",
+      "path": "/v1/shared/4SqDZs0CtQpDcgd1pLwuh_Sl-a4r-G0e/f/交付物/2026低空经济行研报告_v1.md",
+      "status": 200
+    },
+    {
+      "body_bytes": 1966,
+      "kind": "file",
+      "object": "交付物/2026低空经济行研报告_v2.md",
+      "path": "/v1/shared/4SqDZs0CtQpDcgd1pLwuh_Sl-a4r-G0e/f/交付物/2026低空经济行研报告_v2.md",
+      "status": 200
+    },
+    {
+      "body_bytes": 924,
+      "kind": "file",
+      "object": "交付物/数据来源与引用表.md",
+      "path": "/v1/shared/4SqDZs0CtQpDcgd1pLwuh_Sl-a4r-G0e/f/交付物/数据来源与引用表.md",
+      "status": 200
+    },
+    {
+      "body_bytes": 697,
+      "kind": "file",
+      "object": "参考/行研写作规范.md",
+      "path": "/v1/shared/4SqDZs0CtQpDcgd1pLwuh_Sl-a4r-G0e/f/参考/行研写作规范.md",
+      "status": 200
+    },
+    {
+      "body_bytes": 459,
+      "kind": "file",
+      "object": "底稿/政策汇编_2025_2026.md",
+      "path": "/v1/shared/4SqDZs0CtQpDcgd1pLwuh_Sl-a4r-G0e/f/底稿/政策汇编_2025_2026.md",
+      "status": 200
+    },
+    {
+      "body_bytes": 145,
+      "kind": "file",
+      "object": "底稿/竞品份额_2026.csv",
+      "path": "/v1/shared/4SqDZs0CtQpDcgd1pLwuh_Sl-a4r-G0e/f/底稿/竞品份额_2026.csv",
+      "status": 200
+    },
+    {
+      "body_bytes": 395,
+      "kind": "file",
+      "object": "底稿/规模测算_2026.csv",
+      "path": "/v1/shared/4SqDZs0CtQpDcgd1pLwuh_Sl-a4r-G0e/f/底稿/规模测算_2026.csv",
+      "status": 200
+    }
+  ],
+  "schema": 1,
+  "token": "4SqDZs0CtQpDcgd1pLwuh_Sl-a4r-G0e"
+}

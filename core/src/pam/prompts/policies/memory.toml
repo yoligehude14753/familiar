@@ -1,0 +1,199 @@
+# memory 领域参数（B:memory-design）。代码只经 pam.design.policy("memory").get(键, 默认值) 读，用到时现取；
+# heyi 上 ~/.pam/design/policies/memory.toml 只写要改的键。说明与规则编号见 docs/design/memory.md。
+# 和 config.toml [agent] 重名的键（tool_top_k）这里注释掉：不写时沿用 config.toml，写了以这里为准。常驻文件不设总字数上限（每轮全文注入）。
+
+[retrieval]
+# tool_top_k = 10           # memory.search 默认返回条数（M-SRC-12，自定）。不写时取 config.toml [agent] memory_top_k（默认 10）
+max_queries = 3             # 一次检索最多几个 query，多的丢掉（M-SRC-2）
+snippet_chars = 500         # 每条命中返回给模型的字数
+chat_excerpts = true        # 主聊天和旁聊的原文片段也进检索（M-SRC-10，Muse docs/memory）
+chat_top_k = 3              # 聊天片段在结果里最多占几条
+chat_scan = 2000            # 聊天片段最多扫最近多少条消息
+# chat_reserve = 1          # 记忆已占满时为聊天片段最多留一条，不挤掉唯一记忆
+# chunk_slots = 0           # 文件分块优先名额，0 取 max(1, top_k//3)，其余可补空位
+# item_scan = 200           # 在保留的观察原文中，按入库倒序最多取多少条匹配记录
+# old_scan = 100            # 同样限制已过期或被取代的历史记录
+diary_half_life_days = 30   # 日记按日期降权的半衰期，0 = 不降权（M-SRC-11，借鉴 OpenClaw）
+
+[auto_hits]                 # 每轮直接带上的记忆要点（turn_prompt.memory_hits）：四类固定槽位之外，再按本轮原话补一次相关检索
+                            # 每轮固定给四类：未整理进 MEMORY.md 的边界、未整理进 USER.md 的、窗口内明说「记住」的、7 天内的安排和答应的事
+recent_explicit_window_secs = 7200  # 他明说“记住”、还没整理进 MEMORY.md 的条目，记下后这么久内每轮都注入（以新说法为准）
+recall_by_query = true      # 灰度：true = 按本轮用户原话做一次相关检索（FTS 打分走 memory.search，取 top query_hits 条并入注入块），
+                            # 7 天内的安排也按相关度优先（一条都没命中仍是纯时间序）。false = 逐字节回到旧行为（只四类固定槽位、纯时间序）
+query_hits = 3              # 「和这轮说的有关」这一节最多几条（和四类去重后）
+query_chars = 600           # 这一节的字数上限：整行放不下就从末尾丢，注入块只会比旧行为多出这么多字
+
+[inject]
+alignment_max_chars = 3000  # 相处总结注入上限，超了按节从后往前丢（M-INJ-5；写入侧上限归 self_improvement）
+alignment_layouts = ["user_chat", "side_chat", "proactive_delivery"]  # 只有这些会话拿到相处总结（M-INJ-3）
+boundary_always = true      # MEMORY.md 超出常驻预算被省略时，「边界」一节照样注入（companion §3.3）
+# 每轮给模型的是整理好的结果，不是 MEMORY.md 全文（docs/design/portrait.md §E）：画像（按主题）+ 偏好 + 边界，各有上限；细节靠每轮预取和 memory.search
+memory_mode = "portrait"    # portrait：按上面注入；full：旧行为，MEMORY.md 全文常驻
+portrait_chars = 800        # 画像注入上限（字）；英文按 page.portrait_en_factor 倍字符放宽
+rules_chars = 800           # 偏好 + 边界两节注入上限（边界在前，超了丢偏好的末尾几行）
+fallback_chars = 1200       # 还没有画像时（新用户、画像刚作废）：MEMORY.md 去掉边界后按行截到这么多字
+# people / groups 索引注入头部条数归 relationships.toml [index]
+
+[retention]
+memory_md_bytes = 12000     # MEMORY.md 字节上限（M-RTN-1，自定）
+user_md_bytes = 3000        # USER.md 字节上限（M-PIPE-10，自定）
+diary_index_days = 30       # 日记进检索索引的天数；日记文件本身不删（M-RTN-2）
+recent_claims = 30          # extract 时给出的近期 claim 条数
+
+[pipeline]
+window_messages = 2000      # 一轮最多读多少条新消息：只是条数安全阀。一轮装多少按 token——memory_writer 模型 input_max（窗口 × 0.8）扣掉提示词固定部分后装满，装不下的留给下一轮；消息全文进转录、USER.md 全文进提示词，不截断（只有单条超过整轮预算才按段落切、只截那一条）。MEMORY.md 只给节标题索引 + 近期 claims（companion §3.2）
+retry_max = 3               # 并入失败（snapshot_changed / edits_rejected / edits_invalid）连续几次后不再重试：非写不可的转“待整理”（stuck），其余留在条目库里（demoted，照样查得到）
+merged_overlap = 0.3        # claim 修订后在文件里找不到字符二元组包含度 ≥ 此值的行（去掉主语后比）：不算并入，标 retry
+check_all_merged = false    # true：所有 claim 都查；false：只查明说"记住"的、边界、纠正和偏好（近况、事件写手可按时效挑着写）
+max_claims = 30
+max_material_claims = 12    # 材料那一步（文件、浏览、设备数据的摘要行）一轮最多出几条：要的是对了解他有用的几句，不是清单
+low_signal_max_claims = 2   # inference.low_signal_origins 里的来源（屏幕记录这类高频、信息少的）一轮每个来源最多留几条，免得挤掉通话、短信、位置、截图
+max_edits = 20
+reconcile_batch = 12        # 一次只给写手这么多条待并的（retry 和最旧的在前），一批没并成只影响这一批（G-D13-16）
+repair_rounds = 1           # reconcile 不合规时让 writer 修几次（M-PIPE-8，Muse 统一骨架：一次有界修复）
+preservation_ratio = 1.0    # 替换+删除数 ≥ 保留行数 × 这个值时加一次保全复核（M-PIPE-9）
+quote_required_kinds = ["preference", "boundary"]  # 这些 kind 必须带用户原话（M-PIPE-4）
+secret_guard = true         # 代码丢掉疑似密码、验证码、密钥、卡号的条目（M-CUS-7）
+max_rounds = 20             # 一次整理最多接着跑几轮（每轮受 window_messages / window_items / max_claims 限制，积压多时一轮接一轮到清空；C0 §3）
+round_pause_s = 1           # 两轮之间先停几秒
+yield_max_s = 300           # 他点的那次整理：两轮之间主聊天 / 旁聊在回复就等，最多等这么久；还忙就把剩下的留给下次。别的整理是闲时的活，有人在等的事就直接停
+session_kinds = ["main", "side", "feed", "idea", "goal"]  # 整理窗口读哪些会话（M-PIPE-15：feed 由 feed 负责方定，本模块不改）
+
+
+[inference]                 # 推断规则（C0 设计 §4.3，memory_infer.py）：置信度和 hypothesis 只内部用，不进任何界面
+intent_origins = ["chat", "user_said"]   # 能产生计划 / 偏好 / 承诺的来源；其余（文件、浏览器、设备、其他 agent、导出）是材料
+material_kinds = ["fact", "event", "state"]  # 材料只能产生这几类，且一律 hypothesis
+low_signal_origins = ["screen"]  # 高频、信息少的来源（origin 的大类）：给模型的材料排在最后、一轮条数有上限（pipeline.low_signal_max_claims）、画像里最多 page.portrait_low_signal_lines 行
+user_said = 1.0             # 用户明说 / 在记忆页改过或确认过
+chat = 0.8                  # 聊天里的自述
+single_source_max = 0.6     # 单一材料推断的上限
+multi_source_bonus = 0.2    # 另一个来源说了同一件事
+material_max = 0.8          # 推断加分后的上限（不超过聊天自述）
+corrected_cap = 0.4         # 同 origin 同主题被用户删 / 改过：之后的推断最多这么高，并标 hypothesis
+correction_similarity = 0.5 # 没有主题词时，和被改写的旧文字相似度 ≥ 这个值算同主题
+conflict_gap = 0.2          # 同主题两条（至少一边是推断）置信度差小于它：并存都标 hypothesis；不小于它：低的 superseded
+
+[forget]
+claim_overlap = 0.5         # 记忆页逐条删除时，与被删行字面重合度 ≥ 这个值的 claim 一并撤回（M-FGT-10）
+chat_overlap = 0.5          # 记忆页逐条删除时，主聊天 / 旁聊里有一句与被删行重合度 ≥ 这个值的消息进遗忘围栏，检索和整理都不再读到；来源在围栏里的 claim 也撤回
+plan_ttl_min = 30           # forget.plan 的有效期，过期后 confirm 拒绝（M-FGT-5）
+cold_backup_days = 14       # 「忘掉」卡写「每日冷备最晚 X 后不再保留」：今天 + 这么多天（和 ops/backup_daily.py 的 KEEP_DAYS 对齐）；0 = 不写这句
+max_lines = 12              # 一份计划最多删多少行；超了算说法太宽，confirm 拒绝，要换更具体的说法（遗忘按整行删）
+protect_rule_files = ["AGENTS.md", "TOOLS.md"]  # 匹配到这些文件里的行也算太宽（它们放的是做事规则，不是关于用户的记录）
+# 同意不再按词表认（UNIFY-SPEC 2026-11-16）：他回的话是不是同意由主模型判断，同意才调 forget.confirm；这里只剩流程上的数字。
+
+# ---------- 陪伴层记忆（companion design §3；说明见 docs/design/memory.md）----------
+[note]
+single_writer = true        # 主聊天、旁聊、投递回合不能直接 file.write / file.edit MEMORY.md、USER.md，改用 memory.note
+confidence = 0.8            # 模型自己判断值得记的笔记（pending）的 confidence；用户明说“记住”的是 1.0、accepted
+
+[dedup]
+similarity = 0.88           # 和已有有效 claim 相似度 ≥ 这个值视为同一条：强化 reinforced_at，不新增
+correction_similarity = 0.5 # memory.note kind=correction 时，相似度 ≥ 这个值的旧条被 supersedes
+scan = 300                  # 去重最多比对最近多少条有效 claim
+diary_similarity = 0.8      # 写日记前，和当天已有条目相似度 ≥ 这个值的不再写（压缩前记下的和整理记下的不重复）
+embed_model = ""            # 配了就走 OpenAI 兼容 /embeddings 算余弦；不配或失败用字符二元组余弦（自定）
+
+[provenance]                # 记忆来源分级（CORE-ARCH-3，mem/memory_provenance.py）：user_explicit / device_observed / transient_third_party
+                            # 读侧把它标在检索、预取每一行里（〔他亲口说〕/〔手机读到 日期〕/〔他人/临时未证实〕），写侧只做轻量边界：
+                            # transient_third_party 不并进 MEMORY.md / USER.md（也就不进画像），落成 demoted 并带一个短到期日——条目留着当线索
+transient_days = 3          # 他人 / 一次性 / 只是推断的线索留几天：过期后按普通到期处理（记忆页仍能看到那一条怎么来的）
+
+[validity]
+# 程序不再替模型定到期日：写的那一步给了就用，没给就不过期。下面两个数只剩抽取提示词里那两句还读，那两句去掉后删
+state_days = 14
+event_after_days = 3
+
+[decay]
+days = 60                   # 程序不再按这个天数挪行（哪些行过时由写手看每行多久没提到来定）。只剩归并提示词里那一句还读它，那句去掉后这一行删
+line_similarity = 0.6       # 找 MEMORY.md 里对应那一行的字符相似度门槛（找不到就只改 claim 状态）
+
+[prefetch]
+upcoming_days = 7           # 每轮预取带上 7 天内的 event / commitment
+upcoming_max = 5
+
+[recall]
+layouts = ["user_chat", "side_chat"]  # 触发词命中时追加 turn_directives/memory_recall.md（先查再答）
+# 提到过去的说法。按子串匹配，所以写成不会误中的短语（不写单独的“之前”“记得”）
+triggers = ["上次", "上回", "那次", "那天", "以前", "之前说", "之前跟你", "之前和你", "之前提过", "之前聊", "之前那个", "之前那家", "之前那本", "前几天", "前阵子", "前段时间",
+            "昨天说", "昨天聊", "上周说", "上周聊", "上个月", "去年", "那会儿", "当时", "来着", "你记得", "还记得", "记不记得", "忘了我", "我说过", "我跟你说", "我和你说",
+            "我提过", "我们聊", "咱们聊", "我们说过", "那个谁", "那家店", "那本书", "老样子", "照旧", "还是那个", "老地方",
+            "last time", "remember", "earlier", "you said", "i told you", "i said", "did i say", "what did i", "i mentioned", "we talked", "we discussed",
+            "we chatted", "the other day", "last week", "last month", "last year", "a while ago", "back when", "as usual", "the usual", "that place", "that book"]
+# 要推荐或出主意时追加 turn_directives/memory_recall_recommend.md（M-SRC-6，Muse K7：推荐前也查）
+# 替他点、订、买、安排也算（V6“帮我在楼下点杯咖啡”：先查他现在的偏好，不按旧的点）；“去哪玩”“吃什么”这类开放问法也算
+recommend_triggers = ["推荐", "建议", "有什么好", "有没有好", "哪个好", "哪家好", "哪里好", "选哪", "帮我挑", "帮我选", "帮我点", "帮我订", "帮我买", "帮我约", "帮我安排",
+                      "点杯", "点份", "点个", "订个", "订张", "来杯", "来份", "来一杯", "来一份", "去哪", "去哪儿", "去哪里", "吃什么", "喝什么", "看什么", "听什么", "玩什么",
+                      "买什么", "送什么", "穿什么", "怎么安排", "有啥好", "好吃的", "好玩的", "值得去",
+                      "recommend", "suggest", "which one", "what should i", "where should", "where to", "any good", "anything good", "ideas for", "what to eat",
+                      "what to watch", "order me", "get me", "book me", "buy me", "pick for me", "grab me"]
+handoff_layouts = ["proactive_delivery"]  # 交接（主动投递）回合每轮追加 turn_directives/memory_handoff.md（M-TD-1，Muse K9）
+# 每个实质性回合追加 turn_directives/recollection_reminder.md（M-TD-2，Muse K9 记忆部分）；短于 auto_hits.min_query_chars 的寒暄、确认不加
+recollection_layouts = ["user_chat", "side_chat"]
+
+[layout]                    # 文件结构里的用户可见文字（F31：随时能改）。不写用 memory.py 的默认值
+# sections = { zh = ["近况", "偏好", "长期事实", "进行中", "边界"], en = ["Recent", "Preferences", "Long-term facts", "In progress", "Boundaries"] }
+#   必须五个、顺序对应 近况/偏好/长期事实/进行中/边界；改名后 MEMORY.md 里旧标题的节不会自动迁移，要手动改文件
+# diary_headers = { noted = { zh = "记一笔", en = "Noted" }, flush = { zh = "压缩前记下" }, upkeep = { zh = "记忆整理" } }   # 只写要改的
+
+[review]                    # 长期论证与更新（docs/design/portrait.md §C，memory_review.py）
+schedule = "interval@20m"   # 闲时任务 heartbeat-memory-review：主聊天在回复时让路；没有新的相关条目时不调模型
+batch = 6                   # 一次复核几条结论
+related_max = 4             # 每条结论最多带几条相关条目给模型
+related_similarity = 0.15   # 字面相似度 ≥ 这个值（或主题词相同）算相关。门槛放低、宁可多问：否定句和原句往往共有的字很少；多问的代价有上限（一对只问一次、每批最多 batch 条）
+chat_shot_confidence = 0.3   # 只在聊天截图里看到的结论（读图时判成 chat 的图，气泡归属常读错）：把握最多这么多，标「待印证」、不进画像；不是聊天截图的材料或用户自己说了同一件事才算印证，另一张聊天截图不算
+recheck_days = 7            # 没有新的相关条目时，隔这么多天记一次「看过」
+scan = 400                  # 从最近多少条有效记忆里找
+against_penalty = 0.2       # 被新材料否定一次，把握程度降这么多并退回假设
+source_removed_penalty = 0.2  # 删掉一个来源而别的来源也这么说：这条留着，把握程度降这么多（最低 0.05）
+stale_below = 0.25          # 降到这个值以下标为过期，从 MEMORY.md 里拿掉
+reread_max = 2              # 之前没读成的图（没有看图模型 / 模型读不了）最多重读几次
+reread_batch = 20           # 一次放回队列几张
+[review.promote]            # 假设升为确定：另一份材料也这么说就升（他在聊天里说到、在记忆页确认的直接算数）；用户删过 / 改过的同来源同主题不升
+min_evidence = 2            # 连它自己的出处在内，材料不少于几份（「要第二份材料印证」）
+
+[page]                      # 记忆页（companion/design.md §3.6、§6 #12；负责：G5）
+portrait_chars = 400        # 「我了解的你」上限（字，按主题分段后的总数）；英文按 portrait_en_factor 倍字符放宽
+portrait_theme_sentences = 3  # 每个主题最多几句
+portrait_low_signal_lines = 3 # 来自 inference.low_signal_origins 的行，画像最多看几行（最新的）
+# 工资、体检这类条目照常记、带数字，记忆页上数字先折起来（换成 fold_mask），点开详情才看到原文；画像页、最近的变化、撤回列表同样折
+fold_numbers_words = ["工资", "薪资", "薪水", "月薪", "年薪", "奖金", "收入", "到手", "个税", "公积金", "社保", "体检", "化验", "检查结果", "血压", "血糖", "血脂", "胆固醇", "尿酸", "心率", "体重", "salary", "payslip", "paycheck", "income", "bonus", "take-home", "checkup", "check-up", "lab result", "blood pressure", "blood sugar", "cholesterol", "heart rate", "weight"]
+fold_mask = "••"
+# 画像的主题（顺序即显示顺序）；模型给每句标一个 key，不认识的归 other
+portrait_themes = [
+  { key = "doing", zh = "在做的事", en = "What you're working on" },
+  { key = "people", zh = "常联系的人", en = "People around you" },
+  { key = "rhythm", zh = "生活节奏", en = "Daily rhythm" },
+  { key = "likes", zh = "偏好与习惯", en = "Tastes and habits" },
+  { key = "other", zh = "其他", en = "Other" },
+]
+# 条目是写给模型的整句（线上中位约 100 字）。记忆页一行里只给他看这么长：超了在句子、分句、词的边界收短，完整的那句放 detail，点开才看；0 = 不收
+display_chars = 40          # 条目、分组的最新一条、「最近的变化」里的那句（中文按显示宽度：汉字 1、字母数字 0.5）
+display_chars_en = 120      # 英文实例按字符
+reason_chars = 40           # 「最近的变化」括号里的原因
+reason_chars_en = 120
+group_min = 3               # 记忆页：同一节里同一个来源（材料）的条目达到这么多条就收成一组，点开才看到每一条
+portrait_en_factor = 3
+portrait_min_gap_hours = 6  # 记忆改过以后，离上次写画像超过这么久，复核那一轮顺手重写（还没有画像、旧画像没分主题的不等）；夜里照旧整写一遍
+about_chars = 240           # 「关于你」AI 部分上限（字）
+about_min_chars = 20        # 材料（去标点后）少于这么多字就不写
+about_chat_hours = 72       # 取他在主聊天 / 侧聊里自己说的话的时间窗（小时）
+about_chat_lines = 30       # 最多取几条
+portrait_min_chars = 20     # USER.md + MEMORY.md 去掉标题和符号后少于这个字数就不写，记忆页显示空态
+mute_prefix = { zh = "别主动提：", en = "Don't bring up: " }  # 「别再提」转成边界时加在原文前
+# 边界一节默认不露细节（记忆页可能被别人看到）：显示这句或用户自己起的短标签，原文点开才看；给模型的边界原文不变
+boundary_mask = { zh = "有一件事你不希望我主动提", en = "Something you'd rather I didn't bring up" }
+boundary_label_max = 20     # 用户给边界起的短标签最多几个字
+
+[custody]
+# 测试内容不进记忆（仅开发开关打开时；0.3.9.1：冒烟对话被记成「他最近在读《冒烟测试 450226》」，巡检拿去搜了四次）：命中任一条的用户消息连同紧跟的助手回复不进整理窗口，
+# memory.note、抽取、压缩前记下的条目命中也丢掉；巡检的 web_search / memory.search 查询命中直接拒。正则、不分大小写，按子串找；^…$ 的整条才算
+test_guard = false          # 开发开关，默认关：产品路径不按词表丢用户内容；联调 / 冒烟时设环境变量 PAM_DEV_TEST_FILTER=1 或在这里改 true
+test_patterns = ['冒烟测试', '冒烟[A-Za-z0-9]', '[\[【]冒烟', '连通(?:回归)?测试', '(?<![a-z])smoke(?:[-_ ]?test|(?:[-_][0-9a-z]+)*[-_]?\d|\s+\d{4,})', 'familiar[-_ ]?smoke|macsmoke',
+                 '[A-Z]{2,}-QA(?![a-z])', '只回复\s*(?:两个字|一个字|\d+\s*个字|[「“"『])', '(?:回复|回答|输出)我?\s*(?:指定|特定|固定)的?(?:文本|内容|文字|字样|字符串)',
+                 '\b(?:reply|respond|answer) (?:only )?with (?:exactly|only|just)\b', '\b(?:hello|ping|echo|test|reminder|foo|demo)[-_]\d{3,}\b',
+                 '^\s*(?:测试|test(?:ing)?)\s*\d*\s*[。.!！]?\s*$', '^\s*[a-z]{1,12}[-_][0-9a-f]*\d[0-9a-f]{4,}\s*$']
+sensitive_words = ["抑郁", "焦虑症", "药物", "服药", "吃药", "确诊", "病情", "怀孕", "流产", "离婚", "出轨", "负债", "欠款", "性取向", "antidepress", "diagnos", "pregnan", "divorce", "debt",
+                   # D-TST-05（用户未定，按最保守）：财务账户、持仓、订单明细、账单、体检化验、工资收入、住址一律 sensitive——照常存、能检索，不进画像和「关于你」
+                   "持仓", "仓位", "证券账户", "股票账户", "银行账户", "账户余额", "订单号", "订单详情", "账单", "体检", "化验", "检查报告", "工资", "薪水", "月薪", "年薪", "收入",
+                   "住址", "家住", "家庭地址", "收货地址", "门牌", "holdings", "brokerage", "bank account", "salary", "lab result", "home address"]  # 写手没标敏感时按正文兜底（真模型验收：抗抑郁药没标敏感进了画像）

@@ -1,0 +1,8 @@
+name: checkup_trend_analyst
+title: 体检趋势分析师
+description: 将多次体检记录整理成可核对趋势。用户提供历次报告并希望比较同项指标时使用，不作疾病或影像诊断。
+category: Health and fitness
+include_in_prompt: false
+builtin: false
+ui_title_zh: 体检趋势分析师
+ui_summary_zh: 我按报告原文整理指标、参考范围和变化，并标出需要人工核对的内容。

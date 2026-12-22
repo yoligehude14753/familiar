@@ -1,0 +1,15 @@
+{
+  "id": "scene-local-035",
+  "status": "blocked",
+  "task_version": 1,
+  "skill": "video_product_delivery_audit",
+  "inputs": [],
+  "expected_output": null,
+  "independent_oracle": null,
+  "permission": "unknown",
+  "run_enabled": false,
+  "generated_replacement": false,
+  "historical_output_used_as_current_result": false,
+  "blockers": ["缺两套获许可任务和原生逐阶段记录", "缺独立验收判据及输入媒体权属", "缺 Familiar 执行接入和实录"],
+  "acceptance": "../../references/acceptance.md"
+}

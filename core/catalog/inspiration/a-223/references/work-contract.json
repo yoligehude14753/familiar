@@ -1,0 +1,67 @@
+{
+ "id": "a-223",
+ "one_job": "把会议转写整理为决定与行动项",
+ "inputs": [
+  "meeting transcript text",
+  "optional contemporaneous notes",
+  "attendee roster",
+  "meeting date and timezone"
+ ],
+ "outputs": [
+  "decisions",
+  "open items",
+  "actions with owner and due dates",
+  "source citations and discrepancies"
+ ],
+ "fixture": {
+  "prompt": "见catalog.json fixture.prompt",
+  "files": [
+   "fixtures/transcript.txt",
+   "fixtures/notes.txt"
+  ],
+  "expected": "3项决定、7项行动（含1项待认领）、3项未决、1处速记差异、3处转写更正；每项带转写时间戳和逐字原句",
+  "status": "copied_from_historical_demo",
+  "historical_materials": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/sc-meeting-minutes/materials",
+  "source_license": "用户决定开源项目不再以许可与再分发为阻塞；按MIT随本仓库提供，材料为虚构场景，SHA-256与source-review一致"
+ },
+ "prerequisites": [
+  {
+   "type": "connection",
+   "required": false,
+   "detail": "文本整理本地完成；模型/Familiar agent 连接当前未验证"
+  },
+  {
+   "type": "material",
+   "required": true,
+   "detail": "真实转写、可选速记和参会者；历史合成材料授权未确认"
+  },
+  {
+   "type": "runtime",
+   "required": true,
+   "detail": "Python 3.10+；结构化会议提取需 Familiar agent 或用户确认"
+  },
+  {
+   "type": "device",
+   "required": false,
+   "detail": "无"
+  }
+ ],
+ "media": {
+  "status": "missing",
+  "blockers": [
+   "历史 GIF 来自 PDF 截图拼帧",
+   "无当前 Familiar 真实运行录屏"
+  ]
+ },
+ "source_license": {
+  "code": "历史脚本许可未单独确立；未复制第三方模板或脚本",
+  "materials": "合成输入、输出及个人/公司场景的公开再分发权未核准"
+ },
+ "familiar_run": {
+  "run_id": null,
+  "status": "see evidence/acceptance.json",
+  "blockers": [
+   "没有音频输入，ASR 不在本包范围"
+  ]
+ }
+}

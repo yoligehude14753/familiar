@@ -1,0 +1,42 @@
+{
+  "schema": "a-372-local-package-check.v1",
+  "checked_at": "2026-11-03T21:54:01.099017+00:00",
+  "check_kind": "package_integrity_and_synthetic_boundary_tests_not_model_evaluation",
+  "files": {
+    "skill.yaml": "b28b907d7a5ef6635c49a40ef0cc1f14d3b94901ed1fb177c4ab69f02e1fdea6",
+    "SKILL.md": "e57bff02af0f0f936e5a3974c2e9f1c24e50b3587ebe1b9eadf96a7add6e69a5",
+    "catalog.json": "e469a02f8677a8b5f7e0393c7a58be1df119a1e761a72e6bb683b64e6a257a97",
+    "references/work-contract.md": "a73826c9f2e48f8f45b4b39e7af6e861d6bf7510ad29888b3394d6822dbd26fc",
+    "references/acceptance.md": "1b3f67662d77f2f73ffd6eda6b073ebdefabf1ef54bf0d08a16b6ca2d5fcb1e5",
+    "references/sources.json": "b104b75a5e79779d5e464ce862321110a847f223527c8d33c09e5be826728e63",
+    "scripts/evaluate.py": "4c4fd25a2d93bac9d5ba8685ac85e17401373a47530afe60e90cd05cbe8a80f5",
+    "scripts/check_package.py": "c25a69fec311e4fd31f300a20c3d1f9a2471bbf178e164ab21bdcae3ff152b13",
+    "tests/test_evaluate.py": "f4155b1dead4d9b89cebfbe3ec0101cface5027b3f3da10c89b7bcdf11925bb0"
+  },
+  "checks": {
+    "required_files_present": true,
+    "source_records_present": true,
+    "isolated_boundary_tests_pass": true,
+    "run_disabled": true,
+    "show_disabled": true,
+    "run_id_null": true,
+    "publish_blocked": true
+  },
+  "test_command": [
+    "/opt/homebrew/opt/python@3.14/bin/python3.14",
+    "-I",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests",
+    "-v"
+  ],
+  "test_exit_code": 0,
+  "test_output": "test_arbitrary_sample_count_and_mixed_outcomes_keep_real_denominator (test_evaluate.EvalAcceptanceTests.test_arbitrary_sample_count_and_mixed_outcomes_keep_real_denominator) ... ok\ntest_automatic_and_human_verdicts_remain_separate (test_evaluate.EvalAcceptanceTests.test_automatic_and_human_verdicts_remain_separate) ... ok\ntest_failure_is_retained_in_denominator (test_evaluate.EvalAcceptanceTests.test_failure_is_retained_in_denominator) ... ok\ntest_missing_outcome_without_reason_is_blocked (test_evaluate.EvalAcceptanceTests.test_missing_outcome_without_reason_is_blocked) ... ok\ntest_missing_review_requirement_blocks_complete_result (test_evaluate.EvalAcceptanceTests.test_missing_review_requirement_blocks_complete_result) ... ok\ntest_missing_sample_result_is_counted_not_dropped (test_evaluate.EvalAcceptanceTests.test_missing_sample_result_is_counted_not_dropped) ... ok\ntest_missing_versions_and_reasons_block (test_evaluate.EvalAcceptanceTests.test_missing_versions_and_reasons_block) ... ok\ntest_pending_human_review_is_incomplete (test_evaluate.EvalAcceptanceTests.test_pending_human_review_is_incomplete) ... ok\ntest_sample_identity_duplicates_are_reported (test_evaluate.EvalAcceptanceTests.test_sample_identity_duplicates_are_reported) ... ok\ntest_unconfirmed_permission_blocks_conclusion (test_evaluate.EvalAcceptanceTests.test_unconfirmed_permission_blocks_conclusion) ... ok\ntest_unseen_metric_and_changed_values_are_not_hardcoded (test_evaluate.EvalAcceptanceTests.test_unseen_metric_and_changed_values_are_not_hardcoded) ... ok\n\n----------------------------------------------------------------------\nRan 11 tests in 0.000s\n\nOK\n",
+  "missing_files": [],
+  "result": "pass",
+  "familiar_run_id": null,
+  "is_familiar_run": false,
+  "publish_state": "blocked"
+}

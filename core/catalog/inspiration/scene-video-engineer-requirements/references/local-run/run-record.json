@@ -1,0 +1,9 @@
+{
+  "command": "python3 -I scripts/diff_requirements.py --baseline fixtures/picorv32-README-d9d52200.md --change fixtures/picorv32-README-31588b87.md --thresholds fixtures/thresholds.json --config fixtures/synth_area_top.v --out references/local-run",
+  "exit_code": 0,
+  "ran_at": "2026-11-04",
+  "matches_expected": true,
+  "outputs": {
+    "requirements-diff.json": "3a38dce2df1409b5b1005286a341361a77472282c2b6744064fd4965d94976b6"
+  }
+}

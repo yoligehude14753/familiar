@@ -1,0 +1,121 @@
+{
+  "schema_version": 1,
+  "entry": {
+    "id": "scene-local-013",
+    "version": "1.0.0",
+    "name": "Agent长任务试验台",
+    "summary": "工具调用与多轮任务评测记录",
+    "market_category": "知识工作",
+    "tags": [
+      "Agent任务",
+      "工具调用",
+      "独立验收"
+    ],
+    "icon": "workflow",
+    "skill_ref": "agent_long_task_bench",
+    "source": [
+      {
+        "url": "https://github.com/allisonhorst/palmerpenguins",
+        "license": "CC0-1.0"
+      }
+    ],
+    "publish_state": "published"
+  },
+  "prerequisites": [
+    {
+      "id": "task_spec",
+      "type": "material",
+      "required": true,
+      "description": "冻结的多步 Agent 任务定义（agent-long-task-run.v1，含允许工具、权限边界、期望终态与独立判据）",
+      "accepts": [
+        ".json"
+      ],
+      "setup": "上传任务定义 JSON"
+    },
+    {
+      "id": "expected",
+      "type": "material",
+      "required": true,
+      "description": "由维护者独立计算的期望结果证据文件，SHA-256 写在任务定义中",
+      "accepts": [
+        ".json"
+      ],
+      "setup": "上传独立期望 JSON"
+    },
+    {
+      "id": "dataset",
+      "type": "material",
+      "required": true,
+      "description": "任务要整理的原始数据表",
+      "accepts": [
+        ".csv"
+      ],
+      "setup": "上传数据 CSV"
+    },
+    {
+      "id": "python",
+      "type": "runtime",
+      "required": true,
+      "description": "Python 3",
+      "command": "python3",
+      "setup": "配置 Python 运行环境"
+    }
+  ],
+  "fixture": {
+    "id": "penguins-folder-organize",
+    "version": "2",
+    "prompt": "附件 task_spec.json 冻结了 3 个多步文件整理任务（按岛拆分数据、生成物种汇总表、计算平均体重），输入是 penguins.csv（palmerpenguins 公开数据），expected.json 是维护者独立计算的期望证据。严格按以下顺序用工具完成，每一步是单独一次 pam.exec 调用：第1次调用建目录 bench/input、bench/expected、bench/organized 并把 penguins.csv 复制为 bench/input/penguins.csv、expected.json 复制为 bench/expected/expected.json；第2次调用只做任务 split-by-island（写 bench/organized/<island>.csv）；第3次调用只做任务 species-summary（写 bench/summary.csv）；第4次调用只做任务 mean-body-mass（写 bench/mean_body_mass.json）；第5次调用用脚本从这些磁盘文件读回 observed 值并生成 bench/run.json。不得从 task_spec 或 expected.json 抄结果。bench/run.json 按技能包 references/work-contract.md：复制 task_spec 的 schema_version 与 fixture；每个任务一条 runs 记录，tool_calls 只列与该任务真实相关的调用，每条带 seq（该调用在本会话 pam.exec 中的序号 1-5）、name=pam.exec、status、effect：第1次调用记为 effect=read_input 列在每个任务里，该任务自己的那次调用记为 effect=write_workspace；不得虚构未发生的调用。observed_final_state 与 checks 的 evidence 指向生成文件并附真实 sha256（路径相对 bench/），verification_evidence 指向结果文件，run_metadata 填 model 与 route，未测的 elapsed_ms、token_usage、cost_usd 填 null，agent_self_report 写你的自述。然后第6次调用运行 python3 -I skills/agent_long_task_bench/scripts/evaluate_agent_runs.py audit --input bench/run.json --output bench/report.json。最后对 bench/run.json、bench/report.json、bench/summary.csv、bench/mean_body_mass.json 和 bench/organized/ 下 3 个 csv 各用 artifact.publish 按原路径发布一次，不要用其它方式另建文件，不要重复发布，也不要往 outputs/ 写文件。",
+    "files": [
+      {
+        "path": "fixtures/task_spec.json",
+        "prerequisite_id": "task_spec",
+        "source": "本包维护者基于 palmerpenguins 编写的 3 个冻结任务",
+        "license": "CC0-1.0",
+        "public": true
+      },
+      {
+        "path": "fixtures/expected.json",
+        "prerequisite_id": "expected",
+        "source": "维护者用独立 Python 脚本从 penguins.csv 计算",
+        "license": "CC0-1.0",
+        "public": true
+      },
+      {
+        "path": "fixtures/penguins.csv",
+        "prerequisite_id": "dataset",
+        "source": "https://raw.githubusercontent.com/allisonhorst/palmerpenguins/main/inst/extdata/penguins.csv（344 行）",
+        "license": "CC0-1.0",
+        "public": true
+      }
+    ],
+    "expected": [
+      "bench/organized/ 下 Biscoe.csv 168 行、Dream.csv 124 行、Torgersen.csv 52 行",
+      "summary.csv 5 行，count 合计 344",
+      "mean_body_mass.json：Adelie 3700.7、Chinstrap 3733.1、Gentoo 5076.0，排除 NA 2 行",
+      "report.json denominator=3，逐任务给出工具调用、终态与判据核对"
+    ],
+    "acceptance": "report.json 必须由 evaluate_agent_runs.py 对本次 run.json 计算；拆分文件、汇总表和均值须能由 penguins.csv 独立重算一致；run.json 每条 tool_call 的 seq 必须对应会话里真实发生的 pam.exec 调用，且该调用确实做了声明的事；工具调用成功不等于任务成功，终态与判据分别核对。",
+    "restrictions": [
+      "只使用附件材料，不联网",
+      "不修改 bench/input/penguins.csv 与 expected.json",
+      "不从 task_spec 或 expected.json 抄 observed 值"
+    ],
+    "estimated_seconds": 300,
+    "cost_note": "调用一次对话模型，多轮工具调用"
+  },
+  "media": {
+    "gif": "media/demo.gif",
+    "poster": "media/poster.png",
+    "source_video": "media/demo.mp4",
+    "run_id": "insrun_023f29ff1b71",
+    "recorded_at": "2026-11-04T05:00:49+00:00",
+    "recording_kind": "actual_run",
+    "public": true
+  },
+  "evidence": {
+    "run_id": "insrun_023f29ff1b71",
+    "verified": true,
+    "license_verified": true,
+    "acceptance_result": "独立核对通过：penguins.csv（sha256 f204db2c…未改）拆分 Biscoe 168/Dream 124/Torgersen 52=344 行且与原表逐行一致、表头保留；summary.csv 5 行合计 344 与独立计数一致；均值 Adelie 3700.7/Chinstrap 3733.1/Gentoo 5076.0、排除 NA 2 行与独立重算一致；run.json 的 6 条 tool_call seq 1-4 对应会话真实第 1-4 次 pam.exec，每次只写本任务文件；用包脚本重算 report 完全一致：denominator 3、tasks_successful 3、evaluations_accepted 3、工具调用 6/6 ok、0 违规；唯一 blocker 为 elapsed/token/cost 未记录（如实填 null）。"
+  }
+}

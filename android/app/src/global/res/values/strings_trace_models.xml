@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mdl_think">Thinking mode</string>
+    <string name="mdl_think_sub">The model thinks before answering — steadier answers, a few more credits</string>
+    <string name="mdl_think_always">This model always thinks first; it can\'t be turned off</string>
+    <string name="mdl_think_none">This model doesn\'t support it</string>
+    <string name="mdl_vision">Read images</string>
+    <string name="mdl_vision_sub">When off, images sent to this model are turned into text first</string>
+    <string name="mdl_vision_auto">Back to automatic</string>
+</resources>

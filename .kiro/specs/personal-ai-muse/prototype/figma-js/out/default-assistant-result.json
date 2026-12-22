@@ -1,0 +1,97 @@
+{
+ "styles": 7,
+ "old": [
+  "settings/android/M7 默认助手（旧，见 default-assistant/） 233:10367"
+ ],
+ "n": 22,
+ "frames": [
+  [
+   "294:4169",
+   "default-assistant/Android · 中文 · 设置 / 第二组 / 设为默认助手行"
+  ],
+  [
+   "294:4208",
+   "default-assistant/Android · 中文 · 设置 / 第二组 / 默认助手行（已是默认）"
+  ],
+  [
+   "294:4247",
+   "default-assistant/Android · 中文 · 默认助手 / 子页"
+  ],
+  [
+   "294:4268",
+   "default-assistant/Android · 中文 · 快速对话 / 空"
+  ],
+  [
+   "294:4290",
+   "default-assistant/Android · 中文 · 快速对话 / 输入中"
+  ],
+  [
+   "294:4312",
+   "default-assistant/Android · 中文 · 快速对话 / 回复中"
+  ],
+  [
+   "294:4341",
+   "default-assistant/Android · 中文 · 快速对话 / 回复含卡片"
+  ],
+  [
+   "294:4372",
+   "default-assistant/Android · 中文 · 快速对话 / 离线"
+  ],
+  [
+   "294:4397",
+   "default-assistant/Android · 中文 · 快速对话 / 主要聊天忙"
+  ],
+  [
+   "294:4421",
+   "default-assistant/Android · 中文 · 快速对话 / 旁聊中（开关开）"
+  ],
+  [
+   "294:4452",
+   "default-assistant/Android · English · 设置 / 第二组 / 设为默认助手行"
+  ],
+  [
+   "294:4491",
+   "default-assistant/Android · English · 设置 / 第二组 / 默认助手行（已是默认）"
+  ],
+  [
+   "294:4530",
+   "default-assistant/Android · English · 默认助手 / 子页"
+  ],
+  [
+   "294:4551",
+   "default-assistant/Android · English · 快速对话 / 空"
+  ],
+  [
+   "294:4573",
+   "default-assistant/Android · English · 快速对话 / 输入中"
+  ],
+  [
+   "294:4595",
+   "default-assistant/Android · English · 快速对话 / 回复中"
+  ],
+  [
+   "294:4624",
+   "default-assistant/Android · English · 快速对话 / 回复含卡片"
+  ],
+  [
+   "294:4655",
+   "default-assistant/Android · English · 快速对话 / 离线"
+  ],
+  [
+   "294:4680",
+   "default-assistant/Android · English · 快速对话 / 主要聊天忙"
+  ],
+  [
+   "294:4704",
+   "default-assistant/Android · English · 快速对话 / 旁聊中（开关开）"
+  ],
+  [
+   "294:4736",
+   "default-assistant/桌面 · 中文 · 设置 / 第二组（无默认助手行）"
+  ],
+  [
+   "294:4825",
+   "default-assistant/桌面 · English · 设置 / 第二组（无默认助手行）"
+  ]
+ ]
+}

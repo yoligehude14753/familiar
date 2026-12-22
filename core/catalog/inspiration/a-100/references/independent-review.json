@@ -1,0 +1,58 @@
+{
+  "skill_id": "a-100",
+  "review_date": "2026-11-04",
+  "review_type": "independent_static_and_lightweight_checks",
+  "status": "blocked",
+  "publish_state": "blocked",
+  "frozen_contract": {
+    "path": "~/Documents/familiar-capability-research/additional-review/phase1-skill-contracts.json",
+    "id": "a-100",
+    "full_entry_read": true,
+    "file_sha256": "2d5af3f46ec8268297344d5eff55e21f9501965c47bfe0c01854d33ddf1f6478",
+    "assessment": "输入必须是已确认错因；分层变式、独立答案、差异性及难度审查都没有实际业务验收。冻结许可记录将照片、留言与批改图列为 unknown，公开状态不能由历史 provenance 的自制声明推定。"
+  },
+  "checks": [
+    {
+      "command": "python3 -I -B -c 'import sys,json,hashlib; from pathlib import Path; root=Path(\"~/Documents/personal-ai-muse/.claude/worktrees/charming-rosalind-b02b2c\"); sys.path.insert(0,str(root/\"core/src\")); from pam.skills import Skills; from pam.yamlish import loads\nfor sid in (\"a-286\",\"a-100\",\"a-290\"):\n p=root/\"core/catalog/inspiration\"/sid; files=sorted(f for f in p.rglob(\"*\") if f.is_file() and f.name!=\"independent-review.json\"); errors=Skills.validate(loads((p/\"skill.yaml\").read_text()),(p/\"SKILL.md\").read_text()); docs={f.relative_to(p).as_posix():json.loads(f.read_text()) for f in files if f.suffix==\".json\"}; assets=docs[\"assets/manifest.json\"][\"assets\"]; hashes=[hashlib.sha256(Path(a.get(\"source\",a.get(\"path\"))).read_bytes()).hexdigest()==a[\"sha256\"] for a in assets]; cat=docs[\"catalog.json\"]; demo=docs[\"examples/demo/manifest.json\"]; whitespace=[str(f.relative_to(p)) for f in files if any(l.rstrip()!=l for l in f.read_text().splitlines())]; scripts=[str(f.relative_to(p)) for f in files if f.suffix in (\".py\",\".sh\",\".js\",\".ts\") or f.is_symlink()]; state=cat[\"publish_state\"]==\"blocked\" and cat[\"verification\"][\"status\"]==\"not_run\" and cat[\"verification\"][\"familiar_run_id\"] is None and cat[\"media\"][\"gif\"] is None and not cat[\"fixture\"][\"materials\"] and demo[\"fixture\"] is None and demo[\"familiar_run_id\"] is None; print(json.dumps({\"id\":sid,\"files\":len(files),\"validation_errors\":errors,\"json_count\":len(docs),\"source_hashes_checked\":len(hashes),\"source_hashes_matched\":sum(hashes),\"blocked_state_consistent\":state,\"scripts_or_symlinks\":scripts,\"whitespace_errors\":whitespace},ensure_ascii=False)); assert not errors and all(hashes) and state and not scripts and not whitespace'",
+      "exit_code": 0,
+      "result_for_this_id": {
+        "files_excluding_review": 10,
+        "validation_errors": [],
+        "json_count": 5,
+        "source_hashes_checked": 7,
+        "source_hashes_matched": 7,
+        "blocked_state_consistent": true,
+        "scripts_or_symlinks": [],
+        "whitespace_errors": []
+      },
+      "scope": "本工作树 Skills.validate、JSON 解析、assets manifest 引用文件哈希、阻塞字段一致性及包内执行脚本/空白检查。只证明静态包检查，不证明错因判断、练习质量或 Familiar 集成。"
+    }
+  ],
+  "source_review": {
+    "observed": [
+      "家长留言确实请求批改与错因诊断，不是用户已确认错因；SKILL.md 与工作契约正确要求先停下索取确认，没有把留言充当已确认输入。",
+      "历史 provenance 将作业照片中的 STHeiti 与 Bradley Hand 字体栅格化使用限定为内部 demo，公开需确认字体许可。包未复制照片；家长留言也只登记路径和哈希。冻结许可仍 unknown。",
+      "检查历史 check_variants.py 可见题号、九道题、对应答案及原题编号均写死，并按固定原题编号分发检查函数。当前包未迁入脚本，不能将历史代码当通用变式生成或验收证据。",
+      "两个 Skillhub URL 在现有 provenance/verification 中记录 WebFetch 返回 HTTP 405。本次没有重新请求，也没有取得正文、API 契约或许可；不能声称已接入。"
+    ],
+    "public_fixture_approved": false,
+    "public_media_approved": false
+  },
+  "catalog_honesty": "catalog 与 demo manifest 均将 publish/fixture 状态标 blocked，未填确认错因 fixture，run_id、media/GIF 均为 null。将非机械变式、独立答案、教学难度列为 not_run；无 Familiar、泛化或媒体已验收的无依据主张。",
+  "scripts_and_generalization": {
+    "packaged_scripts_or_adapters": [],
+    "historical_script_assessed": "check_variants.py 将题号、题目、手工答案和检查分支写死；grade.py 含样例约定。均未迁移、未运行。",
+    "generalization_status": "blocked: 缺已确认错因的固定输入及第二套许可材料，未执行题目生成"
+  },
+  "changes": [],
+  "unverified": [
+    "已确认错因及学生原作答的固定许可 fixture",
+    "作业照片字体的公开许可及第二套独立许可材料",
+    "非机械变式与错因路径区分",
+    "答案独立求解、知识点和难度人工复核",
+    "Skillhub 页面/API/素材许可（记录的 HTTP 405 未在本次重试）",
+    "Familiar 目标路由真实运行与 run_id",
+    "当前版本连续录像、真实运行映射及公开许可"
+  ],
+  "operations": "仅新增本 ID 独立审查记录；未修改其他 ID 或共享目录，未生成假错题或 GIF，未安装、部署、commit 或 push。"
+}

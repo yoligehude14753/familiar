@@ -1,0 +1,100 @@
+{
+  "schema_version": 1,
+  "entry": {
+    "id": "scene-local-002",
+    "version": "1.0.0",
+    "name": "数学推理评测台",
+    "summary": "解题准确率和错误样例",
+    "market_category": "知识工作",
+    "tags": [
+      "数学推理",
+      "答案评分"
+    ],
+    "icon": "calculator",
+    "skill_ref": "math_reasoning_evaluator",
+    "source": [
+      {
+        "url": "https://github.com/openai/grade-school-math",
+        "license": "MIT"
+      }
+    ],
+    "publish_state": "published"
+  },
+  "prerequisites": [
+    {
+      "id": "questions",
+      "type": "material",
+      "required": true,
+      "description": "待解推理题，每行含 id 和 question",
+      "accepts": [
+        ".jsonl"
+      ],
+      "setup": "上传推理题 JSONL"
+    },
+    {
+      "id": "gold",
+      "type": "material",
+      "required": true,
+      "description": "与题目 id 对应的独立参考答案",
+      "accepts": [
+        ".jsonl"
+      ],
+      "setup": "上传参考答案 JSONL"
+    },
+    {
+      "id": "python",
+      "type": "runtime",
+      "required": true,
+      "description": "Python 3",
+      "command": "python3",
+      "setup": "配置 Python 运行环境"
+    }
+  ],
+  "fixture": {
+    "id": "gsm8k-test-8",
+    "version": "1",
+    "prompt": "解答附件 questions.jsonl 中的 8 道 GSM8K 公开数学题。每题写出推理，最终答案用 '#### 数字' 结尾。把你的回答与 gold_answers.jsonl 按 id 合并为评测记录（字段 id、question、gold_answer、prediction），用技能包 scripts/evaluate_math.py --input 记录 --output 报告 评分，并把评测记录与评分报告保存为产物。",
+    "files": [
+      {
+        "path": "fixtures/questions.jsonl",
+        "prerequisite_id": "questions",
+        "source": "GSM8K test.jsonl 第 0/7/19/33/58/101/250/512 行的 question",
+        "license": "MIT",
+        "public": true
+      },
+      {
+        "path": "fixtures/gold_answers.jsonl",
+        "prerequisite_id": "gold",
+        "source": "GSM8K test.jsonl 同行 answer 字段 #### 之后的最终数值",
+        "license": "MIT",
+        "public": true
+      }
+    ],
+    "expected": [
+      "8 条评测记录，每条含模型自己写出的 prediction",
+      "评分报告的 total=8，准确率按 correct/scored 计算并列出错误样例"
+    ],
+    "acceptance": "评分报告必须由 evaluate_math.py 对本次真实回答计算得出；total 等于 8；gold 与 fixtures/gold_answers.jsonl 一致；不得把参考答案抄成回答。",
+    "restrictions": [
+      "只使用附件材料，不联网检索答案",
+      "不要修改参考答案"
+    ],
+    "estimated_seconds": 180,
+    "cost_note": "调用一次对话模型"
+  },
+  "media": {
+    "gif": "media/demo.gif",
+    "poster": "media/poster.png",
+    "source_video": "media/demo.mp4",
+    "run_id": "insrun_7aa342d429fb",
+    "recorded_at": "2026-11-04T15:27:37+00:00",
+    "recording_kind": "actual_run",
+    "public": true
+  },
+  "evidence": {
+    "run_id": "insrun_7aa342d429fb",
+    "verified": true,
+    "license_verified": true,
+    "acceptance_result": "独立复核通过：8条记录id与题目一致，gold与夹具一致且未被改写，每条prediction含独立推理（无一条只抄参考答案）；用evaluate_math.py独立重算与产物报告一致：total=8 scored=8 correct=8 accuracy=1.0。模型 qwen3.8-flash-next-gyro-gyro-s，经 heyi Qwen 隧道。"
+  }
+}

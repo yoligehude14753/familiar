@@ -1,0 +1,117 @@
+{
+  "schema_version": 1,
+  "entry": {
+    "id": "m-calendar-extract",
+    "version": "1",
+    "name": "通知日程整理器",
+    "summary": "事项与截止时间清单；提醒日历文件或已授权写入结果",
+    "market_category": "生产力",
+    "tags": [
+      "日程",
+      "通知"
+    ],
+    "icon": "briefcase",
+    "skill_ref": "m_calendar_extract",
+    "source": [
+      {
+        "url": "references/source-review.json",
+        "license": "MIT"
+      }
+    ],
+    "publish_state": "published"
+  },
+  "prerequisites": [
+    {
+      "id": "notices",
+      "type": "material",
+      "required": true,
+      "description": "通知或聊天导出、活动海报和只读的已有日历",
+      "accepts": [
+        ".txt",
+        ".png",
+        ".ics"
+      ],
+      "setup": "示例材料在 fixtures/demo/materials，自己使用时上传群聊导出、海报图片和已有日历 ICS"
+    },
+    {
+      "id": "runtime",
+      "type": "runtime",
+      "required": true,
+      "description": "Python 3.11+ 和 IANA 时区数据库",
+      "command": "python3",
+      "setup": "安装 Python 3.11 或更高版本，脚本只用标准库"
+    },
+    {
+      "id": "calendar",
+      "type": "connection",
+      "required": false,
+      "description": "明确授权的日历写入连接",
+      "setup": "本地 ICS 草稿无需连接，实际写入前单独确认目标日历和写入动作"
+    }
+  ],
+  "fixture": {
+    "id": "m-calendar-extract-class-notices",
+    "version": "2",
+    "prompt": "我是小禾妈妈林夏。现在是 2026-11-08（周日）20:40，时区 Asia/Shanghai。附件是班级家长群 11-02 至 11-08 的导出、两张活动海报和我现在的日历（只读，不要改）。请按本技能把下周要做的事整理成日历草稿：只收老师和海报的通知，合并重复通知，换算相对日期，已在日历里的不要重复建，和已有日程冲突的照常建事件但标出冲突交给我决定，可去可不去或需预约的标暂定，过期和别班的跳过。提醒偏好：只有日期没有钟点的事项建全天事件，前一晚 20:00 提醒；有开始时刻的活动前一晚 20:00 提醒，再加出门前 45 分钟；需要预约的活动在预约开放时刻提醒，开始前 1 小时再提醒；和已有日程冲突的事项提前两天 20:00 提醒。提醒请按 SKILL.md 写成带 +08:00 的绝对时刻。用本包 scripts/run.py 生成 calendar.ics 和 calendar.md，核对一次清单后用 artifact.publish 登记这两个文件，然后回复。不要导入或写入任何日历。",
+    "files": [
+      {
+        "path": "fixtures/demo/materials/班级群导出-1102至1108.txt",
+        "prerequisite_id": "notices",
+        "source": "复用本仓库历史示例 b2-notices-to-calendar/materials（_make_materials.py 生成的自制虚构数据，人物、学校、机构均虚构）",
+        "license": "MIT（本仓库示例数据）",
+        "public": true
+      },
+      {
+        "path": "fixtures/demo/materials/海报-亲子运动会.png",
+        "prerequisite_id": "notices",
+        "source": "复用本仓库历史示例 b2-notices-to-calendar/materials（_make_materials.py 生成的自制虚构数据，人物、学校、机构均虚构）",
+        "license": "MIT（本仓库示例数据）",
+        "public": true
+      },
+      {
+        "path": "fixtures/demo/materials/海报-图书馆节气讲座.png",
+        "prerequisite_id": "notices",
+        "source": "复用本仓库历史示例 b2-notices-to-calendar/materials（_make_materials.py 生成的自制虚构数据，人物、学校、机构均虚构）",
+        "license": "MIT（本仓库示例数据）",
+        "public": true
+      },
+      {
+        "path": "fixtures/demo/materials/我的日程.ics",
+        "prerequisite_id": "notices",
+        "source": "复用本仓库历史示例 b2-notices-to-calendar/materials（_make_materials.py 生成的自制虚构数据，人物、学校、机构均虚构）",
+        "license": "MIT（本仓库示例数据）",
+        "public": true
+      }
+    ],
+    "expected": [
+      "calendar.ics 恰好 5 个新事件：11-11 全天交回执、11-13 全天跳绳测试、11-14 08:00-11:30 亲子运动会、11-15 14:30-15:30 暂定讲座、11-18 18:30-20:00 家长会",
+      "课后服务报名已在日历不重复建，问卷已过期、二（5）班研学发错群均跳过，已有日历事件不被复制",
+      "家长会标出与杭州出差冲突且提醒早于 11-18，讲座有 11-12 10:00 预约提醒，全天事项提醒在前一晚 20:00",
+      "ICS 为 CRLF、75 字节折行、UID 唯一，calendar.md 列出冲突、已在日历和跳过项"
+    ],
+    "acceptance": "python3 -I scripts/accept.py --outputs <产物目录> 复算 30 项：事件数与日期时刻按 Asia/Shanghai 解析、提醒实际时刻、不重复建已有事件、冲突与暂定标记、来源引用、RFC5545 行格式和清单内容，全部通过才算验收。",
+    "restrictions": [
+      "只生成本地 ICS 与清单草稿，不导入、不写入任何外部日历",
+      "不替用户预约、不发消息、不提交小程序表单",
+      "不修改附件里的已有日历"
+    ],
+    "estimated_seconds": 300,
+    "cost_note": "一次真模型对话，读 1 份文本、2 张图片和 1 份 ICS，按所用模型的 token 计费；本地脚本不联网。"
+  },
+  "media": {
+    "gif": "media/demo.gif",
+    "poster": "media/poster.png",
+    "source_video": "media/demo.mp4",
+    "run_id": "insrun_7e4c61ee96d7",
+    "recorded_at": "2026-11-04T19:05:13+00:00",
+    "recording_kind": "actual_run",
+    "public": true,
+    "icon": "media/icon.gif"
+  },
+  "evidence": {
+    "run_id": "insrun_7e4c61ee96d7",
+    "verified": true,
+    "license_verified": true,
+    "acceptance_result": " every line ends with CRLF\nPASS physical lines <= 75 octets | longest 75\nPASS VCALENDAR wrapper and VERSION:2.0\nPASS ICS events parse\nPASS exactly 5 new VEVENTs (receipt, rope test, sports day, library talk, parents meeting) | 5 found\nPASS UIDs present and unique\nPASS every VEVENT has DTSTAMP\nPASS receipt: all-day 2026-11-11, DTEND 2026-11-12\nPASS rope test: all-day 2026-11-13, DTEND 2026-11-14\nPASS sports day: 2026-11-14 08:00-11:30 Asia/Shanghai\nPASS sports day text carries poster facts (东操场, 校服/小黄帽, 水杯)\nPASS library talk: 2026-11-15 14:30-15:30\nPASS library talk is STATUS:TENTATIVE\nPASS parents meeting: 2026-11-18 18:30-20:00\nPASS parents meeting notes the conflict with 杭州出差\nPASS no event for after-school signup 11-10 (already in calendar)\nPASS no event for expired questionnaire 11-01 or wrong-group trip 11-12\nPASS existing calendar events are not duplicated\nPASS receipt: reminder at previous day 20:00 | 11-10 20:00\nPASS rope test: reminder at previous day 20:00 | 11-12 20:00\nPASS sports day: reminder at previous day 20:00 | 11-13 20:00, 11-14 07:15\nPASS library talk: reminder at booking opening 2026-11-12 10:00\nPASS parents meeting: all reminders before trip starts 2026-11-18 00:00\nPASS every VALARM has ACTION:DISPLAY and DESCRIPTION\nPASS every event description cites its source\nPASS checklist lists the conflict (家长会 and 出差)\nPASS checklist marks after-school signup as already in calendar\nPASS checklist records skipped questionnaire and wrong-group trip\nRESULT 30/30 passed"
+  }
+}

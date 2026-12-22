@@ -1,0 +1,63 @@
+{
+  "catalog_id": "scope-rea",
+  "display_name": "REA逆向分析师",
+  "review_date": "2026-11-04",
+  "review_scope": "source research only, defensive analysis of upstream-owned test samples, no installation, engine setup, sample execution or reverse-engineering run",
+  "status": "licensed_upstream_fixture_source_identified_compiled_target_and_runtime_missing",
+  "planning_source_sha256": {
+    "additional-review/development-batches.json": "653268535a4818ed0efe9b1a4a4a2468fe835ed6c0154ea92bd8daecd33f4869",
+    "additional-review/phase1-skill-manifest.json": "33a7980168625a373d6c9ad180f4d30494cb2b6f2087f010ee875c77aa51aeff",
+    "additional-review/phase1-skill-contracts.json": "2d5af3f46ec8268297344d5eff55e21f9501965c47bfe0c01854d33ddf1f6478",
+    "additional-review/phase1-prerequisites.json": "1dcb2bbed428adc5ebc8008f4c876df406c8ae7e033e4e6bd9fa0a1222cd96b5",
+    "additional-review/phase1-display-names.json": "06490fd4280caa21a995abd78599c7e8727c334cd6fb683d654f1acd7defad4a",
+    "PHASE1_PRODUCT_PLAN.md": "b01db654580663f23741bdb0c03dc0bf25aea72f8219fef83dec9abbe701ed40",
+    "PHASE1_ENGINEERING_PLAN.md": "d85db04942d1bf6cc9b38356c926787ae309253496a778e0cd9d4b690597946e"
+  },
+  "frozen_scope": {
+    "directory": "~/Documents/familiar-capability-research/additional-review",
+    "batch": "生产力24项",
+    "records_read": ["development-batches.json", "phase1-skill-manifest.json", "phase1-skill-contracts.json", "phase1-prerequisites.json", "phase1-display-names.json"],
+    "contract": "用证据链分析软件结构和特征行为",
+    "acceptance": ["每个行为结论有地址/文件/调用引用", "静态推断与运行观察分开", "不凭反编译文本臆造功能"],
+    "plans_read": ["~/Documents/familiar-capability-research/PHASE1_PRODUCT_PLAN.md", "~/Documents/familiar-capability-research/PHASE1_ENGINEERING_PLAN.md"]
+  },
+  "repository": "https://github.com/morluto/rea",
+  "observed_main_commit": "c3647ade1e557c4179a8b825a37e0c2193cd2526",
+  "revision_note": "Contents were read through gh contents endpoints on main and independently content-hashed. Main commit was read at the end. Individual blob/SHA-256 identities below are the authoritative observation if upstream main changes.",
+  "fetch_method": "Read-only gh api, decoded contents in Python -I process memory. No archive, dependency or executable downloaded to disk.",
+  "read_paths": [
+    {"path": "LICENSE", "git_blob": "2d476d24fa5a9ae2ab35e5fd121494049eb2ee5d", "sha256": "798f9e4d18e49b30bf2f12696c8ced73dc4e1413da375a333d01281543a1ea8b", "finding": "MIT, Copyright (c) 2026 morluto, permission to use/copy/modify/distribute/sell software and associated documentation with notice retention."},
+    {"path": ".agents/skills/reverse-engineer-anything/SKILL.md", "git_blob": "2bafebfe53bff8962389ae40b685b53af42f99b9", "sha256": "0b86284fad27631968c5fb54a2ae8ef55f88f4d20615b0ba45fba5f47f193192", "finding": "Version 59, route packaged JS/ASAR to analyze_javascript_application. Ordinary complete source-repository analysis should use normal repository tools rather than claim REA reverse engineering. Skill installation alone does not install MCP or native engines. CLI existing-install fallback documented."},
+    {"path": "docs/testing.md", "git_blob": "8e2cfda3f75500bc47fbd7ee6ba23c68fb39f6b1", "sha256": "45da87ed46014e9ee7b64b16bc01176711b04a852651e2ed869da913b4b1bd89", "finding": "Archived experiments moved to retained tests/support/analysis-efficiency. Its README is a locator, not the target artifact. npm run test:focused requires exact test paths and may build compiled boundaries."},
+    {"path": "scripts/fixtures/javascript-recovery/entry.mjs", "git_blob": "dda5379c41af62ee088155747e5897b44bc51e23", "sha256": "f83631819c9cbb95cab03d55295ceb1317c75aca063d34c15c7b06fd257ce421", "finding": "Imports greet and total and assigns globalThis.recoveryFixture."},
+    {"path": "scripts/fixtures/javascript-recovery/helpers.mjs", "git_blob": "37d0c2a5a87a698a553e7ade326e3b5991326ca1", "sha256": "738ff1482af81355685bbd030c4d9b08fb86b0ceda4ac20c7f82b5cb1a6e89db", "finding": "Real upstream-authored functions: greet uses nullish fallback world and total sums supplied items using reduce. Suitable ground truth after upstream fixture packaging."},
+    {"path": "scripts/fixtures/javascript-recovery/build.mjs", "git_blob": "fdaf95be9eaff06d2c86be71daecf50b29c373eb", "sha256": "c7766f2d2ee28184a0208ab5204cca808f85e02b86dd8a43c8ca2e1ab0b10be3", "finding": "Export buildRecoveryFixtures(root,prefix). Requires existing isolated tool prefix with esbuild 0.25.10 and webpack 5.101.3. Builds minified.js, webpack/bundle.js, esbuild.js, webpack-code-split/main.js and three runtime/shared/lazy chunks. Declares expectedModules 1, 2 or 4 depending target. This is an actual upstream fixture producer, not a newly invented replacement."},
+    {"path": "scripts/fixtures/javascript-recovery/code-split/entry.mjs", "git_blob": "06491b6a08fdc39f3997fbfb165b015a1a077b01", "sha256": "c620a046f32bf85c0c8df9ec97b764bf4b1c6ca9e7d4a4c231a71bc0141202d0", "finding": "Imports shared formatPrice, then dynamically imports checkout and invokes it with [1,2]."},
+    {"path": "scripts/fixtures/javascript-recovery/code-split/checkout.mjs", "git_blob": "32ea39622a723585e5aefc77a96712b6aced36dc", "sha256": "1628ec7cfa4d4530cd8bc0fadf8fc075303bfe193e94158f5f564296916008f8", "finding": "checkout creates Cart, adds prices, returns formatPrice(cart.total() * (1+TAX_RATE))."},
+    {"path": "scripts/fixtures/javascript-recovery/code-split/shared.mjs", "git_blob": "5df1a104556a352fc0402e336745cb9721ab1ab1", "sha256": "3f57ad7060ec8ad2143bd28671f1347e44ee0a6ab5f3eeeb2d87294b313e33fa", "finding": "Cart stores item prices and sums them, formatPrice calls toFixed(2), TAX_RATE = 0.08. These facts are source-derived expectations, not current runtime observation."},
+    {"path": "tests/fixtures/javascript-recovery/producer.mjs", "git_blob": "b910de39037e49c498b793632d4e9fb1d1e5a7ff", "sha256": "f4853c072e3aee37c890b4ec2e1377788443472a582bfa04bca79b438b695fb3", "finding": "Mock/fault-injection producer with modes including fake versions, changed input, changed engine and deliberate hangs. EXCLUDE as demo analyzer or proof of real recovery."},
+    {"path": "website/public/examples/notes-web/export.js", "git_blob": "8b1d4d0c59fad309c2e9f535b23ed655f7982054", "sha256": "66f5c2501bfca72eb743a1fffbdce9a58d295e69ca66f19562e9b0fa9fc189a6", "finding": "Actual upstream notes export example, fetches notes.json, quotes CSV and downloads notes.csv. Method reference only. Not selected for this defensive packaged-JS demo because ordinary source inspection is insufficient reverse-engineering evidence."},
+    {"path": "package.json", "finding": "Observed name rea-agents version 6.8.0, bin scripts/rea.mjs. Node ^22.23.4 || ^24.22.1 || >=26.12.1. verify:javascript:recovery = node scripts/verify/javascript/recovery.mjs. Not installed or executed."}
+  ],
+  "license_evidence": {
+    "public_source_code": {"spdx": "MIT", "evidence_url": "https://github.com/morluto/rea/blob/main/LICENSE", "copyright": "Copyright (c) 2026 morluto", "quote": "The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.", "allowed_distribution": "Copy and modify the selected upstream-authored skill and fixture source with the full MIT notice retained. Third-party bundled engines and dependencies remain under their own licenses."},
+    "selected_sample_material": {"status": "upstream_owned_software_fixture_under_repository_MIT", "scope": "Only scripts/fixtures/javascript-recovery source files and their permitted compiled derivatives. No separate restrictive notice was observed in these selected sources.", "conditions": "Retain MIT copyright/permission and compiler/dependency notices where required. Do not infer permission for private user targets, commercial games, recordings, logos or third-party bundled binaries."},
+    "excluded_materials": "The prerequisite's N0zoM1z0/dx-ball showcase remains effect reference only, not selected or downloaded. Its target/game redistribution license is unverified. README and historical efficiency results are not target inputs."
+  },
+  "specified_input": {
+    "selected_upstream_files": ["scripts/fixtures/javascript-recovery/entry.mjs", "scripts/fixtures/javascript-recovery/helpers.mjs", "scripts/fixtures/javascript-recovery/build.mjs", "scripts/fixtures/javascript-recovery/code-split/entry.mjs", "scripts/fixtures/javascript-recovery/code-split/checkout.mjs", "scripts/fixtures/javascript-recovery/code-split/shared.mjs"],
+    "local_actual_target_file": null,
+    "expected_existing_producer_outputs": ["<empty-fixture-output>/minified.js", "<empty-fixture-output>/webpack/bundle.js", "<empty-fixture-output>/esbuild.js", "<empty-fixture-output>/webpack-code-split/main.js plus runtime/shared/lazy chunks"],
+    "finding": "Source files and their producer exist upstream and were opened. None of these compiled targets was generated or located locally in this task. Do not mark fixture_ready or invent a fixture/run identifier."
+  },
+  "production_reuse_recommendation": {
+    "method": "Use upstream buildRecoveryFixtures(root,prefix) with only the six reviewed source files and an already provisioned, pinned toolchain. Keep producer scripts outside a fresh empty artifact-output directory. Select bundled/minified artifact as explicit static analysis target and keep original helpers as private answer reference. Never run a downloaded target to prove a static claim.",
+    "parameters": {"root": "new empty fixture output directory", "prefix": "existing isolated tools containing esbuild 0.25.10 and webpack 5.101.3", "target": "generated webpack/bundle.js or minified.js", "mode": "static JS artifact analysis", "question": "Identify exported greet/total or checkout-to-Cart.total-to-formatPrice tax/format chain and cite file/range evidence"},
+    "analysis_command_suggestion": "<existing-rea-cli> analyze-javascript-application <absolute-generated-fixture-directory> --json",
+    "upstream_verification_command_suggestion": "REA_JAVASCRIPT_FIXTURE_TOOLS=<existing-pinned-tools-prefix> npm --prefix <trusted-REA-checkout> run verify:javascript:recovery",
+    "validation": ["Target SHA-256 and source identity retained", "greet nullish fallback and total summation recovered with file/range citations", "If code-split fixture chosen, trace lazy checkout -> Cart.add/total -> TAX_RATE -> formatPrice with 4 expected modules", "Static source expectations and actual runtime observations separately labeled", "Do not use fault-injection producer.mjs as a real engine or fake deterministic result"],
+    "commands_executed": false
+  },
+  "real_gaps": ["No locally built upstream-owned bundled/minified test target", "No confirmed existing REA CLI/MCP/runtime or pinned fixture compilers in this task", "No current analysis output/run_id or evidence ledger", "No actual Familiar recording/GIF", "The original tests/support/analysis-efficiency/README.md and workflow contents requests failed intermittently; do not claim those locator files were opened successfully"],
+  "network_observations": ["gh API intermittently returned error connecting to api.github.com and i/o timeout. A failed helpers request was satisfied by an earlier successful read with blob/hash recorded above. No fallback proxy or remote installation used."]
+}

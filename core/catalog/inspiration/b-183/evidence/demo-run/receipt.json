@@ -1,0 +1,20 @@
+{
+ "catalog_id": "b-183",
+ "run_id": "insrun_ef0238b9bf24",
+ "session_id": "ses_24a3364f6a46",
+ "status": "succeeded",
+ "error": null,
+ "outputs": [
+  "project state",
+  "progress report"
+ ],
+ "acceptance_exit": 0,
+ "acceptance": "立 | due=2026-11-24 | blocked_by=none | source=tasks.csv 第2行\n[PASS] report line T03 [done] blocked_by=none :: T03 [done] UI 设计稿定稿 | owner=林夏 | due=2026-11-25 | blocked_by=none | source=tasks.csv 第3行\n[PASS] report line T04 [todo] blocked_by=T02 :: T04 [todo] 接口联调 | owner=陈立 | due=2026-12-02 | blocked_by=T02 | source=tasks.csv 第4行\n[PASS] report line T05 [in_progress] blocked_by=T02 :: T05 [in_progress] 支付回调改造 | owner=王强 | due=2026-11-28 | blocked_by=T02 | source=tasks.csv 第5行\n[PASS] report line T06 [in_progress] blocked_by=none :: T06 [in_progress] 前端积分页面开发 | owner=林夏 | due=2026-12-01 | blocked_by=none | source=tasks.csv 第6行\n[PASS] report line T07 [todo] blocked_by=none :: T07 [todo] 压测方案 | owner=赵一鸣 | due=2026-12-05 | blocked_by=none | source=tasks.csv 第7行\n[PASS] report line T08 [todo] blocked_by=T02 :: T08 [todo] 数据迁移脚本 | owner=未明确 | due=2026-12-06 | blocked_by=T02 | source=tasks.csv 第8行\n[PASS] report line T09 [todo] blocked_by=none :: T09 [todo] 压测环境准备 | owner=赵一鸣 | due=2026-12-04 | blocked_by=none | source=tasks.csv 第9行\n[PASS] report line T10 [todo] blocked_by=T04,T05,T06 :: T10 [todo] 灰度发布 | owner=周敏 | due=未明确 | blocked_by=T04,T05,T06 | source=tasks.csv 第10行\n[PASS] report has no line for dropped duplicate T11 as a task\n[PASS] report issue list mentions T11\n[PASS] report issue list mentions T99\n[PASS] report issue list mentions T13\n[PASS] report issue list mentions F2-1\n[PASS] report issue list mentions F3-1\n[PASS] report names the T07/T09 cycle\nSUMMARY 106/106 checks passed",
+ "seconds": 950,
+ "core_data_dir": "/tmp/pam-insp-b-183",
+ "model": "qwen3.8-flash-next-gyro-gyro-s",
+ "media": {
+  "duration_s": 338.7,
+  "gif_speed": 8.47
+ }
+}

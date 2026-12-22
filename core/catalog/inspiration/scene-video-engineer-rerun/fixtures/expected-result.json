@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "derivation": "Independent of the simulator. Loop = lw, slli x3,x2,SHAMT, addi, sw, j. Non-shift cycles 23 plus ALU 3 = 26 (README CPI table, plus 1 wait cycle per bus transfer in tb_sweep.v). Shift steps follow the picorv32.v reg_sh state machine: 0 with BARREL_SHIFTER, SHAMT//4 + SHAMT%4 with TWO_STAGE_SHIFT, SHAMT otherwise.",
+  "changed_parameter_ids": ["shamt_b"],
+  "rerun_run_ids": ["cfg_barrel__shamt_b", "cfg_default__shamt_b", "cfg_single__shamt_b"],
+  "reused_run_count": 6,
+  "baseline_loop_cycles": {
+    "cfg_default__shamt_a": 27, "cfg_default__shamt_b": 30, "cfg_default__shamt_c": 36,
+    "cfg_single__shamt_a": 27, "cfg_single__shamt_b": 42, "cfg_single__shamt_c": 57,
+    "cfg_barrel__shamt_a": 26, "cfg_barrel__shamt_b": 26, "cfg_barrel__shamt_c": 26
+  },
+  "corrected_loop_cycles": {
+    "cfg_default__shamt_b": 32, "cfg_single__shamt_b": 41, "cfg_barrel__shamt_b": 26
+  },
+  "note": "cfg_barrel__shamt_b must still be rerun because its input changed, even though its cycle count stays 26."
+}

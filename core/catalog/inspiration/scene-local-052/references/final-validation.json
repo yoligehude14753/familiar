@@ -1,0 +1,41 @@
+{
+  "id": "scene-local-052",
+  "checked_at": "2026-11-04T01:52:09.670653+00:00",
+  "schema_validation": {
+    "status": "passed",
+    "errors": [],
+    "validator": "pam.inspiration_catalog.Catalog.validate",
+    "validator_sha256": "2254b7df91cbe9deb2c6a1c70b2e72d9642000ec9a703757413edba2cd99c181"
+  },
+  "local_tests": {
+    "command": [
+      "/opt/homebrew/opt/python@3.14/bin/python3.14",
+      "-I",
+      "-B",
+      "-m",
+      "unittest",
+      "discover",
+      "-s",
+      "core/catalog/inspiration/scene-local-052/tests",
+      "-q"
+    ],
+    "passed": true,
+    "count": 12,
+    "exit_code": 0,
+    "output": "----------------------------------------------------------------------\nRan 12 tests in 0.156s\n\nOK\n"
+  },
+  "execution": {
+    "status": "blocked",
+    "run_id": null,
+    "fixture": null,
+    "media": null,
+    "reason": "未完成真实 Familiar 验收。本机独立边界测试仅验证显式引用和保留检查算法，结果见 references/verification.json。仍缺获准公开的真实对话原文、事实图、因果标注和对应压缩结果，缺独立复核者冻结的真实回放判据，来源及衍生公开权未知且未完成许可与去标识审核，缺当前版本 Familiar 市场运行轨迹、run_id 和跨端提交结果读回，缺同版本真实运行连续实录及 GIF。"
+  },
+  "publish_state": "blocked",
+  "file_sha256": {
+    "catalog.json": "62fc341c8f1858e4ea57f75d5ffdda7a6b4f006071ac6fc490809a15ba2eae31",
+    "scripts/check_replay.py": "4adb55c902c5f45da63b2f9fce85144bf451c51980c6b4e43f83e68952fed26c",
+    "skill.yaml": "2d1986c89a7e4497cd484c1883feb5969aed3e27768bff01f82a07a409b40a72",
+    "tests/test_check_replay.py": "fbf9474489d452ef3e392b93267e88fd34d1d76d3482cdd65f358e7a36fda2d8"
+  }
+}

@@ -1,0 +1,43 @@
+{
+  "checked_at": "2026-11-03T20:48:01.707294+00:00",
+  "scope": "Local CLI and package checks only. Not a Familiar run or capability acceptance.",
+  "skills_validator_errors": [],
+  "commands": [
+    {
+      "argv": [
+        "/opt/homebrew/opt/python@3.14/bin/python3.14",
+        "-I",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "~/Documents/personal-ai-muse/.claude/worktrees/reverent-easley-3fcaac/core/catalog/inspiration/b-360/tests",
+        "-v"
+      ],
+      "exit_code": 0,
+      "stdout": "",
+      "stderr": "test_missing_source_is_blocked (test_adapter.CadBoundaries.test_missing_source_is_blocked) ... ok\n\n----------------------------------------------------------------------\nRan 1 test in 0.039s\n\nOK\n"
+    },
+    {
+      "argv": [
+        "/opt/homebrew/opt/python@3.14/bin/python3.14",
+        "-I",
+        "-B",
+        "scripts/check_step.py",
+        "--help"
+      ],
+      "exit_code": 0,
+      "stdout": "usage: check_step.py [-h] --cadgenbench-src CADGENBENCH_SRC step_file\n\nRun CADGenBench STEP validity against a real STEP file\n\npositional arguments:\n  step_file\n\noptions:\n  -h, --help            show this help message and exit\n  --cadgenbench-src CADGENBENCH_SRC\n",
+      "stderr": ""
+    }
+  ],
+  "frozen_catalog_v1": {
+    "status": "pass",
+    "errors": [],
+    "display_name": "CAD工程制图师",
+    "fixture": null,
+    "media": null,
+    "publish_state": "blocked"
+  }
+}

@@ -1,0 +1,41 @@
+{
+  "id": "scene-local-055",
+  "checked_at": "2026-11-04T01:52:10.242548+00:00",
+  "schema_validation": {
+    "status": "passed",
+    "errors": [],
+    "validator": "pam.inspiration_catalog.Catalog.validate",
+    "validator_sha256": "2254b7df91cbe9deb2c6a1c70b2e72d9642000ec9a703757413edba2cd99c181"
+  },
+  "local_tests": {
+    "command": [
+      "/opt/homebrew/opt/python@3.14/bin/python3.14",
+      "-I",
+      "-B",
+      "-m",
+      "unittest",
+      "discover",
+      "-s",
+      "core/catalog/inspiration/scene-local-055/tests",
+      "-q"
+    ],
+    "passed": true,
+    "count": 10,
+    "exit_code": 0,
+    "output": "----------------------------------------------------------------------\nRan 10 tests in 0.006s\n\nOK\n"
+  },
+  "execution": {
+    "status": "blocked",
+    "run_id": null,
+    "fixture": null,
+    "media": null,
+    "reason": "当前只对提供的文本计算 CER，不解析录音或调用 ASR；私有历史记录缺少可复用逐段识别文本，不能以状态、延迟或哈希替代转写。 材料的正式许可及公开再分发范围尚未核实，缺获准公开的固定 fixture 与独立预期结果；本包尚未完成共享运行接入、同版本真实 Familiar run 验收及连续实录，因此无可发布 GIF。旧 catalog 仅保存在 references/catalog-development.json 供查阅开发来源与方法细节，不作为运行契约或运行证据。"
+  },
+  "publish_state": "blocked",
+  "file_sha256": {
+    "catalog.json": "500bed50b08dc6d447e88730990412be834ae0584022306e19f1923b24073c30",
+    "scripts/evaluate_asr.py": "d41137f26519f052fab236e0d7c87f03221946e5d14414545fe90f4c07f73917",
+    "skill.yaml": "c2c19cfbf1436bedeb2242e0ea08d7e1c0965f8419bc74ca136523fcc4b53481",
+    "tests/test_evaluate_asr.py": "f10f32b01550f6826ab2d2e17924e5ee02a0a90958fad0f8ec4bee0dde6910c0"
+  }
+}

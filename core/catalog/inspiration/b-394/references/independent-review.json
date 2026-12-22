@@ -1,0 +1,36 @@
+{
+  "id": "b-394",
+  "reviewed_at": "2026-11-04",
+  "reviewer": "independent_static_review",
+  "verdict": "blocked",
+  "findings": [],
+  "checks": [
+    {
+      "command": "python3 -I -B -c 'import json,hashlib,pathlib,sys; root=pathlib.Path(\"~/Documents/personal-ai-muse/.claude/worktrees/charming-rosalind-b02b2c\"); sys.path.insert(0,str(root/\"core/src\")); from pam.skills import Skills; from pam import yamlish; base=root/\"core/catalog/inspiration\"; out=[]\nfor ident in [\"b-394\",\"scene-local-035\",\"scene-local-019\"]:\n p=base/ident; m=yamlish.loads((p/\"skill.yaml\").read_text()); errors=Skills.validate(m,(p/\"SKILL.md\").read_text()); c=json.loads((p/\"catalog.json\").read_text()); demo=json.loads((p/\"examples/demo/manifest.json\").read_text()); v=json.loads((p/\"references/verification.json\").read_text()); src=json.loads((p/\"references/sources.json\").read_text()); files=sorted(x.relative_to(p).as_posix() for x in p.rglob(\"*\") if x.is_file()); hashes=[]\n for item in src.get(\"sources\",[]):\n  f=pathlib.Path(item[\"path\"]); actual=hashlib.sha256(f.read_bytes()).hexdigest() if f.is_file() else None; hashes.append({\"path\":str(f),\"exists\":f.is_file(),\"sha256_matches\":actual==item.get(\"sha256\")})\n out.append({\"id\":ident,\"file_count\":len(files),\"files\":files,\"validator_errors\":errors,\"catalog_blocked\":c[\"entry\"][\"publish_state\"]==\"blocked\",\"fixture_disabled\":demo[\"run_enabled\"] is False and c[\"fixture\"][\"run_enabled\"] is False,\"media_null\":c[\"media\"][\"gif\"] is None and c[\"media\"][\"recording\"] is None and not c[\"media\"][\"show_enabled\"],\"verification_blocked\":v[\"status\"]==\"blocked\" and v[\"familiar_run_id\"] is None,\"source_hashes\":hashes})\nprint(json.dumps(out,ensure_ascii=False,indent=2)); assert all(not x[\"validator_errors\"] and x[\"catalog_blocked\"] and x[\"fixture_disabled\"] and x[\"media_null\"] and x[\"verification_blocked\"] and all(h[\"sha256_matches\"] for h in x[\"source_hashes\"]) for x in out)'",
+      "result": "exit 0; Skills.validate returned no errors for all three assigned packages; each contained exactly the expected 10 files; catalog and evidence said blocked, fixture Run disabled, GIF/recording null, Show disabled, Familiar run_id null; every recorded source existed and its sha256 matched."
+    },
+    {
+      "command": "Compared references/sources.json frozen phase1-skill-contracts.json digest with the actual frozen contract file.",
+      "result": "All three snapshots matched sha256 2d5af3f46ec8268297344d5eff55e21f9501965c47bfe0c01854d33ddf1f6478."
+    }
+  ],
+  "review": {
+    "contract_and_scope": "Matches frozen ID, name, one-job definition, workflow and required input/output documentation. Package has work-contract, acceptance, source/permission notes, source inventory, demo manifest and assets manifest. No adapter/script was added; the contract only calls for one if needed, and work-contract states the existing agent is the intended execution path.",
+    "validator_boundary": "Skills.validate is a descriptor/Markdown style and structural validator. Passing it does not establish legal correctness, business acceptance, Familiar integration, execution, or generalization; package evidence keeps these separate.",
+    "catalog_truthfulness": "Catalog says publish_state=blocked, registration=not_integrated, source boundary basic, no Familiar run, no selected fixture, Run disabled and media null/Show disabled. It does not claim Familiar acceptance, generalization, or presentable media.",
+    "rules_and_method": "The original ruleset and rules.py were read-only inspected and hashes matched. Documented R-01 1% and R-04 100.5% implementation boundaries versus descriptions, and R-07 precision-distribution-only behavior are treated as unresolved method discrepancies, not current legal thresholds. The skill requires applicable rule text, jurisdiction and effective dates, consistent calculation basis, and human review of semantic issues.",
+    "permission_and_fixture": "Original source license and redistribution remain unknown/blocked. Demo manifest has empty inputs and null oracle; assets manifest is empty and blocked. No actual public fixture or permission is implied.",
+    "business_and_generalization": "Not run. No two licensed announcements, independent labels, effective rule set or Familiar/runtime evidence were available in the package. No substitute or fabricated result was introduced."
+  },
+  "unverified": [
+    "Two real announcements with internal-processing and public redistribution permissions",
+    "Independent annotations/reference answers and a second-sample generalization run",
+    "Applicable rule originals, scope and effective-date verification",
+    "Resolution of old POC rule-description versus implementation-threshold differences",
+    "Familiar registration, real agent execution, cross-client readback and demo Run acceptance",
+    "Same-version continuous recording and media/publication rights"
+  ],
+  "common_json_reference_check": "~/Documents/personal-ai-muse/.claude/worktrees/charming-rosalind-b02b2c/core/catalog/inspiration/scene-local-019/references/independent-review.json#/checks/1",
+  "additional_observation": "Candidate announcement paths exist, but existence does not prove permission or independent labels; root-only license/copying/permission/provenance filename search returned no matches. Source content was not copied into this review.",
+  "corrections": []
+}

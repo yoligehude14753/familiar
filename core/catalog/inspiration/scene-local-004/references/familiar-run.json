@@ -1,0 +1,22 @@
+{
+  "demo": {
+    "run_id": "insrun_dafe9f744cf3",
+    "session_id": "ses_c6f3322e5d19",
+    "fixture": "wikipedia-landmarks-4 v1 (维基百科埃菲尔铁塔、迪拜塔、比萨斜塔、贝加尔湖导语段，CC BY-SA 4.0)",
+    "status": "succeeded",
+    "model": "qwen3.8-flash-next-gyro-gyro-s",
+    "outputs": ["runs/demo-predictions.json", "runs/demo-eval-input.json", "runs/demo-report.json"],
+    "independent_check": "eval-input 中 4 段原文与 22 个 gold 字段与 fixtures 逐项一致；predictions 在读取 gold 前写出，19 个非空值引用均满足 source[start:end]==quote，其中 18 条偏移与 gold 不同（非抄写）；3 个 absent 字段均 null；用 evaluate_extraction.py 独立重算 fields_total=22 pass=22 accuracy=1.0，与产物完全一致"
+  },
+  "generalization": {
+    "status": "blocked",
+    "reason": "尝试 1（ses_a0c4cee83fe4）在抽取前读取了 gold.json，违反独立性；尝试 2（ses_b84a73798244）仅写出 predictions.json 后停住，未完成评分与发布",
+    "note": "demo fixture 验收文字暗示了 3 个 absent 字段名称，轻微削弱弃答独立性"
+  },
+  "recording": "media/recording.json：同一 run 会话的 Familiar 网页实录",
+  "environment": "隔离 Familiar Core（PAM_HOME=~/.pam-kb-demo，127.0.0.1:18877），本分支代码，模型经本机 heyi Qwen 隧道",
+  "limits": [
+    "22 个字段全部通过，样本小，不代表模型在任意信息抽取任务的准确率",
+    "评分只支持字面引用与显式单位换算，不做语义蕴含、实体对齐或多值列表匹配"
+  ]
+}

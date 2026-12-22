@@ -1,0 +1,10 @@
+# U15 工具框架 → pam/tools/（X14）。mcp_tools（暂缓单元）、misc_tools（暂缓单元的 comm 工具登记）不搬。
+[map]
+connectors = "tools.connectors.connectors"
+mcp_catalog = "tools.mcp.mcp_catalog"
+mcp_client = "tools.mcp.mcp_client"
+skill_audit = "tools.skills.skill_audit"
+skills = "tools.skills.skills"
+subagents = "tools.subagent.subagents"
+tool_aliases = "tools.aliases"
+tool_unknown = "tools.unknown"

@@ -1,0 +1,122 @@
+{
+  "schema_version": 1,
+  "offset_convention": "Python Unicode code points, zero-based, end-exclusive, on the samples[].source string",
+  "samples": [
+    {
+      "id": "pyramid",
+      "fields": {
+        "pharaoh": {
+          "type": "text",
+          "description": "陵墓主人法老名"
+        },
+        "original_height": {
+          "type": "number",
+          "description": "最初高度",
+          "unit": "metres",
+          "unit_factors": {
+            "m": "1",
+            "km": "1000"
+          }
+        },
+        "current_height": {
+          "type": "number",
+          "description": "现今高度",
+          "unit": "metres",
+          "unit_factors": {
+            "m": "1",
+            "km": "1000"
+          }
+        },
+        "base_side": {
+          "type": "number",
+          "description": "底边每边长度",
+          "unit": "metres",
+          "unit_factors": {
+            "m": "1",
+            "km": "1000"
+          }
+        },
+        "construction_years": {
+          "type": "number",
+          "description": "建造用时（年）",
+          "unit": "years"
+        },
+        "granite_block_max_weight": {
+          "type": "number",
+          "description": "阿斯旺花岗岩块最大重量",
+          "unit": "tonnes"
+        },
+        "ticket_price": {
+          "type": "number",
+          "description": "门票价格",
+          "unit": "EGP"
+        }
+      }
+    },
+    {
+      "id": "mariana",
+      "fields": {
+        "ocean": {
+          "type": "text",
+          "description": "所在大洋"
+        },
+        "width": {
+          "type": "number",
+          "description": "宽度",
+          "unit": "km",
+          "unit_factors": {
+            "m": "0.001"
+          }
+        },
+        "distance_from_islands": {
+          "type": "number",
+          "description": "距马里亚纳群岛距离",
+          "unit": "kilometers",
+          "unit_factors": {
+            "km": "1"
+          }
+        },
+        "microbe_record_depth": {
+          "type": "number",
+          "description": "单细胞生物记录深度",
+          "unit": "km",
+          "unit_factors": {
+            "m": "0.001"
+          }
+        },
+        "discoverer": {
+          "type": "text",
+          "description": "发现者姓名"
+        }
+      }
+    },
+    {
+      "id": "sydney",
+      "fields": {
+        "builder": {
+          "type": "text",
+          "description": "设计建造公司"
+        },
+        "opened_year": {
+          "type": "text",
+          "description": "通车年份"
+        },
+        "height_above_water": {
+          "type": "number",
+          "description": "顶部至水面高度",
+          "unit": "m"
+        },
+        "width": {
+          "type": "number",
+          "description": "桥宽",
+          "unit": "m"
+        },
+        "toll": {
+          "type": "number",
+          "description": "通行费",
+          "unit": "AUD"
+        }
+      }
+    }
+  ]
+}

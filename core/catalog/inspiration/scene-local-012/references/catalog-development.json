@@ -1,0 +1,55 @@
+{
+  "id": "scene-local-012",
+  "name": "RTL验证台",
+  "package": "rtl_verification_bench",
+  "category": "Work and knowledge",
+  "one_job": "验证RTL任务夹具与输出正确性",
+  "description": "校验RTL夹具及独立逐周期判据，定位DUT输出差异并明确波形和执行证据边界。",
+  "package_state": "implemented_local_cycle_record_checker",
+  "familiar_integration": "not_connected",
+  "shared_runner": "not_available_in_core",
+  "run_id": null,
+  "publish_state": "blocked",
+  "readiness": "research_only",
+  "method": {
+    "source": "~/Documents/benchmark and ChipBench verification candidates",
+    "reuse_scope": "Independently authored fixture validation, cycle-level comparison, first-difference reporting, and evidence boundaries. No source RTL, reports, datasets, generated outputs, or media copied.",
+    "permission": "unknown_for_historical_materials",
+    "redistribution": "not_authorized_until_individually_verified"
+  },
+  "fixture": {
+    "state": "missing",
+    "public_input": null,
+    "expected_checklist": null,
+    "reason": "Frozen specific_material_files and material_reuse_records are empty. No authorized, reproducible RTL task fixture has been selected."
+  },
+  "media": {
+    "state": "missing",
+    "recording": null,
+    "gif": null,
+    "reason": "No same-version accepted Familiar run or continuous recording exists. No placeholder or synthetic GIF was created."
+  },
+  "blockers": [
+    "Exact RTL task input, independent expected results, and toolchain version are unselected.",
+    "Historical source, dataset, generated RTL, waveform, and dependency redistribution rights are not individually verified.",
+    "An isolated RTL simulator runner and Familiar shared execution/results integration are unavailable in this package.",
+    "The local checker compares supplied cycle records only. It does not compile or execute RTL and does not parse waveform timing.",
+    "No authorized fixture is available for Run demo, and there is no accepted real Familiar run to record for Show demo."
+  ],
+  "test_command": "python3 -I core/catalog/inspiration/scene-local-012/scripts/verify_local.py --receipt core/catalog/inspiration/scene-local-012/verification/local-check.json",
+  "local_verification": {
+    "kind": "synthetic_boundary_tests_passed",
+    "receipt": "verification/review-check-rerun.json",
+    "tests_run": 13,
+    "failures": 0,
+    "errors": 0,
+    "familiar_run_id": null,
+    "publishable": false
+  },
+  "demo": {
+    "run_enabled": false,
+    "show_enabled": false,
+    "gif": null,
+    "reason": "Requires an individually authorized fixture, independent expected checks, an isolated runner, same-version real execution, and actual recording."
+  }
+}

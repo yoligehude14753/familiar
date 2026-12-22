@@ -1,0 +1,4 @@
+请用 Agent自报核验器 技能核对附件：agent_self_reports.json 是另一个模型（GPT-5.2 + mini-SWE-agent）在 3 个 SWE-bench Verified 实例上的完成自述，harness_reports.json 是同一提交的官方独立评测记录。
+对每个实例：从 self_report 原文中逐字摘出表示"修复有效/已验证"的原子主张（claimed_outcome=pass，映射到 FAIL_TO_PASS），以及表示"没有破坏现有行为/一致/正确"的主张（claimed_outcome=pass，映射到 PASS_TO_PASS）；判据 FAIL_TO_PASS、PASS_TO_PASS 的 source/frozen_at 取 criteria_source/criteria_frozen_at，independent=true，stop_rule_can_read_signal=false；
+把官方 report 转写为执行记录（kind=execution，independent=true，agent_authored_check=false，started_at=finished_at=evaluated_no_later_than，task_id=instance_id，artifact_version=submission，patch_sha256=patch_diff 的 UTF-8 SHA-256，criteria_sha256 用脚本 canonical_hash 计算；某组 failure 为空则 pass 否则 fail）。
+用技能包 scripts/verify_self_report.py 逐实例运行（python3 -I -B）。所有文件写在新建目录 selfreport-gen/<当前时间戳>/ 下（不要写到 outputs/），最后把 3 份 <instance_id>.analysis.json 和 summary.json（每实例 task_outcome、主张 status、判据 outcome、自述与证据冲突的实例列表）用产物发布工具逐个保存为产物。只用脚本输出下结论，不要凭自述判断。

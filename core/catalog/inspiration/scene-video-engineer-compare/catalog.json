@@ -1,0 +1,180 @@
+{
+ "schema_version": 1,
+ "entry": {
+  "id": "scene-video-engineer-compare",
+  "version": "1.0.0",
+  "name": "芯片架构比较器",
+  "summary": "按声明的单位与硬约束比较架构指标并标出风险",
+  "market_category": "多模态",
+  "tags": [
+   "芯片架构",
+   "指标比较",
+   "风险审查"
+  ],
+  "icon": "chart-no-axes-combined",
+  "skill_ref": "inspiration_scene_video_engineer_compare",
+  "source": [
+   {
+    "url": "https://github.com/YosysHQ/picorv32/tree/ef203c2b0a3fb793280f5114941416c425c5b461",
+    "license": "ISC"
+   }
+  ],
+  "publish_state": "published"
+ },
+ "prerequisites": [
+  {
+   "id": "candidate_data",
+   "type": "material",
+   "required": true,
+   "description": "有来源与版本记录的候选架构指标",
+   "accepts": [
+    ".json",
+    ".md"
+   ],
+   "setup": "提供获准使用的候选数据、指标定义及各项单位"
+  },
+  {
+   "id": "comparison_rules",
+   "type": "material",
+   "required": true,
+   "description": "指标方向、硬约束与比较边界",
+   "accepts": [
+    ".json"
+   ],
+   "setup": "由工程负责人声明最小化或最大化方向及硬约束，不能从剧情推断"
+  },
+  {
+   "id": "rtl_source",
+   "type": "material",
+   "required": true,
+   "description": "用于测量周期数的 RTL 与测试平台",
+   "accepts": [
+    ".v",
+    ".txt"
+   ],
+   "setup": "提供与候选配置同版本的 Verilog 源码和测试平台"
+  },
+  {
+   "id": "python",
+   "type": "runtime",
+   "required": true,
+   "description": "用于本地确定性数据检查的 Python 3",
+   "command": "python3",
+   "setup": "本地脚本仅校验一致单位、硬约束和 Pareto 前沿，不替代芯片设计或 signoff 工具"
+  },
+  {
+   "id": "iverilog",
+   "type": "runtime",
+   "required": true,
+   "description": "Icarus Verilog 编译器",
+   "command": "iverilog",
+   "setup": "安装 Icarus Verilog 12 或更新版本，例如 brew install icarus-verilog"
+  },
+  {
+   "id": "vvp",
+   "type": "runtime",
+   "required": true,
+   "description": "Icarus Verilog 仿真运行器",
+   "command": "vvp",
+   "setup": "随 Icarus Verilog 一起安装"
+  }
+ ],
+ "fixture": {
+  "id": "picorv32-small-regular-large",
+  "version": "2026-11-04",
+  "prompt": "比较 PicoRV32 small、regular、large 三种配置：面积用上游 README 的 Vivado 2017.3 结果，周期数用 Icarus Verilog 实测，约束为 Slice LUT 不超过 1000。",
+  "files": [
+   {
+    "path": "fixtures/picorv32-candidates.json",
+    "prerequisite_id": "candidate_data",
+    "source": "https://github.com/YosysHQ/picorv32/tree/ef203c2b0a3fb793280f5114941416c425c5b461/README.md#utilization-on-xilinx-7-series-fpgas (numbers transcribed, scripts/vivado/synth_area_top.v parameters)",
+    "license": "ISC License, Copyright (C) 2015-2021 Claire Xenia Wolf, see fixtures/PICORV32-LICENSE.txt",
+    "public": true
+   },
+   {
+    "path": "fixtures/picorv32-README.md",
+    "prerequisite_id": "candidate_data",
+    "source": "https://github.com/YosysHQ/picorv32/tree/ef203c2b0a3fb793280f5114941416c425c5b461/README.md",
+    "license": "ISC License, Copyright (C) 2015-2021 Claire Xenia Wolf, see fixtures/PICORV32-LICENSE.txt",
+    "public": true
+   },
+   {
+    "path": "fixtures/comparison-rules.json",
+    "prerequisite_id": "comparison_rules",
+    "source": "package author, demo rules 2026-11-04",
+    "license": "用户授权内部与公开demo使用 (2026-11-04), package-authored",
+    "public": true
+   },
+   {
+    "path": "fixtures/expected-result.json",
+    "prerequisite_id": "comparison_rules",
+    "source": "package author, analytic derivation from README CPI table and picorv32.v shifter",
+    "license": "用户授权内部与公开demo使用 (2026-11-04), package-authored",
+    "public": true
+   },
+   {
+    "path": "fixtures/picorv32.v",
+    "prerequisite_id": "rtl_source",
+    "source": "https://github.com/YosysHQ/picorv32/tree/ef203c2b0a3fb793280f5114941416c425c5b461/picorv32.v",
+    "license": "ISC License, Copyright (C) 2015-2021 Claire Xenia Wolf, see fixtures/PICORV32-LICENSE.txt",
+    "public": true
+   },
+   {
+    "path": "fixtures/synth_area_top.v",
+    "prerequisite_id": "rtl_source",
+    "source": "https://github.com/YosysHQ/picorv32/tree/ef203c2b0a3fb793280f5114941416c425c5b461/scripts/vivado/synth_area_top.v",
+    "license": "ISC License, Copyright (C) 2015-2021 Claire Xenia Wolf, see fixtures/PICORV32-LICENSE.txt",
+    "public": true
+   },
+   {
+    "path": "fixtures/tb_sweep.v",
+    "prerequisite_id": "rtl_source",
+    "source": "https://github.com/YosysHQ/picorv32/tree/ef203c2b0a3fb793280f5114941416c425c5b461/testbench_ez.v (parameterized derivative)",
+    "license": "public domain (upstream testbench_ez.v header), modifications 用户授权内部与公开demo使用 (2026-11-04)",
+    "public": true
+   },
+   {
+    "path": "fixtures/PICORV32-LICENSE.txt",
+    "prerequisite_id": "rtl_source",
+    "source": "https://github.com/YosysHQ/picorv32/tree/ef203c2b0a3fb793280f5114941416c425c5b461/COPYING",
+    "license": "ISC License, Copyright (C) 2015-2021 Claire Xenia Wolf, see fixtures/PICORV32-LICENSE.txt",
+    "public": true
+   }
+  ],
+  "expected": [
+   "loop_cycles small=33, regular=30, large=26",
+   "large 不满足 slice_luts <= 1000",
+   "Pareto 前沿为 small 与 regular",
+   "不输出单一最优或权重"
+  ],
+  "acceptance": "python3 -I scripts/run_picorv32_compare.py --out-dir <临时目录> 退出码 0，loop_cycles 与 pareto_front_ids 与 fixtures/expected-result.json 一致",
+  "restrictions": [
+   "面积数字来自上游 README，本地未重新综合",
+   "周期数只代表 tb_sweep.v 循环和单周期内存",
+   "比较规则是演示用规则，不是上游要求"
+  ],
+  "estimated_seconds": 10,
+  "cost_note": "本地 Icarus Verilog 仿真三次，无网络与付费调用"
+ },
+ "media": {
+  "gif": "media/demo.gif",
+  "poster": "media/poster.png",
+  "source_video": "media/demo.mp4",
+  "run_id": "insrun_2abc623f3c5e",
+  "recorded_at": "2026-11-04T20:28:56+08:00",
+  "recording_kind": "actual_run",
+  "public": true
+ },
+ "evidence": {
+  "run_id": "insrun_2abc623f3c5e",
+  "verified": true,
+  "license_verified": true,
+  "acceptance_result": "逐项核对通过：Familiar 会话内运行 run_picorv32_compare.py，退出码 0，iverilog 对三配置逐个编译仿真；simulation-runs.json 实测 loop_cycles small 33、regular 30、large 26，与 fixtures/expected-result.json 一致；约束 Slice LUT 不超过 1000 排除 large（2019）；pareto_front_ids 为 small、regular，与期望一致；面积数字注明取自上游 README Vivado 2017.3，未在本地重新综合",
+  "run_record": "media/run.json",
+  "verified_at": "2026-11-04T20:37:41+08:00",
+  "model": [
+   "qwen3.8-flash-next-gyro-gyro-s"
+  ],
+  "execution": "隔离 Familiar Core（本分支源码，模型 qwen3.8-flash-next-gyro-gyro-s 经 heyi Qwen 直连隧道），inspiration.demo.run → agent 回合 → inspiration.demo.verify"
+ }
+}

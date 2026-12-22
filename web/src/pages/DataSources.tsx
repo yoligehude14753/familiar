@@ -1,0 +1,234 @@
+// 设置 › 数据源（docs/design/portrait.md §D.3）：按设备所在的平台分组，每个来源一行——名字、状态和读了多少、最近更新时间、读取开关、「删除读到的内容」（二次确认）；
+// 同一来源在两台以上设备上时下面每台一行，各自的进度和开关（sources.set 带 device_id）。
+// 关掉读取只是不再读新的，已经读到的内容还在；要删另点删除，会连同只从它得出的记忆一起删，删掉的不会再读回来。Core：sources.list / sources.set / sources.forget，收到 ingest.updated 重拉。
+// 「读其他 AI 助手的会话（只读扫描）」是常驻的一行（BUG-48）：新装默认关，没有这条来源也看得见、打得开；状态和开关走 agents.ingest.status / enable / set。
+// 纯函数（分组、状态和进度文案）在 lib/sources.ts。数据摄取模块关着时设置根页不出这一行，直接进来显示「此功能已关闭」（Settings.tsx）。
+import { useState } from 'react'
+import { useCore, useQuery } from '../lib/core'
+import { Icon } from '../components/Icon'
+import { Dialog, ErrorState, toast } from '../components/ui'
+import { Switch } from '../components/ui'
+import { num, t } from '../lib/i18n'
+import { when } from '../lib/format'
+import { userMessage } from '../lib/errors'
+import { SOURCES_UPDATED, deviceRows, groupSources, hasRead, imageSetting, sourceIcon, sourceStatus, type ImageSettings, type MediaTextSettings, type Source } from '../lib/sources'
+// WP-3：3 步导览第 1 步（计划 §三 WP-3）。演示态只在前端内存里（lib/tourPreview.ts 纯只读），开关全部禁用、一个字节都不写 Core；
+// 如果 WP-1 的极速首拍已经扫到真实来源，就按「真实数据优先」渲染真实列表（同样只读），没有真实数据时无缝走预制态。
+import { demoAt, useTour } from '../lib/onboarding'
+import { TOUR_SAMPLE, TOUR_SOURCE_GROUP, TOUR_SOURCES, tourSource, tourUpdatedLine } from '../lib/tourPreview'
+
+// 老主机可能只返回来源内部键，列表和删除确认使用同一个可读名称（导览预制行也走这里：label 就是预制标题）。
+function sourceName(s: Source) {
+  const label = s.label?.trim()
+  if (label && label !== s.source) return label
+  const kind = s.source.split('.').pop() ?? ''
+  if (kind.endsWith('_history')) return t('浏览记录')
+  const names: Record<string, string> = {
+    sms: t('短信'), calendar: t('日历'), contacts: t('联系人'), location: t('位置'),
+    photos: t('相册'), pictures: t('照片'), history: t('浏览记录'), mail: t('邮件'),
+    notifications: t('通知'), fs: t('文件'), screenshots: t('截图和照片'),
+  }
+  return names[kind] || t('数据源')
+}
+
+// ---- 读其他 AI 助手的会话（只读扫描）：一行，开没开看 agents.ingest.status 里各工具的开关（Core agent_ingest/__init__.py status）
+/** 一个工具（Claude Code / Codex / Cursor…）：enabled 是它的数据源行开着没；observations 是按 kind 的条数 */
+type IngestAgent = { agent: string; name?: string; enabled: boolean; found?: string[]; files?: number; observations?: Record<string, number>; progress_text?: string | null }
+/** status 里这一行用得到的几项；enable / set 回的也是这份（hooks 那边回布尔，这里不读） */
+export type IngestStatus = { local?: boolean; agents?: IngestAgent[] }
+
+/** 这一行开没开、下面那行小字：有任何工具在读就算开着；条数是各工具读到的观察加起来的 */
+export function agentIngestRow(s: IngestStatus | null | undefined, fmt: (n: number) => string = String): { on: boolean; text: string } {
+  const on = (s?.agents ?? []).filter((a) => a.enabled)
+  if (!on.length) return { on: false, text: t('只看它们自己写在硬盘上的会话文件，不装任何东西，也不改动内容。') }
+  const n = on.reduce((sum, a) => sum + Object.values(a.observations ?? {}).reduce((x, y) => x + (Number(y) || 0), 0), 0)
+  return { on: true, text: n ? t('正在读 {0} 个 AI 助手的会话 · 已读到 {1} 条', on.length, fmt(n)) : t('正在读 {0} 个 AI 助手的会话', on.length) }
+}
+
+/** 常驻的一行：没有 agent.* 来源（新装默认关）也要在，才有地方打开；开 = agents.ingest.enable（只登记、不装 hook），关 = agents.ingest.set 把每个工具都关掉 */
+export function AgentIngestRow({ status, busy, onChange }: { status?: IngestStatus | null; busy?: boolean; onChange: (v: boolean) => void }) {
+  const row = agentIngestRow(status, num)
+  const label = t('读其他 AI 助手的会话（只读扫描）')
+  return (
+    <div className="list-rows sq set-group ds-images">
+      <div className="set-row ds-row">
+        <Icon name="code" size={20} />
+        <div className="grow ds-main">
+          <span className="t-body ds-name">{label}</span>
+          <span className="t-caption ds-sub">{row.text}</span>
+        </div>
+        {/* 还没读到状态（旧 Core / 没连上）时开关点不动：宁可灰着，也不给一个按了没反应的假控件 */}
+        <Switch on={row.on} label={label} disabled={!!busy || !status} onChange={onChange} />
+      </div>
+    </div>
+  )
+}
+
+export function DataSources() {
+  const c = useCore()
+  const q = useQuery<{ sources: Source[]; images?: ImageSettings; media_text?: MediaTextSettings }>('sources.list', {}, SOURCES_UPDATED)
+  const ingest = useQuery<IngestStatus>('agents.ingest.status', {}, SOURCES_UPDATED)
+  const [forget, setForget] = useState<Source | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [ingestBusy, setIngestBusy] = useState(false)
+  const list = q.data?.sources ?? []
+  const tour = useTour()
+  // 导览第 1 步：只认「AI 会话」这一组（platform='core'）。真实核里常见的 Arc / Chrome / 通讯录这些
+  // 本机来源不属于这一步要讲的东西；它们非空时若直接渲染真实列表，「这台电脑上的 Familiar」分组根本不存在 →
+  // 锚点挂不上、气泡被迫居中，而计划要展示的 4 行 AI 会话一条也看不到（真机 macOS 上 100% 命中）。
+  // 所以：**有 core 组的真实源**才走真实通路；没有 core 组（哪怕有一堆浏览器/通讯录源）仍然走预制行。
+  const demo = demoAt(tour, 'data_sources')
+  const hasCoreSources = list.some((s) => s.platform === 'core')
+  const preview = demo && !hasCoreSources
+  /** 导览的 Spotlight 锚点挂在「这台电脑上的 Familiar」分组上（真实列表和预制列表都挂） */
+  const anchor = (platform: string) => (demo && platform === 'core' ? 'ds-agents' : undefined)
+  const setRead = async (s: Source, v: boolean) => {
+    q.setData({ ...q.data, sources: list.map((x) => (x.source === s.source ? { ...x, read_enabled: v } : x)) })  // 先改界面，失败了重拉回来
+    try { await c.request('sources.set', { source: s.source, read_enabled: v }) } catch (e) { toast(userMessage(e), { tone: 'bad' }); q.refetch() }
+  }
+  const setDeviceRead = async (s: Source, device: string, v: boolean) => {
+    q.setData({ ...q.data, sources: list.map((x) => (x.source === s.source ? { ...x, devices: x.devices?.map((d) => (d.device_id === device ? { ...d, read_enabled: v } : d)) } : x)) })
+    try { await c.request('sources.set', { source: s.source, device_id: device, read_enabled: v }) } catch (e) { toast(userMessage(e), { tone: 'bad' }); q.refetch() }
+  }
+  // 打开：enable 会打开读盘模块、登记这些工具的数据源行并打开它们（hooks 默认 false = 只读扫描，不往别人配置里装回调）；
+  // 关掉：set 把每个工具都关掉，已经读到的内容不删。两个都回最新 status，直接拿来更新这一行，再重拉来源列表（新登记的行要出现）
+  const setIngest = async (v: boolean) => {
+    setIngestBusy(true)
+    try {
+      const agents = ingest.data?.agents ?? []
+      const r = v ? await c.request<IngestStatus>('agents.ingest.enable', { agents: 'all' })
+        : await c.request<IngestStatus>('agents.ingest.set', { agents: Object.fromEntries(agents.map((a) => [a.agent, false])) })
+      ingest.setData({ ...ingest.data, ...r })
+    } catch (e) { toast(userMessage(e), { tone: 'bad' }) } finally { setIngestBusy(false); ingest.refetch(); q.refetch() }
+  }
+  const runForget = async () => {
+    if (!forget) return
+    setBusy(true)
+    try {
+      const r = await c.request<{ claims?: number; kept_claims?: number }>('sources.forget', { source: forget.source })
+      const kept = r?.kept_claims ? t('另有 {0} 条在别处也看到过，留着了', num(r.kept_claims)) : ''
+      toast(r?.claims ? t('已删除，连同只从这里得出的 {0} 条记忆', num(r.claims)) + (kept ? `。${kept}` : '') : kept ? `${t('已删除')}。${kept}` : t('已删除'), { tone: 'ok' })
+    } catch (e) { toast(userMessage(e), { tone: 'bad' }) } finally { setBusy(false); setForget(null); q.refetch() }
+  }
+  return (
+    <div className="stack ds">
+      {demo && <p className="t-caption tour-chip-row"><span className="tour-chip">{TOUR_SAMPLE}</span></p>}
+      <p className="t-caption ds-note">{t('关闭后停止读取新内容，已读取的数据会保留。')}</p>
+      {preview ? (
+        <section data-tour="ds-agents" aria-label={TOUR_SOURCE_GROUP}>
+          <h2 className="t-section">{TOUR_SOURCE_GROUP}</h2>
+          <div className="list-rows sq set-group">
+            {TOUR_SOURCES.map((row) => (
+              <SourceRow key={row.source} s={tourSource(row)} updatedText={tourUpdatedLine(row)} locked onRead={() => {}} onDeviceRead={() => {}} onForget={() => {}} />
+            ))}
+          </div>
+        </section>
+      ) : (<>
+        {!demo && <ImageRow images={q.data?.images} onDone={q.refetch} />}
+        {!demo && q.data?.media_text && <MediaTextRow on={q.data.media_text.on} onDone={q.refetch} />}
+        {/* 常驻：sources.list 里还没有 agent.* 的行（新装默认关）时也在，用户才有地方打开 */}
+        {!demo && <AgentIngestRow status={ingest.data} busy={ingestBusy} onChange={(v) => void setIngest(v)} />}
+        {!q.data && q.error ? <ErrorState compact text={t('没能读到数据源，稍后再试')} onRetry={q.refetch} />
+          : !q.data && !demo ? <div className="list-rows sq set-group" aria-hidden><div className="set-row"><i className="skel" style={{ width: '60%' }} /></div></div>
+          : !list.length ? <p className="t-body mem-muted">{t('还没有数据源。在手机或电脑上打开 Familiar 后，能读的内容会出现在这里。')}</p>
+          : groupSources(list).map((g) => (
+            <section key={g.key} aria-label={g.label === g.key ? t('其他设备') : g.label} data-tour={anchor(g.key)}>
+              <h2 className="t-section">{g.label === g.key ? t('其他设备') : g.label}</h2>
+              <div className="list-rows sq set-group">{g.items.map((s) => <SourceRow key={s.source} s={s} locked={demo} onRead={setRead} onDeviceRead={setDeviceRead} onForget={setForget} />)}</div>
+            </section>
+          ))}
+      </>)}
+      {forget && (
+        <Dialog title={t('删除从「{0}」读到的内容？', sourceName(forget))} onClose={() => !busy && setForget(null)}>
+          <p className="t-body" style={{ margin: '0 0 16px' }}>{t('会删掉从这里读到的全部内容和只从这里得出的记忆，删了找不回来，以后也不会再读回来。在别处也看到过的记忆会留着。')}{forget.read_enabled ? t('读取还开着，之后新出现的内容照常会读；不想再读请先关掉「读取」。') : ''}</p>
+          <div className="row" style={{ justifyContent: 'flex-end' }}>
+            <button className="btn" onClick={() => setForget(null)} disabled={busy}>{t('取消')}</button>
+            <button className="btn danger" onClick={runForget} disabled={busy}>{t('删除')}</button>
+          </div>
+        </Dialog>
+      )}
+    </div>
+  )
+}
+
+/** 一行：名字、状态与读了多少、最近更新时间、读取开关、「删除读到的内容」。
+ *  locked（WP-3 导览演示态）：开关和删除都点不动——演示态一个字节都不写 Core。 */
+function SourceRow({ s, onRead, onDeviceRead, onForget, updatedText, locked }: {
+  s: Source; onRead: (s: Source, v: boolean) => void; onDeviceRead: (s: Source, device: string, v: boolean) => void; onForget: (s: Source) => void
+  /** 演示态：这半句由 lib/tourPreview.ts 直接给（真实行由 when(last_synced_at) 算） */
+  updatedText?: string
+  locked?: boolean
+}) {
+  const name = sourceName(s)
+  const st = sourceStatus(s, num)
+  const devs = deviceRows(s, num).map(d => d.name === d.id ? { ...d, name: t('未命名设备') } : d)
+  return (<>
+    <div className="set-row ds-row">
+      <Icon name={sourceIcon(s)} size={20} />
+      <div className="grow ds-main">
+        <span className="t-body ds-name">{name}</span>
+        <span className={`t-caption ds-sub ${st.tone === 'warn' ? 'warn' : ''}`}>{st.text}{s.last_synced_at ? ` · ${t('更新于 {0}', when(s.last_synced_at))}` : ''}</span>
+        {(s.notes ?? []).map((n) => <span key={n} className="t-caption ds-sub warn">{n}</span>)}
+        {updatedText && <span className="t-caption ds-sub">{updatedText}</span>}
+        {(hasRead(s) || !!s.items_count || locked) && <button className="link-btn t-caption ds-danger" disabled={(!hasRead(s) && !s.items_count) || locked} onClick={() => onForget(s)}>{t('删除读到的内容')}</button>}
+      </div>
+      <Switch on={s.read_enabled} label={t('读取：{0}@@source', name)} disabled={locked || s.state === 'unavailable'} onChange={(v) => onRead(s, v)} />
+    </div>
+    {s.read_enabled && devs.map((d) => (
+      <div key={d.id} className="set-row ds-row ds-device">
+        <div className="grow ds-main">
+          <span className="t-body">{d.name}</span>
+          <span className="t-caption ds-sub">{d.text}</span>
+        </div>
+        {/* 设备行开关在演示态也要锁（审计必修 1）：遮罩只吃鼠标，Tab + Space 能绕过去，
+            一旦此时首拍已经扫到真实源、这个源又有 ≥2 台设备，一按就真发 sources.set → 演示态脏写 Core */}
+        <Switch on={d.on} label={t('读取：{0} 上的{1}', d.name, name)} disabled={locked} onChange={(v) => onDeviceRead(s, d.id, v)} />
+      </div>
+    ))}
+  </>)
+}
+
+/** 读图交给谁（docs/design/portrait.md §A.1）：云端模型能看图时默认直接读，这里只留一个开关（不再先问同意） */
+function ImageRow({ images, onDone }: { images?: ImageSettings | null; onDone: () => void }) {
+  const c = useCore()
+  const [busy, setBusy] = useState(false)
+  const row = imageSetting(images)
+  if (!row) return null
+  const choose = async (cloud: 'allow' | 'deny') => {
+    setBusy(true)
+    try { await c.request('sources.images.set', { cloud }) } catch (e) { toast(userMessage(e), { tone: 'bad' }) } finally { setBusy(false); onDone() }
+  }
+  return (
+    <div className="list-rows sq set-group ds-images">
+      <div className="set-row ds-row">
+        <Icon name="image" size={20} />
+        <div className="grow ds-main">
+          <span className="t-body">{row.text}</span>
+        </div>
+        {row.toggle !== null && <Switch on={row.toggle} label={t('把图片交给模型服务来读')} disabled={busy} onChange={(v) => choose(v ? 'allow' : 'deny')} />}
+      </div>
+    </div>
+  )
+}
+
+/** 录音和视频转成文字（docs/design/media-text.md）：关了设备不再送声音，Core 排着没转的也删掉 */
+function MediaTextRow({ on, onDone }: { on: boolean; onDone: () => void }) {
+  const c = useCore()
+  const [busy, setBusy] = useState(false)
+  const set = async (v: boolean) => {
+    setBusy(true)
+    try { await c.request('sources.media_text.set', { on: v }) } catch (e) { toast(userMessage(e), { tone: 'bad' }) } finally { setBusy(false); onDone() }
+  }
+  return (
+    <div className="list-rows sq set-group ds-images">
+      <div className="set-row ds-row">
+        <Icon name="mic" size={20} />
+        <div className="grow ds-main">
+          <span className="t-body">{t('录音和视频转成文字')}</span>
+          <span className="t-caption ds-sub">{t('我会在你不用的时候听一听新的录音和视频，记下里面说了什么，有值得提醒你的再告诉你。很长的只听开头一段，你一说话我就先停下。')}</span>
+        </div>
+        <Switch on={on} label={t('录音和视频转成文字')} disabled={busy} onChange={set} />
+      </div>
+    </div>
+  )
+}

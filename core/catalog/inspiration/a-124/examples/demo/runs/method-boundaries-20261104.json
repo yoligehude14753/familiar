@@ -1,0 +1,38 @@
+{
+  "schema": "inspiration-run-evidence/v1",
+  "skill_id": "a-124",
+  "run_id": "a124-method-boundaries-20261104",
+  "recorded_at": "2026-11-03T22:06:06Z",
+  "command": "python3 -I core/tests/test_inspiration_a_124.py",
+  "exit_code": 0,
+  "result_summary": "9 isolated boundary tests passed. This is code behavior verification only, not a food-order execution.",
+  "input_hashes": {
+    "core/catalog/inspiration/a-124/scripts/prepare_order.py": "5cbc5fef40aae2a08da2c4acd45993ea4983a09d25c5667962fb22a6f4f7b3e7",
+    "core/tests/test_inspiration_a_124.py": "87bd3524bad8607b7e320c99edf2ac2224d25b96d334029c300898d5da6baa2d"
+  },
+  "temporary_boundary_inputs": {
+    "created_during_test": true,
+    "retained": false,
+    "business_material": false,
+    "hashes_retained": false,
+    "note": "Temporary values exercise schema, calculation and rejection behavior. They are not fixtures, real menu data, expected product results, or authorization evidence."
+  },
+  "output_artifacts": [],
+  "verification_scope": [
+    "Exact product and variant matching",
+    "Integer minor-unit totals and currency consistency",
+    "Address, deadline, budget, freshness and availability rejection",
+    "Unconfirmed coupon is not discounted and does not reject the full-price candidate",
+    "Input permission flag, output overwrite prevention and blocked material audit",
+    "Payment remains not_started and external_write_performed remains false"
+  ],
+  "authorized_fixture_run": false,
+  "familiar_verified": false,
+  "publish_state": "blocked",
+  "limitations": [
+    "No authorized real input or second generalization set was run",
+    "No platform, phone, cart, order submission or payment was used",
+    "No Familiar integration or end-to-end behavior was tested",
+    "No recording was produced"
+  ]
+}

@@ -1,0 +1,1021 @@
+# 定价模块：模型名规范化 → 价目解析 → 四维计费 / 长上下文阶梯 / service_tier 乘数 / 缓存省钱。
+# 口径（见 CONTRACT §3，逐条对齐，别在这里另立口径）：
+#   - 价目单位 USD / 1M tokens，四维：input（未命中缓存的输入）/ cached_input（缓存读）/
+#     cache_write（缓存写）/ output（含 reasoning）；
+#   - Cost = (in·P_in + cached·P_cache_read + write·P_cache_write + out·P_out) / 1e6；
+#   - Savings = cached·(P_in − P_cache_read) / 1e6，即「这批缓存读要是按全价 input 算」会多花多少；
+#   - 长上下文：input + cached_input > threshold 时乘模型条目里的 long_context；
+#   - service_tier：priority（条目有显式 priority 价就用显式价，否则 ×2）/ ultrafast ×6 / flex ×0.5 / 其余 ×1；
+#   - 覆盖：<design_dir>/policies/annual_price_book.json 存在时与包内快照深合并（design_dir 沿用 base.design）。
+#
+# v3.3 §8.2（未知模型 0 价，覆盖 v1 / v3.0 的「退到 Sonnet 价」）：价目里查不到的模型
+#   resolve() 一律返回 ("unknown", Price(0,0,0,0))，只记一次 debug（真实盘面会撞几千次，不刷 warning）；
+#   Token 照常进 tokens.total，usd 记 0，不进 cost.by_model。价目里 source == "family-proxy" 的
+#   同族代理条目仍是「真实有价」，resolve() 返回它自己的 canonical id，is_proxied() 才为 True。
+#   快照里的 `default` 现在是 **null**：没有兜底价，`bill()` 对无价模型给 priced=False / cost=None
+#   （0 与 None 不是一回事：None = 没算，0 = 有价但这次不花钱）。产物里的取价日期照 as_of 标注。
+from __future__ import annotations
+
+import json
+import logging
+import re
+from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from pathlib import Path
+from typing import Any
+
+from .types import Session, Usage
+
+log = logging.getLogger("pam.annual_report.pricing")
+
+TOKENS_PER_UNIT = 1_000_000  # 价目是「每 1M token」，计费时统一除以它
+PRICE_DECIMALS = 6  # 乘完之后把单价收敛到 6 位小数：0.4×6 不该变成 2.4000000000000004
+MONEY_DECIMALS = 2  # 账单 / 成本落盘到分；先按未舍入总额求和，最后一步才 half-up
+DEFAULT_CACHE_WRITE_MULT = 1.25  # 缓存写没有显式价时按 input × 1.25
+DEFAULT_LONG_INPUT_MULT = 2.0  # OpenAI 族 / Claude 4-5 族长上下文缺省：input ×2
+DEFAULT_LONG_CACHED_MULT = 2.0  # 同上：缓存读 ×2
+DEFAULT_LONG_OUTPUT_MULT = 1.5  # 同上：输出 ×1.5
+DEFAULT_LONG_THRESHOLD = 272_000  # OpenAI 族的长上下文阈值（cockpit rust 的 272_000）
+DEFAULT_LONG_THRESHOLD_CLAUDE = 200_000  # Claude 4/5 族与 grok-4.7 的阈值
+OPENAI_LONG_THRESHOLD = DEFAULT_LONG_THRESHOLD
+GROK_LONG_THRESHOLD = DEFAULT_LONG_THRESHOLD_CLAUDE
+
+TIER_PRIORITY = "priority"
+TIER_ULTRAFAST = "ultrafast"
+TIER_FLEX = "flex"
+TIER_STANDARD = "standard"
+_TIER_MULTIPLIERS: dict[str, float] = {TIER_PRIORITY: 2.0, TIER_ULTRAFAST: 6.0, TIER_FLEX: 0.5}
+_TIER_ALIASES: dict[str, str] = {
+    "priority": TIER_PRIORITY,
+    "fast": TIER_PRIORITY,
+    "ultrafast": TIER_ULTRAFAST,
+    "flex": TIER_FLEX,
+    "standard": TIER_STANDARD,
+    "default": TIER_STANDARD,
+    "auto": TIER_STANDARD,
+}
+
+
+def round_money(value: Any, digits: int = MONEY_DECIMALS) -> float:
+    """金额按十进制定点数四舍五入（half-up），避免二进制浮点与双重舍入把一分钱算歪。"""
+    try:
+        amount = value if isinstance(value, Decimal) else Decimal(str(value))
+    except (InvalidOperation, TypeError, ValueError):
+        return 0.0
+    if not amount.is_finite():
+        return 0.0
+    quantum = Decimal(1).scaleb(-int(digits))
+    return float(amount.quantize(quantum, rounding=ROUND_HALF_UP))
+
+# 路由前缀（中转 / 网关 / 本地代理）：见到就剥，剥完剩下的才是模型名。
+_ROUTE_PREFIXES_PATH = Path(__file__).with_name("route_prefixes.json")
+_ROUTE_PREFIXES = frozenset(
+    str(item).strip().lower()
+    for item in json.loads(_ROUTE_PREFIXES_PATH.read_text(encoding="utf-8"))["prefixes"]
+)
+# 厂牌前缀：`anthropic/claude-…`、`openai/gpt-…`、`google/gemini-…` 这类也要剥，只留模型名。
+_VENDOR_PREFIXES = frozenset({
+    "anthropic", "claude", "openai", "google", "googledeepmind", "deepmind", "xai", "x-ai",
+    "meta", "meta-llama", "llama", "mistral", "mistralai", "deepseek", "moonshot", "moonshotai",
+    "alibaba", "alibabacloud", "dashscope", "qwen", "zhipu", "zhipuai", "bigmodel", "minimax",
+    "bytedance", "volcengine", "doubao", "cohere", "microsoft", "nvidia", "xiaomi", "stepfun",
+})
+# 「第一段不在已知厂牌内就丢」的判据：剩下的部分里出现了模型族关键词，说明第一段确实是路由壳。
+_FAMILY_HINTS = (
+    "gpt", "claude", "gemini", "gemma", "grok", "deepseek", "kimi", "qwen", "qwq", "glm",
+    "minimax", "doubao", "seed", "mistral", "codestral", "devstral", "magistral", "command",
+    "mimo", "step", "llama", "abab", "codex", "sonnet", "opus", "haiku", "fable", "mythos",
+)
+# 拼写变体（源里历史上出现过的写法）：统一到快照里的 canonical id。
+_SPELLING_FIXES: tuple[tuple[str, str], ...] = (
+    ("gpt-5.4mini", "gpt-5.4-mini"),
+    ("gpt-5.4nano", "gpt-5.4-nano"),
+    ("gpt-5.3-codexspark", "gpt-5.3-codex-spark"),
+    ("gpt-5.3codexmax", "gpt-5.3-codex-max"),
+    ("gpt-5.3codex", "gpt-5.3-codex"),
+    ("gpt-5.2codex", "gpt-5.2-codex"),
+    ("gpt-5.1codex", "gpt-5.1-codex"),
+    ("gpt-5codex", "gpt-5-codex"),
+    ("gpt-6.1sol", "gpt-6.1-sol"),
+    ("gpt-6.1terra", "gpt-6.1-terra"),
+    ("gpt-6astra", "gpt-6-astra"),
+    ("gpt-6sol", "gpt-6-sol"),
+    ("gpt-6luna", "gpt-6-luna"),
+    ("gpt-5.6sol", "gpt-5.6-sol"),
+    ("gpt-5.6terra", "gpt-5.6-terra"),
+    ("gpt-5.6luna", "gpt-5.6-luna"),
+)
+# 别名表（契约 §3.2 点名的那几条 + 各家会话里真实出现过的写法）。
+_ALIASES: dict[str, str] = {
+    "gpt5": "gpt-5",
+    "gpt-5-turbo": "gpt-5",
+    "claude-sonnet-4-5": "claude-sonnet-4-5",
+    "claude-4-5-sonnet": "claude-sonnet-4-5",
+    "claude-4-6-sonnet": "claude-sonnet-4-6",
+    "claude-4-5-opus": "claude-opus-4-5",
+    "claude-4-6-opus": "claude-opus-4-6",
+    "claude-4-7-opus": "claude-opus-4-7",
+    "claude-4-8-opus": "claude-opus-4-8",
+    "claude-opus-5-5": "claude-opus-5.5",  # 真实盘面同一型号的两种写法（-5-5 / 5.5），合并成一条免得账单里出现两行
+    # 同一型号的变体写法（v4.2 §2 品牌/展示名不重名的要求）：sol / astra 是同一个官方档的别名，
+    # 合并到 claude-sonnet-5 这一行；不带它们的显式映射时，`claude-sonnet-5-sol` 会走前缀兜底落到
+    # 同一行、而 `claude-sonnet-5.5` 会走「包含兜底」错误落到 5.0 那一行（价目同档但型号名不对）。
+    "claude-sonnet-5-sol": "claude-sonnet-5",
+    "claude-sonnet-5-astra": "claude-sonnet-5",
+    "claude-sonnet-5.5": "claude-sonnet-5-5",
+    "claude-5-sonnet": "claude-sonnet-5",
+    "sonnet-4-5": "claude-sonnet-4-5",
+    "sonnet-4-6": "claude-sonnet-4-6",
+    "sonnet-5": "claude-sonnet-5",
+    "sonnet-5.5": "claude-sonnet-5-5",
+    "opus-4-5": "claude-opus-4-5",
+    "opus-4-6": "claude-opus-4-6",
+    "opus-4-7": "claude-opus-4-7",
+    "opus-4-8": "claude-opus-4-8",
+    "haiku-4-5": "claude-haiku-4-5",
+    "fable-5": "claude-fable-5",
+    "mythos-5": "claude-mythos-5",
+    "grok-4-7": "grok-4.7",
+    "grok-4.7-latest": "grok-4.7",
+    "grok-4-3": "grok-4.3",
+    "kimi-k2.7-code": "kimi-k2.7-code",
+    "gemini-3.5-pro": "gemini-3.5-pro",
+    "deepseek-v4-pro": "deepseek-v4-pro",
+}
+# 尾巴剥离：先砍「预览 / 最新」这类词，再砍日期与 v1:0 版本戳。
+_TRAILING_WORDS = ("-preview-latest", "-preview", "-latest")
+# 计费口径后缀：账单 / 网关把「怎么计费」也写进模型名尾巴（`-percall` `-per-call` `-per-token`
+# `-flat` `-metered`），这一段不是型号的一部分，见到就剥。只剥结尾那一段：`claude-percall-x`
+# 里的 percall 是中间段，原样保留（否则会把一个真模型名劈成两截）。
+# normalize_model 进来第一件事就是整串 lower，所以表里写小写字面量即等于大小写不敏感。
+_BILLING_SUFFIXES = ("-per-call", "-per-token", "-percall", "-metered", "-flat")
+_DATE_SUFFIXES = (
+    re.compile(r"-(?:19|20)\d{2}-\d{2}-\d{2}-v\d+$"),  # -2026-03-05-v1（bedrock 风格版本戳叠在日期后）
+    re.compile(r"-(?:19|20)\d{6}-v\d+$"),  # -20241022-v1
+    re.compile(r"-(?:19|20)\d{2}-\d{2}-\d{2}$"),  # -2026-03-05
+    re.compile(r"-(?:19|20)\d{6}$"),  # -20250929
+    re.compile(r"-\d{8}$"),  # -20251101（不带世纪的写法也认）
+    re.compile(r"(?<=[a-z])-(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])$"),  # -1017（MMDD 版本戳：月份 01-12、日 01-31，前面必须是字母，别误伤 -9000）
+    re.compile(r"-v\d+:\d+$"),  # -v1:0（必须带冒号，否则会吃掉 deepseek-v3）
+)
+# Claude 4/5 族（长上下文 200k 档）；gpt-6.x / 5.6 / 5.5 / 5.4 走 272k 档。
+_CLAUDE_LONG_RE = re.compile(r"^claude-(?:opus|sonnet|haiku|fable|mythos)-(\d+)")
+_OPENAI_LONG_IDS = frozenset({
+    "gpt-6.1", "gpt-6.1-sol", "gpt-6.1-terra", "gpt-6", "gpt-6-astra", "gpt-6-sol", "gpt-6-luna",
+    "gpt-5.6", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-5.5", "gpt-5.4", "codex-auto-review",
+})
+_OPENAI_LONG_PREFIXES = ("gpt-5.6-", "gpt-6-", "gpt-6.")
+_GROK_LONG_IDS = frozenset({"grok-4.7"})
+
+PRICE_BOOK_PATH = Path(__file__).with_name("price_book.json")
+OVERRIDE_RELATIVE = ("policies", "annual_price_book.json")
+
+
+@dataclass(frozen=True)
+class Price:
+    """一档生效单价（USD / 1M tokens），四维齐全。"""
+
+    input: float = 0.0
+    cached_input: float = 0.0
+    cache_write: float = 0.0
+    output: float = 0.0
+
+    def scaled(self, mult: float) -> "Price":
+        """四维同乘一个系数（service_tier 乘数 / grok 的全档长上下文都用它）。"""
+        if mult == 1.0:
+            return self
+        return _tidy(Price(self.input * mult, self.cached_input * mult, self.cache_write * mult, self.output * mult))
+
+    def as_dict(self) -> dict[str, float]:
+        """转成 JSON 友好的四维字典（渲染与调试用）。"""
+        return {"input": self.input, "cached_input": self.cached_input,
+                "cache_write": self.cache_write, "output": self.output}
+
+
+# 未收录模型的价（v3.3 §8.2）：四维全 0，不再退到到 Claude Sonnet 的 $3 / $15。
+# 名字沿用 DEFAULT_PRICE 只为不打破旧 import，语义已经是「查不到价 = 0」。
+UNKNOWN_MODEL_ID = "unknown"  # resolve() 对未知模型统一给这个 canonical id（census 靠它过滤 by_model）
+UNKNOWN_PRICE = Price(input=0.0, cached_input=0.0, cache_write=0.0, output=0.0)  # 未知模型价：四维全 0
+DEFAULT_PRICE = UNKNOWN_PRICE  # 对齐旧名：含义已从「Sonnet 兜底价」改成「查不到价 = 0」
+# 无价模型在产物里的标记：成本记 `None`（不是 0），并且不进 `cost.by_model`。
+UNPRICED_MODEL_ID = UNKNOWN_MODEL_ID  # 同义名：写「无价」的地方读它，比 "unknown" 更说得清意图
+# 同族代理价条目的标记（价目表里 source 字段的取值）：有价、可按代理价正常计费，但不是官方价。
+PROXY_SOURCE = "family-proxy"
+
+
+@dataclass(frozen=True)
+class ModelBill:
+    """单个模型的账单记录（产物里「这个模型花了多少」的唯一来源）。
+
+    `cost=None` 与 `cost=0.0` 是两件事，别混：
+      - `cost=None` + `priced=False`：价目里没这个模型的价 —— **没算**，不是「免费」，
+        它的 token 仍计入总量（`tokens`），只是不进 `cost.by_model`；
+      - `cost=0.0` + `priced=True`：有价，只是这一份用量正好不花钱（比如 0 token）。
+    """
+
+    model: str  # canonical（查不到价时留规范化名，让产物说得清是哪个模型没价；名字为空才是 UNPRICED_MODEL_ID）
+    priced: bool
+    tokens: int
+    cost: float | None
+
+
+# ---------------------------------------------------------------- 规范化
+
+def normalize_model(raw: str) -> str:
+    """把各家会话里的原始模型名规范化成快照里的 canonical id（纯字符串规则，不查表）。
+
+    依次：去空白与大小写 → 剥路由/厂牌前缀（`cpa/` `openrouter/` `anthropic/` `openai/` `google/` …，
+    第一段不是已知厂牌但后面确实是模型名也丢）→ 去 `@` 版本尾巴与 `:` 版本戳 → 下划线转连字符 →
+    拼写变体（`gpt5.4mini` → `gpt-5.4-mini`）→ 去 `-preview` / `-latest` / 计费口径后缀
+    （`-percall` / `-per-call` / `-per-token` / `-flat` / `-metered`）/ 日期后缀 / `-v1:0` → 已知别名表。
+
+    前缀兜底（`gpt-6.1-terra-x` → `gpt-6.1-terra`）需要价目表，落在 `PriceBook.resolve()` 里。
+    """
+    s = (raw or "").strip().lower()
+    if not s:
+        return ""
+    # 1) 路由 / 厂牌前缀：可能叠好几层（openrouter/anthropic/claude-…），一层层剥。
+    while "/" in s:
+        head, tail = s.split("/", 1)
+        tail = tail.strip()
+        if not tail:
+            s = head
+            break
+        if head in _ROUTE_PREFIXES or head in _VENDOR_PREFIXES:
+            s = tail
+            continue
+        if any(hint in tail for hint in _FAMILY_HINTS):
+            s = tail
+            continue
+        break
+    # bedrock 风格 `anthropic.claude-3-5-sonnet`：点号厂牌前缀同样剥掉。
+    if "." in s:
+        head, tail = s.split(".", 1)
+        if tail and (head in _ROUTE_PREFIXES or head in _VENDOR_PREFIXES):
+            s = tail
+    # 2) `@` 后的版本尾巴 / `:` 版本戳（`-v1:0` / `:0`）都不参与比价。
+    if "@" in s:
+        s = s.split("@", 1)[0]
+    if ":" in s:
+        s = s.split(":", 1)[0]
+    s = s.replace("_", "-")
+    while "--" in s:
+        s = s.replace("--", "-")
+    s = s.strip("-")
+    # 3) 官方 id 里 `gpt5` 一律写成 `gpt-5`（cockpit rust 同款规则）。
+    if s.startswith("gpt5"):
+        s = "gpt-5" + s[4:]
+    for from_, to_ in _SPELLING_FIXES:
+        s = s.replace(from_, to_)
+    # 4) 尾巴：预览词 / 计费口径 → 日期 → 版本戳（循环，因为可能叠着 `-preview-latest-20260305`，
+    #    或者 `-percall-20260101`：剥掉日期后尾巴才露出 `-percall`，得再来一轮）。
+    changed = True
+    while changed and s:
+        changed = False
+        for word in (*_TRAILING_WORDS, *_BILLING_SUFFIXES):
+            if s.endswith(word) and len(s) > len(word):
+                s = s[: -len(word)]
+                changed = True
+        for pattern in _DATE_SUFFIXES:
+            trimmed = pattern.sub("", s)
+            if trimmed and trimmed != s:
+                s = trimmed
+                changed = True
+    # 5) 别名表：只认完整匹配（`claude-sonnet-4-5` 这种已经是 canonical，表里留着是为了可读性）。
+    return _ALIASES.get(s, s)
+
+
+# ---------------------------------------------------------------- 单价换算
+
+def _tidy(price: Price) -> Price:
+    """乘完把单价收敛到 6 位小数（浮点噪声不该漏进 JSON 和断言里）。"""
+    return Price(
+        input=round(price.input, PRICE_DECIMALS),
+        cached_input=round(price.cached_input, PRICE_DECIMALS),
+        cache_write=round(price.cache_write, PRICE_DECIMALS),
+        output=round(price.output, PRICE_DECIMALS),
+    )
+
+
+def _as_float(value: Any) -> float | None:
+    """JSON 里的数字可能是 int / float / 字符串；认不出返回 None（不猜）。"""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return float(value)
+    if isinstance(value, str):
+        try:
+            return float(value.strip())
+        except ValueError:
+            return None
+    return None
+
+
+def _price_from_entry(entry: dict[str, Any] | None, fallback: Price | None = None) -> Price:
+    """条目 → 四维标准价。缺 cache_write 按 input × 1.25；缺 cached_input 按不打折（同 cockpit 口径）。
+
+    `fallback=None`（默认）表示**没有兜底价**：条目里缺的那一维按 0 记。为什么不再借用 Sonnet 档：
+    价目里 `default` 是空的，一旦缺字段就折成 $3 / $15，账单里就会冒出一个价目表根本没写过的数字，
+    而用户看到的是「这台机器今年花了多少钱」——宁可记成没算，也不许编。显式传 `fallback` 才用兜底价。
+    """
+    if not isinstance(entry, dict):
+        return fallback if fallback is not None else UNKNOWN_PRICE
+    inp = _as_float(entry.get("input"))
+    out = _as_float(entry.get("output"))
+    base_in = fallback.input if fallback is not None else 0.0
+    base_out = fallback.output if fallback is not None else 0.0
+    inp = base_in if inp is None or inp < 0 else inp
+    out = base_out if out is None or out < 0 else out
+    cached = _as_float(entry.get("cached_input"))
+    cached = inp if cached is None or cached < 0 else cached
+    write = _as_float(entry.get("cache_write"))
+    write = inp * DEFAULT_CACHE_WRITE_MULT if write is None or write < 0 else write
+    return _tidy(Price(input=inp, cached_input=cached, cache_write=write, output=out))
+
+
+def _priority_price(entry: dict[str, Any] | None, standard: Price) -> Price | None:
+    """条目里的显式 priority 价（cockpit rust 的 priority 三档）；没有就返回 None（走 ×2）。"""
+    if not isinstance(entry, dict):
+        return None
+    block = entry.get("priority")
+    if not isinstance(block, dict):
+        return None
+    picked: dict[str, float] = {}
+    for key in ("input", "cached_input", "cache_write", "output"):
+        value = _as_float(block.get(key))
+        if value is not None and value > 0:
+            picked[key] = value
+    if not picked:
+        return None
+    inp = picked.get("input", standard.input)
+    return _tidy(Price(
+        input=inp,
+        cached_input=picked.get("cached_input", standard.cached_input),
+        cache_write=picked.get("cache_write", inp * DEFAULT_CACHE_WRITE_MULT),
+        output=picked.get("output", standard.output),
+    ))
+
+
+def _tier_key(service_tier: str) -> str:
+    """service_tier 归一：`fast` 与 `priority` 同档，`standard`/`default`/`auto`/空都算标准档。"""
+    return _TIER_ALIASES.get((service_tier or "").strip().lower(), TIER_STANDARD)
+
+
+def _scale_long(price: Price, spec: dict[str, Any]) -> Price:
+    """按 long_context 条目放大：显式绝对价优先，其次 all_mult，最后 input/cached/output 三档乘数。"""
+    explicit: dict[str, float] = {}
+    for key in ("input", "cached_input", "cache_write", "output"):
+        value = _as_float(spec.get(key))
+        if value is not None and value > 0:
+            explicit[key] = value
+    all_mult = _as_float(spec.get("all_mult"))
+    if all_mult is not None and all_mult > 0:
+        scaled = price.scaled(all_mult)
+        return Price(
+            input=explicit.get("input", scaled.input),
+            cached_input=explicit.get("cached_input", scaled.cached_input),
+            cache_write=explicit.get("cache_write", scaled.cache_write),
+            output=explicit.get("output", scaled.output),
+        )
+    input_mult = _as_float(spec.get("input_mult")) or DEFAULT_LONG_INPUT_MULT
+    cached_mult = _as_float(spec.get("cached_mult")) or DEFAULT_LONG_CACHED_MULT
+    output_mult = _as_float(spec.get("output_mult")) or DEFAULT_LONG_OUTPUT_MULT
+    return _tidy(Price(
+        input=explicit.get("input", price.input * input_mult),
+        cached_input=explicit.get("cached_input", price.cached_input * cached_mult),
+        # 缓存写跟 input 价同倍数放大（缓存写本来就没有独立费率表，口径同 input × 1.25）。
+        cache_write=explicit.get("cache_write", price.cache_write * input_mult),
+        output=explicit.get("output", price.output * output_mult),
+    ))
+
+
+def _long_spec(canonical: str, entry: dict[str, Any] | None) -> dict[str, Any] | None:
+    """长上下文规格：条目里写了就用条目的；覆盖价目没写时按契约的族表兜底。"""
+    if isinstance(entry, dict):
+        spec = entry.get("long_context")
+        if isinstance(spec, dict):
+            threshold = _as_float(spec.get("threshold"))
+            if threshold is not None and threshold > 0:
+                return spec
+    if canonical in _GROK_LONG_IDS:
+        return {"threshold": GROK_LONG_THRESHOLD, "all_mult": 2.0}
+    if canonical in _OPENAI_LONG_IDS or canonical.startswith(_OPENAI_LONG_PREFIXES):
+        return {"threshold": OPENAI_LONG_THRESHOLD, "input_mult": DEFAULT_LONG_INPUT_MULT,
+                "cached_mult": DEFAULT_LONG_CACHED_MULT, "output_mult": DEFAULT_LONG_OUTPUT_MULT}
+    hit = _CLAUDE_LONG_RE.match(canonical)
+    if hit and int(hit.group(1)) >= 4:
+        return {"threshold": DEFAULT_LONG_THRESHOLD_CLAUDE}
+    return None
+
+
+def _long_threshold(canonical: str, entry: dict[str, Any] | None) -> int | None:
+    """这个模型的长上下文阈值（token）；没有长上下文档返回 None。"""
+    spec = _long_spec(canonical, entry)
+    if spec is None:
+        return None
+    threshold = _as_float(spec.get("threshold"))
+    return int(threshold) if threshold else None
+
+
+# ---------------------------------------------------------------- 价目表
+
+def _deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
+    """深合并：字典逐键递归，其余（数字 / 字符串 / 列表）整体替换。"""
+    merged = dict(base)
+    for key, value in override.items():
+        current = merged.get(key)
+        if isinstance(current, dict) and isinstance(value, dict):
+            merged[key] = _deep_merge(current, value)
+        else:
+            merged[key] = value
+    return merged
+
+
+def _override_path() -> Path | None:
+    """覆盖价目路径：<design_dir>/policies/annual_price_book.json；没配置 design_dir 就返回 None。
+
+    data_dir 的解析沿用仓库既有的 `pam.base.design.design_dir()`，本模块不另造路径规则。
+    """
+    from ..base import design as design_module
+
+    directory = design_module.design_dir()
+    if directory is None:
+        return None
+    return Path(directory).joinpath(*OVERRIDE_RELATIVE)
+
+
+class PriceBook:
+    """价目快照 + 覆盖合并 + 解析。用 `PriceBook.load()` 拿实例，别直接 new。"""
+
+    def __init__(self, data: dict[str, Any], *, path: Path | None = None,
+                 override_path: Path | None = None) -> None:
+        self.path = path
+        self.override_path = override_path
+        self.schema = str(data.get("schema") or "pam.annual_report.price_book/1")
+        self.currency = str(data.get("currency") or "USD")
+        # 取价日期（快照里的 `as_of`）：价目是一份**快照**，不是实时价，所以日期必须跟着产物走。
+        # 标注点已经存在，不在这里另造一份：`census._notes()` 落成「价格快照 <日期>」进 `census.notes`，
+        # `rpc` 再按目标语言重写成 "Price snapshot <日期>"（英文渠道）。要改口径就改那一处。
+        self.as_of = str(data.get("as_of") or "")
+        self.source = str(data.get("source") or "")
+        models = data.get("models")
+        self.models: dict[str, dict[str, Any]] = {
+            str(key): dict(value) for key, value in (models.items() if isinstance(models, dict) else ())
+            if isinstance(value, dict)
+        }
+        # 价目快照可选的兜底价：`default` 缺失 / 为 null（**当前快照就是 null**）时是 `None`，
+        # 表示「价目表不声明兜底价」——未知模型记 unpriced（cost=None、priced=false），
+        # 查到了条目但缺字段的那一维按 0 记。带上它也只补位已知条目的缺字段，绝不参与未知模型计价。
+        declared_default = data.get("default")
+        self.default: Price | None = (
+            _price_from_entry(declared_default) if isinstance(declared_default, dict) else None)
+        # 前缀兜底用的键表：长的优先（`gpt-5.6-sol` 要赢过 `gpt-5.6`）。
+        self._prefix_keys = sorted(self.models, key=lambda key: (-len(key), key))
+        self._noted: set[str] = set()  # 未知模型已记过 debug 的规范名（只记一次，别刷日志）
+
+    # ---- 构造
+
+    @classmethod
+    def load(cls, path: str | Path | None = None, *, with_override: bool | None = None) -> "PriceBook":
+        """读价目快照；默认读包内 price_book.json，再深合并 <design_dir>/policies/annual_price_book.json。
+
+        `path` 显式给出时默认不套覆盖（测试 / 临时快照要可复现），需要覆盖就传 `with_override=True`。
+        """
+        explicit = path is not None
+        book_path = Path(path) if explicit else PRICE_BOOK_PATH
+        try:
+            data = json.loads(book_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            if explicit:
+                raise
+            log.error("内置价目快照读不了，按空表处理（v3.3 口径：查不到价即 0 价）：%s（%s）", book_path, exc)
+            data = {}
+        if not isinstance(data, dict):
+            raise ValueError(f"价目快照顶层必须是对象：{book_path}")
+        apply_override = (not explicit) if with_override is None else with_override
+        override_path: Path | None = None
+        if apply_override:
+            candidate = _override_path()
+            if candidate is not None and candidate.exists():
+                try:
+                    override = json.loads(candidate.read_text(encoding="utf-8"))
+                except (OSError, json.JSONDecodeError) as exc:
+                    log.warning("覆盖价目读不了，按内置快照算：%s（%s）", candidate, exc)
+                else:
+                    if isinstance(override, dict):
+                        data = _deep_merge(data, override)
+                        override_path = candidate
+                    else:
+                        log.warning("覆盖价目顶层不是对象，忽略：%s", candidate)
+        return cls(data, path=book_path, override_path=override_path)
+
+    # ---- 查询
+
+    def __len__(self) -> int:
+        return len(self.models)
+
+    def canonical_ids(self) -> list[str]:
+        """快照里的全部 canonical id（排序后返回，渲染与自检用）。"""
+        return sorted(self.models)
+
+    def has(self, model: str) -> bool:
+        """这个原始模型名能不能命中价目（精确 / 别名 / 前缀兜底，任一即算）。"""
+        canonical, entry = self._lookup(model)
+        return entry is not None and canonical != "unknown"
+
+    def resolve(self, model: str) -> tuple[str, Price]:
+        """原始模型名 → (canonical id, 标准档单价)。
+
+        v3.3 §8.2：查不到价一律返回 `("unknown", Price(0,0,0,0))`（不再退到 Claude Sonnet 价），
+        只记一次 debug。同族代理条目（`source == "family-proxy"`）算「有价」，
+        返回它自己的 canonical id，调用方再用 `is_proxied()` 判断这是代理价而非官方价。
+        """
+        canonical, entry = self._lookup(model)
+        if entry is None:
+            self._note_unknown(model)
+            return UNKNOWN_MODEL_ID, UNKNOWN_PRICE
+        return canonical, _price_from_entry(entry, self.default)
+
+    def is_priced(self, model: str) -> bool:
+        """这个模型有没有真实价（供 census 过滤 `cost.by_model`）。
+
+        真 = 价目里查到了条目、且四维不全是 0。同族代理价算真（它有可用的代理价）；
+        查不到价的返回 False —— 这类模型 Token 照常计入总数，只是不进账单榜。
+        """
+        _, entry = self._lookup(model)
+        if entry is None:
+            return False
+        price = _price_from_entry(entry, self.default)
+        return price.input > 0 or price.cached_input > 0 or price.cache_write > 0 or price.output > 0
+
+    def is_proxied(self, model: str) -> bool:
+        """这个模型是不是按同族代理价计费的（`source == "family-proxy"`，官方价未收录）。"""
+        _, entry = self._lookup(model)
+        if entry is None:
+            return False
+        return str(entry.get("source") or "") == PROXY_SOURCE
+
+    def snapshot(self) -> dict[str, Any]:
+        """公开的价目快照元数据（仅 currency / as_of，跟着产物走；缺字段不编造日期/来源）。
+
+        schema / override_path / default / source 等内部信息只留在 PriceBook 实例上供计价与排障，
+        不进入公开 snapshot。
+        """
+        return {
+            "currency": self.currency,
+            "as_of": self.as_of,
+        }
+
+    def display_name(self, model: str) -> str:
+        """canonical 模型 id → 价目快照里的展示名；查不到时给可读的 id，不冒称某品牌。"""
+        canonical, entry = self._lookup(model)
+        if isinstance(entry, dict):
+            name = str(entry.get("name") or "").strip()
+            if name:
+                return name
+        label = canonical or str(model or "").strip()
+        if not label or label.startswith("<") or "synthetic" in label.lower():
+            return "未标注模型"
+        return label.replace("_", " ").replace("-", " ").title()
+
+    def proxied_from(self, model: str) -> str:
+        """同族代理价条目 → 代理自哪个型号（官方条目 / 未知返回空串）。"""
+        canonical, entry = self._lookup(model)
+        if not isinstance(entry, dict) or str(entry.get("source") or "") != PROXY_SOURCE:
+            return ""
+        return str(entry.get("proxied_from") or "")
+
+    def bill(self, model: str, usage: Usage | None = None, *, long_context: bool = False,
+             service_tier: str = "") -> ModelBill:  # default-ok: 空=沿用会话标准档，由调用方解析
+        """单个模型的账单记录：`{model, priced, tokens, cost}`。
+
+        价目里查不到的模型一律 `priced=False` / `cost=None`（**不进** `cost.by_model`，`cost.usd` 也不含它），
+        它的 token 仍按 `tokens` 记账 —— 这就是「未知模型不会出现在 cost 里」的唯一实现点：
+        无价 = 没算，不给任何兜底价（价目快照的 `default` 现在是 null）。
+        `usage=None` 只问「这个模型有没有价」，`tokens` 给 0。
+        `cost` 保留未舍入的精确美元金额；落盘 / 展示前的 half-up 留到账单汇总出口做一次。
+        """
+        canonical, entry = self._lookup(model)
+        tokens = int(usage.total) if usage is not None else 0
+        if entry is None or not self.is_priced(model):
+            self._note_unknown(model)
+            return ModelBill(model=canonical or UNPRICED_MODEL_ID, priced=False, tokens=tokens, cost=None)
+        if usage is None:
+            return ModelBill(model=canonical, priced=True, tokens=0, cost=0.0)
+        # 这里与 `price_session` 走同一把尺（priced + cost），别再另写一份乘加
+        price = self.priced(model, long_context=long_context, service_tier=service_tier)
+        return ModelBill(model=canonical, priced=True, tokens=tokens,
+                         cost=cost(usage, price))
+
+    def priced(self, model: str, *, long_context: bool = False, service_tier: str = "") -> Price:  # default-ok: 空=default 档（价目乘数 ×1），不是安全默认值
+        """原始模型名 → 生效单价（已按 service_tier 与长上下文档放大）。
+
+        `long_context=True` 表示调用方已判定这次会话走长上下文档（census 用 Session.long_context）；
+        要按用量自动判阈值，用 `price_for_usage()`。
+        """
+        canonical, entry = self._lookup(model)
+        if entry is None:
+            self._note_unknown(model)
+            return UNKNOWN_PRICE  # 未知模型：任何档位乘出来都是 0，直接给 0 免得白算
+        return self._effective(canonical, entry, long_context=long_context, service_tier=service_tier)
+
+    def price_for_usage(self, model: str, usage: Usage, *, service_tier: str = "") -> Price:  # default-ok: 空=default 档（价目乘数 ×1），不是安全默认值
+        """按四维用量自动判长上下文档：input + cached_input > threshold 时吃长上下文价。"""
+        canonical, entry = self._lookup(model)
+        if entry is None:
+            self._note_unknown(model)
+            return UNKNOWN_PRICE  # 同上：查不到价就是 0，长上下文/档位都无从谈起
+        threshold = _long_threshold(canonical, entry)
+        used = int(usage.input) + int(usage.cached_input)
+        long_context = threshold is not None and used > threshold
+        return self._effective(canonical, entry, long_context=long_context, service_tier=service_tier)
+
+    # ---- v4.2 §1.5：长上下文阈值（公开包装）+ 逐片计费
+
+    def long_threshold(self, model: str) -> int | None:
+        """这个模型的长上下文阈值（token）；没有长上下文档 / 查不到价返回 None。
+
+        公开包装：解析层手里的 `PriceBook` 实例也能问阈值，不必再走模块级 `long_threshold()`
+        重新加载一份快照（那一条给「手上没有价目」的场景用）。
+        """
+        canonical, entry = self._lookup(model)
+        return _long_threshold(canonical, entry)
+
+    def price_session(self, session: Session) -> SessionPrice:
+        """一场会话的钱（USD）——**逐片**口径，v4.2 唯一合法口径。
+
+        为什么不再整场累计判阈值：`Session.usage` 是整场相加，一场 60 轮 × 5K 的老会话累计 300K，
+        拿它比 200K 阈值就会把整场乘 2 倍长上下文价（2,144 场虚高的根因，见 census L665–674）。
+        现在只认解析层逐轮判定的 `UsageSlice.long_context`：
+
+          - `session.slices` 非空：逐片 `priced(slice.model or session.model, long_context=slice.long_context,
+            service_tier=slice.service_tier or session.service_tier)`，`usd += cost(slice.usage, price)`；
+          - `session.slices` 为空（老数据 / 估算会话 / 拿不到逐轮粒度）：按 `session.long_context`
+            （默认 False）单一档计一次，**绝不**拿累计 token 自动判阈值；
+          - 未知 / 无价模型：0 价、记进 `unknown_models`，不进账单名次（census 靠它过滤 by_model）。
+        """
+        total = Decimal(0)
+        savings = Decimal(0)
+        long_slices = 0
+        unknown: list[str] = []
+        seen: set[str] = set()
+        rows: list[SlicePrice] = []
+
+        def charge(raw_model: str, usage: Usage, long_context: bool, service_tier: str) -> None:
+            """一片（或老会话那唯一一档）：累加金额、吃长上下文的片数、无价模型名、逐片明细。"""
+            nonlocal total, savings, long_slices
+            if not usage.total and not usage.reasoning:
+                return  # 没有任何 token 的片（空会话 / 全 0 轮）既不花钱也不占 unknown 名额
+            name = (raw_model or "").strip()
+            canonical, entry = self._lookup(name)
+            price = self.priced(name, long_context=long_context, service_tier=service_tier)
+            if entry is None or not _is_real_price(price):
+                key = canonical or UNKNOWN_MODEL_ID
+                if key not in seen:  # 同一场里同一个无价模型只记一次，别让 unknown_models 里堆重复
+                    seen.add(key)
+                    unknown.append(key)
+                rows.append(SlicePrice(model=key, long_context=bool(long_context), tokens=int(usage.total),
+                                       usd=0.0, cache_savings_usd=0.0))
+                return  # 0 价：金额不加（也不进账单名次，census 用 unknown_models 过滤）
+            piece = _exact_cost(usage, price)
+            saved = _exact_cache_savings(usage, price)
+            total += piece
+            savings += saved
+            rows.append(SlicePrice(model=canonical, long_context=bool(long_context), tokens=int(usage.total),
+                                   usd=float(piece), cache_savings_usd=float(saved),
+                                   usd_exact=piece, cache_savings_usd_exact=saved))
+            # 只有「这个模型真的有长上下文档」时，long_context=True 的片子才真吃到了放大价
+            if long_context and _long_threshold(canonical, entry) is not None:
+                long_slices += 1
+
+        if session.slices:
+            for item in session.slices:
+                charge(item.model or session.model, item.usage, bool(item.long_context),
+                       item.service_tier or session.service_tier)
+        else:
+            charge(session.model, session.usage, bool(session.long_context), session.service_tier)
+        # 中间逐片 / 逐场都用未舍入的十进制定点成本累计，最终出口由 billing 一次 half-up。
+        return SessionPrice(usd=float(total), long_context_slices=long_slices,
+                            unknown_models=tuple(unknown), by_slice=tuple(rows),
+                            cache_savings_usd=float(savings),
+                            usd_exact=total, cache_savings_usd_exact=savings)
+
+    # ---- 内部
+
+    def _lookup(self, model: str) -> tuple[str, dict[str, Any] | None]:
+        """原始名 → (canonical, 条目)：精确 → 别名 → 前缀兜底 → 包含兜底。"""
+        raw = (model or "").strip()
+        if not raw:
+            return "unknown", None
+        canonical = normalize_model(raw)
+        entry = self.models.get(canonical)
+        if entry is not None:
+            return canonical, entry
+        alias = _ALIASES.get(canonical)
+        if alias and alias in self.models:
+            return alias, self.models[alias]
+        prefixed = self._match_prefix(canonical)
+        if prefixed is not None:
+            return prefixed, self.models[prefixed]
+        contained = self._match_contains(canonical)
+        if contained is not None:
+            return contained, self.models[contained]
+        return canonical or "unknown", None
+
+    def _match_prefix(self, canonical: str) -> str | None:
+        """前缀匹配兜底：`gpt-6.1-terra-x` → `gpt-6.1-terra`（边界必须是 `-`，避免 gpt-5 抢 gpt-5.5）。"""
+        for key in self._prefix_keys:
+            if canonical.startswith(key + "-"):
+                return key
+        return None
+
+    def _match_contains(self, canonical: str) -> str | None:
+        """包含兜底：`some-gpt-5.6-luna-thing` 这类带前缀壳的名字也能落到官方档位。"""
+        for key in self._prefix_keys:
+            if len(key) >= 6 and key in canonical:
+                return key
+        return None
+
+    def _effective(self, canonical: str, entry: dict[str, Any] | None, *, long_context: bool,
+                   service_tier: str) -> Price:
+        """标准价 → （长上下文放大）→ service_tier 乘数，顺序与 cockpit rust 一致。"""
+        standard = _price_from_entry(entry, self.default)
+        tier = _tier_key(service_tier)
+        priority = _priority_price(entry, standard) if tier == TIER_PRIORITY else None
+        if priority is not None:
+            price, multiplier = priority, 1.0  # 显式 priority 价即最终价，不再乘 ×2
+        else:
+            price, multiplier = standard, _TIER_MULTIPLIERS.get(tier, 1.0)
+        if long_context:
+            spec = _long_spec(canonical, entry)
+            if spec is not None:
+                price = _scale_long(price, spec)
+        return price.scaled(multiplier)
+
+    def _note_unknown(self, model: str) -> None:
+        """未知模型只记一条 debug（扫 6500 个文件时同一个怪名字会撞上千次，别刷 warning）。"""
+        key = normalize_model(model) or (model or "").strip().lower()
+        if not key or key in self._noted:
+            return
+        self._noted.add(key)
+        log.debug("价目表里没有 %r（规范化后 %r），按 0 价计入", model, key)
+
+
+# ---------------------------------------------------------------- 计费
+
+_MILLION = Decimal(TOKENS_PER_UNIT)
+
+
+def _exact_breakdown(usage: Usage, price: Price) -> dict[str, Decimal]:
+    """四维花费的十进制精确拆账（USD），未到落盘 / 展示出口不舍入。"""
+    parts = {
+        "input": Decimal(int(usage.input)) * Decimal(str(price.input)) / _MILLION,
+        "cached_input": Decimal(int(usage.cached_input)) * Decimal(str(price.cached_input)) / _MILLION,
+        "cache_write": Decimal(int(usage.cache_write)) * Decimal(str(price.cache_write)) / _MILLION,
+        "output": Decimal(int(usage.output)) * Decimal(str(price.output)) / _MILLION,
+    }
+    parts["total"] = parts["input"] + parts["cached_input"] + parts["cache_write"] + parts["output"]
+    return parts
+
+
+def _exact_cost(usage: Usage, price: Price) -> Decimal:
+    return _exact_breakdown(usage, price)["total"]
+
+
+def breakdown(usage: Usage, price: Price) -> dict[str, float]:
+    """四维花费拆账（USD）：{input, cached_input, cache_write, output, total}。"""
+    return {key: float(value) for key, value in _exact_breakdown(usage, price).items()}
+
+
+def cost(usage: Usage, price: Price) -> float:
+    """一份用量按一档单价要花多少钱（USD，未舍入的精确金额）。"""
+    return float(_exact_cost(usage, price))
+
+
+def _exact_cache_savings(usage: Usage, price: Price) -> Decimal:
+    return (Decimal(int(usage.cached_input))
+            * (Decimal(str(price.input)) - Decimal(str(price.cached_input))) / _MILLION)
+
+
+def cache_savings(usage: Usage, price: Price) -> float:
+    """缓存读省下来的钱（USD，未舍入）：cached_input × (input 价 − 缓存读价) / 1e6。"""
+    return float(_exact_cache_savings(usage, price))
+
+
+# ---------------------------------------------------------------- 长上下文阈值（v4.2 契约 §1，解析层逐轮判定用）
+# 解析器在**每一轮**回包上就要判断「这一轮自己的输入上下文有没有超该模型的阈值」，好把它落进正确的
+# UsageSlice。它们手里没有 PriceBook（扫描层不该为了读一个阈值去构造整份价目），所以这里给一组
+# 模块级入口：只读默认价目快照，阈值表按需构建一次并缓存。价目覆盖文件改动后由 clear_threshold_cache() 失效。
+
+_THRESHOLD_CACHE: dict[str, int | None] = {}
+
+
+def long_threshold(model: str) -> int | None:
+    """这个模型的长上下文阈值（token）；没有长上下文档 / 未知模型返回 None。"""
+    key = (model or "").strip()
+    if key in _THRESHOLD_CACHE:
+        return _THRESHOLD_CACHE[key]
+    canonical, entry = PriceBook.load()._lookup(key)  # 同模块内复用私有查询，别再抄一份规范化
+    threshold = _long_threshold(canonical, entry)
+    _THRESHOLD_CACHE[key] = threshold
+    return threshold
+
+
+def is_long_context(model: str, usage: Usage) -> bool:
+    """这一轮是否吃长上下文价：`input + cached_input > 该模型阈值`（口径与 price_for_usage 完全一致）。"""
+    threshold = long_threshold(model)
+    if not threshold:
+        return False
+    return int(usage.input) + int(usage.cached_input) > threshold
+
+
+def clear_threshold_cache() -> None:
+    """价目覆盖改动 / 测试换快照后调用：阈值缓存同时整表作废（含 `price_session` 的默认价目句柄）。"""
+    _THRESHOLD_CACHE.clear()
+    _reset_default_book()
+
+
+# ---------------------------------------------------------------- 逐片计费（v4.2 契约 §1.5）
+# 一场会话的钱不再由「整场累计 token 猜长上下文」得出，而是解析层逐轮判定的切片相加：
+#   usd = Σ cost(slice.usage, priced(slice.model or session.model, long_context=slice.long_context, ...))
+# 老数据（slices 为空）退回单档 `session.long_context`（默认 False），宁可少算也不许再乘错 2 倍。
+
+
+@dataclass(frozen=True)
+class SlicePrice:
+    """一片的钱与归属（census 的 models 榜靠它把多模型会话按当时跑的模型分开记）。"""
+
+    model: str  # canonical（已规范化；"unknown" 表示查不到价，census 会把它挡在榜外）
+    long_context: bool
+    tokens: int
+    usd: float
+    cache_savings_usd: float  # 这一片缓存读省下来的钱（按同一档单价算）
+    # 内部精确十进制值：下游汇总必须用它们，不能把已转成 float 的中间结果再加总 / 舍入。
+    usd_exact: Decimal = Decimal(0)
+    cache_savings_usd_exact: Decimal = Decimal(0)
+
+
+@dataclass(frozen=True)
+class SessionPrice:
+    """一场会话的账单（USD）+ 审计信息，census 直接落成 `cost.usd` / `cost.long_context_sessions`。"""
+
+    usd: float
+    long_context_slices: int  # 真吃了长上下文放大价的切片条数（flag=True 但模型无长上下文档的不算）
+    unknown_models: tuple[str, ...]  # 无价模型（0 价，不进账单名次）；同一场里同名只记一次
+    by_slice: tuple[SlicePrice, ...] = ()  # 逐片明细（老的空切片会话只有一条，model 取 session.model）
+    cache_savings_usd: float = 0.0  # 全片缓存省下的钱之和
+    # 未舍入的精确十进制总额：billing.build_cost / census 汇总只吃这两个字段，最终出口再 half-up。
+    usd_exact: Decimal = Decimal(0)
+    cache_savings_usd_exact: Decimal = Decimal(0)
+
+
+_DEFAULT_BOOK: "PriceBook | None" = None
+
+
+def _reset_default_book() -> None:
+    """丢掉缓存的默认价目句柄（价目覆盖改动 / 测试换快照后由 clear_threshold_cache 触发）。"""
+    global _DEFAULT_BOOK
+    _DEFAULT_BOOK = None
+
+
+def _default_book() -> PriceBook:
+    """默认价目（含 <design_dir>/policies/annual_price_book.json 覆盖），进程内只读一次。
+
+    扫 6500 个文件时 census 会对每场会话调一次 `price_session`，每次都重新解析那份 JSON 是纯浪费。
+    """
+    global _DEFAULT_BOOK
+    if _DEFAULT_BOOK is None:
+        _DEFAULT_BOOK = PriceBook.load()
+    return _DEFAULT_BOOK
+
+
+def _is_real_price(price: Price) -> bool:
+    """四维里有任意一维 > 0 才算「这个模型真有价」（与 is_priced 同口径，供逐片计费快速过滤）。"""
+    return price.input > 0 or price.cached_input > 0 or price.cache_write > 0 or price.output > 0
+
+
+def price_session(session: Session, *, book: PriceBook | None = None) -> SessionPrice:
+    """一场会话的钱（逐片口径）。`book=None` 时用默认价目（含 design_dir 覆盖，进程内缓存）。"""
+    return (book or _default_book()).price_session(session)
+
+
+# ---------------------------------------------------------------- 品牌标识闭集（v4.2 契约 §2）
+# 数据层给出规范 brand_id，前端只查表、绝不用名字正则猜图标。两处映射是**同一份闭集枚举**：
+# 认不出的统一 `unknown`，前端拿到 `unknown` / 空时回退用 id 或 name。小写 snake。
+
+BRAND_UNKNOWN = "unknown"
+
+# §2.1 agent 键 → brand_id（Harness 与模型家族严格分离：claude → claude_code，不是 anthropic）。
+AGENT_BRAND_IDS: dict[str, str] = {
+    "claude": "claude_code",
+    "codex": "codex",
+    "dsh": "dsh",
+    "familiar": "familiar",
+    "antigravity": "antigravity",
+    "gemini": "gemini_cli",
+    "cursor": "cursor",
+    "cursor_db": "cursor",  # cursor 的 SQLite（state.vscdb）解析器：同一个产品
+    "opencode": "opencode",
+    "pi": "pi",
+    "devin": "devin",
+    "qoder": "qoder",
+    "workbuddy": "workbuddy",
+    "grok_bot": "grok_bot",
+    "omp": "omp",
+    "zcode": "zcode",
+    "craft_agents": "craft_agents",
+    "kilo": "kilo",
+    "mimo_code": "mimo_code",
+    "grok": "grok",
+    "kimi": "kimi",
+    "cline": "cline",
+    "copilot": "copilot",
+    "codebuddy": "codebuddy",
+    "hermes": "hermes",
+    "openclaw": "openclaw",
+    "droid": "droid",
+    "muse": "muse",
+    "windsurf": "windsurf",  # 预留（本轮无解析器）
+    "kiro": "kiro",  # 预留（本轮无解析器）
+}
+
+# 源里 / 前端传过来的写法变体（大小写、连字符、下划线、产品全名）：归一后再查上面那张闭集表。
+_AGENT_BRAND_ALIASES: dict[str, str] = {
+    "claude_code": "claude_code",
+    "claudecli": "claude_code",
+    "gemini_cli": "gemini_cli",
+    "geminicli": "gemini_cli",
+    "codex_cli": "codex",
+    "copilot_cli": "copilot",
+    "gh_copilot": "copilot",
+    "github_copilot": "copilot",
+    "kimi_code": "kimi",
+    "factory_droid": "droid",
+    "cursor_cli": "cursor",
+    "grok_build": "grok",
+    "deepseek_harness": "dsh",
+    "qoder_cli": "qoder",
+    "hermes_agent": "hermes",
+    "oh_my_pi": "omp",
+    "ompi": "omp",
+    "kilo_code": "kilo",
+    "work_buddy": "workbuddy",
+    "z_code": "zcode",
+}
+
+# §2.2 canonical 模型 id 前缀 → 模型家族 brand_id（先 normalize_model，再按这张表判）。
+MODEL_BRAND_PREFIXES: tuple[tuple[tuple[str, ...], str], ...] = (
+    (("claude-",), "anthropic"),
+    (("gpt-", "o1", "o3", "o4", "codex-", "chatgpt-"), "openai"),
+    (("deepseek-",), "deepseek"),
+    (("gemini-", "gemma-"), "google"),
+    (("grok-",), "xai"),
+    (("kimi-", "moonshot-", "k2"), "moonshot"),
+    (("qwen", "qwq-", "tongyi-"), "alibaba"),
+    (("llama-",), "meta"),
+    (("mistral-", "codestral-", "devstral-", "magistral-", "pixtral-"), "mistral"),
+    (("chatglm-", "glm-"), "zhipu"),
+    (("minimax-", "abab-"), "minimax"),
+    (("doubao-", "seed-"), "bytedance"),
+    (("command-",), "cohere"),
+    (("nova-",), "amazon"),
+)
+
+
+def _brand_key(raw: str) -> str:
+    """agent 键归一：小写、连字符/空格/点一律当分隔符折成下划线，多余下划线折掉。"""
+    s = (raw or "").strip().lower()
+    for sep in ("-", " ", ".", "\\", "/"):
+        s = s.replace(sep, "_")
+    while "__" in s:
+        s = s.replace("__", "_")
+    return s.strip("_")
+
+
+def agent_brand_id(agent_id: str) -> str:
+    """agent 键（`sources.agent` / `Source.id`）→ 规范 brand_id（§2.1 闭集；认不出 `unknown`）。
+
+    大小写 / 连字符 / 下划线容错：`Cursor_DB`、`cursor-db`、`cursor db` 都是 `cursor`。
+    """
+    key = _brand_key(agent_id)
+    if not key:
+        return BRAND_UNKNOWN
+    brand = AGENT_BRAND_IDS.get(key)
+    if brand:
+        return brand
+    return _AGENT_BRAND_ALIASES.get(key, BRAND_UNKNOWN)
+
+
+def model_brand_id(model_id: str) -> str:
+    """canonical 模型 id → 模型家族 brand_id（§2.2 闭集；认不出 `unknown`）。
+
+    先走 `normalize_model`（剥路由/厂牌前缀、去日期与计费口径尾巴、并入别名），再按前缀判族；
+    `claude-sonnet-5` → `anthropic`、`gpt-5.4` → `openai`、`doubao-seed-2-1-pro` → `bytedance`。
+    """
+    canonical = normalize_model(model_id)
+    if not canonical:
+        return BRAND_UNKNOWN
+    for prefixes, brand in MODEL_BRAND_PREFIXES:
+        if canonical.startswith(prefixes):
+            return brand
+    return BRAND_UNKNOWN

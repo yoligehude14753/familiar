@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "revision": "demo-rules-2026-11-04",
+  "declared_by": "package author for the public demo, not an upstream PicoRV32 requirement",
+  "workload": "fixtures/tb_sweep.v loop (lw, slli by SHAMT=7, addi, sw, j) on a 1-cycle-ready memory, steady-state cycles per loop iteration measured with Icarus Verilog",
+  "metrics": [
+    {"id": "slice_luts", "unit": "LUT", "direction": "minimize"},
+    {"id": "slice_registers", "unit": "FF", "direction": "minimize"},
+    {"id": "loop_cycles", "unit": "cycle", "direction": "minimize"}
+  ],
+  "constraints": [
+    {"metric": "slice_luts", "operator": "<=", "value": 1000, "unit": "LUT"}
+  ],
+  "shamt": 7
+}

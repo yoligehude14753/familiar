@@ -1,0 +1,45 @@
+{
+  "skill_id": "a-229",
+  "assets": [
+    {
+      "source": "~/.agents/skills/html_one_pager/SKILL.md",
+      "sha256": "3757989f45f0e3a04b70ff0fc52c7cc9ba4c56468feca8ba94e3025bf2dcc3a6",
+      "license": "no redistribution license found in inspected file lines 1-106",
+      "purpose": "method context only; unique styling and text not copied",
+      "redaction": "not applicable",
+      "public_state": "not_included"
+    },
+    {
+      "source": "~/Desktop/strata-hw-picker.html",
+      "sha256": "f589335d7210dd2a3032f23c062dec2bf7ff68c4e7b4e36325eea6290b3cd9a5",
+      "license": "unknown; authorship and external dependencies not verified",
+      "purpose": "listed candidate only, not inspected or copied",
+      "redaction": "not performed",
+      "public_state": "blocked"
+    },
+    {
+      "source": "~/Documents/benchmark/outputs/realworld-eight-model-full-fresh-20260813/final/index.html",
+      "sha256": "afefd05d8b2e302b22816438a2429e80ca46d66bf6679cb583580f78028b75eb",
+      "license": "unknown; customer and model-output rights not verified",
+      "purpose": "listed candidate only, not inspected or copied",
+      "redaction": "not performed",
+      "public_state": "blocked"
+    },
+    {
+      "source": "~/Desktop/gaobohui_images/",
+      "sha256": null,
+      "license": "unknown; source and image rights not verified",
+      "purpose": "listed candidate only, no images inspected or copied",
+      "redaction": "not performed",
+      "public_state": "blocked"
+    },
+    {
+      "source": "~/Documents/调研/outputs/8d7377154cfc0846/",
+      "sha256": null,
+      "license": "unknown; customer and source rights not verified",
+      "purpose": "listed candidate only, no reports or images inspected or copied",
+      "redaction": "not performed",
+      "public_state": "blocked"
+    }
+  ]
+}

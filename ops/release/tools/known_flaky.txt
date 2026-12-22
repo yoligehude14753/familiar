@@ -1,0 +1,33 @@
+# 已知不稳定的 Core 用例（一行一个 pytest id，# 开头是注释）。full_pytest.sh 复用合并员的全量记录时，记录里的 failed 只能是这里列的；不在这里的失败一律照常跑全量。
+# 这是唯一来源：仓库外 ~/Documents/pam-muse-ref/tools/known_flaky.txt 由发版流程从这里同步，不要在外面改（外面那份 11-17 前是 14 条，已按下面「已修好」一节全部并入这里）。
+# 格式（core/tests/test_known_flaky.py 逐条检查）：每条用例行的紧邻上方必须有一行注释 `# 原因：…；负责人：…`（已查明根因、还没修）或 `# 现象：…；负责人：…`（查不出：什么情况下挂、查过什么、排除了什么）；
+#   用例 id 必须在测试树里真实存在；条数不超过下面的上限。合并员判定为已知不稳定的才往里加（加之前先改 test_known_flaky.py 的 MAX_ENTRIES，评审可见）；修好了就删行并把两处上限改小——只许改小。
+# 条数上限：1
+
+# ---- 已修好、已从名单删除的记录（2026-11-17 M12 逐条查根因、N16 修浏览器首帧；每条都在 daheng 上整文件并发连跑 3 次全过，出处见 plan/tasks/M12.md、N16.md 与对应提交）----
+# test_chat_stop_cancels_this_sessions_photo_upload：根因 = mobile_tools.UPLOADS 是进程级的表，同一个 xdist worker 里先跑的 test_t4_media_chain 上传用例在「main」下留了一条没收尾的记录，
+#   这里按「main」精确比较的断言就随分配到哪个 worker、排在谁后面而偶发失败（先跑 t4 那条再跑本用例必挂，可确定性复现）。测试加自动夹具前后清表。原先怀疑的「停止与上传任务启动的先后」不成立。
+# test_ws_over_noise_tunnel：根因 = 测试对整条地址 replace("t1", "t2")，随机令牌（pat_ + 43 位 base64url）里碰巧含 "t1"（约 1%）就连令牌一起改坏，网关回 401 而不是 409；
+#   40 个并发进程里复现 2 次、改成按任务拼地址后 120 次全过。与负载、隧道时序无关（原先那段「墙钟 ping / 流控窗口」的排查方向不对）。
+# test_vnc_viewer_http_insecure_context_can_type：根因 = 虚拟显示槽位（显示号 / VNC 口 / websockify 口）只在进程内记账，「查空闲 → 真起进程」之间别的 worker 也能挑中同一槽位；
+#   10 / 24 个并发进程里原来 6/10、13～15/24 失败（画布 0×0、页面停在 about:blank），每个 worker 用自己的号段后 40 + 96 次 0 失败。产品里一台机器只有一个 Core 进程，不受影响。
+# test_live_section_keeps_last_good_when_file_breaks：6a80e13d8 已修（config_check 的缓存键加 inode、刚写完 3 秒内不信缓存），外面那份没同步、还留着。整文件连跑 3 次 + 40 并发 51 条全过。
+# test_loop_waits_for_hygiene_and_stops：6a80e13d8 已修（测试里冻结 db_maint 的时钟，不依赖真实时刻是否落在 3–5 点）。整文件连跑 3 次 + 40 并发全过。
+# test_failed_first_issue_does_not_retry_on_every_open：6a80e13d8 已修（pipeline.fail_running 按 app 收尾，不再被别的 app 留在进程级 ACTIVE 表里的管线带断；另有专门用例）。整文件连跑 3 次 + 40 并发全过。
+# test_remote_env_reports_its_own_beats：37b48a88b 已修（created_at 按毫秒四舍五入、可能比紧接着的心跳时刻大不到 1 毫秒，断言留了余量）。整文件连跑 3 次 + 40 并发全过。
+# test_inspiration_site_build 的 3 条（test_site_has_every_public_entry_with_full_packages_and_all_media / test_site_and_shipped_seed_scan_with_zero_hits / test_seed_mode_output_is_unchanged）：
+#   3e1168e71 已修（包内脚本在某台机器上跑过会留下 __pycache__，里面带工作机路径，进包后脱敏扫描命中、目录哈希随机器变化；现在打包排除 __pycache__ 与 *.pyc）。整文件连跑 3 次 + 16 并发 40 条全过。
+
+# test_tab_rpcs_with_real_runtime / test_runtime_playwright_local / test_browse_end_to_end_real_browser / test_text_view_keeps_table_rows_together / test_runtime_lan_guard_blocks_local（N16，同一个根因）：
+#   现象：整批并发（同时起一批 Chromium）时偶发 `Page.captureScreenshot: Unable to capture screenshot`。
+#   根因 = 新文档提交后、合成器出第一帧之前，Page.captureScreenshot 直接回 Unable to capture screenshot（约 0.45 秒后失败；Chromium stderr 没有任何报错）。机器忙、同时起一批 Chromium 时首帧晚到，
+#     所以「navigate 之后立刻截图」必现、错开 2 秒起就不挂。排除了：槽位冲突、Xvfb、/dev/shm、bwrap（M12）；bring_to_front 只是让页面更早被画出来（19/24 → 10/24），不是根因。
+#   修法 = BrowserRuntime._first_frame：截图前在页面里等两个 requestAnimationFrame（= 走完一次布局 → 绘制 → 提交），后台页不出 rAF 直接放行，等不到（5 秒）照常截图让它自己报真错；不是 sleep、不是重试。
+#   证据（daheng，ops/dev_browser_first_frame_repro.py，24 个进程各起一个 BrowserRuntime、navigate data: 页后截图）：不等首帧 23/24 失败（一轮 22/24）；等两帧 0/24；等一帧 0/48；固定睡 2 秒 0/24。
+#   这 5 个用例再各开 24～32 个进程整批并发连跑 3 轮（共约 480 次用例）：截图类失败 0 次。
+#   同一轮顺带发现并修了「起不来」的另一个根因（不是截图失败）：procs.prune_pw_profiles 按「最新 10 个」清 /tmp 里所有 playwright_chromiumdev_profile-*，会把别的进程刚建好还没起 Chromium 的档案目录删掉
+#     （Chromium 报 Failed to create SingletonLock: 没有那个文件或目录而起不来）；现在在用（命令行里还带着 --user-data-dir）和 120 秒内新建的不删。
+#   仍然存在、不在这次名单里的现象：load average 100+ 时整批并发起 Chromium 约 0.4%～2% 的进程「起不来」（bwrap: loopback: Failed RTM_NEWADDR: No child processes / 别的进程（旧版本）还在清 /tmp 档案目录），都发生在 launch，不是截图；没查出 bwrap 那条的根因。
+
+# 现象：全量并发（daheng 负载高）时偶发失败，单独跑 test_phone_fast.py 全过；11-17 合并员 A 一次全量里挂过一次，没留下详细报错、也没查根因（怀疑与同 worker 的前后用例或负载有关，未证实；N16 在 daheng 上把整个文件开 32 个进程同时跑、连跑 3 轮共 96 次全过，复现不出，与浏览器首帧无关）；负责人：合并官 A（待手机任务线认领）
+tests/test_phone_fast.py::test_unlabeled_button_still_asks_and_the_card_says_so

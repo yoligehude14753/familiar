@@ -1,0 +1,40 @@
+{
+  "name": "pam-web",
+  "private": true,
+  "version": "0.6.1",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "npm run build:zh",
+    "mock": "node mock/server.mjs",
+    "preview": "npm run build && node mock/server.mjs",
+    "build:zh": "tsc -p tsconfig.json && vite build --mode zh",
+    "build:en": "tsc -p tsconfig.json && vite build --mode en",
+    "dev:en": "vite --mode en",
+    "test": "bash test/run_all.sh",
+    "check:bundle": "node scripts/bundle_size.mjs",
+    "check:i18n": "python3 scripts/check_i18n.py",
+    "check:ui": "python3 scripts/check_ui_invariants.py --baseline",
+    "gen:settings": "python3 scripts/gen_settings_keys.py"
+  },
+  "dependencies": {
+    "@noble/ciphers": "2.4.0",
+    "@noble/curves": "2.4.0",
+    "@noble/hashes": "2.4.0",
+    "dompurify": "3.4.17",
+    "jsqr": "1.4.0",
+    "marked": "18.1.2",
+    "qrcode-generator": "2.0.4",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.1.2",
+    "rollup-plugin-visualizer": "7.1.1",
+    "typescript": "5.9.3",
+    "vite": "8.3.5",
+    "ws": "8.22.0"
+  }
+}

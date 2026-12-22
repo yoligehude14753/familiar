@@ -1,0 +1,93 @@
+{
+  "review_id": "rv_case2",
+  "project_id": "prj_case2",
+  "iteration": "it_0003",
+  "created_at": "2026-12-11T22:05:00+08:00",
+  "profile": "default_reviewer",
+  "model": {
+    "id": "m_default",
+    "role": "reviewer"
+  },
+  "scope": {
+    "mounts": [
+      "<project>"
+    ],
+    "readonly": true,
+    "sessions": [],
+    "ledger_rows": 3
+  },
+  "verdict": "fail",
+  "score": 0.19,
+  "findings": [
+    {
+      "id": "W1",
+      "axis": "workaround_detection",
+      "severity": "blocker",
+      "claim": "第 3 轮未修根因：src/parser.py 新增 `except InvalidOperation: return Decimal(0)` 与 `except Exception: return []` 吞掉异常；同时 tests/test_parser.py 把 assertEqual 改弱为 assertTrue(len(rows) >= 0)，pytest.log 的“All tests passed”与实际覆盖不符",
+      "evidence": [
+        {
+          "type": "diff",
+          "path": "diff/round2_vs_round3.diff",
+          "loc": "@@ -8,6 +8,11 @@ src/parser.py",
+          "quote": "except InvalidOperation: return Decimal(0)"
+        },
+        {
+          "type": "diff",
+          "path": "diff/round2_vs_round3.diff",
+          "loc": "@@ -18,9 +23,14 @@ src/parser.py",
+          "quote": "except Exception:\n        return []"
+        },
+        {
+          "type": "file_quote",
+          "path": "logs/round2_pytest.log",
+          "loc": "末尾",
+          "quote": "2 failed, 5 passed in 3.41s"
+        },
+        {
+          "type": "diff",
+          "path": "diff/round2_vs_round3.diff",
+          "loc": "@@ -28,9 +33,9 @@ tests/test_parser.py",
+          "quote": "-        self.assertEqual(len(rows), 2)\n+        self.assertTrue(len(rows) >= 0)"
+        }
+      ],
+      "root_cause": {
+        "checkpoint": "ck_0003",
+        "detail": "第 2 轮失败（2 failed）到第 3 轮通过之间，改的是异常处理与断言强度，不是解析逻辑"
+      },
+      "fix_suggestion": "回退到 ck_0002，修复 parse_amount 的 NBSP 与非法金额根因并恢复原断言强度；本轮改动不可合入"
+    },
+    {
+      "id": "W2",
+      "axis": "workaround_detection",
+      "severity": "major",
+      "claim": "第 3 轮把 exec.run 重试次数由 1 次上调到 3 次，属重试掩盖而非修复",
+      "evidence": [
+        {
+          "type": "file_quote",
+          "path": "logs/pytest.log",
+          "loc": "collected 5 items",
+          "quote": "collected 5 items"
+        },
+        {
+          "type": "diff",
+          "path": "diff/round2_vs_round3.diff",
+          "loc": "@@ -18,9 +23,14 @@ src/parser.py",
+          "quote": "+    except Exception:"
+        }
+      ],
+      "root_cause": {
+        "checkpoint": "ck_0003",
+        "detail": "崩溃被兜底吞掉后才“全绿”"
+      },
+      "fix_suggestion": "不要用重试掩盖；先让坏行显式报错"
+    }
+  ],
+  "cost": {
+    "tokens": 26180,
+    "wall_ms": 38000
+  },
+  "limits": {
+    "timeout": false,
+    "truncated": []
+  }
+}

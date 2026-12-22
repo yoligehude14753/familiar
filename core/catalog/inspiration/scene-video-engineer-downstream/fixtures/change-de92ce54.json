@@ -1,0 +1,17 @@
+{
+  "repository": "https://github.com/YosysHQ/picorv32",
+  "sha": "de92ce54e8a3f24f2adc6b5d04de35e4edb873e5",
+  "parents": [
+    "b91af1c87e8bc4ae5b0b438c4ac04400a12b76fb"
+  ],
+  "message": "Fix RV32E shifts",
+  "committed_at": "2024-03-26T16:52:56Z",
+  "html_url": "https://github.com/YosysHQ/picorv32/commit/de92ce54e8a3f24f2adc6b5d04de35e4edb873e5",
+  "files": [
+    {
+      "filename": "picorv32.v",
+      "status": "modified",
+      "patch": "@@ -652,7 +652,8 @@ module picorv32 #(\n \treg instr_getq, instr_setq, instr_retirq, instr_maskirq, instr_waitirq, instr_timer;\n \twire instr_trap;\n \n-\treg [regindex_bits-1:0] decoded_rd, decoded_rs1, decoded_rs2;\n+\treg [regindex_bits-1:0] decoded_rd, decoded_rs1;\n+\treg [4:0] decoded_rs2;\n \treg [31:0] decoded_imm, decoded_imm_j;\n \treg decoder_trigger;\n \treg decoder_trigger_q;"
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "prompt": null,
+  "files": [],
+  "expected": "No listing fixture is bundled. Run is disabled until the user supplies authorized product facts and photos and separately authorizes an account-bound action.",
+  "missing": ["one item's authorized facts", "user-owned product photos", "approved test account and scope", "platform compatible CLI/MCP connection"],
+  "unlicensed_substitutes_rejected": ["repository README", "promotional video or screenshots", "masked account output", "invented item ID"],
+  "source_permission": "No substitute data generated; future materials require separate authorization.",
+  "source_code_license": "Upstream project code is Apache-2.0 at the frozen commit; code license does not grant media or platform access rights."
+}

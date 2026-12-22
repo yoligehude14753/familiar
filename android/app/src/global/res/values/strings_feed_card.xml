@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Feed cards (ui/feed/FeedCard.kt): day headers, source line, detail sheet -->
+<resources>
+    <string name="feed_day_today">Today</string>
+    <string name="feed_day_yesterday">Yesterday</string>
+    <string name="feed_day_fmt">MMM d</string>
+    <string name="feed_has_new">New</string>
+    <string name="feed_unread">Unread</string>
+    <string name="feed_open_card">Open details</string>
+    <string name="feed_sources_line">%1$d sources · %2$s</string>
+    <string name="feed_sources_line_one">1 source · %1$s</string>
+    <string name="feed_delete_q">Delete this feed item?</string>
+    <string name="feed_delete_body">It disappears on all your devices, and %1$s won’t write it back.</string>
+    <string name="feed_delete_output_body">This only removes it from your feed. The finished file and the chat message stay where they are.</string>
+    <string name="feed_output_tag">Finished result</string>
+    <string name="feed_sources_more">" and more"</string>
+    <string name="feed_detail_sources">Sources</string>
+</resources>

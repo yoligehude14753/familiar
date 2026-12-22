@@ -1,0 +1,28 @@
+{
+  "status": "local_workbook_built",
+  "run_id": null,
+  "month": "2026-10",
+  "inputs": {
+    "~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration/b-240/fixtures/demo/wechat-2026-10.csv": "f7ef748585426d84a7a711b4e993b6109500724b23a2e5adfcd12ce1a7b4b0fc",
+    "~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration/b-240/fixtures/demo/alipay-2026-10.csv": "4d1451f9f5d8e9edcc1a21490bd2c98a569c68d59992c73b14ffde7460948736",
+    "~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration/b-240/fixtures/demo/budget.md": "b43027f438c764f3406e44c2c3ec2b1d6497176eea10901b13de234ea6a8897d"
+  },
+  "raw_rows": 65,
+  "expense_before_exclusion_and_refund": 10906.4,
+  "duplicate_expense_excluded": 256.9,
+  "refunds": 459.0,
+  "net_expense": 10447.4,
+  "pending_rows": 1,
+  "pending_amount": 50.0,
+  "excluded_reasons": {
+    "家庭成员互转": 1,
+    "中性交易": 3,
+    "收入不抵支出": 1,
+    "交易关闭或失败": 1,
+    "重复导出": 2,
+    "退款冲减原消费": 1
+  },
+  "workbook": "~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration/b-240/evidence/run-2026-10/budget-2026-10.xlsx",
+  "formula_recalculation": "not performed by Python; open with a spreadsheet engine to recalculate",
+  "network_access": false
+}

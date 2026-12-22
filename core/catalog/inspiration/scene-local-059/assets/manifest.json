@@ -1,0 +1,117 @@
+{
+  "schema": "scene-local-059.assets.v1",
+  "policy": {
+    "default_permission": "unknown",
+    "public_visibility_is_permission": false,
+    "copy_unverified_source_assets": false,
+    "publish_only_public_approved": true,
+    "no_substitute_fixture": true
+  },
+  "method_references": [
+    {
+      "source": "~/Documents/PR/hot_review_kit/eval_lab/suites/ai_model_hot_eval.v1.json",
+      "purpose": "Identify task structure, objective JSON checks, rubric weighting, and metric definitions for method design.",
+      "permission": "unknown",
+      "public_status": "not_approved",
+      "copied": false,
+      "transformation": "No source content copied. Method steps and scorer authored independently from the frozen research summary."
+    },
+    {
+      "source": "~/Documents/PR/hot_review_kit/eval_lab/run_eval_lab.py",
+      "purpose": "Identify reusable scoring concepts such as JSON extraction, weighted rubric, repeats, robustness, and release gates.",
+      "permission": "unknown",
+      "public_status": "not_approved",
+      "copied": false,
+      "transformation": "No source code copied. Local implementation has its own input contract and scoring logic."
+    },
+    {
+      "source": "~/Documents/PR/hot_review_kit/eval_lab/metric_taxonomy.md",
+      "purpose": "Method reference for metric interpretation and signal-strength caveats.",
+      "permission": "unknown",
+      "public_status": "not_approved",
+      "copied": false,
+      "transformation": "No source text copied."
+    },
+    {
+      "source": "~/Documents/PR/hot_review_kit/eval_lab/runs/sample_model_answers.json",
+      "purpose": "Historical example identified during research only.",
+      "permission": "unknown",
+      "public_status": "excluded",
+      "copied": false,
+      "transformation": "Excluded from scoring, testing, fixtures, and public display."
+    },
+    {
+      "source": "~/Documents/PR/hot_review_kit/eval_lab/reports/sample_report.json",
+      "purpose": "Historical output-shape reference only.",
+      "permission": "unknown",
+      "public_status": "excluded",
+      "copied": false,
+      "transformation": "No report values or sample conclusions copied."
+    },
+    {
+      "source": "~/Documents/PR/hot_review_kit/eval_lab/reports/sample_report.md",
+      "purpose": "Historical example report identified during research only.",
+      "permission": "unknown",
+      "public_status": "excluded",
+      "copied": false,
+      "transformation": "Excluded from package and public display."
+    },
+    {
+      "source": "~/Documents/PR/hot_review_kit/eval_lab/reports/sample_report.png",
+      "purpose": "Historical report image identified during research only.",
+      "permission": "unknown",
+      "public_status": "excluded",
+      "copied": false,
+      "transformation": "Excluded from package and public display."
+    },
+    {
+      "source": "~/Documents/PR/hot_review_kit/eval_lab/artifacts/sample_raw_evidence.md",
+      "purpose": "Evidence-field concepts only. This material does not contain the raw call trace needed as current evidence.",
+      "permission": "unknown",
+      "public_status": "not_approved",
+      "copied": false,
+      "transformation": "No source text copied; not used as a run evidence fixture."
+    },
+    {
+      "source": "~/Documents/PR/hot_review_kit/eval_lab/report_to_post.py",
+      "purpose": "Reporting and caveat-selection method reference only.",
+      "permission": "unknown",
+      "public_status": "not_approved",
+      "copied": false,
+      "transformation": "No source code or historical publish text copied."
+    }
+  ],
+  "package_assets": [
+    {"path": "skill.yaml", "kind": "descriptor", "source": "authored_here", "permission": "authored_here", "public_status": "pending_review", "redaction": "none"},
+    {"path": "SKILL.md", "kind": "workflow_method", "source": "frozen method findings", "permission": "authored_here_from_method_summary", "public_status": "pending_review", "redaction": "no source output or personal data included"},
+    {"path": "references/work-contract.md", "kind": "input_output_contract", "source": "authored_here", "permission": "authored_here", "public_status": "pending_review", "redaction": "no source output or personal data included"},
+    {"path": "references/acceptance.md", "kind": "acceptance_checks", "source": "authored_here", "permission": "authored_here", "public_status": "pending_review", "redaction": "no source output or personal data included"},
+    {"path": "scripts/score_hot_eval.py", "kind": "parameterized_local_scorer", "source": "authored_here", "permission": "authored_here", "public_status": "pending_review", "redaction": "no source code copied; no model/API call code"},
+    {"path": "tests/test_score_hot_eval.py", "kind": "algorithm_boundary_tests", "source": "ephemeral test-only inputs", "permission": "authored_here", "public_status": "not_a_demo", "redaction": "test data generated in temporary directories and marked test_only"},
+    {"path": "catalog.json", "kind": "provisional_catalog_entry", "source": "frozen scene-local-059 records and method findings", "permission": "authored_here", "public_status": "pending_review", "redaction": "records blockers and permissions; no private results copied"},
+    {"path": "examples/demo/manifest.json", "kind": "blocked_readiness_record_not_fixture", "source": "frozen fixture blockers", "permission": "authored_here", "public_status": "not_a_demo", "redaction": "no sample data or expected results present"},
+    {"path": "checks/local-verification.json", "kind": "local_preflight_receipt", "source": "actual package preflight command", "permission": "generated_local_check", "public_status": "not_a_demo", "redaction": "contains no model result or Familiar run id"},
+    {"path": "references/verification.json", "kind": "local_method_and_gap_verification_record", "source": "actual package and Core checks", "permission": "authored_here", "public_status": "pending_review", "redaction": "records synthetic test boundaries and actual blockers; contains no model result or Familiar run id"}
+  ],
+  "fixture": {
+    "status": "missing",
+    "source": null,
+    "independent_expected_results": null,
+    "permission": "not_verified",
+    "copied": false,
+    "reason": "No approved public and de-identified actual fixture with independent expected results was located. No replacement fixture was made."
+  },
+  "media": {
+    "status": "missing",
+    "recording": null,
+    "gif": null,
+    "permission": "not_applicable_no_recording",
+    "reason": "No same-version genuine Familiar run exists to record."
+  },
+  "release": {
+    "public_approved_assets": [],
+    "run_demo_enabled": false,
+    "show_demo_enabled": false,
+    "publish_state": "blocked"
+  }
+}

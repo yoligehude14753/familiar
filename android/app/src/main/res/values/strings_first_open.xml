@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 首屏（ui/FirstOpenScreen.kt，user journey 2.2/2.3/2.5）：只有「扫码」+ 万能粘贴框，底部「部署到远程 / 云端主机 ›」极低调一行。
+     术语统一 1 + N（Agent Computer）：`1` = 跑着 Familiar 的那台电脑或云主机，`N` = 这台手机。英文在 global/res/values/strings_first_open.xml -->
+<resources>
+    <!-- 首屏主标题 / 副标题（首次出现 Agent Computer 时配一句人话同位语；合并 onboarding 术语 + UI 收紧） -->
+    <string name="fo_welcome_title">连接你的 Agent Computer</string>
+    <string name="fo_welcome_desc">Agent Computer 就是跑着 Familiar 的那台电脑或云主机。在它的「设置 › 设备 › 添加手机或电脑」里拿到二维码或加入链接：用下面的「扫码加入」扫一下，或直接粘贴链接。</string>
+
+    <!-- 首屏两个动作 -->
+    <string name="fo_scan_btn">扫码加入</string>
+    <string name="fo_paste_join">粘贴加入链接</string>
+    <string name="fo_paste_box">或粘贴链接</string>
+    <!-- 底部极低调一行：把这台电脑 / 云主机设成 Agent Computer（旧的「我有服务器」入口已删） -->
+    <string name="fo_deploy_remote">部署到远程 / 云端主机</string>
+
+    <!-- D1：粘进来的是算力链接时的双出口（手机端不兑换、不暂存） -->
+    <string name="fo_compute_title">这条是算力链接</string>
+    <string name="fo_compute_body">手机不兑换它。发给跑 Familiar 的那台电脑：装好 Familiar 后打开首屏，会自动接上这份算力。</string>
+    <string name="fo_compute_share">一键复制下载页和算力链接，发给电脑</string>
+    <string name="fo_compute_share_title">发给你的电脑</string>
+    <string name="fo_compute_copied">下载页和算力链接都复制好了，发给电脑就行</string>
+    <string name="fo_compute_dismiss">先不用了</string>
+
+    <!-- 粘贴框 -->
+    <string name="fo_entry_label">加入链接</string>
+    <string name="fo_entry_placeholder">familiar://join#…</string>
+    <string name="fo_entry_connect">连接</string>
+    <string name="fo_entry_paste">粘贴</string>
+    <string name="fo_entry_collapse">收起</string>
+    <string name="fo_entry_invalid">没认出这是什么链接。请粘贴电脑「添加手机或电脑」页给的加入链接。</string>
+    <string name="fo_entry_checking">正在检查这个地址…</string>
+    <string name="fo_entry_unreachable">连不上这个地址。请确认电脑或服务器开着、网络是通的，或到已登录的设备上重新复制链接。</string>
+    <string name="join_retrying">网络慢，正在重试…</string>
+    <string name="join_unreachable">连不上链接里的电脑。请确认电脑上的 Familiar 开着、手机和电脑能互相访问，或在电脑上重新生成链接再试。</string>
+    <string name="fo_relay_join_need">这个地址要配电脑给的加入链接一起用：请把设备页里那条完整链接粘贴过来。</string>
+
+    <!-- 加入失败的红卡（P0-3）：原因 + 逐条线路的情况 + 脱困按钮 -->
+    <string name="fo_join_diag_title">这次试过的线路：</string>
+    <string name="fo_join_skipped_title">按策略跳过的线路：</string>
+    <string name="fo_join_skipped_wait">当前网络策略已跳过可用线路，没有发起探测。请调整网络权限后重试。</string>
+    <string name="fo_join_new_node">用新设备标识重试</string>
+    <string name="fo_join_retry">再试一次</string>
+    <!-- 这一次加入停在「连到的不是那台 Familiar」/「设备已被移除」：两种都不是网络问题，说清该怎么办 -->
+    <string name="join_stop_wrong_core">这次连到的不是这台手机加入的那台 Familiar：先回原来那台，或在电脑上重新添加这台手机。</string>
+    <string name="join_stop_removed">这台手机已经从 Familiar 移除了：在电脑设备页重新添加一次，再点重试。</string>
+
+    <!-- 扫码页内嵌相册（只在扫码页里，不在一级菜单）：系统照片选择器选一张截图里的二维码 -->
+    <string name="join_album">相册</string>
+    <string name="join_album_pick">从相册选二维码</string>
+    <string name="join_album_no_qr">这张图里没认出 Familiar 的加入二维码。换一张更清晰的，或把二维码放进取景框里扫。</string>
+    <string name="join_album_no_image">这张图读不出来，换一张 JPG / PNG 再试。</string>
+    <string name="join_album_failed">这台手机没有可用的照片选择器，请用相机扫码，或粘贴加入链接。</string>
+
+    <!-- 主聊天零模型闸门（P1-10）：没有可用模型时用卡替换发送栏 -->
+    <string name="chat_gate_title">这台 Familiar 还没有可用的模型</string>
+    <string name="chat_gate_body">在电脑上安装本机模型、填一个 API Key，或粘贴朋友给的算力链接，之后就能在这里聊天。</string>
+    <string name="chat_gate_cta">去设置 › 模型</string>
+
+    <!-- 「接上我的服务器」完成后进入主界面 -->
+    <string name="fo_start_using">开始使用 Familiar</string>
+
+    <!-- 通用 -->
+    <string name="fo_back">返回</string>
+
+    <!-- 设备页「添加手机或电脑」：一次性加入链接（1 天有效，用一次） -->
+    <string name="dev_add_device">添加手机或电脑</string>
+    <string name="dev_add_body">在新设备上打开 Familiar，点「扫码」扫这个二维码；也可以粘贴下面的加入链接。</string>
+    <string name="dev_add_loading">正在生成加入链接…</string>
+    <string name="dev_add_failed">没能生成加入链接，请重试。</string>
+    <!-- no_reachable_entry：名册里一条别的设备能连上的入口都没有（Core 已拒绝签发），不能说成「请重试」 -->
+    <string name="dev_add_no_reachable">这台电脑还没有别的设备能连上的入口：先连同一张 Wi-Fi，或在设备页打开「在外面也能连回电脑」</string>
+    <!-- relay_connecting：远程通道还在握手（Core 已等过一轮，回 retry_after_s=3），几秒后自己就好 —— 界面会真等几秒再要一次 -->
+    <string name="dev_add_relay_connecting">远程连接正在准备，几秒后自动重试</string>
+    <!-- relay_unavailable：远程通道出了错，等不出结果；脱困动作是去设备页打开 / 修复「在外面也能连回电脑」 -->
+    <string name="dev_add_relay_unavailable">远程连接出错：去设备页打开或修复『在外面也能连回电脑』</string>
+    <string name="dev_add_expired">加入链接已过期，请重新生成。</string>
+    <string name="dev_add_copy">复制加入链接</string>
+    <string name="dev_add_share">发送加入链接</string>
+    <string name="dev_add_refresh">重新生成</string>
+    <!-- 自动重试额度用完（第 3 次仍回 relay_connecting）时按钮换这条：界面不再自己转，由人点一次重开一轮 -->
+    <string name="dev_add_retry">再试一次</string>
+    <string name="dev_add_expiry">链接只能用一次，24 小时内有效（1 天）。</string>
+    <string name="dev_add_copied">加入链接已复制</string>
+    <!-- 这条链接怎么连得上（按 Core 回的名册） -->
+    <string name="dev_add_reach_same">同 Wi-Fi 可直连</string>
+    <string name="dev_add_reach_remote">远程已就绪</string>
+    <string name="dev_add_reach_both">同 Wi-Fi 可直连 · 远程已就绪</string>
+    <string name="dev_add_reach_loopback">这台电脑只监听本机，别的设备连不上：先在电脑上打开局域网入口或远程连接，再重新生成。</string>
+    <string name="dev_add_reach_none">这台电脑还没有别的设备能连上的入口：先在电脑上打开局域网入口或远程连接。</string>
+    <!-- 远程入口只有中继、而 Core 说中继还没握上（reachability.relay.state != connected）：不能说「远程已就绪」 -->
+    <string name="dev_add_reach_relay_pending">远程连接正在准备，先连同一张 Wi-Fi 或稍后重试</string>
+    <!-- D9：no_reachable_entry 页内一键开通道（切回「局域网和公网」），成功后自动刷出二维码 -->
+    <string name="dev_add_open_channel">一键打开局域网和公网通道</string>
+    <string name="dev_add_open_working">正在打开通道…</string>
+    <string name="dev_add_open_failed">没能打开通道：请在这台电脑上确认网络，再重新生成。</string>
+    <!-- D9/P1-2：这台 Core 本来就是「局域网和公网」，名册却还是空 / 只剩回环 —— 换联网方式造不出任何入口（纯回环核上
+         那个开关是空操作，点了界面逐像素不变）。不再白签一张 24 小时的码，直接把结论和下一步说出来 -->
+    <string name="dev_add_open_stuck">这台电脑还没有别的设备能连上的地址：连上 Wi-Fi 或插网线后回来点「重新生成」；要用远程连接，先在电脑上打开「在外面也能连回电脑」。</string>
+    <!-- P1-3：待用的加入链接到顶（Core 最多留 5 条、每张 24 小时）——重试必然还是这个错，得先去撤销或等过期 -->
+    <string name="dev_add_too_many">这台电脑上待用的加入链接太多了（最多 5 条，每张 24 小时有效）。先去电脑上的「设置 › 设备」页撤销几条，再关掉这里重新打开；或者等它们过期后再试。</string>
+</resources>

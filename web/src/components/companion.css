@@ -1,0 +1,131 @@
+/* 顶栏和助手介绍面板，随 TopBar 加载。桌面窗口保留 52px 拖动带。 */
+.topbar.desk.companion-bar { min-height: 52px; padding: 4px 16px; }
+.companion-bar.desk .tb-identity { position: relative; display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 68%; }
+.companion-bar.desk .tb-who { position: static; border-radius: 50%; }
+.companion-bar.desk .tb-who::after { content: ''; position: absolute; inset: 0; border-radius: 12px; }
+.companion-bar .tb-avatar .soul { cursor: pointer; }
+.companion-bar.desk .tb-avatar { width: 44px; height: 44px; z-index: 1; }
+.companion-bar.desk .tb-head { flex: 0 1 auto; position: relative; z-index: 1; pointer-events: none; }
+.companion-bar.desk .tb-right { margin-inline-start: auto; }
+.companion-bar.desk .tb-head .t-card-title { font: 600 15px/20px var(--font); }
+.companion-bar .tb-activity { font: var(--type-caption); color: var(--text-secondary); }
+.companion-bar .tb-who, .agp-portrait, .companion-profile button { -webkit-tap-highlight-color: transparent; }
+.companion-bar .tb-who:active .tb-avatar { background: var(--fill-pressed); border-radius: 50%; }
+.companion-bar:not(.desk) .tb-identity { display: grid; min-width: 0; }
+.companion-bar:not(.desk) .tb-who { justify-self: center; max-width: 100%; border-radius: 16px; }
+.companion-bar:not(.desk) .tb-pill { max-width: 100%; margin-top: -4px; padding: 0 8px; border: 0; background: transparent; box-shadow: none; }
+.companion-bar:not(.desk) .tb-pill > * { max-width: 100%; }
+.companion-bar:not(.desk) .tb-pill b { font: 600 15px/20px var(--font); }
+.companion-bar:not(.desk) .tb-round { border-color: transparent; background: transparent; box-shadow: none; }
+.companion-bar:not(.desk) .tb-round:active { background: var(--fill-pressed); }
+@media (max-height: 520px) {
+  .topbar.companion-bar:not(.desk) { min-height: 56px; padding-block: 0; align-items: center; }
+  .companion-bar:not(.desk) :is(.tb-left, .tb-right) { padding-top: 0; }
+  .companion-bar:not(.desk) .tb-who { flex-direction: row; }
+  .companion-bar:not(.desk) .tb-avatar { flex: none; }
+  .companion-bar:not(.desk) .tb-pill { min-width: 0; margin-top: 0; align-items: flex-start; }
+}
+.companion-bar .tb-who:focus-visible, .mili-den-avatar:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.companion-bar:has(.tb-who[aria-expanded=true]) ~ .page .insp-fab-row { visibility: hidden; }
+@media (hover: hover) {
+  .companion-bar .tb-who:hover::after, .companion-bar:not(.desk) .tb-round:hover { background: var(--fill-hover); }
+}
+
+/* 角色、名字、当前状态同属一组。沿用 Dialog 的焦点管理和关闭按钮。 */
+.dialog-overlay > .dialog.side.companion-profile {
+  width: min(420px, 100%); padding: 0; border: 0; scroll-padding-top: 56px; overflow-anchor: none;
+  background: linear-gradient(180deg, #fff5db, #fffaf2 245px, var(--fill-primary) 520px);
+}
+.dialog-overlay > .dialog.side.companion-profile > .dialog-head {
+  position: sticky; top: 0; z-index: var(--z-sticky); justify-content: flex-end;
+  padding: max(8px, env(safe-area-inset-top)) 12px 0; margin: 0; background: transparent; pointer-events: none;
+}
+.companion-profile .dialog-head > h2 { display: none; }
+.companion-profile .dialog-head > .icon-btn { width: 44px; height: 44px; border-radius: 50%; pointer-events: auto; background: var(--fill-primary); }
+.companion-profile .dialog-head > .icon-btn:hover { background: var(--fill-hover); }
+.companion-profile .dialog-head > .icon-btn:active { background: var(--fill-pressed); }
+.companion-profile .agent-panel { padding: 0 24px max(24px, env(safe-area-inset-bottom)); margin-top: -16px; }
+.agent-panel .agp-head { position: relative; isolation: isolate; align-items: center; gap: 4px; margin: 0; text-align: center; }
+.agp-portrait { position: relative; display: grid; place-items: center; width: 100%; padding-block: 0 4px; }
+.agp-portrait::before { content: ''; position: absolute; z-index: -1; inset: -48px -24px -32px; background: radial-gradient(ellipse closest-side, #ffe194ad, transparent); }
+.agp-portrait .mili-den-avatar { border-radius: 50%; }
+.agp-portrait .mili-bubble { top: 5%; font: var(--type-caption); color: var(--text-primary); background: var(--fill-primary); }
+.agent-panel .agp-head h2 { margin: 0; font: 700 23px/30px var(--font); letter-spacing: -.025em; }
+.agp-activity { display: flex; align-items: center; justify-content: center; gap: 6px; font: var(--type-section); color: var(--text-secondary); }
+.agp-activity::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--text-tertiary); flex: none; }
+.agp-activity.working::before { background: var(--text-success); }
+.agp-activity.waiting::before { background: var(--text-warning); }
+.agent-panel .agp-tagline { max-width: 30ch; margin-top: 4px; font: var(--type-section); }
+.agent-panel .mili-den { width: min(200px, 100%); gap: 6px; margin: 10px 0 0; }
+.agent-panel .mili-bond { height: 4px; }
+.agent-panel .agp-section { margin-top: 24px; }
+.agent-panel .agp-section h3 { margin: 0 0 6px; font: 500 13px/20px var(--font); color: var(--text-secondary); }
+.agp-row {
+  display: grid; grid-template-columns: 20px minmax(0, 1fr) 16px; align-items: center;
+  gap: 12px; width: calc(100% + 16px); min-height: 48px; margin-inline: -8px; padding: 10px 8px;
+  text-align: start; border-radius: 12px; font: var(--type-list); transition: background-color var(--dur-fast);
+}
+.agp-row > .ico { color: var(--text-secondary); }
+.agp-row > .ico:last-child { color: var(--text-tertiary); }
+.agp-row .t-caption { display: block; margin-top: 2px; color: var(--text-secondary); }
+.agp-row .agp-task { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+@media (hover: hover) { .agp-row:hover { background: var(--fill-hover); } }
+.agp-row:active { background: var(--fill-pressed); }
+@media (max-width: 360px) {
+  .companion-profile .agent-panel { padding-inline: 20px; }
+  .agp-portrait::before { inset-inline: -20px; }
+  .agp-portrait .mili-bubble { left: 50%; }
+}
+
+/* 蛋壳衣橱与上方的实时头像共用穿搭。脱壳是独立动作，其余十二款排成三行。 */
+.mili-closet {
+  margin-block: 20px 0; border: 1px solid #f0dcc0; border-radius: 20px;
+  background: var(--fill-primary); box-shadow: 0 4px 14px #82400a07;
+}
+.mili-closet-toggle {
+  display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 12px; align-items: center;
+  width: 100%; padding: 14px; border-radius: inherit; text-align: start;
+}
+.mili-closet-toggle img { width: 44px; height: 44px; border-radius: 14px; outline: 1px solid #71380014; outline-offset: -1px; }
+.mili-outfit { display: grid; gap: 2px; color: var(--text-secondary); font: var(--type-caption); }
+.mili-outfit strong { font: var(--type-card-title); color: var(--text-primary); }
+.mili-change {
+  display: inline-flex; align-items: center; gap: 4px; padding: 7px 10px 7px 12px; border-radius: 999px;
+  background: #ffedc9; color: #753604; font: var(--type-section);
+}
+.mili-closet-toggle[aria-expanded=true] .ico { transform: rotate(180deg); }
+.mili-choices {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px;
+  margin: 0 10px; padding-top: 10px; border-top: 1px solid var(--fill-divider);
+}
+.mili-swatch {
+  position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px;
+  padding: 4px 4px 5px; min-width: 0; border: 1.5px solid transparent; border-radius: 13px;
+  font: var(--type-caption); color: var(--text-secondary); transition: background-color var(--dur-fast);
+}
+.mili-swatch img { width: 100%; height: 38px; object-fit: cover; border-radius: 8px; outline: 1px solid #71380012; outline-offset: -1px; }
+.mili-swatch[aria-pressed=true] { background: #fff1ce; border-color: #de790d; color: var(--text-primary); font-weight: 600; }
+.mili-swatch i {
+  position: absolute; right: 1px; top: 1px; width: 19px; height: 19px; border: 2px solid white;
+  display: grid; place-items: center; background: #68330b; color: white; border-radius: 50%;
+}
+.mili-swatch[data-outfit='01-bare'] { grid-column: 1 / -1; flex-direction: row; gap: 8px; justify-content: center; min-height: 44px; }
+.mili-swatch[data-outfit='01-bare'] img { width: 26px; height: 26px; border-radius: 50%; }
+.mili-swatch[data-outfit='01-bare'] i { position: static; }
+.mili-note { margin: 4px 14px 14px; font: var(--type-caption); color: var(--text-secondary); text-align: center; text-wrap: pretty; }
+.mili-note[role=alert] { color: var(--text-destructive); }
+@media (hover: hover) {
+  .mili-closet-toggle:hover .mili-change { background: #ffdf9b; }
+  .mili-swatch[aria-pressed=false]:hover { background: var(--fill-hover); }
+}
+@media (max-height: 720px) {
+  .agp-portrait :is(.soul, .mili-den-avatar) { width: 124px !important; height: 124px !important; }
+  .mili-closet { margin-top: 12px; }
+  .mili-swatch img { height: 30px; }
+}
+@media (max-width: 360px) {
+  .mili-closet-toggle { gap: 8px; padding: 12px; }
+  .mili-choices { margin: 0 6px; gap: 2px; }
+  .mili-swatch { padding-inline: 2px; }
+  .mili-swatch span { font-size: 11px; }
+}

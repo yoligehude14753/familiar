@@ -1,0 +1,14 @@
+{
+  "catalog_id": "scene-local-018",
+  "run_id": "insrun_d2a632951730",
+  "session_id": "ses_f58cc3e32a86",
+  "recorded_at": "2026-11-04T05:08:02+00:00",
+  "recording_kind": "actual_run",
+  "source": "Familiar web chat page of this run's session, scrolled to the gradebook reply table",
+  "duration_seconds": 20.76,
+  "bytes": {
+    "demo.mp4": 648485,
+    "demo.gif": 1915913,
+    "poster.png": 197666
+  }
+}

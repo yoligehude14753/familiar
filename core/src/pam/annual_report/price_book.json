@@ -1,0 +1,1943 @@
+{
+ "schema": "pam.annual_report.price_book/1",
+ "currency": "USD",
+ "as_of": "2026-12-16",
+ "source": "cockpit codex_local_access_routing_pricing.rs + ~/.cc-switch/cc-switch.db(model_pricing, 163 行)",
+ "note": "default 故意留空：价目表不声明任何兜底价，查不到的模型一律记成无价（cost=None / priced=false），不折成美元；as_of 是这份快照的取价日期，产物里照它标注。",
+ "default": null,
+ "models": {
+  "claude-3-5-haiku": {
+   "name": "Claude 3.5 Haiku",
+   "provider": "anthropic",
+   "input": 0.8,
+   "cached_input": 0.08,
+   "cache_write": 1,
+   "output": 4,
+   "source": "cc-switch"
+  },
+  "claude-3-5-sonnet": {
+   "name": "Claude 3.5 Sonnet",
+   "provider": "anthropic",
+   "input": 3,
+   "cached_input": 0.3,
+   "cache_write": 3.75,
+   "output": 15,
+   "source": "cc-switch"
+  },
+  "claude-fable-5": {
+   "name": "Claude Fable 5",
+   "provider": "anthropic",
+   "input": 10,
+   "cached_input": 1,
+   "cache_write": 12.5,
+   "output": 50,
+   "source": "cc-switch",
+   "long_context": {
+    "threshold": 200000
+   }
+  },
+  "claude-haiku-4-5": {
+   "name": "Claude Haiku 4.5",
+   "provider": "anthropic",
+   "input": 1,
+   "cached_input": 0.1,
+   "cache_write": 1.25,
+   "output": 5,
+   "source": "cc-switch",
+   "long_context": {
+    "threshold": 200000
+   }
+  },
+  "claude-mythos-5": {
+   "name": "Claude Mythos 5",
+   "provider": "anthropic",
+   "input": 10,
+   "cached_input": 1,
+   "cache_write": 12.5,
+   "output": 50,
+   "source": "cc-switch",
+   "long_context": {
+    "threshold": 200000
+   }
+  },
+  "claude-opus-4": {
+   "name": "Claude Opus 4",
+   "provider": "anthropic",
+   "input": 15,
+   "cached_input": 1.5,
+   "cache_write": 18.75,
+   "output": 75,
+   "source": "cc-switch",
+   "long_context": {
+    "threshold": 200000
+   }
+  },
+  "claude-opus-4-1": {
+   "name": "Claude Opus 4.1",
+   "provider": "anthropic",
+   "input": 15,
+   "cached_input": 1.5,
+   "cache_write": 18.75,
+   "output": 75,
+   "source": "cc-switch",
+   "long_context": {
+    "threshold": 200000
+   }
+  },
+  "claude-opus-4-5": {
+   "name": "Claude Opus 4.5",
+   "provider": "anthropic",
+   "input": 5,
+   "cached_input": 0.5,
+   "cache_write": 6.25,
+   "output": 25,
+   "source": "cc-switch",
+   "long_context": {
+    "threshold": 200000
+   }
+  },
+  "claude-opus-4-6": {
+   "name": "Claude Opus 4.6",
+   "provider": "anthropic",
+   "input": 5,
+   "cached_input": 0.5,
+   "cache_write": 6.25,
+   "output": 25,
+   "source": "cc-switch",
+   "long_context": {
+    "threshold": 200000
+   }
+  },
+  "claude-opus-4-7": {
+   "name": "Claude Opus 4.7",
+   "provider": "anthropic",
+   "input": 5,
+   "cached_input": 0.5,
+   "cache_write": 6.25,
+   "output": 25,
+   "source": "cc-switch",
+   "long_context": {
+    "threshold": 200000
+   }
+  },
+  "claude-opus-4-8": {
+   "name": "Claude Opus 4.8",
+   "provider": "anthropic",
+   "input": 5,
+   "cached_input": 0.5,
+   "cache_write": 6.25,
+   "output": 25,
+   "source": "cc-switch",
+   "long_context": {
+    "threshold": 200000
+   }
+  },
+  "claude-sonnet-4": {
+   "name": "Claude Sonnet 4",
+   "provider": "anthropic",
+   "input": 3,
+   "cached_input": 0.3,
+   "cache_write": 3.75,
+   "output": 15,
+   "source": "cc-switch",
+   "long_context": {
+    "threshold": 200000
+   }
+  },
+  "claude-sonnet-4-5": {
+   "name": "Claude Sonnet 4.5",
+   "provider": "anthropic",
+   "input": 3,
+   "cached_input": 0.3,
+   "cache_write": 3.75,
+   "output": 15,
+   "source": "cc-switch",
+   "long_context": {
+    "threshold": 200000
+   }
+  },
+  "claude-sonnet-4-6": {
+   "name": "Claude Sonnet 4.6",
+   "provider": "anthropic",
+   "input": 3,
+   "cached_input": 0.3,
+   "cache_write": 3.75,
+   "output": 15,
+   "source": "cc-switch",
+   "long_context": {
+    "threshold": 200000
+   }
+  },
+  "claude-sonnet-5": {
+   "name": "Claude Sonnet 5",
+   "provider": "anthropic",
+   "input": 3,
+   "cached_input": 0.3,
+   "cache_write": 3.75,
+   "output": 15,
+   "source": "cc-switch",
+   "long_context": {
+    "threshold": 200000
+   },
+   "variants": ["claude-sonnet-5-sol", "claude-sonnet-5-astra", "claude-5-sonnet", "sonnet-5"],
+   "note": "sol / astra 等变体在 pricing._ALIASES 里合并到本条，models 榜只出一行「Claude Sonnet 5」，不出现两行同名；5.5 变体是独立条目 claude-sonnet-5-5（展示名 Claude Sonnet 5.5）。"
+  },
+  "codestral-2508": {
+   "name": "Codestral",
+   "provider": "mistral",
+   "input": 0.3,
+   "cached_input": 0.03,
+   "cache_write": 0.375,
+   "output": 0.9,
+   "source": "cc-switch"
+  },
+  "codex-auto-review": {
+   "name": "Codex Auto Review",
+   "provider": "openai",
+   "input": 5,
+   "cached_input": 0.5,
+   "cache_write": 6.25,
+   "output": 30,
+   "source": "cockpit",
+   "long_context": {
+    "threshold": 272000,
+    "input_mult": 2.0,
+    "cached_mult": 2.0,
+    "output_mult": 1.5
+   },
+   "priority": {
+    "input": 10,
+    "cached_input": 1,
+    "cache_write": 12.5,
+    "output": 60
+   }
+  },
+  "codex-mini": {
+   "name": "Codex Mini",
+   "provider": "openai",
+   "input": 0.75,
+   "cached_input": 0.025,
+   "cache_write": 0.9375,
+   "output": 3,
+   "source": "cc-switch"
+  },
+  "command-a": {
+   "name": "Cohere Command A",
+   "provider": "cohere",
+   "input": 2.5,
+   "cached_input": 0,
+   "cache_write": 3.125,
+   "output": 10,
+   "source": "cc-switch"
+  },
+  "command-r": {
+   "name": "Cohere Command R",
+   "provider": "cohere",
+   "input": 0.15,
+   "cached_input": 0,
+   "cache_write": 0.1875,
+   "output": 0.6,
+   "source": "cc-switch"
+  },
+  "command-r-plus": {
+   "name": "Cohere Command R+",
+   "provider": "cohere",
+   "input": 2.5,
+   "cached_input": 0,
+   "cache_write": 3.125,
+   "output": 10,
+   "source": "cc-switch"
+  },
+  "deepseek-chat": {
+   "name": "DeepSeek Chat",
+   "provider": "deepseek",
+   "input": 0.27,
+   "cached_input": 0.07,
+   "cache_write": 0.3375,
+   "output": 1.1,
+   "source": "cc-switch"
+  },
+  "deepseek-r1": {
+   "name": "DeepSeek R1",
+   "provider": "deepseek",
+   "input": 0.55,
+   "cached_input": 0.14,
+   "cache_write": 0.6875,
+   "output": 2.19,
+   "source": "cc-switch",
+   "note": "DeepSeek-R1 的官方 API 别名是 deepseek-reasoner（价目同 deepseek-reasoner）"
+  },
+  "deepseek-reasoner": {
+   "name": "DeepSeek Reasoner",
+   "provider": "deepseek",
+   "input": 0.55,
+   "cached_input": 0.14,
+   "cache_write": 0.6875,
+   "output": 2.19,
+   "source": "cc-switch"
+  },
+  "deepseek-v3": {
+   "name": "DeepSeek V3",
+   "provider": "deepseek",
+   "input": 0.28,
+   "cached_input": 0.028,
+   "cache_write": 0.35,
+   "output": 1.11,
+   "source": "cc-switch"
+  },
+  "deepseek-v3.1": {
+   "name": "DeepSeek V3.1",
+   "provider": "deepseek",
+   "input": 0.55,
+   "cached_input": 0.055,
+   "cache_write": 0.6875,
+   "output": 1.67,
+   "source": "cc-switch"
+  },
+  "deepseek-v3.2": {
+   "name": "DeepSeek V3.2",
+   "provider": "deepseek",
+   "input": 0.28,
+   "cached_input": 0.028,
+   "cache_write": 0.35,
+   "output": 0.42,
+   "source": "cc-switch"
+  },
+  "deepseek-v4-flash": {
+   "name": "DeepSeek V4 Flash",
+   "provider": "deepseek",
+   "input": 0.14,
+   "cached_input": 0.014,
+   "cache_write": 0.175,
+   "output": 0.28,
+   "source": "cc-switch",
+   "cached_input_source": "calibrated",
+   "note": "缓存读价核准（2026-12-16）：cc-switch 导出里 cache_read 是 0，那是数据空洞不是「缓存免费」。按 DeepSeek 公开口径缓存命中价 = input 价的 1/10 校准（同族 deepseek-v3 / v3.1 / v3.2 在快照里都是 1/10），0.14 → 0.014；cache_write 仍按 input × 1.25。"
+  },
+  "deepseek-v4-pro": {
+   "name": "DeepSeek V4 Pro",
+   "provider": "deepseek",
+   "input": 0.435,
+   "cached_input": 0.003625,
+   "cache_write": 0.54375,
+   "output": 0.87,
+   "source": "cc-switch"
+  },
+  "devstral-2-2512": {
+   "name": "Devstral 2",
+   "provider": "mistral",
+   "input": 0.4,
+   "cached_input": 0.04,
+   "cache_write": 0.5,
+   "output": 2,
+   "source": "cc-switch"
+  },
+  "devstral-medium": {
+   "name": "Devstral Medium",
+   "provider": "mistral",
+   "input": 0.4,
+   "cached_input": 0.04,
+   "cache_write": 0.5,
+   "output": 2,
+   "source": "cc-switch"
+  },
+  "devstral-small-1.1": {
+   "name": "Devstral Small 1.1",
+   "provider": "mistral",
+   "input": 0.07,
+   "cached_input": 0.01,
+   "cache_write": 0.0875,
+   "output": 0.28,
+   "source": "cc-switch"
+  },
+  "devstral-small-2-2512": {
+   "name": "Devstral Small 2",
+   "provider": "mistral",
+   "input": 0.1,
+   "cached_input": 0.01,
+   "cache_write": 0.125,
+   "output": 0.3,
+   "source": "cc-switch"
+  },
+  "doubao-seed-2-0-code": {
+   "name": "Doubao Seed 2.0 Code",
+   "provider": "bytedance",
+   "input": 0.47,
+   "cached_input": 0.09,
+   "cache_write": 0.5875,
+   "output": 2.37,
+   "source": "cc-switch"
+  },
+  "doubao-seed-2-0-lite": {
+   "name": "Doubao Seed 2.0 Lite",
+   "provider": "bytedance",
+   "input": 0.08,
+   "cached_input": 0.017,
+   "cache_write": 0.1,
+   "output": 0.5,
+   "source": "cc-switch"
+  },
+  "doubao-seed-2-0-mini": {
+   "name": "Doubao Seed 2.0 Mini",
+   "provider": "bytedance",
+   "input": 0.03,
+   "cached_input": 0.0056,
+   "cache_write": 0.0375,
+   "output": 0.31,
+   "source": "cc-switch"
+  },
+  "doubao-seed-2-0-pro": {
+   "name": "Doubao Seed 2.0 Pro",
+   "provider": "bytedance",
+   "input": 0.47,
+   "cached_input": 0.09,
+   "cache_write": 0.5875,
+   "output": 2.37,
+   "source": "cc-switch"
+  },
+  "doubao-seed-2-1-pro": {
+   "name": "Doubao Seed 2.1 Pro",
+   "provider": "bytedance",
+   "input": 0.84,
+   "cached_input": 0.17,
+   "cache_write": 1.05,
+   "output": 4.2,
+   "source": "cc-switch"
+  },
+  "doubao-seed-2-1-turbo": {
+   "name": "Doubao Seed 2.1 Turbo",
+   "provider": "bytedance",
+   "input": 0.42,
+   "cached_input": 0.08,
+   "cache_write": 0.525,
+   "output": 2.1,
+   "source": "cc-switch"
+  },
+  "doubao-seed-code": {
+   "name": "Doubao Seed Code",
+   "provider": "bytedance",
+   "input": 0.17,
+   "cached_input": 0.02,
+   "cache_write": 0.2125,
+   "output": 1.11,
+   "source": "cc-switch"
+  },
+  "gemini-2.0-flash": {
+   "name": "Gemini 2.0 Flash",
+   "provider": "google",
+   "input": 0.1,
+   "cached_input": 0.025,
+   "cache_write": 0.125,
+   "output": 0.4,
+   "source": "cc-switch"
+  },
+  "gemini-2.5-flash": {
+   "name": "Gemini 2.5 Flash",
+   "provider": "google",
+   "input": 0.3,
+   "cached_input": 0.03,
+   "cache_write": 0.375,
+   "output": 2.5,
+   "source": "cc-switch"
+  },
+  "gemini-2.5-flash-lite": {
+   "name": "Gemini 2.5 Flash Lite",
+   "provider": "google",
+   "input": 0.1,
+   "cached_input": 0.01,
+   "cache_write": 0.125,
+   "output": 0.4,
+   "source": "cc-switch"
+  },
+  "gemini-2.5-pro": {
+   "name": "Gemini 2.5 Pro",
+   "provider": "google",
+   "input": 1.25,
+   "cached_input": 0.125,
+   "cache_write": 1.5625,
+   "output": 10,
+   "source": "cc-switch"
+  },
+  "gemini-3-flash": {
+   "name": "Gemini 3 Flash Preview",
+   "provider": "google",
+   "input": 0.5,
+   "cached_input": 0.05,
+   "cache_write": 0.625,
+   "output": 3,
+   "source": "cc-switch"
+  },
+  "gemini-3-pro": {
+   "name": "Gemini 3 Pro Preview",
+   "provider": "google",
+   "input": 2,
+   "cached_input": 0.2,
+   "cache_write": 2.5,
+   "output": 12,
+   "source": "cc-switch"
+  },
+  "gemini-3.1-flash-lite": {
+   "name": "Gemini 3.1 Flash Lite",
+   "provider": "google",
+   "input": 0.25,
+   "cached_input": 0.025,
+   "cache_write": 0.3125,
+   "output": 1.5,
+   "source": "cc-switch"
+  },
+  "gemini-3.1-pro": {
+   "name": "Gemini 3.1 Pro Preview",
+   "provider": "google",
+   "input": 2,
+   "cached_input": 0.2,
+   "cache_write": 2.5,
+   "output": 12,
+   "source": "cc-switch"
+  },
+  "gemini-3.5-flash": {
+   "name": "Gemini 3.5 Flash",
+   "provider": "google",
+   "input": 1.5,
+   "cached_input": 0.15,
+   "cache_write": 1.875,
+   "output": 9,
+   "source": "cc-switch"
+  },
+  "glm-4.6": {
+   "name": "GLM-4.6",
+   "provider": "zhipu",
+   "input": 0.6,
+   "cached_input": 0.11,
+   "cache_write": 0.75,
+   "output": 2.2,
+   "source": "cc-switch"
+  },
+  "glm-4.7": {
+   "name": "GLM-4.7",
+   "provider": "zhipu",
+   "input": 0.6,
+   "cached_input": 0.11,
+   "cache_write": 0.75,
+   "output": 2.2,
+   "source": "cc-switch"
+  },
+  "glm-5": {
+   "name": "GLM-5",
+   "provider": "zhipu",
+   "input": 1,
+   "cached_input": 0.2,
+   "cache_write": 1.25,
+   "output": 3.2,
+   "source": "cc-switch"
+  },
+  "glm-5.1": {
+   "name": "GLM-5.1",
+   "provider": "zhipu",
+   "input": 1.4,
+   "cached_input": 0.26,
+   "cache_write": 1.75,
+   "output": 4.4,
+   "source": "cc-switch"
+  },
+  "glm-5.2": {
+   "name": "GLM-5.2",
+   "provider": "zhipu",
+   "input": 1.4,
+   "cached_input": 0.26,
+   "cache_write": 1.75,
+   "output": 4.4,
+   "source": "cc-switch"
+  },
+  "gpt-4.1": {
+   "name": "GPT-4.1",
+   "provider": "openai",
+   "input": 2,
+   "cached_input": 0.5,
+   "cache_write": 2.5,
+   "output": 8,
+   "source": "cc-switch"
+  },
+  "gpt-4.1-mini": {
+   "name": "GPT-4.1 Mini",
+   "provider": "openai",
+   "input": 0.4,
+   "cached_input": 0.1,
+   "cache_write": 0.5,
+   "output": 1.6,
+   "source": "cc-switch"
+  },
+  "gpt-4.1-nano": {
+   "name": "GPT-4.1 Nano",
+   "provider": "openai",
+   "input": 0.1,
+   "cached_input": 0.025,
+   "cache_write": 0.125,
+   "output": 0.4,
+   "source": "cc-switch"
+  },
+  "gpt-5": {
+   "name": "GPT-5",
+   "provider": "openai",
+   "input": 1.25,
+   "cached_input": 0.125,
+   "cache_write": 1.5625,
+   "output": 10,
+   "source": "cc-switch"
+  },
+  "gpt-5-codex": {
+   "name": "GPT-5 Codex",
+   "provider": "openai",
+   "input": 1.25,
+   "cached_input": 0.125,
+   "cache_write": 1.5625,
+   "output": 10,
+   "source": "cockpit"
+  },
+  "gpt-5-codex-high": {
+   "name": "GPT-5 Codex",
+   "provider": "openai",
+   "input": 1.25,
+   "cached_input": 0.125,
+   "cache_write": 1.5625,
+   "output": 10,
+   "source": "cc-switch"
+  },
+  "gpt-5-codex-low": {
+   "name": "GPT-5 Codex",
+   "provider": "openai",
+   "input": 1.25,
+   "cached_input": 0.125,
+   "cache_write": 1.5625,
+   "output": 10,
+   "source": "cc-switch"
+  },
+  "gpt-5-codex-medium": {
+   "name": "GPT-5 Codex",
+   "provider": "openai",
+   "input": 1.25,
+   "cached_input": 0.125,
+   "cache_write": 1.5625,
+   "output": 10,
+   "source": "cc-switch"
+  },
+  "gpt-5-codex-mini": {
+   "name": "GPT-5 Codex",
+   "provider": "openai",
+   "input": 1.25,
+   "cached_input": 0.125,
+   "cache_write": 1.5625,
+   "output": 10,
+   "source": "cc-switch"
+  },
+  "gpt-5-codex-mini-high": {
+   "name": "GPT-5 Codex",
+   "provider": "openai",
+   "input": 1.25,
+   "cached_input": 0.125,
+   "cache_write": 1.5625,
+   "output": 10,
+   "source": "cc-switch"
+  },
+  "gpt-5-codex-mini-medium": {
+   "name": "GPT-5 Codex",
+   "provider": "openai",
+   "input": 1.25,
+   "cached_input": 0.125,
+   "cache_write": 1.5625,
+   "output": 10,
+   "source": "cc-switch"
+  },
+  "gpt-5-high": {
+   "name": "GPT-5",
+   "provider": "openai",
+   "input": 1.25,
+   "cached_input": 0.125,
+   "cache_write": 1.5625,
+   "output": 10,
+   "source": "cc-switch"
+  },
+  "gpt-5-low": {
+   "name": "GPT-5",
+   "provider": "openai",
+   "input": 1.25,
+   "cached_input": 0.125,
+   "cache_write": 1.5625,
+   "output": 10,
+   "source": "cc-switch"
+  },
+  "gpt-5-medium": {
+   "name": "GPT-5",
+   "provider": "openai",
+   "input": 1.25,
+   "cached_input": 0.125,
+   "cache_write": 1.5625,
+   "output": 10,
+   "source": "cc-switch"
+  },
+  "gpt-5-mini": {
+   "name": "GPT-5 Mini",
+   "provider": "openai",
+   "input": 0.25,
+   "cached_input": 0.025,
+   "cache_write": 0.3125,
+   "output": 2,
+   "source": "cc-switch"
+  },
+  "gpt-5-minimal": {
+   "name": "GPT-5",
+   "provider": "openai",
+   "input": 1.25,
+   "cached_input": 0.125,
+   "cache_write": 1.5625,
+   "output": 10,
+   "source": "cc-switch"
+  },
+  "gpt-5-nano": {
+   "name": "GPT-5 Nano",
+   "provider": "openai",
+   "input": 0.05,
+   "cached_input": 0.005,
+   "cache_write": 0.0625,
+   "output": 0.4,
+   "source": "cc-switch"
+  },
+  "gpt-5.1": {
+   "name": "GPT-5.1",
+   "provider": "openai",
+   "input": 1.25,
+   "cached_input": 0.125,
+   "cache_write": 1.5625,
+   "output": 10,
+   "source": "cc-switch"
+  },
+  "gpt-5.1-codex": {
+   "name": "GPT-5.1 Codex",
+   "provider": "openai",
+   "input": 1.25,
+   "cached_input": 0.125,
+   "cache_write": 1.5625,
+   "output": 10,
+   "source": "cockpit",
+   "priority": {
+    "input": 2.5,
+    "cached_input": 0.25,
+    "cache_write": 3.125,
+    "output": 20
+   }
+  },
+  "gpt-5.1-codex-max": {
+   "name": "GPT-5.1 Codex Max",
+   "provider": "openai",
+   "input": 1.25,
+   "cached_input": 0.125,
+   "cache_write": 1.5625,
+   "output": 10,
+   "source": "cockpit"
+  },
+  "gpt-5.1-codex-max-high": {
+   "name": "GPT-5.1 Codex",
+   "provider": "openai",
+   "input": 1.25,
+   "cached_input": 0.125,
+   "cache_write": 1.5625,
+   "output": 10,
+   "source": "cc-switch"
+  },
+  "gpt-5.1-codex-max-xhigh": {
+   "name": "GPT-5.1 Codex",
+   "provider": "openai",
+   "input": 1.25,
+   "cached_input": 0.125,
+   "cache_write": 1.5625,
+   "output": 10,
+   "source": "cc-switch"
+  },
+  "gpt-5.1-codex-mini": {
+   "name": "GPT-5.1 Codex Mini",
+   "provider": "openai",
+   "input": 0.25,
+   "cached_input": 0.025,
+   "cache_write": 0.3125,
+   "output": 2,
+   "source": "cockpit",
+   "priority": {
+    "input": 0.45,
+    "cached_input": 0.045,
+    "cache_write": 0.5625,
+    "output": 3.6
+   }
+  },
+  "gpt-5.1-high": {
+   "name": "GPT-5.1",
+   "provider": "openai",
+   "input": 1.25,
+   "cached_input": 0.125,
+   "cache_write": 1.5625,
+   "output": 10,
+   "source": "cc-switch"
+  },
+  "gpt-5.1-low": {
+   "name": "GPT-5.1",
+   "provider": "openai",
+   "input": 1.25,
+   "cached_input": 0.125,
+   "cache_write": 1.5625,
+   "output": 10,
+   "source": "cc-switch"
+  },
+  "gpt-5.1-medium": {
+   "name": "GPT-5.1",
+   "provider": "openai",
+   "input": 1.25,
+   "cached_input": 0.125,
+   "cache_write": 1.5625,
+   "output": 10,
+   "source": "cc-switch"
+  },
+  "gpt-5.1-minimal": {
+   "name": "GPT-5.1",
+   "provider": "openai",
+   "input": 1.25,
+   "cached_input": 0.125,
+   "cache_write": 1.5625,
+   "output": 10,
+   "source": "cc-switch"
+  },
+  "gpt-5.2": {
+   "name": "GPT-5.2",
+   "provider": "openai",
+   "input": 1.75,
+   "cached_input": 0.175,
+   "cache_write": 2.1875,
+   "output": 14,
+   "source": "cockpit",
+   "priority": {
+    "input": 3.5,
+    "cached_input": 0.35,
+    "cache_write": 4.375,
+    "output": 28
+   }
+  },
+  "gpt-5.2-codex": {
+   "name": "GPT-5.2 Codex",
+   "provider": "openai",
+   "input": 1.75,
+   "cached_input": 0.175,
+   "cache_write": 2.1875,
+   "output": 14,
+   "source": "cockpit",
+   "priority": {
+    "input": 3.5,
+    "cached_input": 0.35,
+    "cache_write": 4.375,
+    "output": 28
+   }
+  },
+  "gpt-5.2-codex-high": {
+   "name": "GPT-5.2 Codex",
+   "provider": "openai",
+   "input": 1.75,
+   "cached_input": 0.175,
+   "cache_write": 2.1875,
+   "output": 14,
+   "source": "cc-switch"
+  },
+  "gpt-5.2-codex-low": {
+   "name": "GPT-5.2 Codex",
+   "provider": "openai",
+   "input": 1.75,
+   "cached_input": 0.175,
+   "cache_write": 2.1875,
+   "output": 14,
+   "source": "cc-switch"
+  },
+  "gpt-5.2-codex-medium": {
+   "name": "GPT-5.2 Codex",
+   "provider": "openai",
+   "input": 1.75,
+   "cached_input": 0.175,
+   "cache_write": 2.1875,
+   "output": 14,
+   "source": "cc-switch"
+  },
+  "gpt-5.2-codex-xhigh": {
+   "name": "GPT-5.2 Codex",
+   "provider": "openai",
+   "input": 1.75,
+   "cached_input": 0.175,
+   "cache_write": 2.1875,
+   "output": 14,
+   "source": "cc-switch"
+  },
+  "gpt-5.2-high": {
+   "name": "GPT-5.2",
+   "provider": "openai",
+   "input": 1.75,
+   "cached_input": 0.175,
+   "cache_write": 2.1875,
+   "output": 14,
+   "source": "cc-switch"
+  },
+  "gpt-5.2-low": {
+   "name": "GPT-5.2",
+   "provider": "openai",
+   "input": 1.75,
+   "cached_input": 0.175,
+   "cache_write": 2.1875,
+   "output": 14,
+   "source": "cc-switch"
+  },
+  "gpt-5.2-medium": {
+   "name": "GPT-5.2",
+   "provider": "openai",
+   "input": 1.75,
+   "cached_input": 0.175,
+   "cache_write": 2.1875,
+   "output": 14,
+   "source": "cc-switch"
+  },
+  "gpt-5.2-xhigh": {
+   "name": "GPT-5.2",
+   "provider": "openai",
+   "input": 1.75,
+   "cached_input": 0.175,
+   "cache_write": 2.1875,
+   "output": 14,
+   "source": "cc-switch"
+  },
+  "gpt-5.3-codex": {
+   "name": "GPT-5.3 Codex",
+   "provider": "openai",
+   "input": 1.75,
+   "cached_input": 0.175,
+   "cache_write": 2.1875,
+   "output": 14,
+   "source": "cockpit",
+   "priority": {
+    "input": 3.5,
+    "cached_input": 0.35,
+    "cache_write": 4.375,
+    "output": 28
+   }
+  },
+  "gpt-5.3-codex-high": {
+   "name": "GPT-5.3 Codex",
+   "provider": "openai",
+   "input": 1.75,
+   "cached_input": 0.175,
+   "cache_write": 2.1875,
+   "output": 14,
+   "source": "cc-switch"
+  },
+  "gpt-5.3-codex-low": {
+   "name": "GPT-5.3 Codex",
+   "provider": "openai",
+   "input": 1.75,
+   "cached_input": 0.175,
+   "cache_write": 2.1875,
+   "output": 14,
+   "source": "cc-switch"
+  },
+  "gpt-5.3-codex-medium": {
+   "name": "GPT-5.3 Codex",
+   "provider": "openai",
+   "input": 1.75,
+   "cached_input": 0.175,
+   "cache_write": 2.1875,
+   "output": 14,
+   "source": "cc-switch"
+  },
+  "gpt-5.3-codex-spark": {
+   "name": "GPT-5.3 Codex Spark",
+   "provider": "openai",
+   "input": 1.75,
+   "cached_input": 0.175,
+   "cache_write": 2.1875,
+   "output": 14,
+   "source": "cockpit",
+   "priority": {
+    "input": 3.5,
+    "cached_input": 0.35,
+    "cache_write": 4.375,
+    "output": 28
+   }
+  },
+  "gpt-5.3-codex-xhigh": {
+   "name": "GPT-5.3 Codex",
+   "provider": "openai",
+   "input": 1.75,
+   "cached_input": 0.175,
+   "cache_write": 2.1875,
+   "output": 14,
+   "source": "cc-switch"
+  },
+  "gpt-5.4": {
+   "name": "GPT-5.4",
+   "provider": "openai",
+   "input": 2.5,
+   "cached_input": 0.25,
+   "cache_write": 3.125,
+   "output": 15,
+   "source": "cockpit",
+   "long_context": {
+    "threshold": 272000,
+    "input_mult": 2.0,
+    "cached_mult": 2.0,
+    "output_mult": 1.5
+   },
+   "priority": {
+    "input": 5,
+    "cached_input": 0.5,
+    "cache_write": 6.25,
+    "output": 30
+   }
+  },
+  "gpt-5.4-mini": {
+   "name": "GPT-5.4 Mini",
+   "provider": "openai",
+   "input": 0.75,
+   "cached_input": 0.075,
+   "cache_write": 0.9375,
+   "output": 4.5,
+   "source": "cockpit",
+   "priority": {
+    "input": 1.5,
+    "cached_input": 0.15,
+    "cache_write": 1.875,
+    "output": 9
+   }
+  },
+  "gpt-5.4-nano": {
+   "name": "GPT-5.4 Nano",
+   "provider": "openai",
+   "input": 0.2,
+   "cached_input": 0.02,
+   "cache_write": 0.25,
+   "output": 1.25,
+   "source": "cockpit"
+  },
+  "gpt-5.5": {
+   "name": "GPT-5.5",
+   "provider": "openai",
+   "input": 5,
+   "cached_input": 0.5,
+   "cache_write": 6.25,
+   "output": 30,
+   "source": "cockpit",
+   "long_context": {
+    "threshold": 272000,
+    "input_mult": 2.0,
+    "cached_mult": 2.0,
+    "output_mult": 1.5
+   },
+   "priority": {
+    "input": 10,
+    "cached_input": 1,
+    "cache_write": 12.5,
+    "output": 60
+   }
+  },
+  "gpt-5.5-high": {
+   "name": "GPT-5.5",
+   "provider": "openai",
+   "input": 5,
+   "cached_input": 0.5,
+   "cache_write": 6.25,
+   "output": 30,
+   "source": "cc-switch"
+  },
+  "gpt-5.5-low": {
+   "name": "GPT-5.5",
+   "provider": "openai",
+   "input": 5,
+   "cached_input": 0.5,
+   "cache_write": 6.25,
+   "output": 30,
+   "source": "cc-switch"
+  },
+  "gpt-5.5-medium": {
+   "name": "GPT-5.5",
+   "provider": "openai",
+   "input": 5,
+   "cached_input": 0.5,
+   "cache_write": 6.25,
+   "output": 30,
+   "source": "cc-switch"
+  },
+  "gpt-5.5-minimal": {
+   "name": "GPT-5.5",
+   "provider": "openai",
+   "input": 5,
+   "cached_input": 0.5,
+   "cache_write": 6.25,
+   "output": 30,
+   "source": "cc-switch"
+  },
+  "gpt-5.5-xhigh": {
+   "name": "GPT-5.5",
+   "provider": "openai",
+   "input": 5,
+   "cached_input": 0.5,
+   "cache_write": 6.25,
+   "output": 30,
+   "source": "cc-switch"
+  },
+  "gpt-5.6": {
+   "name": "GPT-5.6",
+   "provider": "openai",
+   "input": 4,
+   "cached_input": 0.4,
+   "cache_write": 5,
+   "output": 20,
+   "source": "cockpit",
+   "long_context": {
+    "threshold": 272000,
+    "input_mult": 2.0,
+    "cached_mult": 2.0,
+    "output_mult": 1.5
+   },
+   "priority": {
+    "input": 8,
+    "cached_input": 0.8,
+    "cache_write": 10,
+    "output": 40
+   }
+  },
+  "gpt-5.6-luna": {
+   "name": "GPT-5.6 Luna",
+   "provider": "openai",
+   "input": 0.2,
+   "cached_input": 0.02,
+   "cache_write": 0.25,
+   "output": 1.2,
+   "source": "cockpit",
+   "long_context": {
+    "threshold": 272000,
+    "input_mult": 2.0,
+    "cached_mult": 2.0,
+    "output_mult": 1.5
+   },
+   "priority": {
+    "input": 0.4,
+    "cached_input": 0.04,
+    "cache_write": 0.5,
+    "output": 2.4
+   }
+  },
+  "gpt-5.6-sol": {
+   "name": "GPT-5.6 Sol",
+   "provider": "openai",
+   "input": 4,
+   "cached_input": 0.4,
+   "cache_write": 5,
+   "output": 20,
+   "source": "cockpit",
+   "long_context": {
+    "threshold": 272000,
+    "input_mult": 2.0,
+    "cached_mult": 2.0,
+    "output_mult": 1.5
+   },
+   "priority": {
+    "input": 8,
+    "cached_input": 0.8,
+    "cache_write": 10,
+    "output": 40
+   }
+  },
+  "gpt-5.6-terra": {
+   "name": "GPT-5.6 Terra",
+   "provider": "openai",
+   "input": 2,
+   "cached_input": 0.2,
+   "cache_write": 2.5,
+   "output": 12,
+   "source": "cockpit",
+   "long_context": {
+    "threshold": 272000,
+    "input_mult": 2.0,
+    "cached_mult": 2.0,
+    "output_mult": 1.5
+   },
+   "priority": {
+    "input": 4,
+    "cached_input": 0.4,
+    "cache_write": 5,
+    "output": 24
+   }
+  },
+  "gpt-6": {
+   "name": "GPT-6",
+   "provider": "openai",
+   "input": 2,
+   "cached_input": 0.2,
+   "cache_write": 2.5,
+   "output": 10,
+   "source": "cockpit",
+   "long_context": {
+    "threshold": 272000,
+    "input_mult": 2.0,
+    "cached_mult": 2.0,
+    "output_mult": 1.5
+   },
+   "priority": {
+    "input": 4,
+    "cached_input": 0.4,
+    "cache_write": 5,
+    "output": 20
+   },
+   "note": "裸 gpt-6 按官方 sol 档计价（价目同 gpt-6-sol）"
+  },
+  "gpt-6-astra": {
+   "name": "GPT-6 Astra",
+   "provider": "openai",
+   "input": 10,
+   "cached_input": 1,
+   "cache_write": 12.5,
+   "output": 50,
+   "source": "cockpit",
+   "long_context": {
+    "threshold": 272000,
+    "input_mult": 2.0,
+    "cached_mult": 2.0,
+    "output_mult": 1.5
+   },
+   "priority": {
+    "input": 20,
+    "cached_input": 2,
+    "cache_write": 25,
+    "output": 100
+   }
+  },
+  "gpt-6-luna": {
+   "name": "GPT-6 Luna",
+   "provider": "openai",
+   "input": 0.1,
+   "cached_input": 0.01,
+   "cache_write": 0.125,
+   "output": 0.5,
+   "source": "cockpit",
+   "long_context": {
+    "threshold": 272000,
+    "input_mult": 2.0,
+    "cached_mult": 2.0,
+    "output_mult": 1.5
+   },
+   "priority": {
+    "input": 0.2,
+    "cached_input": 0.02,
+    "cache_write": 0.25,
+    "output": 1
+   }
+  },
+  "gpt-6-sol": {
+   "name": "GPT-6 Sol",
+   "provider": "openai",
+   "input": 2,
+   "cached_input": 0.2,
+   "cache_write": 2.5,
+   "output": 10,
+   "source": "cockpit",
+   "long_context": {
+    "threshold": 272000,
+    "input_mult": 2.0,
+    "cached_mult": 2.0,
+    "output_mult": 1.5
+   },
+   "priority": {
+    "input": 4,
+    "cached_input": 0.4,
+    "cache_write": 5,
+    "output": 20
+   }
+  },
+  "gpt-6.1": {
+   "name": "GPT-6.1",
+   "provider": "openai",
+   "input": 2,
+   "cached_input": 0.1,
+   "cache_write": 2.5,
+   "output": 10,
+   "source": "cockpit",
+   "long_context": {
+    "threshold": 272000,
+    "input_mult": 2.0,
+    "cached_mult": 2.0,
+    "output_mult": 1.5
+   },
+   "priority": {
+    "input": 4,
+    "cached_input": 0.2,
+    "cache_write": 5,
+    "output": 20
+   },
+   "note": "裸 gpt-6.1 按官方 sol 档计价（同 rust：裸 gpt-5.6 用 sol 档）（价目同 gpt-6.1-sol）"
+  },
+  "gpt-6.1-sol": {
+   "name": "GPT-6.1 Sol",
+   "provider": "openai",
+   "input": 2,
+   "cached_input": 0.1,
+   "cache_write": 2.5,
+   "output": 10,
+   "source": "cockpit",
+   "long_context": {
+    "threshold": 272000,
+    "input_mult": 2.0,
+    "cached_mult": 2.0,
+    "output_mult": 1.5
+   },
+   "priority": {
+    "input": 4,
+    "cached_input": 0.2,
+    "cache_write": 5,
+    "output": 20
+   }
+  },
+  "gpt-6.1-terra": {
+   "name": "GPT-6.1 Terra",
+   "provider": "openai",
+   "input": 1,
+   "cached_input": 0.05,
+   "cache_write": 1.25,
+   "output": 5,
+   "source": "cockpit",
+   "long_context": {
+    "threshold": 272000,
+    "input_mult": 2.0,
+    "cached_mult": 2.0,
+    "output_mult": 1.5
+   },
+   "priority": {
+    "input": 2,
+    "cached_input": 0.1,
+    "cache_write": 2.5,
+    "output": 10
+   }
+  },
+  "grok-3": {
+   "name": "Grok 3",
+   "provider": "xai",
+   "input": 3,
+   "cached_input": 0.75,
+   "cache_write": 3.75,
+   "output": 15,
+   "source": "cc-switch"
+  },
+  "grok-3-mini": {
+   "name": "Grok 3 Mini",
+   "provider": "xai",
+   "input": 0.25,
+   "cached_input": 0.075,
+   "cache_write": 0.3125,
+   "output": 0.5,
+   "source": "cc-switch"
+  },
+  "grok-4": {
+   "name": "Grok 4",
+   "provider": "xai",
+   "input": 3,
+   "cached_input": 0.75,
+   "cache_write": 3.75,
+   "output": 15,
+   "source": "cc-switch"
+  },
+  "grok-4-1-fast-non-reasoning": {
+   "name": "Grok 4.1 Fast",
+   "provider": "xai",
+   "input": 0.2,
+   "cached_input": 0.05,
+   "cache_write": 0.25,
+   "output": 0.5,
+   "source": "cc-switch"
+  },
+  "grok-4-1-fast-reasoning": {
+   "name": "Grok 4.1 Fast Reasoning",
+   "provider": "xai",
+   "input": 0.2,
+   "cached_input": 0.05,
+   "cache_write": 0.25,
+   "output": 0.5,
+   "source": "cc-switch"
+  },
+  "grok-4.20": {
+   "name": "Grok 4.20",
+   "provider": "xai",
+   "input": 1.25,
+   "cached_input": 0.2,
+   "cache_write": 1.5625,
+   "output": 2.5,
+   "source": "cc-switch",
+   "note": "grok-4.20 非/推理两档同价，裸名取推理档条目（价目同 grok-4.20-0309-reasoning）"
+  },
+  "grok-4.20-0309-non-reasoning": {
+   "name": "Grok 4.20",
+   "provider": "xai",
+   "input": 1.25,
+   "cached_input": 0.2,
+   "cache_write": 1.5625,
+   "output": 2.5,
+   "source": "cc-switch"
+  },
+  "grok-4.20-0309-reasoning": {
+   "name": "Grok 4.20 Reasoning",
+   "provider": "xai",
+   "input": 1.25,
+   "cached_input": 0.2,
+   "cache_write": 1.5625,
+   "output": 2.5,
+   "source": "cc-switch"
+  },
+  "grok-4.3": {
+   "name": "Grok 4.3",
+   "provider": "xai",
+   "input": 1.25,
+   "cached_input": 0.2,
+   "cache_write": 1.5625,
+   "output": 2.5,
+   "source": "cc-switch"
+  },
+  "grok-4.7": {
+   "name": "Grok 4.7",
+   "provider": "xai",
+   "input": 2,
+   "cached_input": 0.5,
+   "cache_write": 2.5,
+   "output": 6,
+   "source": "cockpit",
+   "long_context": {
+    "threshold": 200000,
+    "all_mult": 2.0
+   }
+  },
+  "grok-build-0.1": {
+   "name": "Grok Build 0.1",
+   "provider": "xai",
+   "input": 1,
+   "cached_input": 0.2,
+   "cache_write": 1.25,
+   "output": 2,
+   "source": "cc-switch"
+  },
+  "grok-code-fast-1": {
+   "name": "Grok Build 0.1 (Code Fast Alias)",
+   "provider": "xai",
+   "input": 1,
+   "cached_input": 0.2,
+   "cache_write": 1.25,
+   "output": 2,
+   "source": "cc-switch"
+  },
+  "kimi-k2-0905": {
+   "name": "Kimi K2",
+   "provider": "moonshot",
+   "input": 0.55,
+   "cached_input": 0.1,
+   "cache_write": 0.6875,
+   "output": 2.2,
+   "source": "cc-switch"
+  },
+  "kimi-k2-thinking": {
+   "name": "Kimi K2 Thinking",
+   "provider": "moonshot",
+   "input": 0.55,
+   "cached_input": 0.1,
+   "cache_write": 0.6875,
+   "output": 2.2,
+   "source": "cc-switch"
+  },
+  "kimi-k2-turbo": {
+   "name": "Kimi K2 Turbo",
+   "provider": "moonshot",
+   "input": 1.11,
+   "cached_input": 0.14,
+   "cache_write": 1.3875,
+   "output": 8.06,
+   "source": "cc-switch"
+  },
+  "kimi-k2.5": {
+   "name": "Kimi K2.5",
+   "provider": "moonshot",
+   "input": 0.6,
+   "cached_input": 0.1,
+   "cache_write": 0.75,
+   "output": 3,
+   "source": "cc-switch"
+  },
+  "kimi-k2.6": {
+   "name": "Kimi K2.6",
+   "provider": "moonshot",
+   "input": 0.95,
+   "cached_input": 0.16,
+   "cache_write": 1.1875,
+   "output": 4,
+   "source": "cc-switch"
+  },
+  "kimi-k2.7-code": {
+   "name": "Kimi K2.7 Code",
+   "provider": "moonshot",
+   "input": 0.95,
+   "cached_input": 0.19,
+   "cache_write": 1.1875,
+   "output": 4,
+   "source": "cc-switch"
+  },
+  "magistral-medium": {
+   "name": "Magistral Medium",
+   "provider": "mistral",
+   "input": 2,
+   "cached_input": 0,
+   "cache_write": 2.5,
+   "output": 5,
+   "source": "cc-switch"
+  },
+  "magistral-small": {
+   "name": "Magistral Small",
+   "provider": "mistral",
+   "input": 0.5,
+   "cached_input": 0,
+   "cache_write": 0.625,
+   "output": 1.5,
+   "source": "cc-switch"
+  },
+  "mimo-v2-flash": {
+   "name": "MiMo V2 Flash",
+   "provider": "xiaomi",
+   "input": 0.09,
+   "cached_input": 0.009,
+   "cache_write": 0.1125,
+   "output": 0.29,
+   "source": "cc-switch"
+  },
+  "mimo-v2-pro": {
+   "name": "MiMo V2 Pro",
+   "provider": "xiaomi",
+   "input": 0.435,
+   "cached_input": 0.0036,
+   "cache_write": 0.54375,
+   "output": 0.87,
+   "source": "cc-switch"
+  },
+  "mimo-v2.5": {
+   "name": "MiMo V2.5",
+   "provider": "xiaomi",
+   "input": 0.14,
+   "cached_input": 0.0028,
+   "cache_write": 0.175,
+   "output": 0.29,
+   "source": "cc-switch"
+  },
+  "mimo-v2.5-pro": {
+   "name": "MiMo V2.5 Pro",
+   "provider": "xiaomi",
+   "input": 0.435,
+   "cached_input": 0.0036,
+   "cache_write": 0.54375,
+   "output": 0.87,
+   "source": "cc-switch"
+  },
+  "minimax-m2": {
+   "name": "MiniMax M2",
+   "provider": "minimax",
+   "input": 0.27,
+   "cached_input": 0.03,
+   "cache_write": 0.3375,
+   "output": 0.95,
+   "source": "cc-switch"
+  },
+  "minimax-m2.1": {
+   "name": "MiniMax M2.1",
+   "provider": "minimax",
+   "input": 0.27,
+   "cached_input": 0.03,
+   "cache_write": 0.3375,
+   "output": 0.95,
+   "source": "cc-switch"
+  },
+  "minimax-m2.1-lightning": {
+   "name": "MiniMax M2.1 Lightning",
+   "provider": "minimax",
+   "input": 0.27,
+   "cached_input": 0.03,
+   "cache_write": 0.3375,
+   "output": 2.33,
+   "source": "cc-switch"
+  },
+  "minimax-m2.5": {
+   "name": "MiniMax M2.5",
+   "provider": "minimax",
+   "input": 0.15,
+   "cached_input": 0.03,
+   "cache_write": 0.1875,
+   "output": 0.95,
+   "source": "cc-switch"
+  },
+  "minimax-m2.5-lightning": {
+   "name": "MiniMax M2.5 Lightning",
+   "provider": "minimax",
+   "input": 0.3,
+   "cached_input": 0.03,
+   "cache_write": 0.375,
+   "output": 2.4,
+   "source": "cc-switch"
+  },
+  "minimax-m2.7": {
+   "name": "MiniMax M2.7",
+   "provider": "minimax",
+   "input": 0.3,
+   "cached_input": 0.06,
+   "cache_write": 0.375,
+   "output": 1.2,
+   "source": "cc-switch"
+  },
+  "minimax-m2.7-highspeed": {
+   "name": "MiniMax M2.7 Highspeed",
+   "provider": "minimax",
+   "input": 0.6,
+   "cached_input": 0.06,
+   "cache_write": 0.375,
+   "output": 2.4,
+   "source": "cc-switch"
+  },
+  "minimax-m3": {
+   "name": "MiniMax M3",
+   "provider": "minimax",
+   "input": 0.6,
+   "cached_input": 0.12,
+   "cache_write": 0.75,
+   "output": 2.4,
+   "source": "cc-switch"
+  },
+  "mistral-large-3-2512": {
+   "name": "Mistral Large 3",
+   "provider": "mistral",
+   "input": 0.5,
+   "cached_input": 0.05,
+   "cache_write": 0.625,
+   "output": 1.5,
+   "source": "cc-switch"
+  },
+  "mistral-medium-3.1": {
+   "name": "Mistral Medium 3.1",
+   "provider": "mistral",
+   "input": 0.4,
+   "cached_input": 0.04,
+   "cache_write": 0.5,
+   "output": 2,
+   "source": "cc-switch"
+  },
+  "mistral-medium-3.5": {
+   "name": "Mistral Medium 3.5",
+   "provider": "mistral",
+   "input": 1.5,
+   "cached_input": 0,
+   "cache_write": 1.875,
+   "output": 7.5,
+   "source": "cc-switch"
+  },
+  "mistral-small-3.2-24b": {
+   "name": "Mistral Small 3.2",
+   "provider": "mistral",
+   "input": 0.075,
+   "cached_input": 0.01,
+   "cache_write": 0.09375,
+   "output": 0.2,
+   "source": "cc-switch"
+  },
+  "mistral-small-4": {
+   "name": "Mistral Small 4",
+   "provider": "mistral",
+   "input": 0.1,
+   "cached_input": 0.01,
+   "cache_write": 0.125,
+   "output": 0.3,
+   "source": "cc-switch"
+  },
+  "o1": {
+   "name": "OpenAI o1",
+   "provider": "openai",
+   "input": 15,
+   "cached_input": 7.5,
+   "cache_write": 18.75,
+   "output": 60,
+   "source": "cc-switch"
+  },
+  "o1-mini": {
+   "name": "OpenAI o1-mini",
+   "provider": "openai",
+   "input": 0.55,
+   "cached_input": 0.55,
+   "cache_write": 0.6875,
+   "output": 2.2,
+   "source": "cc-switch"
+  },
+  "o3": {
+   "name": "OpenAI o3",
+   "provider": "openai",
+   "input": 2,
+   "cached_input": 0.5,
+   "cache_write": 2.5,
+   "output": 8,
+   "source": "cc-switch"
+  },
+  "o3-mini": {
+   "name": "OpenAI o3-mini",
+   "provider": "openai",
+   "input": 0.55,
+   "cached_input": 0.55,
+   "cache_write": 0.6875,
+   "output": 2.2,
+   "source": "cc-switch"
+  },
+  "o3-pro": {
+   "name": "OpenAI o3-pro",
+   "provider": "openai",
+   "input": 20,
+   "cached_input": 0,
+   "cache_write": 25,
+   "output": 80,
+   "source": "cc-switch"
+  },
+  "o4-mini": {
+   "name": "OpenAI o4-mini",
+   "provider": "openai",
+   "input": 1.1,
+   "cached_input": 0.275,
+   "cache_write": 1.375,
+   "output": 4.4,
+   "source": "cc-switch"
+  },
+  "qwen3-235b-a22b": {
+   "name": "Qwen3 235B-A22B",
+   "provider": "alibaba",
+   "input": 0.7,
+   "cached_input": 0,
+   "cache_write": 0.875,
+   "output": 8.4,
+   "source": "cc-switch"
+  },
+  "qwen3-32b": {
+   "name": "Qwen3 32B",
+   "provider": "alibaba",
+   "input": 0.16,
+   "cached_input": 0,
+   "cache_write": 0.2,
+   "output": 0.64,
+   "source": "cc-switch"
+  },
+  "qwen3-coder-480b": {
+   "name": "Qwen3 Coder 480B",
+   "provider": "alibaba",
+   "input": 0.65,
+   "cached_input": 0,
+   "cache_write": 0.8125,
+   "output": 3.25,
+   "source": "cc-switch"
+  },
+  "qwen3-coder-480b-a35b-instruct": {
+   "name": "Qwen3 Coder 480B-A35B Instruct",
+   "provider": "alibaba",
+   "input": 0.65,
+   "cached_input": 0,
+   "cache_write": 0.8125,
+   "output": 3.25,
+   "source": "cc-switch"
+  },
+  "qwen3-coder-flash": {
+   "name": "Qwen3 Coder Flash",
+   "provider": "alibaba",
+   "input": 0.195,
+   "cached_input": 0.039,
+   "cache_write": 0.24375,
+   "output": 0.975,
+   "source": "cc-switch"
+  },
+  "qwen3-coder-next": {
+   "name": "Qwen3 Coder Next",
+   "provider": "alibaba",
+   "input": 0.12,
+   "cached_input": 0,
+   "cache_write": 0.15,
+   "output": 0.75,
+   "source": "cc-switch"
+  },
+  "qwen3-coder-plus": {
+   "name": "Qwen3 Coder Plus",
+   "provider": "alibaba",
+   "input": 0.65,
+   "cached_input": 0.13,
+   "cache_write": 0.8125,
+   "output": 3.25,
+   "source": "cc-switch"
+  },
+  "qwen3-max": {
+   "name": "Qwen3 Max",
+   "provider": "alibaba",
+   "input": 0.78,
+   "cached_input": 0,
+   "cache_write": 0.975,
+   "output": 3.9,
+   "source": "cc-switch"
+  },
+  "qwen3.5-plus": {
+   "name": "Qwen3.5 Plus",
+   "provider": "alibaba",
+   "input": 0.26,
+   "cached_input": 0.052,
+   "cache_write": 0.325,
+   "output": 1.56,
+   "source": "cc-switch"
+  },
+  "qwen3.6-plus": {
+   "name": "Qwen3.6 Plus",
+   "provider": "alibaba",
+   "input": 0.325,
+   "cached_input": 0.065,
+   "cache_write": 0.40625,
+   "output": 1.95,
+   "source": "cc-switch"
+  },
+  "qwen3.7-max": {
+   "name": "Qwen3.7 Max",
+   "provider": "alibaba",
+   "input": 2.5,
+   "cached_input": 0.25,
+   "cache_write": 3.125,
+   "output": 7.5,
+   "source": "cc-switch"
+  },
+  "qwen3.7-plus": {
+   "name": "Qwen3.7 Plus",
+   "provider": "alibaba",
+   "input": 0.4,
+   "cached_input": 0.08,
+   "cache_write": 0.5,
+   "output": 1.6,
+   "source": "cc-switch"
+  },
+  "qwq-32b": {
+   "name": "QwQ 32B",
+   "provider": "alibaba",
+   "input": 0.2,
+   "cached_input": 0,
+   "cache_write": 0.25,
+   "output": 0.6,
+   "source": "cc-switch"
+  },
+  "qwq-plus": {
+   "name": "QwQ Plus",
+   "provider": "alibaba",
+   "input": 0.8,
+   "cached_input": 0,
+   "cache_write": 1,
+   "output": 2.4,
+   "source": "cc-switch"
+  },
+  "step-3.5-flash": {
+   "name": "Step 3.5 Flash",
+   "provider": "stepfun",
+   "input": 0.1,
+   "cached_input": 0.02,
+   "cache_write": 0.125,
+   "output": 0.3,
+   "source": "cc-switch"
+  },
+  "step-3.5-flash-2603": {
+   "name": "Step 3.5 Flash 2603",
+   "provider": "stepfun",
+   "input": 0.1,
+   "cached_input": 0.02,
+   "cache_write": 0.125,
+   "output": 0.3,
+   "source": "cc-switch"
+  },
+  "step-3.7-flash": {
+   "name": "Step 3.7 Flash",
+   "provider": "stepfun",
+   "input": 0.19,
+   "cached_input": 0.04,
+   "cache_write": 0.2375,
+   "output": 1.13,
+   "source": "cc-switch"
+  },
+  "claude-opus-5": {
+   "input": 5,
+   "cached_input": 0.5,
+   "cache_write": 6.25,
+   "output": 25,
+   "long_context": {
+    "threshold": 200000
+   },
+   "name": "Claude Opus 5",
+   "provider": "anthropic",
+   "source": "family-proxy",
+   "proxied_from": "claude-opus-4-8",
+   "note": "官方价未收录，按同族 claude-opus-4-8 的价代理（census 会标成代理价）"
+  },
+  "claude-opus-5.5": {
+   "input": 5,
+   "cached_input": 0.5,
+   "cache_write": 6.25,
+   "output": 25,
+   "long_context": {
+    "threshold": 200000
+   },
+   "name": "Claude Opus 5.5",
+   "provider": "anthropic",
+   "source": "family-proxy",
+   "proxied_from": "claude-opus-4-8",
+   "note": "官方价未收录，按同族 claude-opus-4-8 的价代理（census 会标成代理价）"
+  },
+  "claude-sonnet-5-5": {
+   "input": 3,
+   "cached_input": 0.3,
+   "cache_write": 3.75,
+   "output": 15,
+   "long_context": {
+    "threshold": 200000
+   },
+   "name": "Claude Sonnet 5.5",
+   "provider": "anthropic",
+   "source": "family-proxy",
+   "proxied_from": "claude-sonnet-5",
+   "note": "官方价未收录，按同族 claude-sonnet-5 的价代理（census 会标成代理价）"
+  },
+  "claude-haiku-5": {
+   "input": 1,
+   "cached_input": 0.1,
+   "cache_write": 1.25,
+   "output": 5,
+   "long_context": {
+    "threshold": 200000
+   },
+   "name": "Claude Haiku 5",
+   "provider": "anthropic",
+   "source": "family-proxy",
+   "proxied_from": "claude-haiku-4-5",
+   "note": "官方价未收录，按同族 claude-haiku-4-5 的价代理（census 会标成代理价）"
+  },
+  "deepseek-v4.1-pro": {
+   "input": 0.435,
+   "cached_input": 0.003625,
+   "cache_write": 0.54375,
+   "output": 0.87,
+   "name": "DeepSeek V4.1 Pro",
+   "provider": "deepseek",
+   "source": "family-proxy",
+   "proxied_from": "deepseek-v4-pro",
+   "note": "官方价未收录，按同族 deepseek-v4-pro 的价代理（census 会标成代理价）"
+  },
+  "deepseek-v4.1-flash": {
+   "input": 0.14,
+   "cached_input": 0.014,
+   "cache_write": 0.175,
+   "output": 0.28,
+   "name": "DeepSeek V4.1 Flash",
+   "provider": "deepseek",
+   "source": "family-proxy",
+   "proxied_from": "deepseek-v4-flash",
+   "cached_input_source": "calibrated",
+   "note": "官方价未收录，按同族 deepseek-v4-flash 的价代理（census 会标成代理价）。缓存读价同族比例 1/10：input 0.14 → cached_input 0.014（原值 0.0 继承自 cc-switch 导出的 cache_read 空洞，会把缓存读算成白嫖、账单偏低）。"
+  }
+ }
+}

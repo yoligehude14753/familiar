@@ -1,0 +1,5 @@
+name: b_240
+title: 个人收支管家
+description: 合并授权账单、去重退款并对照可编辑分类预算
+category: Finance
+include_in_prompt: false

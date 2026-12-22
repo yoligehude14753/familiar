@@ -1,0 +1,115 @@
+{
+  "canvas": {
+    "width": 1080,
+    "height": 1920,
+    "fps": 30
+  },
+  "max_duration": 45.0,
+  "title": {
+    "main": "拾间咖啡 一周年",
+    "sub": "谢谢每一位来过的人",
+    "until": 2.0
+  },
+  "bgm": {
+    "path": "media/bgm.m4a",
+    "gain": 0.55,
+    "duck_gain": 0.11,
+    "loop_crossfade": 2.0
+  },
+  "fade_out": 1.5,
+  "safe_zone": {
+    "top": 130,
+    "bottom": 1436
+  },
+  "segments": [
+    {
+      "source": "media/img2041.mov",
+      "in": 0.3,
+      "out": 5.3,
+      "subject_x": 0.5,
+      "caption": "小周的拉花，今天也很稳",
+      "caption_y": 1180,
+      "caption_after_title": true,
+      "note": "用户说最好看，放开头"
+    },
+    {
+      "source": "media/c1.mp4",
+      "in": 1.5,
+      "out": 5.0,
+      "subject_x": 0.5,
+      "caption": "早上八点，卷帘门拉起来",
+      "caption_y": 200,
+      "bad": [
+        [
+          0.0,
+          1.5,
+          "手抖"
+        ]
+      ],
+      "note": "跳过开头手抖"
+    },
+    {
+      "source": "media/img2057.mov",
+      "in": 0.3,
+      "out": 3.3,
+      "subject_x": 0.5,
+      "caption": "今天的豆子先烘上",
+      "caption_y": 200,
+      "bad": [
+        [
+          5.0,
+          7.0,
+          "跑焦"
+        ]
+      ],
+      "note": "只取清楚的部分"
+    },
+    {
+      "source": "media/c4.mp4",
+      "in": 1.2,
+      "out": 6.6,
+      "subject_x": 0.55,
+      "caption": "一年前我们只有一台咖啡机和三张桌子",
+      "caption_y": 150,
+      "keep_speech": true,
+      "note": "店主原话整句保留"
+    },
+    {
+      "source": "media/c3.mp4",
+      "in": 0.5,
+      "out": 4.0,
+      "subject_x": 0.5,
+      "caption": "中午门口又排起队了",
+      "caption_y": 640,
+      "note": "源无音轨，补静音"
+    },
+    {
+      "source": "media/c6.mp4",
+      "in": 1.0,
+      "out": 5.8,
+      "subject_x": 0.3,
+      "caption": "每天上班前都来这里，像回家一样",
+      "caption_y": 150,
+      "keep_speech": true,
+      "note": "王姐原话整句保留"
+    },
+    {
+      "source": "media/c7.mp4",
+      "in": 0.3,
+      "out": 5.8,
+      "subject_x": 0.5,
+      "caption": "一岁啦，许个愿",
+      "caption_y": 420,
+      "note": "蜡烛停顿镜头"
+    },
+    {
+      "source": "media/c8.mp4",
+      "in": 0.0,
+      "out": 8.5,
+      "subject_x": 0.5,
+      "caption": "明天见",
+      "caption_y": 190,
+      "note": "用户指定结尾，最后淡出"
+    }
+  ]
+}

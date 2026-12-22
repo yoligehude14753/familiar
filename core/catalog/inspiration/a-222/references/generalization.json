@@ -1,0 +1,14 @@
+{
+  "id": "a-222",
+  "status": "blocked_not_run",
+  "candidate_root": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/sc-idea-to-spec/generalize/input",
+  "files": [
+    {"name": "周例会纪要.md", "sha256": "96e0c5f3d1228baeae442b027152a8d5ea65e746e68fac0f4a022195bb48bc6c"},
+    {"name": "请求.md", "sha256": "fd5b4ae0769e5036dcf2b4830a3c93a142b17bfb1dad94dedf66214cae81779b"},
+    {"name": "预约登记本-拍照转文字.txt", "sha256": "86f2dd537b732a5009ecd75d1fac681b5f49d317d453e6a04fe3110e36295b78"}
+  ],
+  "permission": "unknown",
+  "permission_basis": "No provenance or license file found directly under generalize. The primary provenance document identifies materials inputs but does not explicitly authorize this second set.",
+  "usage": "Hashed for identification only. Contents not copied, executed, or passed to a model.",
+  "missing": ["Explicit permission and public scope for second-set files", "Actual independent task execution and observable acceptance on both sets", "Familiar integration run"]
+}

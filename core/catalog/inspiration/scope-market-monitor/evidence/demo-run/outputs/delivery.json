@@ -1,0 +1,115 @@
+{
+ "channel": "familiar_session_message",
+ "evaluated_as_of": "2026-11-05T13:10:10+08:00",
+ "alerts": 2,
+ "deliveries": [
+  {
+   "rule_id": "big-move",
+   "symbol": "sz300750",
+   "channel": "familiar_session_message",
+   "mode": "live",
+   "text": "【行情提醒】宁德时代（sz300750）命中「单日涨跌幅超过3%」：abs_change_pct=4.27%（阈值 gte 3.00%）。行情时点 2026-11-05T13:10:03+08:00，取数 2026-11-05T13:10:10+08:00，来源 sina_hq。",
+   "text_sha256": "5823cd40c1424ba9ad84cb6527d28b3a2b11e8ebe228436d34ee77f696ff028c",
+   "prepared_at": "2026-11-05T13:10:16+08:00",
+   "status": "posted_in_session_reply"
+  },
+  {
+   "rule_id": "heavy-turnover",
+   "symbol": "sz300750",
+   "channel": "familiar_session_message",
+   "mode": "live",
+   "text": "【行情提醒】宁德时代（sz300750）命中「当日成交额超过50亿元」：amount=143.48亿元（阈值 gte 50.00亿元）。行情时点 2026-11-05T13:10:03+08:00，取数 2026-11-05T13:10:10+08:00，来源 sina_hq。",
+   "text_sha256": "a73e5bd09fb7a843552e606670bf0de491728c40b183eb826eea609a5c632345",
+   "prepared_at": "2026-11-05T13:10:16+08:00",
+   "status": "posted_in_session_reply"
+  }
+ ],
+ "decisions": [
+  {
+   "rule_id": "big-move",
+   "row": 1,
+   "symbol": "sh600519",
+   "reason": "not_hit",
+   "age_seconds": 5.0
+  },
+  {
+   "rule_id": "big-move",
+   "row": 2,
+   "symbol": "sz000001",
+   "reason": "not_hit",
+   "age_seconds": 7.0
+  },
+  {
+   "rule_id": "big-move",
+   "row": 3,
+   "symbol": "sz300750",
+   "reason": "alert_draft",
+   "age_seconds": 7.0
+  },
+  {
+   "rule_id": "heavy-turnover",
+   "row": 1,
+   "symbol": "sh600519",
+   "reason": "not_hit",
+   "age_seconds": 5.0
+  },
+  {
+   "rule_id": "heavy-turnover",
+   "row": 2,
+   "symbol": "sz000001",
+   "reason": "not_hit",
+   "age_seconds": 7.0
+  },
+  {
+   "rule_id": "heavy-turnover",
+   "row": 3,
+   "symbol": "sz300750",
+   "reason": "alert_draft",
+   "age_seconds": 7.0
+  }
+ ],
+ "quotes": [
+  {
+   "symbol": "sh600519",
+   "name": "贵州茅台",
+   "source": "sina_hq",
+   "as_of": "2026-11-05T13:10:05+08:00",
+   "observed_at": "2026-11-05T13:10:10+08:00",
+   "close": 1443.9,
+   "prev_close": 1446.44,
+   "change_pct": -0.001756,
+   "abs_change_pct": 0.001756,
+   "volume": 3331038.0,
+   "amount": 4811426665.0
+  },
+  {
+   "symbol": "sz000001",
+   "name": "平安银行",
+   "source": "sina_hq",
+   "as_of": "2026-11-05T13:10:03+08:00",
+   "observed_at": "2026-11-05T13:10:10+08:00",
+   "close": 11.62,
+   "prev_close": 11.74,
+   "change_pct": -0.010221,
+   "abs_change_pct": 0.010221,
+   "volume": 84384316.0,
+   "amount": 981388509.28
+  },
+  {
+   "symbol": "sz300750",
+   "name": "宁德时代",
+   "source": "sina_hq",
+   "as_of": "2026-11-05T13:10:03+08:00",
+   "observed_at": "2026-11-05T13:10:10+08:00",
+   "close": 263.69,
+   "prev_close": 252.88,
+   "change_pct": 0.042748,
+   "abs_change_pct": 0.042748,
+   "volume": 53992035.0,
+   "amount": 14347700072.99
+  }
+ ],
+ "quotes_sha256": "b56ab82d1f24717d99be2c8d5879f9b59f1f02d94cd35146d3163ca810bf87d8",
+ "external_send": false,
+ "orders_placed": false
+}

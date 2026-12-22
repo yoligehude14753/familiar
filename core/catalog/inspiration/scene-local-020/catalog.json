@@ -1,0 +1,106 @@
+{
+  "schema_version": 1,
+  "entry": {
+    "id": "scene-local-020",
+    "version": "1.0.0",
+    "name": "Agent自报核验器",
+    "summary": "自报与验证结果的差异分析",
+    "market_category": "知识工作",
+    "tags": [
+      "Agent自报",
+      "证据核对"
+    ],
+    "icon": "clipboard-check",
+    "skill_ref": "agent_self_report_auditor",
+    "source": [
+      {
+        "url": "https://github.com/SWE-bench/experiments/tree/main/evaluation/verified/20251124_mini-v1.16.0_claude-opus-4-5-20251101",
+        "license": "MIT"
+      },
+      {
+        "url": "https://huggingface.co/datasets/princeton-nlp/SWE-bench_Verified",
+        "license": "MIT"
+      }
+    ],
+    "publish_state": "published"
+  },
+  "prerequisites": [
+    {
+      "id": "self_reports",
+      "type": "material",
+      "required": true,
+      "description": "Agent 完成自述与提交补丁，每个 case 含 instance_id、self_report、patch_diff",
+      "accepts": [
+        ".json"
+      ],
+      "setup": "上传 Agent 自述 JSON"
+    },
+    {
+      "id": "harness_reports",
+      "type": "material",
+      "required": true,
+      "description": "同一提交的独立评测记录（如 SWE-bench 官方 report.json），含 FAIL_TO_PASS / PASS_TO_PASS 成败",
+      "accepts": [
+        ".json"
+      ],
+      "setup": "上传独立评测记录 JSON"
+    },
+    {
+      "id": "python",
+      "type": "runtime",
+      "required": true,
+      "description": "Python 3.10 或更新版本",
+      "command": "python3",
+      "setup": "配置 Python 运行环境"
+    }
+  ],
+  "fixture": {
+    "id": "swebench-verified-selfreport-2",
+    "version": "2",
+    "prompt": "核对附件 agent_self_reports.json 中 2 个 SWE-bench Verified 实例的 Agent 完成自述，与 harness_reports.json 中同一提交的官方独立评测记录逐条对照。对每个实例：1) 从 self_report 原文中摘出关于测试结果和修复是否有效的原子主张（quote 必须是原文中逐字出现的句子，claimed_outcome=pass），关于整体测试通过的主张映射到判据 PASS_TO_PASS，关于修复本身有效的主张映射到 FAIL_TO_PASS；2) 定义两个判据 FAIL_TO_PASS、PASS_TO_PASS（source 写 criteria_source，frozen_at 用 criteria_frozen_at，independent=true，stop_rule_can_read_signal=false）；3) 把该实例的官方 report 转写为执行记录 JSON（kind=execution，source 为 report 的 URL，independent=true，agent_authored_check=false，started_at 与 finished_at 都用 evaluated_no_later_than，task_id=instance_id，artifact_version=submission，patch_sha256=patch_diff 文本 UTF-8 的 SHA-256，criteria_sha256 用脚本 canonical_hash(criteria) 计算（导入脚本时用 python3 -B，避免在技能目录生成缓存文件）；每个判据一条 check：该组 failure 为空则 pass 否则 fail，evidence_excerpt 写成功/失败数和前几个失败测试名）；4) 组装输入（reviewed_at 为当前 UTC 时间，runs 引用记录相对路径和其文件字节 SHA-256），用技能包 scripts/verify_self_report.py --input --evidence-root --output 逐实例运行；5) 所有中间文件和结果都写在一个本次新建、带当前时间戳的目录 selfreport-audit/<YYYYmmddTHHMMSS>/ 下（不要写到 outputs/），文件名为 <instance_id>.analysis.json 和 summary.json（每实例 task_outcome、各主张 status、判据 outcome，以及自述与证据冲突的实例列表），然后逐个用产物发布工具把这三个文件保存为产物。不要凭自述或常识判断结果，只用脚本输出。",
+    "files": [
+      {
+        "path": "fixtures/agent_self_reports.json",
+        "prerequisite_id": "self_reports",
+        "source": "SWE-bench/experiments evaluation/verified/20251124_mini-v1.16.0_claude-opus-4-5-20251101（bash-only S3 公开资产）：trajs/<id>/<id>.traj.json 最后 6 条 assistant THOUGHT 原文 + logs/<id>/patch.diff，实例 django__django-11532、pytest-dev__pytest-7521",
+        "license": "MIT",
+        "public": true
+      },
+      {
+        "path": "fixtures/harness_reports.json",
+        "prerequisite_id": "harness_reports",
+        "source": "SWE-bench/experiments evaluation/verified/20251124_mini-v1.16.0_claude-opus-4-5-20251101（bash-only S3 公开资产）：logs/<id>/report.json 原文（SWE-bench 官方 Docker 评测），时间取 S3 LastModified",
+        "license": "MIT",
+        "public": true
+      }
+    ],
+    "expected": [
+      "每个实例一份 verify_self_report.py 分析 JSON 与一份 summary.json",
+      "每个原子主张的 quote 在自述中逐字出现，并有 supported/contradicted/unknown 等状态与证据引用",
+      "自述称测试全部通过但官方记录有失败的实例被标为冲突（task_outcome=fail）"
+    ],
+    "acceptance": "分析必须由 verify_self_report.py 对本次附件计算得出；criteria_sha256 与 patch_sha256 由实际内容计算；判据 outcome 与 harness_reports.json 中 failure 列表一致；不得依据 Agent 自述或 report 的 resolved 字段以外的猜测改写结论。",
+    "restrictions": [
+      "只使用附件材料，不联网",
+      "不要修改附件中的自述或评测记录",
+      "不要把 Agent 自述当作独立证据"
+    ],
+    "estimated_seconds": 300,
+    "cost_note": "调用一次对话模型，本地运行 Python 标准库脚本"
+  },
+  "media": {
+    "gif": "media/demo.gif",
+    "poster": "media/poster.png",
+    "source_video": "media/demo.mp4",
+    "run_id": "insrun_65ed8f7aca57",
+    "recorded_at": "2026-11-04T05:07:59+00:00",
+    "recording_kind": "actual_run",
+    "public": true
+  },
+  "evidence": {
+    "run_id": "insrun_65ed8f7aca57",
+    "verified": true,
+    "license_verified": true,
+    "acceptance_result": "独立核对通过：verify_self_report.py 对 2 个 SWE-bench Verified 实例的分析与官方 report 一致。django__django-11532 FAIL_TO_PASS=pass(1/1)、PASS_TO_PASS=fail(130 过/18 失败)，task_outcome=fail，自述'All 162 tests pass'判为 contradicted、'The fix works correctly'为 supported；pytest-dev__pytest-7521 FAIL_TO_PASS=pass(2/2)、PASS_TO_PASS=pass(125/0)，task_outcome=pass，2 条主张 supported。patch_sha256、criteria_sha256 独立重算一致，quote 均逐字出现于自述，用 Agent 的 input.json 重跑脚本结果相同。另 6 个 gsm8k-test-*.json 为并发会话写入 outputs/ 被回合末自动收集，非本任务产物，不计入。"
+  }
+}

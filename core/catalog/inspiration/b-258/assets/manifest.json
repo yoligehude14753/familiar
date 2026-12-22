@@ -1,0 +1,141 @@
+{
+  "assets": [],
+  "excluded_assets": [
+    {
+      "source": "wb-bedtime-story/materials/child-profile.md",
+      "permission_status": "internal-only",
+      "purpose": "historical input and method reference only",
+      "transformations": [],
+      "public_status": "excluded",
+      "reason": "Source provenance declares internal use only. No public redistribution authorization."
+    },
+    {
+      "source": "wb-bedtime-story/materials/schedule.md",
+      "permission_status": "internal-only",
+      "purpose": "historical input and method reference only",
+      "transformations": [],
+      "public_status": "excluded",
+      "reason": "Source provenance declares internal use only. No public redistribution authorization."
+    },
+    {
+      "source": "wb-bedtime-story/materials/story-log.csv",
+      "permission_status": "internal-only",
+      "purpose": "historical input and method reference only",
+      "transformations": [],
+      "public_status": "excluded",
+      "reason": "Source provenance declares internal use only, including its fictional historical rows."
+    },
+    {
+      "source": "wb-bedtime-story/output/bedtime.cron",
+      "permission_status": "unknown",
+      "purpose": "historical output-format reference only",
+      "transformations": [],
+      "public_status": "excluded",
+      "reason": "Historical schedule output has no explicit redistribution clearance."
+    },
+    {
+      "source": "wb-bedtime-story/output/check.md",
+      "permission_status": "unknown",
+      "purpose": "historical acceptance-method reference only",
+      "transformations": [],
+      "public_status": "excluded",
+      "reason": "Historical result is not this package's validation evidence and has no explicit redistribution clearance."
+    },
+    {
+      "source": "wb-bedtime-story/output/story-log.csv",
+      "permission_status": "unknown",
+      "purpose": "historical output-format reference only",
+      "transformations": [],
+      "public_status": "excluded",
+      "reason": "Historical output contains story summaries and has no explicit redistribution clearance."
+    },
+    {
+      "source": "wb-bedtime-story/output/task.md",
+      "permission_status": "unknown",
+      "purpose": "historical workflow reference only",
+      "transformations": [],
+      "public_status": "excluded",
+      "reason": "Historical task document includes internal paths and has no explicit redistribution clearance."
+    },
+    {
+      "source": "wb-bedtime-story/output/stories",
+      "permission_status": "unknown",
+      "purpose": "historical story outputs",
+      "transformations": [],
+      "public_status": "excluded",
+      "reason": "Historical story text was not cleared for redistribution."
+    },
+    {
+      "source": "wb-bedtime-story/output/audio",
+      "permission_status": "unknown",
+      "purpose": "historical narration outputs",
+      "transformations": [],
+      "public_status": "excluded",
+      "reason": "Historical audio is internal demo material; no redistribution authorization for the generated files or voice use was supplied."
+    },
+    {
+      "source": "wb-bedtime-story/quality.md",
+      "permission_status": "unknown",
+      "purpose": "historical quality-method reference only",
+      "transformations": [],
+      "public_status": "excluded",
+      "reason": "Historical test assertions do not prove this package and the record has no explicit public clearance."
+    },
+    {
+      "source": "wb-bedtime-story/verify.md",
+      "permission_status": "unknown",
+      "purpose": "historical verification-method reference only",
+      "transformations": [],
+      "public_status": "excluded",
+      "reason": "Historical result is not this package's verification evidence and has no explicit redistribution clearance."
+    },
+    {
+      "source": "wb-bedtime-story/run.md",
+      "permission_status": "unknown",
+      "purpose": "historical run-method reference only",
+      "transformations": [],
+      "public_status": "excluded",
+      "reason": "Historical run notes have no explicit redistribution clearance and are not evidence of this package's execution."
+    },
+    {
+      "source": "wb-bedtime-story/preview/demo.gif",
+      "permission_status": "unknown",
+      "purpose": "historical preview, not current run evidence",
+      "transformations": [],
+      "public_status": "excluded",
+      "reason": "Generated preview rather than continuous runtime recording; source materials are not cleared."
+    },
+    {
+      "source": "wb-bedtime-story/output/_scripts/run_night.py",
+      "permission_status": "unknown",
+      "purpose": "behavior inspected for adaptation only",
+      "transformations": [],
+      "public_status": "excluded",
+      "reason": "Source code redistribution license is not established. The local adapter is independently written."
+    },
+    {
+      "source": "wb-bedtime-story/output/_scripts/check.py",
+      "permission_status": "unknown",
+      "purpose": "acceptance behavior inspected for adaptation only",
+      "transformations": [],
+      "public_status": "excluded",
+      "reason": "Source code redistribution license is not established. The local adapter is independently written."
+    },
+    {
+      "source": "wb-bedtime-story/generalize/input/memo-ocr.txt",
+      "permission_status": "unknown",
+      "purpose": "not used; privacy and provenance boundary",
+      "transformations": [],
+      "public_status": "excluded",
+      "reason": "Child and family details have unverified source and redistribution permission."
+    },
+    {
+      "source": "wb-bedtime-story/generalize/input/parent-chat.txt",
+      "permission_status": "unknown",
+      "purpose": "not used; privacy and provenance boundary",
+      "transformations": [],
+      "public_status": "excluded",
+      "reason": "Child and family details have unverified source and redistribution permission."
+    }
+  ]
+}

@@ -1,0 +1,5 @@
+{"t": "meta", "session_id": "sess_02", "title": "测试环境排错", "kind": "main", "started_at": "2026-12-11T11:20:00+08:00", "ended_at": "2026-12-11T11:58:00+08:00", "visibility": "private", "owner": "mem_zhangsan", "model": {"id": "m_default", "profile": "default"}, "iteration": null}
+{"t": "msg", "seq": 1, "role": "user", "at": "2026-12-11T11:20:00+08:00", "text": "测试环境 401，帮我看看怎么连"}
+{"t": "tool", "seq": 2, "name": "exec.run", "args": {"cmd": "psql -h 10.20.30.41 -U app -d team"}, "result_digest": "sha256:1a2b3c4d5e6f7081", "ok": true, "at": "2026-12-11T11:20:00+08:00"}
+{"t": "msg", "seq": 3, "role": "assistant", "at": "2026-12-11T11:20:00+08:00", "text": "排错记录：\n1. 连接测试环境的 API 用 API_KEY=sk-live-7f3c91ab44de10c8b2e0f5a1 调用，报 401。\n2. 同事给了内网库密码：内网密码: Passw0rd!db2026，改了 charset 后正常。\n3. 结论：走内网直连，别用公网网关。\n"}
+{"t": "end", "reason": "turn_done", "tokens": {"in": 3120, "out": 640}}

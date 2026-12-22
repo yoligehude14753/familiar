@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title data-t="title">买一台云主机给 Familiar 用</title>
+<meta name="description" content="Familiar 要在一台一直开着的机器上运行。没有自己的服务器时，买一台云主机就行：要什么配置、买好之后怎么让 Familiar 装上去。">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Familiar">
+<meta property="og:title" content="买一台云主机给 Familiar 用">
+<meta property="og:image" content="https://familiar.yoliyoli.uk/_site/og.png?v=mili">
+<meta property="og:url" content="https://familiar.yoliyoli.uk/hosting">
+<meta name="theme-color" content="#fffaf2">
+<link rel="icon" href="/_site/icon.png?v=mili">
+<link rel="apple-touch-icon" href="/_site/icon.png?v=mili">
+<link rel="stylesheet" href="/_site/site.css?v=mili">
+<script>
+window.FAMILIAR_T = {
+  zh: {
+    title: '买一台云主机给 Familiar 用',
+    h1: '买一台云主机给 Familiar 用',
+    lead: 'Familiar 要在一台一直开着的机器上运行：你的聊天、记忆和要它替你做的事都在那台机器上。没有自己的服务器时，买一台云主机就行，不需要懂运维。',
+    sec_spec: '要什么样的',
+    spec_os_ttl: '系统', spec_os_sub: '64 位 Linux，Ubuntu 22.04 / 24.04 或 Debian 12 最省事。',
+    spec_size_ttl: '配置', spec_size_sub: '最少 2 核、4 GB 内存、20 GB 硬盘；要用云电脑浏览器办事的话，内存再给多一点更稳。',
+    spec_gpu_ttl: '显卡', spec_gpu_sub: '没有也行：模型可以用你填的 API，或朋友分享的算力链接。有 NVIDIA 显卡的话，Familiar 会帮你在上面装本机模型。',
+    spec_net_ttl: '网络', spec_net_sub: '能访问外网就行，不用开放任何端口、不用买域名：App 经 Familiar 通道连它。',
+    spec_login_ttl: '登录方式', spec_login_sub: '记下它的公网 IP、ssh 用户名（常见是 root 或 ubuntu）和密码；有 sudo 权限的账号最好。',
+    sec_next: '买好之后',
+    next_html: '回到 Familiar，选「接上我的服务器」，填上 ssh 地址（例如 <b>root@203.0.113.10</b>）和密码，Familiar 会把自己装上去并连好，大约几分钟。',
+    next_ai_html: '也可以让电脑上的 AI 助手帮你装：<a href="/download">下载页</a>上有「复制给 AI 助手」。',
+    sec_note: '注意',
+    note_html: '云主机按月或按量收费，费用由你和云主机提供方结算，Familiar 不经手。不用了记得在云主机提供方那边释放或退订。',
+    foot_html: 'Familiar · <a href="/download">下载</a> · <a href="/s">收到算力链接？</a>'
+  },
+  en: {
+    title: 'Get a cloud server for Familiar',
+    h1: 'Get a cloud server for Familiar',
+    lead: 'Familiar needs a machine that stays on to run on: your chats, memory and the things you ask it to do live on that machine. If you don’t have a server, rent a cloud server. No ops experience needed.',
+    sec_spec: 'What to get',
+    spec_os_ttl: 'System', spec_os_sub: '64-bit Linux. Ubuntu 22.04 / 24.04 or Debian 12 is easiest.',
+    spec_size_ttl: 'Size', spec_size_sub: 'At least 2 CPU cores, 4 GB RAM, 20 GB disk; add more RAM if you use the cloud browser.',
+    spec_gpu_ttl: 'GPU', spec_gpu_sub: 'Optional: models can come from an API you add or a compute link a friend shares. With an NVIDIA GPU, Familiar can install a local model on it.',
+    spec_net_ttl: 'Network', spec_net_sub: 'It just needs internet access. No open ports or domain needed: the app reaches it through the Familiar channel.',
+    spec_login_ttl: 'Login', spec_login_sub: 'Note its public IP, ssh user (often root or ubuntu) and password. An account with sudo is best.',
+    sec_next: 'After you buy it',
+    next_html: 'Go back to Familiar, choose “Connect my server”, enter the ssh address (for example <b>root@203.0.113.10</b>) and password. Familiar installs itself there and connects in a few minutes.',
+    next_ai_html: 'Or let an AI assistant on your computer do it: the <a href="/download">download page</a> has “Copy for AI assistant”.',
+    sec_note: 'Note',
+    note_html: 'Cloud servers are billed monthly or by usage, between you and the provider; Familiar doesn’t handle payment. When you stop using it, release it at your provider.',
+    foot_html: 'Familiar · <a href="/download">Download</a> · <a href="/s">Got a compute link?</a>'
+  }
+}
+</script>
+</head>
+<body>
+<div class="wrap">
+  <div class="brand"><img class="brand-icon" src="/_site/icon.png?v=mili" alt="mili" width="40" height="40"><img class="brand-logo" src="/_site/logo.svg" alt="Familiar" width="102" height="22"><a class="lang" id="langToggle" href="?lang=en">English</a></div>
+  <h1 data-t="h1"></h1>
+  <p class="lead" data-t="lead"></p>
+
+  <h2 data-t="sec_spec"></h2>
+  <div class="card"><div class="ttl" data-t="spec_os_ttl"></div><p class="sub" data-t="spec_os_sub"></p></div>
+  <div class="card"><div class="ttl" data-t="spec_size_ttl"></div><p class="sub" data-t="spec_size_sub"></p></div>
+  <div class="card"><div class="ttl" data-t="spec_gpu_ttl"></div><p class="sub" data-t="spec_gpu_sub"></p></div>
+  <div class="card"><div class="ttl" data-t="spec_net_ttl"></div><p class="sub" data-t="spec_net_sub"></p></div>
+  <div class="card"><div class="ttl" data-t="spec_login_ttl"></div><p class="sub" data-t="spec_login_sub"></p></div>
+
+  <h2 data-t="sec_next"></h2>
+  <p class="body" data-t-html="next_html"></p>
+  <p class="body" data-t-html="next_ai_html"></p>
+
+  <h2 data-t="sec_note"></h2>
+  <p class="body" data-t-html="note_html"></p>
+
+  <div class="foot" data-t-html="foot_html"></div>
+</div>
+<script src="/_site/identity.js"></script>
+<script src="/_site/site.js"></script>
+<script>
+(() => {
+  const P = window.FAMILIAR
+  P.applyText()
+  const tg = document.getElementById('langToggle')
+  tg.textContent = P.lang === 'zh' ? 'English' : '中文'; tg.href = P.langHref(P.lang === 'zh' ? 'en' : 'zh')
+})()
+</script>
+</body>
+</html>

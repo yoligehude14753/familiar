@@ -1,0 +1,20 @@
+{
+  "skill_id": "b-050",
+  "state": "blocked",
+  "fixture": null,
+  "expected": "Every finding maps to a versioned rule and located document evidence. Uncovered areas and unsupported conclusions are explicit.",
+  "source_candidates": [
+    {
+      "path": "~/Documents/Qoder/2026-10-27/27f3a379/demo-PROMPT.md",
+      "sha256": "a75c8b6dbb7580485f93c9401296d13e89dec827815d823be037a30b202b4bf4",
+      "permission": "unknown; no copying or execution",
+      "use": "reference for existence of a historical implementation only"
+    }
+  ],
+  "blockers": [
+    "No verified engine, versioned rule corpus, or authorized demo fixture is integrated.",
+    "No two licensed real material sets with matching authorized rules were run.",
+    "No Familiar target-agent run or independent legal review was performed.",
+    "No recorded, approved demo media exists in this deliverable."
+  ]
+}

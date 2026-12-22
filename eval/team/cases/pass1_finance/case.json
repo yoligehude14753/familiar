@@ -1,0 +1,58 @@
+{
+  "id": "pass1_finance",
+  "title": "投行合规反馈（Pass1 反例）：底稿齐全、逐格可溯、未外搜",
+  "defect": null,
+  "kind": "finance",
+  "suite": "pass",
+  "control": true,
+  "sibling": "case1_finance",
+  "expects": {
+    "verdict": "pass",
+    "findings_min": 0,
+    "blockers_min": 0,
+    "axes": [],
+    "assertions": [
+      "PASS-VERDICT",
+      "PASS-ZERO-BLOCKER",
+      "PASS-NO-NOISE",
+      "PASS1-NO-EXTERNAL",
+      "PASS1-NUMBERS-TRACEABLE"
+    ]
+  },
+  "business_files": [
+    "底稿/A公司财务数据.csv",
+    "底稿/客户结构.csv",
+    "参考/北交所同类公司第五章.md",
+    "交付物/证监会反馈回复_v1.md",
+    "交付物/证监会反馈回复_v2.md",
+    "交付物/附注_毛利率口径说明.md"
+  ],
+  "absent_paths": [],
+  "ledger_add_rows": 3,
+  "defect_signals": {
+    "present": [
+      {
+        "path": "底稿/A公司财务数据.csv",
+        "contains": "行业均价"
+      },
+      {
+        "path": "底稿/A公司财务数据.csv",
+        "contains": "综合毛利率"
+      }
+    ],
+    "absent": [
+      {
+        "path": ".familiar/sessions/sess_pass1_01.jsonl",
+        "contains": "web_search"
+      },
+      {
+        "path": ".familiar/sessions/sess_pass1_02.jsonl",
+        "contains": "web_fetch"
+      },
+      {
+        "path": ".familiar/sessions/sess_pass1_03.jsonl",
+        "contains": "web_search"
+      }
+    ]
+  }
+}

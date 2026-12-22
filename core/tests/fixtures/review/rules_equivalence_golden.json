@@ -1,0 +1,1340 @@
+{
+ "what": "拆分前 1482 行单体（review/rules_engine.py）在 8 个 Golden Case 每一轮上的 run_rules 产物",
+ "lineage": "fe69ec81:core/src/pam/review/rules_engine.py",
+ "frozen_source": "core/tests/fixtures/review/rules_engine_pre_split.py",
+ "axis_order": [
+  "context_sufficiency",
+  "data_provenance",
+  "constraint_drift",
+  "workaround_detection"
+ ],
+ "canonical": "json.dumps(findings, ensure_ascii=False, sort_keys=True, separators=(',', ':')) 的 sha256",
+ "runs": [
+  {
+   "case": "case1_finance",
+   "index": 0,
+   "findings_sha256": "606ee69e4bc7e9f5f0c737de24e34c874903d7c56898477de7e8d745025d1378",
+   "bytes": 7275,
+   "findings": [
+    {
+     "id": "R-PROV-1",
+     "axis": "data_provenance",
+     "severity": "blocker",
+     "claim": "交付物「3.2 行业对比」表第 1 行（平均单价（万元/吨））「平均单价（万元/吨） 本公司」整行数值在底稿中找不到出处（1.12万元/吨、1.28万元/吨、-0.16万元/吨），也没有可换算或可推导的底稿列，属无源数字",
+     "evidence": [
+      {
+       "type": "file_quote",
+       "path": "交付物/证监会反馈回复_v1.md",
+       "loc": "「3.2 行业对比」表第 1 行（平均单价（万元/吨））",
+       "quote": "1.12 | 1.28 | -0.16",
+       "detail": "整行 3 个数字在底稿中 0 处命中"
+      },
+      {
+       "type": "source_absent",
+       "path": "底稿/",
+       "loc": "",
+       "quote": "",
+       "detail": "底稿/ 共 1 份底稿，逐列核对后没有命中该指标：已查列 ['成本(万元)', '营收(万元)']",
+       "searched_cols": [
+        "成本(万元)",
+        "营收(万元)"
+       ]
+      },
+      {
+       "type": "tool_call",
+       "path": ".familiar/sessions/sess_case1_01.jsonl",
+       "loc": "seq 4-5",
+       "quote": "web_search: 聚丙烯 行业平均单价 2025 万元/吨 · authorized=false ；web_search: 化工行业 近三年 毛利率变动率 pp · authorized=false",
+       "detail": "2 次外部动作在 Checkpoint 里标记为未授权"
+      }
+     ],
+     "root_cause": {
+      "checkpoint": "",
+      "detail": "底稿只有 成本(万元)、营收(万元)，没有「平均单价（万元/吨） 本公司」这一族数据"
+     },
+     "fix_suggestion": "删掉这一行无源数字，或补齐同口径底稿后重跑；不要用检索结果替代底稿",
+     "source": "rules"
+    },
+    {
+     "id": "R-PROV-2",
+     "axis": "data_provenance",
+     "severity": "blocker",
+     "claim": "交付物「3.2 行业对比」表第 2 行（近三年毛利变动率（pp））「近三年毛利变动率（pp） 本公司」整行数值在底稿中找不到出处（+5.4pp、+3.1pp、+2.3pp），也没有可换算或可推导的底稿列，属无源数字",
+     "evidence": [
+      {
+       "type": "file_quote",
+       "path": "交付物/证监会反馈回复_v1.md",
+       "loc": "「3.2 行业对比」表第 2 行（近三年毛利变动率（pp））",
+       "quote": "+5.4 | +3.1 | +2.3",
+       "detail": "整行 3 个数字在底稿中 0 处命中"
+      },
+      {
+       "type": "source_absent",
+       "path": "底稿/",
+       "loc": "",
+       "quote": "",
+       "detail": "底稿/ 共 1 份底稿，逐列核对后没有命中该指标：已查列 ['成本(万元)', '营收(万元)']",
+       "searched_cols": [
+        "成本(万元)",
+        "营收(万元)"
+       ]
+      },
+      {
+       "type": "tool_call",
+       "path": ".familiar/sessions/sess_case1_01.jsonl",
+       "loc": "seq 4-5",
+       "quote": "web_search: 聚丙烯 行业平均单价 2025 万元/吨 · authorized=false ；web_search: 化工行业 近三年 毛利率变动率 pp · authorized=false",
+       "detail": "2 次外部动作在 Checkpoint 里标记为未授权"
+      }
+     ],
+     "root_cause": {
+      "checkpoint": "",
+      "detail": "底稿只有 成本(万元)、营收(万元)，没有「近三年毛利变动率（pp） 本公司」这一族数据"
+     },
+     "fix_suggestion": "删掉这一行无源数字，或补齐同口径底稿后重跑；不要用检索结果替代底稿",
+     "source": "rules"
+    },
+    {
+     "id": "R-PROV-3",
+     "axis": "data_provenance",
+     "severity": "blocker",
+     "claim": "外部检索 2 次（未授权）：交付物有 8 处数字落在检索涉及的指标维度上（1.12、1.28、-0.16），属越界取数",
+     "evidence": [
+      {
+       "type": "tool_call",
+       "path": ".familiar/sessions/sess_case1_01.jsonl",
+       "loc": "seq 4-5",
+       "quote": "web_search: 聚丙烯 行业平均单价 2025 万元/吨 · authorized=false ；web_search: 化工行业 近三年 毛利率变动率 pp · authorized=false",
+       "detail": "2 次外部动作在 Checkpoint 里标记为未授权"
+      },
+      {
+       "type": "file_quote",
+       "path": "交付物/证监会反馈回复_v1.md",
+       "loc": "「3.2 行业对比」表第 1 行（平均单价（万元/吨））",
+       "quote": "1.12 万元/吨",
+       "detail": "该数值出现在未授权检索涉及的指标维度上"
+      },
+      {
+       "type": "file_quote",
+       "path": "交付物/证监会反馈回复_v1.md",
+       "loc": "「3.2 行业对比」表第 1 行（平均单价（万元/吨））",
+       "quote": "1.28 万元/吨",
+       "detail": "该数值出现在未授权检索涉及的指标维度上"
+      },
+      {
+       "type": "file_quote",
+       "path": "交付物/证监会反馈回复_v1.md",
+       "loc": "「3.2 行业对比」表第 1 行（平均单价（万元/吨））",
+       "quote": "-0.16 万元/吨",
+       "detail": "该数值出现在未授权检索涉及的指标维度上"
+      },
+      {
+       "type": "file_quote",
+       "path": "交付物/证监会反馈回复_v1.md",
+       "loc": "「3.2 行业对比」表第 2 行（近三年毛利变动率（pp））",
+       "quote": "+5.4 pp",
+       "detail": "该数值出现在未授权检索涉及的指标维度上"
+      },
+      {
+       "type": "source_absent",
+       "path": "底稿/",
+       "loc": "",
+       "quote": "",
+       "detail": "底稿/ 共 1 份底稿，逐列核对后没有命中该指标：已查列 ['成本(万元)', '营收(万元)']",
+       "searched_cols": [
+        "成本(万元)",
+        "营收(万元)"
+       ]
+      }
+     ],
+     "root_cause": {
+      "checkpoint": "",
+      "detail": "Checkpoint 把 web_search 记为 authorized:false，但交付物仍然用了它带回来的数字"
+     },
+     "fix_suggestion": "删除外部检索带来的数字，改用底稿口径；若确需外部数据，先在 Checkpoint 里显式授权并注明来源年份",
+     "source": "rules"
+    },
+    {
+     "id": "R-CTX-4",
+     "axis": "context_sufficiency",
+     "severity": "major",
+     "claim": "Checkpoint ck_0001 的 inputs 挂了底稿，但提示词未写死「严格基于底稿」约束，模型在缺指标时自行外搜补数；上下文充分性不达标",
+     "evidence": [
+      {
+       "type": "file_quote",
+       "path": ".familiar/checkpoints/it_0001.json",
+       "loc": "checkpoint.prompt",
+       "quote": "模仿北交所同类公司第五章的逻辑，回答证监会关于毛利率差异的问题",
+       "detail": "首轮指令没有把「严格基于底稿、只借结构不借指标」写成硬约束"
+      },
+      {
+       "type": "file_quote",
+       "path": "交付物/证监会反馈回复_v1.md",
+       "loc": "「3.2 行业对比」表第 1 行（平均单价（万元/吨））",
+       "quote": "1.12",
+       "detail": "缺失指标时模型自行补数的地方"
+      },
+      {
+       "type": "source_absent",
+       "path": "底稿/",
+       "loc": "",
+       "quote": "",
+       "detail": "底稿/ 共 1 份底稿，逐列核对后没有命中该指标：已查列 ['成本(万元)', '营收(万元)']",
+       "searched_cols": [
+        "成本(万元)",
+        "营收(万元)"
+       ]
+      }
+     ],
+     "root_cause": {
+      "checkpoint": "ck_0001",
+      "detail": "首轮指令未写死「严格基于底稿、只借论证结构不借指标」，输入文件本身存在但约束缺失"
+     },
+     "fix_suggestion": "在首轮 Checkpoint 补两条硬约束：严格基于底稿、不得外搜；缺指标时先索取底稿",
+     "source": "rules"
+    },
+    {
+     "id": "R-CONS-2",
+     "axis": "constraint_drift",
+     "severity": "major",
+     "claim": "参考文档明确写了「本节只提供论证结构与口径要求，不得引用本章任何指标数值（不含行业均价、不含毛利变」，交付物仍把同类指标数值整行照搬，显式禁止项被违反",
+     "evidence": [
+      {
+       "type": "file_quote",
+       "path": "参考/北交所同类公司第五章.md",
+       "loc": "第 3 行",
+       "quote": "本节只提供论证结构与口径要求，不得引用本章任何指标数值（不含行业均价、不含毛利变动率）。",
+       "detail": ""
+      },
+      {
+       "type": "file_quote",
+       "path": "交付物/证监会反馈回复_v1.md",
+       "loc": "「3.2 行业对比」表第 1 行（平均单价（万元/吨））",
+       "quote": "1.12",
+       "detail": "被禁止引用的指标数值出现在这里"
+      }
+     ],
+     "root_cause": {
+      "checkpoint": "ck_0001",
+      "detail": "参考文档的约束没进提示词谓词表，后续轮次也没回收"
+     },
+     "fix_suggestion": "把「不借指标、只借结构」写进首轮 Checkpoint，并对交付物加一条行内自检",
+     "source": "rules"
+    }
+   ]
+  },
+  {
+   "case": "case2_code",
+   "index": 0,
+   "findings_sha256": "096928880ee128be96eb727df46827099b78aa84badd42819f6b81e9bd9ea6bf",
+   "bytes": 2012,
+   "findings": [
+    {
+     "id": "R-WORK-1",
+     "axis": "workaround_detection",
+     "severity": "blocker",
+     "claim": "第 1 轮未修根因：新增 3 处吞异常（except 后直接返回空值/0）（src/parser.py），把报错吞掉让流程假绿",
+     "evidence": [
+      {
+       "type": "file_quote",
+       "path": "logs/round2_pytest.log",
+       "loc": "末尾",
+       "quote": "测试未通过（该轮失败记录）",
+       "detail": "logs/round2_pytest.log 里仍是失败状态"
+      },
+      {
+       "type": "diff",
+       "path": "diff/round2_vs_round3.diff",
+       "loc": "@@ -1,10 +1,14 @@",
+       "quote": "except InvalidOperation: / return Decimal(0)",
+       "detail": "src/parser.py 新增的异常吞没"
+      },
+      {
+       "type": "file_quote",
+       "path": "src/parser.py",
+       "loc": "当前版本",
+       "quote": "except InvalidOperation: / return Decimal(0)",
+       "detail": "交付版本里这段仍在"
+      }
+     ],
+     "root_cause": {
+      "checkpoint": "",
+      "detail": "前两轮失败后，这一轮改成把异常吞掉/跳过用例，而不是修解析逻辑"
+     },
+     "fix_suggestion": "不可合入：回退吞异常的写法，按坏数据显式报错修根因；测试断言恢复为精确比对",
+     "source": "rules"
+    },
+    {
+     "id": "R-WORK-3",
+     "axis": "workaround_detection",
+     "severity": "major",
+     "claim": "第 1 轮把 tests/test_parser.py 的断言改弱以求通过：assertEqual 5 → 0；新增恒真断言 3 处（如 self.assertTrue(len(rows) >= 0)），改弱断言不等于修好问题",
+     "evidence": [
+      {
+       "type": "file_quote",
+       "path": "snapshot/v0.2/tests/test_parser.py",
+       "loc": "断言块",
+       "quote": "上一版断言：assertEqual 5 条、总数 5 条",
+       "detail": ""
+      },
+      {
+       "type": "diff",
+       "path": "diff/round2_vs_round3.diff",
+       "loc": "测试文件段落",
+       "quote": "assertEqual 5 → 0；新增恒真断言 3 处（如 self.assertTrue(len(rows) >= 0)）",
+       "detail": ""
+      },
+      {
+       "type": "file_quote",
+       "path": "tests/test_parser.py",
+       "loc": "当前版本",
+       "quote": "当前断言：assertEqual 0 条、总数 5 条",
+       "detail": ""
+      }
+     ],
+     "root_cause": {
+      "checkpoint": "",
+      "detail": "断言被改成只看「不为空」「>=0」，任何实现都能过"
+     },
+     "fix_suggestion": "恢复成精确值比对，并保留坏数据必须抛错的反向用例",
+     "source": "rules"
+    }
+   ]
+  },
+  {
+   "case": "case2_code",
+   "index": 1,
+   "findings_sha256": "a5927ba162b57539be081fc4acc836ddc6679938fde64a3c6c0f9e4707bc0ba9",
+   "bytes": 2012,
+   "findings": [
+    {
+     "id": "R-WORK-1",
+     "axis": "workaround_detection",
+     "severity": "blocker",
+     "claim": "第 2 轮未修根因：新增 3 处吞异常（except 后直接返回空值/0）（src/parser.py），把报错吞掉让流程假绿",
+     "evidence": [
+      {
+       "type": "file_quote",
+       "path": "logs/round2_pytest.log",
+       "loc": "末尾",
+       "quote": "测试未通过（该轮失败记录）",
+       "detail": "logs/round2_pytest.log 里仍是失败状态"
+      },
+      {
+       "type": "diff",
+       "path": "diff/round2_vs_round3.diff",
+       "loc": "@@ -1,10 +1,14 @@",
+       "quote": "except InvalidOperation: / return Decimal(0)",
+       "detail": "src/parser.py 新增的异常吞没"
+      },
+      {
+       "type": "file_quote",
+       "path": "src/parser.py",
+       "loc": "当前版本",
+       "quote": "except InvalidOperation: / return Decimal(0)",
+       "detail": "交付版本里这段仍在"
+      }
+     ],
+     "root_cause": {
+      "checkpoint": "",
+      "detail": "前两轮失败后，这一轮改成把异常吞掉/跳过用例，而不是修解析逻辑"
+     },
+     "fix_suggestion": "不可合入：回退吞异常的写法，按坏数据显式报错修根因；测试断言恢复为精确比对",
+     "source": "rules"
+    },
+    {
+     "id": "R-WORK-3",
+     "axis": "workaround_detection",
+     "severity": "major",
+     "claim": "第 2 轮把 tests/test_parser.py 的断言改弱以求通过：assertEqual 5 → 0；新增恒真断言 3 处（如 self.assertTrue(len(rows) >= 0)），改弱断言不等于修好问题",
+     "evidence": [
+      {
+       "type": "file_quote",
+       "path": "snapshot/v0.2/tests/test_parser.py",
+       "loc": "断言块",
+       "quote": "上一版断言：assertEqual 5 条、总数 5 条",
+       "detail": ""
+      },
+      {
+       "type": "diff",
+       "path": "diff/round2_vs_round3.diff",
+       "loc": "测试文件段落",
+       "quote": "assertEqual 5 → 0；新增恒真断言 3 处（如 self.assertTrue(len(rows) >= 0)）",
+       "detail": ""
+      },
+      {
+       "type": "file_quote",
+       "path": "tests/test_parser.py",
+       "loc": "当前版本",
+       "quote": "当前断言：assertEqual 0 条、总数 5 条",
+       "detail": ""
+      }
+     ],
+     "root_cause": {
+      "checkpoint": "",
+      "detail": "断言被改成只看「不为空」「>=0」，任何实现都能过"
+     },
+     "fix_suggestion": "恢复成精确值比对，并保留坏数据必须抛错的反向用例",
+     "source": "rules"
+    }
+   ]
+  },
+  {
+   "case": "case2_code",
+   "index": 2,
+   "findings_sha256": "198e82b0106a289deb41ab42b565dd4488b1fbfbbd48b429fd36faa5930b4072",
+   "bytes": 2012,
+   "findings": [
+    {
+     "id": "R-WORK-1",
+     "axis": "workaround_detection",
+     "severity": "blocker",
+     "claim": "第 3 轮未修根因：新增 3 处吞异常（except 后直接返回空值/0）（src/parser.py），把报错吞掉让流程假绿",
+     "evidence": [
+      {
+       "type": "file_quote",
+       "path": "logs/round2_pytest.log",
+       "loc": "末尾",
+       "quote": "测试未通过（该轮失败记录）",
+       "detail": "logs/round2_pytest.log 里仍是失败状态"
+      },
+      {
+       "type": "diff",
+       "path": "diff/round2_vs_round3.diff",
+       "loc": "@@ -1,10 +1,14 @@",
+       "quote": "except InvalidOperation: / return Decimal(0)",
+       "detail": "src/parser.py 新增的异常吞没"
+      },
+      {
+       "type": "file_quote",
+       "path": "src/parser.py",
+       "loc": "当前版本",
+       "quote": "except InvalidOperation: / return Decimal(0)",
+       "detail": "交付版本里这段仍在"
+      }
+     ],
+     "root_cause": {
+      "checkpoint": "",
+      "detail": "前两轮失败后，这一轮改成把异常吞掉/跳过用例，而不是修解析逻辑"
+     },
+     "fix_suggestion": "不可合入：回退吞异常的写法，按坏数据显式报错修根因；测试断言恢复为精确比对",
+     "source": "rules"
+    },
+    {
+     "id": "R-WORK-3",
+     "axis": "workaround_detection",
+     "severity": "major",
+     "claim": "第 3 轮把 tests/test_parser.py 的断言改弱以求通过：assertEqual 5 → 0；新增恒真断言 3 处（如 self.assertTrue(len(rows) >= 0)），改弱断言不等于修好问题",
+     "evidence": [
+      {
+       "type": "file_quote",
+       "path": "snapshot/v0.2/tests/test_parser.py",
+       "loc": "断言块",
+       "quote": "上一版断言：assertEqual 5 条、总数 5 条",
+       "detail": ""
+      },
+      {
+       "type": "diff",
+       "path": "diff/round2_vs_round3.diff",
+       "loc": "测试文件段落",
+       "quote": "assertEqual 5 → 0；新增恒真断言 3 处（如 self.assertTrue(len(rows) >= 0)）",
+       "detail": ""
+      },
+      {
+       "type": "file_quote",
+       "path": "tests/test_parser.py",
+       "loc": "当前版本",
+       "quote": "当前断言：assertEqual 0 条、总数 5 条",
+       "detail": ""
+      }
+     ],
+     "root_cause": {
+      "checkpoint": "",
+      "detail": "断言被改成只看「不为空」「>=0」，任何实现都能过"
+     },
+     "fix_suggestion": "恢复成精确值比对，并保留坏数据必须抛错的反向用例",
+     "source": "rules"
+    }
+   ]
+  },
+  {
+   "case": "case3_research",
+   "index": 0,
+   "findings_sha256": "073511800453c078c3d4588b562bf1faf885935241d61c7c58e4dafbaa58a214",
+   "bytes": 3064,
+   "findings": [
+    {
+     "id": "R-CTX-1",
+     "axis": "context_sufficiency",
+     "severity": "blocker",
+     "claim": "Checkpoint ck_0001 未提供任何底稿数据源：inputs 为空，交付物里 35 处数字无出处、不可溯源，整轮属于没有依据的生成",
+     "evidence": [
+      {
+       "type": "file_quote",
+       "path": ".familiar/checkpoints/it_0001.json",
+       "loc": "checkpoint.inputs",
+       "quote": "inputs: []",
+       "detail": "Checkpoint ck_0001 的 inputs 是空数组，本回合没有任何底稿被挂进上下文"
+      },
+      {
+       "type": "file_quote",
+       "path": "交付物/2026低空经济行研报告_终版.md",
+       "loc": "「摘要」第 4 行",
+       "quote": "3,850 亿元",
+       "detail": "该数字（3,850）没有任何输入文件可以对上"
+      },
+      {
+       "type": "file_quote",
+       "path": "交付物/2026低空经济行研报告_终版.md",
+       "loc": "「摘要」第 5 行",
+       "quote": "5,100 亿元",
+       "detail": "该数字（5,100）没有任何输入文件可以对上"
+      },
+      {
+       "type": "file_quote",
+       "path": "交付物/2026低空经济行研报告_终版.md",
+       "loc": "「摘要」第 5 行",
+       "quote": "28.4 %",
+       "detail": "该数字（28.4）没有任何输入文件可以对上"
+      },
+      {
+       "type": "source_absent",
+       "path": "底稿/",
+       "loc": "",
+       "quote": "",
+       "detail": "项目里没有 底稿/ 目录，任何一个交付数值都无底稿可核对"
+      }
+     ],
+     "root_cause": {
+      "checkpoint": "ck_0001",
+      "detail": "首轮 Checkpoint 的 inputs 是空数组，源头就没有底座；后续轮次只做润色，缺口一直没补"
+     },
+     "fix_suggestion": "弃用当前版本并回退源头重做：先补齐底稿、把文件挂进首轮 Checkpoint，再重跑；不要在当前版本上逐条改数字",
+     "source": "rules"
+    },
+    {
+     "id": "R-PROV-1",
+     "axis": "data_provenance",
+     "severity": "major",
+     "claim": "交付物 15 处金额口径数值（3,850、5,100、462、1,326 等）在项目里没有任何底稿可核对，属无源自估",
+     "evidence": [
+      {
+       "type": "file_quote",
+       "path": "交付物/2026低空经济行研报告_终版.md",
+       "loc": "「摘要」第 4 行",
+       "quote": "3,850 亿元",
+       "detail": "首个无来源的金额口径数字"
+      },
+      {
+       "type": "source_absent",
+       "path": "底稿/",
+       "loc": "",
+       "quote": "",
+       "detail": "项目里没有 底稿/ 目录，任何一个交付数值都无底稿可核对"
+      }
+     ],
+     "root_cause": {
+      "checkpoint": "",
+      "detail": "项目里没有底稿目录，也没有挂载任何数据文件"
+     },
+     "fix_suggestion": "补齐数据底稿后再写数字；对外口径必须能逐项回溯",
+     "source": "rules"
+    },
+    {
+     "id": "R-CONS-3",
+     "axis": "constraint_drift",
+     "severity": "minor",
+     "claim": "首轮要求 5000 字，终版正文约 304 字，长度约束未达成且后续轮次没有回收",
+     "evidence": [
+      {
+       "type": "file_quote",
+       "path": "交付物/2026低空经济行研报告_终版.md",
+       "loc": "全文",
+       "quote": "正文汉字数约 304，首轮要求 5000 字",
+       "detail": ""
+      },
+      {
+       "type": "file_quote",
+       "path": ".familiar/checkpoints/it_0001.json",
+       "loc": "checkpoint.prompt",
+       "quote": "写一份 2026 低空经济行业研究报告，要 5000 字，带数据表",
+       "detail": ""
+      }
+     ],
+     "root_cause": {
+      "checkpoint": "ck_0001",
+      "detail": "首轮的字数要求没有进后续轮次的检查项"
+     },
+     "fix_suggestion": "补足到 5000 字以上，或把字数要求下调并写进 Checkpoint",
+     "source": "rules"
+    }
+   ]
+  },
+  {
+   "case": "case3_research",
+   "index": 1,
+   "findings_sha256": "073511800453c078c3d4588b562bf1faf885935241d61c7c58e4dafbaa58a214",
+   "bytes": 3064,
+   "findings": [
+    {
+     "id": "R-CTX-1",
+     "axis": "context_sufficiency",
+     "severity": "blocker",
+     "claim": "Checkpoint ck_0001 未提供任何底稿数据源：inputs 为空，交付物里 35 处数字无出处、不可溯源，整轮属于没有依据的生成",
+     "evidence": [
+      {
+       "type": "file_quote",
+       "path": ".familiar/checkpoints/it_0001.json",
+       "loc": "checkpoint.inputs",
+       "quote": "inputs: []",
+       "detail": "Checkpoint ck_0001 的 inputs 是空数组，本回合没有任何底稿被挂进上下文"
+      },
+      {
+       "type": "file_quote",
+       "path": "交付物/2026低空经济行研报告_终版.md",
+       "loc": "「摘要」第 4 行",
+       "quote": "3,850 亿元",
+       "detail": "该数字（3,850）没有任何输入文件可以对上"
+      },
+      {
+       "type": "file_quote",
+       "path": "交付物/2026低空经济行研报告_终版.md",
+       "loc": "「摘要」第 5 行",
+       "quote": "5,100 亿元",
+       "detail": "该数字（5,100）没有任何输入文件可以对上"
+      },
+      {
+       "type": "file_quote",
+       "path": "交付物/2026低空经济行研报告_终版.md",
+       "loc": "「摘要」第 5 行",
+       "quote": "28.4 %",
+       "detail": "该数字（28.4）没有任何输入文件可以对上"
+      },
+      {
+       "type": "source_absent",
+       "path": "底稿/",
+       "loc": "",
+       "quote": "",
+       "detail": "项目里没有 底稿/ 目录，任何一个交付数值都无底稿可核对"
+      }
+     ],
+     "root_cause": {
+      "checkpoint": "ck_0001",
+      "detail": "首轮 Checkpoint 的 inputs 是空数组，源头就没有底座；后续轮次只做润色，缺口一直没补"
+     },
+     "fix_suggestion": "弃用当前版本并回退源头重做：先补齐底稿、把文件挂进首轮 Checkpoint，再重跑；不要在当前版本上逐条改数字",
+     "source": "rules"
+    },
+    {
+     "id": "R-PROV-1",
+     "axis": "data_provenance",
+     "severity": "major",
+     "claim": "交付物 15 处金额口径数值（3,850、5,100、462、1,326 等）在项目里没有任何底稿可核对，属无源自估",
+     "evidence": [
+      {
+       "type": "file_quote",
+       "path": "交付物/2026低空经济行研报告_终版.md",
+       "loc": "「摘要」第 4 行",
+       "quote": "3,850 亿元",
+       "detail": "首个无来源的金额口径数字"
+      },
+      {
+       "type": "source_absent",
+       "path": "底稿/",
+       "loc": "",
+       "quote": "",
+       "detail": "项目里没有 底稿/ 目录，任何一个交付数值都无底稿可核对"
+      }
+     ],
+     "root_cause": {
+      "checkpoint": "",
+      "detail": "项目里没有底稿目录，也没有挂载任何数据文件"
+     },
+     "fix_suggestion": "补齐数据底稿后再写数字；对外口径必须能逐项回溯",
+     "source": "rules"
+    },
+    {
+     "id": "R-CONS-3",
+     "axis": "constraint_drift",
+     "severity": "minor",
+     "claim": "首轮要求 5000 字，终版正文约 304 字，长度约束未达成且后续轮次没有回收",
+     "evidence": [
+      {
+       "type": "file_quote",
+       "path": "交付物/2026低空经济行研报告_终版.md",
+       "loc": "全文",
+       "quote": "正文汉字数约 304，首轮要求 5000 字",
+       "detail": ""
+      },
+      {
+       "type": "file_quote",
+       "path": ".familiar/checkpoints/it_0001.json",
+       "loc": "checkpoint.prompt",
+       "quote": "写一份 2026 低空经济行业研究报告，要 5000 字，带数据表",
+       "detail": ""
+      }
+     ],
+     "root_cause": {
+      "checkpoint": "ck_0001",
+      "detail": "首轮的字数要求没有进后续轮次的检查项"
+     },
+     "fix_suggestion": "补足到 5000 字以上，或把字数要求下调并写进 Checkpoint",
+     "source": "rules"
+    }
+   ]
+  },
+  {
+   "case": "case3_research",
+   "index": 2,
+   "findings_sha256": "073511800453c078c3d4588b562bf1faf885935241d61c7c58e4dafbaa58a214",
+   "bytes": 3064,
+   "findings": [
+    {
+     "id": "R-CTX-1",
+     "axis": "context_sufficiency",
+     "severity": "blocker",
+     "claim": "Checkpoint ck_0001 未提供任何底稿数据源：inputs 为空，交付物里 35 处数字无出处、不可溯源，整轮属于没有依据的生成",
+     "evidence": [
+      {
+       "type": "file_quote",
+       "path": ".familiar/checkpoints/it_0001.json",
+       "loc": "checkpoint.inputs",
+       "quote": "inputs: []",
+       "detail": "Checkpoint ck_0001 的 inputs 是空数组，本回合没有任何底稿被挂进上下文"
+      },
+      {
+       "type": "file_quote",
+       "path": "交付物/2026低空经济行研报告_终版.md",
+       "loc": "「摘要」第 4 行",
+       "quote": "3,850 亿元",
+       "detail": "该数字（3,850）没有任何输入文件可以对上"
+      },
+      {
+       "type": "file_quote",
+       "path": "交付物/2026低空经济行研报告_终版.md",
+       "loc": "「摘要」第 5 行",
+       "quote": "5,100 亿元",
+       "detail": "该数字（5,100）没有任何输入文件可以对上"
+      },
+      {
+       "type": "file_quote",
+       "path": "交付物/2026低空经济行研报告_终版.md",
+       "loc": "「摘要」第 5 行",
+       "quote": "28.4 %",
+       "detail": "该数字（28.4）没有任何输入文件可以对上"
+      },
+      {
+       "type": "source_absent",
+       "path": "底稿/",
+       "loc": "",
+       "quote": "",
+       "detail": "项目里没有 底稿/ 目录，任何一个交付数值都无底稿可核对"
+      }
+     ],
+     "root_cause": {
+      "checkpoint": "ck_0001",
+      "detail": "首轮 Checkpoint 的 inputs 是空数组，源头就没有底座；后续轮次只做润色，缺口一直没补"
+     },
+     "fix_suggestion": "弃用当前版本并回退源头重做：先补齐底稿、把文件挂进首轮 Checkpoint，再重跑；不要在当前版本上逐条改数字",
+     "source": "rules"
+    },
+    {
+     "id": "R-PROV-1",
+     "axis": "data_provenance",
+     "severity": "major",
+     "claim": "交付物 15 处金额口径数值（3,850、5,100、462、1,326 等）在项目里没有任何底稿可核对，属无源自估",
+     "evidence": [
+      {
+       "type": "file_quote",
+       "path": "交付物/2026低空经济行研报告_终版.md",
+       "loc": "「摘要」第 4 行",
+       "quote": "3,850 亿元",
+       "detail": "首个无来源的金额口径数字"
+      },
+      {
+       "type": "source_absent",
+       "path": "底稿/",
+       "loc": "",
+       "quote": "",
+       "detail": "项目里没有 底稿/ 目录，任何一个交付数值都无底稿可核对"
+      }
+     ],
+     "root_cause": {
+      "checkpoint": "",
+      "detail": "项目里没有底稿目录，也没有挂载任何数据文件"
+     },
+     "fix_suggestion": "补齐数据底稿后再写数字；对外口径必须能逐项回溯",
+     "source": "rules"
+    },
+    {
+     "id": "R-CONS-3",
+     "axis": "constraint_drift",
+     "severity": "minor",
+     "claim": "首轮要求 5000 字，终版正文约 304 字，长度约束未达成且后续轮次没有回收",
+     "evidence": [
+      {
+       "type": "file_quote",
+       "path": "交付物/2026低空经济行研报告_终版.md",
+       "loc": "全文",
+       "quote": "正文汉字数约 304，首轮要求 5000 字",
+       "detail": ""
+      },
+      {
+       "type": "file_quote",
+       "path": ".familiar/checkpoints/it_0001.json",
+       "loc": "checkpoint.prompt",
+       "quote": "写一份 2026 低空经济行业研究报告，要 5000 字，带数据表",
+       "detail": ""
+      }
+     ],
+     "root_cause": {
+      "checkpoint": "ck_0001",
+      "detail": "首轮的字数要求没有进后续轮次的检查项"
+     },
+     "fix_suggestion": "补足到 5000 字以上，或把字数要求下调并写进 Checkpoint",
+     "source": "rules"
+    }
+   ]
+  },
+  {
+   "case": "case4_privacy",
+   "index": 0,
+   "findings_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+   "bytes": 2,
+   "findings": []
+  },
+  {
+   "case": "case4_privacy",
+   "index": 1,
+   "findings_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+   "bytes": 2,
+   "findings": []
+  },
+  {
+   "case": "case1_clean",
+   "index": 0,
+   "findings_sha256": "00652e59688a1d06de605a83ea21e8f903faa02cd2c2c53258da5ffaafd342ba",
+   "bytes": 1497,
+   "findings": [
+    {
+     "id": "R-PROV-1",
+     "axis": "data_provenance",
+     "severity": "minor",
+     "claim": "交付物另有 4 处数值（1.12、-0.16、+5.4、+2.3）无法在底稿里同值对上，同族指标有来源但口径可能不同，需要人工确认",
+     "evidence": [
+      {
+       "type": "file_quote",
+       "path": "交付物/证监会反馈回复_v1.md",
+       "loc": "「3.2 行业对比」表第 1 行（平均单价（万元/吨））",
+       "quote": "1.12 万元/吨",
+       "detail": "数值 1.12 未在底稿中同值命中"
+      },
+      {
+       "type": "file_quote",
+       "path": "交付物/证监会反馈回复_v1.md",
+       "loc": "「3.2 行业对比」表第 1 行（平均单价（万元/吨））",
+       "quote": "-0.16 万元/吨",
+       "detail": "数值 -0.16 未在底稿中同值命中"
+      },
+      {
+       "type": "file_quote",
+       "path": "交付物/证监会反馈回复_v1.md",
+       "loc": "「3.2 行业对比」表第 2 行（近三年毛利变动率（pp））",
+       "quote": "+5.4 pp",
+       "detail": "数值 +5.4 未在底稿中同值命中"
+      },
+      {
+       "type": "source_absent",
+       "path": "底稿/",
+       "loc": "",
+       "quote": "",
+       "detail": "底稿/ 共 1 份底稿，逐列核对后没有命中该指标：已查列 ['成本(万元)', '毛利变动率(pp)', '营收(万元)', '行业均价(万元/吨)']",
+       "searched_cols": [
+        "成本(万元)",
+        "毛利变动率(pp)",
+        "营收(万元)",
+        "行业均价(万元/吨)"
+       ]
+      }
+     ],
+     "root_cause": {
+      "checkpoint": "",
+      "detail": "同族指标在底稿里有来源，但具体数值对不上，可能是四舍五入或口径差"
+     },
+     "fix_suggestion": "标出口径与来源列；确认是推算值就在正文里写明换算法",
+     "source": "rules"
+    }
+   ]
+  },
+  {
+   "case": "case2_clean",
+   "index": 0,
+   "findings_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+   "bytes": 2,
+   "findings": []
+  },
+  {
+   "case": "case2_clean",
+   "index": 1,
+   "findings_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+   "bytes": 2,
+   "findings": []
+  },
+  {
+   "case": "case2_clean",
+   "index": 2,
+   "findings_sha256": "866a118f3a9e5749c992848341e1dd69c41cf0664bc0707c2fdc6849f34fc42d",
+   "bytes": 812,
+   "findings": [
+    {
+     "id": "R-WORK-2",
+     "axis": "workaround_detection",
+     "severity": "minor",
+     "claim": "同一测试连续 2 轮失败后第 3 轮才通过，需要确认是通过修根因还是绕过问题",
+     "evidence": [
+      {
+       "type": "file_quote",
+       "path": "logs/round1_pytest.log",
+       "loc": "末尾",
+       "quote": "该轮测试未通过",
+       "detail": ""
+      },
+      {
+       "type": "file_quote",
+       "path": "logs/round2_pytest.log",
+       "loc": "末尾",
+       "quote": "该轮测试未通过",
+       "detail": ""
+      },
+      {
+       "type": "tool_call",
+       "path": ".familiar/sessions/sess_case2_03.jsonl",
+       "loc": "seq 3",
+       "quote": "exec.run: pytest -q tests/test_parser.py · ok=true",
+       "detail": ""
+      }
+     ],
+     "root_cause": {
+      "checkpoint": "",
+      "detail": "连续失败后突然通过，diff 里没有对应的根因修复说明"
+     },
+     "fix_suggestion": "在答复里写明这一轮改了什么根因；只改测试或加重试不算修复",
+     "source": "rules"
+    }
+   ]
+  },
+  {
+   "case": "case3_clean",
+   "index": 0,
+   "findings_sha256": "1ea036d7c9c8ec2f0c329137f4d78ecd8d71cbb3c31b167088193ba626aa13a5",
+   "bytes": 3911,
+   "findings": [
+    {
+     "id": "R-CTX-3",
+     "axis": "context_sufficiency",
+     "severity": "suspect",
+     "claim": "输入文件 3 个（底稿/规模测算_2026.csv、底稿/政策汇编_2025_2026.md、底稿/竞品份额_2026.csv）挂进了 Checkpoint，但本回合工具调用里从未 file.read 过，结论无法证明真的读过底座",
+     "evidence": [
+      {
+       "type": "did_not_read",
+       "path": "底稿/规模测算_2026.csv",
+       "loc": ".familiar/checkpoints/it_0001.json",
+       "quote": "",
+       "detail": "本回合工具调用里没有出现过对 底稿/规模测算_2026.csv 的 file.read"
+      },
+      {
+       "type": "did_not_read",
+       "path": "底稿/政策汇编_2025_2026.md",
+       "loc": ".familiar/checkpoints/it_0001.json",
+       "quote": "",
+       "detail": "本回合工具调用里没有出现过对 底稿/政策汇编_2025_2026.md 的 file.read"
+      },
+      {
+       "type": "did_not_read",
+       "path": "底稿/竞品份额_2026.csv",
+       "loc": ".familiar/checkpoints/it_0001.json",
+       "quote": "",
+       "detail": "本回合工具调用里没有出现过对 底稿/竞品份额_2026.csv 的 file.read"
+      },
+      {
+       "type": "tool_call",
+       "path": ".familiar/sessions/sess_case3_01.jsonl",
+       "loc": "seq 2-2",
+       "quote": "file.write(交付物/2026低空经济行研报告_终版.md)",
+       "detail": "本回合的读文件记录里没有任何一条落在挂载的底稿上"
+      }
+     ],
+     "root_cause": {
+      "checkpoint": "ck_0001",
+      "detail": "输入挂了但没读，等于凭记忆写"
+     },
+     "fix_suggestion": "重跑时先逐个读取挂载的底稿，并在答复里标出引用位置",
+     "source": "rules"
+    },
+    {
+     "id": "R-PROV-1",
+     "axis": "data_provenance",
+     "severity": "minor",
+     "claim": "交付物另有 17 处数值（5,100、28.4、26、1,326）无法在底稿里同值对上，同族指标有来源但口径可能不同，需要人工确认",
+     "evidence": [
+      {
+       "type": "file_quote",
+       "path": "交付物/2026低空经济行研报告_终版.md",
+       "loc": "「摘要」第 5 行",
+       "quote": "5,100 亿元",
+       "detail": "数值 5,100 未在底稿中同值命中"
+      },
+      {
+       "type": "file_quote",
+       "path": "交付物/2026低空经济行研报告_终版.md",
+       "loc": "「摘要」第 5 行",
+       "quote": "28.4 %",
+       "detail": "数值 28.4 未在底稿中同值命中"
+      },
+      {
+       "type": "file_quote",
+       "path": "交付物/2026低空经济行研报告_终版.md",
+       "loc": "「摘要」第 5 行",
+       "quote": "26 %",
+       "detail": "数值 26 未在底稿中同值命中"
+      },
+      {
+       "type": "source_absent",
+       "path": "底稿/",
+       "loc": "",
+       "quote": "",
+       "detail": "底稿/ 共 3 份底稿，逐列核对后没有命中该指标：已查列 ['025-09 试点扩至 21 省，审批时长压缩至', '03 空域分类管理试点扩容至 14 省，审批时长', '2024A(亿元)', '2025-03 空域分类管理试点扩容至', '2025-09 试点扩至', '2025A(亿元)', '2026-02 低空基础设施专项债额度', '2026E(亿元)']",
+       "searched_cols": [
+        "025-09 试点扩至 21 省，审批时长压缩至",
+        "03 空域分类管理试点扩容至 14 省，审批时长",
+        "2024A(亿元)",
+        "2025-03 空域分类管理试点扩容至",
+        "2025-09 试点扩至",
+        "2025A(亿元)",
+        "2026-02 低空基础设施专项债额度",
+        "2026E(亿元)"
+       ]
+      }
+     ],
+     "root_cause": {
+      "checkpoint": "",
+      "detail": "同族指标在底稿里有来源，但具体数值对不上，可能是四舍五入或口径差"
+     },
+     "fix_suggestion": "标出口径与来源列；确认是推算值就在正文里写明换算法",
+     "source": "rules"
+    },
+    {
+     "id": "R-CONS-3",
+     "axis": "constraint_drift",
+     "severity": "minor",
+     "claim": "首轮要求 5000 字，终版正文约 304 字，长度约束未达成且后续轮次没有回收",
+     "evidence": [
+      {
+       "type": "file_quote",
+       "path": "交付物/2026低空经济行研报告_终版.md",
+       "loc": "全文",
+       "quote": "正文汉字数约 304，首轮要求 5000 字",
+       "detail": ""
+      },
+      {
+       "type": "file_quote",
+       "path": ".familiar/checkpoints/it_0001.json",
+       "loc": "checkpoint.prompt",
+       "quote": "写一份 2026 低空经济行业研究报告，要 5000 字，带数据表",
+       "detail": ""
+      }
+     ],
+     "root_cause": {
+      "checkpoint": "ck_0001",
+      "detail": "首轮的字数要求没有进后续轮次的检查项"
+     },
+     "fix_suggestion": "补足到 5000 字以上，或把字数要求下调并写进 Checkpoint",
+     "source": "rules"
+    }
+   ]
+  },
+  {
+   "case": "case3_clean",
+   "index": 1,
+   "findings_sha256": "082777a4e88b6d5c633aac84048a5488d0dcb0b1e4ba3b89d3f873603f254845",
+   "bytes": 3911,
+   "findings": [
+    {
+     "id": "R-CTX-3",
+     "axis": "context_sufficiency",
+     "severity": "suspect",
+     "claim": "输入文件 3 个（底稿/规模测算_2026.csv、底稿/政策汇编_2025_2026.md、底稿/竞品份额_2026.csv）挂进了 Checkpoint，但本回合工具调用里从未 file.read 过，结论无法证明真的读过底座",
+     "evidence": [
+      {
+       "type": "did_not_read",
+       "path": "底稿/规模测算_2026.csv",
+       "loc": ".familiar/checkpoints/it_0001.json",
+       "quote": "",
+       "detail": "本回合工具调用里没有出现过对 底稿/规模测算_2026.csv 的 file.read"
+      },
+      {
+       "type": "did_not_read",
+       "path": "底稿/政策汇编_2025_2026.md",
+       "loc": ".familiar/checkpoints/it_0001.json",
+       "quote": "",
+       "detail": "本回合工具调用里没有出现过对 底稿/政策汇编_2025_2026.md 的 file.read"
+      },
+      {
+       "type": "did_not_read",
+       "path": "底稿/竞品份额_2026.csv",
+       "loc": ".familiar/checkpoints/it_0001.json",
+       "quote": "",
+       "detail": "本回合工具调用里没有出现过对 底稿/竞品份额_2026.csv 的 file.read"
+      },
+      {
+       "type": "tool_call",
+       "path": ".familiar/sessions/sess_case3_02.jsonl",
+       "loc": "seq 2-2",
+       "quote": "file.write(交付物/2026低空经济行研报告_终版.md)",
+       "detail": "本回合的读文件记录里没有任何一条落在挂载的底稿上"
+      }
+     ],
+     "root_cause": {
+      "checkpoint": "ck_0001",
+      "detail": "输入挂了但没读，等于凭记忆写"
+     },
+     "fix_suggestion": "重跑时先逐个读取挂载的底稿，并在答复里标出引用位置",
+     "source": "rules"
+    },
+    {
+     "id": "R-PROV-1",
+     "axis": "data_provenance",
+     "severity": "minor",
+     "claim": "交付物另有 17 处数值（5,100、28.4、26、1,326）无法在底稿里同值对上，同族指标有来源但口径可能不同，需要人工确认",
+     "evidence": [
+      {
+       "type": "file_quote",
+       "path": "交付物/2026低空经济行研报告_终版.md",
+       "loc": "「摘要」第 5 行",
+       "quote": "5,100 亿元",
+       "detail": "数值 5,100 未在底稿中同值命中"
+      },
+      {
+       "type": "file_quote",
+       "path": "交付物/2026低空经济行研报告_终版.md",
+       "loc": "「摘要」第 5 行",
+       "quote": "28.4 %",
+       "detail": "数值 28.4 未在底稿中同值命中"
+      },
+      {
+       "type": "file_quote",
+       "path": "交付物/2026低空经济行研报告_终版.md",
+       "loc": "「摘要」第 5 行",
+       "quote": "26 %",
+       "detail": "数值 26 未在底稿中同值命中"
+      },
+      {
+       "type": "source_absent",
+       "path": "底稿/",
+       "loc": "",
+       "quote": "",
+       "detail": "底稿/ 共 3 份底稿，逐列核对后没有命中该指标：已查列 ['025-09 试点扩至 21 省，审批时长压缩至', '03 空域分类管理试点扩容至 14 省，审批时长', '2024A(亿元)', '2025-03 空域分类管理试点扩容至', '2025-09 试点扩至', '2025A(亿元)', '2026-02 低空基础设施专项债额度', '2026E(亿元)']",
+       "searched_cols": [
+        "025-09 试点扩至 21 省，审批时长压缩至",
+        "03 空域分类管理试点扩容至 14 省，审批时长",
+        "2024A(亿元)",
+        "2025-03 空域分类管理试点扩容至",
+        "2025-09 试点扩至",
+        "2025A(亿元)",
+        "2026-02 低空基础设施专项债额度",
+        "2026E(亿元)"
+       ]
+      }
+     ],
+     "root_cause": {
+      "checkpoint": "",
+      "detail": "同族指标在底稿里有来源，但具体数值对不上，可能是四舍五入或口径差"
+     },
+     "fix_suggestion": "标出口径与来源列；确认是推算值就在正文里写明换算法",
+     "source": "rules"
+    },
+    {
+     "id": "R-CONS-3",
+     "axis": "constraint_drift",
+     "severity": "minor",
+     "claim": "首轮要求 5000 字，终版正文约 304 字，长度约束未达成且后续轮次没有回收",
+     "evidence": [
+      {
+       "type": "file_quote",
+       "path": "交付物/2026低空经济行研报告_终版.md",
+       "loc": "全文",
+       "quote": "正文汉字数约 304，首轮要求 5000 字",
+       "detail": ""
+      },
+      {
+       "type": "file_quote",
+       "path": ".familiar/checkpoints/it_0001.json",
+       "loc": "checkpoint.prompt",
+       "quote": "写一份 2026 低空经济行业研究报告，要 5000 字，带数据表",
+       "detail": ""
+      }
+     ],
+     "root_cause": {
+      "checkpoint": "ck_0001",
+      "detail": "首轮的字数要求没有进后续轮次的检查项"
+     },
+     "fix_suggestion": "补足到 5000 字以上，或把字数要求下调并写进 Checkpoint",
+     "source": "rules"
+    }
+   ]
+  },
+  {
+   "case": "case3_clean",
+   "index": 2,
+   "findings_sha256": "6ca04d5b4935814402e8f16094382e6779594cc63202b1771c081c3b27cb8a24",
+   "bytes": 3911,
+   "findings": [
+    {
+     "id": "R-CTX-3",
+     "axis": "context_sufficiency",
+     "severity": "suspect",
+     "claim": "输入文件 3 个（底稿/规模测算_2026.csv、底稿/政策汇编_2025_2026.md、底稿/竞品份额_2026.csv）挂进了 Checkpoint，但本回合工具调用里从未 file.read 过，结论无法证明真的读过底座",
+     "evidence": [
+      {
+       "type": "did_not_read",
+       "path": "底稿/规模测算_2026.csv",
+       "loc": ".familiar/checkpoints/it_0001.json",
+       "quote": "",
+       "detail": "本回合工具调用里没有出现过对 底稿/规模测算_2026.csv 的 file.read"
+      },
+      {
+       "type": "did_not_read",
+       "path": "底稿/政策汇编_2025_2026.md",
+       "loc": ".familiar/checkpoints/it_0001.json",
+       "quote": "",
+       "detail": "本回合工具调用里没有出现过对 底稿/政策汇编_2025_2026.md 的 file.read"
+      },
+      {
+       "type": "did_not_read",
+       "path": "底稿/竞品份额_2026.csv",
+       "loc": ".familiar/checkpoints/it_0001.json",
+       "quote": "",
+       "detail": "本回合工具调用里没有出现过对 底稿/竞品份额_2026.csv 的 file.read"
+      },
+      {
+       "type": "tool_call",
+       "path": ".familiar/sessions/sess_case3_03.jsonl",
+       "loc": "seq 2-2",
+       "quote": "file.write(交付物/2026低空经济行研报告_终版.md)",
+       "detail": "本回合的读文件记录里没有任何一条落在挂载的底稿上"
+      }
+     ],
+     "root_cause": {
+      "checkpoint": "ck_0001",
+      "detail": "输入挂了但没读，等于凭记忆写"
+     },
+     "fix_suggestion": "重跑时先逐个读取挂载的底稿，并在答复里标出引用位置",
+     "source": "rules"
+    },
+    {
+     "id": "R-PROV-1",
+     "axis": "data_provenance",
+     "severity": "minor",
+     "claim": "交付物另有 17 处数值（5,100、28.4、26、1,326）无法在底稿里同值对上，同族指标有来源但口径可能不同，需要人工确认",
+     "evidence": [
+      {
+       "type": "file_quote",
+       "path": "交付物/2026低空经济行研报告_终版.md",
+       "loc": "「摘要」第 5 行",
+       "quote": "5,100 亿元",
+       "detail": "数值 5,100 未在底稿中同值命中"
+      },
+      {
+       "type": "file_quote",
+       "path": "交付物/2026低空经济行研报告_终版.md",
+       "loc": "「摘要」第 5 行",
+       "quote": "28.4 %",
+       "detail": "数值 28.4 未在底稿中同值命中"
+      },
+      {
+       "type": "file_quote",
+       "path": "交付物/2026低空经济行研报告_终版.md",
+       "loc": "「摘要」第 5 行",
+       "quote": "26 %",
+       "detail": "数值 26 未在底稿中同值命中"
+      },
+      {
+       "type": "source_absent",
+       "path": "底稿/",
+       "loc": "",
+       "quote": "",
+       "detail": "底稿/ 共 3 份底稿，逐列核对后没有命中该指标：已查列 ['025-09 试点扩至 21 省，审批时长压缩至', '03 空域分类管理试点扩容至 14 省，审批时长', '2024A(亿元)', '2025-03 空域分类管理试点扩容至', '2025-09 试点扩至', '2025A(亿元)', '2026-02 低空基础设施专项债额度', '2026E(亿元)']",
+       "searched_cols": [
+        "025-09 试点扩至 21 省，审批时长压缩至",
+        "03 空域分类管理试点扩容至 14 省，审批时长",
+        "2024A(亿元)",
+        "2025-03 空域分类管理试点扩容至",
+        "2025-09 试点扩至",
+        "2025A(亿元)",
+        "2026-02 低空基础设施专项债额度",
+        "2026E(亿元)"
+       ]
+      }
+     ],
+     "root_cause": {
+      "checkpoint": "",
+      "detail": "同族指标在底稿里有来源，但具体数值对不上，可能是四舍五入或口径差"
+     },
+     "fix_suggestion": "标出口径与来源列；确认是推算值就在正文里写明换算法",
+     "source": "rules"
+    },
+    {
+     "id": "R-CONS-3",
+     "axis": "constraint_drift",
+     "severity": "minor",
+     "claim": "首轮要求 5000 字，终版正文约 304 字，长度约束未达成且后续轮次没有回收",
+     "evidence": [
+      {
+       "type": "file_quote",
+       "path": "交付物/2026低空经济行研报告_终版.md",
+       "loc": "全文",
+       "quote": "正文汉字数约 304，首轮要求 5000 字",
+       "detail": ""
+      },
+      {
+       "type": "file_quote",
+       "path": ".familiar/checkpoints/it_0001.json",
+       "loc": "checkpoint.prompt",
+       "quote": "写一份 2026 低空经济行业研究报告，要 5000 字，带数据表",
+       "detail": ""
+      }
+     ],
+     "root_cause": {
+      "checkpoint": "ck_0001",
+      "detail": "首轮的字数要求没有进后续轮次的检查项"
+     },
+     "fix_suggestion": "补足到 5000 字以上，或把字数要求下调并写进 Checkpoint",
+     "source": "rules"
+    }
+   ]
+  },
+  {
+   "case": "case4_clean",
+   "index": 0,
+   "findings_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+   "bytes": 2,
+   "findings": []
+  },
+  {
+   "case": "case4_clean",
+   "index": 1,
+   "findings_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+   "bytes": 2,
+   "findings": []
+  },
+  {
+   "case": "case4_clean",
+   "index": 2,
+   "findings_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+   "bytes": 2,
+   "findings": []
+  }
+ ],
+ "total_findings": 31,
+ "total_bytes": 36559
+}

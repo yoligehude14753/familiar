@@ -1,0 +1,187 @@
+{
+  "product": "Apple AirPods Pro 3",
+  "part_number": "MFHP4CH/A",
+  "official": {
+    "store": "Apple Store 中国大陆官网",
+    "url": "https://www.apple.com.cn/shop/buy-airpods/airpods-pro-3",
+    "part_number": "MFHP4CH/A",
+    "price": "1899.00",
+    "shown": "RMB 1,899",
+    "currency": "CNY",
+    "observed_at": "2026-11-06T04:15:06.420983+00:00",
+    "response_sha256": "0f98b5c54f055fc9aebff29755b0eacc9f11e8a6842d1336b4f6f548b24d7874"
+  },
+  "rows": [
+    {
+      "article_id": "185508336",
+      "mall": "天猫精选",
+      "posted_at": "2026-11-05T14:43:54+00:00",
+      "url": "https://www.smzdm.com/p/185508336/",
+      "listed": "1599",
+      "paid": "1134",
+      "conditions": [
+        {
+          "type": "优惠券",
+          "text": "领取满1000-125消费券"
+        },
+        {
+          "type": "百亿补贴",
+          "text": "百亿补贴立减340元优惠活动"
+        },
+        {
+          "type": "立减",
+          "text": "立减340元优惠活"
+        }
+      ],
+      "page_status": "read",
+      "status": "compared",
+      "diff": "-765.00",
+      "diff_pct": "-40.3",
+      "eligibility": "需买家自行核对"
+    },
+    {
+      "article_id": "185503697",
+      "mall": "天猫精选",
+      "posted_at": "2026-11-05T13:07:33+00:00",
+      "url": "https://www.smzdm.com/p/185503697/",
+      "listed": "1599",
+      "paid": "1259",
+      "conditions": [],
+      "page_status": "read",
+      "status": "compared",
+      "diff": "-640.00",
+      "diff_pct": "-33.7",
+      "eligibility": "帖子未写附加条件"
+    },
+    {
+      "article_id": "185476250",
+      "mall": "拼多多",
+      "posted_at": "2026-11-05T07:03:14+00:00",
+      "url": "https://www.smzdm.com/p/185476250/",
+      "listed": "1249",
+      "paid": "1099",
+      "conditions": [],
+      "page_status": "read",
+      "status": "compared",
+      "diff": "-800.00",
+      "diff_pct": "-42.1",
+      "eligibility": "帖子未写附加条件"
+    },
+    {
+      "article_id": "185469027",
+      "mall": "天猫精选",
+      "posted_at": "2026-11-05T03:30:39+00:00",
+      "url": "https://www.smzdm.com/p/185469027/",
+      "listed": "1549",
+      "paid": "1022",
+      "conditions": [
+        {
+          "type": "优惠券",
+          "text": "领取180消费券"
+        },
+        {
+          "type": "地区国补",
+          "text": "江苏地区国补立减15%"
+        },
+        {
+          "type": "会员价",
+          "text": "88vip领取180消费券"
+        },
+        {
+          "type": "返现红包",
+          "text": "返100红包"
+        },
+        {
+          "type": "立减",
+          "text": "立减49"
+        }
+      ],
+      "page_status": "read",
+      "status": "compared",
+      "diff": "-877.00",
+      "diff_pct": "-46.2",
+      "eligibility": "需买家自行核对"
+    },
+    {
+      "article_id": "184718761",
+      "mall": "天猫精选",
+      "posted_at": "2026-11-04T14:29:14+00:00",
+      "url": "https://www.smzdm.com/p/184718761/",
+      "listed": "1899",
+      "paid": "1121.32",
+      "conditions": [
+        {
+          "type": "优惠券",
+          "text": "领取88VIP消费券"
+        },
+        {
+          "type": "地区国补",
+          "text": "参与部分地区国补立减15%"
+        },
+        {
+          "type": "会员价",
+          "text": "88VIP消费券 满1500减180元优惠券"
+        },
+        {
+          "type": "满减",
+          "text": "满1500减180元优惠券"
+        },
+        {
+          "type": "凑单",
+          "text": "凑单2件"
+        },
+        {
+          "type": "立减",
+          "text": "立减15%"
+        }
+      ],
+      "page_status": "read",
+      "status": "compared",
+      "diff": "-777.68",
+      "diff_pct": "-41.0",
+      "eligibility": "需买家自行核对"
+    },
+    {
+      "article_id": "185406315",
+      "mall": "京东",
+      "posted_at": "2026-11-04T04:00:09+00:00",
+      "url": "https://www.smzdm.com/p/185406315/",
+      "listed": "1499",
+      "paid": "1121.06",
+      "conditions": [
+        {
+          "type": "优惠券",
+          "text": "领取满1400减120元优惠券"
+        },
+        {
+          "type": "地区国补",
+          "text": "国家补贴15%减197.83元"
+        },
+        {
+          "type": "会员价",
+          "text": "PLUS专享立减60.11元优惠活动"
+        },
+        {
+          "type": "满减",
+          "text": "满1400减120元优惠券"
+        },
+        {
+          "type": "立减",
+          "text": "立减60.11元优惠活"
+        }
+      ],
+      "page_status": "read",
+      "status": "compared",
+      "diff": "-777.94",
+      "diff_pct": "-41.0",
+      "eligibility": "需买家自行核对"
+    }
+  ],
+  "lowest_paid": "185469027",
+  "lowest_without_conditions": "185476250",
+  "notice": "爆料价是发帖时的历史价，可能已失效；官网价为本次读取时的当前价。只做查询和比价，未下单。",
+  "run_id": "smzdm-demo-1",
+  "evidence_sha256": "da6dbc9c12bfd04c56965b8d281069c2f30ecf8cf49a91a608b744892de54f44",
+  "fetched_at": "2026-11-06T04:14:58+00:00",
+  "comparer_version": "2.0.0"
+}

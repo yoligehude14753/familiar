@@ -1,0 +1,73 @@
+{
+  "id": "scene-local-018",
+  "name": "模型基准成绩册",
+  "package": "model_benchmark_gradebook",
+  "category": "Work and knowledge",
+  "one_job": "汇总指定模型多项基准并标明阻塞",
+  "description": "导入指定模型各项结构化原生基准结果，保留范围、分母、单位、版本与阻塞，不合并跨基准成绩。",
+  "package_state": "implemented_local_import_adapter",
+  "familiar_integration": "not_connected",
+  "shared_runner": "not_available_in_core",
+  "run_id": null,
+  "publish_state": "blocked",
+  "readiness": "needs_authorized_fixture_and_runner",
+  "historical_import": {
+    "format": "qwen35-1104-native-per-benchmark-status.v1",
+    "reusable_as": "private_local_method_evidence_only",
+    "source": "~/Documents/benchmark/native_runs/qwen35_1104_native_status.json",
+    "permission": "unknown",
+    "redistribution": "not_authorized",
+    "future_execution_dependency": false
+  },
+  "method": {
+    "source": "~/Documents/benchmark/native_runs/qwen35_1104_native_results.md",
+    "source_version": "not_recorded",
+    "reuse_scope": "独立实现逐项结果导入、原生字段绑定、范围/分母/单位校验及阻塞报告，不复制报告数据或历史执行代码。",
+    "permission": "unknown",
+    "redistribution": "prohibited_until_verified"
+  },
+  "assets": [
+    {"path": "skill.yaml", "kind": "skill_descriptor", "permission": "authored_here", "public": "pending_review"},
+    {"path": "SKILL.md", "kind": "workflow_skill", "permission": "authored_here_from_frozen_method_summary", "public": "pending_review"},
+    {"path": "references/work-contract.md", "kind": "input_output_contract", "permission": "authored_here_from_frozen_method_summary", "public": "pending_review"},
+    {"path": "references/acceptance.md", "kind": "acceptance_contract", "permission": "authored_here", "public": "pending_review"},
+    {"path": "scripts/gradebook.py", "kind": "parameterized_local_import_adapter", "permission": "authored_here", "public": "pending_review"},
+    {"path": "scripts/verify_local.py", "kind": "local_verification_runner", "permission": "authored_here", "public": "pending_review"},
+    {"path": "tests/test_gradebook.py", "kind": "synthetic_algorithm_boundary_tests", "permission": "authored_here", "public": "not_a_demo"}
+  ],
+  "fixture": {
+    "state": "missing",
+    "public_input": null,
+    "expected_checklist": null,
+    "historical_response_fixture": null,
+    "reason": "历史报告和数据的再分发许可未知；冻结的3个小基准候选未获批准，不制造替代夹具。"
+  },
+  "media": {
+    "state": "missing",
+    "recording": null,
+    "gif": null,
+    "reason": "没有同版本已验收的真实 Familiar run 和连续实录，不生成占位或合成 GIF。"
+  },
+  "blockers": [
+    "历史材料、原生结果和上游代码的公开再分发许可未核实。",
+    "输入缺少统一且可验证的运行时点、任务版本及逐项选择集版本/哈希时只能阻塞，不能由文件名补值。",
+    "部分原生文件和fresh upstream源码/数据缺失，相关指标映射尚未审核，无法声称已复核全部18项。",
+    "BFCL原始CSV表头与结果列数不一致，当前仅导入结构化解释，不修复歧义CSV。",
+    "Core共用评测runner、版本/结果存储、报告及 Familiar 市场入口尚不可用，三端提交与结果读回未接入。",
+    "没有获准公开的固定fixture及独立预期检查表，Run demo禁用。",
+    "没有真实 Familiar 运行和验收后录制，Show demo及GIF缺失。"
+  ],
+  "test_command": "python3 -I -m unittest discover -s core/catalog/inspiration/scene-local-018/tests -v",
+  "local_verification": {
+    "kind": "pending_real_local_history_import",
+    "receipt": "checks/local-verification.json",
+    "familiar_run_id": null,
+    "publishable": false
+  },
+  "demo": {
+    "run_enabled": false,
+    "show_enabled": false,
+    "gif": null,
+    "reason": "需要经许可固定夹具、Core runner、同版本真实运行验收及连续录屏。"
+  }
+}

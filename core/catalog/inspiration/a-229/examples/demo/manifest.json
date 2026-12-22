@@ -1,0 +1,25 @@
+{
+  "skill_id": "a-229",
+  "state": "blocked",
+  "fixture": null,
+  "expected": "An offline-openable single-page HTML brief with traceable figures and no horizontal overflow at mobile width.",
+  "source_candidates": [
+    {
+      "path": "~/.agents/skills/html_one_pager/SKILL.md",
+      "sha256": "3757989f45f0e3a04b70ff0fc52c7cc9ba4c56468feca8ba94e3025bf2dcc3a6",
+      "permission": "no redistribution license found in inspected file lines 1-106",
+      "use": "method context only; not copied"
+    },
+    {
+      "path": "see assets/manifest.json for unverified report and image candidates",
+      "sha256": null,
+      "permission": "unknown",
+      "use": "not inspected or copied"
+    }
+  ],
+  "blockers": [
+    "No two licensed, permission-verified input sets were available for an actual end-to-end run.",
+    "No Familiar target-agent execution, HTML rendering, offline check, or mobile viewport check was performed.",
+    "No approved matching run recording exists in this deliverable."
+  ]
+}

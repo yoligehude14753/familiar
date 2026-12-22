@@ -1,0 +1,37 @@
+{
+  "demo": {
+    "run_id": "insrun_77f363678726",
+    "session_id": "ses_d08f7d2d3e4a",
+    "fixture": "wiki-dust-bowl-causes v1（维基百科 Dust Bowl 修订 1382150609 第 6/8/10/13 段，CC BY-SA 4.0）",
+    "status": "succeeded",
+    "outputs": [
+      "runs/demo-replay-input.json",
+      "runs/demo-replay-report.json",
+      "runs/demo-replay-input-dropped.json",
+      "runs/demo-replay-report-dropped.json"
+    ],
+    "independent_check": "sources/original/requirements 与附件一致；回放保留 7 事实 4 边且与原始记录相等；check_replay.py 独立重算与产物一致：passed=true，facts 7/7，edges 4/4，11191→4142 字节（0.630）；删去 e_grass_loss_to_storms 复测 exit=1，missing_required_edge，edges 3/4，体积更小（0.666）仍判失败"
+  },
+  "generalization": {
+    "session_id": "ses_d4fa39e2d399",
+    "path": "添加灵感后在普通旁聊用 inspiration_ids 选用，上传另一篇条目的上下文图与判据",
+    "input": "generalize/input（维基百科 Great Chicago Fire 修订 1381953593 第 4/5/7/10/11 段，11 事实 4 边，判据 1 事实+4 边，CC BY-SA 4.0）",
+    "outputs": [
+      "generalize/output/chicago-replay-input.json",
+      "generalize/output/chicago-replay-report.json",
+      "generalize/output/chicago-replay-input-reversed.json",
+      "generalize/output/chicago-replay-report-reversed.json",
+      "generalize/output/independent-recheck.json"
+    ],
+    "independent_check": "附件与输入一致；agent 删去非必需 k_pumpers、k_rain，保留记录与原始逐字段相等；独立重算与产物一致：passed=true，facts 9/9，edges 4/4，8459→4110 字节（0.514）；反转 x_waterworks_to_mains 方向复测 exit=1，changed_original_record，体积相同仍判失败",
+    "note": "共享 Core 负载高，旁聊耗时约 40 分钟；ops 脚本按 session 过滤时未取到本会话产物（artifacts.get 返回 session_id=null），4 个产物按名称与时间从产物列表手动下载"
+  },
+  "recording": "media/recording.json：同一 run 会话（ses_d08f7d2d3e4a）的 Familiar 网页实录，poster 显示本次一致性结果与 4 个产物",
+  "environment": "隔离 Familiar Core（PAM_HOME=~/.pam-kb-demo，127.0.0.1:18877），本分支代码，auto_login",
+  "limits": [
+    "检查器只做严格相等与原文精确引用比对，不判断同义改写或自然语言蕴含",
+    "因果边由目录维护者按原句标注，不是领域专家复核",
+    "体积为规范化 JSON 的 UTF-8 字节，不是 token 数",
+    "两篇样本均较小（12/11 事实），不代表大规模对话图表现"
+  ]
+}

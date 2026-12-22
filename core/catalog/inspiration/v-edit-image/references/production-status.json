@@ -1,0 +1,7 @@
+{
+  "package": {"status": "validated", "validator": "pam.inspiration_catalog.Catalog.validate"},
+  "execution": {"status": "blocked", "reason": "需要 daheng GPU0 上的 Qwen-Image-Edit-2509 租约，已向 GPU 调度申请两次，截至提交未批复",
+                "verified_locally": ["edit_image.py 服务不可达时 status=blocked、退出码 3、不写文件", "check_edit.py 拒绝区域外整体提亮 20 的结果"]},
+  "familiar_run": {"status": "not_run"},
+  "superseded": ["旧 run.md 的 pending_gpu 与 verify.md 的笼统通过：互相矛盾，不作为证据"]
+}

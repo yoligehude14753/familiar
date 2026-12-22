@@ -1,0 +1,7 @@
+# U11 → pam/ingest/（X14）。键 = 旧模块（相对 pam），值 = 新模块。
+[map]
+agent_recent = "ingest.agent_recent"
+device_data = "ingest.device_data"
+inbox = "ingest.inbox"
+source_health = "ingest.source_health"
+uploads = "ingest.uploads"

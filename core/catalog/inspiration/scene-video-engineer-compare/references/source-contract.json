@@ -1,0 +1,40 @@
+{
+  "id": "scene-video-engineer-compare",
+  "name": "芯片架构比较器",
+  "one_job": "在同口径指标下比较芯片架构候选",
+  "scenario": {
+    "source": "file://~/Downloads/%E5%9C%BA%E6%99%AF%E6%BC%94%E7%A4%BA%E8%A7%86%E9%A2%91/%E5%B7%A5%E7%A8%8B%E5%B8%88.mp4",
+    "source_path": "~/Documents/ChatGPT/CAD/box1-prototype/libtv-remake/成片重制清单.md",
+    "source_time_seconds": [26, 44],
+    "time_precision": "approximate scene range, not exact cuts",
+    "shot_ids": ["R01-01", "R01-02"],
+    "source_summary": "Eight candidates are depicted on shared axes and units, with resources, power and utilization; the narrative highlights candidates 2 and 5 and three risk points.",
+    "preceding_requirements": "The preceding scene states a 5 TB/s bandwidth target and utilization of at least 80%.",
+    "limitations": [
+      "The scene list was produced from sampled frames and OCR; continuous playback and audio review were not completed.",
+      "All candidate outcomes, numeric claims, and risk counts are story content, not verified design data.",
+      "The source video is private scenario material with unknown redistribution rights and was not copied into this package."
+    ]
+  },
+  "declared_contract": {
+    "inputs": ["versioned architecture candidates", "resource and power metrics", "bandwidth and other declared metrics", "metric units and directions", "engineering hard constraints"],
+    "output": "same-basis comparison, incomplete-data and constraint-risk list, reproducible Pareto frontier",
+    "acceptance": [
+      "hard-constraint failures are excluded from preferred candidates",
+      "metric units and scope are consistent",
+      "missing data is not invented",
+      "comparison can be recomputed"
+    ],
+    "not_promised": [
+      "No EDA or architecture-analysis engine is integrated.",
+      "The adapter does not infer risk mechanisms or issue a single weighted winner.",
+      "Local unit tests are not Familiar runs or engineering evidence."
+    ]
+  },
+  "private_source_policy": {
+    "source_role": "method_reference only",
+    "copy_video_or_frames": false,
+    "use_as_candidate_data": false,
+    "public_reuse_license": "unknown"
+  }
+}

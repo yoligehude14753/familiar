@@ -1,0 +1,12 @@
+{
+ "device_label": "UserRedmiK20Pro",
+ "device": "87be1e43",
+ "goal_sha256": "74e732ec2bdef70406510733225d22bf6f1ca98d447375202a738ba678b66a49",
+ "owner_authorized_device": true,
+ "task_authorized": true,
+ "no_payment_order_or_contact": true,
+ "reference": "2026-11-07 用户在 mika 组任务说明中明确授权用 serial 87be1e43 做 Mika 实跑",
+ "account_scope": "用户本人微信，只允许发给「文件传输助手」",
+ "app": "com.tencent.mm",
+ "device_lock_reference": "/tmp/pam-phone/ui.lock owner=mika（RULES.md 共用锁）"
+}

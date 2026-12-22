@@ -1,0 +1,34 @@
+{
+  "date": "2026-11-04",
+  "host": "local macOS, Apple silicon",
+  "command": "python3 -I scripts/waveform_diff.py run --fixture fixtures --out references/local-run",
+  "cwd": "package root",
+  "exit_code": 0,
+  "tools": {
+    "python": "3.14.7",
+    "iverilog": "Icarus Verilog 13.0 (stable)",
+    "vvp": "Icarus Verilog 13.0 (stable)"
+  },
+  "status": "different",
+  "acceptance": {
+    "passed": true,
+    "checks": {
+      "timescale": true,
+      "first_divergence_time": true,
+      "first_divergence_signals": true,
+      "s_axis_beats_before_first_ready_fall": true,
+      "s_axis_beats_total": true,
+      "m_axis_beats_total": true,
+      "output_sequence_identical": true
+    }
+  },
+  "outputs_sha256": {
+    "diff-report.json": "16075a507a5f47008d5e9901b46c38b3923dd0901e19f752800ff215b1b06710",
+    "injected.sim.log": "8cc07b00146a7bebc6a5036310b3adadaec37d59e36e48520e21d7053764e13b",
+    "injected.vcd": "6f5077876688343c675b62bb8080e2897ee441f0c96ef04819d11dc9406c55db",
+    "reference.sim.log": "ad6703e2085e1e5b4c2387c6a6315b9b4af544fc6f5cd14de4cf10aea8f359d3",
+    "reference.vcd": "e144167d4b9e43eb653fbf451adb9c3067d27a656c6f3337fb7088f3d920eae1",
+    "run.stdout.json": "103bdbd920c6d0c0df0136af43b4e1048b454d3098d45b572b19ace5db71e7c4"
+  },
+  "familiar_run": false
+}

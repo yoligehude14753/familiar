@@ -1,0 +1,1737 @@
+{
+  "status": "candidates_available",
+  "queried_at": "2026-11-05T04:42:53+00:00",
+  "candidate_count": 53,
+  "candidates": [
+    {
+      "id": "G547-VNP-AOH-20261112",
+      "train_no": "G547",
+      "origin": "北京南",
+      "destination": "上海虹桥",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T06:18:00+08:00",
+      "arrival_at": "2026-11-12T12:11:00+08:00",
+      "availability": "available",
+      "preferred_seats": [
+        {
+          "type": "一等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "N/A",
+          "currency": "N/A",
+          "usable": false
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "N/A",
+          "currency": "N/A",
+          "usable": false
+        }
+      ],
+      "status": "blocked",
+      "reasons": [
+        "outside_time_window",
+        "fare_missing",
+        "currency_missing"
+      ]
+    },
+    {
+      "id": "G1-VNP-AOH-20261112",
+      "train_no": "G1",
+      "origin": "北京南",
+      "destination": "上海虹桥",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T06:30:00+08:00",
+      "arrival_at": "2026-11-12T11:24:00+08:00",
+      "availability": "available",
+      "preferred_seats": [
+        {
+          "type": "一等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "N/A",
+          "currency": "N/A",
+          "usable": false
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "N/A",
+          "currency": "N/A",
+          "usable": false
+        }
+      ],
+      "status": "blocked",
+      "reasons": [
+        "outside_time_window",
+        "fare_missing",
+        "currency_missing"
+      ]
+    },
+    {
+      "id": "G3-VNP-SHH-20261112",
+      "train_no": "G3",
+      "origin": "北京南",
+      "destination": "上海",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T06:52:00+08:00",
+      "arrival_at": "2026-11-12T11:33:00+08:00",
+      "availability": "available",
+      "preferred_seats": [
+        {
+          "type": "一等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "N/A",
+          "currency": "N/A",
+          "usable": false
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "N/A",
+          "currency": "N/A",
+          "usable": false
+        }
+      ],
+      "status": "blocked",
+      "reasons": [
+        "route_mismatch",
+        "outside_time_window",
+        "fare_missing",
+        "currency_missing"
+      ]
+    },
+    {
+      "id": "G565-VNP-AOH-20261112",
+      "train_no": "G565",
+      "origin": "北京南",
+      "destination": "上海虹桥",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T07:07:00+08:00",
+      "arrival_at": "2026-11-12T13:12:00+08:00",
+      "availability": "available",
+      "preferred_seats": [
+        {
+          "type": "一等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "929.00",
+          "currency": "CNY",
+          "usable": true
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "553.00",
+          "currency": "CNY",
+          "usable": true
+        }
+      ],
+      "status": "eligible_for_confirmation",
+      "reasons": []
+    },
+    {
+      "id": "G549-VNP-AOH-20261112",
+      "train_no": "G549",
+      "origin": "北京南",
+      "destination": "上海虹桥",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T07:13:00+08:00",
+      "arrival_at": "2026-11-12T13:03:00+08:00",
+      "availability": "available",
+      "preferred_seats": [
+        {
+          "type": "一等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "967.00",
+          "currency": "CNY",
+          "usable": true
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "576.00",
+          "currency": "CNY",
+          "usable": true
+        }
+      ],
+      "status": "eligible_for_confirmation",
+      "reasons": []
+    },
+    {
+      "id": "G5-BJP-SHH-20261112",
+      "train_no": "G5",
+      "origin": "北京",
+      "destination": "上海",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T07:40:00+08:00",
+      "arrival_at": "2026-11-12T12:32:00+08:00",
+      "availability": "available",
+      "preferred_seats": [
+        {
+          "type": "一等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "1075.00",
+          "currency": "CNY",
+          "usable": true
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "672.00",
+          "currency": "CNY",
+          "usable": true
+        }
+      ],
+      "status": "blocked",
+      "reasons": [
+        "route_mismatch"
+      ]
+    },
+    {
+      "id": "G597-VNP-AOH-20261112",
+      "train_no": "G597",
+      "origin": "北京南",
+      "destination": "上海虹桥",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T07:42:00+08:00",
+      "arrival_at": "2026-11-12T13:49:00+08:00",
+      "availability": "available",
+      "preferred_seats": [
+        {
+          "type": "一等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "929.00",
+          "currency": "CNY",
+          "usable": true
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "553.00",
+          "currency": "CNY",
+          "usable": true
+        }
+      ],
+      "status": "eligible_for_confirmation",
+      "reasons": []
+    },
+    {
+      "id": "G37-VNP-AOH-20261112",
+      "train_no": "G37",
+      "origin": "北京南",
+      "destination": "上海虹桥",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T07:52:00+08:00",
+      "arrival_at": "2026-11-12T12:35:00+08:00",
+      "availability": "available",
+      "preferred_seats": [
+        {
+          "type": "一等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "1058.00",
+          "currency": "CNY",
+          "usable": true
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "661.00",
+          "currency": "CNY",
+          "usable": true
+        }
+      ],
+      "status": "eligible_for_confirmation",
+      "reasons": []
+    },
+    {
+      "id": "G5-VNP-SHH-20261112",
+      "train_no": "G5",
+      "origin": "北京南",
+      "destination": "上海",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T07:59:00+08:00",
+      "arrival_at": "2026-11-12T12:32:00+08:00",
+      "availability": "available",
+      "preferred_seats": [
+        {
+          "type": "一等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "1069.00",
+          "currency": "CNY",
+          "usable": true
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "667.00",
+          "currency": "CNY",
+          "usable": true
+        }
+      ],
+      "status": "blocked",
+      "reasons": [
+        "route_mismatch"
+      ]
+    },
+    {
+      "id": "G599-VNP-AOH-20261112",
+      "train_no": "G599",
+      "origin": "北京南",
+      "destination": "上海虹桥",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T08:15:00+08:00",
+      "arrival_at": "2026-11-12T14:14:00+08:00",
+      "availability": "available",
+      "preferred_seats": [
+        {
+          "type": "一等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "929.00",
+          "currency": "CNY",
+          "usable": true
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "553.00",
+          "currency": "CNY",
+          "usable": true
+        }
+      ],
+      "status": "eligible_for_confirmation",
+      "reasons": []
+    },
+    {
+      "id": "G633-VNP-AOH-20261112",
+      "train_no": "G633",
+      "origin": "北京南",
+      "destination": "上海虹桥",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T08:37:00+08:00",
+      "arrival_at": "2026-11-12T15:01:00+08:00",
+      "availability": "available",
+      "preferred_seats": [
+        {
+          "type": "一等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "1006.00",
+          "currency": "CNY",
+          "usable": true
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "606.00",
+          "currency": "CNY",
+          "usable": true
+        }
+      ],
+      "status": "eligible_for_confirmation",
+      "reasons": []
+    },
+    {
+      "id": "G7-VNP-AOH-20261112",
+      "train_no": "G7",
+      "origin": "北京南",
+      "destination": "上海虹桥",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T09:00:00+08:00",
+      "arrival_at": "2026-11-12T13:37:00+08:00",
+      "availability": "available",
+      "preferred_seats": [
+        {
+          "type": "一等座",
+          "remaining": 10,
+          "shown": "10",
+          "fare": "1107.00",
+          "currency": "CNY",
+          "usable": true
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "692.00",
+          "currency": "CNY",
+          "usable": true
+        }
+      ],
+      "status": "eligible_for_confirmation",
+      "reasons": []
+    },
+    {
+      "id": "G669-VNP-AOH-20261112",
+      "train_no": "G669",
+      "origin": "北京南",
+      "destination": "上海虹桥",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T09:07:00+08:00",
+      "arrival_at": "2026-11-12T14:59:00+08:00",
+      "availability": "available",
+      "preferred_seats": [
+        {
+          "type": "一等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "883.00",
+          "currency": "CNY",
+          "usable": true
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "525.00",
+          "currency": "CNY",
+          "usable": true
+        }
+      ],
+      "status": "eligible_for_confirmation",
+      "reasons": []
+    },
+    {
+      "id": "G643-VNP-AOH-20261112",
+      "train_no": "G643",
+      "origin": "北京南",
+      "destination": "上海虹桥",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T09:18:00+08:00",
+      "arrival_at": "2026-11-12T15:20:00+08:00",
+      "availability": "available",
+      "preferred_seats": [
+        {
+          "type": "一等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "1005.00",
+          "currency": "CNY",
+          "usable": true
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "598.00",
+          "currency": "CNY",
+          "usable": true
+        }
+      ],
+      "status": "eligible_for_confirmation",
+      "reasons": []
+    },
+    {
+      "id": "G693-VNP-AOH-20261112",
+      "train_no": "G693",
+      "origin": "北京南",
+      "destination": "上海虹桥",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T09:47:00+08:00",
+      "arrival_at": "2026-11-12T15:56:00+08:00",
+      "availability": "available",
+      "preferred_seats": [
+        {
+          "type": "一等座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": "929.00",
+          "currency": "CNY",
+          "usable": false
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "553.00",
+          "currency": "CNY",
+          "usable": true
+        }
+      ],
+      "status": "eligible_for_confirmation",
+      "reasons": []
+    },
+    {
+      "id": "G9-VNP-AOH-20261112",
+      "train_no": "G9",
+      "origin": "北京南",
+      "destination": "上海虹桥",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T10:00:00+08:00",
+      "arrival_at": "2026-11-12T14:35:00+08:00",
+      "availability": "available",
+      "preferred_seats": [
+        {
+          "type": "一等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "1107.00",
+          "currency": "CNY",
+          "usable": true
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "692.00",
+          "currency": "CNY",
+          "usable": true
+        }
+      ],
+      "status": "eligible_for_confirmation",
+      "reasons": []
+    },
+    {
+      "id": "G11-VNP-AOH-20261112",
+      "train_no": "G11",
+      "origin": "北京南",
+      "destination": "上海虹桥",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T10:03:00+08:00",
+      "arrival_at": "2026-11-12T14:39:00+08:00",
+      "availability": "available",
+      "preferred_seats": [
+        {
+          "type": "一等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "N/A",
+          "currency": "N/A",
+          "usable": false
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "N/A",
+          "currency": "N/A",
+          "usable": false
+        }
+      ],
+      "status": "blocked",
+      "reasons": [
+        "outside_time_window",
+        "fare_missing",
+        "currency_missing"
+      ]
+    },
+    {
+      "id": "G657-VNP-AOH-20261112",
+      "train_no": "G657",
+      "origin": "北京南",
+      "destination": "上海虹桥",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T10:47:00+08:00",
+      "arrival_at": "2026-11-12T16:52:00+08:00",
+      "availability": "available",
+      "preferred_seats": [
+        {
+          "type": "一等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "N/A",
+          "currency": "N/A",
+          "usable": false
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "N/A",
+          "currency": "N/A",
+          "usable": false
+        }
+      ],
+      "status": "blocked",
+      "reasons": [
+        "outside_time_window",
+        "fare_missing",
+        "currency_missing"
+      ]
+    },
+    {
+      "id": "G23-VNP-AOH-20261112",
+      "train_no": "G23",
+      "origin": "北京南",
+      "destination": "上海虹桥",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T11:00:00+08:00",
+      "arrival_at": "2026-11-12T15:37:00+08:00",
+      "availability": "available",
+      "preferred_seats": [
+        {
+          "type": "一等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "N/A",
+          "currency": "N/A",
+          "usable": false
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "N/A",
+          "currency": "N/A",
+          "usable": false
+        }
+      ],
+      "status": "blocked",
+      "reasons": [
+        "outside_time_window",
+        "fare_missing",
+        "currency_missing"
+      ]
+    },
+    {
+      "id": "G735-VNP-AOH-20261112",
+      "train_no": "G735",
+      "origin": "北京南",
+      "destination": "上海虹桥",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T11:13:00+08:00",
+      "arrival_at": "2026-11-12T17:38:00+08:00",
+      "availability": "available",
+      "preferred_seats": [
+        {
+          "type": "一等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "N/A",
+          "currency": "N/A",
+          "usable": false
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "N/A",
+          "currency": "N/A",
+          "usable": false
+        }
+      ],
+      "status": "blocked",
+      "reasons": [
+        "outside_time_window",
+        "fare_missing",
+        "currency_missing"
+      ]
+    },
+    {
+      "id": "G737-VNP-AOH-20261112",
+      "train_no": "G737",
+      "origin": "北京南",
+      "destination": "上海虹桥",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T11:17:00+08:00",
+      "arrival_at": "2026-11-12T17:22:00+08:00",
+      "availability": "available",
+      "preferred_seats": [
+        {
+          "type": "一等座",
+          "remaining": 2,
+          "shown": "2",
+          "fare": "N/A",
+          "currency": "N/A",
+          "usable": false
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "N/A",
+          "currency": "N/A",
+          "usable": false
+        }
+      ],
+      "status": "blocked",
+      "reasons": [
+        "outside_time_window",
+        "fare_missing",
+        "currency_missing"
+      ]
+    },
+    {
+      "id": "G733-VNP-AOH-20261112",
+      "train_no": "G733",
+      "origin": "北京南",
+      "destination": "上海虹桥",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T11:25:00+08:00",
+      "arrival_at": "2026-11-12T16:59:00+08:00",
+      "availability": "available",
+      "preferred_seats": [
+        {
+          "type": "一等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "N/A",
+          "currency": "N/A",
+          "usable": false
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "N/A",
+          "currency": "N/A",
+          "usable": false
+        }
+      ],
+      "status": "blocked",
+      "reasons": [
+        "outside_time_window",
+        "fare_missing",
+        "currency_missing"
+      ]
+    },
+    {
+      "id": "G741-VNP-SHH-20261112",
+      "train_no": "G741",
+      "origin": "北京南",
+      "destination": "上海",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T11:50:00+08:00",
+      "arrival_at": "2026-11-12T18:02:00+08:00",
+      "availability": "available",
+      "preferred_seats": [
+        {
+          "type": "一等座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": "N/A",
+          "currency": "N/A",
+          "usable": false
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "N/A",
+          "currency": "N/A",
+          "usable": false
+        }
+      ],
+      "status": "blocked",
+      "reasons": [
+        "route_mismatch",
+        "outside_time_window",
+        "fare_missing",
+        "currency_missing",
+        "preferred_seat_unavailable"
+      ]
+    },
+    {
+      "id": "1461-BJP-SHH-20261112",
+      "train_no": "1461",
+      "origin": "北京",
+      "destination": "上海",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T11:59:00+08:00",
+      "arrival_at": "2026-11-13T06:45:00+08:00",
+      "availability": "unknown",
+      "preferred_seats": [],
+      "status": "blocked",
+      "reasons": [
+        "route_mismatch",
+        "outside_time_window",
+        "preferred_seat_missing",
+        "availability_unknown"
+      ]
+    },
+    {
+      "id": "G15-VNP-AOH-20261112",
+      "train_no": "G15",
+      "origin": "北京南",
+      "destination": "上海虹桥",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T12:00:00+08:00",
+      "arrival_at": "2026-11-12T16:38:00+08:00",
+      "availability": "available",
+      "preferred_seats": [
+        {
+          "type": "一等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "N/A",
+          "currency": "N/A",
+          "usable": false
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "N/A",
+          "currency": "N/A",
+          "usable": false
+        }
+      ],
+      "status": "blocked",
+      "reasons": [
+        "outside_time_window",
+        "fare_missing",
+        "currency_missing"
+      ]
+    },
+    {
+      "id": "G2573-VNP-AOH-20261112",
+      "train_no": "G2573",
+      "origin": "北京南",
+      "destination": "上海虹桥",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T12:11:00+08:00",
+      "arrival_at": "2026-11-12T19:58:00+08:00",
+      "availability": "available",
+      "preferred_seats": [
+        {
+          "type": "一等座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": "N/A",
+          "currency": "N/A",
+          "usable": false
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "N/A",
+          "currency": "N/A",
+          "usable": false
+        }
+      ],
+      "status": "blocked",
+      "reasons": [
+        "outside_time_window",
+        "fare_missing",
+        "currency_missing",
+        "preferred_seat_unavailable"
+      ]
+    },
+    {
+      "id": "G745-VNP-AOH-20261112",
+      "train_no": "G745",
+      "origin": "北京南",
+      "destination": "上海虹桥",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T12:21:00+08:00",
+      "arrival_at": "2026-11-12T18:21:00+08:00",
+      "availability": "available",
+      "preferred_seats": [
+        {
+          "type": "一等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "N/A",
+          "currency": "N/A",
+          "usable": false
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "N/A",
+          "currency": "N/A",
+          "usable": false
+        }
+      ],
+      "status": "blocked",
+      "reasons": [
+        "outside_time_window",
+        "fare_missing",
+        "currency_missing"
+      ]
+    },
+    {
+      "id": "G747-VNP-AOH-20261112",
+      "train_no": "G747",
+      "origin": "北京南",
+      "destination": "上海虹桥",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T12:47:00+08:00",
+      "arrival_at": "2026-11-12T18:58:00+08:00",
+      "availability": "available",
+      "preferred_seats": [
+        {
+          "type": "一等座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": "N/A",
+          "currency": "N/A",
+          "usable": false
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "N/A",
+          "currency": "N/A",
+          "usable": false
+        }
+      ],
+      "status": "blocked",
+      "reasons": [
+        "outside_time_window",
+        "fare_missing",
+        "currency_missing",
+        "preferred_seat_unavailable"
+      ]
+    },
+    {
+      "id": "G17-VNP-SHH-20261112",
+      "train_no": "G17",
+      "origin": "北京南",
+      "destination": "上海",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T13:00:00+08:00",
+      "arrival_at": "2026-11-12T17:35:00+08:00",
+      "availability": "available",
+      "preferred_seats": [
+        {
+          "type": "一等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "N/A",
+          "currency": "N/A",
+          "usable": false
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "N/A",
+          "currency": "N/A",
+          "usable": false
+        }
+      ],
+      "status": "blocked",
+      "reasons": [
+        "route_mismatch",
+        "outside_time_window",
+        "fare_missing",
+        "currency_missing"
+      ]
+    },
+    {
+      "id": "G749-VNP-AOH-20261112",
+      "train_no": "G749",
+      "origin": "北京南",
+      "destination": "上海虹桥",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T13:19:00+08:00",
+      "arrival_at": "2026-11-12T19:04:00+08:00",
+      "availability": "available",
+      "preferred_seats": [
+        {
+          "type": "一等座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": "N/A",
+          "currency": "N/A",
+          "usable": false
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "N/A",
+          "currency": "N/A",
+          "usable": false
+        }
+      ],
+      "status": "blocked",
+      "reasons": [
+        "outside_time_window",
+        "fare_missing",
+        "currency_missing",
+        "preferred_seat_unavailable"
+      ]
+    },
+    {
+      "id": "G19-VNP-AOH-20261112",
+      "train_no": "G19",
+      "origin": "北京南",
+      "destination": "上海虹桥",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T14:00:00+08:00",
+      "arrival_at": "2026-11-12T18:32:00+08:00",
+      "availability": "available",
+      "preferred_seats": [
+        {
+          "type": "一等座",
+          "remaining": 16,
+          "shown": "16",
+          "fare": "N/A",
+          "currency": "N/A",
+          "usable": false
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "N/A",
+          "currency": "N/A",
+          "usable": false
+        }
+      ],
+      "status": "blocked",
+      "reasons": [
+        "outside_time_window",
+        "fare_missing",
+        "currency_missing"
+      ]
+    },
+    {
+      "id": "G795-VNP-AOH-20261112",
+      "train_no": "G795",
+      "origin": "北京南",
+      "destination": "上海虹桥",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T14:13:00+08:00",
+      "arrival_at": "2026-11-12T20:05:00+08:00",
+      "availability": "available",
+      "preferred_seats": [
+        {
+          "type": "一等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "N/A",
+          "currency": "N/A",
+          "usable": false
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "N/A",
+          "currency": "N/A",
+          "usable": false
+        }
+      ],
+      "status": "blocked",
+      "reasons": [
+        "outside_time_window",
+        "fare_missing",
+        "currency_missing"
+      ]
+    },
+    {
+      "id": "G799-VNP-AOH-20261112",
+      "train_no": "G799",
+      "origin": "北京南",
+      "destination": "上海虹桥",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T14:26:00+08:00",
+      "arrival_at": "2026-11-12T20:50:00+08:00",
+      "availability": "available",
+      "preferred_seats": [
+        {
+          "type": "一等座",
+          "remaining": 14,
+          "shown": "14",
+          "fare": "N/A",
+          "currency": "N/A",
+          "usable": false
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "N/A",
+          "currency": "N/A",
+          "usable": false
+        }
+      ],
+      "status": "blocked",
+      "reasons": [
+        "outside_time_window",
+        "fare_missing",
+        "currency_missing"
+      ]
+    },
+    {
+      "id": "G751-VNP-AOH-20261112",
+      "train_no": "G751",
+      "origin": "北京南",
+      "destination": "上海虹桥",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T14:56:00+08:00",
+      "arrival_at": "2026-11-12T20:33:00+08:00",
+      "availability": "available",
+      "preferred_seats": [
+        {
+          "type": "一等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "N/A",
+          "currency": "N/A",
+          "usable": false
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "N/A",
+          "currency": "N/A",
+          "usable": false
+        }
+      ],
+      "status": "blocked",
+      "reasons": [
+        "outside_time_window",
+        "fare_missing",
+        "currency_missing"
+      ]
+    },
+    {
+      "id": "G21-VNP-AOH-20261112",
+      "train_no": "G21",
+      "origin": "北京南",
+      "destination": "上海虹桥",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T15:00:00+08:00",
+      "arrival_at": "2026-11-12T19:34:00+08:00",
+      "availability": "available",
+      "preferred_seats": [
+        {
+          "type": "一等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "N/A",
+          "currency": "N/A",
+          "usable": false
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "N/A",
+          "currency": "N/A",
+          "usable": false
+        }
+      ],
+      "status": "blocked",
+      "reasons": [
+        "outside_time_window",
+        "fare_missing",
+        "currency_missing"
+      ]
+    },
+    {
+      "id": "G801-VNP-AOH-20261112",
+      "train_no": "G801",
+      "origin": "北京南",
+      "destination": "上海虹桥",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T15:07:00+08:00",
+      "arrival_at": "2026-11-12T21:10:00+08:00",
+      "availability": "available",
+      "preferred_seats": [
+        {
+          "type": "一等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "N/A",
+          "currency": "N/A",
+          "usable": false
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "N/A",
+          "currency": "N/A",
+          "usable": false
+        }
+      ],
+      "status": "blocked",
+      "reasons": [
+        "outside_time_window",
+        "fare_missing",
+        "currency_missing"
+      ]
+    },
+    {
+      "id": "G803-VNP-AOH-20261112",
+      "train_no": "G803",
+      "origin": "北京南",
+      "destination": "上海虹桥",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T15:42:00+08:00",
+      "arrival_at": "2026-11-12T22:19:00+08:00",
+      "availability": "available",
+      "preferred_seats": [
+        {
+          "type": "一等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "N/A",
+          "currency": "N/A",
+          "usable": false
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "N/A",
+          "currency": "N/A",
+          "usable": false
+        }
+      ],
+      "status": "blocked",
+      "reasons": [
+        "outside_time_window",
+        "fare_missing",
+        "currency_missing"
+      ]
+    },
+    {
+      "id": "G13-VNP-AOH-20261112",
+      "train_no": "G13",
+      "origin": "北京南",
+      "destination": "上海虹桥",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T16:00:00+08:00",
+      "arrival_at": "2026-11-12T20:28:00+08:00",
+      "availability": "available",
+      "preferred_seats": [
+        {
+          "type": "一等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "N/A",
+          "currency": "N/A",
+          "usable": false
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "N/A",
+          "currency": "N/A",
+          "usable": false
+        }
+      ],
+      "status": "blocked",
+      "reasons": [
+        "outside_time_window",
+        "fare_missing",
+        "currency_missing"
+      ]
+    },
+    {
+      "id": "G805-VNP-AOH-20261112",
+      "train_no": "G805",
+      "origin": "北京南",
+      "destination": "上海虹桥",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T16:30:00+08:00",
+      "arrival_at": "2026-11-12T23:11:00+08:00",
+      "availability": "available",
+      "preferred_seats": [
+        {
+          "type": "一等座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": "N/A",
+          "currency": "N/A",
+          "usable": false
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "N/A",
+          "currency": "N/A",
+          "usable": false
+        }
+      ],
+      "status": "blocked",
+      "reasons": [
+        "outside_time_window",
+        "fare_missing",
+        "currency_missing",
+        "preferred_seat_unavailable"
+      ]
+    },
+    {
+      "id": "G25-VNP-AOH-20261112",
+      "train_no": "G25",
+      "origin": "北京南",
+      "destination": "上海虹桥",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T17:00:00+08:00",
+      "arrival_at": "2026-11-12T21:18:00+08:00",
+      "availability": "available",
+      "preferred_seats": [
+        {
+          "type": "一等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "N/A",
+          "currency": "N/A",
+          "usable": false
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "N/A",
+          "currency": "N/A",
+          "usable": false
+        }
+      ],
+      "status": "blocked",
+      "reasons": [
+        "outside_time_window",
+        "fare_missing",
+        "currency_missing"
+      ]
+    },
+    {
+      "id": "G27-VNP-AOH-20261112",
+      "train_no": "G27",
+      "origin": "北京南",
+      "destination": "上海虹桥",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T17:04:00+08:00",
+      "arrival_at": "2026-11-12T21:36:00+08:00",
+      "availability": "available",
+      "preferred_seats": [
+        {
+          "type": "一等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "N/A",
+          "currency": "N/A",
+          "usable": false
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "N/A",
+          "currency": "N/A",
+          "usable": false
+        }
+      ],
+      "status": "blocked",
+      "reasons": [
+        "outside_time_window",
+        "fare_missing",
+        "currency_missing"
+      ]
+    },
+    {
+      "id": "G807-VNP-AOH-20261112",
+      "train_no": "G807",
+      "origin": "北京南",
+      "destination": "上海虹桥",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T17:19:00+08:00",
+      "arrival_at": "2026-11-12T23:25:00+08:00",
+      "availability": "available",
+      "preferred_seats": [
+        {
+          "type": "一等座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": "N/A",
+          "currency": "N/A",
+          "usable": false
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "N/A",
+          "currency": "N/A",
+          "usable": false
+        }
+      ],
+      "status": "blocked",
+      "reasons": [
+        "outside_time_window",
+        "fare_missing",
+        "currency_missing",
+        "preferred_seat_unavailable"
+      ]
+    },
+    {
+      "id": "G809-VNP-AOH-20261112",
+      "train_no": "G809",
+      "origin": "北京南",
+      "destination": "上海虹桥",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T17:31:00+08:00",
+      "arrival_at": "2026-11-12T23:46:00+08:00",
+      "availability": "available",
+      "preferred_seats": [
+        {
+          "type": "一等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "N/A",
+          "currency": "N/A",
+          "usable": false
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "N/A",
+          "currency": "N/A",
+          "usable": false
+        }
+      ],
+      "status": "blocked",
+      "reasons": [
+        "outside_time_window",
+        "fare_missing",
+        "currency_missing"
+      ]
+    },
+    {
+      "id": "G29-VNP-SHH-20261112",
+      "train_no": "G29",
+      "origin": "北京南",
+      "destination": "上海",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T18:00:00+08:00",
+      "arrival_at": "2026-11-12T22:43:00+08:00",
+      "availability": "available",
+      "preferred_seats": [
+        {
+          "type": "一等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "N/A",
+          "currency": "N/A",
+          "usable": false
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "N/A",
+          "currency": "N/A",
+          "usable": false
+        }
+      ],
+      "status": "blocked",
+      "reasons": [
+        "route_mismatch",
+        "outside_time_window",
+        "fare_missing",
+        "currency_missing"
+      ]
+    },
+    {
+      "id": "G31-VNP-AOH-20261112",
+      "train_no": "G31",
+      "origin": "北京南",
+      "destination": "上海虹桥",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T18:04:00+08:00",
+      "arrival_at": "2026-11-12T22:58:00+08:00",
+      "availability": "available",
+      "preferred_seats": [
+        {
+          "type": "一等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "N/A",
+          "currency": "N/A",
+          "usable": false
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "N/A",
+          "currency": "N/A",
+          "usable": false
+        }
+      ],
+      "status": "blocked",
+      "reasons": [
+        "outside_time_window",
+        "fare_missing",
+        "currency_missing"
+      ]
+    },
+    {
+      "id": "G33-VNP-SHH-20261112",
+      "train_no": "G33",
+      "origin": "北京南",
+      "destination": "上海",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T19:00:00+08:00",
+      "arrival_at": "2026-11-12T23:35:00+08:00",
+      "availability": "available",
+      "preferred_seats": [
+        {
+          "type": "一等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "N/A",
+          "currency": "N/A",
+          "usable": false
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "N/A",
+          "currency": "N/A",
+          "usable": false
+        }
+      ],
+      "status": "blocked",
+      "reasons": [
+        "route_mismatch",
+        "outside_time_window",
+        "fare_missing",
+        "currency_missing"
+      ]
+    },
+    {
+      "id": "D17-BJP-IMH-20261112",
+      "train_no": "D17",
+      "origin": "北京",
+      "destination": "上海松江",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T19:10:00+08:00",
+      "arrival_at": "2026-11-13T07:31:00+08:00",
+      "availability": "available",
+      "preferred_seats": [
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "N/A",
+          "currency": "N/A",
+          "usable": false
+        }
+      ],
+      "status": "blocked",
+      "reasons": [
+        "route_mismatch",
+        "outside_time_window",
+        "fare_missing",
+        "currency_missing"
+      ]
+    },
+    {
+      "id": "Z281-FTP-IMH-20261112",
+      "train_no": "Z281",
+      "origin": "北京丰台",
+      "destination": "上海松江",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T19:10:00+08:00",
+      "arrival_at": "2026-11-13T08:44:00+08:00",
+      "availability": "unknown",
+      "preferred_seats": [],
+      "status": "blocked",
+      "reasons": [
+        "route_mismatch",
+        "outside_time_window",
+        "preferred_seat_missing",
+        "availability_unknown"
+      ]
+    },
+    {
+      "id": "D7-BJP-SHH-20261112",
+      "train_no": "D7",
+      "origin": "北京",
+      "destination": "上海",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T19:18:00+08:00",
+      "arrival_at": "2026-11-13T07:25:00+08:00",
+      "availability": "available",
+      "preferred_seats": [
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "N/A",
+          "currency": "N/A",
+          "usable": false
+        }
+      ],
+      "status": "blocked",
+      "reasons": [
+        "route_mismatch",
+        "outside_time_window",
+        "fare_missing",
+        "currency_missing"
+      ]
+    },
+    {
+      "id": "G35-VNP-AOH-20261112",
+      "train_no": "G35",
+      "origin": "北京南",
+      "destination": "上海虹桥",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T19:24:00+08:00",
+      "arrival_at": "2026-11-12T23:51:00+08:00",
+      "availability": "available",
+      "preferred_seats": [
+        {
+          "type": "一等座",
+          "remaining": 6,
+          "shown": "6",
+          "fare": "N/A",
+          "currency": "N/A",
+          "usable": false
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "N/A",
+          "currency": "N/A",
+          "usable": false
+        }
+      ],
+      "status": "blocked",
+      "reasons": [
+        "outside_time_window",
+        "fare_missing",
+        "currency_missing"
+      ]
+    },
+    {
+      "id": "D9-VNP-SNH-20261112",
+      "train_no": "D9",
+      "origin": "北京南",
+      "destination": "上海南",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T19:36:00+08:00",
+      "arrival_at": "2026-11-13T08:00:00+08:00",
+      "availability": "available",
+      "preferred_seats": [
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "N/A",
+          "currency": "N/A",
+          "usable": false
+        }
+      ],
+      "status": "blocked",
+      "reasons": [
+        "route_mismatch",
+        "outside_time_window",
+        "fare_missing",
+        "currency_missing"
+      ]
+    },
+    {
+      "id": "T109-BJP-SHH-20261112",
+      "train_no": "T109",
+      "origin": "北京",
+      "destination": "上海",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T20:04:00+08:00",
+      "arrival_at": "2026-11-13T11:02:00+08:00",
+      "availability": "unknown",
+      "preferred_seats": [],
+      "status": "blocked",
+      "reasons": [
+        "route_mismatch",
+        "outside_time_window",
+        "preferred_seat_missing",
+        "availability_unknown"
+      ]
+    },
+    {
+      "id": "D5-BJP-SHH-20261112",
+      "train_no": "D5",
+      "origin": "北京",
+      "destination": "上海",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T21:21:00+08:00",
+      "arrival_at": "2026-11-13T09:27:00+08:00",
+      "availability": "available",
+      "preferred_seats": [
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": "N/A",
+          "currency": "N/A",
+          "usable": false
+        }
+      ],
+      "status": "blocked",
+      "reasons": [
+        "route_mismatch",
+        "outside_time_window",
+        "fare_missing",
+        "currency_missing"
+      ]
+    }
+  ],
+  "notice": "Eligibility is evidence-structure review only. No booking has been submitted or reserved.",
+  "request_input": {
+    "name": "request.json",
+    "sha256": "67aea1ff73620c8913ff213a6092eb86cae96960548846d32d16cb90e1c1264b"
+  },
+  "skill_id": "scope-12306",
+  "adapter_version": "1.0.0",
+  "run_id": "demo-2026-11-05",
+  "executed_at": "2026-11-05T04:43:01.234693+00:00",
+  "input": {
+    "name": "results.json",
+    "sha256": "d943c0349ee5dc86f8761b6f9fa7009c2ceac3249d94b95e0df5d4ca64d8e06f"
+  },
+  "adapter_sha256": "e0890b713e303c0c90221be1ddb038a89d5be132fa2b46c2628c72363260f495",
+  "command": [
+    "python3",
+    "-B",
+    "-I",
+    "scripts/ticket.py",
+    "review-results",
+    "--input",
+    "INPUT_JSON",
+    "--run-id",
+    "demo-2026-11-05",
+    "--request",
+    "REQUEST_JSON",
+    "--max-age-minutes",
+    "5",
+    "--out",
+    "REPORT_JSON"
+  ],
+  "validation_scope": "offline structure and evidence assertions only",
+  "artifacts": [
+    "REPORT_JSON"
+  ],
+  "familiar_verified": false,
+  "recording": null,
+  "limits": [
+    "Authorization and review flags are caller assertions, not independently verified.",
+    "No live query, booking submission, payment, notification, or Familiar execution is performed."
+  ]
+}

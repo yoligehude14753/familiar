@@ -1,0 +1,41 @@
+{
+  "id": "scene-local-001",
+  "checked_at": "2026-11-04T01:52:08.025542+00:00",
+  "schema_validation": {
+    "status": "passed",
+    "errors": [],
+    "validator": "pam.inspiration_catalog.Catalog.validate",
+    "validator_sha256": "2254b7df91cbe9deb2c6a1c70b2e72d9642000ec9a703757413edba2cd99c181"
+  },
+  "local_tests": {
+    "command": [
+      "/opt/homebrew/opt/python@3.14/bin/python3.14",
+      "-I",
+      "-B",
+      "-m",
+      "unittest",
+      "discover",
+      "-s",
+      "core/catalog/inspiration/scene-local-001/tests",
+      "-q"
+    ],
+    "passed": true,
+    "count": 20,
+    "exit_code": 0,
+    "output": "----------------------------------------------------------------------\nRan 20 tests in 0.002s\n\nOK\n"
+  },
+  "execution": {
+    "status": "blocked",
+    "run_id": null,
+    "fixture": null,
+    "media": null,
+    "reason": "当前仅支持已实现的确定性规则子集，尚未用获准真实评测记录验收；不支持规则须阻塞，不能当成全量 IFEval。 材料的正式许可及公开再分发范围尚未核实，缺获准公开的固定 fixture 与独立预期结果；本包尚未完成共享运行接入、同版本真实 Familiar run 验收及连续实录，因此无可发布 GIF。旧 catalog 仅保存在 references/catalog-development.json 供查阅开发来源与方法细节，不作为运行契约或运行证据。"
+  },
+  "publish_state": "blocked",
+  "file_sha256": {
+    "catalog.json": "b80841428c436506770a3a9d979a6c3cb25a0a5cc81b7e2cb96bc5e8205074c4",
+    "scripts/evaluate_ifeval.py": "9d3b47051cd2fdc1832e48e04e0e1f2e34a2365f2c174126667d936a018be7cd",
+    "skill.yaml": "7364b778a2cc27ef9c840b81bfd375fef0987078402b1eca44124abda45d24c1",
+    "tests/test_evaluate_ifeval.py": "2c3b33f0d6c6aa9d450ec31737e2f39983a9016206f3e830aea89ffb96314e8a"
+  }
+}

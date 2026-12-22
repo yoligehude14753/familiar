@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 节点公共文案：NodePolicy 三档组（npg_）、DataSources 主动上报源（ds_）、权限页新增的系统授权行和主动上报段（nps_） -->
+<resources>
+    <!-- 三档组：权限页行名 / 灰字 / 询问对话框标题 / 拒绝提示里的动词短语 -->
+    <string name="npg_contacts_write">修改通讯录</string>
+    <string name="npg_contacts_write_desc">新建、修改联系人</string>
+    <string name="npg_ask_contacts_write">Familiar 想修改你的通讯录</string>
+    <string name="npg_cap_contacts_write">修改通讯录</string>
+    <string name="npg_calendar_write">修改日历</string>
+    <string name="npg_calendar_write_desc">新建、修改、删除日程</string>
+    <string name="npg_ask_calendar_write">Familiar 想修改你的日程</string>
+    <string name="npg_cap_calendar_write">修改日程</string>
+    <string name="npg_sms">短信</string>
+    <string name="npg_sms_desc">查看、搜索你的短信</string>
+    <string name="npg_ask_sms">Familiar 想查看你的短信</string>
+    <string name="npg_cap_sms">查看短信</string>
+    <string name="npg_sms_send">发短信</string>
+    <string name="npg_sms_send_desc">用这部手机替你发出短信</string>
+    <string name="npg_ask_sms_send">Familiar 想替你发短信</string>
+    <string name="npg_cap_sms_send">发短信</string>
+    <string name="npg_call_log">通话记录</string>
+    <string name="npg_call_log_desc">查看最近的来电和去电</string>
+    <string name="npg_ask_call_log">Familiar 想查看你的通话记录</string>
+    <string name="npg_cap_call_log">查看通话记录</string>
+    <string name="npg_phone_call">打电话</string>
+    <string name="npg_phone_call_desc">用这部手机直接拨出电话</string>
+    <string name="npg_ask_phone_call">我想替你拨打电话</string>
+    <string name="npg_cap_phone_call">打电话</string>
+    <string name="npg_photos">照片</string>
+    <string name="npg_photos_desc">按时间、地点找照片</string>
+    <string name="npg_ask_photos">Familiar 想查看你的照片</string>
+    <string name="npg_cap_photos">查看照片</string>
+    <string name="npg_notifications">通知内容</string>
+    <string name="npg_notifications_desc">查看手机上收到的通知</string>
+    <string name="npg_ask_notifications">Familiar 想查看你手机上的通知</string>
+    <string name="npg_cap_notifications">查看通知</string>
+    <string name="npg_notifications_action">处理通知</string>
+    <string name="npg_notifications_action_desc">回复、清除手机上的通知</string>
+    <string name="npg_ask_notifications_action">Familiar 想处理你手机上的通知</string>
+    <string name="npg_cap_notifications_action">处理通知</string>
+    <string name="npg_health">健康</string>
+    <string name="npg_health_desc">查看步数、睡眠、心率等</string>
+    <string name="npg_ask_health">Familiar 想查看你的健康数据</string>
+    <string name="npg_cap_health">查看健康数据</string>
+    <string name="npg_location">位置</string>
+    <string name="npg_location_desc">查看手机当前位置，设置、查看和删除地理围栏</string>
+    <string name="npg_ask_location">Familiar 想查看你的位置或设置地理围栏</string>
+    <string name="npg_cap_location">查看你的位置或设置地理围栏</string>
+    <string name="npg_browser">手机浏览器</string>
+    <string name="npg_browser_desc">在手机上打开网页并操作</string>
+    <string name="npg_ask_browser">Familiar 想在手机浏览器里操作网页</string>
+    <string name="npg_cap_browser">在手机浏览器里操作网页</string>
+    <string name="npg_need_default_assistant">这个操作要 Familiar 是手机的默认助手应用才能做。在 系统设置 &gt; 默认应用 &gt; 数字助理应用 里选 Familiar 后再试。</string>
+
+    <!-- 主动上报源：权限页行名 / 灰字（灰字也作为 data_sources 的 description 报给 Core） -->
+    <string name="ds_alarms">闹钟</string>
+    <string name="ds_alarms_desc">闹钟新增、修改或响起时告诉 Familiar</string>
+    <string name="ds_battery">电量</string>
+    <string name="ds_battery_desc">电量变低、开始或停止充电时告诉 Familiar</string>
+    <string name="ds_calendar">日程</string>
+    <string name="ds_calendar_desc">把过去的全部日程和未来一年的日程告诉 Familiar，之后有新增、修改或删除时再告诉它</string>
+    <string name="ds_call_log">通话记录</string>
+    <string name="ds_call_log_desc">把手机里全部的通话记录告诉 Familiar，之后有新的来电、去电或未接来电时再告诉它</string>
+    <string name="ds_contacts">通讯录</string>
+    <string name="ds_contacts_desc">把通讯录告诉 Familiar，之后联系人新增或修改时再告诉它</string>
+    <string name="ds_geofences">地点提醒</string>
+    <string name="ds_geofences_desc">进入或离开 Familiar 设好的地点范围时告诉 Familiar</string>
+    <string name="ds_health">健康</string>
+    <string name="ds_health_desc">步数、睡眠等健康数据更新时告诉 Familiar</string>
+    <string name="ds_location">位置</string>
+    <string name="ds_location_desc">位置有明显变化时告诉 Familiar</string>
+    <string name="ds_notifications">通知</string>
+    <string name="ds_notifications_desc">手机收到新通知时告诉 Familiar</string>
+    <string name="ds_photos">相册</string>
+    <string name="ds_photos_desc">把相册里全部照片和视频的信息告诉 Familiar（拍摄时间、时长、地点），之后相册新增时再告诉它。开着时 Familiar 还会在连着 Wi‑Fi 并且充电或熄屏时读你的截图和照片（传缩小的图）</string>
+    <string name="ds_reminders">提醒</string>
+    <string name="ds_reminders_desc">提醒新增、完成或到时间时告诉 Familiar</string>
+    <string name="ds_sms">短信</string>
+    <string name="ds_sms_desc">把手机里全部短信告诉 Familiar，之后收发新短信时再告诉它</string>
+
+    <!-- 权限页：新增的系统授权行、主动上报段 -->
+    <string name="nps_notifications_access">通知使用权</string>
+    <string name="nps_notifications_access_desc">让 Familiar 读取和处理手机上的通知</string>
+    <string name="nps_location_always">后台定位</string>
+    <string name="nps_location_always_desc">Familiar 在后台时也能取位置，地点提醒要用</string>
+    <string name="nps_sms">短信</string>
+    <string name="nps_sms_desc">查看短信，收到新短信时告诉 Familiar</string>
+    <string name="nps_sms_send">发短信</string>
+    <string name="nps_sms_send_desc">用这部手机替你发出短信</string>
+    <string name="nps_call_log">通话记录</string>
+    <string name="nps_call_log_desc">查看最近的来电和去电</string>
+    <string name="nps_phone_call">打电话</string>
+    <string name="nps_phone_call_desc">让我直接替你拨出电话</string>
+    <string name="nps_photos">照片和视频</string>
+    <string name="nps_photos_desc">按时间、地点找照片和视频</string>
+    <string name="nps_photos_partial">部分开启</string>
+    <string name="nps_photos_only_images">只开了图片</string>
+    <string name="nps_photos_only_videos">只开了视频</string>
+    <string name="nps_kind_image">图片</string>
+    <string name="nps_kind_video">视频</string>
+    <string name="nps_calendar_write_desc">只有让 Familiar 替你新建、修改、删除日程时才要；系统会问「修改日历」，看日程用不到</string>
+    <string name="nps_health">健康</string>
+    <string name="nps_health_desc">通过 Health Connect 查看步数、睡眠等</string>
+    <string name="nps_report">主动上报</string>
+    <string name="nps_report_desc">开了以后，这些数据有变化时手机会主动告诉 Familiar。第一次开启时会把已有的通讯录、全部日程（过去的和未来一年）、全部短信和通话记录一并告诉 Familiar。每项单独开关，默认都开。</string>
+</resources>

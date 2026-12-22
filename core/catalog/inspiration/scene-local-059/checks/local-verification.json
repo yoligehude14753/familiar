@@ -1,0 +1,31 @@
+{
+  "authorized_fixture": false,
+  "blockers": [
+    "未提供可公开且去标识化的实际输入夹具。",
+    "缺少可独立核对的期望结果。",
+    "Core/Familiar 共用 runner 尚未接入。",
+    "没有对应真实 Familiar run 的连续录屏，不能制作 GIF。",
+    "历史素材及报告的再分发许可未核实。"
+  ],
+  "format": "hot-review-local-verification.v1",
+  "gif": null,
+  "independent_expected_results": false,
+  "kind": "package_preflight_not_model_run",
+  "method_script_compiled": true,
+  "model_calls": 0,
+  "package_files_present": {
+    "SKILL.md": true,
+    "assets/manifest.json": true,
+    "examples/demo/manifest.json": true,
+    "references/acceptance.md": true,
+    "references/work-contract.md": true,
+    "scripts/score_hot_eval.py": true,
+    "skill.yaml": true
+  },
+  "package_id": "scene-local-059",
+  "publish_state": "blocked",
+  "familiar_run_id": null,
+  "familiar_runner": false,
+  "run_demo_enabled": false,
+  "show_demo_enabled": false
+}

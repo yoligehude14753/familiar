@@ -1,0 +1,40 @@
+{
+  "id": "scene-local-019",
+  "reviewed_at": "2026-11-04",
+  "reviewer": "independent_static_review",
+  "verdict": "blocked",
+  "findings": [],
+  "checks": [
+    {
+      "exact_command_record": "~/Documents/personal-ai-muse/.claude/worktrees/charming-rosalind-b02b2c/core/catalog/inspiration/b-394/references/independent-review.json#/checks/0/command",
+      "scope": "Same combined command covers b-394, scene-local-035 and scene-local-019.",
+      "result": "exit 0; this package had 10 expected files, Skills.validate returned [], blocked/disabled/null states were consistent, all four recorded source files existed and their sha256 matched."
+    },
+    {
+      "command": "python3 -I -B -c 'import json,pathlib,re; base=pathlib.Path(\"~/Documents/personal-ai-muse/.claude/worktrees/charming-rosalind-b02b2c/core/catalog/inspiration\"); ids=[\"b-394\",\"scene-local-035\",\"scene-local-019\"]\nfor ident in ids:\n p=base/ident; js=list(p.rglob(\"*.json\")); [json.loads(f.read_text()) for f in js]; refs=[]\n for f in p.rglob(\"*.md\"):\n  refs.extend((f.parent / x).resolve() for x in re.findall(r\"`((?:references/)[^`]+)`\",f.read_text()))\n missing=[str(x) for x in refs if not x.is_file()]; demo=json.loads((p/\"examples/demo/manifest.json\").read_text()); assert (p/\"examples/demo\"/demo[\"acceptance\"]).resolve().is_file(); assert not missing,missing; assert demo[\"inputs\"]==[] and demo[\"expected_output\"] is None and demo[\"independent_oracle\"] is None; assert json.loads((p/\"assets/manifest.json\").read_text())[\"assets\"]==[]; print(ident,\"all JSON parsed\",len(js),\"Markdown and demo references resolve; empty fixture and assets confirmed\")'",
+      "exit_code": 0,
+      "stdout": "b-394 all JSON parsed 6 Markdown and demo references resolve; empty fixture and assets confirmed\nscene-local-035 all JSON parsed 6 Markdown and demo references resolve; empty fixture and assets confirmed\nscene-local-019 all JSON parsed 5 Markdown and demo references resolve; empty fixture and assets confirmed\n",
+      "note": "Executed before this independent-review.json was created; prior two review JSONs were included in their respective counts."
+    }
+  ],
+  "review": {
+    "contract": "Entire corresponding frozen contract entry read, including inputs, materials, workflow, acceptance and public Run/Show gates. Source contract sha256 matches recorded 2d5af3f46ec8268297344d5eff55e21f9501965c47bfe0c01854d33ddf1f6478. Package matches frozen ID/name and single job.",
+    "method": "Separates fixture validity, run validity, capability verdict and disposition; excludes invalid or withdrawn records from capability rates; preserves original results and appends authorized withdrawal events; reruns use new IDs and supersedes links. Count rules state mutually exclusive categories and preserve pass/fail/not_measured within valid included records.",
+    "genericity": "No executable scorer, model-name lookup or fixed-answer script is shipped. This is an agent method and input/output contract. Absence of scripts is consistent with reuse of the existing execution/storage package, but does not prove runtime correctness or generalization.",
+    "catalog_truthfulness": "Catalog explicitly says blocked and not_integrated; no selected fixtures, no real Familiar run_id or runs, no demo verification; Run/Show disabled and GIF/recording null. No unsupported Familiar acceptance/generalization/media-display claim found.",
+    "source_and_permission": "Recorded HANDOFF, design, schema and pollution-audit source files exist with matching hashes. Schema and pollution report inspected as method references; historical report supports distinguishing infrastructure failures from model capability failures, not a current scored result. No selected real fixture, independent oracle, authorized withdrawal or public redistribution license is available. Assets are empty and blocked.",
+    "validator_boundary": "Skills.validate is a format/style and descriptor check only. Its success cannot certify business behavior, Core/model execution, Familiar integration, permissions or generalization."
+  },
+  "unverified": [
+    "Two licensed real item-level evaluation sets and independent validity/capability labels",
+    "Fixture rights, original output and execution lineage",
+    "Authorized withdrawal identity, scope, reason and retained immutable original evidence",
+    "Actual application of the method and second-set generalization",
+    "Familiar registration, real agent run and Mac/web/Android readback",
+    "Any new-model route/credit prerequisites if a rerun is needed",
+    "Same-version continuous recording, public media permission and Show acceptance"
+  ],
+  "additional_observation": "Independently read HANDOFF.md:1-45, MERGE_DESIGN.md:1-126, data/SCHEMA.md:1-150 and pollution-audit.md:1-19. Candidate paths exist but were not accepted as licensed current fixtures; root-only license filename search returned no matches.",
+  "corrections": [],
+  "execution_boundary": "No business/model/Core service run, installation, deployment, rendering, fake input/media, commit or push. Only static package and source checks were performed."
+}

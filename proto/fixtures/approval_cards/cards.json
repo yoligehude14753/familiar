@@ -1,0 +1,816 @@
+{
+ "_doc": "付款卡跨端契约（MEITUAN-RUN-1824 第 6 条）：stored_card 是库里存的卡，approval 是 approval.list 给端上的一项（Core 补了 rows / review_on），expect 是两端都要渲染出的文字（助手名取 mili）。core/tests/test_pay_card.py、web/test/payCard.test.ts、android PayCardContractTest 共用。",
+ "cases": [
+  {
+   "name": "legacy_checkout_items_and_shop",
+   "desc": "老 Core 存的手机付款卡（线上 18:24 那张的形状）：没有 stage，商品栏混了店名，fields 是店铺 / 数量，金额读到",
+   "stored_card": {
+    "kind": "payment",
+    "merchant": "某外卖 App",
+    "domain": "",
+    "url": "",
+    "amount_minor": 2400,
+    "currency": "CNY",
+    "amount": null,
+    "items": [
+     "某便利店（某某站） 共1件",
+     "不支持7天无理由退货 x1"
+    ],
+    "summary": "在「某外卖 App」里点「普通支付」",
+    "screenshot_url": null,
+    "editable": false,
+    "fields": [
+     {
+      "label": "店铺",
+      "value": "某便利店（某某站）"
+     },
+     {
+      "label": "数量",
+      "value": "共 1 件"
+     }
+    ],
+    "phone_run": "prun_fixture1",
+    "phone_risk": "money",
+    "phone_label": "普通支付"
+   },
+   "approval": {
+    "approval_id": "apr_legacy_checkout_items_and_shop",
+    "kind": "payment",
+    "status": "approved",
+    "decision": "allow_once",
+    "edited": false,
+    "granted": null,
+    "origin": "chat",
+    "source": {
+     "kind": "chat"
+    },
+    "card": {
+     "kind": "payment",
+     "merchant": "某外卖 App",
+     "domain": "",
+     "url": "",
+     "amount_minor": 2400,
+     "currency": "CNY",
+     "amount": null,
+     "items": [
+      "某便利店（某某站） 共1件",
+      "不支持7天无理由退货 x1"
+     ],
+     "summary": "在「某外卖 App」里点「普通支付」",
+     "screenshot_url": null,
+     "editable": false,
+     "fields": [
+      {
+       "label": "店铺",
+       "value": "某便利店（某某站）"
+      },
+      {
+       "label": "数量",
+       "value": "共 1 件"
+      }
+     ],
+     "phone_run": "prun_fixture1",
+     "phone_risk": "money",
+     "phone_label": "普通支付",
+     "rows": [
+      {
+       "key": "items",
+       "label": "商品",
+       "value": "某便利店（某某站） 共1件，不支持7天无理由退货 x1"
+      },
+      {
+       "key": "amount",
+       "label": "金额",
+       "value": "¥24.00"
+      },
+      {
+       "key": "address",
+       "label": "地址",
+       "value": "地址没读到，请在手机上核对",
+       "tone": "warn"
+      },
+      {
+       "key": "eta",
+       "label": "时效",
+       "value": "页面没写送达时间，请在手机上核对",
+       "tone": "warn"
+      },
+      {
+       "key": "shop",
+       "label": "店铺",
+       "value": "某便利店（某某站）"
+      },
+      {
+       "key": "count",
+       "label": "数量",
+       "value": "共 1 件"
+      }
+     ],
+     "review_on": "phone"
+    }
+   },
+   "expect": {
+    "title": "结账 · mili 想在 某外卖 App 下单",
+    "notice": "批准前，请在手机上核对这一单的商品、金额和地址。",
+    "rows": [
+     {
+      "key": "items",
+      "label": "商品",
+      "value": "某便利店（某某站） 共1件，不支持7天无理由退货 x1"
+     },
+     {
+      "key": "amount",
+      "label": "金额",
+      "value": "¥24.00"
+     },
+     {
+      "key": "address",
+      "label": "地址",
+      "value": "地址没读到，请在手机上核对",
+      "tone": "warn"
+     },
+     {
+      "key": "eta",
+      "label": "时效",
+      "value": "页面没写送达时间，请在手机上核对",
+      "tone": "warn"
+     },
+     {
+      "key": "shop",
+      "label": "店铺",
+      "value": "某便利店（某某站）"
+     },
+     {
+      "key": "count",
+      "label": "数量",
+      "value": "共 1 件"
+     }
+    ],
+    "lines": [],
+    "status": "已批准付款"
+   }
+  },
+  {
+   "name": "legacy_amount_missing",
+   "desc": "老 Core：金额没读到，fields 第一行是「金额」，没有商品",
+   "stored_card": {
+    "kind": "payment",
+    "merchant": "某外卖 App",
+    "domain": "",
+    "url": "",
+    "amount_minor": null,
+    "currency": "",
+    "amount": null,
+    "items": [],
+    "summary": "在「某外卖 App」里点「去支付」；金额未读到，批准前请在手机上核对",
+    "screenshot_url": null,
+    "editable": false,
+    "fields": [
+     {
+      "label": "金额",
+      "value": "金额未读到：批准前请在手机上核对实付金额"
+     }
+    ],
+    "amount_missing": true,
+    "phone_run": "prun_fixture2",
+    "phone_risk": "money",
+    "phone_label": "去支付"
+   },
+   "approval": {
+    "approval_id": "apr_legacy_amount_missing",
+    "kind": "payment",
+    "status": "approved",
+    "decision": "allow_once",
+    "edited": false,
+    "granted": null,
+    "origin": "chat",
+    "source": {
+     "kind": "chat"
+    },
+    "card": {
+     "kind": "payment",
+     "merchant": "某外卖 App",
+     "domain": "",
+     "url": "",
+     "amount_minor": null,
+     "currency": "",
+     "amount": null,
+     "items": [],
+     "summary": "在「某外卖 App」里点「去支付」；金额未读到，批准前请在手机上核对",
+     "screenshot_url": null,
+     "editable": false,
+     "fields": [
+      {
+       "label": "金额",
+       "value": "金额未读到：批准前请在手机上核对实付金额"
+      }
+     ],
+     "amount_missing": true,
+     "phone_run": "prun_fixture2",
+     "phone_risk": "money",
+     "phone_label": "去支付",
+     "rows": [
+      {
+       "key": "items",
+       "label": "商品",
+       "value": "商品没读到，请在手机上核对",
+       "tone": "warn"
+      },
+      {
+       "key": "amount",
+       "label": "金额",
+       "value": "金额未读到，批准前请在手机上核对实付金额",
+       "tone": "warn"
+      },
+      {
+       "key": "address",
+       "label": "地址",
+       "value": "地址没读到，请在手机上核对",
+       "tone": "warn"
+      },
+      {
+       "key": "eta",
+       "label": "时效",
+       "value": "页面没写送达时间，请在手机上核对",
+       "tone": "warn"
+      }
+     ],
+     "review_on": "phone"
+    }
+   },
+   "expect": {
+    "title": "结账 · mili 想在 某外卖 App 下单",
+    "notice": "批准前，请在手机上核对这一单的商品、金额和地址。",
+    "rows": [
+     {
+      "key": "items",
+      "label": "商品",
+      "value": "商品没读到，请在手机上核对",
+      "tone": "warn"
+     },
+     {
+      "key": "amount",
+      "label": "金额",
+      "value": "金额未读到，批准前请在手机上核对实付金额",
+      "tone": "warn"
+     },
+     {
+      "key": "address",
+      "label": "地址",
+      "value": "地址没读到，请在手机上核对",
+      "tone": "warn"
+     },
+     {
+      "key": "eta",
+      "label": "时效",
+      "value": "页面没写送达时间，请在手机上核对",
+      "tone": "warn"
+     }
+    ],
+    "lines": [],
+    "status": "已批准付款"
+   }
+  },
+  {
+   "name": "legacy_receive_field",
+   "desc": "老 Core：「收货」一栏读成了别的字，金额没读到",
+   "stored_card": {
+    "kind": "payment",
+    "merchant": "某外卖 App",
+    "domain": "",
+    "url": "",
+    "amount_minor": null,
+    "currency": "",
+    "amount": null,
+    "items": [],
+    "summary": "",
+    "screenshot_url": null,
+    "editable": false,
+    "fields": [
+     {
+      "label": "金额",
+      "value": "金额未读到：批准前请在手机上核对实付金额"
+     },
+     {
+      "label": "收货",
+      "value": "月付省钱0.04 元，含优惠立减等"
+     }
+    ],
+    "amount_missing": true,
+    "phone_run": "prun_fixture3",
+    "phone_risk": "money",
+    "phone_label": "免密交易"
+   },
+   "approval": {
+    "approval_id": "apr_legacy_receive_field",
+    "kind": "payment",
+    "status": "denied",
+    "decision": "deny",
+    "edited": false,
+    "granted": null,
+    "origin": "chat",
+    "source": {
+     "kind": "chat"
+    },
+    "card": {
+     "kind": "payment",
+     "merchant": "某外卖 App",
+     "domain": "",
+     "url": "",
+     "amount_minor": null,
+     "currency": "",
+     "amount": null,
+     "items": [],
+     "summary": "",
+     "screenshot_url": null,
+     "editable": false,
+     "fields": [
+      {
+       "label": "金额",
+       "value": "金额未读到：批准前请在手机上核对实付金额"
+      },
+      {
+       "label": "收货",
+       "value": "月付省钱0.04 元，含优惠立减等"
+      }
+     ],
+     "amount_missing": true,
+     "phone_run": "prun_fixture3",
+     "phone_risk": "money",
+     "phone_label": "免密交易",
+     "rows": [
+      {
+       "key": "items",
+       "label": "商品",
+       "value": "商品没读到，请在手机上核对",
+       "tone": "warn"
+      },
+      {
+       "key": "amount",
+       "label": "金额",
+       "value": "金额未读到，批准前请在手机上核对实付金额",
+       "tone": "warn"
+      },
+      {
+       "key": "address",
+       "label": "地址",
+       "value": "月付省钱0.04 元，含优惠立减等"
+      },
+      {
+       "key": "eta",
+       "label": "时效",
+       "value": "页面没写送达时间，请在手机上核对",
+       "tone": "warn"
+      }
+     ],
+     "review_on": "phone"
+    }
+   },
+   "expect": {
+    "title": "结账 · mili 想在 某外卖 App 下单",
+    "notice": "批准前，请在手机上核对这一单的商品、金额和地址。",
+    "rows": [
+     {
+      "key": "items",
+      "label": "商品",
+      "value": "商品没读到，请在手机上核对",
+      "tone": "warn"
+     },
+     {
+      "key": "amount",
+      "label": "金额",
+      "value": "金额未读到，批准前请在手机上核对实付金额",
+      "tone": "warn"
+     },
+     {
+      "key": "address",
+      "label": "地址",
+      "value": "月付省钱0.04 元，含优惠立减等"
+     },
+     {
+      "key": "eta",
+      "label": "时效",
+      "value": "页面没写送达时间，请在手机上核对",
+      "tone": "warn"
+     }
+    ],
+    "lines": [],
+    "status": "已拒绝，没有下单"
+   }
+  },
+  {
+   "name": "order_four_items_lines",
+   "desc": "新 Core 下单卡：四项齐、逐样一行可改（一样原来就在购物车、默认不勾），时效是估的，商品只读到一部分",
+   "stored_card": {
+    "kind": "payment",
+    "merchant": "某外卖 App · 某便利店",
+    "domain": "",
+    "url": "",
+    "amount_minor": 1290,
+    "currency": "CNY",
+    "amount": null,
+    "items": [
+     "矿泉水 550ml ×2"
+    ],
+    "summary": "",
+    "screenshot_url": null,
+    "editable": false,
+    "lines": [
+     {
+      "name": "矿泉水",
+      "spec": "550ml",
+      "qty": 2,
+      "subtotal_minor": 1290,
+      "keep": true,
+      "note": null
+     },
+     {
+      "name": "纸巾",
+      "spec": null,
+      "qty": 1,
+      "subtotal_minor": 1290,
+      "keep": false,
+      "note": "购物车里原来就有，这次不结"
+     }
+    ],
+    "lines_editable": true,
+    "page_total_minor": 2580,
+    "stage": "order",
+    "items_partial": true,
+    "fields": [
+     {
+      "label": "地址",
+      "value": "张先生 某路 1 号"
+     },
+     {
+      "label": "时效",
+      "value": "约 30–40 分钟（估算）"
+     },
+     {
+      "label": "扣款",
+      "value": "点「提交订单」会立即扣款"
+     },
+     {
+      "label": "页面合计",
+      "value": "页面合计 ¥25.80 含没勾的「纸巾」"
+     }
+    ],
+    "phone_run": "prun_fixture4",
+    "phone_risk": "money",
+    "phone_label": "提交订单"
+   },
+   "approval": {
+    "approval_id": "apr_order_four_items_lines",
+    "kind": "payment",
+    "status": "pending",
+    "decision": null,
+    "edited": false,
+    "granted": null,
+    "origin": "chat",
+    "source": {
+     "kind": "chat"
+    },
+    "card": {
+     "kind": "payment",
+     "merchant": "某外卖 App · 某便利店",
+     "domain": "",
+     "url": "",
+     "amount_minor": 1290,
+     "currency": "CNY",
+     "amount": null,
+     "items": [
+      "矿泉水 550ml ×2"
+     ],
+     "summary": "",
+     "screenshot_url": null,
+     "editable": false,
+     "lines": [
+      {
+       "name": "矿泉水",
+       "spec": "550ml",
+       "qty": 2,
+       "subtotal_minor": 1290,
+       "keep": true,
+       "note": null
+      },
+      {
+       "name": "纸巾",
+       "spec": null,
+       "qty": 1,
+       "subtotal_minor": 1290,
+       "keep": false,
+       "note": "购物车里原来就有，这次不结"
+      }
+     ],
+     "lines_editable": true,
+     "page_total_minor": 2580,
+     "stage": "order",
+     "items_partial": true,
+     "fields": [
+      {
+       "label": "地址",
+       "value": "张先生 某路 1 号"
+      },
+      {
+       "label": "时效",
+       "value": "约 30–40 分钟（估算）"
+      },
+      {
+       "label": "扣款",
+       "value": "点「提交订单」会立即扣款"
+      },
+      {
+       "label": "页面合计",
+       "value": "页面合计 ¥25.80 含没勾的「纸巾」"
+      }
+     ],
+     "phone_run": "prun_fixture4",
+     "phone_risk": "money",
+     "phone_label": "提交订单",
+     "rows": [
+      {
+       "key": "items",
+       "label": "商品",
+       "value": "矿泉水 550ml ×2",
+       "note": "只读到这些，请在手机上核对全部商品"
+      },
+      {
+       "key": "amount",
+       "label": "金额",
+       "value": "¥12.90"
+      },
+      {
+       "key": "address",
+       "label": "地址",
+       "value": "张先生 某路 1 号"
+      },
+      {
+       "key": "eta",
+       "label": "时效",
+       "value": "约 30–40 分钟（估算）"
+      },
+      {
+       "key": "charge",
+       "label": "扣款",
+       "value": "点「提交订单」会立即扣款"
+      },
+      {
+       "key": "page_total",
+       "label": "页面合计",
+       "value": "页面合计 ¥25.80 含没勾的「纸巾」"
+      }
+     ],
+     "review_on": "phone"
+    }
+   },
+   "expect": {
+    "title": "下单 · mili 想在 某外卖 App · 某便利店 下单",
+    "notice": "批准前，请在手机上核对这一单的商品、金额和地址。",
+    "rows": [
+     {
+      "key": "items",
+      "label": "商品",
+      "value": "矿泉水 550ml ×2",
+      "note": "只读到这些，请在手机上核对全部商品"
+     },
+     {
+      "key": "amount",
+      "label": "金额",
+      "value": "¥12.90"
+     },
+     {
+      "key": "address",
+      "label": "地址",
+      "value": "张先生 某路 1 号"
+     },
+     {
+      "key": "eta",
+      "label": "时效",
+      "value": "约 30–40 分钟（估算）"
+     },
+     {
+      "key": "charge",
+      "label": "扣款",
+      "value": "点「提交订单」会立即扣款"
+     },
+     {
+      "key": "page_total",
+      "label": "页面合计",
+      "value": "页面合计 ¥25.80 含没勾的「纸巾」"
+     }
+    ],
+    "lines": [
+     "矿泉水",
+     "纸巾"
+    ],
+    "status": ""
+   }
+  },
+  {
+   "name": "pay_no_address_expired",
+   "desc": "新 Core 付款卡：地址没读到、页面写了送达时间，过期了",
+   "stored_card": {
+    "kind": "payment",
+    "merchant": "某外卖 App",
+    "domain": "",
+    "url": "",
+    "amount_minor": 1646,
+    "currency": "CNY",
+    "amount": null,
+    "items": [
+     "桶装水 18.9L ×1"
+    ],
+    "summary": "",
+    "screenshot_url": null,
+    "editable": false,
+    "stage": "pay",
+    "fields": [
+     {
+      "label": "地址",
+      "value": "地址没读到，请在手机上核对"
+     },
+     {
+      "label": "时效",
+      "value": "预计 21:05 送达"
+     }
+    ],
+    "phone_run": "prun_fixture5",
+    "phone_risk": "money",
+    "phone_label": "付款"
+   },
+   "approval": {
+    "approval_id": "apr_pay_no_address_expired",
+    "kind": "payment",
+    "status": "timed_out",
+    "decision": null,
+    "edited": false,
+    "granted": null,
+    "origin": "chat",
+    "source": {
+     "kind": "chat"
+    },
+    "card": {
+     "kind": "payment",
+     "merchant": "某外卖 App",
+     "domain": "",
+     "url": "",
+     "amount_minor": 1646,
+     "currency": "CNY",
+     "amount": null,
+     "items": [
+      "桶装水 18.9L ×1"
+     ],
+     "summary": "",
+     "screenshot_url": null,
+     "editable": false,
+     "stage": "pay",
+     "fields": [
+      {
+       "label": "地址",
+       "value": "地址没读到，请在手机上核对"
+      },
+      {
+       "label": "时效",
+       "value": "预计 21:05 送达"
+      }
+     ],
+     "phone_run": "prun_fixture5",
+     "phone_risk": "money",
+     "phone_label": "付款",
+     "rows": [
+      {
+       "key": "items",
+       "label": "商品",
+       "value": "桶装水 18.9L ×1"
+      },
+      {
+       "key": "amount",
+       "label": "金额",
+       "value": "¥16.46"
+      },
+      {
+       "key": "address",
+       "label": "地址",
+       "value": "地址没读到，请在手机上核对",
+       "tone": "warn"
+      },
+      {
+       "key": "eta",
+       "label": "时效",
+       "value": "预计 21:05 送达"
+      }
+     ],
+     "review_on": "phone"
+    }
+   },
+   "expect": {
+    "title": "付款 · mili 想在 某外卖 App 付款",
+    "notice": "批准前，请在手机上核对这一单的商品、金额和地址。",
+    "rows": [
+     {
+      "key": "items",
+      "label": "商品",
+      "value": "桶装水 18.9L ×1"
+     },
+     {
+      "key": "amount",
+      "label": "金额",
+      "value": "¥16.46"
+     },
+     {
+      "key": "address",
+      "label": "地址",
+      "value": "地址没读到，请在手机上核对",
+      "tone": "warn"
+     },
+     {
+      "key": "eta",
+      "label": "时效",
+      "value": "预计 21:05 送达"
+     }
+    ],
+    "lines": [],
+    "status": "已过期，没有付款。"
+   }
+  },
+  {
+   "name": "web_checkout",
+   "desc": "网页结账卡（浏览器）：有商户网址和商品，没有地址 / 时效",
+   "stored_card": {
+    "kind": "payment",
+    "merchant": "shop.example.com",
+    "domain": "shop.example.com",
+    "url": "https://shop.example.com/checkout",
+    "amount_minor": 5900,
+    "currency": "USD",
+    "amount": null,
+    "items": [
+     "T-shirt (M)",
+     "Socks"
+    ],
+    "summary": "",
+    "screenshot_url": null,
+    "editable": false
+   },
+   "approval": {
+    "approval_id": "apr_web_checkout",
+    "kind": "payment",
+    "status": "approved",
+    "decision": "allow_once",
+    "edited": false,
+    "granted": null,
+    "origin": "chat",
+    "source": {
+     "kind": "chat"
+    },
+    "card": {
+     "kind": "payment",
+     "merchant": "shop.example.com",
+     "domain": "shop.example.com",
+     "url": "https://shop.example.com/checkout",
+     "amount_minor": 5900,
+     "currency": "USD",
+     "amount": null,
+     "items": [
+      "T-shirt (M)",
+      "Socks"
+     ],
+     "summary": "",
+     "screenshot_url": null,
+     "editable": false,
+     "rows": [
+      {
+       "key": "items",
+       "label": "商品",
+       "value": "T-shirt (M)，Socks"
+      },
+      {
+       "key": "amount",
+       "label": "金额",
+       "value": "$59.00"
+      }
+     ],
+     "review_on": "site"
+    }
+   },
+   "expect": {
+    "title": "结账 · mili 想在 shop.example.com 下单",
+    "notice": "批准前，请在商户网站上仔细核对订单详情和条款。",
+    "rows": [
+     {
+      "key": "items",
+      "label": "商品",
+      "value": "T-shirt (M)，Socks"
+     },
+     {
+      "key": "amount",
+      "label": "金额",
+      "value": "$59.00"
+     }
+    ],
+    "lines": [],
+    "status": "已批准付款"
+   }
+  }
+ ]
+}

@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 设备通知设置页（设置 › 服务 › 设备通知）文案：读通知前的同意、读取范围、保活引导。 -->
+<resources>
+    <string name="dn_title">设备通知</string>
+    <string name="dn_blocked">通知读取已关闭，点这里开启</string>
+    <string name="dn_connect">连接</string>
+    <string name="dn_go_settings">去系统设置继续</string>
+    <string name="dn_access">通知使用权</string>
+    <string name="dn_granted">已授权</string>
+    <string name="dn_not_granted">未授权</string>
+    <string name="dn_open_settings">打开系统设置</string>
+    <string name="dn_check_again">再检查一次</string>
+    <string name="dn_scope_title">%1$s 可以读取的通知</string>
+    <string name="dn_scope_all">所有 App</string>
+    <string name="dn_scope_selected">指定的 App</string>
+    <string name="dn_bg">无法在后台稳定运行？</string>
+    <string name="dn_bg_hint">由于手机系统限制，%1$s 在后台可能无法稳定接收通知，请完成此项设置以解决问题。</string>
+    <string name="dn_battery">关闭电池优化</string>
+    <string name="dn_autostart">允许自启动</string>
+    <string name="dn_disconnected">已断开设备通知。系统里的通知使用权需要你在系统设置里关闭。</string>
+    <string name="dn_your_device">本机</string>
+    <string name="dn_access_title">允许访问通知？</string>
+    <string name="dn_access_title_short">允许访问通知</string>
+    <string name="dn_access_body">要读取和处理你的通知，%1$s 需要通知使用权，你将被带到系统设置。</string>
+    <string name="dn_continue">继续</string>
+    <string name="dn_consent_body_agent">Familiar 会使用并保存来自通知的信息，包括以后的新通知。</string>
+    <string name="dn_consent_hint">你会在系统设置里授权，然后回到这里完成连接。</string>
+    <string name="dn_keepalive">保活教学</string>
+    <string name="dn_keepalive_intro">为了保证熄屏或后台时能正常接收通知，强烈建议你开启相关优化设置。</string>
+    <string name="dn_battery_sub">由于系统的省电设置会让%1$s进入休眠状态。请将%1$s加入到电池优化的白名单中。</string>
+    <string name="dn_autostart_sub">允许%1$s在被误关闭后重新启动</string>
+    <string name="dn_autostart_none_fmt">没能自动打开自启动设置。请在系统「设置 → 应用 → %1$s」里找到「自启动」或「后台运行」并打开。</string>
+    <string name="dn_set">已设置</string>
+    <string name="dn_not_set">未设置</string>
+    <string name="dn_run_bg">在后台运行</string>
+    <string name="dn_sys">系统权限</string>
+    <string name="dn_disconnect">断开连接</string>
+    <string name="dn_view">查看</string>
+    <string name="dn_reconnect">重新连接</string>
+</resources>

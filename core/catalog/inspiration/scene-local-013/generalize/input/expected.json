@@ -1,0 +1,24 @@
+{
+  "source": "computed independently from iris.csv (UCI Iris, CC BY 4.0) by package maintainer",
+  "input_sha256": "14c65b7cfd6a62432a56fb8b4255b462a96ddd6b159a5e4028fb6497b182411a",
+  "files": [
+    "Iris-setosa.csv",
+    "Iris-versicolor.csv",
+    "Iris-virginica.csv"
+  ],
+  "rows": {
+    "Iris-setosa": 50,
+    "Iris-versicolor": 50,
+    "Iris-virginica": 50
+  },
+  "long_petal_rows": 42,
+  "long_petal_by_class": {
+    "Iris-versicolor": 1,
+    "Iris-virginica": 41
+  },
+  "max_petal_length": {
+    "Iris-setosa": 1.9,
+    "Iris-versicolor": 5.1,
+    "Iris-virginica": 6.9
+  }
+}

@@ -1,0 +1,49 @@
+{
+ "old": [
+  "M11 登录（已由 onboarding-empty 取代） 39:2",
+  "M12 本地模式提示（已切到本机）（已由 onboarding-empty 取代） 40:2"
+ ],
+ "page": "1 macOS",
+ "section": "265:20508",
+ "type": "SECTION",
+ "fresh": false,
+ "pos": {
+  "x": 0,
+  "y": 60153,
+  "w": 6520,
+  "h": 6412,
+  "moved": 0
+ },
+ "sidebar": true,
+ "avatar": true,
+ "styles": 7,
+ "frames": {
+  "zh:disc": "mac/能力告知页 299:22231",
+  "zh:c0": "mac/首次连接页 · 0–15 秒 299:22266",
+  "zh:c1": "mac/首次连接页 · 15 秒后 299:22272",
+  "zh:fb": "mac/原生加载失败页 299:22281",
+  "zh:s3": "mac/主要聊天 · 正在重新连接 299:22291",
+  "zh:s4": "mac/主要聊天 · 没有联网 299:22387",
+  "zh:s5": "mac/主要聊天 · 暂时连不上 299:22482",
+  "zh:s6": "mac/主要聊天 · 本机接管 299:22579",
+  "zh:s7": "mac/主要聊天 · 已切回云端 299:22675",
+  "en:disc": "mac/en/Before you start 299:22771",
+  "en:c1": "mac/en/First connect · after 15 s 299:22805",
+  "en:s5": "mac/en/Main chat · Can't reach 299:22813",
+  "en:s6": "mac/en/Main chat · This Mac answering 299:22909"
+ },
+ "components": {
+  "zh:page": "299:23004",
+  "zh:section": "299:23010",
+  "zh:error": "299:23021",
+  "en:page": "299:23030",
+  "en:section": "299:23035",
+  "en:error": "299:23045"
+ },
+ "links": [
+  "继续 → 首次连接页",
+  "立即重试 → 0–15 秒",
+  "重试 → 能力告知页",
+  "立即重试 → 正在重新连接"
+ ]
+}

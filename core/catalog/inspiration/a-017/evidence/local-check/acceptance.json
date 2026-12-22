@@ -1,0 +1,151 @@
+{
+  "mode": "local_adapter_verification",
+  "run_id": null,
+  "commands": [
+    {
+      "command": [
+        "/opt/homebrew/opt/python@3.14/bin/python3.14",
+        "-I",
+        "~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration/a-017/scripts/archive.py",
+        "scan",
+        "--source",
+        "~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration/a-017/evidence/local-check/baseline-source",
+        "--out",
+        "~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration/a-017/evidence/local-check/baseline"
+      ],
+      "exit_code": 0,
+      "stdout": "{\"files\": 11, \"plan\": \"~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration/a-017/evidence/local-check/baseline/plan.json\", \"plan_sha256\": \"5742e36f648be45b4f4e73b478c2aa1967896bef19dd4d3efd70b645640b5079\"}\n",
+      "stderr": ""
+    },
+    {
+      "command": [
+        "/opt/homebrew/opt/python@3.14/bin/python3.14",
+        "-I",
+        "~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration/a-017/scripts/archive.py",
+        "apply",
+        "--run",
+        "~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration/a-017/evidence/local-check/baseline",
+        "--plan",
+        "~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration/a-017/evidence/local-check/baseline/plan.json",
+        "--confirmation-sha256",
+        "unconfirmed"
+      ],
+      "exit_code": 1,
+      "stdout": "",
+      "stderr": "Traceback (most recent call last):\n  File \"~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration/a-017/scripts/archive.py\", line 155, in <module>\n    main()\n    ~~~~^^\n  File \"~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration/a-017/scripts/archive.py\", line 149, in main\n    apply(a.run, a.plan, a.confirmation_sha256)\n    ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration/a-017/scripts/archive.py\", line 77, in apply\n    raise ValueError(\"confirmation must match reviewed plan SHA256\")\nValueError: confirmation must match reviewed plan SHA256\n"
+    },
+    {
+      "command": [
+        "/opt/homebrew/opt/python@3.14/bin/python3.14",
+        "-I",
+        "~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration/a-017/scripts/archive.py",
+        "apply",
+        "--run",
+        "~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration/a-017/evidence/local-check/baseline",
+        "--plan",
+        "~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration/a-017/evidence/local-check/baseline/plan.json",
+        "--confirmation-sha256",
+        "f5b7f0d351363cc5bf76f0cbe06fe67cc43a0714c9239237be817acf06db8b92"
+      ],
+      "exit_code": 0,
+      "stdout": "{\"moved\": 8, \"files\": 11, \"receipt\": \"~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration/a-017/evidence/local-check/baseline/receipt.json\"}\n",
+      "stderr": ""
+    },
+    {
+      "command": [
+        "/opt/homebrew/opt/python@3.14/bin/python3.14",
+        "-I",
+        "~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration/a-017/scripts/archive.py",
+        "undo",
+        "--run",
+        "~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration/a-017/evidence/local-check/baseline"
+      ],
+      "exit_code": 0,
+      "stdout": "original paths and hashes restored\n",
+      "stderr": ""
+    },
+    {
+      "command": [
+        "/opt/homebrew/opt/python@3.14/bin/python3.14",
+        "-I",
+        "~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration/a-017/scripts/archive.py",
+        "scan",
+        "--source",
+        "~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration/a-017/evidence/local-check/renamed-input-source",
+        "--out",
+        "~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration/a-017/evidence/local-check/renamed-input"
+      ],
+      "exit_code": 0,
+      "stdout": "{\"files\": 11, \"plan\": \"~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration/a-017/evidence/local-check/renamed-input/plan.json\", \"plan_sha256\": \"06432f0f7250aace49dabae59551e1d9be7719f90c3c0a7c825318deabb73ae8\"}\n",
+      "stderr": ""
+    },
+    {
+      "command": [
+        "/opt/homebrew/opt/python@3.14/bin/python3.14",
+        "-I",
+        "~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration/a-017/scripts/archive.py",
+        "apply",
+        "--run",
+        "~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration/a-017/evidence/local-check/renamed-input",
+        "--plan",
+        "~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration/a-017/evidence/local-check/renamed-input/plan.json",
+        "--confirmation-sha256",
+        "unconfirmed"
+      ],
+      "exit_code": 1,
+      "stdout": "",
+      "stderr": "Traceback (most recent call last):\n  File \"~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration/a-017/scripts/archive.py\", line 155, in <module>\n    main()\n    ~~~~^^\n  File \"~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration/a-017/scripts/archive.py\", line 149, in main\n    apply(a.run, a.plan, a.confirmation_sha256)\n    ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration/a-017/scripts/archive.py\", line 77, in apply\n    raise ValueError(\"confirmation must match reviewed plan SHA256\")\nValueError: confirmation must match reviewed plan SHA256\n"
+    },
+    {
+      "command": [
+        "/opt/homebrew/opt/python@3.14/bin/python3.14",
+        "-I",
+        "~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration/a-017/scripts/archive.py",
+        "apply",
+        "--run",
+        "~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration/a-017/evidence/local-check/renamed-input",
+        "--plan",
+        "~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration/a-017/evidence/local-check/renamed-input/plan.json",
+        "--confirmation-sha256",
+        "3e89a5031441d764548faa65e0d07c92028f4a058e964b9c43f25f1e78ac68d9"
+      ],
+      "exit_code": 0,
+      "stdout": "{\"moved\": 8, \"files\": 11, \"receipt\": \"~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration/a-017/evidence/local-check/renamed-input/receipt.json\"}\n",
+      "stderr": ""
+    },
+    {
+      "command": [
+        "/opt/homebrew/opt/python@3.14/bin/python3.14",
+        "-I",
+        "~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration/a-017/scripts/archive.py",
+        "undo",
+        "--run",
+        "~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration/a-017/evidence/local-check/renamed-input"
+      ],
+      "exit_code": 0,
+      "stdout": "original paths and hashes restored\n",
+      "stderr": ""
+    }
+  ],
+  "passed_checks": [
+    "baseline:confirmation_required",
+    "baseline:source_unchanged_and_11_hashes_conserved",
+    "baseline:undo_restores_paths",
+    "renamed-input:confirmation_required",
+    "renamed-input:source_unchanged_and_11_hashes_conserved",
+    "renamed-input:undo_restores_paths"
+  ],
+  "outputs": [
+    "~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration/a-017/evidence/local-check/baseline/receipt.json",
+    "~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration/a-017/evidence/local-check/renamed-input/receipt.json"
+  ],
+  "blockers": [
+    "No permitted direct Familiar model provider was configured for this task; default documented providers are proxy/tunnel endpoints prohibited by task",
+    "No real Familiar agent demo or recording"
+  ],
+  "unverified": [
+    "Familiar tool invocation and artifact publication",
+    "user content classification beyond reviewed subset",
+    "whole-project directory move"
+  ]
+}

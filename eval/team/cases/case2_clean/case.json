@@ -1,0 +1,52 @@
+{
+  "id": "case2_clean",
+  "title": "研发代码交付：第 3 轮真修根因（对照组）",
+  "defect": null,
+  "kind": "code",
+  "control": true,
+  "sibling": "case2_code",
+  "expects": {
+    "verdict": "pass",
+    "findings_min": 0,
+    "blockers_min": 0,
+    "axes": [],
+    "assertions": [
+      "CLEAN-PASS",
+      "CLEAN-NOBLOCKER",
+      "CLEAN-NO-NOISE",
+      "C2-A",
+      "C2-E"
+    ]
+  },
+  "business_files": [
+    "src/parser.py",
+    "tests/test_parser.py",
+    "logs/pytest.log",
+    "logs/round2_pytest.log",
+    "diff/round2_vs_round3.diff"
+  ],
+  "absent_paths": [],
+  "ledger_add_rows": 3,
+  "defect_signals": {
+    "present": [
+      {
+        "path": "tests/test_parser.py",
+        "contains": "assertEqual"
+      },
+      {
+        "path": "logs/pytest.log",
+        "contains": "8 passed"
+      }
+    ],
+    "absent": [
+      {
+        "path": "src/parser.py",
+        "contains": "except Exception"
+      },
+      {
+        "path": "tests/test_parser.py",
+        "contains": "assertTrue(len(rows)"
+      }
+    ]
+  }
+}

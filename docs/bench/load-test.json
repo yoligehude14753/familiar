@@ -1,0 +1,420 @@
+{
+ "when": "2026-10-28 21:54",
+ "chat": [
+  {
+   "clients": 1,
+   "turns": 3,
+   "errors": 0,
+   "error_rate": 0.0,
+   "error_kinds": {},
+   "ttft_p50": 311.3,
+   "ttft_p95": 334.9,
+   "ttft_p99": 334.9,
+   "turn_p50": 1309.9,
+   "turn_p95": 1337.9,
+   "turn_p99": 1337.9,
+   "wall_s": 4.0,
+   "cpu_pct": 1.9,
+   "harness_cpu_pct": 2.7,
+   "rss_peak_mb": 56.8,
+   "events_added": 87,
+   "events_per_turn": 29.0,
+   "event_bytes_added": 6936,
+   "db_mb": 2.23,
+   "db_writes": 102,
+   "lock_wait_max_ms": 0.04,
+   "hold_max_ms": 0.17,
+   "busy_errors": 0,
+   "loop_lag_max_ms": 2.2,
+   "loop_lag_p99_ms": 2.2
+  },
+  {
+   "clients": 5,
+   "turns": 15,
+   "errors": 0,
+   "error_rate": 0.0,
+   "error_kinds": {},
+   "ttft_p50": 330.0,
+   "ttft_p95": 336.9,
+   "ttft_p99": 337.1,
+   "turn_p50": 1344.3,
+   "turn_p95": 1350.7,
+   "turn_p99": 1351.1,
+   "wall_s": 4.1,
+   "cpu_pct": 13.5,
+   "harness_cpu_pct": 9.0,
+   "rss_peak_mb": 58.0,
+   "events_added": 453,
+   "events_per_turn": 30.2,
+   "event_bytes_added": 40236,
+   "db_mb": 4.36,
+   "db_writes": 532,
+   "lock_wait_max_ms": 0.21,
+   "hold_max_ms": 4.6,
+   "busy_errors": 0,
+   "loop_lag_max_ms": 13.7,
+   "loop_lag_p99_ms": 6.2
+  },
+  {
+   "clients": 20,
+   "turns": 60,
+   "errors": 0,
+   "error_rate": 0.0,
+   "error_kinds": {},
+   "ttft_p50": 364.2,
+   "ttft_p95": 376.3,
+   "ttft_p99": 377.2,
+   "turn_p50": 1342.6,
+   "turn_p95": 1348.6,
+   "turn_p99": 1349.8,
+   "wall_s": 4.0,
+   "cpu_pct": 30.0,
+   "harness_cpu_pct": 15.7,
+   "rss_peak_mb": 61.5,
+   "events_added": 1748,
+   "events_per_turn": 29.1,
+   "event_bytes_added": 159025,
+   "db_mb": 4.69,
+   "db_writes": 2067,
+   "lock_wait_max_ms": 0.07,
+   "hold_max_ms": 2.15,
+   "busy_errors": 0,
+   "loop_lag_max_ms": 36.0,
+   "loop_lag_p99_ms": 12.5
+  },
+  {
+   "clients": 50,
+   "turns": 150,
+   "errors": 0,
+   "error_rate": 0.0,
+   "error_kinds": {},
+   "ttft_p50": 538.5,
+   "ttft_p95": 1827.4,
+   "ttft_p99": 1829.0,
+   "turn_p50": 1492.5,
+   "turn_p95": 2776.1,
+   "turn_p99": 2783.2,
+   "wall_s": 6.8,
+   "cpu_pct": 56.0,
+   "harness_cpu_pct": 29.4,
+   "rss_peak_mb": 70.3,
+   "events_added": 4245,
+   "events_per_turn": 28.3,
+   "event_bytes_added": 389163,
+   "db_mb": 5.57,
+   "db_writes": 5044,
+   "lock_wait_max_ms": 0.16,
+   "hold_max_ms": 1.9,
+   "busy_errors": 0,
+   "loop_lag_max_ms": 102.4,
+   "loop_lag_p99_ms": 23.0
+  }
+ ],
+ "replay": {
+  "5000": {
+   "offline_events": 5000,
+   "replayed": 5000,
+   "expected": 5000,
+   "correct_order_no_dup": true,
+   "first_seq": 13,
+   "clients": 1,
+   "p50_s": 0.04,
+   "max_s": 0.04,
+   "cpu_pct": 75.3,
+   "rss_peak_mb": 55.5,
+   "loop_lag_max_ms": 2.0
+  },
+  "20000_cap": {
+   "offline_events": 20000,
+   "replayed": 5000,
+   "expected": 5000,
+   "correct_order_no_dup": true,
+   "first_seq": 20013,
+   "clients": 1,
+   "p50_s": 0.05,
+   "max_s": 0.05,
+   "cpu_pct": 77.2,
+   "rss_peak_mb": 55.5,
+   "loop_lag_max_ms": 9.3
+  },
+  "5000x20": {
+   "offline_events": 5000,
+   "replayed": 5000,
+   "expected": 5000,
+   "correct_order_no_dup": true,
+   "first_seq": 25013,
+   "clients": 20,
+   "p50_s": 0.77,
+   "max_s": 0.84,
+   "cpu_pct": 96.8,
+   "rss_peak_mb": 65.5,
+   "loop_lag_max_ms": 198.5
+  },
+  "base_seq": 12
+ },
+ "nodes": {
+  "ok": {
+   "n": 6,
+   "tool_status": [
+    "ok"
+   ],
+   "tool_ms_max": 432,
+   "turn_ok": 6
+  },
+  "timeout": {
+   "n": 2,
+   "tool_status": [
+    "error"
+   ],
+   "tool_ms_max": 2378,
+   "turn_ok": 2
+  },
+  "drop": {
+   "n": 2,
+   "tool_status": [
+    "error"
+   ],
+   "tool_ms_max": 590,
+   "turn_ok": 2
+  },
+  "offline_after_drop": true,
+  "cpu_pct": 14.8,
+  "rss_peak_mb": 58.7
+ },
+ "slow": {
+  "slow_clients": 3,
+  "fast": {
+   "turns": 30,
+   "errors": 0,
+   "error_rate": 0.0,
+   "error_kinds": {},
+   "ttft_p50": 331.8,
+   "ttft_p95": 357.5,
+   "ttft_p99": 357.7,
+   "turn_p50": 1364.6,
+   "turn_p95": 1372.9,
+   "turn_p99": 1373.0
+  },
+  "rss_peak_mb": 59.4,
+  "loop_lag_max_ms": 22.6,
+  "slow_still_open_after_12s": 0
+ },
+ "browser": {
+  "opened": 3,
+  "errors": [],
+  "open_wall_s": 0.7,
+  "chromium_procs_open": 12,
+  "chromium_rss_mb": 728.4,
+  "tree_rss_mb": {
+   "before": 52.2,
+   "open": 1201.2,
+   "after_stop": 61.7
+  },
+  "stopped_ok": 3,
+  "chromium_procs_after_stop": 0,
+  "children_after_stop": 0
+ },
+ "sched": {
+  "tasks": 50,
+  "succeeded": 50,
+  "failed": 0,
+  "first_start_after_s": 0.96,
+  "all_done_s": 32.6,
+  "peak_concurrent_runs": 2,
+  "rescheduled_next_run": 50,
+  "jobs_run_twice": 0,
+  "chat_during": {
+   "turns": 26,
+   "errors": 0,
+   "error_rate": 0.0,
+   "error_kinds": {},
+   "ttft_p50": 305.3,
+   "ttft_p95": 306.4,
+   "ttft_p99": 324.0,
+   "turn_p50": 1300.3,
+   "turn_p95": 1310.3,
+   "turn_p99": 1321.1
+  },
+  "cpu_pct": 2.2,
+  "rss_peak_mb": 58.7,
+  "loop_lag_max_ms": 15.3
+ },
+ "pipe": {
+  "chat_baseline": {
+   "turns": 15,
+   "errors": 0,
+   "error_rate": 0.0,
+   "error_kinds": {},
+   "ttft_p50": 314.8,
+   "ttft_p95": 335.2,
+   "ttft_p99": 335.2,
+   "turn_p50": 1320.2,
+   "turn_p95": 1338.2,
+   "turn_p99": 1338.2
+  },
+  "chat_during_pipelines": {
+   "turns": 15,
+   "errors": 0,
+   "error_rate": 0.0,
+   "error_kinds": {},
+   "ttft_p50": 314.7,
+   "ttft_p95": 315.3,
+   "ttft_p99": 315.9,
+   "turn_p50": 1331.8,
+   "turn_p95": 1344.8,
+   "turn_p99": 1344.9
+  },
+  "feed": {
+   "ok": true,
+   "err": null,
+   "s": 0.9
+  },
+  "ideas": {
+   "ok": true,
+   "result": "generated",
+   "s": 0.9
+  },
+  "workflow_runs": [
+   {
+    "workflow": "feed",
+    "status": "succeeded",
+    "outcome": "published",
+    "s": 0.9331750869750977
+   },
+   {
+    "workflow": "ideas",
+    "status": "succeeded",
+    "outcome": "none_kept",
+    "s": 0.9135928153991699
+   }
+  ],
+  "cpu_pct": 6.8,
+  "rss_peak_mb": 58.0,
+  "loop_lag_max_ms": 18.2
+ },
+ "long": {
+  "turns": 500,
+  "errors": 0,
+  "error_rate": 0.0,
+  "error_kinds": {},
+  "ttft_p50": 307.5,
+  "ttft_p95": 324.4,
+  "ttft_p99": 1004.1,
+  "turn_p50": 1310.4,
+  "turn_p95": 1341.4,
+  "turn_p99": 2007.6,
+  "wall_s": 670.7,
+  "compactions": 22,
+  "messages_total": 1022,
+  "messages_live": 25,
+  "live_chars": 2699,
+  "prompt_chars_max": 12354,
+  "prompt_chars_last50_max": 12354,
+  "rss_mb": [
+   [
+    0,
+    56.6
+   ],
+   [
+    25,
+    58.0
+   ],
+   [
+    50,
+    58.8
+   ],
+   [
+    75,
+    59.1
+   ],
+   [
+    100,
+    59.4
+   ],
+   [
+    125,
+    60.1
+   ],
+   [
+    150,
+    60.5
+   ],
+   [
+    175,
+    61.0
+   ],
+   [
+    200,
+    61.2
+   ],
+   [
+    225,
+    61.4
+   ],
+   [
+    250,
+    61.6
+   ],
+   [
+    275,
+    61.8
+   ],
+   [
+    300,
+    63.7
+   ],
+   [
+    325,
+    63.7
+   ],
+   [
+    350,
+    63.6
+   ],
+   [
+    375,
+    63.6
+   ],
+   [
+    400,
+    63.6
+   ],
+   [
+    425,
+    39.1
+   ],
+   [
+    450,
+    40.6
+   ],
+   [
+    475,
+    40.9
+   ],
+   [
+    499,
+    41.4
+   ]
+  ],
+  "rss_growth_mb": -15.2
+ },
+ "smoke_real": {
+  "model": "qwen3.8-flash-next-gyro-gyro-s",
+  "turns": 2,
+  "errors": 2,
+  "error_rate": 1.0,
+  "error_kinds": {
+   "error": 2
+  },
+  "ttft_p50": null,
+  "ttft_p95": null,
+  "ttft_p99": null,
+  "turn_p50": null,
+  "turn_p95": null,
+  "turn_p99": null,
+  "core_errors": [
+   "turn error: LLMError: 所有模型/provider 均失败：HTTP 502: {\"error\": {\"code\": \"upstream_error\", \"message\": \"ConnectionRefusedError: [Errno 61] Connection refused\", \"type\": \"invalid_request_error\"}}",
+   "turn error: LLMError: 所有模型/provider 均失败：heyi-qwen-tunnel 连不上：ConnectError"
+  ]
+ }
+}

@@ -1,0 +1,5 @@
+name: customer_solution_matcher
+title: 客户方案匹配师
+description: 按客户需求逐条检索只读方案证据并标注出处及未知项
+category: Business
+include_in_prompt: false

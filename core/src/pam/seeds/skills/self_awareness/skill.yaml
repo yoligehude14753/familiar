@@ -1,0 +1,11 @@
+name: self_awareness
+title: 了解自己
+description: 用户问你是谁、能做什么、记得他什么、你怎么知道的时候用，按工作区里真实的文件和记忆回答，不凭印象。
+category: Learning and customization
+include_in_prompt: false
+builtin: true
+# 技能页给用户看的文案（memory-ui；第一人称，agent 不读）
+ui_title_zh: 我是谁
+ui_title_en: About me
+ui_summary_zh: 你问我是谁、能做什么、记得你什么时，我会翻我真实的文件和记忆来回答。
+ui_summary_en: When you ask who I am, what I can do or what I remember, I answer from my actual files and memory.

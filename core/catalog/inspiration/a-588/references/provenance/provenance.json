@@ -1,0 +1,16 @@
+{
+  "fixtures/frames/*.png, fixtures/frames.json": {
+    "source": "pam-wt-inspiration/inspiration/catalog/demos/cl-gif-sticker/output/goodnight-480.gif（自制，Pillow 图元逐帧绘制，字形为 Noto Sans CJK SC OFL-1.1 子集），逐帧解码为 PNG",
+    "source_sha256": "f1b4a3539a54303b65c950147c3ef8683dcbb1b72acbbae17ff2140127ab01d0",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)；字形 SIL OFL 1.1"
+  },
+  "fixtures/brief.md": {
+    "source": "cl-gif-sticker/materials/brief.md（自制，人物与群名虚构）",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)"
+  },
+  "scripts/vendor/slack-gif-creator/": {
+    "source": "cl-gif-sticker/materials/slack-gif-creator，上游 https://github.com/anthropics/skills slack-gif-creator，未修改",
+    "license": "Apache-2.0，LICENSE.txt 随附"
+  },
+  "ephemeral_env": "uv run --no-project --with pillow==11.3.0 --with numpy==2.3.4 --with imageio==2.37.0，未安装到 core/.venv"
+}

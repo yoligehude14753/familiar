@@ -1,0 +1,9 @@
+name: instruction_following_checker
+title: 指令遵循检验器
+description: 按稳定样本键执行机器可判的指令约束检查，保留逐条结果、严格题目通过率和固定分母。
+category: Work and knowledge
+include_in_prompt: false
+builtin: false
+status: active
+ui_title_zh: 指令遵循检验器
+ui_summary_zh: 我会逐条检查回答约束，并按完整样本集报告严格通过率。

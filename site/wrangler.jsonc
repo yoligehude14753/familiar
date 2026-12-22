@@ -1,0 +1,18 @@
+// Familiar 公开站点：下载页 /download、共享算力口令页 /s 与「买一台云主机」说明页 /hosting，挂在 familiar.yoliyoli.uk 上（和 Core 同一主机名）。
+// 整个主机名都进这个 Worker：先找 public/ 里的静态文件（_headers / _redirects 照常生效），找不到才跑 worker.js——
+// 只有 Core 的路径（/v1/*、网页版入口 / 及其 /assets、/sw.js，/install，/inspiration）转回源站（heyi 的隧道），其余回 404 页，不再落到网页版的 SPA 回退上（清单见 worker.js）。
+// 安装包本身不在这里，在 Core 的 /v1/app/<file>：页面读 /v1/app/manifest 的 macos-zh|en / android-cn|global 渠道（ops/release_ota.sh 每次发版写），
+// 没有时回退 public/_site/dl.json（ops/publish_public.sh 生成）。/.well-known/assetlinks.json 让已装 Familiar 的 Android 点口令页链接直接进 App。
+// 部署：ops/publish_public.sh --site-only（或 cd site && npx wrangler@4 deploy）。撤下：npx wrangler@4 delete --name familiar-site，整个主机名立即回到源站（网页版）。
+{
+  "name": "familiar-site",
+  "account_id": "45a161b1be3d949698249c9f7caf3639",
+  "compatibility_date": "2026-10-10",
+  "workers_dev": false,
+  "main": "./worker.js",
+  "assets": { "directory": "./public", "binding": "ASSETS", "html_handling": "auto-trailing-slash", "not_found_handling": "none" },
+  "routes": [
+    { "pattern": "familiar.yoliyoli.uk/*", "zone_name": "yoliyoli.uk" }
+  ],
+  "observability": { "enabled": false }
+}

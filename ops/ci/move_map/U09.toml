@@ -1,0 +1,11 @@
+# U09 作业与运行账 → pam/jobs/（X15）。键 = 旧模块（相对 pam），值 = 新模块。
+[map]
+approval_card = "jobs.approval_card"
+delegated = "jobs.delegated"
+origins = "jobs.origins"
+pipeline = "jobs.pipeline"
+run_center = "jobs.run_center"
+run_clock = "jobs.run_clock"
+run_ledger = "jobs.run_ledger"
+stop_report = "jobs.stop_report"
+task_steer = "jobs.task_steer"

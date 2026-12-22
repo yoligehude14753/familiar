@@ -1,0 +1,9 @@
+name: printable_arithmetic_worksheet
+title: 口算出题器
+description: 按年级、知识点、数值范围、配额和种子生成去重口算题，独立计算答案，交付A4题目页、独立答案页和打印核对记录。
+category: Work and knowledge
+include_in_prompt: false
+ui_title_zh: 口算出题器
+ui_title_en: Printable arithmetic worksheets
+ui_summary_zh: 我会按练习范围生成口算题和独立答案，核对计算与打印分页。
+ui_summary_en: I prepare arithmetic sheets and separate answers, then check calculations and print layout.

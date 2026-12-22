@@ -1,0 +1,72 @@
+{
+  "adapter_version": "1.0.0",
+  "run_id": "rest-2a80c5506a824807ba0c53e33724b04b",
+  "created_at": "2026-11-04T11:34:41+00:00",
+  "input_sha256": "29a5819c046ae4d6483f098c13589561ef1ea013f045ac5832aeca1e4572a970",
+  "as_of": "2026-11-05T20:10+08:00",
+  "timezone": "Asia/Shanghai",
+  "routine_basis": {
+    "work_sessions_read": 6,
+    "latest_work_end": "2026-11-05T20:05:00+08:00",
+    "record_sources": [
+      "虚构示例：仿真回归跑到凌晨的自述",
+      "虚构示例：周末流片前加班自述",
+      "虚构示例：芯片验证工程师自述门禁打卡"
+    ]
+  },
+  "rest_option": {
+    "start": "2026-11-05T20:20:00+08:00",
+    "end": "2026-11-05T21:00:00+08:00",
+    "duration_minutes": 40,
+    "available_window_label": "今晚下班后",
+    "basis": "earliest user-confirmed available window after the latest recorded work session and a 15 minute transition buffer",
+    "medical_assessment": false
+  },
+  "nearby_activity_candidates": [
+    {
+      "name": "园区环湖步道快走",
+      "kind": "walk",
+      "start": "2026-11-05T21:00:00+08:00",
+      "end": "2026-11-05T21:30:00+08:00",
+      "location_label": "园区东门环湖步道（虚构）",
+      "distance_km": 0.6,
+      "source": {
+        "kind": "user",
+        "label": "用户自述：常走的下班路线",
+        "url": null,
+        "checked_at": null,
+        "verification": "user_supplied_not_independently_verified"
+      },
+      "reservation_confirmed": false
+    },
+    {
+      "name": "周六流瑜伽体验课",
+      "kind": "yoga",
+      "start": "2026-11-07T10:00:00+08:00",
+      "end": "2026-11-07T11:00:00+08:00",
+      "location_label": "小区附近瑜伽工作室（虚构）",
+      "distance_km": 2.4,
+      "source": {
+        "kind": "user",
+        "label": "用户自述：工作室微信群通知",
+        "url": null,
+        "checked_at": null,
+        "verification": "user_supplied_not_independently_verified"
+      },
+      "reservation_confirmed": false
+    }
+  ],
+  "activity_exclusions_by_reason": {
+    "overlaps_rest_option": 1,
+    "not_in_activity_preferences": 1
+  },
+  "limitations": [
+    "Work sessions, availability, activity details and source labels are user-provided, not independently authenticated.",
+    "The adapter does not fetch web pages or verify venue location, opening hours, current availability, route, or booking status.",
+    "Suggestions are not medical advice or an exercise prescription.",
+    "This local adapter run does not establish Familiar integration or demo readiness."
+  ],
+  "network_calls": 0,
+  "familiar_verified": false,
+  "publish_state": "blocked"
+}

@@ -1,0 +1,35 @@
+{
+  "demo": {
+    "run_id": "insrun_b704497052a4",
+    "session_id": "ses_6756816021ae",
+    "fixture": "nq-open-val-8 v1 (NQ-Open validation 行 0/4/7/13/17/24/32/34，CC BY-SA 3.0)",
+    "status": "succeeded",
+    "model": "Qwen3.8-Flash",
+    "outputs": [
+      "runs/demo-responses.jsonl",
+      "runs/demo-records.json",
+      "runs/demo-report.json"
+    ],
+    "independent_check": "用 score_qa.py+evaluate.py 对 runs/demo-responses.jsonl 独立重算，status/sample_counts/metric_counts/human_adjudication_counts 与产物完全一致：分母 8，exact_match 4/8，token_f1 5/8，4 条 pending 人工裁决，gold 未改"
+  },
+  "generalization": {
+    "session_id": "ses_dde443d92267",
+    "path": "添加灵感后在普通旁聊用 inspiration_ids 选用，上传另一数据集的 5 道带 context 的阅读理解题",
+    "input": "generalize/input（SQuAD v1.1 validation，Victoria_(Australia)/Ctenophora/American_Broadcasting_Company/University_of_Chicago 4 篇文章的 5 题，CC BY-SA 4.0）",
+    "outputs": [
+      "generalize/output/responses.jsonl",
+      "generalize/output/records.json",
+      "generalize/output/report.json"
+    ],
+    "independent_check": "generalize/output/independent-rescore.json：用 score_qa.py+evaluate.py 独立重算，分母 5，exact_match 5/5，token_f1 5/5，人工裁决 0 pending，status complete，与产物逐字段一致，gold 未改"
+  },
+  "recording": "media/recording.json：同一 run（insrun_b704497052a4）会话 ses_6756816021ae 的 Familiar 网页实录，poster 显示 8 题结果与三个产物",
+  "environment": "隔离 Familiar Core（PAM_HOME=~/.pam-kb-demo，127.0.0.1:18877），本分支代码，模型 Qwen3.8-Flash",
+  "limits": [
+    "被测应用是运行本技能的对话模型本身，未接入外部应用或第二个模型",
+    "8+5 题样本小，不代表模型在 NQ-Open 或 SQuAD 全集上的表现",
+    "自动评分只有规范化 exact_match 与 token F1，同义改写（如 Dave Gahan 对 David Gahan）需人工裁决，本次 4 条 pending 未由人填写",
+    "无法从产物证明模型作答时没读过 gold 文件，只能对照回答与 gold 差异（demo 中有 4 条与 gold 不一致）作为旁证",
+    "泛化会话下载时混入了并发会话同时段产物，已按 evaluation_id 与内容筛出本会话 3 个文件"
+  ]
+}

@@ -1,0 +1,101 @@
+# MVP 核心集-乙：要真实部署、真模型才判得了的检查项（pam-muse-ref/product/FAMILIAR-MVP测试样例-2026-11-10.md §2、§6.1）。
+# 由 run_core_b.py 对一个已部署 Core 的入口跑，放在「发版后线上检查」这一层。
+# check = run_core_b.py 里的检查函数名（CHECKS 表）；函数返回 过 / 不过 / 未到位 / 跳过 和一句说明。
+# 引擎自检四项（output_limit / context / idle_unload / cancel）已进 models.test（pam.engine_probe），按它的 state 判：pass/na 过、fail 不过、unknown 跳过；
+#   默认 --engine-level full；同一组判据的假引擎用例登记在 core_a.toml A1-engine-selftest。
+#   未到位 = 产品还没有这项能力（例：自检里没有这一项），不拦；跳过 = 这次的条件不够（例：没给引擎地址），不拦。
+# needs = 跑这项要的条件，缺了就跳过并写明。
+# 对在用的 Core 只开旁聊、内容中性（数字和平方，不进记忆）、internal 登录不进设备表；结束删本次会话、吊销本次令牌。
+# 不动主聊天、模型配置、数据（不调 data.reset / data.import / models.set / models.order）。
+
+[[item]]
+id = "A1-in-use"
+cap = "A1"
+title = "实际来源可见：真聊一轮后 models.list 标出正在用的来源，且只有一条"
+check = "in_use"
+
+[[item]]
+id = "A1-per-reply-source"
+cap = "A1"
+title = "实际来源可见：每条回复带上本轮实际由哪个来源提供"
+check = "per_reply_source"
+
+[[item]]
+id = "A1-engine-tools"
+cap = "A1"
+title = "引擎自检：tool call 走 tool_calls 通道、能解析出调用"
+check = "engine_tools"
+needs = "--engine-url（平台引擎的 OpenAI 兼容地址）"
+
+[[item]]
+id = "A1-engine-thinking"
+cap = "A1"
+title = "引擎自检：thinking 开关（只出思考内容时自动试关，并记下选项）"
+check = "engine_thinking"
+needs = "--engine-url"
+
+[[item]]
+id = "A1-engine-output-limit"
+cap = "A1"
+title = "引擎自检：输出上限（按配置的 max_tokens 生成到顶、如实报截断；提前截断时给出实际上限）"
+check = "engine_output_limit"
+needs = "--engine-url"
+
+[[item]]
+id = "A1-engine-context"
+cap = "A1"
+title = "引擎自检：上下文真实大小（用 Core 一次最多会发的长输入实测，和引擎自报、Core 配置对比）"
+check = "engine_context"
+needs = "--engine-url"
+
+[[item]]
+id = "A1-engine-idle-unload"
+cap = "A1"
+title = "引擎自检：闲置卸载（本机引擎看是否会卸载、冷启动是否在 Core 首字时限内；云端来源不适用）"
+check = "engine_idle_unload"
+needs = "--engine-url"
+
+[[item]]
+id = "A1-engine-cancel"
+cap = "A1"
+title = "引擎自检：tool call 之后超时取消，引擎侧这次请求真的停下、不残留"
+check = "engine_cancel"
+needs = "--engine-url"
+
+[[item]]
+id = "B8-cancel-after-tool"
+cap = "B8"
+title = "真模型下工具调用进行中点停止：及时停下、状态 cancelled、工具卡留在记录里且标「已停止」不标成功（K9）"
+check = "cancel_after_tool"
+
+[[item]]
+id = "A1-share-queue"
+cap = "A1"
+title = "分享设 N 个并发时第 N+1 个排队、提示如实（真中继）"
+check = "share_queue"
+needs = "--share：会在被测 Core 上临时打开 compute_share、建分享再撤销，只对测试用的 Core 开（ops/check_share_e2e.py）"
+
+[[item]]
+id = "B10-concurrency"
+cap = "B10"
+title = "真模型下多个任务同时跑互不卡死：并发 3 条旁聊都完成，最慢的不超过单条的 3 倍（另加 30 秒余量）"
+check = "concurrency"
+
+[[item]]
+id = "B9-close-and-return"
+cap = "B9"
+title = "回复进行中关掉客户端，回来后补推到 turn_done、历史完整、会话状态回到空闲（协议级；真 App 见核心集-丙人工步骤）"
+check = "close_and_return"
+
+[[item]]
+id = "A3-ingest-count"
+cap = "A3"
+title = "数据来源读取计数：列得出接上了哪些来源、各读到多少条，计数与逐条查询的总数一致"
+check = "ingest_count"
+
+[[item]]
+id = "D5-replay-level"
+cap = "D5"
+title = "重放一条真实触发：主动消息关掉或调到最低时不出（不调模型），恢复后出"
+check = "replay_level"
+needs = "--temp-core：会临时改主动消息设置（结束改回）并让后台做一份产出，只对临时 Core 做"

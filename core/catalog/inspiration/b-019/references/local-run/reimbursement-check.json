@@ -1,0 +1,62 @@
+{
+  "nodes": [
+    "R1",
+    "R2",
+    "R3",
+    "R4",
+    "R5"
+  ],
+  "edges": [
+    [
+      "R1",
+      "R2"
+    ],
+    [
+      "R2",
+      "R1"
+    ],
+    [
+      "R2",
+      "R3"
+    ],
+    [
+      "R3",
+      "R1"
+    ],
+    [
+      "R3",
+      "R4"
+    ],
+    [
+      "R4",
+      "R5"
+    ]
+  ],
+  "dashed": [
+    [
+      "R2",
+      "R1"
+    ],
+    [
+      "R3",
+      "R1"
+    ]
+  ],
+  "diamonds": [
+    "R2",
+    "R3"
+  ],
+  "pending": [],
+  "checks": {
+    "nodes": true,
+    "edges": true,
+    "dashed_reject_edges": true,
+    "diamonds": true,
+    "pending_marked": true,
+    "required_text": true,
+    "forbidden_text_absent": true,
+    "graph_matches_expected_nodes": true
+  },
+  "pass": true,
+  "visual_review": "label legibility and layout still need human review of the PNG"
+}

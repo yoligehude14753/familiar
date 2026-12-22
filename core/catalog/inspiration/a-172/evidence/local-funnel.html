@@ -1,0 +1,21 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>转化漏斗分析</title><style>body{font:16px system-ui;max-width:960px;margin:auto;padding:24px;color:#21332d;background:#f8faf8}label{display:block;margin:12px 0}input{font:inherit;width:10em}table{width:100%;border-collapse:collapse}th,td{text-align:left;border-bottom:1px solid #b9c8bf;padding:10px;overflow-wrap:anywhere}#scroll{overflow:auto}#error{color:#a02822}small{display:block}caption{text-align:left;margin:12px 0}</style>
+<h1>转化漏斗分析</h1><p id="context"></p><p>来自所提供的授权输入。修改数字用于情景比较，不写回原始记录。</p><div id="inputs"></div><p id="error" role="alert"></p><div id="scroll"><table><caption>同一封闭去重人群，逐步分母为上一步人数</caption><thead><tr><th>环节</th><th>转化率</th><th>流失人数</th><th>流失率</th><th>检查</th></tr></thead><tbody id="body"></tbody></table></div><p id="overall"></p><p>最大流失人数和最大流失比例分别标注，全部并列均保留。分母为零时比率未定义。人数/比例只是描述，不能据此归因。</p><p>待验证的方向：核查对应环节的事件埋点和异常日；按相同时间窗、相同去重口径复算后再比较。小样本不形成显著性或因果判断，不自动改预算。</p>
+<script type="application/json" id="data">{"rows": [{"step": "1", "metric": "访客数", "users": "1000", "note": "店铺所有商品页去重访客"}, {"step": "2", "metric": "加购人数", "users": "200", "note": "把任一商品加入购物车的去重访客"}, {"step": "3", "metric": "下单买家数", "users": "80", "note": "提交订单的去重买家（含未付款）"}, {"step": "4", "metric": "支付买家数", "users": "20", "note": "完成付款的去重买家"}], "context": {"start": "2026-10-01", "end": "2026-10-31", "cohort": "同期店铺去重访客封闭人群", "kind": "closed_deduplicated_users", "minimum_sample": 30}, "minimum_sample": 30}</script><script>
+const data=JSON.parse(document.getElementById('data').textContent), inputs=[];
+document.getElementById('context').textContent=`${data.context.start} 至 ${data.context.end}；去重人群 ${data.context.cohort}；封闭漏斗`;
+for(const r of data.rows){const label=document.createElement('label');label.textContent=r.metric+' ';const input=document.createElement('input');input.type='text';input.inputMode='numeric';input.value=r.users;input.setAttribute('aria-label',r.metric);label.append(input);document.getElementById('inputs').append(label);inputs.push(input);input.addEventListener('input',render);}
+function calculate(values){
+ if(values.some(v=>!/^\d+$/.test(v)||!Number.isSafeInteger(Number(v))))throw Error('请输入非负安全整数，不能留空。');
+ const n=values.map(Number);if(n.some((v,i)=>i&&v>n[i-1]))throw Error('后一步大于前一步，可能混用了开放漏斗或不同时间段，请检查口径。');
+ const rows=n.slice(1).map((b,i)=>({a:n[i],b,lost:n[i]-b}));
+ const maxLost=Math.max(...rows.map(r=>r.lost));let best=null;
+ for(const r of rows)if(r.a&&r.lost&&(!best||BigInt(r.lost)*BigInt(best.a)>BigInt(best.lost)*BigInt(r.a)))best=r;
+ for(const r of rows){r.most=r.lost>0&&r.lost===maxLost;r.highest=!!best&&r.a>0&&r.lost>0&&BigInt(r.lost)*BigInt(best.a)===BigInt(best.lost)*BigInt(r.a);}
+ return {n,rows};
+}
+function percent(a,b){if(!b)return '未定义';const scaled=(BigInt(a)*2000n+BigInt(b))/(2n*BigInt(b));return String(scaled/10n)+'.'+String(scaled%10n)+'%';}
+function render(){const body=document.getElementById('body');body.replaceChildren();document.getElementById('overall').textContent='';document.getElementById('error').textContent='';
+ try{const result=calculate(inputs.map(x=>x.value));for(const [i,r] of result.rows.entries()){const tr=document.createElement('tr');const notes=[r.most?'流失人数最多':'',r.highest?'流失比例最高':'',r.a<data.minimum_sample?'样本不足':'',!r.a?'分母为零':''].filter(Boolean).join('；');for(const value of [data.rows[i].metric+' → '+data.rows[i+1].metric,percent(r.b,r.a),String(r.lost),percent(r.lost,r.a),notes]){const td=document.createElement('td');td.textContent=value;tr.append(td);}body.append(tr);}document.getElementById('overall').textContent='整体转化率 '+percent(result.n.at(-1),result.n[0]);}
+ catch(e){document.getElementById('error').textContent='结论已暂停：'+e.message;}}
+render();</script></html>

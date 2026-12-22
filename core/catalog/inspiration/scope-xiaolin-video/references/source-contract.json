@@ -1,0 +1,342 @@
+{
+  "id": "scope-xiaolin-video",
+  "name": "小Lin式财经视频工作室",
+  "one_job": "制作小Lin式结构的财经科技长讲解视频",
+  "sources": [
+    {
+      "url": "https://github.com/andyhuo520/digital-human-koubo",
+      "observed_revision": "f661a6c047bb74ea306ef58aeb1d461a52c01871",
+      "license": "MIT for code and documentation; NOTICE excludes demo videos and presenter likenesses"
+    },
+    {
+      "url": "https://github.com/andyhuo520/digital-human-koubo/blob/main/skills/finance-explainer/SKILL.md",
+      "reuse": "workflow contract only; methods rewritten in original prose"
+    }
+  ],
+  "workflow": [
+    "confirm thesis and fact dates",
+    "build traceable fact sheet",
+    "write narrative beats",
+    "record or generate authorized narration and visuals",
+    "assemble subtitles and mix",
+    "render and continuously review"
+  ],
+  "observed_interface": {
+    "script": "skills/finance-explainer/scripts/build_timeline.py",
+    "arguments": [
+      "episode.json",
+      "timings.json",
+      "engine/public"
+    ],
+    "optional_arguments": [
+      "--assets",
+      "--host",
+      "--bgm",
+      "--from",
+      "--to",
+      "--badge"
+    ],
+    "observed_behavior": "writes timeline.json and copies beat audio into engine/public/voice; does not render final video"
+  },
+  "provenance_limits": [
+    "No upstream code or assets copied into this package",
+    "Upstream demo media and presenter likenesses are excluded from MIT by NOTICE.md",
+    "Latest observed commit is recorded for source identification, not pinned as an installed dependency"
+  ],
+  "phase1_records": {
+    "phase1-skill-manifest.json": {
+      "id": "scope-xiaolin-video",
+      "name": "小Lin式财经视频工作室",
+      "summary": "横屏讲解视频及可修改脚本、拍表、图表和剪辑工程",
+      "market_category": "多模态",
+      "source_category": "视频与音频",
+      "one_job": "制作小Lin说结构的财经讲解视频",
+      "inputs": "财经/科技主题、参考视频、事实和数据来源、目标时长及主播素材",
+      "outputs": "横屏讲解视频及可修改脚本、拍表、图表和剪辑工程",
+      "phase": "一期",
+      "target": "complete_this_phase",
+      "publish_state": "planning_only",
+      "source_ids": [
+        "scope-project::scope-xiaolin-video::0",
+        "scope-project::scope-xiaolin-video::1"
+      ],
+      "validity": "insufficient",
+      "evidence_boundary": "这是用户指定的一期范围候选，尚未执行接入验收。",
+      "source_paths": [
+        "https://github.com/andyhuo520/digital-human-koubo",
+        "https://github.com/andyhuo520/digital-human-koubo/blob/main/skills/finance-explainer/SKILL.md"
+      ],
+      "previous_display_name": "制作小Lin说结构的财经讲解视频"
+    },
+    "phase1-skill-contracts.json": {
+      "id": "scope-xiaolin-video",
+      "name": "小Lin式财经视频工作室",
+      "one_job": "制作小Lin式结构的财经科技长讲解视频",
+      "creation_strategy": "adapt",
+      "reuse_sources": [
+        "https://github.com/andyhuo520/digital-human-koubo",
+        "https://github.com/andyhuo520/digital-human-koubo/blob/main/skills/finance-explainer/SKILL.md"
+      ],
+      "package_contents": [
+        "SKILL.md：触发条件与单一工作「制作小Lin式结构的财经科技长讲解视频」、输入契约、停点、完整流程、交付格式及失败边界",
+        "references/work-contract.md：财经/科技主题、参考视频、事实和数据来源、目标时长及主播素材 → 横屏讲解视频及可修改脚本、拍表、图表和剪辑工程；记录引用、时点和不确定项",
+        "references/acceptance.md：数字公式与底表一致；事实附出处日期；数字人口型/图表讲解与声音对应；可改源工程齐全",
+        "examples/demo/manifest.json：固定案例、素材清单、版本、期望结果与授权来源",
+        "adapters/或scripts/：只迁移该工作所需入口，配置路径/模型/账号依赖；去除样例硬编码，不重造已有工具",
+        "assets/manifest.json：逐素材记录来源/许可/用途/脱敏变换/公开状态，只有public-approved资产进入外部展示包",
+        "examples/demo/：优先引用已核准既有素材和对应expected/check；Run与Show绑定同一任务版本，不复制未授权材料"
+      ],
+      "workflow": [
+        "确定论点与事实日期",
+        "形成可追溯事实表和算例",
+        "按悬念/反转组织分镜",
+        "生成数字人口播或自录音与图表B-roll",
+        "合成字幕混音并连续审看"
+      ],
+      "effect": {
+        "deliverable": "横屏讲解视频及可修改脚本、拍表、图表和剪辑工程",
+        "observable_acceptance": [
+          "数字公式与底表一致",
+          "事实附出处日期",
+          "数字人口型/图表讲解与声音对应",
+          "可改源工程齐全"
+        ],
+        "not_promised": [
+          "不能把10分钟拍表说已有10分钟验收成片；不默认克隆小Lin本人脸或声音。",
+          "现有源码/历史材料不代表本次 Familiar 集成已完成或效果已通过。"
+        ]
+      },
+      "materials": {
+        "user_inputs": [
+          {
+            "name": "财经/科技主题、参考视频、事实和数据来源、目标时长及主播素材",
+            "format": "实际格式由所选来源/项目输入契约确定；未知处在连接准备中确认",
+            "purpose": "完成本项单一工作所需原始输入；不从用户未授权位置采集"
+          }
+        ],
+        "demo_fixture": [
+          "尚未定位可公开demo输入；先使用已有结构/示例范围核对，缺项待用户确认。"
+        ],
+        "production": [
+          "优先复用reuse_assets中已有输入、模板与方法；按逐项transformations去标识、裁切或参数化，不默认新造素材。",
+          "核对公开再分发授权与来源归属；公开可访问不等于可下载再发布。",
+          "检查并去除姓名、账号、公司/客户标识、电话号码、地址、订单号、内部文件路径、浏览器身份、token和声音身份；私密原件不放外部页。",
+          "去标识化后复查事实/计算/画面是否仍能说明本技能效果，保留原始私密材料与公开衍生件的映射但不对外暴露。",
+          "仅缺失且无可复用素材时，再采用proposed_new_materials的候选方案；本轮不生产或发布。"
+        ],
+        "reuse_assets": [
+          {
+            "exact_source": "https://github.com/andyhuo520/digital-human-koubo",
+            "asset_type": "公开代码/工作流入口",
+            "reuse_part": "复用该项目的流程、代码或配置契约，不默认带走仓库示例图片/人物/音色",
+            "transformations": [
+              "锁定版本及许可文件",
+              "区分可复用代码和外部服务/模型/资产",
+              "只移植本工作需要的入口；密钥用配置引用"
+            ],
+            "usage_stage": "method_reference",
+            "audience": "public",
+            "permission_basis": "仓库公开可读；具体LICENSE、依赖许可和示例资产权利需实施前逐项核对。",
+            "prohibited_or_unverified": "不能因仓库公开就将所有演示画面/音色/品牌资产再发布；未安装实跑。",
+            "missing_decision": "确认发布/修改/分发许可，外部API账号与付费方式。"
+          },
+          {
+            "exact_source": "https://github.com/andyhuo520/digital-human-koubo/blob/main/skills/finance-explainer/SKILL.md",
+            "asset_type": "公开代码/工作流入口",
+            "reuse_part": "复用该项目的流程、代码或配置契约，不默认带走仓库示例图片/人物/音色",
+            "transformations": [
+              "锁定版本及许可文件",
+              "区分可复用代码和外部服务/模型/资产",
+              "只移植本工作需要的入口；密钥用配置引用"
+            ],
+            "usage_stage": "method_reference",
+            "audience": "public",
+            "permission_basis": "仓库公开可读；具体LICENSE、依赖许可和示例资产权利需实施前逐项核对。",
+            "prohibited_or_unverified": "不能因仓库公开就将所有演示画面/音色/品牌资产再发布；未安装实跑。",
+            "missing_decision": "确认发布/修改/分发许可，外部API账号与付费方式。"
+          }
+        ],
+        "proposed_new_materials": {
+          "status": "仅作无可复用素材时的候选，需用户确认后才能生产",
+          "candidates": [
+            "原创养老金或芯片科普2分钟演示稿+数据；扩展10分钟拍表单列"
+          ]
+        },
+        "available_example_formats": [
+          "尚未定位可公开演示输入格式；先按reuse_sources中的实际契约核定"
+        ]
+      },
+      "demo": {
+        "run_scenario": "优先加载materials.reuse_assets中已获准公开的demo_fixture，在隔离会话按workflow完成；没有可用且可公开输入时禁用Run，显示待准备。",
+        "expected_output": "横屏讲解视频及可修改脚本、拍表、图表和剪辑工程",
+        "recording_plan": "先审核可复用历史preview/demo.gif是否有原始连续运行录像、是否符合本技能当前版本与公开许可；可用则裁切/去标识后Show。否则先完成材料和接入，实际Run通过本项验收后录屏，保存原始录像再转GIF；本轮不新制。",
+        "show_release_gate": [
+          "来源许可与可公开范围确认",
+          "已完成去标识且复查无个人/客户身份",
+          "是对应版本实际执行录屏，不是剧情或模板动画",
+          "Run使用的demo输入、任务和期望产出可追溯",
+          "没有敏感账号/支付/桌面通知泄露"
+        ],
+        "run_release_gate": [
+          "该项必备材料和连接已满足",
+          "固定demo样例可重置且不会改真实用户数据",
+          "该项observable_acceptance全部可检查",
+          "需要研究关的项已通过最小可行性验证",
+          "产生外部写入/付费动作时已有独立确认点和允许的演示方式"
+        ]
+      },
+      "readiness": "needs_integration",
+      "blockers": [
+        "需实际可用的媒体服务/音色与素材授权，生成/对齐/连续审看后才算可用",
+        "当前有效性初评为insufficient；一期优先不豁免增益与运行验证",
+        "外部网页面向公众：每个输入、输出、图片、声音与GIF必须先完成许可和去标识审核；未知状态不能公开。"
+      ],
+      "shared_execution_package": "复用现有媒体生成/剪辑/时间线/渲染/录屏底座；本项只带任务特定方法、素材约束及验收，不重复包装同一渲染器。",
+      "previous_display_name": "制作小Lin说结构的财经讲解视频"
+    },
+    "phase1-prerequisites.json": {
+      "connections": [
+        "Renoise数字人服务/MCP及额度；其他TTS/图像服务视路线",
+        "授权主播图/视频/声音；财经原始事实来源"
+      ],
+      "runtime": [
+        "digital-human-koubo/finance-explainer",
+        "Python、Node/Remotion、FFmpeg、Whisper",
+        "部分抠像路径依macOS Vision"
+      ],
+      "execution_location": "mixed",
+      "demo_mode": "external_project",
+      "development_actions": [
+        "冻结财经主题、事实清单、3–20分钟目标及原创主播素材",
+        "复用lin-169等模板，分别验证数字人口播、图表公式、B-roll与成片",
+        "录屏展示脚本/拍表→生成→时间线与结果；10分钟拍表不等于10分钟成片已验收"
+      ],
+      "id": "scope-xiaolin-video",
+      "name": "小Lin式财经视频工作室",
+      "materials": [
+        "财经/科技主题、参考视频、事实和数据来源、目标时长及主播素材",
+        "预置示例必须与个人真实材料分离，固定预期输出：横屏讲解视频及可修改脚本、拍表、图表和剪辑工程"
+      ],
+      "gif": {
+        "status": "missing",
+        "path": null,
+        "verification": "未找到匹配本条契约的现有运行GIF；原片/项目演示视频不是当前 Familiar 技能运行录屏。"
+      },
+      "blockers": [
+        "现成项目只完成材料核对，尚未安装、适配 Familiar 或运行验收；作者明确小Lin式结构；主流程3–20分钟、finance-explainer 2–25分钟。已有2:21演示和10分钟拍表，不等于已验收10:30养老金成片。依赖数字人服务、Remotion、FFmpeg等。",
+        "一期优先是范围排期；有效性初评仍为insufficient，须落实可复用步骤/执行证据。",
+        "Show a demo缺实际运行录屏GIF，需与Run demo验收后同版本录制；原型仅标缺失占位。"
+      ],
+      "source_refs": [
+        "https://github.com/andyhuo520/digital-human-koubo",
+        "https://github.com/andyhuo520/digital-human-koubo/blob/main/skills/finance-explainer/SKILL.md"
+      ],
+      "requirement_state": "planning_only",
+      "demo_recording_plan": {
+        "fixture": "优先从material_reuse_records准确源选择可复用材料/片段，按许可和保密要求处理；缺失先列待补，不自动生造样例。",
+        "capture": "录制准备完成→提交Run a demo→真实关键操作→结果打开；保持可辨识，不用伪造进度或成品动画代替。",
+        "publish_gate": "同版本技能与复用材料实跑通过、结果核对、去标识化、代码与模板/人物音色/示例片分别核权、连续看听后才能公开Show a demo。",
+        "gif_delivery": "每条独立小图标和运行GIF；GIF不是执行入口，悬停/点击只播放，停止/离开停止播放。"
+      },
+      "material_reuse_records": [],
+      "material_policy": "先复用公开项目中已获许可的资产与用户旧材料；旧材料需去标识化并核第三方许可；缺素材先列缺口，不默认重新生成。",
+      "public_demo_requirements": [
+        "外部网页为对外展示；卡片和Show Demo不能暴露私有输入/客户信息",
+        "公开录屏与Run demo材料需单独确认是否允许下载/复制",
+        "小Lin式项目仅借用获许可的工作流/模板；不默认复用或克隆小Lin本人形象/音色/成片",
+        "外部公开页登录后可Run demo；不将私有客户素材或账号凭据自动作为公开示例输入。"
+      ],
+      "method_reference_records": [
+        {
+          "source": "https://github.com/andyhuo520/digital-human-koubo",
+          "source_record": "scope-project::scope-xiaolin-video::0",
+          "reusable_part": "Digital Human Koubo中的代码/执行方法/模板；实际取用文件清单待仓库封装时锁定",
+          "purpose": "复用既有项目完成该单类工作；仅把已获许可的示例用作公开演示",
+          "change_scope": "按项目LICENSE及子目录/模板/模型条款确定；保留原作者署名和必要声明",
+          "permission": "unknown",
+          "permission_basis": "公开可读不等于可商用、修改或再分发；本轮未逐项目核许可证",
+          "redaction_needed": [
+            "项目示例可能含人物、音色、音乐、客户/平台数据，需单独核权",
+            "不得把作者成片冒称 Familiar 本次运行"
+          ],
+          "usage_steps": [
+            "锁定准确仓库和拟用文件/版本",
+            "分别核代码LICENSE、模板/字体/图像/人物音色/示例片权利",
+            "优先复用已许可素材并登记来源，无法确认的列待问",
+            "接入后用可公开材料实际运行并录制新 Familiar 流程"
+          ],
+          "unknowns": [
+            "代码与素材的许可范围待逐件核实",
+            "第三方模型/服务费用、商用及公开展示条款待确认"
+          ]
+        },
+        {
+          "source": "https://github.com/andyhuo520/digital-human-koubo/blob/main/skills/finance-explainer/SKILL.md",
+          "source_record": "scope-project::scope-xiaolin-video::1",
+          "reusable_part": "finance-explainer中的代码/执行方法/模板；实际取用文件清单待仓库封装时锁定",
+          "purpose": "复用既有项目完成该单类工作；仅把已获许可的示例用作公开演示",
+          "change_scope": "按项目LICENSE及子目录/模板/模型条款确定；保留原作者署名和必要声明",
+          "permission": "unknown",
+          "permission_basis": "公开可读不等于可商用、修改或再分发；本轮未逐项目核许可证",
+          "redaction_needed": [
+            "项目示例可能含人物、音色、音乐、客户/平台数据，需单独核权",
+            "不得把作者成片冒称 Familiar 本次运行"
+          ],
+          "usage_steps": [
+            "锁定准确仓库和拟用文件/版本",
+            "分别核代码LICENSE、模板/字体/图像/人物音色/示例片权利",
+            "优先复用已许可素材并登记来源，无法确认的列待问",
+            "接入后用可公开材料实际运行并录制新 Familiar 流程"
+          ],
+          "unknowns": [
+            "代码与素材的许可范围待逐件核实",
+            "第三方模型/服务费用、商用及公开展示条款待确认"
+          ]
+        }
+      ],
+      "specific_material_files": [],
+      "material_gaps": [
+        {
+          "required_material": "财经/科技主题、参考视频、事实和数据来源、目标时长及主播素材",
+          "exact_file": "待定位，不用README或项目宣传页代替",
+          "action": "优先在用户既有工程/公开项目示例中选定这一具体输入，确认文件与权属；缺口要在一期完成，不能发布为准备中",
+          "acceptance": "取得可公开且去标识化的实际输入文件、可独立核对的期望结果和可重跑入口"
+        }
+      ],
+      "completion_required_in_phase1": true,
+      "phase1_required_work": [
+        {
+          "type": "materials",
+          "action": "按specific_material_files复用真实材料；material_gaps逐项补齐，权属不明先确认",
+          "acceptance": "每条可下载或可挂载的公开示例输入、版本对应的输出检查表，不以方法链接代替材料"
+        },
+        {
+          "type": "execution",
+          "action": "完成该条全部connections/runtime准备与真实执行封装；not_ready只是当前规划事实，不允许作为一期交付状态",
+          "acceptance": "在Mac内置网页、外部公开登录页和Android可发起同一任务，真实结果读回；失败有明确原因，成功须满足本条输出契约"
+        },
+        {
+          "type": "demo",
+          "action": "使用上述真实材料录制同版本运行，去标识化并核素材许可",
+          "acceptance": "Show a demo播放真实可辨GIF；Run a demo使用同材料重新执行；三个动作的结果互不冒充"
+        }
+      ],
+      "product_terms": {
+        "item": "灵感",
+        "added_items": "我的灵感"
+      },
+      "previous_display_name": "制作小Lin说结构的财经讲解视频"
+    },
+    "phase1-display-names.json": {
+      "id": "scope-xiaolin-video",
+      "old_name": "制作小Lin说结构的财经讲解视频",
+      "name": "小Lin式财经视频工作室"
+    }
+  },
+  "phase1_record_sources": {
+    "phase1-skill-manifest.json": "file://~/Documents/familiar-capability-research/additional-review/phase1-skill-manifest.json",
+    "phase1-skill-contracts.json": "file://~/Documents/familiar-capability-research/additional-review/phase1-skill-contracts.json",
+    "phase1-prerequisites.json": "file://~/Documents/familiar-capability-research/additional-review/phase1-prerequisites.json",
+    "phase1-display-names.json": "file://~/Documents/familiar-capability-research/additional-review/phase1-display-names.json"
+  }
+}

@@ -1,0 +1,53 @@
+{
+  "inspected_sources": [
+    {
+      "source": "local://historical-project/cx-video-gen-clip/entry.json",
+      "role": "historical_example_contract",
+      "license": "unknown",
+      "copied": false,
+      "finding": "Records a poster first-frame I2VA request and media acceptance criteria"
+    },
+    {
+      "source": "local://historical-project/cx-video-gen-clip/run.md",
+      "role": "historical_execution_record",
+      "license": "unknown",
+      "copied": false,
+      "finding": "Records an H3 FL2VA I2VA run, task failure handling, actual-output inspection and case-specific QC"
+    },
+    {
+      "source": "local://historical-project/cx-video-gen-clip/research.md",
+      "role": "source_comparison_and_method_notes",
+      "license": "unknown",
+      "copied": false,
+      "finding": "Identifies historical H3 I2VA as the local source path and states that a generation tool is required"
+    },
+    {
+      "source": "repo://proto/CONTRACT.md#L9-L45",
+      "role": "frozen_catalog_schema_v1",
+      "license": "project_contract",
+      "copied": false,
+      "finding": "Defines exact catalog, prerequisite, fixture, media, evidence and publication fields"
+    },
+    {
+      "source": "research://additional-review/phase1-skill-manifest.json#v-generate-video",
+      "role": "frozen_entry_identity_and_scope",
+      "license": "research_record",
+      "copied": false,
+      "finding": "Names the entry and records planning_only with insufficient validity"
+    },
+    {
+      "source": "research://additional-review/phase1-prerequisites.json#v-generate-video",
+      "role": "prerequisites_and_demo_boundary",
+      "license": "research_record",
+      "copied": false,
+      "finding": "Requires a real generation tool and distinguishes historical media from a current run"
+    }
+  ],
+  "runtime_available": false,
+  "gpu_used": false,
+  "familiar_run_performed": false,
+  "source_code_copied": false,
+  "media_copied": false,
+  "fixture_created": false,
+  "note": "Only source and contract descriptions were adapted. Historical method and output are not bundled or claimed as this package's run."
+}

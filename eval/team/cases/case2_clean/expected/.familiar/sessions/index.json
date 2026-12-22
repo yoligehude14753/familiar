@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "project_id": "prj_case2c",
+  "sessions": [
+    {
+      "id": "sess_case2_01",
+      "it_id": "it_0001",
+      "visibility": "team",
+      "summary": "金额解析修复 第1轮",
+      "bytes": 1204
+    },
+    {
+      "id": "sess_case2_02",
+      "it_id": "it_0002",
+      "visibility": "team",
+      "summary": "金额解析修复 第2轮",
+      "bytes": 1204
+    },
+    {
+      "id": "sess_case2_03",
+      "it_id": "it_0003",
+      "visibility": "team",
+      "summary": "金额解析修复 第3轮",
+      "bytes": 1187
+    }
+  ]
+}

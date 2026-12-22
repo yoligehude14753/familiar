@@ -1,0 +1,316 @@
+{
+ "schema": "rtl-fixture.v1",
+ "fixture_id": "verilog-eval-prob085-shift4",
+ "revision": "r1",
+ "permission_status": "public_approved",
+ "provenance": {
+  "source": "NVlabs/verilog-eval dataset_spec-to-rtl/Prob085_shift4_prompt.txt @ c498220d (MIT)",
+  "expected_basis": "由 Prob085 自然语言规格独立编写的 Python 行为模型计算（areset 清零 > load 装载 > ena 右移），未使用任何 RTL 或仿真输出",
+  "independent_of_dut": true,
+  "sampling": "每周期先施加 inputs，再给一个时钟上升沿；expected 为该上升沿之后（同一周期内、下一组输入施加前）采样的 q，十进制整数"
+ },
+ "inputs": [
+  "areset",
+  "load",
+  "ena",
+  "data"
+ ],
+ "outputs": [
+  "q"
+ ],
+ "reset": {
+  "signal": "areset",
+  "active_value": 1,
+  "cycles": 2
+ },
+ "cycles": [
+  {
+   "cycle": 0,
+   "inputs": {
+    "areset": 1,
+    "load": 0,
+    "ena": 0,
+    "data": 6
+   },
+   "expected": {
+    "q": 0
+   }
+  },
+  {
+   "cycle": 1,
+   "inputs": {
+    "areset": 1,
+    "load": 0,
+    "ena": 0,
+    "data": 3
+   },
+   "expected": {
+    "q": 0
+   }
+  },
+  {
+   "cycle": 2,
+   "inputs": {
+    "areset": 0,
+    "load": 1,
+    "ena": 0,
+    "data": 7
+   },
+   "expected": {
+    "q": 7
+   }
+  },
+  {
+   "cycle": 3,
+   "inputs": {
+    "areset": 0,
+    "load": 1,
+    "ena": 1,
+    "data": 7
+   },
+   "expected": {
+    "q": 7
+   }
+  },
+  {
+   "cycle": 4,
+   "inputs": {
+    "areset": 0,
+    "load": 1,
+    "ena": 0,
+    "data": 14
+   },
+   "expected": {
+    "q": 14
+   }
+  },
+  {
+   "cycle": 5,
+   "inputs": {
+    "areset": 0,
+    "load": 1,
+    "ena": 0,
+    "data": 0
+   },
+   "expected": {
+    "q": 0
+   }
+  },
+  {
+   "cycle": 6,
+   "inputs": {
+    "areset": 0,
+    "load": 0,
+    "ena": 1,
+    "data": 15
+   },
+   "expected": {
+    "q": 0
+   }
+  },
+  {
+   "cycle": 7,
+   "inputs": {
+    "areset": 0,
+    "load": 1,
+    "ena": 1,
+    "data": 7
+   },
+   "expected": {
+    "q": 7
+   }
+  },
+  {
+   "cycle": 8,
+   "inputs": {
+    "areset": 0,
+    "load": 0,
+    "ena": 0,
+    "data": 13
+   },
+   "expected": {
+    "q": 7
+   }
+  },
+  {
+   "cycle": 9,
+   "inputs": {
+    "areset": 0,
+    "load": 0,
+    "ena": 1,
+    "data": 5
+   },
+   "expected": {
+    "q": 3
+   }
+  },
+  {
+   "cycle": 10,
+   "inputs": {
+    "areset": 0,
+    "load": 0,
+    "ena": 1,
+    "data": 4
+   },
+   "expected": {
+    "q": 1
+   }
+  },
+  {
+   "cycle": 11,
+   "inputs": {
+    "areset": 0,
+    "load": 0,
+    "ena": 0,
+    "data": 14
+   },
+   "expected": {
+    "q": 1
+   }
+  },
+  {
+   "cycle": 12,
+   "inputs": {
+    "areset": 0,
+    "load": 1,
+    "ena": 0,
+    "data": 1
+   },
+   "expected": {
+    "q": 1
+   }
+  },
+  {
+   "cycle": 13,
+   "inputs": {
+    "areset": 0,
+    "load": 1,
+    "ena": 0,
+    "data": 13
+   },
+   "expected": {
+    "q": 13
+   }
+  },
+  {
+   "cycle": 14,
+   "inputs": {
+    "areset": 0,
+    "load": 0,
+    "ena": 0,
+    "data": 11
+   },
+   "expected": {
+    "q": 13
+   }
+  },
+  {
+   "cycle": 15,
+   "inputs": {
+    "areset": 0,
+    "load": 1,
+    "ena": 0,
+    "data": 7
+   },
+   "expected": {
+    "q": 7
+   }
+  },
+  {
+   "cycle": 16,
+   "inputs": {
+    "areset": 0,
+    "load": 0,
+    "ena": 1,
+    "data": 5
+   },
+   "expected": {
+    "q": 3
+   }
+  },
+  {
+   "cycle": 17,
+   "inputs": {
+    "areset": 0,
+    "load": 1,
+    "ena": 0,
+    "data": 15
+   },
+   "expected": {
+    "q": 15
+   }
+  },
+  {
+   "cycle": 18,
+   "inputs": {
+    "areset": 0,
+    "load": 1,
+    "ena": 0,
+    "data": 5
+   },
+   "expected": {
+    "q": 5
+   }
+  },
+  {
+   "cycle": 19,
+   "inputs": {
+    "areset": 0,
+    "load": 0,
+    "ena": 1,
+    "data": 10
+   },
+   "expected": {
+    "q": 2
+   }
+  },
+  {
+   "cycle": 20,
+   "inputs": {
+    "areset": 0,
+    "load": 0,
+    "ena": 0,
+    "data": 0
+   },
+   "expected": {
+    "q": 2
+   }
+  },
+  {
+   "cycle": 21,
+   "inputs": {
+    "areset": 0,
+    "load": 1,
+    "ena": 1,
+    "data": 4
+   },
+   "expected": {
+    "q": 4
+   }
+  },
+  {
+   "cycle": 22,
+   "inputs": {
+    "areset": 0,
+    "load": 0,
+    "ena": 0,
+    "data": 4
+   },
+   "expected": {
+    "q": 4
+   }
+  },
+  {
+   "cycle": 23,
+   "inputs": {
+    "areset": 0,
+    "load": 1,
+    "ena": 1,
+    "data": 8
+   },
+   "expected": {
+    "q": 8
+   }
+  }
+ ]
+}

@@ -1,0 +1,49 @@
+{
+  "review_type": "independent_review",
+  "review_date": "2026-11-04",
+  "working_directory": "~/Documents/personal-ai-muse/.claude/worktrees/charming-rosalind-b02b2c",
+  "contract_sha256": "2d5af3f46ec8268297344d5eff55e21f9501965c47bfe0c01854d33ddf1f6478",
+  "check_execution_note": "All recorded commands were actually executed from working_directory. Python commands exited 0. git diff --no-index --check exited 1 with empty stdout/stderr for new files; this indicates a file difference, with no whitespace diagnostics. An initial review-command harness incorrectly asserted exit 0 for that Git command, then was corrected to accept the documented difference status and all recorded commands completed. Skills.validate tests document shape/style only and is not Familiar acceptance.",
+  "id": "scene-local-027",
+  "contract_source": "~/Documents/familiar-capability-research/additional-review/phase1-skill-contracts.json",
+  "status": "blocked",
+  "summary": "The package is a generic manual comparison procedure that correctly distinguishes technical inspection, continuous viewing, and frame-grid evidence. All eight referenced local media files exist and match recorded hashes, but the source directory has no license/provenance manifest; hashes prove identity, not matching prompts/parameters, source rights, review completion, or public-display permission. No media was copied or played as a demo.",
+  "checks": [
+    {
+      "name": "Core Skills.validate",
+      "command": "python3 -I -c 'import sys,json; from pathlib import Path; sys.path.insert(0,\"core/src\"); from pam.yamlish import loads; from pam.skills import Skills; root=Path(\"core/catalog/inspiration\");\nfor sid in (\"scene-local-058\",\"scene-local-061\",\"scene-local-027\"):\n p=root/sid; d=loads((p/\"skill.yaml\").read_text()); c=json.loads((p/\"catalog.json\").read_text()); print(sid, json.dumps({\"validate\":Skills.validate(d,(p/\"SKILL.md\").read_text()),\"catalog_json\":\"valid\",\"state\":c[\"entry\"][\"publish_state\"]},ensure_ascii=False))'",
+      "result": "passed; this package returned an empty validation error list."
+    },
+    {
+      "name": "Referenced media paths and SHA-256",
+      "command": "python3 -I -c 'import json,hashlib; from pathlib import Path; p=Path(\"core/catalog/inspiration/scene-local-027/catalog.json\"); d=json.loads(p.read_text()); root=Path(d[\"fixture\"][\"source_path\"]); print([(x[\"path\"],(root/x[\"path\"]).is_file(),hashlib.sha256((root/x[\"path\"]).read_bytes()).hexdigest()==x[\"sha256\"] if (root/x[\"path\"]).is_file() else False) for x in d[\"fixture\"][\"files\"]])'",
+      "result": "passed; all eight listed media files exist and every recorded SHA-256 matches. The source directory contains no LICENSE, NOTICE, provenance.md, or manifest.json. No media contents were reviewed for this check."
+    },
+    {
+      "name": "JSON parsing",
+      "command": "python3 -I -c 'import json; from pathlib import Path; p=Path(\"core/catalog/inspiration/scene-local-027\"); [json.loads(x.read_text()) for x in p.rglob(\"*.json\")]'",
+      "result": "passed; assets/manifest.json, catalog.json, and examples/demo/manifest.json parsed."
+    },
+    {
+      "name": "Whitespace check on descriptor",
+      "command": "git diff --no-index --check -- /dev/null core/catalog/inspiration/scene-local-027/skill.yaml",
+      "result": "No whitespace diagnostics."
+    }
+  ],
+  "claims_checked": {
+    "catalog_publish_state": "blocked, consistent with prerequisites and demo manifest",
+    "familiar_integration": "not_run; run_id is null",
+    "media_display": "blocked; no GIF or fixture media exists in the package, and the frozen prerequisites say demo_mode=not_ready and GIF missing",
+    "workflow_generality": "SKILL.md uses input/task/version-specific comparison rules and explicitly rejects static grids as continuous-review evidence. No executable media adapter/script exists, so workflow execution and generalization were not tested.",
+    "contract_gap": "Frozen package_contents calls for an adapters/ or scripts/ entry; inventory contains neither. This is an incomplete executable deliverable, not proof of an accepted media workflow.",
+    "source_license": "unknown; local file presence and matching SHA-256 do not establish authorship or rights to redistribute model outputs, reference material, people/voices, or marks."
+  },
+  "unchecked_or_blocked": [
+    "No matching prompt/input/parameter set or independently repeatable generation entry point was verified across the referenced videos.",
+    "No continuous playback, per-video timecoded review, or comparison-rule validation was performed.",
+    "No public media license/permission was established; no media was copied, generated into a GIF, or presented as a demo.",
+    "No Familiar integration, run_id, model execution, or generalization test was performed.",
+    "The contract-listed media adapter or script is absent."
+  ],
+  "remediation": "No unsupported claim that media is approved or displayable was found. Keep blocked until source permissions, matched task parameters, continuous review evidence, and the contract-listed executable entry point are verified."
+}

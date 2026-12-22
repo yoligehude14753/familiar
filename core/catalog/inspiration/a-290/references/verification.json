@@ -1,0 +1,12 @@
+{
+  "scope": "包格式及来源身份检查，不是技能任务运行",
+  "command": "python3 -I -B -c 'import sys,json,hashlib; from pathlib import Path; root=Path(\"~/Documents/personal-ai-muse/.claude/worktrees/charming-rosalind-b02b2c\"); sys.path.insert(0,str(root/\"core/src\")); from pam.skills import Skills; from pam.yamlish import loads\nfor sid in [\"a-286\",\"a-100\",\"a-290\"]:\n p=root/\"core/catalog/inspiration\"/sid; assert not Skills.validate(loads((p/\"skill.yaml\").read_text()),(p/\"SKILL.md\").read_text()); data=[json.loads(f.read_text()) for f in p.rglob(\"*.json\")]; assets=json.loads((p/\"assets/manifest.json\").read_text())[\"assets\"]\n for a in assets: assert hashlib.sha256(Path(a.get(\"source\",a.get(\"path\"))).read_bytes()).hexdigest()==a[\"sha256\"]\n print(sid,\"Skills.validate=PASS JSON=PASS source_hashes=PASS assets=\"+str(len(assets)))'",
+  "exit_status": 0,
+  "output": "a-286 Skills.validate=PASS JSON=PASS source_hashes=PASS assets=3\na-100 Skills.validate=PASS JSON=PASS source_hashes=PASS assets=7\na-290 Skills.validate=PASS JSON=PASS source_hashes=PASS assets=8",
+  "accepted": ["Skills.validate 格式约束", "JSON语法", "18件登记来源的sha256一致"],
+  "business_acceptance": "not_run",
+  "generalization": "blocked: 没有执行两套真实许可材料",
+  "unexecuted": ["实际抽题与逐题独立计算", "相同种子复现与不同材料泛化", "PDF实际渲染及裁切检查", "Familiar 运行及录像"],
+  "familiar_run_id": null,
+  "media": null
+}

@@ -1,0 +1,45 @@
+{
+  "id": "scene-local-055",
+  "frozen_sources": {
+    "manifest": "~/Documents/familiar-capability-research/additional-review/phase1-skill-manifest.json",
+    "contract": "~/Documents/familiar-capability-research/additional-review/phase1-skill-contracts.json",
+    "prerequisites": "~/Documents/familiar-capability-research/additional-review/phase1-prerequisites.json",
+    "display_names": "~/Documents/familiar-capability-research/additional-review/phase1-display-names.json",
+    "authority": "frozen name, scope, package requirements and release gates"
+  },
+  "method_references": [
+    {
+      "path": "~/Documents/api/local-meeting-bridge/benchmarks/asr_observability.py",
+      "reusable_method": "normalize_chinese preserves alphanumeric/CJK characters and lowercases; edit_distance uses character-level Levenshtein DP",
+      "adaptation": "independent package implementation adds deterministic backtrace and separate substitution/deletion/insertion counts",
+      "permission": "unknown",
+      "copied_source": false
+    },
+    {
+      "path": "~/Documents/api/local-meeting-bridge/benchmarks/build_asr_corpus.py and frozen corpus/encoding manifests",
+      "reusable_method": "deterministic corpus/segment construction pattern only",
+      "limitation": "MInDS-14 zh-CN utterances concatenated in order are not meeting recordings and do not model overlap or meeting transcription",
+      "permission": "unknown for this package and public redistribution",
+      "copied_media_or_text": false
+    },
+    {
+      "path": "~/Documents/api/local-meeting-bridge/benchmarks/results/asr-usage-20260807/runtime",
+      "reusable_method": "private source locator and runtime-evidence context only",
+      "limitation": "JSONL contains request state, latency and result hashes, not reusable per-segment recognition text; historical canary does not prove this run",
+      "permission": "private",
+      "copied_logs_or_results": false
+    },
+    {
+      "path": "~/Documents/api/local-meeting-bridge/skills/meeting-minutes/references/benchmark-contract.md",
+      "reusable_method": "none",
+      "limitation": "cross-site performance benchmark contract, not the reference-transcript evaluation workflow",
+      "copied": false
+    }
+  ],
+  "license_notes": [
+    "MInDS-14 corpus builder labels the dataset CC-BY-4.0, which does not by itself settle rights to these exact audio clips, voices or derived recordings.",
+    "Historical runtime directory is private. Author, customer/project confidentiality and external dependency permissions have not been fully checked.",
+    "Public visibility or local availability is not redistribution permission. No source audio, transcript, runtime JSONL, historical result or substitute sample was copied into this package."
+  ],
+  "status": "method adapted; public material and execution evidence blocked"
+}

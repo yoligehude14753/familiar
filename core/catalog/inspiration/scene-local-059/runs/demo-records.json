@@ -1,0 +1,374 @@
+{
+  "format": "hot-review-records.v1",
+  "test_only": false,
+  "evaluation": {
+    "id": "gsm8k-hot-review-6",
+    "version": "1",
+    "rubric_version": "1",
+    "repeats": 1,
+    "independent_expected_results": true,
+    "sample_set": {
+      "id": "gsm8k-test-subset",
+      "version": "1",
+      "source": "https://github.com/openai/grade-school-math (MIT) test.jsonl lines 3/45/150/300/640/777",
+      "sha256": "470b3e76a17fe829c2aa169cb6719389ed3de3c0bb8039c0134310521ee9d7a4",
+      "permission_status": "public_authorized"
+    },
+    "tasks": [
+      {
+        "id": "gsm8k-test-3",
+        "input_ref": "gsm8k-test-3.json",
+        "input_sha256": "1b27d1a5646cccdda0a914015e2e96175fb2777dcbef67af7e4a98af04651da5",
+        "weight": 1,
+        "objective_checks": [
+          {
+            "id": "final_answer_correct",
+            "path": "/final_answer",
+            "op": "equals",
+            "expected": 540,
+            "weight": 3
+          },
+          {
+            "id": "final_answer_is_number",
+            "path": "/final_answer",
+            "op": "type",
+            "expected_type": "number",
+            "weight": 1
+          },
+          {
+            "id": "reasoning_present",
+            "path": "/reasoning",
+            "op": "type",
+            "expected_type": "string",
+            "weight": 1
+          }
+        ],
+        "rubric": [
+          {
+            "id": "reasoning_traceable",
+            "weight": 1,
+            "max_score": 2,
+            "description": "2=每一步计算都能从题目条件推出且与最终答案一致；1=有跳步或单位不清但方向正确；0=推理缺失或与答案矛盾"
+          }
+        ]
+      },
+      {
+        "id": "gsm8k-test-45",
+        "input_ref": "gsm8k-test-45.json",
+        "input_sha256": "67da702b0ef099840ad289fe8fef67be75e66a64f96f79999a7dba8ec84ca59d",
+        "weight": 1,
+        "objective_checks": [
+          {
+            "id": "final_answer_correct",
+            "path": "/final_answer",
+            "op": "equals",
+            "expected": 104,
+            "weight": 3
+          },
+          {
+            "id": "final_answer_is_number",
+            "path": "/final_answer",
+            "op": "type",
+            "expected_type": "number",
+            "weight": 1
+          },
+          {
+            "id": "reasoning_present",
+            "path": "/reasoning",
+            "op": "type",
+            "expected_type": "string",
+            "weight": 1
+          }
+        ],
+        "rubric": [
+          {
+            "id": "reasoning_traceable",
+            "weight": 1,
+            "max_score": 2,
+            "description": "2=每一步计算都能从题目条件推出且与最终答案一致；1=有跳步或单位不清但方向正确；0=推理缺失或与答案矛盾"
+          }
+        ]
+      },
+      {
+        "id": "gsm8k-test-150",
+        "input_ref": "gsm8k-test-150.json",
+        "input_sha256": "e84ca736d5b3b842f256d46244568a95b295c567ec7556b3f1eca76c8cb3126d",
+        "weight": 1,
+        "objective_checks": [
+          {
+            "id": "final_answer_correct",
+            "path": "/final_answer",
+            "op": "equals",
+            "expected": 4,
+            "weight": 3
+          },
+          {
+            "id": "final_answer_is_number",
+            "path": "/final_answer",
+            "op": "type",
+            "expected_type": "number",
+            "weight": 1
+          },
+          {
+            "id": "reasoning_present",
+            "path": "/reasoning",
+            "op": "type",
+            "expected_type": "string",
+            "weight": 1
+          }
+        ],
+        "rubric": [
+          {
+            "id": "reasoning_traceable",
+            "weight": 1,
+            "max_score": 2,
+            "description": "2=每一步计算都能从题目条件推出且与最终答案一致；1=有跳步或单位不清但方向正确；0=推理缺失或与答案矛盾"
+          }
+        ]
+      },
+      {
+        "id": "gsm8k-test-300",
+        "input_ref": "gsm8k-test-300.json",
+        "input_sha256": "6b7d1069d11250110b27457d7e937d8a0f319ee69d79188eed557999f3764918",
+        "weight": 1,
+        "objective_checks": [
+          {
+            "id": "final_answer_correct",
+            "path": "/final_answer",
+            "op": "equals",
+            "expected": 78,
+            "weight": 3
+          },
+          {
+            "id": "final_answer_is_number",
+            "path": "/final_answer",
+            "op": "type",
+            "expected_type": "number",
+            "weight": 1
+          },
+          {
+            "id": "reasoning_present",
+            "path": "/reasoning",
+            "op": "type",
+            "expected_type": "string",
+            "weight": 1
+          }
+        ],
+        "rubric": [
+          {
+            "id": "reasoning_traceable",
+            "weight": 1,
+            "max_score": 2,
+            "description": "2=每一步计算都能从题目条件推出且与最终答案一致；1=有跳步或单位不清但方向正确；0=推理缺失或与答案矛盾"
+          }
+        ]
+      },
+      {
+        "id": "gsm8k-test-640",
+        "input_ref": "gsm8k-test-640.json",
+        "input_sha256": "dbf180920081bf28d2d352bda8e558ed9f0def19172209e98052bc8961026eab",
+        "weight": 1,
+        "objective_checks": [
+          {
+            "id": "final_answer_correct",
+            "path": "/final_answer",
+            "op": "equals",
+            "expected": 43500,
+            "weight": 3
+          },
+          {
+            "id": "final_answer_is_number",
+            "path": "/final_answer",
+            "op": "type",
+            "expected_type": "number",
+            "weight": 1
+          },
+          {
+            "id": "reasoning_present",
+            "path": "/reasoning",
+            "op": "type",
+            "expected_type": "string",
+            "weight": 1
+          }
+        ],
+        "rubric": [
+          {
+            "id": "reasoning_traceable",
+            "weight": 1,
+            "max_score": 2,
+            "description": "2=每一步计算都能从题目条件推出且与最终答案一致；1=有跳步或单位不清但方向正确；0=推理缺失或与答案矛盾"
+          }
+        ]
+      },
+      {
+        "id": "gsm8k-test-777",
+        "input_ref": "gsm8k-test-777.json",
+        "input_sha256": "6341ad3ccee847ff85b701bdf8ca21e0e0a7140d61da2f23a9bfb132e3afea21",
+        "weight": 1,
+        "objective_checks": [
+          {
+            "id": "final_answer_correct",
+            "path": "/final_answer",
+            "op": "equals",
+            "expected": 4400,
+            "weight": 3
+          },
+          {
+            "id": "final_answer_is_number",
+            "path": "/final_answer",
+            "op": "type",
+            "expected_type": "number",
+            "weight": 1
+          },
+          {
+            "id": "reasoning_present",
+            "path": "/reasoning",
+            "op": "type",
+            "expected_type": "string",
+            "weight": 1
+          }
+        ],
+        "rubric": [
+          {
+            "id": "reasoning_traceable",
+            "weight": 1,
+            "max_score": 2,
+            "description": "2=每一步计算都能从题目条件推出且与最终答案一致；1=有跳步或单位不清但方向正确；0=推理缺失或与答案矛盾"
+          }
+        ]
+      }
+    ]
+  },
+  "models": [
+    {
+      "id": "familiar-qwen3.8-flash",
+      "version": "qwen3.8-flash",
+      "route": "direct-chat-no-tool-use",
+      "prompt_version": "1",
+      "prompt_ref": "prompt.txt",
+      "prompt_sha256": "19f742e068256a4be238e26d82593a065efa68e9d7d101f86f044b84a3b5ec09",
+      "config_ref": "model_config.json",
+      "config_sha256": "cba49ed8bc21302c4e827ed9369a810bb241b2db2302f066a8008111470dc360"
+    }
+  ],
+  "runs": [
+    {
+      "run_id": "scene-local-059-run-1",
+      "model_id": "familiar-qwen3.8-flash",
+      "repeat": 1,
+      "status": "complete",
+      "started_at": "2026-11-04T18:34:32+08:00",
+      "finished_at": "2026-11-04T18:40:52+08:00",
+      "task_results": [
+        {
+          "task_id": "gsm8k-test-3",
+          "status": "complete",
+          "output_path": "outputs/gsm8k-test-3.json",
+          "human_scores": [
+            {
+              "id": "reasoning_traceable",
+              "score": 2,
+              "reason": "每一步都可从题目推出：3次冲刺×每周3次=9次，每次60米，9×60=540米，与最终答案一致。"
+            }
+          ],
+          "evidence": [
+            {
+              "path": "outputs/gsm8k-test-3.json",
+              "sha256": "e200f8bd8d069c1aac49e2d93e7bc1d38e16a52ac2175728aaeb4349fe920453"
+            }
+          ]
+        },
+        {
+          "task_id": "gsm8k-test-45",
+          "status": "complete",
+          "output_path": "outputs/gsm8k-test-45.json",
+          "human_scores": [
+            {
+              "id": "reasoning_traceable",
+              "score": 2,
+              "reason": "周一5篇；周二比周一多2/5倍即+2篇=7篇；周三=2×7=14篇；共26篇×4小时=104小时，各步均有明确推导且与答案一致。"
+            }
+          ],
+          "evidence": [
+            {
+              "path": "outputs/gsm8k-test-45.json",
+              "sha256": "2846052cd2ecef68ab51cf97ad820cd07692e5ff74568783c967914df4d638f8"
+            }
+          ]
+        },
+        {
+          "task_id": "gsm8k-test-150",
+          "status": "complete",
+          "output_path": "outputs/gsm8k-test-150.json",
+          "human_scores": [
+            {
+              "id": "reasoning_traceable",
+              "score": 2,
+              "reason": "单位换算清晰（1英里=5280英尺），Steve 15840/440=36分钟，Tim 10560/264=40分钟，胜者等待40-36=4分钟，推理完整一致。"
+            }
+          ],
+          "evidence": [
+            {
+              "path": "outputs/gsm8k-test-150.json",
+              "sha256": "0cfab66dc1d421d1ef00c5db84e214c21165ad84439915e5cb7ec994fa249927"
+            }
+          ]
+        },
+        {
+          "task_id": "gsm8k-test-300",
+          "status": "complete",
+          "output_path": "outputs/gsm8k-test-300.json",
+          "human_scores": [
+            {
+              "id": "reasoning_traceable",
+              "score": 2,
+              "reason": "23+16=39分钟，周二=2×39=78分钟，两步推导直接且与答案一致。"
+            }
+          ],
+          "evidence": [
+            {
+              "path": "outputs/gsm8k-test-300.json",
+              "sha256": "e2f9fbe549cd9eb2984ede6d4f97f30cfc2da8ac3ec2b458ead1ae03f7460660"
+            }
+          ]
+        },
+        {
+          "task_id": "gsm8k-test-640",
+          "status": "complete",
+          "output_path": "outputs/gsm8k-test-640.json",
+          "human_scores": [
+            {
+              "id": "reasoning_traceable",
+              "score": 2,
+              "reason": "各配件价格逐步推出（king cab 7500、皮椅=7500/3=2500、踏板=2500-500=2000、灯组1500）， towing package题目未给价格按0计并写明假设，合计43500与答案一致。"
+            }
+          ],
+          "evidence": [
+            {
+              "path": "outputs/gsm8k-test-640.json",
+              "sha256": "6d0117cb1cdb2816e4293b0ed6c225828dbc333db554b5e1d3c52a9a2e815298"
+            }
+          ]
+        },
+        {
+          "task_id": "gsm8k-test-777",
+          "status": "complete",
+          "output_path": "outputs/gsm8k-test-777.json",
+          "human_scores": [
+            {
+              "id": "reasoning_traceable",
+              "score": 2,
+              "reason": "系列片200×$6=1200；剩余400中40%即160部旧片×$5=800；其余240部×$10=2400；合计4400，每步可追溯且一致。"
+            }
+          ],
+          "evidence": [
+            {
+              "path": "outputs/gsm8k-test-777.json",
+              "sha256": "5d586ad0972e4f3be1e2fd46ccaa07d86fd8c3e8c6f81faa1c1132a516fda1d3"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

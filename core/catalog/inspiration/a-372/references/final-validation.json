@@ -1,0 +1,42 @@
+{
+  "id": "a-372",
+  "checked_at": "2026-11-04T01:52:07.976938+00:00",
+  "schema_validation": {
+    "status": "passed",
+    "errors": [],
+    "validator": "pam.inspiration_catalog.Catalog.validate",
+    "validator_sha256": "2254b7df91cbe9deb2c6a1c70b2e72d9642000ec9a703757413edba2cd99c181"
+  },
+  "local_tests": {
+    "command": [
+      "/opt/homebrew/opt/python@3.14/bin/python3.14",
+      "-I",
+      "-B",
+      "-m",
+      "unittest",
+      "discover",
+      "-s",
+      "core/catalog/inspiration/a-372/tests",
+      "-q"
+    ],
+    "passed": true,
+    "count": 13,
+    "exit_code": 0,
+    "output": "----------------------------------------------------------------------\nRan 13 tests in 0.000s\n\nOK\n"
+  },
+  "execution": {
+    "status": "blocked",
+    "run_id": null,
+    "fixture": null,
+    "media": null,
+    "reason": "当前仅导入并核对调用记录；模型或应用执行连接、规则执行与共享结果存储尚未接入。 材料的正式许可及公开再分发范围尚未核实，缺获准公开的固定 fixture 与独立预期结果；本包尚未完成共享运行接入、同版本真实 Familiar run 验收及连续实录，因此无可发布 GIF。旧 catalog 仅保存在 references/catalog-development.json 供查阅开发来源与方法细节，不作为运行契约或运行证据。"
+  },
+  "publish_state": "blocked",
+  "file_sha256": {
+    "catalog.json": "e469a02f8677a8b5f7e0393c7a58be1df119a1e761a72e6bb683b64e6a257a97",
+    "scripts/check_package.py": "c25a69fec311e4fd31f300a20c3d1f9a2471bbf178e164ab21bdcae3ff152b13",
+    "scripts/evaluate.py": "4c4fd25a2d93bac9d5ba8685ac85e17401373a47530afe60e90cd05cbe8a80f5",
+    "skill.yaml": "b28b907d7a5ef6635c49a40ef0cc1f14d3b94901ed1fb177c4ab69f02e1fdea6",
+    "tests/test_evaluate.py": "f4155b1dead4d9b89cebfbe3ec0101cface5027b3f3da10c89b7bcdf11925bb0"
+  }
+}

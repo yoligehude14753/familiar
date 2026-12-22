@@ -1,0 +1,24 @@
+{
+  "schema": "scene-local-013.verification.v1",
+  "method_version": "agent-long-task-run.v1",
+  "source_status": "historical_method_reference_only",
+  "acceptance_dimensions": [
+    "tool invocation status",
+    "final task state compared with independent expectation",
+    "independent check results and evidence",
+    "Agent self-report kept separate",
+    "allowed tools and permission-boundary compliance"
+  ],
+  "score_policy": {
+    "weighted_score": null,
+    "pass_threshold": null,
+    "reason": "The located SmartBI summary is domain-specific and does not define a portable long-task Agent score or threshold."
+  },
+  "formal_evaluation_status": "blocked_missing_authorized_fixture_and_real_agent_runs",
+  "local_algorithm_tests_are_formal_fixture": false,
+  "tests": {"command": "python3 -I -B -m unittest discover -s core/catalog/inspiration/scene-local-013/tests -v", "passed": 17, "failed": 0, "kind": "local_algorithm_boundary_only", "fix": "测试按文件路径加载评分器；终态和独立check均使用包内递归JSON语义等值比较：bool与number不同，int/float按数值可等；保留原输入类型、权限和证据校验边界。", "regression": {"original_tests_passed": 13, "added_tests_passed": 4, "added_comparison_subcases": 48, "coverage": "终态和独立check分别覆盖标量、对象、数组及对象/数组混合嵌套的bool/number双向不等，以及int/float双向数值等值；证据哈希有效，断言匹配状态、task_success、evaluation_accepted与汇总，并保持run_id=null、publish_state=blocked。"}},
+  "schema_validation": {"status": "passed", "validator": "inspiration-core/core/src/pam/inspiration_catalog.py:Catalog.validate", "errors": []},
+  "execution": {"status": "blocked", "run_id": null, "model_called": false, "gif": null},
+  "blockers": ["缺获准公开的真实多轮任务输入与独立终态判据", "缺真实 Familiar 运行及同版本验收", "缺公开连续录屏和GIF"],
+  "publish_state": "blocked"
+}

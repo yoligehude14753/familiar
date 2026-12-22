@@ -1,0 +1,166 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 目标的持续推进、Familiar 自己在做的事、后台在做什么（ui/LoopViews.kt、LoopLogic.kt）；英文在 global/res/values/strings_loop.xml -->
+<resources>
+    <string name="lp_name">持续推进</string>
+    <string name="lp_running">正在做…</string>
+    <string name="lp_next_fmt">持续推进中 · 下次 %1$s</string>
+    <string name="lp_waiting_new">在等新内容</string>
+    <string name="lp_seg_review">复核</string>
+    <string name="lp_held">持续推进中 · 今天云端 key 花到你定的上限了，我明天接着做</string>
+    <string name="lp_active">持续推进中</string>
+    <string name="lp_paused">已暂停</string>
+    <string name="lp_stalled">我卡住了，卡在哪看详情</string>
+    <string name="lp_failing">我这边一直出错，原因看详情</string>
+    <string name="lp_finished">已结束</string>
+
+    <string name="lp_run_running">正在做</string>
+    <string name="lp_run_succeeded">做完一圈</string>
+    <string name="lp_run_partial">这一圈没做完，下一圈接着做</string>
+    <string name="lp_run_quiet">看过了，没有新东西</string>
+    <string name="lp_run_failed">出错了</string>
+    <string name="lp_run_cancelled">已中断</string>
+    <string name="lp_run_unknown">未知</string>
+
+    <string name="lp_trig_start">开始</string>
+    <string name="lp_trig_schedule">到了约定时间</string>
+    <string name="lp_trig_wake">等的新内容来了</string>
+    <string name="lp_trig_continue">接着上一圈</string>
+    <string name="lp_trig_retry">上一圈出错后重试</string>
+    <string name="lp_trig_resume">重启后接着做</string>
+    <string name="lp_trig_manual">手动</string>
+
+    <string name="lp_reason_user">你暂停了</string>
+    <string name="lp_reason_done">做到了结束条件</string>
+    <string name="lp_reason_deadline">到了截止时间</string>
+    <string name="lp_reason_stopped">你停止了</string>
+    <string name="lp_reason_goal_done">目标结束时一起停了</string>
+    <string name="lp_continue">接着推进</string>
+    <string name="lp_ended_loop">持续推进</string>
+    <string name="lp_ended_tasks_fmt">定时任务%1$s</string>
+    <string name="lp_ended_plans">自动推进计划</string>
+    <string name="lp_ended_subs_fmt">子目标%1$s</string>
+    <string name="lp_ended_quote_fmt">「%1$s」</string>
+    <string name="lp_ended_fmt">一起结束了：%1$s</string>
+    <string name="lp_ended_join_fmt">%1$s。%2$s</string>
+
+    <string name="lp_sched_every_sec_fmt">每 %1$d 秒</string>
+    <string name="lp_sched_every_minute">每分钟</string>
+    <string name="lp_sched_every_min_fmt">每 %1$d 分钟</string>
+    <string name="lp_sched_every_hour">每小时</string>
+    <string name="lp_sched_every_hour_fmt">每 %1$d 小时</string>
+    <string name="lp_sched_every_day">每天</string>
+    <string name="lp_sched_every_day_fmt">每 %1$d 天</string>
+    <string name="lp_sched_daily_fmt">每天 %1$s</string>
+    <string name="lp_sched_hourly_at_fmt">每小时第 %1$s 分</string>
+    <string name="lp_seg_images">截图和照片</string>
+    <string name="lp_seg_agent_sessions">AI 工具里的会话</string>
+
+    <string name="lp_pause_fmt">暂停「%1$s」</string>
+    <string name="lp_resume_fmt">恢复「%1$s」</string>
+    <string name="lp_done_when">做到什么算完</string>
+    <string name="lp_forever">一直做，直到你叫停</string>
+    <string name="lp_until">截止</string>
+    <string name="lp_pace">节奏</string>
+    <string name="lp_progress">做到哪</string>
+    <string name="lp_next_step">下一步</string>
+    <string name="lp_tried">试过走不通的</string>
+    <string name="lp_segment_next_fmt">下一步：%1$s</string>
+    <string name="lp_segment_updated_fmt">更新于 %1$s</string>
+    <string name="lp_last_run">上次运行</string>
+    <string name="lp_next_run">下次运行</string>
+    <string name="lp_usage">用量</string>
+    <string name="lp_usage_fmt">今天 %1$s · 累计 %2$s</string>
+    <string name="lp_rounds">一共跑了几圈</string>
+    <string name="lp_pause">暂停</string>
+    <string name="lp_resume">恢复</string>
+    <string name="lp_run_now">立即跑一圈</string>
+    <string name="lp_stop">停止</string>
+    <string name="lp_stop_q">停止持续推进？</string>
+    <string name="lp_stop_body">停止后不再自动推进，目标本身还在</string>
+    <string name="lp_recent_runs">最近几圈</string>
+    <string name="lp_runs_empty">还没跑过</string>
+
+    <string name="lp_start_menu">让 Familiar 持续推进</string>
+    <string name="lp_start_intro">我会在后台一点点推进这个目标，记着做到哪了，直到做成为止。</string>
+    <string name="lp_done_when_hint">做到什么算完（留空 = 一直做，直到你叫停）</string>
+    <string name="lp_pace_auto">让它自己定</string>
+    <string name="lp_pace_2h">每 2 小时</string>
+    <string name="lp_pace_daily9">每天 9 点</string>
+    <string name="lp_start">开始</string>
+
+    <string name="lp_system_group">后台任务</string>
+    <string name="lp_handoff_group">其他 AI 工具</string>
+    <string name="lp_bg_entry">后台在做什么</string>
+    <string name="lp_bg_title">后台在做什么</string>
+    <string name="lp_bg_pause">暂停后台</string>
+    <string name="lp_bg_pause_note">暂停后 Familiar 自己发起的活立即停下，恢复后接着做；你建的定时任务、提醒和你自己的目标照常</string>
+    <string name="lp_bg_paused">后台已暂停</string>
+    <string name="lp_bg_halted">暂停时停下的</string>
+    <string name="lp_bg_scope_stop">暂停时会停</string>
+    <string name="lp_bg_scope_kept">照常进行</string>
+    <string name="lp_bg_job_paused">已暂停后台</string>
+    <string name="lp_bg_foreground">你正在用 Familiar，我先不开始新的后台活，等你忙完再接着做。</string>
+    <string name="lp_cap_title">云端 key 每天最多用</string>
+    <string name="lp_cap_note">只算你自己按量付费的云端 key。后台一天用到这么多，我就等到第二天再接着做。</string>
+    <string name="lp_cap_used_fmt">今天已用 %1$s</string>
+    <string name="lp_cap_off">不限</string>
+    <string name="lp_quota_fmt">%1$s 额度</string>
+    <string name="lp_cap_default">（默认）</string>
+    <string name="lp_bg_running">正在做</string>
+    <string name="lp_bg_running_empty">现在没有在做的</string>
+    <string name="lp_stopping">正在停止</string>
+    <string name="lp_bg_proactive">主动帮你做的事</string>
+    <string name="lp_bg_loops_empty">没有开着的持续推进</string>
+    <string name="lp_bg_familiar">Familiar 自己的</string>
+    <string name="lp_bg_candidates_fmt">从别的 AI 工具里理出来的事还有 %1$d 件候选，前面的做完再接着做</string>
+    <string name="lp_bg_yours">你的目标</string>
+    <string name="lp_bg_jobs">内置后台作业</string>
+    <string name="lp_bg_jobs_empty">没有内置后台作业</string>
+    <string name="lp_bg_job_off">已关闭</string>
+    <string name="lp_bg_job_last_fmt">上次 %1$s · %2$s</string>
+    <string name="lp_bg_job_never">还没运行过</string>
+    <string name="lp_bg_job_next_fmt">下次 %1$s</string>
+
+    <string name="lp_job_feed">动态更新</string>
+    <string name="lp_job_ideas">点子</string>
+    <string name="lp_job_memory">记忆整理</string>
+    <string name="lp_job_proactive">主动消息</string>
+    <string name="lp_job_relationships">人物关系</string>
+    <string name="lp_job_alignment">夜间复盘</string>
+    <string name="lp_job_studying">夜间学习</string>
+    <string name="lp_job_skill_audit">技能检查</string>
+    <string name="lp_job_diary">日记</string>
+    <string name="lp_job_trash_purge">回收站清理</string>
+    <string name="lp_job_memory_portrait">「我了解的你」</string>
+    <string name="lp_job_quiet_moment">空闲时整理</string>
+    <string name="lp_job_goals_bookkeeping">目标进展整理</string>
+    <string name="lp_job_ingest_summarize">读手机和电脑上的新内容</string>
+    <string name="lp_job_ingest_ttl">清理过期记录</string>
+
+    <!-- 接过来的目标停在最后一步（T-079，LoopViews.kt HandoffBlock / LastStepBlock） -->
+    <string name="ls_from_fmt">从 %1$s 发现</string>
+    <string name="ls_from_other">从别的 AI 工具发现</string>
+    <string name="ls_waiting">等你定</string>
+    <string name="ls_did_fmt">做了什么：%1$s</string>
+    <string name="ls_where_fmt">产物在哪：%1$s</string>
+    <string name="ls_step_fmt">最后一步是什么：%1$s</string>
+    <string name="ls_effect_fmt">点了会发生什么：%1$s</string>
+    <string name="ls_no_snack">这件事不做了，目标结束</string>
+    <string name="ls_do_snack">在主要聊天里替你做最后一步</string>
+    <string name="ls_view">去看看</string>
+    <string name="ls_taken">替你做最后一步</string>
+    <string name="ls_declined">你说不要，这件事不做了</string>
+    <!-- 目标详情 / 列表的看得懂版（ui/GoalViewLogic.kt、GoalParts.kt）：状态、差一步短卡 -->
+    <string name="gv_state_doing">进行中</string>
+    <string name="gv_state_closed">已结束</string>
+    <string name="gv_step_head">差一步</string>
+    <string name="gv_card_done">做完了</string>
+    <string name="gv_card_ready">备好了</string>
+    <string name="gv_card_after_yes">点了才做</string>
+    <string name="gv_card_declined">你说不要</string>
+    <string name="gv_card_working">在做</string>
+    <string name="gv_expand">展开</string>
+    <string name="gv_collapse">收起</string>
+    <string name="gv_full">查看全文</string>
+    <string name="gv_updated_fmt">更新于 %1$s</string>
+</resources>

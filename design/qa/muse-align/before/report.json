@@ -1,0 +1,182 @@
+{
+ "sidebar-w1280__light": {
+  "brand": "22px",
+  "rowH": 36,
+  "pitch": 38,
+  "icon": 20,
+  "iconStroke": "1.5px",
+  "label": "14px",
+  "hint": true,
+  "firstRowTop": 112,
+  "sidebarW": 256,
+  "sidebarBg": "rgb(242, 242, 242)",
+  "sideRowH": 32,
+  "searchH": 36,
+  "searchTop": 752,
+  "composerH": 47,
+  "composerW": 760,
+  "composerBg": "rgb(255, 255, 255)",
+  "bubbleFont": "14px / 21px -apple-system, \"system-ui\", system-ui, \"PingFang SC\", \"Hiragino Sans GB\", \"Microsoft YaHei\", sans-serif, \"Apple Color Emoji\", \"Segoe UI Emoji\", \"Noto Color Emoji\""
+ },
+ "rail-w1280__light": {
+  "buttons": [
+   "留下心情",
+   "回复",
+   "复制"
+  ],
+  "btn": 28,
+  "icon": 20,
+  "gapToBubble": 8,
+  "railCenterVsBubbleCenter": 0
+ },
+ "sidebar-w900__light": {
+  "brand": "22px",
+  "rowH": 36,
+  "pitch": 38,
+  "icon": 20,
+  "iconStroke": "1.5px",
+  "label": "14px",
+  "hint": true,
+  "firstRowTop": 112,
+  "sidebarW": 256,
+  "sidebarBg": "rgb(242, 242, 242)",
+  "sideRowH": 32,
+  "searchH": 36,
+  "searchTop": 652,
+  "composerH": 47,
+  "composerW": 604,
+  "composerBg": "rgb(255, 255, 255)",
+  "bubbleFont": "14px / 21px -apple-system, \"system-ui\", system-ui, \"PingFang SC\", \"Hiragino Sans GB\", \"Microsoft YaHei\", sans-serif, \"Apple Color Emoji\", \"Segoe UI Emoji\", \"Noto Color Emoji\""
+ },
+ "rail-w900__light": {
+  "buttons": [
+   "留下心情",
+   "回复",
+   "复制"
+  ],
+  "btn": 28,
+  "icon": 20,
+  "gapToBubble": 8,
+  "railCenterVsBubbleCenter": 0
+ },
+ "sidebar-m375__light": {
+  "brand": "22px",
+  "rowH": 36,
+  "pitch": 38,
+  "icon": 20,
+  "iconStroke": "1.5px",
+  "label": "14px",
+  "hint": true,
+  "firstRowTop": 112,
+  "sidebarW": 300,
+  "sidebarBg": "rgb(242, 242, 242)",
+  "sideRowH": 32,
+  "searchH": 36,
+  "searchTop": 764,
+  "composerH": 47,
+  "composerW": 340,
+  "composerBg": "rgb(255, 255, 255)",
+  "bubbleFont": "14px / 21px -apple-system, \"system-ui\", system-ui, \"PingFang SC\", \"Hiragino Sans GB\", \"Microsoft YaHei\", sans-serif, \"Apple Color Emoji\", \"Segoe UI Emoji\", \"Noto Color Emoji\""
+ },
+ "rail-m375__light": {
+  "buttons": [
+   "留下心情",
+   "回复",
+   "复制"
+  ],
+  "btn": 28,
+  "icon": 20,
+  "gapToBubble": -297,
+  "railCenterVsBubbleCenter": 37
+ },
+ "sidebar-w1280__dark": {
+  "brand": "22px",
+  "rowH": 36,
+  "pitch": 38,
+  "icon": 20,
+  "iconStroke": "1.5px",
+  "label": "14px",
+  "hint": true,
+  "firstRowTop": 112,
+  "sidebarW": 256,
+  "sidebarBg": "rgb(52, 52, 53)",
+  "sideRowH": 32,
+  "searchH": 36,
+  "searchTop": 752,
+  "composerH": 47,
+  "composerW": 760,
+  "composerBg": "rgb(40, 41, 43)",
+  "bubbleFont": "14px / 21px -apple-system, \"system-ui\", system-ui, \"PingFang SC\", \"Hiragino Sans GB\", \"Microsoft YaHei\", sans-serif, \"Apple Color Emoji\", \"Segoe UI Emoji\", \"Noto Color Emoji\""
+ },
+ "rail-w1280__dark": {
+  "buttons": [
+   "留下心情",
+   "回复",
+   "复制"
+  ],
+  "btn": 28,
+  "icon": 20,
+  "gapToBubble": 8,
+  "railCenterVsBubbleCenter": 0
+ },
+ "sidebar-w900__dark": {
+  "brand": "22px",
+  "rowH": 36,
+  "pitch": 38,
+  "icon": 20,
+  "iconStroke": "1.5px",
+  "label": "14px",
+  "hint": true,
+  "firstRowTop": 112,
+  "sidebarW": 256,
+  "sidebarBg": "rgb(52, 52, 53)",
+  "sideRowH": 32,
+  "searchH": 36,
+  "searchTop": 652,
+  "composerH": 47,
+  "composerW": 604,
+  "composerBg": "rgb(40, 41, 43)",
+  "bubbleFont": "14px / 21px -apple-system, \"system-ui\", system-ui, \"PingFang SC\", \"Hiragino Sans GB\", \"Microsoft YaHei\", sans-serif, \"Apple Color Emoji\", \"Segoe UI Emoji\", \"Noto Color Emoji\""
+ },
+ "rail-w900__dark": {
+  "buttons": [
+   "留下心情",
+   "回复",
+   "复制"
+  ],
+  "btn": 28,
+  "icon": 20,
+  "gapToBubble": 8,
+  "railCenterVsBubbleCenter": 0
+ },
+ "sidebar-m375__dark": {
+  "brand": "22px",
+  "rowH": 36,
+  "pitch": 38,
+  "icon": 20,
+  "iconStroke": "1.5px",
+  "label": "14px",
+  "hint": true,
+  "firstRowTop": 112,
+  "sidebarW": 300,
+  "sidebarBg": "rgb(52, 52, 53)",
+  "sideRowH": 32,
+  "searchH": 36,
+  "searchTop": 764,
+  "composerH": 47,
+  "composerW": 340,
+  "composerBg": "rgb(40, 41, 43)",
+  "bubbleFont": "14px / 21px -apple-system, \"system-ui\", system-ui, \"PingFang SC\", \"Hiragino Sans GB\", \"Microsoft YaHei\", sans-serif, \"Apple Color Emoji\", \"Segoe UI Emoji\", \"Noto Color Emoji\""
+ },
+ "rail-m375__dark": {
+  "buttons": [
+   "留下心情",
+   "回复",
+   "复制"
+  ],
+  "btn": 28,
+  "icon": 20,
+  "gapToBubble": -297,
+  "railCenterVsBubbleCenter": 37
+ }
+}

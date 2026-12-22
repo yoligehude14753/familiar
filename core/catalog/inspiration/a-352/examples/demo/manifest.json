@@ -1,0 +1,83 @@
+{
+  "skill_id": "a-352",
+  "skill_name": "体检趋势分析师",
+  "skill_version": "1.0.0",
+  "status": "package_ready",
+  "fixture": "checkup-trends-fictional-4y",
+  "generalization_fixture": "checkup-trends-fictional-mixed-formats",
+  "fixture_files": [
+    {
+      "path": "fixtures/brief.md",
+      "sha256": "f65d9d0d5a12d2210941a9b88c7d0036a28dde31960659d59eecf262630dcab4",
+      "public": true
+    },
+    {
+      "path": "fixtures/report-2022-kangtai.pdf",
+      "sha256": "f5dfd3b6ef19f71dda73695e9162bd05f562b6f415051ad728709ea4144cec90",
+      "public": true
+    },
+    {
+      "path": "fixtures/report-2023-harbour.pdf",
+      "sha256": "3df3ead404f6fdd7c3125cd241053e87cfd53a00a76a728e5a5b470d815bc3f6",
+      "public": true
+    },
+    {
+      "path": "fixtures/report-2024-anhe.pdf",
+      "sha256": "2aa766653d42d24693402f0af0c04f98910329e066272980d011a23a80e40609",
+      "public": true
+    },
+    {
+      "path": "fixtures/report-2025-kangtai.pdf",
+      "sha256": "ad4d8b1ee859555d65986244bef25108ede539e30f2617123654ad1e2c27c8b0",
+      "public": true
+    },
+    {
+      "path": "fixtures/generalize/请求.md",
+      "sha256": "5ead5ed271cbf339b094cc63eac022eb3e72247686f64e604d294d9f59b49f73",
+      "public": true
+    },
+    {
+      "path": "fixtures/generalize/2021-03-社区化验单-拍照转文字.txt",
+      "sha256": "59c0061bb1ea154f9c593877c11674b38de4862710d231a4a1b1307f52710e02",
+      "public": true
+    },
+    {
+      "path": "fixtures/generalize/2022-06-市一院体检.pdf",
+      "sha256": "1a857e0e31955a35eea8c53a12acdb7b6b9ac9209178038f912b813feae7af7e",
+      "public": true
+    },
+    {
+      "path": "fixtures/generalize/2023-06-区中心医院App导出.csv",
+      "sha256": "8b323844ec8f82b65db58986d19d608e12049c6ccc9426bc3a44c03b68d6ccd6",
+      "public": true
+    },
+    {
+      "path": "fixtures/generalize/2024-07-HK-clinic-lab-report.pdf",
+      "sha256": "0343a0d6fdaf6d16fa85152f2ba0cfdde87ddad7b08eb9c03ffa7066cff75c1a",
+      "public": true
+    },
+    {
+      "path": "fixtures/generalize/2025-06-市一院体检.pdf",
+      "sha256": "f05c90c400ca1c90b865726bdad8f11e7f7843a68295a09971fb939672bf9ea0",
+      "public": true
+    }
+  ],
+  "review_records": [
+    "examples/demo/review/demo-review.json",
+    "examples/demo/review/generalize-review.json"
+  ],
+  "expected": [
+    "examples/demo/expected/demo-answer-key.json",
+    "examples/demo/expected/generalize-truth.json"
+  ],
+  "run_evidence": [
+    "examples/demo/runs/fixture-demo.json",
+    "examples/demo/runs/fixture-generalize.json"
+  ],
+  "rerun": "python3 -I scripts/run_fixture_check.py --set demo|generalize --package-root . --work-dir NEW_DIR --evidence OUT.json",
+  "show_demo": null,
+  "familiar_run": null,
+  "remaining": [
+    "同版本 Familiar 实跑与连续录屏（协调者另做）"
+  ]
+}

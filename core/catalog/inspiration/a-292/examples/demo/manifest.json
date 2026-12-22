@@ -1,0 +1,14 @@
+{
+  "id": "a-292",
+  "version": 1,
+  "status": "blocked",
+  "input_manifest": "../../catalog.json#/fixture/inputs",
+  "expected": ["章节讲解", "算例", "自测页", "错题练习", "记忆卡"],
+  "acceptance": "../../references/acceptance.md",
+  "authorization_source": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-chapter-tutor-quiz/provenance.md:5-10",
+  "run_id": null,
+  "run_enabled": false,
+  "show_enabled": false,
+  "missing": ["Familiar 运行与实际产出", "第二套材料授权与真实泛化验收", "同版本连续运行录像及公开许可"],
+  "note": "Source references only. No generated substitutes or historical outputs included."
+}

@@ -1,0 +1,52 @@
+{
+  "audit_schema_version": "embodied-ctrl-v1.matrix-game3-interface-audit.v1",
+  "upstream": {
+    "repository": "https://github.com/SkyworkAI/Matrix-Game",
+    "commit": "51913b2bfa78a6d54de912b8348b1d318f4d36e2",
+    "subdirectory": "Matrix-Game-3",
+    "license": "Apache-2.0",
+    "files": [
+      {
+        "relative_path": "generate.py",
+        "sha256": "04b7f267ecee7d1cca2dbed345dee3644434b1564615ae935fb024891dfa528f"
+      },
+      {
+        "relative_path": "pipeline/inference_interactive_pipeline.py",
+        "sha256": "2dfefea986da6e7dc6e2a9630d9d893548655968e4c21fe05a19880bcacabe28"
+      },
+      {
+        "relative_path": "utils/utils.py",
+        "sha256": "0d2f2ff74829cd9fecc4602ba95a24305d248a71b20701613618cbcb66e2e9f5"
+      },
+      {
+        "relative_path": "wan/modules/action_module.py",
+        "sha256": "848903aa06eb29d9ecc495c8c7b2285284bf9a17959fdf698e394639322440ce"
+      },
+      {
+        "relative_path": "README.md",
+        "sha256": "44d26cdc90d355ba2b5eb33c47f89ebf17fd71bfd200d670dc00faabff387132"
+      },
+      {
+        "relative_path": "LICENSE.txt",
+        "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+      }
+    ]
+  },
+  "interactive_stdin_contract": {
+    "per_iteration_line_order": ["mouse_key", "keyboard_key"],
+    "canonical_mouse_key": "u",
+    "mouse_vectors": {
+      "u": [0, 0]
+    },
+    "keyboard_vectors": {
+      "w": [1, 0, 0, 0, 0, 0],
+      "a": [0, 0, 1, 0, 0, 0],
+      "d": [0, 0, 0, 1, 0, 0],
+      "q": [0, 0, 0, 0, 0, 0]
+    },
+    "frames_per_iteration": {
+      "first": 57,
+      "subsequent": 40
+    }
+  }
+}

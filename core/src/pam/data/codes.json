@@ -1,0 +1,17 @@
+{
+  "_generated": "由 ops/ci/gen_codes.py 从 proto/codes.json 生成，不要手改",
+  "schema": 1,
+  "prefix": "FAMILIAR",
+  "body_len": 16,
+  "alphabet": "0123456789ABCDEFGHJKMNPQRSTVWXYZ",
+  "group": 4,
+  "normalize": [
+    "upper",
+    "strip_space_dash",
+    "strip_prefix",
+    "map_O_0",
+    "map_I_L_1"
+  ],
+  "legacy_prefixes_from": "core/src/pam/data/pre_rename_identity.json#share_code_prefixes",
+  "note": "归一化顺序即数组顺序；先剥前缀再映射字母，避免把前缀里的 I/L 折成本体字符。strip_prefix 剥的是「本档前缀 + legacy_prefixes_from 那张表里的历史前缀」（按长度降序、只剥一次），历史前缀的字面量只存在那张表里，本文件不写；输出（new_code / format / hint / 展示与深链传参）一律用 prefix"
+}

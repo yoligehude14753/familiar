@@ -1,0 +1,82 @@
+{
+  "skill_id": "scene-video-engineer-rest",
+  "run_id": "svrest-boundary-20261103T213849Z",
+  "started_at": "2026-11-03T21:38:49+00:00",
+  "finished_at": "2026-11-03T21:38:49+00:00",
+  "purpose": "Method-boundary tests only. No routine input or activity source was consumed.",
+  "fixture_state": "blocked",
+  "familiar_run": false,
+  "familiar_verified": false,
+  "command": [
+    "python3",
+    "-I",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "core/tests",
+    "-p",
+    "test_inspiration_scene_video_engineer_rest.py",
+    "-v"
+  ],
+  "exit_code": 0,
+  "test_result": {
+    "tests_run": 9,
+    "passed": 9,
+    "failed": 0,
+    "summary": "Ran 9 tests in 0.028s. OK"
+  },
+  "input_sha256": {},
+  "verification_source_sha256": {
+    "core/catalog/inspiration/scene-video-engineer-rest/scripts/rest_advisor.py": "1ce7cc28c04022fa2bf134bdb0649b745639ad4e290a1c1b3e0e337440a3ad79",
+    "core/tests/test_inspiration_scene_video_engineer_rest.py": "1d12f538e00f066d15ee96d6b76d6f7edab864ff5c9d5be16a19362a8a3e72b7"
+  },
+  "additional_checks": [
+    {
+      "command": "python3 -I core/catalog/inspiration/scene-video-engineer-rest/scripts/rest_advisor.py --help",
+      "result": "passed"
+    },
+    {
+      "command": "Core Skills.validate(skill.yaml, SKILL.md)",
+      "result": "passed"
+    },
+    {
+      "command": "Parse catalog.json, assets/manifest.json, examples/demo/manifest.json and templates/input.schema.json",
+      "result": "passed"
+    },
+    {
+      "command": "Compile adapter source with compile()",
+      "result": "passed"
+    },
+    {
+      "command": "python3 -I -m unittest discover -s core/tests -p test_skills.py -v",
+      "result": "blocked: pytest is not installed in this environment; no dependency was installed"
+    }
+  ],
+  "artifacts": [
+    {
+      "path": "core/tests/test_inspiration_scene_video_engineer_rest.py",
+      "role": "independent boundary test source"
+    },
+    {
+      "path": "core/catalog/inspiration/scene-video-engineer-rest/examples/demo/runs/boundary-tests-20261104.json",
+      "role": "this verification record"
+    }
+  ],
+  "verification_scope": [
+    "Rejects malformed or incomplete input before planning",
+    "Rejects unknown schema version, timezone, and ambiguous or mismatched timestamp offsets",
+    "Rejects unknown fields and overlapping intervals",
+    "Keeps fixture and publish state blocked"
+  ],
+  "not_verified": [
+    "No real user routine, preference, activity, or expected-result material was available or processed",
+    "No second authorized dataset was available for generalization testing",
+    "No successful recommendation run was performed",
+    "No Familiar integration, Mac app, web app, Android, or end-to-end run was performed",
+    "No actual run recording or public demo exists",
+    "Nearby activity sources, availability, venue details, and distances are not independently verified",
+    "Catalog schema alignment remains pending"
+  ],
+  "publish_state": "blocked"
+}

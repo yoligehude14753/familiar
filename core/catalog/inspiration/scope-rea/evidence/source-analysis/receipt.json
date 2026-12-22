@@ -1,0 +1,198 @@
+{
+  "entry": "entry.mjs",
+  "file_graph": [
+    {
+      "file": "checkout.mjs",
+      "sha256": "1628ec7cfa4d4530cd8bc0fadf8fc075303bfe193e94158f5f564296916008f8",
+      "imports": [
+        {
+          "specifier": "./shared.mjs",
+          "target": "shared.mjs",
+          "line": 1
+        }
+      ],
+      "exports": [
+        {
+          "symbol": "checkout",
+          "line": 2
+        }
+      ]
+    },
+    {
+      "file": "entry.mjs",
+      "sha256": "c620a046f32bf85c0c8df9ec97b764bf4b1c6ca9e7d4a4c231a71bc0141202d0",
+      "imports": [
+        {
+          "specifier": "./shared.mjs",
+          "target": "shared.mjs",
+          "line": 1
+        },
+        {
+          "specifier": "./checkout.mjs",
+          "target": "checkout.mjs",
+          "line": 3
+        }
+      ],
+      "exports": []
+    },
+    {
+      "file": "shared.mjs",
+      "sha256": "3f57ad7060ec8ad2143bd28671f1347e44ee0a6ab5f3eeeb2d87294b313e33fa",
+      "imports": [],
+      "exports": [
+        {
+          "symbol": "Cart",
+          "line": 1
+        },
+        {
+          "symbol": "formatPrice",
+          "line": 13
+        },
+        {
+          "symbol": "TAX_RATE",
+          "line": 14
+        }
+      ]
+    }
+  ],
+  "evidence": [
+    {
+      "file": "checkout.mjs",
+      "line": 1,
+      "text": "import { Cart, formatPrice, TAX_RATE } from \"./shared.mjs\";",
+      "calls": []
+    },
+    {
+      "file": "checkout.mjs",
+      "line": 2,
+      "text": "export function checkout(prices) {",
+      "calls": [
+        "checkout"
+      ]
+    },
+    {
+      "file": "checkout.mjs",
+      "line": 3,
+      "text": "const cart = new Cart();",
+      "calls": [
+        "Cart"
+      ]
+    },
+    {
+      "file": "checkout.mjs",
+      "line": 4,
+      "text": "prices.forEach((price) => cart.add(price));",
+      "calls": [
+        "prices.forEach",
+        "cart.add"
+      ]
+    },
+    {
+      "file": "checkout.mjs",
+      "line": 5,
+      "text": "return formatPrice(cart.total() * (1 + TAX_RATE));",
+      "calls": [
+        "formatPrice",
+        "cart.total"
+      ]
+    },
+    {
+      "file": "entry.mjs",
+      "line": 1,
+      "text": "import { formatPrice } from \"./shared.mjs\";",
+      "calls": []
+    },
+    {
+      "file": "entry.mjs",
+      "line": 2,
+      "text": "console.log(formatPrice(1));",
+      "calls": [
+        "console.log",
+        "formatPrice"
+      ]
+    },
+    {
+      "file": "entry.mjs",
+      "line": 3,
+      "text": "import(\"./checkout.mjs\").then(({ checkout }) => console.log(checkout([1, 2])));",
+      "calls": [
+        "import",
+        "then",
+        "console.log",
+        "checkout"
+      ]
+    },
+    {
+      "file": "shared.mjs",
+      "line": 1,
+      "text": "export class Cart {",
+      "calls": []
+    },
+    {
+      "file": "shared.mjs",
+      "line": 2,
+      "text": "constructor() {",
+      "calls": [
+        "constructor"
+      ]
+    },
+    {
+      "file": "shared.mjs",
+      "line": 5,
+      "text": "add(price) {",
+      "calls": [
+        "add"
+      ]
+    },
+    {
+      "file": "shared.mjs",
+      "line": 6,
+      "text": "this.items.push(price);",
+      "calls": [
+        "this.items.push"
+      ]
+    },
+    {
+      "file": "shared.mjs",
+      "line": 9,
+      "text": "total() {",
+      "calls": [
+        "total"
+      ]
+    },
+    {
+      "file": "shared.mjs",
+      "line": 10,
+      "text": "return this.items.reduce((sum, price) => sum + price, 0);",
+      "calls": [
+        "this.items.reduce"
+      ]
+    },
+    {
+      "file": "shared.mjs",
+      "line": 13,
+      "text": "export const formatPrice = (value) => `$${value.toFixed(2)}`;",
+      "calls": [
+        "value.toFixed"
+      ]
+    },
+    {
+      "file": "shared.mjs",
+      "line": 14,
+      "text": "export const TAX_RATE = 0.08;",
+      "calls": []
+    }
+  ],
+  "analysis_mode": "static_source_text_only",
+  "runtime_observed": false,
+  "target_executed": false,
+  "status": "static_source_analysis_completed",
+  "run_id": null,
+  "question": "Trace checkout to cart total and tax formatting",
+  "source_root": "~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration/scope-rea/fixtures/upstream-javascript-recovery/scripts/fixtures/javascript-recovery/code-split",
+  "limitations": [
+    "Source is not a compiled target",
+    "No runtime observation",
+    "No binary behavior claimed"
+  ]
+}

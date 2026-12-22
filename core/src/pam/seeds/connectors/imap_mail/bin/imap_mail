@@ -1,0 +1,203 @@
+#!/bin/sh
+''''exec "${PAM_PYTHON:-python3}" "$0" "$@" #'''
+# 上面两行：用 Core 的解释器（$PAM_PYTHON）跑；系统 python3 可能太旧，没有 tomllib。
+# IMAP 邮件只读 CLI：status / folders / search / read，输出 JSON。只用 SELECT readonly + BODY.PEEK，不改任何邮件状态。
+# 用法：imap_mail status | folders | search [--folder INBOX] [--since 2026-10-01] [--from x] [--subject y] [--unseen] [--max 20] | read --uid N [--folder INBOX]
+# 需要：$PAM_CONNECTORS_CONFIG 指向的 toml 里 [imap_mail] host/port/username/password_file；密码只从文件读，从不打印。
+import argparse
+import email
+import email.header
+import email.utils
+import html
+import imaplib
+import json
+import os
+import re
+import socket
+import sys
+import tomllib
+from datetime import datetime
+from pathlib import Path
+
+SECTION = "imap_mail"
+
+
+def out(obj, code=0):
+    print(json.dumps(obj, ensure_ascii=False))
+    sys.exit(code)
+
+
+def proxied():
+    """Familiar 的 exec 沙箱里读不到凭据：有 PAM_CONNECTOR_TOKEN 时把子命令交给 Core 代为运行（pam-connector；Core 跑包内这份），这里不读配置。"""
+    if os.environ.get("PAM_CONNECTOR_TOKEN") and os.environ.get("PAM_CONNECTOR_DIRECT") != "1":
+        try:
+            os.execvp("pam-connector", ["pam-connector", SECTION, *sys.argv[1:]])
+        except OSError as e:
+            out({"status": "error", "error": f"找不到 Core 的连接器代调：{type(e).__name__}"}, 9)
+
+
+def load_config():
+    if SECTION in os.environ.get("PAM_CONNECTORS_DISCONNECTED", "").split(","):  # 用户在 设置 > 服务 里断开了
+        out({"status": "disconnected", "note": "用户在设置里断开了这个服务，不要使用"}, 8)
+    p = os.environ.get("PAM_CONNECTORS_CONFIG") or str(Path("~/.pam/connectors.toml").expanduser())
+    try:
+        cfg = tomllib.loads(Path(p).read_text()).get(SECTION) or {}
+    except (OSError, tomllib.TOMLDecodeError):
+        cfg = {}
+    if not cfg.get("host") or not cfg.get("username") or not cfg.get("password_file"):
+        out({"status": "not_configured", "note": "这个连接器还没设置好，暂时不能在应用里添加账号"})
+    return cfg
+
+
+def mask(addr):
+    name, _, dom = str(addr).partition("@")
+    return (name[:1] + "***" + ("@" + dom if dom else "")) if name else "***"
+
+
+def connect(cfg):
+    pw_path = Path(str(cfg["password_file"])).expanduser()
+    try:
+        password = pw_path.read_text().strip()
+    except OSError:
+        out({"status": "not_configured", "note": "这个连接器还没设置好，暂时不能在应用里添加账号"}, 2)
+    try:
+        conn = imaplib.IMAP4_SSL(cfg["host"], int(cfg.get("port") or 993), timeout=30)
+        conn.login(cfg["username"], password)
+    except imaplib.IMAP4.error:
+        out({"status": "reauth_required", "error": "登录被拒绝（用户名或密码不对，或需要应用专用密码）"}, 3)
+    except (OSError, socket.timeout) as e:
+        out({"status": "unreachable", "error": f"{type(e).__name__}: 连不上 {cfg['host']}"}, 4)
+    return conn
+
+
+def decode(v):
+    if not v:
+        return ""
+    parts = []
+    for text, enc in email.header.decode_header(v):
+        parts.append(text.decode(enc or "utf-8", "replace") if isinstance(text, bytes) else text)
+    return "".join(parts).strip()
+
+
+def html_to_text(s):
+    s = re.sub(r"(?is)<(script|style).*?</\1>", "", s)
+    s = re.sub(r"(?i)<br\s*/?>|</p>|</div>|</li>", "\n", s)
+    s = re.sub(r"<[^>]+>", "", s)
+    return re.sub(r"\n{3,}", "\n\n", html.unescape(s)).strip()
+
+
+def summarize(msg):
+    """email.message.Message -> 头部、纯文本正文、附件清单（不含附件内容）。"""
+    body, atts = "", []
+    for part in msg.walk() if msg.is_multipart() else [msg]:
+        if part.is_multipart():
+            continue
+        disp = (part.get("Content-Disposition") or "").lower()
+        ctype = part.get_content_type()
+        if "attachment" in disp or part.get_filename():
+            atts.append({"filename": decode(part.get_filename()), "type": ctype, "size": len(part.get_payload(decode=True) or b"")})
+            continue
+        if ctype in ("text/plain", "text/html") and not body:
+            raw = part.get_payload(decode=True) or b""
+            text = raw.decode(part.get_content_charset() or "utf-8", "replace")
+            body = html_to_text(text) if ctype == "text/html" else text.strip()
+    date = email.utils.parsedate_to_datetime(msg["Date"]).isoformat() if msg["Date"] else ""
+    return {"from": decode(msg["From"]), "to": decode(msg["To"]), "cc": decode(msg["Cc"]), "subject": decode(msg["Subject"]),
+            "date": date, "message_id": msg["Message-ID"] or "", "attachments": atts, "body": body}
+
+
+def imap_date(s):
+    return datetime.strptime(s, "%Y-%m-%d").strftime("%d-%b-%Y")
+
+
+def build_criteria(a):
+    crit = []
+    if a.since:
+        crit += ["SINCE", imap_date(a.since)]
+    if a.before:
+        crit += ["BEFORE", imap_date(a.before)]
+    # 非 ASCII 的 from/subject 不发给服务器（imaplib 只编码 ASCII），取回头部后在本地过滤
+    if a.sender and a.sender.isascii():
+        crit += ["FROM", json.dumps(a.sender)]
+    if a.subject and a.subject.isascii():
+        crit += ["SUBJECT", json.dumps(a.subject)]
+    if a.unseen:
+        crit.append("UNSEEN")
+    return crit or ["ALL"]
+
+
+def main():
+    proxied()
+    p = argparse.ArgumentParser(prog="imap_mail")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("status")
+    sub.add_parser("folders")
+    s = sub.add_parser("search")
+    s.add_argument("--folder", default="INBOX")
+    s.add_argument("--since")
+    s.add_argument("--before")
+    s.add_argument("--from", dest="sender")
+    s.add_argument("--subject")
+    s.add_argument("--unseen", action="store_true")
+    s.add_argument("--max", type=int, default=20)
+    r = sub.add_parser("read")
+    r.add_argument("--uid", required=True)
+    r.add_argument("--folder", default="INBOX")
+    r.add_argument("--max-chars", type=int, default=6000)
+    a = p.parse_args()
+    cfg = load_config()
+    conn = connect(cfg)
+    try:
+        if a.cmd == "status":
+            typ, data = conn.select("INBOX", readonly=True)
+            out({"status": "connected", "account": mask(cfg["username"]), "inbox_messages": int(data[0]) if typ == "OK" else None})
+        if a.cmd == "folders":
+            typ, data = conn.list()
+            names = []
+            for raw in data or []:
+                m = re.search(rb'"([^"]*)"\s*$|\s(\S+)$', raw or b"")
+                if m:
+                    names.append((m.group(1) or m.group(2)).decode("utf-8", "replace"))
+            out({"status": "ok", "folders": names})
+        if a.cmd == "search":
+            typ, _ = conn.select(a.folder, readonly=True)
+            if typ != "OK":
+                out({"status": "error", "error": f"打不开文件夹 {a.folder}"}, 5)
+            local = [x for x in (a.sender, a.subject) if x and not x.isascii()]
+            typ, data = conn.uid("SEARCH", *build_criteria(a))
+            uids = (data[0] or b"").split()[-(200 if local else max(1, min(a.max, 100))):][::-1]
+            rows = []
+            if uids:
+                typ, fetched = conn.uid("FETCH", b",".join(uids), "(UID BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE)])")
+                for item in fetched or []:
+                    if isinstance(item, tuple):
+                        uid = re.search(rb"UID (\d+)", item[0])
+                        h = email.message_from_bytes(item[1])
+                        rows.append({"uid": uid.group(1).decode() if uid else "", "from": decode(h["From"]), "subject": decode(h["Subject"]),
+                                     "date": decode(h["Date"])})
+            if a.sender and not a.sender.isascii():
+                rows = [m for m in rows if a.sender.lower() in m["from"].lower()]
+            if a.subject and not a.subject.isascii():
+                rows = [m for m in rows if a.subject.lower() in m["subject"].lower()]
+            rows = rows[: max(1, min(a.max, 100))]
+            out({"status": "ok", "folder": a.folder, "count": len(rows), "messages": rows})
+        if a.cmd == "read":
+            typ, _ = conn.select(a.folder, readonly=True)
+            typ, fetched = conn.uid("FETCH", a.uid, "(BODY.PEEK[])")
+            raw = next((x[1] for x in fetched or [] if isinstance(x, tuple)), None)
+            if not raw:
+                out({"status": "not_found", "uid": a.uid}, 6)
+            info = summarize(email.message_from_bytes(raw))
+            full = info["body"]
+            info["body"] = full[: a.max_chars]
+            info["body_truncated"] = len(full) > a.max_chars
+            out({"status": "ok", "uid": a.uid, "folder": a.folder, **info})
+    finally:
+        try:
+            conn.logout()
+        except Exception:  # noqa: BLE001
+            pass
+
+
+if __name__ == "__main__":
+    main()

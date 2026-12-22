@@ -1,0 +1,61 @@
+{
+  "catalog_id": "b-317",
+  "display_name": "投行路演设计师",
+  "review_date": "2026-11-04",
+  "scope": "source_review_only",
+  "status": "blocked_for_public_demo",
+  "frozen_requirements": {
+    "root": "~/Documents/familiar-capability-research",
+    "entries_read_in_full": ["additional-review/phase1-skill-manifest.json#skills[id=b-317]", "additional-review/phase1-skill-contracts.json#skills[id=b-317]", "additional-review/phase1-prerequisites.json#skills[id=b-317]", "additional-review/phase1-display-names.json#names[id=b-317]"],
+    "file_sha256": {
+      "additional-review/development-batches.json": "653268535a4818ed0efe9b1a4a4a2468fe835ed6c0154ea92bd8daecd33f4869",
+      "additional-review/phase1-skill-manifest.json": "33a7980168625a373d6c9ad180f4d30494cb2b6f2087f010ee875c77aa51aeff",
+      "additional-review/phase1-skill-contracts.json": "2d5af3f46ec8268297344d5eff55e21f9501965c47bfe0c01854d33ddf1f6478",
+      "additional-review/phase1-prerequisites.json": "1dcb2bbed428adc5ebc8008f4c876df406c8ae7e033e4e6bd9fa0a1222cd96b5",
+      "additional-review/phase1-display-names.json": "06490fd4280caa21a995abd78599c7e8727c334cd6fb683d654f1acd7defad4a",
+      "PHASE1_PRODUCT_PLAN.md": "b01db654580663f23741bdb0c03dc0bf25aea72f8219fef83dec9abbe701ed40",
+      "PHASE1_ENGINEERING_PLAN.md": "d85db04942d1bf6cc9b38356c926787ae309253496a778e0cd9d4b690597946e"
+    },
+    "acceptance": ["图表可复算", "每页财务单位和日期明确", "14页叙事完整且来源可查"],
+    "material_policy": "优先既有材料。历史成品只作对照。README不充业务输入。输入、输出及录屏分别核权。"
+  },
+  "files_read": [
+    {"path": "~/.agents/skills/ppt_ib_deck/SKILL.md", "sha256": "ff93ed47b19c6c0f83b90bddc8ec56417942eb7e43c7be14112b4f1acd1c6dc8", "role": "method", "finding": "宣称25字段，实际schema和示例均为27字段"},
+    {"path": "~/.agents/skills/ppt_ib_deck/schema.md", "sha256": "1ba1d6db2234c8f9aa728aed3d6b962d8b0420db9e3286d097a4e038746cac67", "role": "input_contract", "finding": "27个flat string。rec_action/target/upside固定BUY/$850/+25%。固定NVDA指标标签。不能照搬为通用契约"},
+    {"path": "~/.agents/skills/ppt_ib_deck/render.mjs", "sha256": "d0f3e9134c4d25a0e421b4c05a0f24fac2537a4ef7b1d397e01be87f0056ff20", "role": "executable_source", "finding": "3个位置参数，读取template与JSON，用docxtemplater替换后写PPTX。没有计算财务指标、检索来源或schema长度/多余字段校验"},
+    {"path": "~/.agents/skills/ppt_ib_deck/build_master.py", "sha256": "8d42a358d656a757f378b80ef1b9c0e9ad80a059aabb56f51fd4fbe554a743d5", "role": "template_generator", "finding": "build()生成14页，输出文件实际叫ib_master_v3.pptx。公司、时期、竞争方、64.4%等静态文字未参数化。运行会写回源目录，生产阶段不直接执行"},
+    {"path": "~/.agents/skills/ppt_ib_deck/example_data.json", "sha256": "67418b471cb797466aeef98eacb0b41f72677e24965559a8d89f03a6f734f5ee", "role": "existing_example_input", "finding": "有完整27字段但未附逐值来源。自称Goldman Sachs编制及内部模型，无授权证据。$3,500B与正文3500亿美元相差10倍，不能当可靠财务底表"},
+    {"path": "~/.agents/skills/ppt_ib_deck/ib_master.pptx", "sha256": "1d39849ca3b769ef56edf60df12f16ef69362a49ccbccdb82e16b2a1192b95ae", "role": "existing_template", "inspection": "只读ZIP/XML，14个slide XML，0个chart XML，保留27种命名占位符"},
+    {"path": "~/.agents/skills/ppt_ib_deck/example_output.pptx", "sha256": "e9f49518ba4c4eb7c9a71ad77d43dcb406e5f92257a8ef2163efdf7e394249e5", "role": "historical_output", "inspection": "只读ZIP/XML，14页、0个chart XML，正文为example_data的英伟达报告。不是本次运行"},
+    {"path": "~/.agents/skills/ppt_ib_deck/package.json", "sha256": "2c91362bf6651e14b37b5b16705da53e8677415193b826e7a73fbd2cf378504f", "role": "dependency_and_license_claim", "finding": "license: ISC。docxtemplater 3.68、pizzip ^3.2.0，无锁文件且本包未见node_modules"},
+    {"path": "~/Desktop/pitch/2026-08-12_褐蚁_PB100_投研路演场景Deck_v14.0.html", "sha256": "8bc3ed9911ce56df29730942eaa73ec415e492292e1b0f80a0d3122be02ac36c", "role": "historical_story_output", "inspection": "URL已解码，HTMLParser读取可见文本和链接。12页场景，内置60秒自动播放，非14页PPT生成器，非运行录屏。画面显示PDF/MD/XLS文件名不证明这些业务文件存在"}
+  ],
+  "license_review": {
+    "source_code": {"declared": "ISC", "evidence": "~/.agents/skills/ppt_ib_deck/package.json:11", "exact_text": "\"license\": \"ISC\"", "limitation": "未见独立LICENSE版权/许可正文，不能把package元数据自动扩展为母版、示例财务数据及第三方身份授权。依赖许可尚未逐件锁定"},
+    "materials": {"status": "unknown", "evidence": "example_data.json的Goldman Sachs编制声明、内部模型声明与HTML场景免责声明均非再分发许可", "allowed_distribution": "当前只在授权本机研究中引用路径与结构。未经权属核定，不随公开demo分发JSON、PPTX或场景HTML"},
+    "recordings": {"status": "missing", "allowed_distribution": "没有对应当前 Familiar 运行的GIF或原始连续录像，HTML自动播放不能代替"}
+  },
+  "specified_actual_inputs": [
+    {"path": "~/.agents/skills/ppt_ib_deck/example_data.json", "usable_for": "现有模板替换机制研究", "public_demo_approved": false},
+    {"path": null, "needed": "有来源和时点的财务底表、原研究brief及可公开引用材料", "status": "not_located", "search_boundary": "已列ppt_ib_deck目录及Desktop/pitch相邻投研条目，找到两份Storyline路径但本轮未将剧情文件认定为财务输入"}
+  ],
+  "production_reuse_recommendation": {
+    "entrypoint": "~/.agents/skills/ppt_ib_deck/render.mjs",
+    "method": "核权后仅迁移27字段替换器、14页结构及所需母版，不注入整个pitch工程。先参数化公司、日期、指标标签、竞争方与来源，单独从底表算财务图表。删除冒用投行身份与固定评级要求",
+    "parameters": ["template.pptx绝对路径", "经核权的27字段JSON绝对路径", "本次独立输出PPTX路径"],
+    "suggested_command_not_executed": "node ~/.agents/skills/ppt_ib_deck/render.mjs ~/.agents/skills/ppt_ib_deck/ib_master.pptx ~/.agents/skills/ppt_ib_deck/example_data.json \"$RUN_OUTPUT/research.pptx\"",
+    "command_limit": "仅是历史模板机制复现命令，依赖就绪且许可确认后使用，不作为生产财务正确性验证",
+    "validation_command_not_executed": "python3 -I -c 'import sys,zipfile,re,xml.etree.ElementTree as E; z=zipfile.ZipFile(sys.argv[1]); ns=[n for n in z.namelist() if re.fullmatch(r\"ppt/slides/slide[0-9]+[.]xml\",n)]; assert len(ns)==14; texts=[t.text or \"\" for n in ns for t in E.fromstring(z.read(n)).iter(\"{http://schemas.openxmlformats.org/drawingml/2006/main}t\")]; assert not any(re.search(r\"[{][a-z][a-z0-9_]*[}]\",t) for t in texts); print(\"14 slides, no named placeholders\")' \"$RUN_OUTPUT/research.pptx\"",
+    "additional_acceptance": "逐值对照底表及来源，区分B/M/亿美元，核对chart或原生表格的实际数据，逐页渲染检查字体/溢出。XML页数检查不证明财务图表可复算或视觉合格"
+  },
+  "blockers": [
+    "缺可公开且逐值可追溯的实际财务输入",
+    "ISC元数据之外的作者及母版分发范围未确认",
+    "静态NVDA标签和样例评级必须参数化",
+    "现有模板只有KPI文本和竞争表，没有财务图表执行实现",
+    "schema声称缺字段/多字段失败但render.mjs没有独立实现此检查",
+    "依赖版本未锁，未进行运行环境探测或安装",
+    "缺当前 Familiar 运行、逐页验收与同版本实录"
+  ],
+  "actions_performed": "只读研究、hash与本source-review.json写入。未执行模板构建/渲染，未下载，未创建替代素材，未提交git。"
+}

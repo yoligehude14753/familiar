@@ -1,0 +1,54 @@
+{
+  "demo": {
+    "run_id": "insrun_b63c24296f49",
+    "session_id": "ses_9eefb5be8e09",
+    "request_id": "scene-local-053-aeb714e77f99",
+    "fixture": "gutenberg-pp-3tier v1 (Pride and Prejudice 3 context tiers)",
+    "status": "succeeded",
+    "model": "qwen3.8-flash-next-gyro-gyro-s",
+    "execution": "Familiar agent 在会话内用 exec.run 执行包脚本 benchmark_h3.py，请求 heyi Qwen 隧道 http://127.0.0.1:18792/v1/chat/completions，并用 artifact 发布工具保存 4 个产物",
+    "outputs": [
+      "runs/scene-local-053-pp-short_512.json",
+      "runs/scene-local-053-pp-medium_2048.json",
+      "runs/scene-local-053-pp-long_6144.json",
+      "runs/scene-local-053-summary.md",
+      "runs/run.json"
+    ],
+    "artifacts": [
+      "art_b24124c2bbe5",
+      "art_c0ec388aefa7",
+      "art_4763c6c686bf",
+      "art_6eb1606580ed"
+    ],
+    "independent_check": "12 次请求全部 HTTP 200 completed；每档 measurement 3、warmup 1；input_sha256 与 fixtures/suite.json 各 case messages 重算一致；prompt_tokens 543/2084/6101 在目标 512/2048/6144 容差 32/102/307 内；completion_tokens/generation_seconds 重算与 tps 一致；热态中位吞吐 78.38/88.85/19.50 tok/s 与 summary.md 一致；cold cached=0，warm cached 536/2077/6094（long warm_2 回到 0）"
+  },
+  "prior_direct_runs": {
+    "path": "runs/prior-direct/",
+    "note": "上一轮在 Familiar 外直接运行脚本得到的报告，不是 Familiar 运行，仅保留作对照，不作为发布证据"
+  },
+  "generalization": {
+    "session_id": "ses_f49c473e483f",
+    "status": "failed",
+    "path": "ops/inspiration_demo.py generalize，上传 generalize/input（Moby Dick 三档位 suite 与 independent_checks）",
+    "outputs": [
+      "generalize/familiar-attempt/scene-local-053-gen-md-short_512.json",
+      "generalize/familiar-attempt/prompt.txt"
+    ],
+    "error": "会话内 benchmark_h3.py 跑 md-short_512 时 4 次请求全部 HTTP 503（error_code http_503，2026-11-04T11:49:16Z）；随后从宿主机 curl http://127.0.0.1:18792/v1/models 返回 HTTP 000（连接失败），隧道不可用。会话只跑了第 1 个档位，按要求不重试",
+    "contamination": "generalize 脚本按时间窗收集产物，混入了 scene-local-060 会话的 3 个产物（art_41e624b2f9a1/art_a422f1c3d15f/art_7da72f781c35），已按本会话 chat.history 排除",
+    "earlier_output": "generalize/output/ 是上一轮包外直接运行结果，不是 Familiar 泛化证据"
+  },
+  "recording": {
+    "file": "media/recording.json",
+    "session_id": "ses_9eefb5be8e09",
+    "note": "ops/inspiration_record.py 原样两次只录到骨架屏；第三次用临时包装（复用其 export/main，先进 #/chat 再切会话并等最后一条消息出现）录到本次会话全文，poster 已人工确认显示 4 个 scene-local-053 产物"
+  },
+  "environment": "隔离 Familiar Core（PAM_HOME=~/.pam-kb-demo，http://127.0.0.1:18877，本分支代码）；对话与被测模型均为 heyi Qwen 直连隧道 127.0.0.1:18792/18794，模型 qwen3.8-flash-next-gyro-gyro-s，关闭 thinking；被测端点无认证、与其他会话共享、未重启",
+  "limits": [
+    "冷态为操作者声明，cold_state_verified_by_script=false",
+    "端点与其他并发会话共享，long_6144 热态变慢（首 token 4.7s/17.0s）原因未独立确认",
+    "历史 H3 视频生成记录不可比",
+    "泛化 Familiar 运行因隧道 503 失败，没有成功的 Familiar 泛化证据",
+    "每档热态只有 2 次测量，样本很小"
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "id": "b-286",
+  "one_job": "从销售明细计算经营变化并解释数据支持的原因",
+  "entrypoint": "python3 -I scripts/analyze_sales.py --materials examples/demo/materials --out evidence/local --as-of 2026-10-08",
+  "inputs": {"orders_2024-10_2026-09.csv": ["订单号", "下单日期", "商品", "规格", "单价", "数量", "地区", "渠道", "退款金额"], "products.csv": ["商品", "规格", "上架日期"], "shop_notes.md": "指标与业务范围说明"},
+  "parameters": {"current": ["2025-10-01", "2026-09-30"], "prior": ["2024-10-01", "2025-09-30"], "as_of": "2026-10-08", "currency": "CNY", "refund_cutoff": "源导出退款快照，没有退款时间字段，不可还原历史退款时点"},
+  "method": ["完全重复行保留首行", "单价小于等于0.01或商品名包含测试的行排除", "日期、金额、渠道和空地区规范化", "以Decimal计算订单行销售及退款", "同长且不重叠的周期比较", "商品、地区、渠道及月度和退款组下钻"],
+  "outputs": ["clean.csv", "cleaning-decisions.json", "analysis.json", "report.md", "receipt.json"],
+  "acceptance": ["销售额和净销售额可从底表复算", "同比同口径", "原因假设不当成事实", "原行可追溯"],
+  "unverified": ["Familiar 真实Agent执行", "图表及完整打印版报告", "新连续实录"],
+  "licenses": {"materials": "三个输入的provenance声明自制可对外", "source_code": "本次独立实现确定性计算，旧脚本只参考清洗与聚合方法，没有复制专有提示词或历史代码", "media": "没有可用真实录屏"}
+}

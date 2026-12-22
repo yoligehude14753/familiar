@@ -1,0 +1,22 @@
+{
+ "catalog_id": "scope-market-monitor",
+ "run_id": "insrun_04e14420fd76",
+ "session_id": "ses_374f50f8ebf4",
+ "status": "succeeded",
+ "error": null,
+ "outputs": [
+  "行情提醒送达记录"
+ ],
+ "acceptance_exit": 0,
+ "acceptance": "OK 来源 ['sina_hq']，行情时点到取数间隔(秒) {'sh600519': 5.0, 'sz000001': 7.0, 'sz300750': 7.0}\nOK 命中并在会话送达 2 条：[('big-move', 'sz300750'), ('heavy-turnover', 'sz300750')]",
+ "seconds": 31,
+ "core_data_dir": "/tmp/pam-insp-scope-market-monitor",
+ "model": "qwen3.8-flash-next-gyro-gyro-s",
+ "providers": [
+  "http://127.0.0.1:18903/v1"
+ ],
+ "media": {
+  "duration_s": 33.4,
+  "gif_speed": 1.0
+ }
+}

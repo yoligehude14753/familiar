@@ -1,0 +1,49 @@
+{
+  "package": {
+    "status": "ready",
+    "checks": [
+      "catalog fixture wired to 6 public files",
+      "upstream builder and engine vendored with MIT LICENSE and NOTICE",
+      "tests cover fact checks, timings format and upstream timeline build"
+    ]
+  },
+  "execution": {
+    "status": "local_run_verified",
+    "actual_output": "references/local-run/run.json: 5 beats, 15 subtitle lines, 1920x1080 h264+aac 29.888s",
+    "blockers": []
+  },
+  "generalization": {
+    "status": "partial",
+    "evidence": "one topic with 7 dated facts",
+    "blockers": [
+      "narration timing is evenly interpolated inside each punctuation segment (align 0.0), not word-aligned"
+    ]
+  },
+  "familiar_run": {
+    "status": "blocked",
+    "run_id": null,
+    "blockers": [
+      "no Familiar run recorded by the coordinator"
+    ]
+  },
+  "recording": {
+    "status": "blocked",
+    "media": null,
+    "blockers": [
+      "no actual Familiar run recording"
+    ]
+  },
+  "license": {
+    "code": "MIT observed at f661a6c047bb74ea306ef58aeb1d461a52c01871",
+    "demo_media": "excluded by upstream NOTICE.md and not used",
+    "presenter_likeness": "not used, abstract Pillow figure instead",
+    "facts": "US federal government public-domain press releases",
+    "renderer": "Remotion license applies to the user organization; free for individuals and companies up to 3 people"
+  },
+  "remaining_blockers": [
+    "familiar_run_pending",
+    "first render needs network for npm install of Remotion 4.0.408 (about 150 MB)",
+    "upstream sound effects and background music are not bundled, so the episode has narration only",
+    "loudness is -18.3 LUFS integrated, no final mastering step"
+  ]
+}

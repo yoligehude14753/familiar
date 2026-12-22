@@ -1,0 +1,8 @@
+name: appliance_troubleshooting_advisor
+title: 家电排障顾问
+description: 根据用户提供的家电症状和对应说明书，逐步整理安全排查分支与维修交接信息；不替代专业维修。
+category: Home
+include_in_prompt: false
+builtin: false
+ui_title_zh: 家电排障顾问
+ui_summary_zh: 我依据你提供的说明书逐步排查，并整理需要交给维修人员的信息。

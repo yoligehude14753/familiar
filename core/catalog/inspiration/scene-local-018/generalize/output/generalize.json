@@ -1,0 +1,80 @@
+{
+  "catalog_id": "scene-local-018",
+  "session_id": "ses_a25fccfcc601",
+  "inputs": [
+    "llama-3.1-8b-instruct_results_2025-02-13T18-27-04.338360.json"
+  ],
+  "downloaded": [
+    {
+      "artifact_id": "art_d42fe36ff96e",
+      "path": "~/.pam-kb-demo/gen/scene-local-018/out/art_d42fe36ff96e-eval-input.json",
+      "bytes": 14505
+    },
+    {
+      "artifact_id": "art_c627cf2e97dd",
+      "path": "~/.pam-kb-demo/gen/scene-local-018/out/art_c627cf2e97dd-gradebook-report-llama-3.1-8b-instruct.md",
+      "bytes": 9393
+    },
+    {
+      "artifact_id": "art_3b0435e48433",
+      "path": "~/.pam-kb-demo/gen/scene-local-018/out/art_3b0435e48433-gradebook-report-llama-3.1-8b-instruct.json",
+      "bytes": 13075
+    },
+    {
+      "artifact_id": "art_6070967ca48b",
+      "path": "~/.pam-kb-demo/gen/scene-local-018/out/art_6070967ca48b-gradebook-input-llama-3.1-8b-instruct.json",
+      "bytes": 8101
+    },
+    {
+      "artifact_id": "art_7433c2a84084",
+      "path": "~/.pam-kb-demo/gen/scene-local-018/out/art_7433c2a84084-report.json",
+      "bytes": 17853
+    },
+    {
+      "artifact_id": "art_82a6f435161d",
+      "path": "~/.pam-kb-demo/gen/scene-local-018/out/art_82a6f435161d-predictions.json",
+      "bytes": 9390
+    },
+    {
+      "artifact_id": "art_3b4e40854ff1",
+      "path": "~/.pam-kb-demo/gen/scene-local-018/out/art_3b4e40854ff1-run.json",
+      "bytes": 10610
+    },
+    {
+      "artifact_id": "art_7f5129bfd8c3",
+      "path": "~/.pam-kb-demo/gen/scene-local-018/out/art_7f5129bfd8c3-ami-会议转写评分报告-meeting-asr-evaluation-repo.json",
+      "bytes": 5489
+    },
+    {
+      "artifact_id": "art_960b4e13c3d6",
+      "path": "~/.pam-kb-demo/gen/scene-local-018/out/art_960b4e13c3d6-ami-会议转写评测输入-meeting-asr-evaluation-v1.json",
+      "bytes": 4628
+    },
+    {
+      "artifact_id": "art_a24b2493ff48",
+      "path": "~/.pam-kb-demo/gen/scene-local-018/out/art_a24b2493ff48-max_petal.json",
+      "bytes": 75
+    },
+    {
+      "artifact_id": "art_cde9bca34691",
+      "path": "~/.pam-kb-demo/gen/scene-local-018/out/art_cde9bca34691-long_petal.csv",
+      "bytes": 1402
+    },
+    {
+      "artifact_id": "art_593c7b37a304",
+      "path": "~/.pam-kb-demo/gen/scene-local-018/out/art_593c7b37a304-Iris-virginica.csv",
+      "bytes": 1657
+    },
+    {
+      "artifact_id": "art_46a3ed6a546c",
+      "path": "~/.pam-kb-demo/gen/scene-local-018/out/art_46a3ed6a546c-Iris-versicolor.csv",
+      "bytes": 1707
+    },
+    {
+      "artifact_id": "art_a67b9e8945f5",
+      "path": "~/.pam-kb-demo/gen/scene-local-018/out/art_a67b9e8945f5-Iris-setosa.csv",
+      "bytes": 1507
+    }
+  ],
+  "final_reply": "成绩册做好了。附件 SHA256 是 `1e7e8dfce4f71d13697a709852e1ecae151df7b69a5687d4627b60d908a310cc`，四项原生指标全部字段匹配，分组汇总照实留空并被脚本判为阻塞。\n\n逐项结果：\n\n| 项目 | 指标 | 值 | 分母 | 核验 |\n|---|---|---|---|---|\n| leaderboard_bbh_navigate | acc_norm,none | 0.552 | 250（/n-samples/…/effective） | field_matched，通过 |\n| leaderboard_musr_team_allocation | acc_norm,none | 0.304 | 250 | field_matched，通过 |\n"
+}

@@ -1,0 +1,8 @@
+{
+  "title": "4-router credit ring built from verilog-axis axis_fifo and axis_arb_mux",
+  "top": "ring_tb",
+  "sources": ["ring_tb.v", "rtl/axis_fifo.v", "rtl/axis_arb_mux.v", "rtl/arbiter.v", "rtl/priority_encoder.v"],
+  "defines": ["DUMP_ALL"],
+  "plusargs": ["+bubble=0"],
+  "expected": "expected-graph.json"
+}

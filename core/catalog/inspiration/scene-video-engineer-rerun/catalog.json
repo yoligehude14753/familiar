@@ -1,0 +1,156 @@
+{
+  "schema_version": 1,
+  "entry": {
+    "id": "scene-video-engineer-rerun",
+    "version": "1.0.0",
+    "name": "仿真纠错工作台",
+    "summary": "根据真实运行记录和已确认参数变更筛选需重算记录，不替代仿真引擎",
+    "market_category": "多模态",
+    "tags": [
+      "工程仿真",
+      "运行追踪",
+      "参数变更"
+    ],
+    "icon": "rotate-cw",
+    "skill_ref": "inspiration_scene_video_engineer_rerun",
+    "source": [
+      {
+        "url": "https://github.com/YosysHQ/picorv32/tree/ef203c2b0a3fb793280f5114941416c425c5b461",
+        "license": "ISC"
+      },
+      {
+        "url": "file://~/Documents/familiar-capability-research/additional-review/phase1-skill-contracts.json#scene-video-engineer-rerun",
+        "license": "unknown"
+      },
+      {
+        "url": "file://~/Downloads/场景演示视频/工程师.mp4",
+        "license": "private, rights and reusable engineering fixture unverified"
+      }
+    ],
+    "publish_state": "package_ready"
+  },
+  "prerequisites": [
+    {
+      "id": "run_records",
+      "type": "material",
+      "required": true,
+      "description": "参数修订前后两版扫描参数，由同一模型与求解器生成运行清单",
+      "accepts": [
+        ".json"
+      ],
+      "setup": "提供带 revision 的参数文件，运行清单由 baseline 步骤生成"
+    },
+    {
+      "id": "model_source",
+      "type": "material",
+      "required": true,
+      "description": "被仿真的 RTL 模型与测试平台",
+      "accepts": [
+        ".v",
+        ".txt"
+      ],
+      "setup": "提供固定版本的 Verilog 源码，脚本会校验 sha256"
+    },
+    {
+      "id": "python",
+      "type": "runtime",
+      "required": true,
+      "description": "运行扫描与选择脚本的 Python 3",
+      "command": "python3",
+      "setup": "安装 Python 3.10 或更新版本"
+    },
+    {
+      "id": "solver",
+      "type": "runtime",
+      "required": true,
+      "description": "Icarus Verilog 编译器",
+      "command": "iverilog",
+      "setup": "安装 Icarus Verilog 12 或更新版本，例如 brew install icarus-verilog"
+    },
+    {
+      "id": "solver_runtime",
+      "type": "runtime",
+      "required": true,
+      "description": "Icarus Verilog 仿真运行器",
+      "command": "vvp",
+      "setup": "随 Icarus Verilog 一起安装"
+    },
+    {
+      "id": "engineering_approval",
+      "type": "connection",
+      "required": false,
+      "description": "真实项目中参数修订和重算的工程审批",
+      "connector_id": "engineering_execution",
+      "setup": "真实项目中配置工程执行连接并确认运行范围，演示夹具用修订文件代替"
+    }
+  ],
+  "fixture": {
+    "id": "picorv32-shifter-sweep-fix",
+    "version": "2026-11-04",
+    "prompt": "对 PicoRV32 移位器做 3 种配置乘 3 个移位量的扫描，v1 把 shamt_b 误写成 16，v2 改为 15，只重跑受影响的运行并保留其余结果。",
+    "files": [
+      {
+        "path": "fixtures/sweep-params-v1.json",
+        "prerequisite_id": "run_records",
+        "source": "package author",
+        "license": "用户授权内部与公开demo使用 (2026-11-04), package-authored",
+        "public": true
+      },
+      {
+        "path": "fixtures/sweep-params-v2.json",
+        "prerequisite_id": "run_records",
+        "source": "package author",
+        "license": "用户授权内部与公开demo使用 (2026-11-04), package-authored",
+        "public": true
+      },
+      {
+        "path": "fixtures/expected-result.json",
+        "prerequisite_id": "run_records",
+        "source": "package author, analytic derivation",
+        "license": "用户授权内部与公开demo使用 (2026-11-04), package-authored",
+        "public": true
+      },
+      {
+        "path": "fixtures/picorv32.v",
+        "prerequisite_id": "model_source",
+        "source": "https://github.com/YosysHQ/picorv32/tree/ef203c2b0a3fb793280f5114941416c425c5b461/picorv32.v",
+        "license": "ISC License, Copyright (C) 2015-2021 Claire Xenia Wolf, see fixtures/PICORV32-LICENSE.txt",
+        "public": true
+      },
+      {
+        "path": "fixtures/tb_sweep.v",
+        "prerequisite_id": "model_source",
+        "source": "https://github.com/YosysHQ/picorv32/tree/ef203c2b0a3fb793280f5114941416c425c5b461/testbench_ez.v (parameterized derivative)",
+        "license": "public domain (upstream testbench_ez.v header), modifications 用户授权内部与公开demo使用 (2026-11-04), package-authored",
+        "public": true
+      },
+      {
+        "path": "fixtures/PICORV32-LICENSE.txt",
+        "prerequisite_id": "model_source",
+        "source": "https://github.com/YosysHQ/picorv32/tree/ef203c2b0a3fb793280f5114941416c425c5b461/COPYING",
+        "license": "ISC License, Copyright (C) 2015-2021 Claire Xenia Wolf, see fixtures/PICORV32-LICENSE.txt",
+        "public": true
+      }
+    ],
+    "expected": [
+      "changed_parameter_ids 为 shamt_b",
+      "只重跑 cfg_barrel__shamt_b、cfg_default__shamt_b、cfg_single__shamt_b",
+      "其余 6 个运行复用且日志哈希不变",
+      "修正后周期 default 32、single 41、barrel 26"
+    ],
+    "acceptance": "baseline 与 rerun 两步退出码均为 0，rerun_run_ids 与 corrected_loop_cycles 与 fixtures/expected-result.json 一致",
+    "restrictions": [
+      "求解器是 Icarus Verilog 行为仿真，不是商业 signoff 仿真",
+      "参数修订由夹具声明，不连接工程审批系统"
+    ],
+    "estimated_seconds": 20,
+    "cost_note": "本地 Icarus Verilog 仿真 12 次，无网络与付费调用"
+  },
+  "media": null,
+  "evidence": {
+    "run_id": null,
+    "verified": false,
+    "license_verified": false,
+    "acceptance_result": "本地已用 PicoRV32 移位器扫描跑通基线 9 次与选择性重跑 3 次，结果与独立推导一致；尚无 Familiar 运行与录屏。"
+  }
+}

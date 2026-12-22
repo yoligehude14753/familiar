@@ -1,0 +1,12 @@
+{
+  "assets": [],
+  "excluded_sources": [
+    {
+      "source": "file://~/Downloads/%E5%9C%BA%E6%99%AF%E6%BC%94%E7%A4%BA%E8%A7%86%E9%A2%91/%E5%B7%A5%E7%A8%8B%E5%B8%88.mp4",
+      "role": "private scenario reference only",
+      "license": "unknown",
+      "copied": false,
+      "public_approved": false
+    }
+  ]
+}

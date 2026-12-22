@@ -1,0 +1,14 @@
+{
+ "error_codes": true,
+ "fields": [
+  {"name": "主动出口卡 Item", "core": ["core/src/pam/initiative/proactive_exits.py:_out,_progress"],
+   "doc": [["### 主动出口卡（0\\.3\\.9\\.8", "\\n## 数据摄取"]],
+   "web": {"file": "web/src/lib/discovery.ts", "interface": "ExitItem", "extra": ["menu", "muted_kind"]}},
+  {"name": "手机任务卡", "core": ["core/src/pam/phone/phone_card.py:view,display,where_fields"],
+   "doc": [["\\*\\*手机任务卡\\*\\*（`phone` 字段", "\\n\\n"], ["- 手机任务卡（`delta\\.tool_progress`", "\\n- `goals\\.get`"]],
+   "web": {"file": "web/src/lib/phoneCard.ts", "interface": "PhoneCardData", "extra": ["menu"]}},
+  {"name": "审批卡 Approval", "core": ["core/src/pam/tasking/sentinel.py:view,_later,_outcome,_decided"],
+   "doc": [["## 端上显示字段", "\\n## 桌面混合"], ["\\| `approvals\\.list` / `approval\\.decide`", "\\n\\| `approvals\\.delete`"]],
+   "web": {"file": "web/src/lib/types.ts", "interface": "Approval", "extra": ["auto"]}}
+ ]
+}

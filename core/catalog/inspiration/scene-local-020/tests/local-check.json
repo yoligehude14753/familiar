@@ -1,0 +1,14 @@
+{
+  "scope": "synthetic algorithm boundary checks only; not demo fixture or Familiar acceptance",
+  "command": "python3 -I core/catalog/inspiration/scene-local-020/tests/test_verify_self_report.py --record",
+  "recorded_at": "2026-11-03T20:44:00.562706+00:00",
+  "python": "3.14.7 (main, Aug  5 2026, 10:29:49) [Clang 21.0.0 (clang-2100.1.1.101)]",
+  "tests_run": 17,
+  "failures": 0,
+  "errors": 0,
+  "passed": true,
+  "script_sha256": "b7cd13c94e15f15240e290b2e486229eee0e94b82876f44dd3edd7fcefc803b9",
+  "tests_sha256": "f71fa83253b09f41ded4ac5125788233ced00db7f42a806681da61798fc0a38e",
+  "run_id": null,
+  "publish_state": "blocked"
+}

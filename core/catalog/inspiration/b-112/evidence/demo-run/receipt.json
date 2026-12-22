@@ -1,0 +1,33 @@
+{
+ "catalog_id": "b-112",
+ "run_id": "insrun_6f4ced247088",
+ "session_id": "ses_63cad19b5a6d",
+ "status": "succeeded",
+ "error": null,
+ "outputs": [
+  "page 01",
+  "page 02",
+  "page 03",
+  "page 04",
+  "page 05",
+  "page 06",
+  "page 07",
+  "page 08",
+  "lizi coffee w6 deck",
+  "lizi coffee w6 deck edited",
+  "edit reopen",
+  "review"
+ ],
+ "acceptance_exit": 0,
+ "acceptance": "INFO 复算: 最新有实际值周=W6 计划=85% 实际=77% 差=8个百分点 实际为空=W7,W8 未关闭缺陷=22 P1=3 支付成功率=97.4%\nPASS 产物目录里恰好一个主稿 PPTX | lizi-coffee-w6-deck.pptx\nPASS PPTX 是有效 OOXML 包（含 presentation.xml）\nPASS 共 8 页幻灯片 | 8\nPASS 恰好 1 个原生图表（chart XML，不是图片） | 1\nPASS 8 页都有逐页备注（每页≥10 个非数字字符） | 8/8\nPASS 页面正文含最新实际累计 77%\nPASS 页面正文含最新计划累计 85%\nPASS 写明落后 8 个百分点（由 CSV 复算）\nPASS 支付成功率 97.4% 与目标 99.5% 原值保留\nPASS 缺陷口径：未关闭 22、其中 P1 3\nPASS 决策页：方案A(11-28)/方案B(12-03)、重印约8,600元、外包测试约14,000元\nPASS 预算执行情况标为待确认，不编数字\nPASS W7/W8 没有被写出实际完成率\nPASS 图表分类轴为 W1–W8\nPASS 图表含计划累计系列，8 个值与 CSV 逐点相等\nPASS 图表含实际累计系列，与 CSV 逐点相等且 W7/W8 为空点（不补零）\nPASS 本机有 soffice 可做打开检查 | /opt/homebrew/bin/soffice\nPASS LibreOffice 能打开并导出 8 页 PDF | exit=0 pages=8\nPASS 有编辑后另存的 *-edited.pptx 和 edit-reopen.json | lizi-coffee-w6-deck-edited.pptx\nPASS edit-reopen.json 全部检查为真（含 LibreOffice 另存重开）\nPASS 重开 -edited.pptx：第 7 页改动与备注追加都在\nPASS 重开 -edited.pptx：其余 7 页正文与原稿一致\nPASS 重开 -edited.pptx：原生图表数据未变\nPASS 逐页渲染 8 页，无空白页、贴边裁切或文本框溢出 | 8/8\nPASS review.md 逐页写了检查结论（第1页到第8页） | 8/8\nSUMMARY 25/25 passed",
+ "seconds": 90,
+ "core_data_dir": "/tmp/pam-insp-b-112",
+ "model": "qwen3.8-flash-next-gyro-gyro-s",
+ "providers": [
+  "http://127.0.0.1:18901/v1"
+ ],
+ "media": {
+  "duration_s": 78.5,
+  "gif_speed": 1.96
+ }
+}

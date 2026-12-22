@@ -1,0 +1,18 @@
+{
+  "checked_at": "2026-11-03T20:49:51.718104+00:00",
+  "scope": "Local package checks. Unit-test data is not a demo fixture. No Familiar or specialist engine execution.",
+  "skills_validator": {
+    "problems": []
+  },
+  "catalog_checks": {
+    "problems": [],
+    "frozen_name": "工程变更追踪器",
+    "frozen_market_category": "多模态",
+    "publish_state": "blocked"
+  },
+  "unit_tests": {
+    "returncode": 0,
+    "stdout": "",
+    "stderr": "test_does_not_include_unreachable_nodes (test_trace_dependencies.DependencyTraceTest.test_does_not_include_unreachable_nodes) ... ok\ntest_preserves_explicit_unknown_dependency_ids (test_trace_dependencies.DependencyTraceTest.test_preserves_explicit_unknown_dependency_ids) ... ok\ntest_traces_reachable_dependents_and_marks_source_unverified (test_trace_dependencies.DependencyTraceTest.test_traces_reachable_dependents_and_marks_source_unverified) ... ok\n\n----------------------------------------------------------------------\nRan 3 tests in 0.000s\n\nOK\n"
+  }
+}

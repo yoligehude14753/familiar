@@ -1,0 +1,67 @@
+{
+  "schema_version": 1,
+  "skill_id": "scope-mika",
+  "date": "2026-11-07",
+  "kind": "real_device_run_not_familiar",
+  "device": {
+    "label": "UserRedmiK20Pro",
+    "serial": "87be1e43",
+    "model": "Redmi K20 Pro Premium Edition",
+    "android": "11 (SDK 30), MIUI 12.5",
+    "abi": "arm64-v8a",
+    "authorization": "用户 2026-11-07 明确授权用这台手机做 Mika 实跑；微信只允许发给「文件传输助手」；操作前取共用设备锁"
+  },
+  "mika": {
+    "apk": "Mika-v0.1.34-arm64.apk",
+    "apk_sha256": "26aeb8cfb39a9ff8ecf2ddbb08e8546b449bb5b41d5174e21e3844bdff0c2c5f",
+    "package": "com.wangzan101.mika",
+    "version": "0.1.34 (35)",
+    "cli": "upstream tools/mika/scripts/mika_cli.py via --cli-script, ADB transport",
+    "doctor": {"connection": "ok", "api_version": 1, "helper_available": false, "model_configuration": "unverified"},
+    "phone_operation_setup": "skipped by Mika on Android 11; accessibility service and built-in helper not enabled",
+    "model": "user-owned OpenAI-compatible local endpoint over adb reverse; Mika 'test and save' passed a tool call; no key stored in this package"
+  },
+  "runs": [
+    {
+      "run_id": "mika-k20-wx-001",
+      "goal_file": "goal-wechat.txt",
+      "goal_sha256": "74e732ec2bdef70406510733225d22bf6f1ca98d447375202a738ba678b66a49",
+      "authorization_file": "authorization-wechat.json",
+      "reports": ["r1.json", "r2.json", "r3.json"],
+      "task_id": "26e2747b-c290-4d30-8cbb-91870f604fbb",
+      "observed": ["starting", "running (progress=phone_system_command)", "failed"],
+      "terminal": true,
+      "remote_status": "failed",
+      "failure_kind": "gaveup",
+      "remote_verified": null,
+      "final_status_file": "wechat-final-status.json",
+      "reason_summary": "Mika 三次 launch_app 微信与一次分享文本都被拒：phone app control unavailable（Android 11 不满足 Mika 手机操作的 Android 12 要求）。没有进入微信，没有输入或发送任何内容。",
+      "independent_readback": "未在微信内读回。Mika 没有手机助手和无障碍服务，无法对微信做任何输入；终态也明确未发送。",
+      "acceptance_passed": false
+    },
+    {
+      "run_id": "mika-k20-chat-001",
+      "goal_file": "goal-chat.txt",
+      "goal_sha256": "a7ea495b18c7a337b4fe9e3e5499214c15f5ba77d17a4cdf9df139b1ad1fc006",
+      "authorization_file": "authorization-chat.json",
+      "reports": ["c1.json", "c2.json"],
+      "task_id": "7da4d045-5339-4f8a-af9f-9f64af82c8cb",
+      "observed": ["starting", "done"],
+      "terminal": true,
+      "remote_status": "done",
+      "remote_verified": null,
+      "answer": "391",
+      "independent_readback": "17 x 23 = 391，本地核对一致；纯文字任务，不涉及目标 App",
+      "acceptance_passed": false
+    }
+  ],
+  "adapter_notes": [
+    "报告由修复前的适配器生成：snapshot 没保存上游 reason/failure_kind，conversation 字段读成了 conversation_id，所以 r3.json 里这三项为空；wechat-final-status.json 是同一 task ID 的上游原始状态。",
+    "适配器已改为读取 conversation、reason、failure_kind，并按 device_label 绑定 serial 放行 UserRedmiK20Pro。"
+  ],
+  "still_missing": [
+    "Android 12+ 设备上的微信「文件传输助手」真实写入与独立读回",
+    "第二组可泛化的获准任务材料",
+    "同版本 Familiar 执行实录与连续录屏"
+  ]
+}

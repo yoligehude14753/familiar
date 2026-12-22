@@ -1,0 +1,43 @@
+{
+  "operation": "source_build_clip_cut",
+  "source_duration": 41.766667,
+  "clips": [
+    {
+      "n": 1,
+      "first": 3,
+      "last": 4,
+      "start": 6.858,
+      "end": 13.798,
+      "duration": 6.94,
+      "title": "一三七复习法怎么排",
+      "reason": "第3句点出方法名，第4句给出当天、第三天、第七天的具体安排，开头不靠指代词，可独立看懂。",
+      "subtitles": [
+        {
+          "source_cue": 3,
+          "start": 0.2,
+          "end": 2.286,
+          "lines": [
+            "我自己用的是一三七复习法"
+          ]
+        },
+        {
+          "source_cue": 4,
+          "start": 2.586,
+          "end": 6.74,
+          "lines": [
+            "学完当天复习一次",
+            "第三天一次 第七天再一次"
+          ]
+        }
+      ],
+      "file": "clip-01.mp4",
+      "srt": "clip-01.srt",
+      "file_duration": 7.108984
+    }
+  ],
+  "selection_pass": true,
+  "semantic_review": "pending: check each rationale, standalone context and prohibited omissions",
+  "encoded": false,
+  "familiar_run": false,
+  "cut_mode": "stream_copy"
+}

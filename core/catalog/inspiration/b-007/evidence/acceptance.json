@@ -1,0 +1,129 @@
+{
+  "id": "b-007",
+  "executions": [
+    {
+      "command": "python3 -I scripts/build_report.py --out evidence/run-blocked",
+      "exit_code": 2,
+      "outputs": [
+        "evidence/run-blocked/receipt.json"
+      ],
+      "passed_checks": [
+        "No network fetch",
+        "No investment recommendation",
+        "Missing authorized CSV is explicit blocker"
+      ],
+      "blockers": [
+        "No source-authorized downloadable fixture",
+        "No confirmed SEC or other data adapter",
+        "No current Familiar run"
+      ],
+      "verified": true
+    },
+    {
+      "timestamp": "2026-11-04T14:04:39.919642",
+      "command": "cd core && PW_MODULE=~/.npm/_npx/e41f203b7505f1fb/node_modules/playwright ~/Documents/personal-ai-muse/core/.venv/bin/python scripts/inspiration_demo_run.py b-007 --port 18941 --timeout 1200",
+      "run_id": "insrun_d81bdf50f04c",
+      "exit_code": 0,
+      "status": "package_ready",
+      "acceptance_output": "✓ All acceptance checks passed",
+      "fixture_source": "new (虚构公司 ACME Inc. 示例数据)",
+      "retry_count": 2,
+      "failures": [
+        "Run 1: catalog validation error - prerequisites.accepts must be array, fixture must be object",
+        "Run 2: ModuleNotFoundError - missing agent_diary module with system python3"
+      ],
+      "test_result": "pytest tests/test_inspiration_productivity_b_007.py - 2 passed"
+    }
+  ],
+  "checks": [
+    "One ticker and consistent metric units",
+    "Filing and disclosure dates do not exceed as-of",
+    "Each fact retains source URL",
+    "Actual/estimate/assumption remain separated",
+    "Derived metrics include formula and inputs",
+    "No network fetch or buy/sell recommendation"
+  ],
+  "familiar_demo": {
+    "run_id": "insrun_d81bdf50f04c",
+    "status": "succeeded",
+    "verified": true,
+    "seconds": 31,
+    "acceptance_exit": 0
+  },
+  "media": {
+    "status": "recorded",
+    "gif": "media/demo.gif",
+    "source_video": "media/demo.mp4",
+    "poster": "media/poster.png"
+  },
+  "not_verified": [
+    "public data redistribution right",
+    "financial model/valuation assumptions",
+    "Familiar agent-generated interpretation"
+  ],
+  "status": "package_ready_demo_verified",
+  "catalog_v1_migration": {
+    "contract": "proto/CONTRACT.md 内容包schema冻结v1（2026-11-04读取）",
+    "source_records": [
+      "references/source-review.json",
+      "references/work-contract.json",
+      "evidence/acceptance.json"
+    ],
+    "previous_publish_state": "blocked",
+    "previous_skill_ref": "b-007/SKILL.md",
+    "result_publish_state": "blocked",
+    "inspiration_run_id": null,
+    "inspiration_verified": false,
+    "media": null,
+    "fixture_selection": "null_no_trustworthy_frozen_task_fixture",
+    "public_policy": "仅REA上游MIT源码文件标public:true；可对外的本地素材未明确公开下载范围，保守标public:false。",
+    "duration_policy": "estimated_seconds=0为未估计标记，不声称实测零耗时。",
+    "acceptance_result": "本次既有安全测试2项通过，验证净利率公式和截止日拒绝；实际缺输入回执exit=2；无财务业务夹具或 Familiar 运行。",
+    "legacy_catalog_metadata": {},
+    "validation": {
+      "frozen_core_catalog_validate": [],
+      "skills_validate": "included in frozen validator; passed",
+      "frozen_display_name_match": true,
+      "top_level_keys": [
+        "schema_version",
+        "entry",
+        "prerequisites",
+        "fixture",
+        "media",
+        "evidence"
+      ],
+      "checked_packages": 20
+    }
+  },
+  "v1_independent_review": {
+    "date": "2026-11-04",
+    "safe_test_result": "7 passed in 0.14s across scope-market-monitor (2), b-007 (2), b-240 (2), scope-rea (1)",
+    "inspiration_run_id": null,
+    "inspiration_verified": false,
+    "missing_input_command": [
+      "~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/.venv/bin/python",
+      "-I",
+      "-B",
+      "~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration/b-007/scripts/build_report.py",
+      "--out",
+      "~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration/b-007/evidence/v1-independent-check"
+    ],
+    "exit_code": 2,
+    "receipt": "evidence/v1-independent-check/receipt.json",
+    "actual": {
+      "status": "blocked",
+      "run_id": null,
+      "blockers": [
+        "authorized financial CSV and --as-of are required; no public sample is cleared"
+      ],
+      "network_fetch": false,
+      "investment_recommendation": false
+    },
+    "license_check": "Read original equity-research plugin metadata: license is empty. No rights for historical strategy data are inferred.",
+    "limits": [
+      "Current tests cover two pure adapter cases only; acceptance.checks is a claim list, not a seven-case execution log.",
+      "No real business fixture or current inspiration run."
+    ],
+    "previous_evidence_status": "package_ready_blocked_inputs"
+  }
+}

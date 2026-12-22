@@ -1,0 +1,1 @@
+用会议转写评测台评测附件里另一场 AMI 会议（IS1009a，遥控器设计项目启动会）的 5 段录音：用本机 whisper-cli（模型 ~/models/whisper/ggml-large-v3-turbo-q5_0.bin，-l en -nt）逐段识别，按 references.json 组装 meeting-asr-evaluation.v1 输入，用技能包评分脚本算出逐段 S/D/I、CER 和总体 CER，把评测输入和评分报告保存为文件，并说明错误最多的片段。

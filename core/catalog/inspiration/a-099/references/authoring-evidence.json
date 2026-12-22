@@ -1,0 +1,90 @@
+{
+  "purpose": "原适配与来源核查细节，仅作生产证据，不是可执行fixture或 Familiar 运行记录",
+  "schema_migration": "冻结v1 catalog结构对齐；保持未运行、未核公开许可和媒体缺失的真实状态",
+  "authoring": {
+    "entry": {
+      "id": "a-099",
+      "name": "作业诊断师",
+      "skill_name": "homework_diagnosis",
+      "one_job": "对作业逐题批改并把错因定位到题目证据",
+      "publish_state": "blocked",
+      "category": "Learning and customization",
+      "skill_files": [
+        "skill.yaml",
+        "SKILL.md",
+        "references/work-contract.md",
+        "references/acceptance.md",
+        "references/sources-and-license.md"
+      ]
+    },
+    "prerequisites": {
+      "connections": [
+        "作业图片识别模型，尚未验证"
+      ],
+      "runtime": [
+        "图像读取/OCR",
+        "逐题求解与答案校验",
+        "原图标注",
+        "文档导出"
+      ],
+      "shared_execution": "复用 Familiar 现有模型、工具连接和文档机制，不另建执行框架",
+      "blockers": [
+        "作业图片识别模型和原图标注能力未验证",
+        "历史照片仅内部使用，字体许可待核后方可公开",
+        "本轮未用真实作业执行验收"
+      ]
+    },
+    "fixture": {
+      "status": "blocked",
+      "sources": [
+        {
+          "path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-homework-mistake-book/materials/家长留言.md",
+          "sha256": "dcdf92e6b606ee5c313154bb4e85ffa73df80ce0c661b1ad3147c8744e3e16df",
+          "license": "provenance 第 6 行称自制、虚构、可对外",
+          "copied": false
+        },
+        {
+          "path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-homework-mistake-book/materials/作业照片_第12练.jpg",
+          "sha256": "94da6630562c95ccc433cc8d530e618e405467dcef6038202835c74d1d852823",
+          "license": "provenance 第 5 行仅内部 demo，系统字体许可未确认",
+          "copied": false
+        }
+      ],
+      "use": "不复制照片或答案键；待图片识别接入和字体许可处理后决定是否复跑"
+    },
+    "media": {
+      "gif": null,
+      "status": "blocked",
+      "reason": "没有本轮真实执行录屏，历史 GIF 不作为本次成果"
+    },
+    "verification": {
+      "status": "draft",
+      "commands": [
+        {
+          "command": "python3 -I 读取冻结契约 a-099 与许可记录",
+          "result": "success",
+          "evidence": "确认固定名称、流程、前提及照片内部使用限制"
+        },
+        {
+          "command": "python3 -I 计算冻结契约、provenance.md 和输入 SHA-256",
+          "result": "success",
+          "evidence": "摘要见 references/sources-and-license.md 与 fixture.sources"
+        },
+        {
+          "command": "python3 -I 导入 core/src/pam.skills.Skills.validate，验证 a-099 的 skill.yaml 与 SKILL.md",
+          "result": "success",
+          "evidence": "返回空问题列表；并验证该目录三个 JSON 可解析及登记原件哈希相符"
+        }
+      ],
+      "familiar_run_id": null,
+      "actual_execution": "未执行图像识别、批改或 Familiar 路由任务",
+      "generalization": "未运行两套许可材料；未写通用脚本，泛化运行未验证",
+      "acceptance_pending": [
+        "题号映射原图准确",
+        "模糊字符待确认而非强判",
+        "评分与 rubric 一致",
+        "识图和标注接入后进行真实批改"
+      ]
+    }
+  }
+}

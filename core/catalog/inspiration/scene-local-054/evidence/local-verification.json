@@ -1,0 +1,15 @@
+{
+  "skill": "video_node_route_audit",
+  "verification_type": "local_algorithm_boundary_tests",
+  "command": "python3 -I -B -m unittest discover -s core/catalog/inspiration/scene-local-054/tests -v",
+  "result": "passed",
+  "tests_passed": 18,
+  "tests_failed": 0,
+  "familiar_run_id": null,
+  "publish_state": "blocked",
+  "interpretation": "本地合成边界值测试验证证据解析算法、约束拒绝和CLI输出行为。测试临时文件已清理。此记录不是视频节点模型调用、经授权demo fixture、Familiar 运行或模型效果实测。",
+  "skill_validator": "passed",
+  "skill_validator_command": "Core Skills.validate descriptor and SKILL.md",
+  "timestamp": "not_captured",
+  "git_commit": null
+}

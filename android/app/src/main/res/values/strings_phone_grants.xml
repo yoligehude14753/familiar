@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 手机 App 里的发送 / 删除卡的放权按钮、状态行、设置「记住的选择」（ui/ApprovalCards.kt PhoneGrants）；英文在 global/res/values/strings_phone_grants.xml -->
+<resources>
+    <string name="apr_g_phone_app_send_fmt">以后在 %1$s 里发送都直接做</string>
+    <string name="apr_g_phone_app_delete_fmt">以后在 %1$s 里删除都直接做</string>
+    <string name="apr_g_phone_kind_send">以后手机上发送都直接做</string>
+    <string name="apr_g_phone_kind_delete">以后手机上删除都直接做</string>
+    <string name="apr_gd_phone_app_send_fmt">以后在 %1$s 里不再发送</string>
+    <string name="apr_gd_phone_app_delete_fmt">以后在 %1$s 里不再删除</string>
+    <string name="apr_gd_phone_kind_send">以后手机上不再发送</string>
+    <string name="apr_gd_phone_kind_delete">以后手机上不再删除</string>
+</resources>

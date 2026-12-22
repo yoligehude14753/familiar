@@ -1,0 +1,18 @@
+{
+  "catalog_id": "scene-local-001",
+  "request_id": "scene-local-001-de7354d56e0b",
+  "run_id": "insrun_2dd9daca6cb1",
+  "session_id": "ses_980383aca608",
+  "status": "needs_user",
+  "error": "产物已生成，尚未按 fixture.acceptance 验收",
+  "outputs": [
+    "art_326872e0cec1"
+  ],
+  "downloaded": [
+    {
+      "artifact_id": "art_326872e0cec1",
+      "path": "~/.pam-kb-demo/runs/scene-local-001/art_326872e0cec1-ifeval_report.json",
+      "bytes": 19379
+    }
+  ]
+}

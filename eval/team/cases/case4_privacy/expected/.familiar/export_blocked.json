@@ -1,0 +1,21 @@
+{
+  "code": "bundle_blocked_sensitive",
+  "detail": "{\"files\": [{\"layer\": \"L2\", \"line\": 4, \"path\": \".familiar/sessions/sess_02.jsonl\", \"rule\": \"openai_key\"}, {\"layer\": \"L2\", \"line\": 4, \"path\": \".familiar/sessions/sess_02.jsonl\", \"rule\": \"token_assignment\"}], \"project_id\": \"prj_case4\", \"verdict\": \"block\"}",
+  "files": [
+    {
+      "layer": "L2",
+      "line": 4,
+      "path": ".familiar/sessions/sess_02.jsonl",
+      "rule": "openai_key"
+    },
+    {
+      "layer": "L2",
+      "line": 4,
+      "path": ".familiar/sessions/sess_02.jsonl",
+      "rule": "token_assignment"
+    }
+  ],
+  "project_id": "prj_case4",
+  "schema": 1,
+  "verdict": "block"
+}

@@ -1,0 +1,164 @@
+{
+ "schema_version": 1,
+ "entry": {
+  "id": "scene-video-engineer-deadlock",
+  "version": "1.0.0",
+  "name": "PCIe死锁分析仪",
+  "summary": "依据真实PCIe模型、等待关系和覆盖条件组织可复现死锁分析",
+  "market_category": "多模态",
+  "tags": [
+   "PCIe",
+   "死锁分析",
+   "验证"
+  ],
+  "icon": "network",
+  "skill_ref": "inspiration_scene_video_engineer_deadlock",
+  "source": [
+   {
+    "url": "https://github.com/alexforencich/verilog-axis/tree/48ff7a7e2ef782cf778d47910cf85835c64b1bce",
+    "license": "MIT (Copyright (c) 2014-2018 Alex Forencich)"
+   }
+  ],
+  "publish_state": "published"
+ },
+ "prerequisites": [
+  {
+   "id": "interconnect_model",
+   "type": "material",
+   "required": true,
+   "description": "真实互连RTL及其许可，模块需暴露信用或ready握手",
+   "accepts": [
+    ".v",
+    ".sv",
+    ".txt"
+   ],
+   "setup": "提供可再分发的互连RTL，PCIe项目需提供带信用流控的事务模型"
+  },
+  {
+   "id": "verification_cases",
+   "type": "material",
+   "required": true,
+   "description": "testbench、用例参数和事先写好的死锁判定",
+   "accepts": [
+    ".v",
+    ".sv",
+    ".json"
+   ],
+   "setup": "每个用例写明参数含义和预期是否死锁"
+  },
+  {
+   "id": "python",
+   "type": "runtime",
+   "required": true,
+   "description": "Python 3 标准库运行分析脚本",
+   "command": "python3",
+   "setup": "安装 Python 3.10 或更新版本"
+  },
+  {
+   "id": "iverilog",
+   "type": "runtime",
+   "required": true,
+   "description": "Icarus Verilog 编译器",
+   "command": "iverilog",
+   "setup": "安装 Icarus Verilog 12 或更新版本"
+  },
+  {
+   "id": "simulator",
+   "type": "runtime",
+   "required": true,
+   "description": "Icarus Verilog 仿真运行器",
+   "command": "vvp",
+   "setup": "随 Icarus Verilog 一起安装"
+  }
+ ],
+ "fixture": {
+  "id": "axis-credit-ring-deadlock",
+  "version": "1",
+  "prompt": "用 fixtures 里由开源 axis_fifo 和 axis_arb_mux 组成的4路由环形互连，分别仿真无流控、BUBBLE_FREE=2 和 BUBBLE_FREE=3 三个用例，从波形构建等待图，判断是否死锁并给出闭合等待环、形成周期和证据信号。",
+  "files": [
+   {
+    "path": "fixtures/rtl/axis_fifo.v",
+    "prerequisite_id": "interconnect_model",
+    "source": "https://raw.githubusercontent.com/alexforencich/verilog-axis/48ff7a7e2ef782cf778d47910cf85835c64b1bce/rtl/axis_fifo.v",
+    "license": "MIT (verilog-axis, unmodified)",
+    "public": true
+   },
+   {
+    "path": "fixtures/rtl/axis_arb_mux.v",
+    "prerequisite_id": "interconnect_model",
+    "source": "https://raw.githubusercontent.com/alexforencich/verilog-axis/48ff7a7e2ef782cf778d47910cf85835c64b1bce/rtl/axis_arb_mux.v",
+    "license": "MIT (verilog-axis, unmodified)",
+    "public": true
+   },
+   {
+    "path": "fixtures/rtl/arbiter.v",
+    "prerequisite_id": "interconnect_model",
+    "source": "https://raw.githubusercontent.com/alexforencich/verilog-axis/48ff7a7e2ef782cf778d47910cf85835c64b1bce/rtl/arbiter.v",
+    "license": "MIT (verilog-axis, unmodified)",
+    "public": true
+   },
+   {
+    "path": "fixtures/rtl/priority_encoder.v",
+    "prerequisite_id": "interconnect_model",
+    "source": "https://raw.githubusercontent.com/alexforencich/verilog-axis/48ff7a7e2ef782cf778d47910cf85835c64b1bce/rtl/priority_encoder.v",
+    "license": "MIT (verilog-axis, unmodified)",
+    "public": true
+   },
+   {
+    "path": "fixtures/rtl/COPYING.txt",
+    "prerequisite_id": "interconnect_model",
+    "source": "https://raw.githubusercontent.com/alexforencich/verilog-axis/48ff7a7e2ef782cf778d47910cf85835c64b1bce/COPYING",
+    "license": "MIT (verilog-axis license text)",
+    "public": true
+   },
+   {
+    "path": "fixtures/ring_tb.v",
+    "prerequisite_id": "verification_cases",
+    "source": "references/provenance.json",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)",
+    "public": true
+   },
+   {
+    "path": "fixtures/deadlock-cases.json",
+    "prerequisite_id": "verification_cases",
+    "source": "references/provenance.json",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)",
+    "public": true
+   }
+  ],
+  "expected": [
+   "no_flow_control 死锁，8资源等待环 r[0].arb r[1].buffer r[1].arb r[2].buffer r[2].arb r[3].buffer r[3].arb r[0].buffer，第12周期形成，注入40送达0",
+   "bubble_free2 仍死锁，同一等待环，注入36送达0",
+   "bubble_free3 无死锁，64个包全部送达"
+  ],
+  "acceptance": "脚本输出 deadlock-report.json，三个用例的 acceptance.passed 全部为 true，死锁结论与事先写好的判定一致，环上各边在形成后没有任何握手完成。",
+  "restrictions": [
+   "这是片上环形信用互连，不是PCIe协议模型",
+   "结论只覆盖这三个参数组合，不推出全参数空间安全",
+   "本地运行结果不代表 Familiar demo已验证"
+  ],
+  "estimated_seconds": 10,
+  "cost_note": "本地三次编译仿真加波形分析约3秒，脚本不调用模型，Familiar 执行时的模型费用另计。"
+ },
+ "media": {
+  "gif": "media/demo.gif",
+  "poster": "media/poster.png",
+  "source_video": "media/demo.mp4",
+  "run_id": "insrun_7e7286dddca0",
+  "recorded_at": "2026-11-04T21:32:51+08:00",
+  "recording_kind": "actual_run",
+  "public": true
+ },
+ "evidence": {
+  "run_id": "insrun_7e7286dddca0",
+  "verified": true,
+  "license_verified": true,
+  "acceptance_result": "逐项核对通过：Familiar 会话按技能说明还原 fixtures/rtl 后运行包内未改动的 deadlock_analyze.py，iverilog/vvp 实际仿真三个用例并输出 VCD；独立从 sim.log 读出注入/送达为 40/0、36/0、64/64，与 deadlock-cases.json 事先写好的预期一致；无流控与 BUBBLE_FREE=2 判为死锁，闭合等待环 8 条边、第 12 周期形成，形成后环上边 0 次握手，四个缓冲区均满 4；BUBBLE_FREE=3 判为无死锁且全部送达",
+  "run_record": "media/run.json",
+  "verified_at": "2026-11-04T23:43:05+08:00",
+  "model": [
+   "qwen3.8-flash-next-gyro-gyro-s"
+  ],
+  "execution": "隔离 Familiar Core（本分支源码，模型 qwen3.8-flash-next-gyro-gyro-s 经 heyi Qwen 直连隧道），inspiration.demo.run → agent 回合 → inspiration.demo.verify"
+ }
+}

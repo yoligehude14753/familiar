@@ -1,0 +1,54 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "dev.yoli.pam",
+      "sha256_cert_fingerprints": [
+        "B5:F5:6C:04:A0:CC:FB:DA:78:0B:04:63:FB:FE:C7:1C:8A:5C:E6:47:94:3F:4D:35:01:8C:89:80:7B:A5:39:FF",
+        "D9:A5:31:85:A5:71:24:3E:EB:A0:DD:6D:29:0D:C3:E0:5F:5B:AE:53:4E:37:E4:22:D5:86:15:DA:0A:9B:99:01"
+      ]
+    }
+  },
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "dev.yoli.pam.global",
+      "sha256_cert_fingerprints": [
+        "B5:F5:6C:04:A0:CC:FB:DA:78:0B:04:63:FB:FE:C7:1C:8A:5C:E6:47:94:3F:4D:35:01:8C:89:80:7B:A5:39:FF",
+        "D9:A5:31:85:A5:71:24:3E:EB:A0:DD:6D:29:0D:C3:E0:5F:5B:AE:53:4E:37:E4:22:D5:86:15:DA:0A:9B:99:01"
+      ]
+    }
+  },
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "app.familiar.android",
+      "sha256_cert_fingerprints": [
+        "B5:F5:6C:04:A0:CC:FB:DA:78:0B:04:63:FB:FE:C7:1C:8A:5C:E6:47:94:3F:4D:35:01:8C:89:80:7B:A5:39:FF",
+        "D9:A5:31:85:A5:71:24:3E:EB:A0:DD:6D:29:0D:C3:E0:5F:5B:AE:53:4E:37:E4:22:D5:86:15:DA:0A:9B:99:01"
+      ]
+    }
+  },
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "app.familiar.android.global",
+      "sha256_cert_fingerprints": [
+        "B5:F5:6C:04:A0:CC:FB:DA:78:0B:04:63:FB:FE:C7:1C:8A:5C:E6:47:94:3F:4D:35:01:8C:89:80:7B:A5:39:FF",
+        "D9:A5:31:85:A5:71:24:3E:EB:A0:DD:6D:29:0D:C3:E0:5F:5B:AE:53:4E:37:E4:22:D5:86:15:DA:0A:9B:99:01"
+      ]
+    }
+  }
+]

@@ -1,0 +1,636 @@
+{
+  "id": "b-037",
+  "name": "3D打印建模师",
+  "sources": [
+    {
+      "uri": "file://~/Documents/pam-wt-inspiration/inspiration/catalog/demos/sc-printable-part/output/headphone_hook.py",
+      "role": "parameter model implementation",
+      "license": "unknown; no source copied"
+    },
+    {
+      "uri": "file://~/Documents/pam-wt-inspiration/inspiration/catalog/demos/sc-printable-part/materials/request.md",
+      "role": "historical measured request, not public fixture",
+      "license": "unknown"
+    },
+    {
+      "uri": "file://~/Documents/pam-wt-inspiration/inspiration/catalog/demos/sc-printable-part/materials/reference-sketch.png",
+      "role": "historical input sketch, not copied",
+      "license": "unknown"
+    },
+    {
+      "uri": "file://~/Documents/pam-wt-inspiration/inspiration/catalog/demos/sc-printable-part/run.md",
+      "role": "historic execution record, not current evidence",
+      "license": "unknown"
+    }
+  ],
+  "interface": {
+    "cli": [
+      "--desk",
+      "--fit",
+      "--out"
+    ],
+    "python": "build(parameter_dict) returns (trimesh.Trimesh, profile)",
+    "dependencies": [
+      "numpy",
+      "trimesh"
+    ],
+    "scope": "desk-edge headphone hook only"
+  },
+  "boundaries": [
+    "No Blender or video rendering",
+    "No source or fixture redistribution",
+    "No general CAD or STEP capability inferred",
+    "Local geometry checks do not establish Familiar success or physical fit"
+  ],
+  "phase1_records": {
+    "phase1-skill-manifest.json": {
+      "id": "b-037",
+      "name": "3D打印建模师",
+      "summary": "参数化CAD源、可打印模型文件与尺寸/打印条件说明",
+      "market_category": "多模态",
+      "source_category": "建模与工程",
+      "one_job": "参数化3D打印零件建模",
+      "inputs": "尺寸、结构/场景约束、材料或目标引擎要求",
+      "outputs": "参数化CAD源、可打印模型文件与尺寸/打印条件说明",
+      "phase": "一期",
+      "target": "complete_this_phase",
+      "publish_state": "planning_only",
+      "source_ids": [
+        "灵感库·待做::sc-printable-part",
+        "灵感库·精选::sc-printable-part",
+        "scene::video-sales-cad"
+      ],
+      "validity": "retain",
+      "evidence_boundary": "已读本机verify中具体复跑和错误边界；作为方法候选保留，旧通过不等于本次重跑、当前可用或对基线有效。",
+      "source_paths": [
+        "file://~/Documents/pam-wt-inspiration/inspiration/catalog/_backlog/sc-productivity.json",
+        "file://~/Documents/pam-wt-inspiration/inspiration/catalog/demos/sc-printable-part/preview/demo.gif",
+        "file://~/Downloads/%E5%9C%BA%E6%99%AF%E6%BC%94%E7%A4%BA%E8%A7%86%E9%A2%91/%E9%94%80%E5%94%AE%E6%80%BB%E7%9B%91.mp4"
+      ],
+      "previous_display_name": "参数化3D打印零件建模"
+    },
+    "phase1-skill-contracts.json": {
+      "id": "b-037",
+      "name": "3D打印建模师",
+      "one_job": "按参数生成可编辑的3D打印零件模型",
+      "creation_strategy": "adapt",
+      "reuse_sources": [
+        "file://~/Documents/pam-wt-inspiration/inspiration/catalog/_backlog/sc-productivity.json",
+        "file://~/Documents/pam-wt-inspiration/inspiration/catalog/demos/sc-printable-part/preview/demo.gif",
+        "file://~/Downloads/%E5%9C%BA%E6%99%AF%E6%BC%94%E7%A4%BA%E8%A7%86%E9%A2%91/%E9%94%80%E5%94%AE%E6%80%BB%E7%9B%91.mp4"
+      ],
+      "package_contents": [
+        "SKILL.md：触发条件与单一工作「按参数生成可编辑的3D打印零件模型」、输入契约、停点、完整流程、交付格式及失败边界",
+        "references/work-contract.md：尺寸、结构/场景约束、材料或目标引擎要求 → 参数化CAD源、可打印模型文件与尺寸/打印条件说明；记录引用、时点和不确定项",
+        "references/acceptance.md：关键尺寸对照参数；封闭实体无明显非流形；STL与源可重新生成；制造限制明确",
+        "examples/demo/manifest.json：固定案例、素材清单、版本、期望结果与授权来源",
+        "adapters/或scripts/：只迁移该工作所需入口，配置路径/模型/账号依赖；去除样例硬编码，不重造已有工具",
+        "assets/manifest.json：逐素材记录来源/许可/用途/脱敏变换/公开状态，只有public-approved资产进入外部展示包",
+        "examples/demo/：优先引用已核准既有素材和对应expected/check；Run与Show绑定同一任务版本，不复制未授权材料"
+      ],
+      "workflow": [
+        "读取用途板型尺寸与材料",
+        "建立参数化几何",
+        "检查闭合实体和尺寸",
+        "按目标打印机导出",
+        "输出模型/参数/打印限制说明"
+      ],
+      "effect": {
+        "deliverable": "参数化CAD源、可打印模型文件与尺寸/打印条件说明",
+        "observable_acceptance": [
+          "关键尺寸对照参数",
+          "封闭实体无明显非流形",
+          "STL与源可重新生成",
+          "制造限制明确"
+        ],
+        "not_promised": [
+          "未实物打印不得称装配/耐久已通过。",
+          "现有源码/历史材料不代表本次 Familiar 集成已完成或效果已通过。"
+        ]
+      },
+      "materials": {
+        "user_inputs": [
+          {
+            "name": "尺寸、结构/场景约束、材料或目标引擎要求",
+            "format": "实际格式由所选来源/项目输入契约确定；未知处在连接准备中确认",
+            "purpose": "完成本项单一工作所需原始输入；不从用户未授权位置采集"
+          }
+        ],
+        "demo_fixture": [
+          "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/sc-printable-part/materials/reference-sketch.png",
+          "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/sc-printable-part/materials/request.md"
+        ],
+        "production": [
+          "优先复用reuse_assets中已有输入、模板与方法；按逐项transformations去标识、裁切或参数化，不默认新造素材。",
+          "核对公开再分发授权与来源归属；公开可访问不等于可下载再发布。",
+          "检查并去除姓名、账号、公司/客户标识、电话号码、地址、订单号、内部文件路径、浏览器身份、token和声音身份；私密原件不放外部页。",
+          "去标识化后复查事实/计算/画面是否仍能说明本技能效果，保留原始私密材料与公开衍生件的映射但不对外暴露。",
+          "仅缺失且无可复用素材时，再采用proposed_new_materials的候选方案；本轮不生产或发布。"
+        ],
+        "reuse_assets": [
+          {
+            "exact_source": "~/Documents/pam-wt-inspiration/inspiration/catalog/_backlog/sc-productivity.json",
+            "asset_type": "结构化数据/结果",
+            "reuse_part": "复用任务定义、结构/评分口径、可解释模板；内容数据需逐项核对",
+            "transformations": [
+              "先定位目标文件及版本",
+              "删客户/账号/环境身份；数据替换后重算并核对答案"
+            ],
+            "usage_stage": "output_template",
+            "audience": "unknown",
+            "permission_basis": "本机历史资产；作者、客户许可、外部依赖和公开授权未完整核对。",
+            "prohibited_or_unverified": "不得直接发布内部报告/日志/客户模型；不能因路径存在就声称可运行。",
+            "missing_decision": "确认可公开字段/图像/工程范围；否则只移植方法并另选可公开素材。"
+          },
+          {
+            "exact_source": "~/Downloads/场景演示视频/销售总监.mp4",
+            "asset_type": "剧情演示原片",
+            "reuse_part": "只复用该场景的任务目标/输入执行输出关系，不把画面里显示的数字当真实工程数据",
+            "transformations": [
+              "用成片清单定位片段；若只作内部参考不复制原片，公开素材另核权利"
+            ],
+            "usage_stage": "method_reference",
+            "audience": "private",
+            "permission_basis": "用户提供的本机剧情演示；未确认对外视频再发布和人物/声音权利。",
+            "prohibited_or_unverified": "不得作为Run demo输入数据或Show a demo实际执行录屏；不得复制人物脸/音色。",
+            "missing_decision": "是否可公开引用原片片段；默认只内部参考。"
+          },
+          {
+            "exact_source": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/sc-printable-part/materials/reference-sketch.png",
+            "asset_type": "图像/动图",
+            "reuse_part": "复用该历史案例已有输入；先核内容与授权后作为demo材料或输入格式参考",
+            "transformations": [
+              "逐文件检查是否原创/合成/真实客户或个人材料",
+              "保留结构，替换标识符与敏感段落；数值替换时重算所有golden结果"
+            ],
+            "usage_stage": "demo_fixture",
+            "audience": "unknown",
+            "permission_basis": "历史案例文件已定位；未确认原作者授权、个人同意或是否确为合成数据。",
+            "prohibited_or_unverified": "未经去标识与可公开确认不可随外部页面下载；学校样式/录音/人像等还需版权或同意。",
+            "missing_decision": "核定本文件能否公开；不能则只复用格式和方法。"
+          },
+          {
+            "exact_source": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/sc-printable-part/materials/request.md",
+            "asset_type": "说明/文本材料",
+            "reuse_part": "复用该历史案例已有输入；先核内容与授权后作为demo材料或输入格式参考",
+            "transformations": [
+              "逐文件检查是否原创/合成/真实客户或个人材料",
+              "保留结构，替换标识符与敏感段落；数值替换时重算所有golden结果"
+            ],
+            "usage_stage": "demo_fixture",
+            "audience": "unknown",
+            "permission_basis": "历史案例文件已定位；未确认原作者授权、个人同意或是否确为合成数据。",
+            "prohibited_or_unverified": "未经去标识与可公开确认不可随外部页面下载；学校样式/录音/人像等还需版权或同意。",
+            "missing_decision": "核定本文件能否公开；不能则只复用格式和方法。"
+          },
+          {
+            "exact_source": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/sc-printable-part/output/check.py",
+            "asset_type": "执行脚本",
+            "reuse_part": "复用结果结构、计算/评分/排版模板；不把固定样例脚本原样当泛化技能",
+            "transformations": [
+              "检查样例硬编码与数据耦合",
+              "以复用输入重算验证；与输入一并去标识后再决定公开"
+            ],
+            "usage_stage": "output_template",
+            "audience": "unknown",
+            "permission_basis": "历史输出/脚本已定位；历史复核仅证明当时案例记录，不保证新任务可复用。",
+            "prohibited_or_unverified": "不得用固定ID/答案脚本的重跑冒充模型对新材料完成任务；客户数据不可原样公开。",
+            "missing_decision": "确定通用化边界与允许公开的输出字段/截图。"
+          },
+          {
+            "exact_source": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/sc-printable-part/output/compare.png",
+            "asset_type": "图像/动图",
+            "reuse_part": "复用结果结构、计算/评分/排版模板；不把固定样例脚本原样当泛化技能",
+            "transformations": [
+              "检查样例硬编码与数据耦合",
+              "以复用输入重算验证；与输入一并去标识后再决定公开"
+            ],
+            "usage_stage": "output_template",
+            "audience": "unknown",
+            "permission_basis": "历史输出/脚本已定位；历史复核仅证明当时案例记录，不保证新任务可复用。",
+            "prohibited_or_unverified": "不得用固定ID/答案脚本的重跑冒充模型对新材料完成任务；客户数据不可原样公开。",
+            "missing_decision": "确定通用化边界与允许公开的输出字段/截图。"
+          },
+          {
+            "exact_source": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/sc-printable-part/output/dimensions.md",
+            "asset_type": "说明/文本材料",
+            "reuse_part": "复用结果结构、计算/评分/排版模板；不把固定样例脚本原样当泛化技能",
+            "transformations": [
+              "检查样例硬编码与数据耦合",
+              "以复用输入重算验证；与输入一并去标识后再决定公开"
+            ],
+            "usage_stage": "output_template",
+            "audience": "unknown",
+            "permission_basis": "历史输出/脚本已定位；历史复核仅证明当时案例记录，不保证新任务可复用。",
+            "prohibited_or_unverified": "不得用固定ID/答案脚本的重跑冒充模型对新材料完成任务；客户数据不可原样公开。",
+            "missing_decision": "确定通用化边界与允许公开的输出字段/截图。"
+          },
+          {
+            "exact_source": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/sc-printable-part/output/headphone_hook.py",
+            "asset_type": "执行脚本",
+            "reuse_part": "复用结果结构、计算/评分/排版模板；不把固定样例脚本原样当泛化技能",
+            "transformations": [
+              "检查样例硬编码与数据耦合",
+              "以复用输入重算验证；与输入一并去标识后再决定公开"
+            ],
+            "usage_stage": "output_template",
+            "audience": "unknown",
+            "permission_basis": "历史输出/脚本已定位；历史复核仅证明当时案例记录，不保证新任务可复用。",
+            "prohibited_or_unverified": "不得用固定ID/答案脚本的重跑冒充模型对新材料完成任务；客户数据不可原样公开。",
+            "missing_decision": "确定通用化边界与允许公开的输出字段/截图。"
+          },
+          {
+            "exact_source": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/sc-printable-part/quality.md",
+            "asset_type": "历史复核/重跑记录",
+            "reuse_part": "复用验收项、输入/输出对照和运行命令，不把它当当前验收",
+            "transformations": [
+              "提取可观察验收项并记录对应版本",
+              "所有旧绝对路径/环境/账号信息转为配置或删去"
+            ],
+            "usage_stage": "method_reference",
+            "audience": "unknown",
+            "permission_basis": "历史文档可读；对外公开前检查内部路径和素材来源。",
+            "prohibited_or_unverified": "原文“通过”不自动成为 Familiar 当前端到端通过。",
+            "missing_decision": "确认可公开摘录范围。"
+          },
+          {
+            "exact_source": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/sc-printable-part/verify.md",
+            "asset_type": "历史复核/重跑记录",
+            "reuse_part": "复用验收项、输入/输出对照和运行命令，不把它当当前验收",
+            "transformations": [
+              "提取可观察验收项并记录对应版本",
+              "所有旧绝对路径/环境/账号信息转为配置或删去"
+            ],
+            "usage_stage": "method_reference",
+            "audience": "unknown",
+            "permission_basis": "历史文档可读；对外公开前检查内部路径和素材来源。",
+            "prohibited_or_unverified": "原文“通过”不自动成为 Familiar 当前端到端通过。",
+            "missing_decision": "确认可公开摘录范围。"
+          },
+          {
+            "exact_source": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/sc-printable-part/run.md",
+            "asset_type": "历史复核/重跑记录",
+            "reuse_part": "复用验收项、输入/输出对照和运行命令，不把它当当前验收",
+            "transformations": [
+              "提取可观察验收项并记录对应版本",
+              "所有旧绝对路径/环境/账号信息转为配置或删去"
+            ],
+            "usage_stage": "method_reference",
+            "audience": "unknown",
+            "permission_basis": "历史文档可读；对外公开前检查内部路径和素材来源。",
+            "prohibited_or_unverified": "原文“通过”不自动成为 Familiar 当前端到端通过。",
+            "missing_decision": "确认可公开摘录范围。"
+          },
+          {
+            "exact_source": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/sc-printable-part/preview/demo.gif",
+            "asset_type": "已有GIF预览",
+            "reuse_part": "可优先复用为Show a demo候选，必须核对是否真实录屏、是否对应当前任务/输出",
+            "transformations": [
+              "查看连续内容及原始录屏来源",
+              "检查是否由静态图片/模板动画生成；不是实际运行则仅作示意",
+              "去标识并对齐当前技能版本"
+            ],
+            "usage_stage": "show_demo",
+            "audience": "unknown",
+            "permission_basis": "文件存在；未在本轮观看并确认真实运行录像与可公开许可。",
+            "prohibited_or_unverified": "不能把poster转GIF或效果动画标成运行录屏；不能因旧verified绕过来源审核。",
+            "missing_decision": "是否有原始真实屏幕录像，是否允许公开；没有则后续实际执行后录制。"
+          }
+        ],
+        "proposed_new_materials": {
+          "status": "仅作无可复用素材时的候选，需用户确认后才能生产",
+          "candidates": [
+            "原创小型理线夹尺寸草图、PLA材料与0.4喷嘴参数；另含无法打印薄壁例"
+          ]
+        },
+        "available_example_formats": [
+          ".md",
+          ".png"
+        ]
+      },
+      "demo": {
+        "run_scenario": "优先加载materials.reuse_assets中已获准公开的demo_fixture，在隔离会话按workflow完成；没有可用且可公开输入时禁用Run，显示待准备。",
+        "expected_output": "参数化CAD源、可打印模型文件与尺寸/打印条件说明",
+        "recording_plan": "先审核可复用历史preview/demo.gif是否有原始连续运行录像、是否符合本技能当前版本与公开许可；可用则裁切/去标识后Show。否则先完成材料和接入，实际Run通过本项验收后录屏，保存原始录像再转GIF；本轮不新制。",
+        "show_release_gate": [
+          "来源许可与可公开范围确认",
+          "已完成去标识且复查无个人/客户身份",
+          "是对应版本实际执行录屏，不是剧情或模板动画",
+          "Run使用的demo输入、任务和期望产出可追溯",
+          "没有敏感账号/支付/桌面通知泄露"
+        ],
+        "run_release_gate": [
+          "该项必备材料和连接已满足",
+          "固定demo样例可重置且不会改真实用户数据",
+          "该项observable_acceptance全部可检查",
+          "需要研究关的项已通过最小可行性验证",
+          "产生外部写入/付费动作时已有独立确认点和允许的演示方式"
+        ]
+      },
+      "readiness": "needs_fixture",
+      "blockers": [
+        "存在历史demo目录仅供复用；需核对input/output/脚本当前完整性，并在 Familiar 目标路由重跑",
+        "外部网页面向公众：每个输入、输出、图片、声音与GIF必须先完成许可和去标识审核；未知状态不能公开。"
+      ],
+      "shared_execution_package": "文件读写、模型调用、工具连接、文档/网页渲染使用 Familiar 内置能力；技能只保存本项可复用工作法、模板与验收。",
+      "previous_display_name": "参数化3D打印零件建模"
+    },
+    "phase1-prerequisites.json": {
+      "connections": [],
+      "runtime": [
+        "参数化CAD建模工具链；确切引擎按现有源锁定",
+        "STEP/STL/GLB导出与几何检查",
+        "查看器/打印约束验证"
+      ],
+      "execution_location": "mac",
+      "demo_mode": "fixture_local",
+      "development_actions": [
+        "准备尺寸、坐标、材料及制造约束明确的夹具",
+        "验证可编辑源、几何封闭性和导出格式",
+        "录屏改一个尺寸并重建；切片或几何检查不冒充实物验证"
+      ],
+      "id": "b-037",
+      "name": "3D打印建模师",
+      "materials": [
+        "尺寸、结构/场景约束、材料或目标引擎要求",
+        "预置示例必须与个人真实材料分离，固定预期输出：参数化CAD源、可打印模型文件与尺寸/打印条件说明"
+      ],
+      "gif": {
+        "status": "historical_available",
+        "path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/sc-printable-part/preview/demo.gif",
+        "alternatives": [],
+        "verification": "仅核对文件存在和来源映射；尚未连续审看，也未确认是实际运行录屏而非成品动效/截图拼接。发布前必须审片。"
+      },
+      "blockers": [],
+      "source_refs": [
+        "file://~/Documents/pam-wt-inspiration/inspiration/catalog/_backlog/sc-productivity.json",
+        "file://~/Documents/pam-wt-inspiration/inspiration/catalog/demos/sc-printable-part/preview/demo.gif",
+        "file://~/Downloads/%E5%9C%BA%E6%99%AF%E6%BC%94%E7%A4%BA%E8%A7%86%E9%A2%91/%E9%94%80%E5%94%AE%E6%80%BB%E7%9B%91.mp4"
+      ],
+      "requirement_state": "planning_only",
+      "demo_recording_plan": {
+        "fixture": "优先从material_reuse_records准确源选择可复用材料/片段，按许可和保密要求处理；缺失先列待补，不自动生造样例。",
+        "capture": "录制准备完成→提交Run a demo→真实关键操作→结果打开；保持可辨识，不用伪造进度或成品动画代替。",
+        "publish_gate": "同版本技能与复用材料实跑通过、结果核对、去标识化、代码与模板/人物音色/示例片分别核权、连续看听后才能公开Show a demo。",
+        "gif_delivery": "每条独立小图标和运行GIF；GIF不是执行入口，悬停/点击只播放，停止/离开停止播放。"
+      },
+      "material_reuse_records": [
+        {
+          "source": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/sc-printable-part/materials/reference-sketch.png",
+          "file_role": "input",
+          "reusable_part": "完整文件；保持原材料的行列、时序或文档层级",
+          "purpose": "作为「参数化3D打印零件建模」的Run a demo真实输入",
+          "change_scope": "只进行经过确认的去标识化、显示适配及必要账号链接替换；不擅改任务逻辑/公式/正确答案/时序/原结论",
+          "permission": "unknown",
+          "permission_basis": "本机历史素材；文件存在及用户同意公开demo不替代客户/第三方授权。当前未逐件证明可公开再分发。",
+          "redaction_needed": [
+            "逐页/逐帧核姓名、客户、联系人、账号、地址和标志；文字替换与截图遮挡保持一致；人物/声音/音乐无明确许可不公开，先取得授权或列待替换"
+          ],
+          "transformation": "逐页/逐帧核姓名、客户、联系人、账号、地址和标志；文字替换与截图遮挡保持一致；人物/声音/音乐无明确许可不公开，先取得授权或列待替换",
+          "runtime_input_usage": "将该文件副本挂到本条Run a demo材料槽，按原run/verify约定提供给技能；不输入用户的真实生产目录",
+          "expected_result": "对照本条工作交付：参数化CAD源、可打印模型文件与尺寸/打印条件说明；输入替换后按verify规则检查，不机械要求文本逐字相同",
+          "usage_steps": [
+            "先读同目录entry/run/verify确认该文件角色",
+            "核权、去标识化并建立替换对照",
+            "加入受控示例材料包；原件不修改",
+            "运行同一工作并核对具体结果后录屏"
+          ],
+          "unknowns": [
+            "是否含真实个人/客户数据及第三方素材权属待核；未核清不发布"
+          ],
+          "existence_checked": true
+        },
+        {
+          "source": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/sc-printable-part/materials/request.md",
+          "file_role": "input",
+          "reusable_part": "文件内材料/条件段；开头定位：# 想打印一个桌边耳机挂钩 / 我在家办公，书桌右边没有地方挂头戴耳机，每天都扔在键盘上。桌子是租的，不能打孔，也不想贴胶。想自己打一个夹在桌边的挂钩。我会写代码，但不会用建模软件。 / ## 量好的尺寸",
+          "purpose": "作为「参数化3D打印零件建模」的Run a demo真实输入",
+          "change_scope": "只进行经过确认的去标识化、显示适配及必要账号链接替换；不擅改任务逻辑/公式/正确答案/时序/原结论",
+          "permission": "unknown",
+          "permission_basis": "本机历史素材；文件存在及用户同意公开demo不替代客户/第三方授权。当前未逐件证明可公开再分发。",
+          "redaction_needed": [
+            "逐页/逐帧核姓名、客户、联系人、账号、地址和标志；文字替换与截图遮挡保持一致；人物/声音/音乐无明确许可不公开，先取得授权或列待替换"
+          ],
+          "transformation": "逐页/逐帧核姓名、客户、联系人、账号、地址和标志；文字替换与截图遮挡保持一致；人物/声音/音乐无明确许可不公开，先取得授权或列待替换",
+          "runtime_input_usage": "将该文件副本挂到本条Run a demo材料槽，按原run/verify约定提供给技能；不输入用户的真实生产目录",
+          "expected_result": "对照本条工作交付：参数化CAD源、可打印模型文件与尺寸/打印条件说明；输入替换后按verify规则检查，不机械要求文本逐字相同",
+          "usage_steps": [
+            "先读同目录entry/run/verify确认该文件角色",
+            "核权、去标识化并建立替换对照",
+            "加入受控示例材料包；原件不修改",
+            "运行同一工作并核对具体结果后录屏"
+          ],
+          "unknowns": [
+            "是否含真实个人/客户数据及第三方素材权属待核；未核清不发布"
+          ],
+          "existence_checked": true
+        },
+        {
+          "source": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/sc-printable-part/output/compare.png",
+          "file_role": "reference_output",
+          "reusable_part": "完整文件；保持原材料的行列、时序或文档层级",
+          "purpose": "作为「参数化3D打印零件建模」的历史输出对照，不能直接冒充新运行结果",
+          "change_scope": "只进行经过确认的去标识化、显示适配及必要账号链接替换；不擅改任务逻辑/公式/正确答案/时序/原结论",
+          "permission": "unknown",
+          "permission_basis": "本机历史素材；文件存在及用户同意公开demo不替代客户/第三方授权。当前未逐件证明可公开再分发。",
+          "redaction_needed": [
+            "逐页/逐帧核姓名、客户、联系人、账号、地址和标志；文字替换与截图遮挡保持一致；人物/声音/音乐无明确许可不公开，先取得授权或列待替换"
+          ],
+          "transformation": "逐页/逐帧核姓名、客户、联系人、账号、地址和标志；文字替换与截图遮挡保持一致；人物/声音/音乐无明确许可不公开，先取得授权或列待替换",
+          "runtime_input_usage": "只作基线比较/人工验收；新运行结果必须产生于本次输出目录",
+          "expected_result": "对照本条工作交付：参数化CAD源、可打印模型文件与尺寸/打印条件说明；输入替换后按verify规则检查，不机械要求文本逐字相同",
+          "usage_steps": [
+            "先读同目录entry/run/verify确认该文件角色",
+            "核权、去标识化并建立替换对照",
+            "加入受控示例材料包；原件不修改",
+            "运行同一工作并核对具体结果后录屏"
+          ],
+          "unknowns": [
+            "是否含真实个人/客户数据及第三方素材权属待核；未核清不发布"
+          ],
+          "existence_checked": true
+        }
+      ],
+      "material_policy": "先复用公开项目中已获许可的资产与用户旧材料；旧材料需去标识化并核第三方许可；缺素材先列缺口，不默认重新生成。",
+      "public_demo_requirements": [
+        "外部网页为对外展示；卡片和Show Demo不能暴露私有输入/客户信息",
+        "公开录屏与Run demo材料需单独确认是否允许下载/复制",
+        "小Lin式项目仅借用获许可的工作流/模板；不默认复用或克隆小Lin本人形象/音色/成片",
+        "外部公开页登录后可Run demo；不将私有客户素材或账号凭据自动作为公开示例输入。"
+      ],
+      "method_reference_records": [
+        {
+          "source": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/sc-printable-part",
+          "source_record": "灵感库·精选::sc-printable-part",
+          "reusable_part": {
+            "materials": [
+              "reference-sketch.png",
+              "request.md",
+              "vendor"
+            ],
+            "output": [
+              "_scripts",
+              "check.py",
+              "compare.png",
+              "dimensions.md",
+              "headphone_hook.py",
+              "hook_t18.stl",
+              "hook_t25.stl",
+              "hook_t40.stl",
+              "print-settings.md",
+              "profile.png"
+            ],
+            "generalize/input": [
+              "chat.md",
+              "note-ocr.txt"
+            ],
+            "generalize/output": [
+              "cable_clip.py",
+              "check.py",
+              "clip_c10.0.stl",
+              "clip_c7.0.stl",
+              "clip_c8.2.stl",
+              "dimensions.md",
+              "plate_x12.stl",
+              "print-settings.md",
+              "profile.png",
+              "render.py"
+            ]
+          },
+          "purpose": "优先复用已有输入材料、执行脚本与历史成品；预览GIF只作Show Demo待审素材",
+          "change_scope": "保留流程、公式/逻辑、时间线与可编辑源；仅替换经确认的姓名、客户、账号、标志和其他可识别信息，不擅改结论/数字口径",
+          "permission": "unknown",
+          "permission_basis": "本机材料存在不证明具备对外再分发许可；用户同意公开demo仍须核清第三方素材/客户材料权属",
+          "redaction_needed": [
+            "核查真实个人/客户/商业信息并去标识化",
+            "核查截图账号、浏览器地址、路径、通知、密钥和账户余额",
+            "原音/人脸/标志如无使用许可，替换为获授权素材；不得未经许可克隆"
+          ],
+          "usage_steps": [
+            "读已有entry/run/verify确定素材与成品对应关系",
+            "确认权属与哪些字段允许替换，未知先问",
+            "在副本中做必要脱敏且保持任务难度和验收口径",
+            "Run demo实际执行并核对结果",
+            "连续审看录屏后再导出适合公开页的GIF"
+          ],
+          "unknowns": [
+            "原素材是否全为虚构/自有尚未逐件审计",
+            "能否公开分发该输入、源文件、音视频和预览GIF待确认"
+          ]
+        }
+      ],
+      "specific_material_files": [
+        {
+          "source": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/sc-printable-part/materials/reference-sketch.png",
+          "file_role": "input",
+          "reusable_part": "完整文件；保持原材料的行列、时序或文档层级",
+          "purpose": "作为「参数化3D打印零件建模」的Run a demo真实输入",
+          "change_scope": "只进行经过确认的去标识化、显示适配及必要账号链接替换；不擅改任务逻辑/公式/正确答案/时序/原结论",
+          "permission": "unknown",
+          "permission_basis": "本机历史素材；文件存在及用户同意公开demo不替代客户/第三方授权。当前未逐件证明可公开再分发。",
+          "redaction_needed": [
+            "逐页/逐帧核姓名、客户、联系人、账号、地址和标志；文字替换与截图遮挡保持一致；人物/声音/音乐无明确许可不公开，先取得授权或列待替换"
+          ],
+          "transformation": "逐页/逐帧核姓名、客户、联系人、账号、地址和标志；文字替换与截图遮挡保持一致；人物/声音/音乐无明确许可不公开，先取得授权或列待替换",
+          "runtime_input_usage": "将该文件副本挂到本条Run a demo材料槽，按原run/verify约定提供给技能；不输入用户的真实生产目录",
+          "expected_result": "对照本条工作交付：参数化CAD源、可打印模型文件与尺寸/打印条件说明；输入替换后按verify规则检查，不机械要求文本逐字相同",
+          "usage_steps": [
+            "先读同目录entry/run/verify确认该文件角色",
+            "核权、去标识化并建立替换对照",
+            "加入受控示例材料包；原件不修改",
+            "运行同一工作并核对具体结果后录屏"
+          ],
+          "unknowns": [
+            "是否含真实个人/客户数据及第三方素材权属待核；未核清不发布"
+          ],
+          "existence_checked": true
+        },
+        {
+          "source": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/sc-printable-part/materials/request.md",
+          "file_role": "input",
+          "reusable_part": "文件内材料/条件段；开头定位：# 想打印一个桌边耳机挂钩 / 我在家办公，书桌右边没有地方挂头戴耳机，每天都扔在键盘上。桌子是租的，不能打孔，也不想贴胶。想自己打一个夹在桌边的挂钩。我会写代码，但不会用建模软件。 / ## 量好的尺寸",
+          "purpose": "作为「参数化3D打印零件建模」的Run a demo真实输入",
+          "change_scope": "只进行经过确认的去标识化、显示适配及必要账号链接替换；不擅改任务逻辑/公式/正确答案/时序/原结论",
+          "permission": "unknown",
+          "permission_basis": "本机历史素材；文件存在及用户同意公开demo不替代客户/第三方授权。当前未逐件证明可公开再分发。",
+          "redaction_needed": [
+            "逐页/逐帧核姓名、客户、联系人、账号、地址和标志；文字替换与截图遮挡保持一致；人物/声音/音乐无明确许可不公开，先取得授权或列待替换"
+          ],
+          "transformation": "逐页/逐帧核姓名、客户、联系人、账号、地址和标志；文字替换与截图遮挡保持一致；人物/声音/音乐无明确许可不公开，先取得授权或列待替换",
+          "runtime_input_usage": "将该文件副本挂到本条Run a demo材料槽，按原run/verify约定提供给技能；不输入用户的真实生产目录",
+          "expected_result": "对照本条工作交付：参数化CAD源、可打印模型文件与尺寸/打印条件说明；输入替换后按verify规则检查，不机械要求文本逐字相同",
+          "usage_steps": [
+            "先读同目录entry/run/verify确认该文件角色",
+            "核权、去标识化并建立替换对照",
+            "加入受控示例材料包；原件不修改",
+            "运行同一工作并核对具体结果后录屏"
+          ],
+          "unknowns": [
+            "是否含真实个人/客户数据及第三方素材权属待核；未核清不发布"
+          ],
+          "existence_checked": true
+        },
+        {
+          "source": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/sc-printable-part/output/compare.png",
+          "file_role": "reference_output",
+          "reusable_part": "完整文件；保持原材料的行列、时序或文档层级",
+          "purpose": "作为「参数化3D打印零件建模」的历史输出对照，不能直接冒充新运行结果",
+          "change_scope": "只进行经过确认的去标识化、显示适配及必要账号链接替换；不擅改任务逻辑/公式/正确答案/时序/原结论",
+          "permission": "unknown",
+          "permission_basis": "本机历史素材；文件存在及用户同意公开demo不替代客户/第三方授权。当前未逐件证明可公开再分发。",
+          "redaction_needed": [
+            "逐页/逐帧核姓名、客户、联系人、账号、地址和标志；文字替换与截图遮挡保持一致；人物/声音/音乐无明确许可不公开，先取得授权或列待替换"
+          ],
+          "transformation": "逐页/逐帧核姓名、客户、联系人、账号、地址和标志；文字替换与截图遮挡保持一致；人物/声音/音乐无明确许可不公开，先取得授权或列待替换",
+          "runtime_input_usage": "只作基线比较/人工验收；新运行结果必须产生于本次输出目录",
+          "expected_result": "对照本条工作交付：参数化CAD源、可打印模型文件与尺寸/打印条件说明；输入替换后按verify规则检查，不机械要求文本逐字相同",
+          "usage_steps": [
+            "先读同目录entry/run/verify确认该文件角色",
+            "核权、去标识化并建立替换对照",
+            "加入受控示例材料包；原件不修改",
+            "运行同一工作并核对具体结果后录屏"
+          ],
+          "unknowns": [
+            "是否含真实个人/客户数据及第三方素材权属待核；未核清不发布"
+          ],
+          "existence_checked": true
+        }
+      ],
+      "material_gaps": [],
+      "completion_required_in_phase1": true,
+      "phase1_required_work": [
+        {
+          "type": "materials",
+          "action": "按specific_material_files复用真实材料；material_gaps逐项补齐，权属不明先确认",
+          "acceptance": "每条可下载或可挂载的公开示例输入、版本对应的输出检查表，不以方法链接代替材料"
+        },
+        {
+          "type": "execution",
+          "action": "完成该条全部connections/runtime准备与真实执行封装；not_ready只是当前规划事实，不允许作为一期交付状态",
+          "acceptance": "在Mac内置网页、外部公开登录页和Android可发起同一任务，真实结果读回；失败有明确原因，成功须满足本条输出契约"
+        },
+        {
+          "type": "demo",
+          "action": "使用上述真实材料录制同版本运行，去标识化并核素材许可",
+          "acceptance": "Show a demo播放真实可辨GIF；Run a demo使用同材料重新执行；三个动作的结果互不冒充"
+        }
+      ],
+      "product_terms": {
+        "item": "灵感",
+        "added_items": "我的灵感"
+      },
+      "previous_display_name": "参数化3D打印零件建模"
+    },
+    "phase1-display-names.json": {
+      "id": "b-037",
+      "old_name": "参数化3D打印零件建模",
+      "name": "3D打印建模师"
+    }
+  },
+  "phase1_record_sources": {
+    "phase1-skill-manifest.json": "file://~/Documents/familiar-capability-research/additional-review/phase1-skill-manifest.json",
+    "phase1-skill-contracts.json": "file://~/Documents/familiar-capability-research/additional-review/phase1-skill-contracts.json",
+    "phase1-prerequisites.json": "file://~/Documents/familiar-capability-research/additional-review/phase1-prerequisites.json",
+    "phase1-display-names.json": "file://~/Documents/familiar-capability-research/additional-review/phase1-display-names.json"
+  }
+}

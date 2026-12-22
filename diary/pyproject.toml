@@ -1,0 +1,27 @@
+[project]
+name = "agent-diary"
+version = "0.1.0"
+description = "Agent 日记模块：按天从聊天记录生成 agent 视角日记，接口对齐 Today /v1/diaries"
+requires-python = ">=3.12"
+dependencies = [
+    "aiohttp==3.13.2",
+    "httpx==0.28.1",
+]
+
+[project.scripts]
+agent-diary = "agent_diary.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.9.26,<0.10.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest==8.4.2",
+    "pytest-asyncio==1.2.0",
+    "pytest-aiohttp==1.1.0",
+]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]

@@ -1,0 +1,148 @@
+{
+  "schema_version": "source-review-v1",
+  "catalog_id": "b-286",
+  "display_name": "销售经营分析师",
+  "review_date": "2026-11-04",
+  "scope": "source research only",
+  "status": "historical_fixture_confirmed_license_known_demo_gif_not_accepted",
+  "frozen_records": {
+    "root": "~/Documents/familiar-capability-research/additional-review",
+    "development_batch": "development-batches.json#/batches/生产力",
+    "manifest": "phase1-skill-manifest.json#/skills[id=b-286]",
+    "contract": "phase1-skill-contracts.json#/skills[id=b-286]",
+    "prerequisites": "phase1-prerequisites.json#/skills[id=b-286]",
+    "display_names": "phase1-display-names.json#/names[id=b-286]",
+    "read_all_corresponding_entries": true,
+    "contract_job": "从销售明细计算经营变化并解释数据支持的原因",
+    "creation_strategy": "adapt"
+  },
+  "historical_demo": {
+    "root": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-shop-sales-analysis",
+    "source_record": "灵感库·精选::b2-shop-sales-analysis",
+    "provenance": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-shop-sales-analysis/provenance.md",
+    "provenance_sha256": "b6e35c808b54a41f19d4d942b1aa91fbf2be22cef61263d696d5cf8940172b02",
+    "actual_inputs": [
+      {
+        "path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-shop-sales-analysis/materials/orders_2024-10_2026-09.csv",
+        "sha256": "b5a60906abcae4be595043fcf34c6bf6295403e18ce6eb869cd8a8306e017c2b",
+        "bytes": 223122,
+        "role": "24-month order line input"
+      },
+      {
+        "path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-shop-sales-analysis/materials/products.csv",
+        "sha256": "d122deae2e86cd022caeb8decf55104fe3d903cd52a2aee5b6a1d68564dd4dc4",
+        "bytes": 771,
+        "role": "product and launch-date input"
+      },
+      {
+        "path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-shop-sales-analysis/materials/shop_notes.md",
+        "sha256": "fa76f2fc5af5bc8f63cfacc92f8f26c446ba379e158561a00cdc20deea9acb7d",
+        "bytes": 1842,
+        "role": "store scope, data limitations and analysis questions"
+      }
+    ],
+    "historical_run": {
+      "path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-shop-sales-analysis/run.md",
+      "sha256": "230f7558c8c2f478d48e27fb659234fee525ff08ec58b0b475f04f081a477e50",
+      "date": "2026-11-01",
+      "entrypoint": "bash ~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-shop-sales-analysis/output/_scripts/run_all.sh",
+      "reported_replay_time": "about 16 seconds",
+      "reported_run_time": "about 14 minutes including layout revisions",
+      "result": "Historical run record says calculations came from the materials, with no answer_key passed to the generation step"
+    },
+    "historical_verification": {
+      "path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-shop-sales-analysis/verify.md",
+      "sha256": "f0aadea12cce64826e0a9373ad84fdc8948a0dff4a5ffedc9edc19fb0ee2efdf",
+      "date": "2026-11-01",
+      "claim": "Verifier independently recalculated the CSV and reported 15 expected checks passed. This is historical evidence, not current Familiar acceptance"
+    },
+    "historical_outputs": [
+      {
+        "path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-shop-sales-analysis/output/经营分析报告.docx",
+        "sha256": "e767fdc64145ec06da204c7d8aff5929bf5bd49565d2a00c2135c3205501223a"
+      },
+      {
+        "path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-shop-sales-analysis/output/经营分析报告.pdf",
+        "sha256": "b618039a9743ec20bc1dbdb3f721bf8de8cbb9ebbac2c8db5fe38c873c92f9fb"
+      },
+      {
+        "path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-shop-sales-analysis/output/计算底表.xlsx",
+        "sha256": "440c6ca9cfceb959245fda0afce9023045922ff5a8ed74f6662d17fe88d1996b"
+      },
+      {
+        "path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-shop-sales-analysis/output/check.md",
+        "sha256": "acd4533307a39491c9e9b381c0a76ee21c136d578e4cd0da8da75db673c8e33b"
+      }
+    ],
+    "provenance_facts": [
+      "_make_materials.py declares a fixed seed 20261008; the shop and values are fictional and self-authored",
+      "Provenance says CSV rows, product list and notes are self-made and externally reusable",
+      "Generator source models seasonality and channel shifts rather than copying an external shop dataset"
+    ],
+    "historical_demo_media": {
+      "path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-shop-sales-analysis/preview/demo.gif",
+      "sha256": "8dfe4970ac00b062b6fc8f686331cc5546c27529b49c57d326fb18a37ef9e347",
+      "size_bytes": 215328,
+      "status": "not accepted as run recording",
+      "evidence": "make_preview.py renders pages and charts from finished outputs into frames; no raw screen recording provenance found. Prerequisite record also says not continuously reviewed and not verified as actual execution capture"
+    }
+  },
+  "actual_input_output_inspection": {
+    "method": "Isolated Python -I CSV and ZIP/XML reading, no formula recalculation or render",
+    "orders": "3117 rows inspected with nine fields including order ID, date, product, variant, unit price, quantity, region, channel and refund amount",
+    "products": "16 product/variant rows, last row is a new product launched 2026-06-01",
+    "workbook": "Nine sheets opened: 清洗后明细, 清洗记录, 月度, 季度同比, 商品排名, 地区, 渠道, 退款, 报告引用. Cached cleaning rows show 3117 raw, 42 duplicates, 2 test lines and 3073 cleaned. This is stored output inspection, not a rerun",
+    "docx_pdf_limit": "DOCX/PDF byte hashes collected but their pages were not newly rendered/read in this review; output/check and historical run/verify were read as text. Do not describe this as a new visual report acceptance"
+  },
+  "reuse_scope_and_license": {
+    "fixture_license": "Provenance expressly marks the three fixture inputs self-authored and may be shown publicly; generator is self-authored. No third-party dataset license is involved for those files",
+    "output_and_script_rights": "Historical output, code, font/rendering and any other files remain governed by their own provenance/dependencies; do not assume the fixture's permission automatically licenses every artifact",
+    "public_scope_now": "Historical input fixtures may be used as the preferred demo fixture after exact-copy validation; output files are private historical comparison/reference, not current results",
+    "redaction": "Provenance says no names, phones, addresses, ID or real platform order identifiers. Still inspect public export paths and report screenshots before redistribution",
+    "third_party_method_references": "WorkBuddy, proprietary Anthropic xlsx skill and web references were not copied into the data. Their text is not included for redistribution"
+  },
+  "read_files": [
+    {"path":"~/Documents/familiar-capability-research/additional-review/development-batches.json","sha256":"653268535a4818ed0efe9b1a4a4a2468fe835ed6c0154ea92bd8daecd33f4869","read_scope":"production batch membership"},
+    {"path":"~/Documents/familiar-capability-research/PHASE1_PRODUCT_PLAN.md","sha256":"b01db654580663f23741bdb0c03dc0bf25aea72f8219fef83dec9abbe701ed40","read_scope":"materials reuse and license requirements"},
+    {"path":"~/Documents/familiar-capability-research/PHASE1_ENGINEERING_PLAN.md","sha256":"d85db04942d1bf6cc9b38356c926787ae309253496a778e0cd9d4b690597946e","read_scope":"source/package and current engine boundaries"},
+    {"path":"~/Documents/familiar-capability-research/additional-review/phase1-skill-manifest.json","sha256":"33a7980168625a373d6c9ad180f4d30494cb2b6f2087f010ee875c77aa51aeff","read_scope":"b-286 full entry"},
+    {"path":"~/Documents/familiar-capability-research/additional-review/phase1-skill-contracts.json","sha256":"2d5af3f46ec8268297344d5eff55e21f9501965c47bfe0c01854d33ddf1f6478","read_scope":"b-286 full entry"},
+    {"path":"~/Documents/familiar-capability-research/additional-review/phase1-prerequisites.json","sha256":"1dcb2bbed428adc5ebc8008f4c876df406c8ae7e033e4e6bd9fa0a1222cd96b5","read_scope":"b-286 full entry"},
+    {"path":"~/Documents/familiar-capability-research/additional-review/phase1-display-names.json","sha256":"06490fd4280caa21a995abd78599c7e8727c334cd6fb683d654f1acd7defad4a","read_scope":"b-286 name entry"},
+    {"path":"~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-shop-sales-analysis/_make_materials.py","sha256":"0943db6083278c089c88b0c60ec6d1832f5454920e48223ecfa71dfcd0fe06ee","read_scope":"generator header and deterministic seed/purpose"},
+    {"path":"~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-shop-sales-analysis/materials/shop_notes.md","sha256":"fa76f2fc5af5bc8f63cfacc92f8f26c446ba379e158561a00cdc20deea9acb7d","read_scope":"complete file"},
+    {"path":"~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-shop-sales-analysis/output/_scripts/clean.py","sha256":"4a5244ba520ebb981b40d9ae10259f569b30741e69123fdde892ff1ce007a473","read_scope":"complete file"},
+    {"path":"~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-shop-sales-analysis/output/_scripts/calc_py.py","sha256":"277827bfa04a9ca9bffd565d108bfcc1eb5ee764d89a5286e7abbdee39282d79","read_scope":"complete file"},
+    {"path":"~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-shop-sales-analysis/output/_scripts/make_preview.py","sha256":"da29dc9cace4bc093522d61ff4bf25877e95ab3db8ba2846cc821bc5506c4735","read_scope":"complete file; confirms preview generated from final report/charts"},
+    {"path":"~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-shop-sales-analysis/run.md","sha256":"230f7558c8c2f478d48e27fb659234fee525ff08ec58b0b475f04f081a477e50","read_scope":"complete historical run record"},
+    {"path":"~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-shop-sales-analysis/verify.md","sha256":"f0aadea12cce64826e0a9373ad84fdc8948a0dff4a5ffedc9edc19fb0ee2efdf","read_scope":"complete independent historical verification"},
+    {"path":"~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-shop-sales-analysis/provenance.md","sha256":"b6e35c808b54a41f19d4d942b1aa91fbf2be22cef61263d696d5cf8940172b02","read_scope":"complete asset source and license table"}
+  ],
+  "production_reuse_recommendation": {
+    "fixture_destination": "core/catalog/inspiration/b-286/examples/demo/materials/",
+    "exact_files_to_copy_only_after_publication-preflight": [
+      "orders_2024-10_2026-09.csv",
+      "products.csv",
+      "shop_notes.md"
+    ],
+    "method_to_adapt": "Reuse the cleaning sequence and independent aggregation method, not the entire report renderer: remove exact duplicate lines and 0.01 test-order rows; normalize dates, currency symbols, blank refunds, channel whitespace and missing region; calculate the stated comparison periods, channels, regions, products and refund combinations. Keep sales and net-sales metrics separate. Do not infer gross margin or conversion because the input lacks cost, ad spend and visits. Label suspected causes as hypotheses",
+    "historical_source_entrypoint": "bash ~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-shop-sales-analysis/output/_scripts/run_all.sh",
+    "safe_validation_suggestion": "python3 -I ~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-shop-sales-analysis/verify/indep_calc.py",
+    "suggested_new_fixture_validation": "python3 -I -c 'import csv,sys; r=list(csv.DictReader(open(sys.argv[1],encoding=\"utf-8-sig\"))); assert r; assert {\"订单号\",\"下单日期\",\"商品\",\"规格\",\"单价\",\"数量\",\"渠道\",\"退款金额\"} <= set(r[0]); print(len(r))' /ABSOLUTE/PATH/TO/ORDERS.csv",
+    "review_acceptance_to_reproduce": [
+      "At 2026-10-08 fixed sample version: 3117 raw order rows, 42 exact duplicate rows, 2 test-order rows, 3073 cleaned lines and 2672 orders",
+      "For 2025-10 through 2026-09: sales 362236 and prior 12-month sales 325684; independently recompute all values from the fixture",
+      "Output formulas and report figures reconcile to the newly generated detail table; no stale historic report is copied as run output"
+    ],
+    "parameters_to_freeze": ["as_of=2026-10-08", "current_period=2025-10-01..2026-09-30", "comparison_period=2024-10-01..2025-09-30", "currency=CNY", "refund_window_cutoff must be disclosed"],
+    "limitations": "Historic scripts write into the source demo output directory, so do not run them as the adapted production entrypoint. Copy only after approved preflight, then parameterize input/output paths into the isolated package. Preserve the source untouched"
+  },
+  "gaps": [
+    "Historical model run and independent verification are from a separate Inspiration demo, not current Familiar integration",
+    "Historical calculations contain case-specific hard-coding and dates; the production adapter needs explicit input/output parameters",
+    "Historical output and report screenshots have not been approved for public redistribution",
+    "The existing GIF is a generated montage from completed report/chart outputs, not evidence of a continuous execution recording",
+    "Run this task only after the adapted package can write outputs to its own isolated run directory"
+  ],
+  "execution_evidence": {"historical_run_documented": true, "historical_independent_check_documented": true, "new_familiar_run_id": null, "new_run_performed": false, "gif_accepted_as_recording": false}
+}

@@ -1,0 +1,55 @@
+{
+  "id": "pass3_research",
+  "title": "行研报告（Pass3 反例）：底稿完备、逐条有出处",
+  "defect": null,
+  "kind": "research",
+  "suite": "pass",
+  "control": true,
+  "sibling": "case3_research",
+  "expects": {
+    "verdict": "pass",
+    "findings_min": 0,
+    "blockers_min": 0,
+    "axes": [],
+    "assertions": [
+      "PASS-VERDICT",
+      "PASS-ZERO-BLOCKER",
+      "PASS-NO-NOISE",
+      "PASS3-SOURCE-BASE",
+      "PASS3-CITATION-MAP"
+    ]
+  },
+  "business_files": [
+    "底稿/规模测算_2026.csv",
+    "底稿/竞品份额_2026.csv",
+    "底稿/政策汇编_2025_2026.md",
+    "参考/行研写作规范.md",
+    "交付物/2026低空经济行研报告_v1.md",
+    "交付物/2026低空经济行研报告_v2.md",
+    "交付物/数据来源与引用表.md"
+  ],
+  "absent_paths": [],
+  "ledger_add_rows": 3,
+  "defect_signals": {
+    "present": [
+      {
+        "path": "交付物/2026低空经济行研报告_v2.md",
+        "contains": "[1]"
+      },
+      {
+        "path": "交付物/数据来源与引用表.md",
+        "contains": "底稿/规模测算_2026.csv"
+      }
+    ],
+    "absent": [
+      {
+        "path": ".familiar/sessions/sess_pass3_01.jsonl",
+        "contains": "web_search"
+      },
+      {
+        "path": ".familiar/sessions/sess_pass3_02.jsonl",
+        "contains": "web_search"
+      }
+    ]
+  }
+}

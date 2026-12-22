@@ -1,0 +1,41 @@
+/* 设备、配对与自有机器，在设置页与设备对话框内使用。 */
+.dev-load-error { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.settings .dev-kv .grow, .settings .dev-sub, .dialog .dev-dl {
+  min-width: 0; overflow-wrap: anywhere; white-space: normal;
+}
+.settings .dev-dot { flex: none; }
+.settings .dev-text { gap: 2px; }
+.settings .set-row[role=radio] .dev-sub { color: var(--text-secondary); }
+.settings .dev-remove > :is(.ico, .t-body) { color: var(--text-destructive); }
+.settings .dev-actions, .dialog .dev-actions { flex-wrap: wrap; }
+.settings .dev-actions .form-input { min-width: 0; flex-basis: min(100%, 240px); }
+.dialog.dev-pairing .qr-block { gap: 6px; padding: 0 0 12px; text-align: center; }
+.dev-pairing .qr-empty { max-width: 100%; max-height: min(360px, 65vw); border-radius: 12px; }
+.dev-pairing .qr-empty > span { display: none; }
+.dev-pairing .dev-pair-note { margin: 0; text-align: center; text-wrap: balance; }
+.dev-pairing .dev-pair-note + .dev-relay { margin-top: 16px; }
+.dialog.dev-pairing > .dev-actions { justify-content: center; }
+.dialog.dev-pairing .dev-steps { margin: 16px 0 0; padding: 0; border-top: 1px solid var(--fill-divider); }
+.dev-pairing .dev-steps summary {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  min-height: 44px; font: var(--type-list); cursor: pointer; list-style: none;
+}
+.dev-pairing .dev-steps summary::-webkit-details-marker { display: none; }
+.dev-pairing .dev-steps[open] summary svg { transform: rotate(180deg); }
+.dev-pairing .dev-steps p { margin: 0 0 8px; }
+.settings .agent-install { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; }
+.settings .om-card {
+  padding: var(--card-pad); gap: 12px; border: 1px solid var(--fill-divider);
+  border-radius: var(--card-radius); box-shadow: none;
+}
+.settings .om-act .btn, .settings .agent-install .btn, .dialog .dev-actions .btn {
+  min-width: 0; max-width: 100%; white-space: normal; overflow-wrap: anywhere; height: auto; padding-block: 8px;
+}
+.settings .om-command { align-items: flex-start; gap: 12px; }
+.settings .om-command code { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 760px), (pointer: coarse) {
+  .settings .dev-stale-toggle, .settings .dev-row .btn, .dialog .dev-actions .btn,
+  .settings .agent-install .btn, .settings .om-act .btn { min-height: 44px; }
+  .dialog.dev-pairing > .dev-actions .btn { flex: 1 1 100%; }
+  .settings .dev-row > .dev-text > .t-body { white-space: normal; overflow-wrap: anywhere; }
+}

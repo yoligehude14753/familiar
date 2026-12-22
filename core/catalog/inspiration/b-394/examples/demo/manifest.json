@@ -1,0 +1,15 @@
+{
+  "id": "b-394",
+  "status": "blocked",
+  "task_version": 1,
+  "skill": "announcement_compliance_review",
+  "inputs": [],
+  "expected_output": null,
+  "independent_oracle": null,
+  "permission": "unknown",
+  "run_enabled": false,
+  "generated_replacement": false,
+  "historical_output_used_as_current_result": false,
+  "blockers": ["缺两套获许可真实公告与独立标注", "缺适用规则有效时点", "缺 Familiar 执行接入和实录"],
+  "acceptance": "../../references/acceptance.md"
+}

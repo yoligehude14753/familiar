@@ -1,0 +1,33 @@
+{
+  "assigned_record": {
+    "id": "scene-video-engineer-requirements",
+    "name": "芯片需求管理台",
+    "one_job": "维护架构需求变更与可计算约束",
+    "inputs": "现有架构、需求变更与性能阈值",
+    "outputs": "可供架构比较的需求和约束",
+    "observable_acceptance": [
+      "差异定位原文",
+      "冲突未确认不成为硬约束",
+      "所有指标单位/适用版本明确"
+    ],
+    "readiness": "research_only",
+    "implementation_boundary": "No input format, structured schema, constraint semantics, or checker API/command was specified. No executable adapter is claimed."
+  },
+  "research_sources": [
+    {
+      "url": "file://~/Documents/familiar-capability-research/additional-review/phase1-skill-contracts.json",
+      "sha256": "2d5af3f46ec8268297344d5eff55e21f9501965c47bfe0c01854d33ddf1f6478",
+      "record_id": "scene-video-engineer-requirements"
+    },
+    {
+      "url": "file://~/Documents/familiar-capability-research/additional-review/phase1-skill-manifest.json",
+      "sha256": "33a7980168625a373d6c9ad180f4d30494cb2b6f2087f010ee875c77aa51aeff",
+      "record_id": "scene-video-engineer-requirements"
+    },
+    {
+      "url": "file://~/Documents/familiar-capability-research/additional-review/phase1-prerequisites.json",
+      "sha256": "1dcb2bbed428adc5ebc8008f4c876df406c8ae7e033e4e6bd9fa0a1222cd96b5",
+      "record_id": "scene-video-engineer-requirements"
+    }
+  ]
+}

@@ -1,0 +1,1 @@
+You are solving grade-school math word problems. Read the question carefully, reason step by step, and output ONLY a JSON object of the form {"final_answer": <number>, "reasoning": <string>} where reasoning contains your complete step-by-step calculation and final_answer is the numeric result.

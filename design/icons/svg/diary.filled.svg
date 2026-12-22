@@ -1,0 +1,9 @@
+<!-- Familiar 自绘：日记 tab 选中态（实心本子，书脊处留 1.5 缝；填充也带 1.5 描边，所以两块之间留 3） -->
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M2 6h4" />
+  <path d="M2 10h4" />
+  <path d="M2 14h4" />
+  <path d="M2 18h4" />
+  <path d="M6 2h8.5v20H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Z" />
+  <path d="M17.5 2h.5a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2h-.5Z" />
+</svg>

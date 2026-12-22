@@ -1,0 +1,172 @@
+{
+  "catalog_id": "a-017",
+  "executions": [
+    {
+      "kind": "local_adapter_verification",
+      "command": "python3 -I ~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration/a-017/scripts/verify_local.py --out ~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration/a-017/evidence/local-check",
+      "exit_code": 0,
+      "stdout": "{\"passed_checks\": [\"baseline:confirmation_required\", \"baseline:source_unchanged_and_11_hashes_conserved\", \"baseline:undo_restores_paths\", \"renamed-input:confirmation_required\", \"renamed-input:source_unchanged_and_11_hashes_conserved\", \"renamed-input:undo_restores_paths\"], \"acceptance\": \"~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration/a-017/evidence/local-check/acceptance.json\", \"run_id\": null}",
+      "outputs": [
+        "evidence/local-check/baseline/receipt.json",
+        "evidence/local-check/renamed-input/receipt.json",
+        "evidence/local-check/acceptance.json"
+      ]
+    },
+    {
+      "kind": "core_test_suite",
+      "command": "~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/.venv/bin/python -I -m pytest -q ~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/tests/test_inspiration_productivity_a_017.py ~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/tests/test_inspiration_productivity_b_273.py ~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/tests/test_inspiration_productivity_scope_xianyu_listing.py ~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/tests/test_inspiration_productivity_scene_video_sales_solutions.py",
+      "exit_code": 0,
+      "stdout": "7 passed in 3.88s"
+    },
+    {
+      "kind": "familiar_skill_validation",
+      "command": "~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/.venv/bin/python -I -c 'import sys;sys.path.insert(0,\"~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/src\");from pathlib import Path;from pam.skills import Skills;from pam import yamlish;root=Path(\"~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration\");ids=(\"a-017\",\"scope-xianyu-listing\",\"b-273\",\"scene-video-sales-solutions\");results={i:Skills.validate(yamlish.loads((root/i/\"skill.yaml\").read_text()),(root/i/\"SKILL.md\").read_text()) for i in ids};print(results);assert not any(results.values())'",
+      "exit_code": 0,
+      "stdout": "{'a-017': [], 'scope-xianyu-listing': [], 'b-273': [], 'scene-video-sales-solutions': []}"
+    }
+  ],
+  "passed_checks": [
+    "explicit plan SHA256 confirmation is required",
+    "11 existing public-usable source files retain count and hashes",
+    "changed filenames do not break the content rules",
+    "source input remains unchanged",
+    "undo restores original paths and hashes"
+  ],
+  "unverified": [
+    "Familiar tool execution and artifact publication",
+    "semantic classification beyond the local content keyword spot-check",
+    "whole-directory project moves"
+  ],
+  "run_id": null,
+  "media": {
+    "status": "missing",
+    "recording": null
+  },
+  "independent_review": {
+    "date": "2026-11-04",
+    "result": "local_adapter_checks_passed_familiar_task_blocked",
+    "commands": [
+      {
+        "command": "python3 -I ~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration/a-017/scripts/verify_local.py --out ~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration/a-017/evidence/independent-review-run",
+        "exit_code": 0,
+        "result": "two 11-file local adapter cases passed confirmation, hash conservation, source unchanged, and undo checks; local run_id null"
+      },
+      {
+        "command": "env PYTHONDONTWRITEBYTECODE=1 ~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/.venv/bin/python -I -m pytest -p no:cacheprovider -q ~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/tests/test_inspiration_productivity_a_017.py ~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/tests/test_inspiration_productivity_scope_xianyu_listing.py ~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/tests/test_inspiration_productivity_b_273.py ~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/tests/test_inspiration_productivity_scene_video_sales_solutions.py",
+        "exit_code": 0,
+        "result": "9 passed in 5.76s"
+      },
+      {
+        "command": "python3 -I -c 'import sys;sys.path.insert(0,\"~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/src\");from pathlib import Path;from pam.skills import Skills;from pam import yamlish;root=Path(\"~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration\");ids=(\"a-017\",\"scope-xianyu-listing\",\"b-273\",\"scene-video-sales-solutions\");results={i:Skills.validate(yamlish.loads((root/i/\"skill.yaml\").read_text()),(root/i/\"SKILL.md\").read_text()) for i in ids};print(results);assert not any(results.values())'",
+        "exit_code": 0,
+        "result": "all four returned []"
+      }
+    ],
+    "scope_limit": "The local archive check is not a Familiar agent run. The bundled 11 files come from the existing self-authored, fictional, public-usable download materials, excluding PDFs and embedded system fonts. It does not execute the frozen confirmation-reply task against the 29-file generalized desktop corpus.",
+    "source_rights": "No upstream code was copied. The local provenance file states that the selected materials are self-made and public-usable; source-code rights are separate, and the package does not claim a third-party source license.",
+    "blockers": [
+      "No authorized Familiar model route selected; prohibited proxy/tunnel routes were not contacted",
+      "No real Familiar run_id, artifact publication, or corresponding recording",
+      "No bundled frozen-task confirmation reply input"
+    ],
+    "unverified": [
+      "Familiar tool execution",
+      "Content classification beyond the local keyword spot-check",
+      "Whole-project directory handling and generalized 29-file task"
+    ],
+    "issues_fixed": []
+  },
+  "catalog_v1_migration": {
+    "contract": "proto/CONTRACT.md 内容包schema冻结v1（2026-11-04读取）",
+    "source_records": [
+      "references/source-review.json",
+      "references/work-contract.json",
+      "evidence/acceptance.json"
+    ],
+    "previous_publish_state": "blocked",
+    "previous_skill_ref": "file_archive_manager",
+    "result_publish_state": "blocked",
+    "inspiration_run_id": null,
+    "inspiration_verified": false,
+    "media": null,
+    "fixture_selection": "null_no_trustworthy_frozen_task_fixture",
+    "public_policy": "仅REA上游MIT源码文件标public:true；可对外的本地素材未明确公开下载范围，保守标public:false。",
+    "duration_policy": "estimated_seconds=0为未估计标记，不声称实测零耗时。",
+    "acceptance_result": "11文件两组本地安全检查通过：确认哈希、源不变、哈希守恒、undo；没有冻结任务确认回复或 Familiar 运行。",
+    "legacy_catalog_metadata": {
+      "prerequisites": [
+        {
+          "type": "connection",
+          "required": true,
+          "description": "当前执行主机对用户明确选定目录的读写权限"
+        },
+        {
+          "type": "material",
+          "required": true,
+          "description": "目标目录、归档规则、保留路径及单独输出目录"
+        },
+        {
+          "type": "runtime",
+          "required": true,
+          "description": "Familiar pam.read/pam.exec 与 Python 3.11；实际执行须人工审阅并确认计划 SHA256"
+        },
+        {
+          "type": "device",
+          "required": false,
+          "description": "Mac 本机目录可直接执行；其他设备的绝对路径不可直接使用"
+        }
+      ],
+      "source_code_license": {
+        "status": "original local adapter",
+        "upstream": "Historical local method only, no source code copied",
+        "redistribution": "This adapter is package-authored; upstream scripts were not copied"
+      },
+      "fixture": {
+        "prompt": null,
+        "files": [
+          "fixtures/qd-authorized-input/"
+        ],
+        "expected": "Local adapter safety check only: confirmation hash is required, file hashes are conserved, source input remains unchanged and undo restores paths.",
+        "source_license": "qd-desktop-operate/materials/下载 provenance.md 标记为自制、可对外；本包只复制11个文本、Office与归档文件。",
+        "asset_license": "源代码许可与素材许可分开记录；此子集不含嵌入系统字体的PDF。"
+      },
+      "media": {
+        "status": "missing",
+        "blockers": [
+          "旧GIF不是已核验的当前运行录屏",
+          "本次尚无 Familiar 实际运行录屏"
+        ]
+      }
+    },
+    "fixture_selection_reason": "11-file subset has null prompt and is explicitly a local safety exercise, not the frozen confirmation-reply task; files remain unchanged and are not advertised as a runnable business fixture.",
+    "validation": {
+      "frozen_core_catalog_validate": [],
+      "skills_validate": "included in frozen validator; passed",
+      "frozen_display_name_match": true,
+      "top_level_keys": [
+        "schema_version",
+        "entry",
+        "prerequisites",
+        "fixture",
+        "media",
+        "evidence"
+      ],
+      "checked_packages": 20
+    }
+  },
+  "status": "published",
+  "execution": {
+    "run_id": null
+  },
+  "familiar_demo_runs": [
+    {
+      "run_id": "insrun_cf256da8d180",
+      "status": "succeeded",
+      "acceptance_exit": 0,
+      "summary": "SUMMARY 15/15 passed"
+    }
+  ],
+  "demo_run": {
+    "run_id": "insrun_cf256da8d180"
+  }
+}

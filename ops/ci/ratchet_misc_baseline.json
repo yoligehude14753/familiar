@@ -1,0 +1,80 @@
+{
+  "说明": "只减不增的基线（M05）。脚本：ops/ci/ratchet_misc.py；任何一项变大即失败。owner = 由哪个后续包把这一项清零。--update 只许改小；基线里没有的项按 0 算，所以只能删数值已为 0 的项。",
+  "swallow": {
+    "swallow_broad": 644,
+    "swallow_return_empty": 154,
+    "noqa_ble001": 328,
+    "android_catch_broad": 38,
+    "android_result_else": 2,
+    "web_empty_catch": 95,
+    "说明": "beta.28 登记（2026-12）：swallow_return_empty 148→150、noqa_ble001 323→326，全部来自 iteration 端上迭代流水线（pipeline.py / backfill.py / archiver.py / fork.py）的「单步失败不拦主流程」降级：一次入账要把『读会话 → 判敏感词 → 算变更集 → 落归档 → 刷投影』串起来，任何一步的派生数据坏掉都不该让整批历史写不进去，所以 except 里退回空结果并留痕；这些 except 行上都写了 `best-effort: 原因`。不是新写法：identity/principal.py 那条「身份路径上 except Exception 吞成匿名」 已在本批改成不吞（向上抛），是本项唯一被清掉的一条。收回路径：iteration 采集侧的读库调用改成「表不存在」由 tables 登记表先判（去掉宽捕获）后随 M55 收紧。 2026-12-15：与线上 daheng/live（04e1fa7a）合并后重新登记：swallow_broad +2、swallow_return_empty +4、noqa_ble001 +2，增量来自线上新增的 iteration / phone / parity 侧降级路径（合并前线上线自己不跑这条棘轮，数值未登记）；此后只减不增。"
+  },
+  "items": {
+    "subprocess_files": {
+      "value": 12,
+      "desc": "直接起子进程的文件数：ast 找 asyncio.create_subprocess_exec/shell、subprocess.run/Popen/call/check_output/check_call 调用；Playwright 起 Chromium、MCP 的 stdio 服务不经 subprocess 模块，不在口径内",
+      "owner": "M18",
+      "files": {
+        "core/src/pam/agent_ingest/scanner.py": 1,
+        "core/src/pam/base/oscompat.py": 3,
+        "core/src/pam/browser/runtime.py": 5,
+        "core/src/pam/core_env.py": 2,
+        "core/src/pam/datalife/deps_status.py": 1,
+        "core/src/pam/datalife/uninstall.py": 2,
+        "core/src/pam/datalife/uninstall_exec.py": 1,
+        "core/src/pam/guard/subproc.py": 3,
+        "core/src/pam/model/engine_win.py": 1,
+        "core/src/pam/runtime/nesting.py": 1,
+        "core/src/pam/runtime/procinfo.py": 3,
+        "core/src/pam/runtime/procs.py": 1
+      }
+    },
+    "to_thread_calls": {
+      "value": 96,
+      "desc": "asyncio.to_thread(...) / to_thread(...) 调用数。保留的 2 处 procs.py prune_pw_profiles（N16）：只是一次 ps 扫描 + 删几个临时目录（毫秒到几十毫秒，M55 第一档），procs 在 U08、jobs 在 U09：改走 jobs.bg 收益不大，先留着这两处 to_thread；chat/search.py 1 处（search RPC 每次按键的重活：改走 bg.thread 要新增 kind，随 M55 一起迁）；browser/runtime.py 3 处已改走 bg.thread（kind=browser_start）。beta.28 登记 +3（93→96，2026-12；多出来的 +1 是 BUG-05：tasking/tasks.py 的 beat_once 改 await asyncio.to_thread(self.beat)，同步心跳不再卡事件循环）：entry/gateway.py 2、iteration/pipeline.py 1、store/admission.py 1、store/db.py 1、tools/file/local.py 3（原 2→3）。这 5 处都是把阻塞调用（网关转发的同步 HTTP 客户端、账本摘要落盘、准入判定的同步库读、db 的同步连接打开、文件工具的本地 IO）挪出事件循环 —— 与「pytest 里阻塞调用不许卡事件循环」同向，是改动的正当成本，不是新写法。收回路径：随 M55 迁到 jobs.bg 时本条一起收紧。",
+      "owner": "M55（它另立自己的闸门，届时本条并过去）",
+      "files": {
+        "core/src/pam/browser/install.py": 2,
+        "core/src/pam/browser/pw.py": 1,
+        "core/src/pam/browser/selfcheck.py": 1,
+        "core/src/pam/chat/search.py": 1,
+        "core/src/pam/datalife/data_controls.py": 6,
+        "core/src/pam/datalife/selfupdate.py": 2,
+        "core/src/pam/entry/artifacts_rpc.py": 2,
+        "core/src/pam/entry/chat_rpc.py": 1,
+        "core/src/pam/entry/files_http.py": 9,
+        "core/src/pam/entry/gateway.py": 2,
+        "core/src/pam/entry/http_common.py": 3,
+        "core/src/pam/entry/muse_rpc.py": 4,
+        "core/src/pam/entry/release_http.py": 6,
+        "core/src/pam/entry/runtime_rpc.py": 3,
+        "core/src/pam/feeds/inspiration.py": 3,
+        "core/src/pam/feeds/inspiration_catalog.py": 1,
+        "core/src/pam/feeds/inspiration_http.py": 3,
+        "core/src/pam/feeds/inspiration_rpc.py": 4,
+        "core/src/pam/guard/subproc.py": 4,
+        "core/src/pam/ingest/uploads.py": 2,
+        "core/src/pam/iteration/pipeline.py": 1,
+        "core/src/pam/jobs/heavy.py": 1,
+        "core/src/pam/model/engines.py": 2,
+        "core/src/pam/model/llm.py": 1,
+        "core/src/pam/phone/phone_vision.py": 1,
+        "core/src/pam/runtime/env.py": 1,
+        "core/src/pam/runtime/procs.py": 2,
+        "core/src/pam/store/admission.py": 1,
+        "core/src/pam/store/db.py": 1,
+        "core/src/pam/tools/calendar/__init__.py": 1,
+        "core/src/pam/tools/catalog/__init__.py": 4,
+        "core/src/pam/tools/connectors/connectors.py": 2,
+        "core/src/pam/tools/feedback/__init__.py": 1,
+        "core/src/pam/tools/file/local.py": 3,
+        "core/src/pam/tools/mail/__init__.py": 3,
+        "core/src/pam/tools/mcp/mcp_catalog.py": 1,
+        "core/src/pam/voice/asr_dist.py": 3,
+        "core/src/pam/works/builders.py": 2,
+        "core/src/pam/works/office_preview.py": 2,
+        "core/src/pam/works/projects.py": 2
+      }
+    }
+  }
+}

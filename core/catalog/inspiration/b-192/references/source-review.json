@@ -1,0 +1,180 @@
+{
+  "catalog_id": "b-192",
+  "display_name": "飞书上下文助手",
+  "review_date": "2026-11-04",
+  "scope": "source_review_only",
+  "status": "blocked_demo_material_and_connection",
+  "frozen_records_read": {
+    "directory": "~/Documents/familiar-capability-research/additional-review",
+    "files": [
+      "development-batches.json",
+      "phase1-skill-manifest.json",
+      "phase1-skill-contracts.json",
+      "phase1-prerequisites.json",
+      "phase1-display-names.json"
+    ],
+    "record_selector": "id=b-192, development-batches.batches.生产力 contains b-192",
+    "plans_read": [
+      "~/Documents/familiar-capability-research/PHASE1_PRODUCT_PLAN.md",
+      "~/Documents/familiar-capability-research/PHASE1_ENGINEERING_PLAN.md"
+    ],
+    "contract": "按问题读取授权范围内飞书消息上下文，结论保留消息位置，越权与无结果如实报告",
+    "file_sha256": {
+      "development-batches.json": "653268535a4818ed0efe9b1a4a4a2468fe835ed6c0154ea92bd8daecd33f4869",
+      "phase1-skill-manifest.json": "33a7980168625a373d6c9ad180f4d30494cb2b6f2087f010ee875c77aa51aeff",
+      "phase1-skill-contracts.json": "2d5af3f46ec8268297344d5eff55e21f9501965c47bfe0c01854d33ddf1f6478",
+      "phase1-prerequisites.json": "1dcb2bbed428adc5ebc8008f4c876df406c8ae7e033e4e6bd9fa0a1222cd96b5",
+      "phase1-display-names.json": "06490fd4280caa21a995abd78599c7e8727c334cd6fb683d654f1acd7defad4a"
+    },
+    "plan_sha256": {
+      "~/Documents/familiar-capability-research/PHASE1_PRODUCT_PLAN.md": "b01db654580663f23741bdb0c03dc0bf25aea72f8219fef83dec9abbe701ed40",
+      "~/Documents/familiar-capability-research/PHASE1_ENGINEERING_PLAN.md": "d85db04942d1bf6cc9b38356c926787ae309253496a778e0cd9d4b690597946e"
+    }
+  },
+  "facts": [
+    "主实现应选 larksuite/cli 的 lark-im。Slack 插件是另一平台，仅可参考消息搜索方法，不能当作飞书连接。",
+    "上游 lark-im 1.0.0 声明支持 user 和 bot，身份分别使用 user_access_token 与 tenant_access_token，实际可见范围同时受用户、应用权限和群成员关系限制。",
+    "消息检索 shortcut 执行 search IDs、mget、chat context enrichment。返回 message_id、chat_id、create_time、sender、content、可选 thread_id，适合逐事实保留引用。",
+    "默认仅一页，分页上限命中仍有 has_more 时不能声称完整。附件默认只呈现 resource key，不自动下载。",
+    "未找到冻结记录指定的真实演示会话、消息导出、附件或期望输出，README 和文档中的 oc_xxx/om_xxx 均是占位参数。"
+  ],
+  "read_sources": [
+    {
+      "url": "https://github.com/larksuite/cli/blob/main/skills/lark-im/SKILL.md",
+      "path": "skills/lark-im/SKILL.md",
+      "sha256": "b880737bd5a6cfebf38a33493f3f37c492133d12e673016097a12a04dd7d2f9c",
+      "read_method": "gh api contents, base64 decoded, reviewed read/search/thread/identity boundaries",
+      "role": "method_reference"
+    },
+    {
+      "url": "https://github.com/larksuite/cli/blob/main/skills/lark-im/references/lark-im-messages-search.md",
+      "path": "skills/lark-im/references/lark-im-messages-search.md",
+      "sha256": "1ea9af6a3483a64afcb4c951ebf78421cb193c5f4e0f0dbf5b29f709a7217d86",
+      "git_blob_sha": "98df5876cb5cf3b24c07de35c6fe28c9903230df",
+      "role": "method_reference"
+    },
+    {
+      "url": "https://github.com/larksuite/cli/blob/main/skills/lark-im/references/lark-im-chat-messages-list.md",
+      "path": "skills/lark-im/references/lark-im-chat-messages-list.md",
+      "sha256": "3a637e0e872c03760c73c5441a97e85b46e751a710b93b94148b33fe8fc5534f",
+      "git_blob_sha": "514a669ddabd203318caf76c6c37f24381409445",
+      "role": "method_reference"
+    },
+    {
+      "url": "https://github.com/larksuite/cli/blob/main/skills/lark-im/references/lark-im-threads-messages-list.md",
+      "path": "skills/lark-im/references/lark-im-threads-messages-list.md",
+      "sha256": "830c3642db3668e7bd6379ce26c1476d45cc47cdb15864130b84ff60e86aa3a2",
+      "git_blob_sha": "6edebd3cc9e98d3cd61959e82810e61f68d0e0be",
+      "role": "method_reference"
+    },
+    {
+      "url": "https://github.com/larksuite/cli/blob/main/skills/lark-shared/SKILL.md",
+      "path": "skills/lark-shared/SKILL.md",
+      "sha256": "9fa68bb1f3ce564602c6df6c303ea4d2759de02442772f332fe5041d65720a1f",
+      "git_blob_sha": "9e54704bcd1a494bbdb69e4142b31054e10ec1f0",
+      "role": "identity_and_output_rules"
+    },
+    {
+      "url": "https://github.com/slackapi/slack-mcp-plugin/blob/main/README.md",
+      "path": "README.md",
+      "sha256": "c9b6e4d839d6e853aad237b49925d6ff3cd8eb5c1754a3a554f3bb8b6e927724",
+      "git_blob_sha": "9371085389c230b153d1b70c2a9efac6e8393ba2",
+      "role": "platform_description_only",
+      "limitation": "不是业务输入，也不是飞书实现"
+    },
+    {
+      "url": "https://github.com/slackapi/slack-mcp-plugin/blob/main/LICENSE",
+      "path": "LICENSE",
+      "sha256": "ccbd532eabd9c4a87884b19caa6738bd6541e047460a736aca3bf1ac4fd91300",
+      "git_blob_sha": "f2e8442ad2415bb25ed3663958e558e21586e12a",
+      "role": "code_license"
+    },
+    {
+      "url": "https://github.com/larksuite/cli/blob/main/LICENSE",
+      "path": "LICENSE",
+      "sha256": "c969fc7e3af68e6bf40b0d8dd9c3dcc377eb685a2139535b203b39fdcad739ee",
+      "git_blob_sha": "2b8bbb5e9c46b1abc3a5ac68ee190baf046ba968",
+      "role": "code_license",
+      "read_method": "gh api contents, base64 decoded"
+    }
+  ],
+  "licenses": {
+    "code": [
+      {
+        "project": "larksuite/cli",
+        "evidence_url": "https://github.com/larksuite/cli/blob/main/LICENSE",
+        "read_method": "gh api repos/larksuite/cli/contents/LICENSE, decoded text",
+        "license": "MIT",
+        "evidence": [
+          "MIT License",
+          "Copyright (c) 2026 Lark Technologies Pte. Ltd.",
+          "The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software."
+        ],
+        "permission": "软件及文档可使用修改分发，复制实质内容须附版权和许可全文",
+        "sha256": "c969fc7e3af68e6bf40b0d8dd9c3dcc377eb685a2139535b203b39fdcad739ee",
+        "hash_note": "Captured from successful gh response after transient network failure.",
+        "git_blob_sha": "2b8bbb5e9c46b1abc3a5ac68ee190baf046ba968"
+      },
+      {
+        "project": "slackapi/slack-mcp-plugin",
+        "license": "MIT",
+        "evidence_url": "https://github.com/slackapi/slack-mcp-plugin/blob/main/LICENSE",
+        "evidence": "Copyright (c) 2020- Slack Technologies, LLC。许可允许 use, copy, modify, merge, publish, distribute，须保留版权及许可。",
+        "permission": "只能覆盖该软件及文档，不赋予飞书或 Slack 用户消息内容权利"
+      }
+    ],
+    "materials": {
+      "status": "missing",
+      "evidence": "冻结契约 materials.demo_fixture 明确未定位，prerequisites.specific_material_files 为空",
+      "redistribution": "未取得任何会话、附件或录屏的公开再分发许可",
+      "permitted_now": "阅读上游方法与许可，保留来源引用"
+    }
+  },
+  "actual_inputs": [],
+  "production_reuse": {
+    "exact_reusable_path": "https://github.com/larksuite/cli/blob/main/skills/lark-im/references/lark-im-messages-search.md",
+    "method": "只移植 read-only messages-search → 有界 chat context → thread replies → 引用消息证据的流程，不安装整个插件集，不开放 send/reply/delete/reaction/write。生产前以已读 git blob 锁定版本，并继续核对具体 CLI 版本。",
+    "parameters": {
+      "identity": "user 或 bot，由授权对象确定",
+      "chat_id": "由用户指定授权会话或 +chat-search 确认",
+      "query": "真实关键词，活动回顾可为空",
+      "start_and_end": "显式 ISO8601 时区",
+      "page_limit": "可设 5 页，仍有 has_more 则标截断或继续",
+      "format": "json",
+      "resource_download": false
+    },
+    "suggested_commands_not_run": [
+      "lark-cli im +messages-search --help",
+      "lark-cli im +messages-search --as user --query \"<真实关键词>\" --chat-id \"<已授权chat_id>\" --start \"<带时区开始>\" --end \"<带时区结束>\" --page-limit 5 --format json --dry-run",
+      "lark-cli im +threads-messages-list --thread \"<返回的thread_id>\" --format json"
+    ],
+    "validation": "对授权测试会话读取结果检查 ok=true、message_id/chat_id/sender/create_time、原文引用、has_more 与去重。验证无权限、无匹配和分页截断不被归为全量成功。仅在已有授权后执行真实读取。",
+    "attachment_handling": "需要附件时先读 resources-download 专门 reference，CLI 文件参数只支持 cwd 下相对路径。每次下载使用包内独立空目录，脚本放另一目录，Python 读外来数据使用 -I。"
+  },
+  "gaps": [
+    {
+      "type": "material_required",
+      "detail": "需用户授权且可公开的实际飞书群/线程、消息与附件，以及独立可核对的问题和预期。不能自行新造测试对话。"
+    },
+    {
+      "type": "connection_required",
+      "detail": "未探测或连接账号、应用 scopes 和群可见范围，不读取凭证值。"
+    },
+    {
+      "type": "runtime_unverified",
+      "detail": "未安装 CLI、未执行真实消息读取、未开发 Familiar 适配。"
+    },
+    {
+      "type": "demo_missing",
+      "detail": "无当前 Familiar 运行记录或连续录屏，不生成 run_id 或 GIF。"
+    }
+  ],
+  "performed_actions": {
+    "remote_changes": false,
+    "dependency_install": false,
+    "adapter_written": false,
+    "business_run": false,
+    "git_commit": false,
+    "downloaded_assets": []
+  }
+}

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- FileProvider 只暴露 cacheDir 下两处：ota/（下载的 update.apk 交给系统安装器）、files/（文件卡下载的产物交给 WPS/Office 等打开或分享，net/FileTransfer.kt） -->
+<paths>
+    <cache-path name="ota" path="ota/" />
+    <cache-path name="files" path="files/" />
+</paths>

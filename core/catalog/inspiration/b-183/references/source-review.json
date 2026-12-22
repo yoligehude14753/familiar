@@ -1,0 +1,206 @@
+{
+  "catalog_id": "b-183",
+  "display_name": "项目进度管家",
+  "review_date": "2026-11-04",
+  "scope": "source_review_only",
+  "status": "blocked_missing_business_fixture_and_commercial_reuse_review",
+  "frozen_records_read": {
+    "directory": "~/Documents/familiar-capability-research/additional-review",
+    "files": [
+      "development-batches.json",
+      "phase1-skill-manifest.json",
+      "phase1-skill-contracts.json",
+      "phase1-prerequisites.json",
+      "phase1-display-names.json"
+    ],
+    "record_selector": "id=b-183, development-batches.batches.生产力 contains b-183",
+    "plans_read": [
+      "~/Documents/familiar-capability-research/PHASE1_PRODUCT_PLAN.md",
+      "~/Documents/familiar-capability-research/PHASE1_ENGINEERING_PLAN.md"
+    ],
+    "contract": "将目标拆成有依赖和状态的任务计划；依赖无循环，关键阻塞可见，状态变更不篡改历史事实",
+    "file_sha256": {
+      "development-batches.json": "653268535a4818ed0efe9b1a4a4a2468fe835ed6c0154ea92bd8daecd33f4869",
+      "phase1-skill-manifest.json": "33a7980168625a373d6c9ad180f4d30494cb2b6f2087f010ee875c77aa51aeff",
+      "phase1-skill-contracts.json": "2d5af3f46ec8268297344d5eff55e21f9501965c47bfe0c01854d33ddf1f6478",
+      "phase1-prerequisites.json": "1dcb2bbed428adc5ebc8008f4c876df406c8ae7e033e4e6bd9fa0a1222cd96b5",
+      "phase1-display-names.json": "06490fd4280caa21a995abd78599c7e8727c334cd6fb683d654f1acd7defad4a"
+    },
+    "plan_sha256": {
+      "~/Documents/familiar-capability-research/PHASE1_PRODUCT_PLAN.md": "b01db654580663f23741bdb0c03dc0bf25aea72f8219fef83dec9abbe701ed40",
+      "~/Documents/familiar-capability-research/PHASE1_ENGINEERING_PLAN.md": "d85db04942d1bf6cc9b38356c926787ae309253496a778e0cd9d4b690597946e"
+    }
+  },
+  "facts": [
+    "两个冻结本机插件路径均存在。commands-project-task-management 为 BuildWithClaude 的命令提示文档；taskmaster 是 Task Master 插件和 MCP 安装配置，均未安装或执行。",
+    "本机 taskmaster package.json 标记 license 为 MIT WITH Commons-Clause，mcp.json 使用 npx -y task-master-ai。该无版本固定的执行方式会远端获取依赖，本次未执行，生产不能原样暗跑。",
+    "Task Master 上游 LICENSE 明确覆盖 GitHub 仓库及 npm package 中的全部文件，并增加 Commons Clause 禁止 Sell 的条件，不能仅当成 MIT 商业再分发。",
+    "BuildWithClaude 上游项目 LICENSE 为 MIT。其缓存命令要求 Linear/GitHub 项目记录和历史速度数据，但文档例子中的百分比、工期、概率与任务名是模板，不是指定业务输入。",
+    "在同一上游明确相邻 skills 目录找到单文件 pm_track.py，可只复用其本机 JSON 状态和原话时间戳事件记录。该脚本没有负责人字段、依赖图和环路检查，不能宣称已满足完整冻结契约。",
+    "销售总监.mp4 实际存在，103692439 字节，ffprobe 为 1280x720、有音频、127.012993 秒；它是剧情参考，不是任务依赖文件。Read 不支持 MP4 二进制，未据此审片或推断任何帧内业务事实。",
+    "尚未定位到冻结项可公开使用的实际项目目标、成员、依赖、状态变更与日期记录。README、CLI 示例、影片不能代替输入。"
+  ],
+  "read_sources": [
+    {
+      "path": "~/.workbuddy/plugins/marketplaces/codebuddy-plugins-official/external_plugins/commands-project-task-management/.codebuddy-plugin/plugin.json",
+      "sha256": "c521e1a8b16602c496a7c8d7f2e61055d33af8637ecbeed3dd02dbaf3f3a8b70",
+      "role": "source provenance",
+      "evidence": "repository=https://github.com/davepoon/buildwithclaude, license=MIT, version=1.0.0"
+    },
+    {
+      "path": "~/.workbuddy/plugins/marketplaces/codebuddy-plugins-official/external_plugins/commands-project-task-management/commands/milestone-tracker.md",
+      "sha256": "15a42bbf836d4d4fe646043a7bc945e2aeb1422aaa83c6a7f72f4f2668fe87a4",
+      "role": "workflow instruction, no actual task data"
+    },
+    {
+      "path": "~/.workbuddy/plugins/marketplaces/codebuddy-plugins-official/external_plugins/commands-project-task-management/commands/project-timeline-simulator.md",
+      "sha256": "b84c4999ab253391a4fd7a97b9be7e8ce8774188819cb7c8686a71f05c106568",
+      "role": "planning prompt, no implemented simulator evidence",
+      "limitation": "文档描述 PERT/Monte Carlo 并不证明算法和运行结果存在"
+    },
+    {
+      "path": "~/.workbuddy/plugins/marketplaces/codebuddy-plugins-official/external_plugins/taskmaster/package.json",
+      "sha256": "3365afb2020a047cca9a277b44ef2f794ecb9e3b8d59eb6702a5b5e7c0eb7d13",
+      "role": "package provenance",
+      "evidence": "version=0.0.10, license=MIT WITH Commons-Clause, repository=eyaltoledano/claude-task-master"
+    },
+    {
+      "path": "~/.workbuddy/plugins/marketplaces/codebuddy-plugins-official/external_plugins/taskmaster/mcp.json",
+      "sha256": "7264bb02f916144ab2b04c964604e1ba452f0e29b0993ba6a62efb592763696b",
+      "role": "runtime configuration inspected only, not executed"
+    },
+    {
+      "path": "~/.workbuddy/plugins/marketplaces/codebuddy-plugins-official/external_plugins/taskmaster/commands/parse-prd.md",
+      "sha256": "b5b94926d213657e697e59883895e9ded438dda0bed887ef29a7308a147e1db9",
+      "role": "method: task-master parse-prd --input=$ARGUMENTS"
+    },
+    {
+      "path": "~/.workbuddy/plugins/marketplaces/codebuddy-plugins-official/external_plugins/taskmaster/commands/add-dependency.md",
+      "sha256": "b3907db9969243a07aa098261638436758dc2674fd8c855cfa51acf2491ffb3b",
+      "role": "method: task-master add-dependency --id --depends-on; must validate existence and no cycle"
+    },
+    {
+      "path": "~/.workbuddy/plugins/marketplaces/codebuddy-plugins-official/external_plugins/taskmaster/commands/validate-dependencies.md",
+      "sha256": "d5bf27a65249fe520bd8db4244fe351f476be42bf14f59ff694ea91203a790b3",
+      "role": "method: task-master validate-dependencies; instruction rather than current runtime test"
+    },
+    {
+      "path": "~/.workbuddy/plugins/marketplaces/codebuddy-plugins-official/external_plugins/taskmaster/commands/update-single-task.md",
+      "sha256": "57b0831929a4f8118e9b1b714a9d07ed6a62c413ee326ab241dbb7b6f053e39a",
+      "role": "method: task-master update-task --id --prompt; no current execution"
+    },
+    {
+      "url": "https://github.com/eyaltoledano/claude-task-master/blob/main/LICENSE",
+      "sha256": "406748f876bdb5dd39c565089685ff532c4b3a41bb6163b0cfcd0b1927017d45",
+      "git_blob_sha": "037502753df74b2eb192292a4cd6c85f63bc06d8",
+      "role": "code license, read via gh api contents and base64 decode"
+    },
+    {
+      "url": "https://github.com/davepoon/buildwithclaude/blob/main/LICENSE",
+      "sha256": "8efd864bb5e08dc3065eb70e507a9337ec640dc7637195ab558777838fb8ba43",
+      "git_blob_sha": "715e02c14fb418382ca11675ee0a1bd3f9b950b9",
+      "role": "code license, read via gh api contents and base64 decode"
+    },
+    {
+      "url": "https://github.com/davepoon/buildwithclaude/blob/main/plugins/all-skills/skills/project-milestone-tracker/SKILL.md",
+      "sha256": "2ec7b6ea6d560ab2b92f5c4a36cdb631b7cfee96180de00f93ea7b3d9e9453e9",
+      "git_blob_sha": "23ec7a49398e78120f92352b05f4ab731e99368f",
+      "role": "precise adjacent method source, read via gh"
+    },
+    {
+      "url": "https://github.com/davepoon/buildwithclaude/blob/main/plugins/all-skills/skills/project-milestone-tracker/scripts/pm_track.py",
+      "sha256": "e7e1d7cdcdbab211fc4aa3567237845daa653ef92b2f5314f5cd9afd79da31ed",
+      "git_blob_sha": "f68366db826e3ec4b3e210addb9fd12fc310e139",
+      "role": "narrow reusable local state implementation, read via gh"
+    },
+    {
+      "path": "~/Downloads/场景演示视频/销售总监.mp4",
+      "sha256": "5071587a1969601f265b601d85d7a4c751018a6e5b2c9fea8ae27195042261d2",
+      "size_bytes": 103692439,
+      "role": "story video reference only",
+      "inspection": "metadata and full-file hash only, no frame review"
+    }
+  ],
+  "licenses": {
+    "BuildWithClaude_code": {
+      "license": "MIT",
+      "evidence_url": "https://github.com/davepoon/buildwithclaude/blob/main/LICENSE",
+      "evidence": [
+        "Copyright (c) 2025 davepoon",
+        "The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software."
+      ],
+      "allowed_distribution": "可使用、修改及分发适用的软件及文档，保留版权和许可全文。上游 README 图片、业务材料和第三方服务输出另核。"
+    },
+    "Task_Master_code": {
+      "license": "MIT WITH Commons-Clause",
+      "evidence_url": "https://github.com/eyaltoledano/claude-task-master/blob/main/LICENSE",
+      "evidence": [
+        "Commons Clause License Condition v1.0",
+        "the License does not grant to you, the right to Sell the Software.",
+        "Sell 包含收费托管、咨询和支持，产品或服务价值全部或实质来自 Software functionality。",
+        "Software: All Task Master associated files (including all files in the GitHub repository claude-task-master and in the npm package task-master-ai)."
+      ],
+      "allowed_distribution": "不得标为普通 MIT 可自由商业再分发。商业集成和分发需按 Commons Clause 与实际模式核定，不能从本次核验推定许可。"
+    },
+    "business_materials": {
+      "status": "missing",
+      "evidence": "冻结契约 demo_fixture 未指定真实输入，specific_material_files 仅指向剧情 MP4。"
+    },
+    "video_and_gif": {
+      "status": "public_rights_unknown",
+      "evidence": "用户本机剧情参考视频不附对外分发和人物/声音许可。没有本项真实运行 GIF。",
+      "allowed_scope": "仅内部场景参考，不复制成 Run 输入或 Show 录屏。"
+    }
+  },
+  "actual_input_files": [],
+  "production_reuse": {
+    "exact_reusable_path": "https://github.com/davepoon/buildwithclaude/blob/main/plugins/all-skills/skills/project-milestone-tracker/scripts/pm_track.py",
+    "version_pin": "git_blob_sha=f68366db826e3ec4b3e210addb9fd12fc310e139, SHA-256=e7e1d7cdcdbab211fc4aa3567237845daa653ef92b2f5314f5cd9afd79da31ed",
+    "method": "只复用 JSON 事件账和 source=file/client/pending 的来源分层，保留原话、who、when。原脚本不做依赖图、负责人约束和防篡改历史，因此必须另落实冻结契约的依赖无环校验与状态变更记录，不能用 status/report 输出冒充完成。不要注入全工程或调用 npx 自动安装。",
+    "parameters": {
+      "file": "--file <per-run-state.json>",
+      "title": "用户材料实际节点",
+      "source": "file/client/pending，由输入证据决定",
+      "due": "原材料明确日期或空值",
+      "note": "原材料路径和具体段落",
+      "event_text": "原话",
+      "who_when": "由输入提供，未知留空"
+    },
+    "suggested_commands_not_run": [
+      "python3 -I <approved-local-copy-of-pm_track.py> --file <per-run-state.json> status",
+      "python3 -I <approved-local-copy-of-pm_track.py> --file <per-run-state.json> report",
+      "task-master validate-dependencies"
+    ],
+    "validation": "前两条适合只读核状态，第三条只在用户另行安装且许可/版本就绪后核依赖，不是本次允许执行命令。新适配验收需输入真实已授权任务图，检查每个依赖存在、不自依赖、不成环，状态变更前后原始事件仍可回查。源 pm_track.py 的 done 直接改状态，无变更前状态事件；init 也不应对已有账盲跑。",
+    "minimum_business_input_required": "一份实际已有、可公开的目标/任务/负责人/日期/依赖/状态反馈文件；冻结来源未给出该文件，本次不创造替代。"
+  },
+  "gaps": [
+    {
+      "type": "material_required",
+      "detail": "缺可公开项目任务与依赖文件，不用 CLI 示例或剧情替代。"
+    },
+    {
+      "type": "license",
+      "detail": "Task Master Commons Clause 的商业使用边界须核定，禁止把普通 MIT 标签当授权。"
+    },
+    {
+      "type": "implementation",
+      "detail": "现有命令提示不是已验证执行器；相邻 pm_track.py 也缺负责人、依赖无环和完整状态历史。"
+    },
+    {
+      "type": "recording",
+      "detail": "无当前运行、产物或实录，剧情 MP4 不符合发布证据。"
+    }
+  ],
+  "performed_actions": {
+    "remote_changes": false,
+    "dependency_install": false,
+    "external_task_write": false,
+    "new_fixture_created": false,
+    "adapter_written": false,
+    "business_run": false,
+    "gif_created": false,
+    "git_commit": false,
+    "downloaded_assets": []
+  }
+}

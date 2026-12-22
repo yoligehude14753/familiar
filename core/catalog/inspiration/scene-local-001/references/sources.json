@@ -1,0 +1,18 @@
+{
+  "method_reference": {
+    "source": "~/Documents/benchmark/native_runs/ifeval",
+    "source_version": "Google Research commit 8dadc6c56e2c2e51a9dd7e0d4bf2840922b4b6c0",
+    "reuse_scope": "Instruction IDs, explicit kwargs-driven deterministic checking, per-rule booleans, strict all-rules aggregation, and rule-level reporting.",
+    "source_permission": "private_method_reference",
+    "source_license": "Apache-2.0 for upstream source code only",
+    "inspection_note": "Specific source material files were not frozen or approved. No upstream source code, prompts, answers, reports, model results, sample keys, or media were copied.",
+    "implementation": "Independently authored, limited parameterized checker implementation. Unsupported upstream IDs fail closed.",
+    "redistribution": "Unknown for local run records, outputs, prompts, answers, and media. Do not infer permission from visibility or the upstream code license."
+  },
+  "familiar": {
+    "shared_runner": "not_available_in_core",
+    "integrated": false,
+    "run_id": null,
+    "publish_state": "blocked"
+  }
+}

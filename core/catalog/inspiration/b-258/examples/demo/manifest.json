@@ -1,0 +1,46 @@
+{
+  "fixture_id": "b-258-demo-bedtime-story-v1",
+  "skill_id": "b-258",
+  "package_version": "1.0.0-local",
+  "permission_status": "blocked_pending_permission",
+  "source_permission_basis": "wb-bedtime-story/provenance.md limits the three input materials to internal use; other candidate assets lack explicit redistribution clearance.",
+  "expected_output": "A new deduplicated bedtime story with optional quiet local narration and a summary log. This is the target contract, not a generated demo result.",
+  "source": {
+    "directory": "wb-bedtime-story",
+    "provenance_file": "provenance.md",
+    "revision": null
+  },
+  "materials": [],
+  "excluded": [
+    {
+      "source": "materials/child-profile.md, materials/schedule.md, materials/story-log.csv",
+      "reason": "Source provenance declares internal use only. Not copied."
+    },
+    {
+      "source": "output/task.md, output/check.md, output/story-log.csv, output/stories, output/audio",
+      "reason": "Historical output and audio have no public redistribution clearance. Not copied."
+    },
+    {
+      "source": "generalize/input/memo-ocr.txt and parent-chat.txt",
+      "reason": "Contains child/family details with unverified source and permission. Not copied or used as a fixture."
+    },
+    {
+      "source": "preview/demo.gif",
+      "reason": "Generated preview rather than continuous run recording. Not copied or presented as evidence."
+    },
+    {
+      "source": "output/_scripts/run_night.py and check.py",
+      "reason": "No redistribution license established. Not copied or executed."
+    }
+  ],
+  "expected_checks": [
+    "unlicensed package assets are not exposed as demo fixtures",
+    "profile, story, metadata and log format boundaries are enforced",
+    "repeat metadata and configured avoid terms stop before audio output",
+    "source inputs remain read-only and output path must be new and empty",
+    "audio and completion log are withheld unless local verification passes"
+  ],
+  "public_demo": false,
+  "authorized_fixture_run": false,
+  "publish_state": "blocked"
+}

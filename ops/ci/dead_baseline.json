@@ -1,0 +1,425 @@
+{
+  "_说明": "死代码与过渡标记基线（M04）：只许变少。刷新用 python3 ops/ci/check_dead.py --update（变多会被拒绝）。allow 的 category 只有 dynamic / ops / test_hook，每条必须带理由；规则见 ops/ci/check_dead.py 开头。",
+  "defs": [
+    "pam.chat.search:Search._artifact"
+  ],
+  "prompts": [],
+  "tables": [],
+  "env": [
+    "PAM_ALSO_UNREAD",
+    "PAM_BROWSER_LIVE",
+    "PAM_CORE",
+    "PAM_GONE",
+    "PAM_LIVE_CAP",
+    "PAM_LIVE_CONFIG",
+    "PAM_LIVE_EXPECT_FIX",
+    "PAM_LIVE_LABEL",
+    "PAM_LIVE_NEEDED_STEPS",
+    "PAM_LIVE_OLD_PROMPT",
+    "PAM_LIVE_OUT",
+    "PAM_LIVE_RUNS",
+    "PAM_LIVE_SHOT",
+    "PAM_LIVE_STEP_S",
+    "PAM_NOBODY_READS",
+    "PAM_READ_ME",
+    "PAM_RELAY_SUGGEST",
+    "PAM_REMOTION_RENDER",
+    "PAM_SHARE_RELAY",
+    "PAM_TEST_",
+    "PAM_TEST_ASR_DIR"
+  ],
+  "legacy": {
+    "count": 238,
+    "files": 88,
+    "per_file": {
+      "core/src/pam/agent_ingest/scanner.py": 1,
+      "core/src/pam/base/oscompat.py": 1,
+      "core/src/pam/base/textread.py": 2,
+      "core/src/pam/base/tool_api.py": 1,
+      "core/src/pam/browser/agent.py": 1,
+      "core/src/pam/browser/http.py": 1,
+      "core/src/pam/browser/install.py": 1,
+      "core/src/pam/browser/tools.py": 2,
+      "core/src/pam/browser/xclip.py": 1,
+      "core/src/pam/chat/cards.py": 1,
+      "core/src/pam/chat/chat_clear.py": 1,
+      "core/src/pam/chat/naming.py": 3,
+      "core/src/pam/chat/soul.py": 4,
+      "core/src/pam/conf/familiar_env.py": 1,
+      "core/src/pam/datalife/base_services.py": 1,
+      "core/src/pam/datalife/coldstart.py": 2,
+      "core/src/pam/datalife/data_controls.py": 4,
+      "core/src/pam/datalife/data_operations.py": 14,
+      "core/src/pam/datalife/uninstall.py": 1,
+      "core/src/pam/datalife/uninstall_exec.py": 1,
+      "core/src/pam/entry/artifacts_rpc.py": 1,
+      "core/src/pam/entry/files_http.py": 2,
+      "core/src/pam/entry/goals_rpc.py": 1,
+      "core/src/pam/entry/http_common.py": 1,
+      "core/src/pam/feeds/feed_stream.py": 1,
+      "core/src/pam/feeds/inspiration.py": 6,
+      "core/src/pam/group_core/principal.py": 4,
+      "core/src/pam/group_core/schemas/iteration.py": 3,
+      "core/src/pam/group_core/schemas/project.py": 3,
+      "core/src/pam/group_core/visibility.py": 17,
+      "core/src/pam/guard/egress.py": 1,
+      "core/src/pam/hybrid/remote.py": 3,
+      "core/src/pam/hybrid/sessions.py": 1,
+      "core/src/pam/identity/principal.py": 3,
+      "core/src/pam/ingest/device_data.py": 1,
+      "core/src/pam/ingest/hygiene.py": 1,
+      "core/src/pam/ingest/parsers/pim.py": 1,
+      "core/src/pam/initiative/proactive_dont.py": 3,
+      "core/src/pam/initiative/proactive_exits.py": 4,
+      "core/src/pam/initiative/proactive_settings.py": 2,
+      "core/src/pam/initiative/proactive_triggers.py": 4,
+      "core/src/pam/initiative/proactive_work.py": 1,
+      "core/src/pam/initiative/quiet_hours.py": 1,
+      "core/src/pam/jobs/admission.py": 2,
+      "core/src/pam/jobs/pipeline.py": 1,
+      "core/src/pam/jobs/registry.py": 1,
+      "core/src/pam/mem/alignment.py": 1,
+      "core/src/pam/mem/forget.py": 1,
+      "core/src/pam/mem/last_step.py": 1,
+      "core/src/pam/mem/memory_review.py": 2,
+      "core/src/pam/mesh/self_relay.py": 1,
+      "core/src/pam/model/engines.py": 5,
+      "core/src/pam/model/llm.py": 3,
+      "core/src/pam/model/llm_kinds.py": 1,
+      "core/src/pam/model/model_sources.py": 4,
+      "core/src/pam/modules/__init__.py": 2,
+      "core/src/pam/phone/llm_proxy.py": 1,
+      "core/src/pam/phone/phone_card.py": 2,
+      "core/src/pam/phone/phone_center.py": 4,
+      "core/src/pam/phone/phone_knowledge.py": 2,
+      "core/src/pam/phone/phone_tasks.py": 1,
+      "core/src/pam/phone/phone_use.py": 11,
+      "core/src/pam/phone/phone_vision.py": 6,
+      "core/src/pam/project/policy.py": 5,
+      "core/src/pam/runtime/vars.py": 9,
+      "core/src/pam/store/db.py": 1,
+      "core/src/pam/store/ledger.py": 4,
+      "core/src/pam/store/tables.py": 2,
+      "core/src/pam/store/workspace.py": 1,
+      "core/src/pam/tasking/goals.py": 3,
+      "core/src/pam/tasking/loops.py": 2,
+      "core/src/pam/tasking/sentinel.py": 3,
+      "core/src/pam/tasking/tasks.py": 3,
+      "core/src/pam/tools/aliases.py": 3,
+      "core/src/pam/tools/artifact/__init__.py": 2,
+      "core/src/pam/tools/computer/clipboard.py": 2,
+      "core/src/pam/tools/computer/tool.py": 2,
+      "core/src/pam/tools/file/local.py": 9,
+      "core/src/pam/tools/goal/__init__.py": 1,
+      "core/src/pam/tools/message/__init__.py": 4,
+      "core/src/pam/tools/phone/__init__.py": 2,
+      "core/src/pam/tools/skills/skill_audit.py": 1,
+      "core/src/pam/tools/tool_search/__init__.py": 2,
+      "core/src/pam/turn/agent.py": 1,
+      "core/src/pam/voice/asr_dist.py": 1,
+      "core/src/pam/workflows/__init__.py": 3,
+      "core/src/pam/works/artifacts.py": 1,
+      "core/src/pam/works/builders.py": 10
+    }
+  },
+  "pending_m60": {
+    "count": 0,
+    "per_file": {}
+  },
+  "allow": [
+    {
+      "check": "defs",
+      "name": "pam.browser.agent:BotChallengeSpecialist.t_bot_challenge_assess",
+      "category": "dynamic",
+      "reason": "browser/agent.py:642 经 getattr(self, \"t_\"+工具名) 分发，扫描看不出引用"
+    },
+    {
+      "check": "defs",
+      "name": "pam.browser.agent:BotChallengeSpecialist.t_bot_challenge_guide",
+      "category": "dynamic",
+      "reason": "browser/agent.py:642 经 getattr(self, \"t_\"+工具名) 分发，扫描看不出引用"
+    },
+    {
+      "check": "defs",
+      "name": "pam.browser.agent:BotChallengeSpecialist.t_bot_challenge_recover",
+      "category": "dynamic",
+      "reason": "browser/agent.py:642 经 getattr(self, \"t_\"+工具名) 分发，扫描看不出引用"
+    },
+    {
+      "check": "defs",
+      "name": "pam.browser.agent:BrowserWorker.t_browser_files",
+      "category": "dynamic",
+      "reason": "browser/agent.py:642 经 getattr(self, \"t_\"+工具名) 分发，扫描看不出引用"
+    },
+    {
+      "check": "defs",
+      "name": "pam.browser.agent:LoginSpecialist.t_login_advance",
+      "category": "dynamic",
+      "reason": "browser/agent.py:642 经 getattr(self, \"t_\"+工具名) 分发，扫描看不出引用"
+    },
+    {
+      "check": "defs",
+      "name": "pam.browser.agent:Loop.t_browser_bot_challenge",
+      "category": "dynamic",
+      "reason": "browser/agent.py:642 经 getattr(self, \"t_\"+工具名) 分发，扫描看不出引用"
+    },
+    {
+      "check": "defs",
+      "name": "pam.browser.agent:Loop.t_browser_cooldown",
+      "category": "dynamic",
+      "reason": "browser/agent.py:642 经 getattr(self, \"t_\"+工具名) 分发，扫描看不出引用"
+    },
+    {
+      "check": "defs",
+      "name": "pam.browser.agent:Loop.t_browser_kill_specialist",
+      "category": "dynamic",
+      "reason": "browser/agent.py:642 经 getattr(self, \"t_\"+工具名) 分发，扫描看不出引用"
+    },
+    {
+      "check": "defs",
+      "name": "pam.browser.agent:Loop.t_browser_login",
+      "category": "dynamic",
+      "reason": "browser/agent.py:642 经 getattr(self, \"t_\"+工具名) 分发，扫描看不出引用"
+    },
+    {
+      "check": "defs",
+      "name": "pam.browser.agent:Loop.t_browser_observe",
+      "category": "dynamic",
+      "reason": "browser/agent.py:642 经 getattr(self, \"t_\"+工具名) 分发，扫描看不出引用"
+    },
+    {
+      "check": "defs",
+      "name": "pam.browser.agent:Loop.t_browser_pay",
+      "category": "dynamic",
+      "reason": "browser/agent.py:642 经 getattr(self, \"t_\"+工具名) 分发，扫描看不出引用"
+    },
+    {
+      "check": "defs",
+      "name": "pam.browser.agent:Loop.t_browser_report",
+      "category": "dynamic",
+      "reason": "browser/agent.py:642 经 getattr(self, \"t_\"+工具名) 分发，扫描看不出引用"
+    },
+    {
+      "check": "defs",
+      "name": "pam.browser.agent:Loop.t_browser_request_input",
+      "category": "dynamic",
+      "reason": "browser/agent.py:642 经 getattr(self, \"t_\"+工具名) 分发，扫描看不出引用"
+    },
+    {
+      "check": "defs",
+      "name": "pam.browser.agent:Loop.t_browser_specialists",
+      "category": "dynamic",
+      "reason": "browser/agent.py:642 经 getattr(self, \"t_\"+工具名) 分发，扫描看不出引用"
+    },
+    {
+      "check": "defs",
+      "name": "pam.browser.agent:Loop.t_browser_steer_specialist",
+      "category": "dynamic",
+      "reason": "browser/agent.py:642 经 getattr(self, \"t_\"+工具名) 分发，扫描看不出引用"
+    },
+    {
+      "check": "defs",
+      "name": "pam.browser.agent:Loop.t_browser_tabs",
+      "category": "dynamic",
+      "reason": "browser/agent.py:642 经 getattr(self, \"t_\"+工具名) 分发，扫描看不出引用"
+    },
+    {
+      "check": "defs",
+      "name": "pam.datalife.uninstall_exec:op_defaults_delete",
+      "category": "dynamic",
+      "reason": "uninstall_exec.py:381 OPS 表由 globals() 里 op_ 前缀的函数生成，按步骤的 op 名分发"
+    },
+    {
+      "check": "defs",
+      "name": "pam.datalife.uninstall_exec:op_keychain_delete",
+      "category": "dynamic",
+      "reason": "uninstall_exec.py:381 OPS 表由 globals() 里 op_ 前缀的函数生成，按步骤的 op 名分发"
+    },
+    {
+      "check": "defs",
+      "name": "pam.datalife.uninstall_exec:op_kill_port",
+      "category": "dynamic",
+      "reason": "uninstall_exec.py:381 OPS 表由 globals() 里 op_ 前缀的函数生成，按步骤的 op 名分发"
+    },
+    {
+      "check": "defs",
+      "name": "pam.datalife.uninstall_exec:op_launchd_remove",
+      "category": "dynamic",
+      "reason": "uninstall_exec.py:381 OPS 表由 globals() 里 op_ 前缀的函数生成，按步骤的 op 名分发"
+    },
+    {
+      "check": "defs",
+      "name": "pam.datalife.uninstall_exec:op_linger_disable",
+      "category": "dynamic",
+      "reason": "uninstall_exec.py:381 OPS 表由 globals() 里 op_ 前缀的函数生成，按步骤的 op 名分发"
+    },
+    {
+      "check": "defs",
+      "name": "pam.datalife.uninstall_exec:op_lsregister_unregister",
+      "category": "dynamic",
+      "reason": "uninstall_exec.py:381 OPS 表由 globals() 里 op_ 前缀的函数生成，按步骤的 op 名分发"
+    },
+    {
+      "check": "defs",
+      "name": "pam.datalife.uninstall_exec:op_path_remove",
+      "category": "dynamic",
+      "reason": "uninstall_exec.py:381 OPS 表由 globals() 里 op_ 前缀的函数生成，按步骤的 op 名分发"
+    },
+    {
+      "check": "defs",
+      "name": "pam.datalife.uninstall_exec:op_reg_delete_tree",
+      "category": "dynamic",
+      "reason": "uninstall_exec.py:381 OPS 表由 globals() 里 op_ 前缀的函数生成，按步骤的 op 名分发"
+    },
+    {
+      "check": "defs",
+      "name": "pam.datalife.uninstall_exec:op_reg_delete_value",
+      "category": "dynamic",
+      "reason": "uninstall_exec.py:381 OPS 表由 globals() 里 op_ 前缀的函数生成，按步骤的 op 名分发"
+    },
+    {
+      "check": "defs",
+      "name": "pam.datalife.uninstall_exec:op_systemd_remove",
+      "category": "dynamic",
+      "reason": "uninstall_exec.py:381 OPS 表由 globals() 里 op_ 前缀的函数生成，按步骤的 op 名分发"
+    },
+    {
+      "check": "defs",
+      "name": "pam.datalife.uninstall_exec:op_tcc_reset",
+      "category": "dynamic",
+      "reason": "uninstall_exec.py:381 OPS 表由 globals() 里 op_ 前缀的函数生成，按步骤的 op 名分发"
+    },
+    {
+      "check": "defs",
+      "name": "pam.datalife.uninstall_exec:op_uv_cleanup",
+      "category": "dynamic",
+      "reason": "uninstall_exec.py:381 OPS 表由 globals() 里 op_ 前缀的函数生成，按步骤的 op 名分发"
+    },
+    {
+      "check": "defs",
+      "name": "pam.runtime.pinned_http:PinnedBackend.connect_unix_socket",
+      "category": "dynamic",
+      "reason": "httpcore 的 AsyncNetworkBackend 协议方法：AsyncConnectionPool 的目标是 http+unix:// 时按 backend 动态调 network_backend.connect_unix_socket，静态扫描看不出引用；core/src/pam/runtime/pinned_http.py:64 把它覆写成直接抛 PinMismatch（钉住的连接不走 unix socket），删掉就会继承 AutoBackend 的实现、放行 unix socket"
+    },
+    {
+      "check": "prompts",
+      "name": "reply.long_task_ack_detached",
+      "category": "dynamic",
+      "reason": "agent.py:671 用 f\"blocks/shared/long_task_ack_{ack}\" 取块"
+    },
+    {
+      "check": "prompts",
+      "name": "reply.long_task_ack_react",
+      "category": "dynamic",
+      "reason": "agent.py:671 用 f\"blocks/shared/long_task_ack_{ack}\" 取块"
+    },
+    {
+      "check": "prompts",
+      "name": "reply.long_task_ack_text",
+      "category": "dynamic",
+      "reason": "agent.py:671 用 f\"blocks/shared/long_task_ack_{ack}\" 取块"
+    },
+    {
+      "check": "prompts",
+      "name": "tools.loop_warn",
+      "category": "dynamic",
+      "reason": "loopguard.py:183 用 f\"blocks/runtime/loop_{kind}\" 取块（loop_warn / loop_stop），牵头人 11-17 15:31 已定不删"
+    },
+    {
+      "check": "prompts",
+      "name": "venue.phone_a11y_off",
+      "category": "dynamic",
+      "reason": "venue.py:273 用 f\"blocks/venue/phone_{ready 或 phone_state}\" 按手机状态取块"
+    },
+    {
+      "check": "prompts",
+      "name": "venue.phone_control_off",
+      "category": "dynamic",
+      "reason": "venue.py:273 用 f\"blocks/venue/phone_{ready 或 phone_state}\" 按手机状态取块"
+    },
+    {
+      "check": "prompts",
+      "name": "venue.phone_offline",
+      "category": "dynamic",
+      "reason": "venue.py:273 用 f\"blocks/venue/phone_{ready 或 phone_state}\" 按手机状态取块"
+    },
+    {
+      "check": "prompts",
+      "name": "venue.phone_ready",
+      "category": "dynamic",
+      "reason": "venue.py:273 用 f\"blocks/venue/phone_{ready 或 phone_state}\" 按手机状态取块"
+    },
+    {
+      "check": "env",
+      "name": "PAM_REPLAY_MODEL",
+      "category": "test_hook",
+      "reason": "core/tests/test_pay_read_replay.py 的付款页读数回放开关，只在测试里读"
+    },
+    {
+      "check": "env",
+      "name": "PAM_REPLAY_MODEL_URL",
+      "category": "test_hook",
+      "reason": "core/tests/test_pay_read_replay.py 的付款页读数回放开关，只在测试里读"
+    },
+    {
+      "check": "env",
+      "name": "PAM_REPLAY_OUT",
+      "category": "test_hook",
+      "reason": "core/tests/test_pay_read_replay.py 的付款页读数回放开关，只在测试里读"
+    },
+    {
+      "check": "env",
+      "name": "PAM_REPLAY_SPEC",
+      "category": "test_hook",
+      "reason": "core/tests/test_pay_read_replay.py 的付款页读数回放开关，只在测试里读"
+    },
+    {
+      "check": "env",
+      "name": "PAM_LIVE_BASE_URL",
+      "category": "test_hook",
+      "reason": "core/tests/test_live_model.py 真模型联调的模型地址（PAM_LIVE=1 才跑），只在测试里读"
+    },
+    {
+      "check": "env",
+      "name": "PAM_LIVE_MODEL",
+      "category": "test_hook",
+      "reason": "core/tests/test_live_model.py 真模型联调用的模型名（PAM_LIVE=1 才跑），只在测试里读"
+    },
+    {
+      "check": "env",
+      "name": "PAM_TOKEN",
+      "category": "test_hook",
+      "reason": "配置表 test_hooks 附录登记的测试假变量名（37366ac39）：测试里造出来验证浏览器环境变量白名单会滤掉 token 类变量，产品不读；本分支没有引用它的测试文件"
+    },
+    {
+      "check": "env",
+      "name": "PAM_LIVE_MAX_REQUESTS",
+      "category": "test_hook",
+      "reason": "core/tests/test_live_model.py 真模型联调整轮上游请求数上限（共用模型服务防打满），只在测试里读"
+    },
+    {
+      "check": "env",
+      "name": "PAM_TEST_NOTIFY_SNAPSHOT_DIR",
+      "category": "test_hook",
+      "reason": "core/tests/test_notification_route.py 的手动取证开关（把渲染出的指令 / 工具清单写进这个目录），只在测试里读；env 扫描按设计不含 core/tests，所以按 test_hook 登记"
+    },
+    {
+      "check": "env",
+      "name": "PAM_PHONE_SESSION_BUDGET",
+      "category": "ops",
+      "reason": "phone 设备调用预算已整族下线（D2，phone/budget.py 已删）；名字只剩 config_table 的「已移除的旧变量名」附录与 docs/config-table.md 的历史说明，是给人查的，不是代码读取点"
+    },
+    {
+      "check": "env",
+      "name": "PAM_X_KEY",
+      "category": "test_hook",
+      "reason": "core/tests/test_mcp_catalog.py 里造 API Key 卡片用的假变量名，产品与脚本都不读"
+    },
+    {
+      "check": "env",
+      "name": "PAM_TEST_PORT",
+      "category": "test_hook",
+      "reason": "web/test/run_all.sh 为每个 Web 测试子进程分配空闲端口后传入 PAM_TEST_PORT；env 扫描按设计不含 web/test，只在测试里使用，产品不读"
+    }
+  ]
+}

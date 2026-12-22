@@ -1,0 +1,40 @@
+{
+  "catalog_id": "a-352",
+  "run_id": "insrun_b315e4340502",
+  "session_id": "ses_ca17c4267778",
+  "request_id": "rec-1f0b253d25dc",
+  "catalog_version": "1.0.0",
+  "fixture_version": "1",
+  "status": "succeeded",
+  "acceptance_result": "独立核对通过（模型 qwen3.8-flash-next-gyro-gyro-s，经 heyi Qwen 直连隧道 127.0.0.1:18792/18794）：report.json 47 条已核对记录，2024 年肌酐未查不补值；按当次报告范围超范围与答案键一致：2022 BMI；2023 BMI、总胆固醇、甘油三酯；2024 BMI、ALT、LDL-C；2025 收缩压、BMI、总胆固醇、LDL-C、尿酸；收缩压、舒张压、BMI 与 mmol/L 空腹血糖、LDL-C、μmol/L 尿酸、肌酐逐次升高，HDL-C 逐次降低；2023 年 mg/dL 数值单列、未换算；2023 血压 132/84 拆成两行；2025 年按明细页登记；ask-doctor.md 只列事实与问题，无诊断或用药建议。",
+  "verified_at": 1793794229.757468,
+  "receipt": {
+    "model": "qwen3.8-flash-next-gyro-gyro-s",
+    "provider_path": "heyi Qwen 直连隧道 127.0.0.1:18792 / 127.0.0.1:18794",
+    "usage": [
+      {
+        "model": "qwen3.8-flash-next-gyro-gyro-s",
+        "calls": 43,
+        "prompt_tokens": 2273785,
+        "completion_tokens": 16059
+      }
+    ],
+    "core": "isolated PAM_HOME on branch claude/life-materials-real, providers pinned to the two tunnels only"
+  },
+  "outputs": [
+    {
+      "artifact_id": "art_e954810c159c",
+      "title": "report",
+      "kind": "json",
+      "file": "report.json",
+      "sha256": "0561cea725f29c081f6057f75e485b4002d8a4ddb8809a223cf1a0ba952ea278"
+    },
+    {
+      "artifact_id": "art_6c80de14b4e8",
+      "title": "ask doctor",
+      "kind": "markdown",
+      "file": "ask-doctor.md",
+      "sha256": "d2e85e1d96d9b6099910cfada4de6194a21cfd47e02149b48e0b9ab28485afbe"
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Alarm & reminder node commands (node/AlarmCommands.kt, ReminderCommands.kt) -->
+<resources>
+    <string name="nd_alarm_tap_set_title">Tap to set alarm</string>
+    <string name="nd_alarm_tap_set_body">%1$s — Tap here to open Clock app</string>
+    <string name="nd_alarm_tap_dismiss_title">Tap to dismiss alarm</string>
+    <string name="nd_alarm_tap_dismiss_body">%1$s — Tap here to dismiss</string>
+    <string name="nd_alarm_tap_dismiss_all_title">Tap to dismiss all alarms</string>
+    <string name="nd_alarm_tap_dismiss_all_body">Dismiss all alarms — Tap here</string>
+    <string name="nd_reminder_due">Reminder: %1$s</string>
+    <string name="nd_dial_tap_title">Tap to call</string>
+    <string name="nd_dial_tap_body">Call %1$s — Familiar can\'t dial from the background, tap here to open the dialer</string>
+</resources>

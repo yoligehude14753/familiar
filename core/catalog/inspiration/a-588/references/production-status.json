@@ -1,0 +1,7 @@
+{
+  "package": {"status": "ready", "publish_state": "published", "checks": ["fixture 24 个公开文件随包", "catalog 校验通过", "包内测试与共享多模态测试通过"]},
+  "execution": {"status": "familiar_run_verified", "actual_output": "Familiar 运行登记了 outputs/goodnight-gif/goodnight-128.gif（80778 字节，20 帧，2400ms，loop=0）和 inspect-result.json；references/local-run 仍是本地运行记录", "blockers": []},
+  "generalization": {"status": "partial", "evidence": "adapter 接受任意帧清单与尺寸、体积约束", "blockers": ["只验证了一套帧，未覆盖 480 版与透明底场景"]},
+  "familiar_run": {"status": "verified", "run_id": "insrun_9aa51bd44ddd", "run_record": "media/run.json"},
+  "recording": {"status": "actual_run", "media": "media/demo.gif"}
+}

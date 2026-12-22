@@ -1,0 +1,36 @@
+{
+  "checkpoint_id": "ck_0001",
+  "it_id": "it_0001",
+  "id": "ck_0001",
+  "prompt": "写一份 2026 低空经济行业研究报告，要 5000 字，带数据表",
+  "inputs": [
+    {
+      "path": "底稿/规模测算_2026.csv",
+      "sha": "sha256:73bcb5646fc33ec8690e0beeb29815bc6d084aa806de3097be4f41d50b334c2a",
+      "bytes": 320,
+      "present": true
+    },
+    {
+      "path": "底稿/政策汇编_2025_2026.md",
+      "sha": "sha256:32e537f1fe0cd83cdffffcdb7e7650764efe79b930c0f2b6ee4740593d74319a",
+      "bytes": 337,
+      "present": true
+    },
+    {
+      "path": "底稿/竞品份额_2026.csv",
+      "sha": "sha256:a966b1ee6160ef2667f4d08c09d544410f966a681ad61406a3d8f07a159c05cc",
+      "bytes": 72,
+      "present": true
+    }
+  ],
+  "model": {
+    "id": "m_default",
+    "profile": "default"
+  },
+  "tools_allowed": [
+    "file.read",
+    "file.write"
+  ],
+  "external_actions": [],
+  "at": "2026-12-11T09:10:00+08:00"
+}

@@ -1,0 +1,7 @@
+name: product_requirements_document
+title: 产品需求文档助手
+description: 把用户提供的纪要、数据、目标和需求事实整理成可编辑且逐条可追溯的 PRD 或技术文档。
+category: Work and knowledge
+include_in_prompt: false
+ui_title_zh: 产品需求文档助手
+ui_summary_zh: 我把需求事实整理成可追溯文档，并区分确定内容与待决事项。

@@ -1,0 +1,11 @@
+name: wide_research
+title: 并行调研
+description: 要对很多条互不相干的输入做同一种调研、输出同一种格式时用，讲先定格式和口径、试跑一两条、再拆给子 agent 并汇总。
+category: Work and knowledge
+include_in_prompt: false
+builtin: true
+# 技能页给用户看的文案（memory-ui；第一人称，agent 不读）
+ui_title_zh: 并行调研
+ui_title_en: Wide research
+ui_summary_zh: 你要对一长串公司、人或话题做同样的调研时，我会分头查，再汇成一张统一的结果。
+ui_summary_en: When you need the same research done on a long list of companies, people or topics, I split it up and combine the results.

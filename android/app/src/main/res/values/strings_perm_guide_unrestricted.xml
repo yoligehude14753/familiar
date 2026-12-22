@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 无限制模式（原日常版）下「Familiar 替你开」的文案：键名 = 正式版同键 + _unrestricted，由 SystemGrantPolicy.grantText 按开关选用 -->
+<resources>
+    <string name="pg_title_unrestricted">还有几项要在系统设置里打开</string>
+    <string name="pg_body_unrestricted">下面几项系统只允许在设置里开。点「开始」跳到第一项，开好按返回，会自动跳到下一项。</string>
+    <string name="pg_body_after_prompts_unrestricted">除了刚才弹出的授权框，下面几项系统只允许在设置里开。点「开始」跳到第一项，开好按返回，会自动跳到下一项。</string>
+    <string name="pg_why_phone_shell_unrestricted">配对一次后，Familiar 在后台的一块独立屏幕上替你操作拼多多、美团这类 App：不占你正在用的屏幕，也不再弹「Familiar 想要打开某 App」；配对后无障碍由 Familiar 自己打开。手机要连着 Wi-Fi。① 在打开的「无线调试」页打开开关（弹窗里勾「始终允许使用此网络」）；② 点「使用配对码配对设备」；③ 屏幕顶部弹出 Familiar 的通知（没看到就下拉通知栏），点「填数字」输入 6 位数字。没看到「无线调试」时先到「关于手机」连点 7 次版本号，再回来点这一项；个别手机要先开「USB 调试」。</string>
+    <string name="pg1_tip_unrestricted">手机设置里如果有「USB 调试（安全设置）」「自启动」「后台弹出界面」这几项，也一起打开。</string>
+    <string name="pg1_step_wireless_unrestricted">打开「无线调试」；问你是否允许时勾上「始终允许使用此网络」再点「允许」</string>
+    <string name="pair_why_dev_off_unrestricted">开发者选项还没打开：在「关于手机」里连点版本号 7 次，Familiar 会自动接着办</string>
+    <string name="pair_why_wifi_radio_off_unrestricted">Wi-Fi 总开关是关着的：打开它，Familiar 会自动接着办</string>
+    <string name="pair_why_wifi_not_connected_unrestricted">Wi-Fi 开着但没连上网络：连上一个，Familiar 会自动接着办</string>
+    <string name="pair_why_wireless_no_perm_unrestricted">无线调试还没开：在这一页打开「无线调试」，Familiar 会自动接着办</string>
+    <string name="pcl_title_unrestricted">一键开齐</string>
+    <string name="pcl_runtime_unrestricted">系统弹窗授权（通知、通讯录、日历、照片、位置、麦克风，以及打开的功能要用的）</string>
+    <string name="pcl_how_runtime_unrestricted">系统会依次弹出授权框，每个都点「允许」</string>
+    <string name="pg1_auto_body_unrestricted">Familiar 会自己打开无线调试、读出 6 位数字并配对，不用填任何东西。</string>
+    <string name="pg1_unlock_auto_unrestricted">解锁后会自动继续。</string>
+</resources>

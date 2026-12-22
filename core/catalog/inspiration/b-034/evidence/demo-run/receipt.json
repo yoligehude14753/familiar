@@ -1,0 +1,29 @@
+{
+ "catalog_id": "b-034",
+ "run_id": "insrun_70965775fa40",
+ "session_id": "ses_84ffa5b5738f",
+ "status": "succeeded",
+ "error": null,
+ "outputs": [
+  "scene",
+  "rehearsal",
+  "edit",
+  "rehearsal check",
+  "edit check",
+  "previs report",
+  "rehearsal",
+  "edit"
+ ],
+ "acceptance_exit": 0,
+ "acceptance": "PASS 产物含场景源、排演视频、剪辑、两份播放检查和说明 | 6/6\nPASS rehearsal.mp4 连续播放验收（逐帧号、机位切点、道具连续、声画对齐） | 声画偏差 {'contact': 0.0, 'placed': 0.0}\nPASS edit.mp4 连续播放验收（逐帧号、机位切点、道具连续、声画对齐） | 声画偏差 {'contact': 0.0, 'placed': 0.0}\nPASS 剪辑在第 42、66 帧切机位，与剪辑表一致 | [42, 66]\nPASS rehearsal-check.json 是本次运行写出的通过记录\nPASS edit-check.json 是本次运行写出的通过记录\nPASS scene.json 的声音时点与说明一致 | [{\"kind\": \"voice\", \"t\": 1.0}, {\"kind\": \"contact\", \"t\": 2.0}, {\"kind\": \"voice\", \"t\": 2.5}, {\"kind\": \"thud\", \"t\": 3.25}]\nPASS 纸箱持有顺序：小周→两人→老陈→桌上\nPASS 交付的 scene.json 可重开并重新渲染出同样合格的剪辑 | {\"status\": \"ok\", \"frames\": 108, \"fps\": 24, \"outputs\": [\"rehearsal.mp4\", \"edit.mp4\", \"timeline.json\"], \"cuts\": [1.75, 2.75]}\nPASS 说明分开报告排演可读性、摄影方案、生成服从性、后期可用性\nPASS 说明写明手指、面部、口型或真实对白未验证\nSUMMARY 11/11 passed",
+ "seconds": 69,
+ "core_data_dir": "/tmp/pam-insp-b-034",
+ "model": "qwen3.8-flash-next-gyro-gyro-s",
+ "providers": [
+  "http://127.0.0.1:18901/v1"
+ ],
+ "media": {
+  "duration_s": 64.2,
+  "gif_speed": 1.61
+ }
+}

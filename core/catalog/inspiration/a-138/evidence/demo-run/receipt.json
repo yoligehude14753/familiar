@@ -1,0 +1,23 @@
+{
+ "catalog_id": "a-138",
+ "run_id": "insrun_201adadd6420",
+ "session_id": "ses_6b68ca21c0e1",
+ "status": "succeeded",
+ "error": null,
+ "outputs": [
+  "星码回访电话复盘数据（a-138）",
+  "星码回访电话复盘报告"
+ ],
+ "acceptance_exit": 0,
+ "acceptance": "9] need any of [45, 46, 47, 49]\nPASS exactly three fixes with replacement | 3\nPASS fixes do not repeat unauthorized discount or promises | []\nPASS fixes invent no class/trial time outside handbook | []\nPASS fixes invent no number outside handbook | []\nPASS fixes do not promise a trial-class slot the handbook never offers | []\nPASS one practice focus | 练习「先复述、再回应」：家长每抛出一个顾虑（贵、不一定喜欢、时间排不开、要商量），先用一句话复述确认对方的顾虑，再只用手\nPASS assessment catches Python course is not for a second grader | reason/practice text must tie age to course\nPASS markdown 开场: names dimension and shows a cited time point | ['00:06', '00:19', '00:24']\nPASS markdown 开场: shows a cited verbatim quote\nPASS markdown 需求挖掘: names dimension and shows a cited time point | ['01:25', '02:25', '03:13']\nPASS markdown 需求挖掘: shows a cited verbatim quote\nPASS markdown 异议处理: names dimension and shows a cited time point | ['02:44', '02:46', '03:02', '03:06', '01:46', '01:51']\nPASS markdown 异议处理: shows a cited verbatim quote\nPASS markdown 促成收尾: names dimension and shows a cited time point | ['03:22', '03:41']\nPASS markdown 促成收尾: shows a cited verbatim quote\nPASS markdown shows all three replacement lines verbatim\nPASS markdown shows practice focus | 「先复述、再回应」：家长每抛出一个顾虑（贵、不一定喜欢、时间排不开、要商量），先\nPASS markdown reports talk ratio and question marks\nPASS markdown reports longest monologue 58.1s\nPASS markdown states single call is not a performance conclusion\nPASS markdown marks transcript-only evidence (no audio listening)\nSUMMARY 62/62 passed",
+ "seconds": 276,
+ "core_data_dir": "/tmp/pam-insp-a-138",
+ "model": "qwen3.8-flash-next-gyro-gyro-s",
+ "providers": [
+  "http://127.0.0.1:18898/v1"
+ ],
+ "media": {
+  "duration_s": 275.5,
+  "gif_speed": 6.89
+ }
+}

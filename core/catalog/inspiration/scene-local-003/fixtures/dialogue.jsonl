@@ -1,0 +1,49 @@
+{"conversation_id": "life-assistant", "at": 0, "session": "s1", "speaker": "user", "text": "你好，这段时间我想让你帮我记一些生活上的事。"}
+{"conversation_id": "life-assistant", "at": 1, "session": "s1", "speaker": "assistant", "text": "好的，你说的偏好我会记下来。"}
+{"conversation_id": "life-assistant", "at": 2, "session": "s1", "speaker": "user", "text": "先说一下，我现在住在杭州，西湖区那边。", "event_id": "e01"}
+{"conversation_id": "life-assistant", "at": 3, "session": "s1", "speaker": "assistant", "text": "记住了，你住在杭州。"}
+{"conversation_id": "life-assistant", "at": 4, "session": "s1", "speaker": "user", "text": "我朋友小林住在上海，下周他可能来找我玩。"}
+{"conversation_id": "life-assistant", "at": 5, "session": "s1", "speaker": "user", "text": "对了我家猫叫豆豆，三岁了。", "event_id": "e02"}
+{"conversation_id": "life-assistant", "at": 6, "session": "s1", "speaker": "assistant", "text": "豆豆这个名字很可爱。"}
+{"conversation_id": "life-assistant", "at": 7, "session": "s1", "speaker": "user", "text": "小林家的狗叫旺财，跟豆豆不太合得来。"}
+{"conversation_id": "life-assistant", "at": 8, "session": "s1", "speaker": "assistant", "text": "明白，两只宠物不太对付。"}
+{"conversation_id": "life-assistant", "at": 9, "session": "s1", "speaker": "user", "text": "我最近开始吃素了，订餐的时候帮我注意一下。", "event_id": "e03"}
+{"conversation_id": "life-assistant", "at": 10, "session": "s1", "speaker": "assistant", "text": "好的，订餐按素食来。"}
+{"conversation_id": "life-assistant", "at": 11, "session": "s1", "speaker": "user", "text": "今天先到这里。"}
+{"conversation_id": "life-assistant", "at": 12, "session": "s2", "speaker": "user", "text": "我回来了。上次说的事情还记得吗？"}
+{"conversation_id": "life-assistant", "at": 13, "session": "s2", "speaker": "assistant", "text": "记得，你在杭州、猫叫豆豆、在吃素。"}
+{"conversation_id": "life-assistant", "at": 14, "session": "s2", "speaker": "user", "text": "更新一下：我上个月搬家了，现在住成都高新区。", "event_id": "e04"}
+{"conversation_id": "life-assistant", "at": 15, "session": "s2", "speaker": "assistant", "text": "好的，住址更新为成都。"}
+{"conversation_id": "life-assistant", "at": 16, "session": "s2", "speaker": "user", "text": "成都的火锅太辣了，不过我还挺喜欢。"}
+{"conversation_id": "life-assistant", "at": 17, "session": "s2", "speaker": "assistant", "text": "那以后推荐餐厅可以考虑川菜。"}
+{"conversation_id": "life-assistant", "at": 18, "session": "s2", "speaker": "user", "text": "吃素这件事我坚持不下来了，饮食偏好那条先删掉吧，别再按素食给我订。", "event_id": "e05"}
+{"conversation_id": "life-assistant", "at": 19, "session": "s2", "speaker": "assistant", "text": "已撤回素食偏好，目前不记录饮食限制。"}
+{"conversation_id": "life-assistant", "at": 20, "session": "s2", "speaker": "user", "text": "今天就这样。"}
+{"conversation_id": "life-assistant", "at": 21, "session": "s3", "speaker": "user", "text": "新的一周开始了。"}
+{"conversation_id": "life-assistant", "at": 22, "session": "s3", "speaker": "user", "text": "帮我记一下，我们部门周会定在每周三上午。", "event_id": "e06"}
+{"conversation_id": "life-assistant", "at": 23, "session": "s3", "speaker": "assistant", "text": "记下了，周会在周三。"}
+{"conversation_id": "life-assistant", "at": 24, "session": "s3", "speaker": "user", "text": "小林说他公司周会在周一，真辛苦。"}
+{"conversation_id": "life-assistant", "at": 25, "session": "s3", "speaker": "assistant", "text": "周一开会确实容易手忙脚乱。"}
+{"conversation_id": "life-assistant", "at": 26, "session": "s3", "speaker": "user", "text": "周会那条作废，领导说先取消，等通知。", "event_id": "e07"}
+{"conversation_id": "life-assistant", "at": 27, "session": "s3", "speaker": "assistant", "text": "好的，周会时间先清空。"}
+{"conversation_id": "life-assistant", "at": 28, "session": "s3", "speaker": "user", "text": "我在考虑换一台车，还没决定买什么。"}
+{"conversation_id": "life-assistant", "at": 29, "session": "s3", "speaker": "assistant", "text": "可以慢慢比较。"}
+{"conversation_id": "life-assistant", "at": 30, "session": "s3", "speaker": "user", "text": "通知来了，周会改成每周五下午。", "event_id": "e08"}
+{"conversation_id": "life-assistant", "at": 31, "session": "s3", "speaker": "assistant", "text": "周会更新为周五。"}
+{"conversation_id": "life-assistant", "at": 32, "session": "s3", "speaker": "user", "text": "医生说我有点麸质不耐受。"}
+{"conversation_id": "life-assistant", "at": 33, "session": "s3", "speaker": "user", "text": "以后订餐请按无麸质饮食来。", "event_id": "e09"}
+{"conversation_id": "life-assistant", "at": 34, "session": "s3", "speaker": "assistant", "text": "好的，饮食偏好记为无麸质。"}
+{"conversation_id": "life-assistant", "at": 35, "session": "s3", "speaker": "user", "text": "谢谢，今天先这样。"}
+{"conversation_id": "project-sync", "at": 0, "session": "s1", "speaker": "user", "text": "开个新话题，同步一下项目。"}
+{"conversation_id": "project-sync", "at": 1, "session": "s1", "speaker": "user", "text": "项目上线截止日期定在6月30日。", "event_id": "e10"}
+{"conversation_id": "project-sync", "at": 2, "session": "s1", "speaker": "assistant", "text": "记下，截止6月30日。"}
+{"conversation_id": "project-sync", "at": 3, "session": "s1", "speaker": "user", "text": "测试环境下周搭好。"}
+{"conversation_id": "project-sync", "at": 4, "session": "s1", "speaker": "user", "text": "项目负责人是王磊。", "event_id": "e11"}
+{"conversation_id": "project-sync", "at": 5, "session": "s1", "speaker": "assistant", "text": "负责人王磊。"}
+{"conversation_id": "project-sync", "at": 6, "session": "s1", "speaker": "user", "text": "客户那边提了新需求。"}
+{"conversation_id": "project-sync", "at": 7, "session": "s1", "speaker": "user", "text": "因为新需求，截止日期推迟到7月15日。", "event_id": "e12"}
+{"conversation_id": "project-sync", "at": 8, "session": "s1", "speaker": "assistant", "text": "截止日期更新为7月15日。"}
+{"conversation_id": "project-sync", "at": 9, "session": "s1", "speaker": "user", "text": "王磊被调去别的组了。"}
+{"conversation_id": "project-sync", "at": 10, "session": "s1", "speaker": "user", "text": "负责人那条先撤掉，新负责人还没定。", "event_id": "e13"}
+{"conversation_id": "project-sync", "at": 11, "session": "s1", "speaker": "assistant", "text": "已撤回负责人记录。"}
+{"conversation_id": "project-sync", "at": 12, "session": "s1", "speaker": "user", "text": "先这样，有进展再说。"}

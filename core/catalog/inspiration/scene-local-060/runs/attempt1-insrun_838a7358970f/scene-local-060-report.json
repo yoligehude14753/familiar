@@ -1,0 +1,128 @@
+{
+  "schema": "model-stability-report.v1",
+  "state": "failed",
+  "familiar_run_id": null,
+  "run": {
+    "input_version": "record_trace.py-v2",
+    "sample_version": "upl_62b367e2c1f0-pride-and-prejudice-ch1-12.txt",
+    "sample_set_sha256": "56140c165be795caf027097724c984bd8590253601068ed6bd5c230eabb28aef",
+    "service_id": "heyi-qwen-tunnel-18792",
+    "model_id": "qwen3.8-flash-next-gyro-gyro-s",
+    "recorded_at": "2026-11-04T11:43:46.221176+00:00",
+    "task_version": "v2",
+    "trace_ref": "scene-local-060-trace.json"
+  },
+  "required_tiers_passed": false,
+  "missing_run_fields": [],
+  "protocol_issues": [],
+  "total_recorded_attempts": 19,
+  "formal_attempts": 17,
+  "calibration_attempts": 2,
+  "excluded_attempts": 0,
+  "tiers": [
+    {
+      "id": "512",
+      "required": true,
+      "extension": false,
+      "target_attempts": 20,
+      "case_count": 5,
+      "repetitions_per_case": 4,
+      "attempted": 17,
+      "succeeded": 16,
+      "failed": 1,
+      "infra_errors": 0,
+      "retry_accounting": {
+        "without_retries": 17,
+        "with_retries": 0,
+        "declared_retry_count": 0
+      },
+      "calibration": {
+        "attempted": 2,
+        "succeeded": 2,
+        "failed": 0,
+        "infra_errors": 0,
+        "without_retries": 2,
+        "with_retries": 0,
+        "declared_retry_count": 0,
+        "failures": [],
+        "expected_attempts": 2,
+        "prompt_tokens": [
+          588,
+          516
+        ],
+        "passed": true
+      },
+      "excluded_requests": {
+        "attempted": 0,
+        "succeeded": 0,
+        "failed": 0,
+        "infra_errors": 0,
+        "without_retries": 0,
+        "with_retries": 0,
+        "declared_retry_count": 0,
+        "failures": []
+      },
+      "prompt_tokens_range": [
+        515,
+        517
+      ],
+      "completion_tokens_range": [
+        12,
+        42
+      ],
+      "prompt_token_target": 512,
+      "prompt_token_tolerance": 0.05,
+      "prompt_tokens_calibrated": false,
+      "latency_ms": {
+        "median": 2936,
+        "p95": 7234,
+        "max": 7234
+      },
+      "failures": [
+        {
+          "request_id": "512-case-5-r1",
+          "case_id": "case-5",
+          "phase": "formal",
+          "retry_count": 0,
+          "http_status": null,
+          "terminal_state": "failed",
+          "stream_done": null,
+          "failed": true,
+          "failure_reasons": [
+            "http_status_missing_or_invalid",
+            "complete_terminal_state_missing",
+            "final_content_missing"
+          ],
+          "infra_error": false,
+          "elapsed_ms": 2936,
+          "prompt_tokens": null,
+          "completion_tokens": null
+        }
+      ],
+      "protocol_issues": [
+        {
+          "code": "prompt_tokens_missing_or_invalid",
+          "request_id": "512-case-5-r1",
+          "tier_id": "512"
+        },
+        {
+          "code": "completion_tokens_missing_or_invalid",
+          "request_id": "512-case-5-r1",
+          "tier_id": "512"
+        },
+        {
+          "code": "case_repeat_count_mismatch",
+          "tier_id": "512",
+          "case_id": "case-5",
+          "expected": 4,
+          "observed": 1
+        }
+      ],
+      "state": "failed"
+    }
+  ],
+  "limitations": [
+    "Trace analysis only; this script did not call a service or create a Familiar run.",
+    "Stability does not establish answer quality."
+  ]
+}

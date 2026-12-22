@@ -1,0 +1,41 @@
+{
+  "skill_id": "a-099",
+  "review_date": "2026-11-04",
+  "review_type": "independent_static_review",
+  "status": "blocked",
+  "publish_state": "blocked",
+  "frozen_contract": {
+    "path": "~/Documents/familiar-capability-research/additional-review/phase1-skill-contracts.json",
+    "id": "a-099",
+    "full_entry_read": true,
+    "file_sha256": "2d5af3f46ec8268297344d5eff55e21f9501965c47bfe0c01854d33ddf1f6478",
+    "assessment": "单一工作为对作业逐题批改并把错因定位到题目证据。技能要求核对学段/评分规则、逐题定位原图、低置信文字先确认、独立求解与复核、按 rubric 区分结果/过程分、只按作答证据诊断并保留不确定项；工作契约进一步处理 bbox 坐标、划改答案、等价解法、传播错误和待确认分数。未发现固定题目答案或样例特定代码。"
+  },
+  "checks": {
+    "skills_validate": "指定 core/.venv Python 导入工作树 core/src/pam.skills.Skills.validate；skill.yaml 经工作树 pam.yamlish.loads 解析，返回空错误。yamlish dumps/loads 往返相等。",
+    "json": "5 个既有包内 JSON 均可解析（不含本复核文件）。",
+    "source_hashes": "assets/manifest.json 登记的家长留言与作业照片两个原件 SHA-256 均匹配；未复制或重跑照片。",
+    "scripts": "包内未发现脚本、adapter 或符号链接。",
+    "fixture_review": "核读 provenance 与家长留言。留言确实要求按 12 道四年级题逐步批改、尊重替代解法、忽略划掉答案、模糊字待确认、指出第一处错误，并要求生成变式/PDF等附加产物。当前技能聚焦逐题批改/错因并明确将不可靠标注退回页码题号；没有把留言要求的变式题、错题本或 PDF 输出误称为已实现，和冻结的一项批改工作范围一致。"
+  },
+  "source_review": {
+    "observed": [
+      "SkillHub 两个公开页面仅被记作范围参考，未读取/复制其服务内容，license 仍 unknown。",
+      "历史 provenance 说明留言为自制虚构且可对外；作业图虽为虚构自制，但使用栅格化的 macOS STHeiti 与 Bradley Hand 字体，目前只许可内部 demo，外发许可未确认。",
+      "答案键仅用于内部 verify；旧 grading 脚本、答案键、批改图及 GIF 不作为通用方法或当前运行证据。",
+      "verification/authoring-evidence 将识图、批改、Familiar 路由、第二套输入泛化和媒体标为未运行/blocked；run_id、输出和 GIF 均为空，公开资产列表为空。"
+    ],
+    "public_fixture_approved": false,
+    "public_media_approved": false
+  },
+  "catalog_honesty": "包内既有记录如实保持运行、泛化、字体许可和媒体状态 blocked/null；没有声称识图或批改已通过。未评判协调中的瞬时 catalog 字段。",
+  "findings": [],
+  "unverified": [
+    "Familiar 目标路由的实际图像读取/OCR、题号映射、逐题评分和原图标注/导出；当前无真实运行与 run_id。",
+    "第二套有许可作业材料的泛化运行。",
+    "作业图栅格字体的公开许可或换用许可明确字体后的新图；第二套素材许可也未核定。",
+    "模糊字符、等价解法、第一处错误定位与 rubric 评分准确性，均需真实样本业务验收。",
+    "当前技能版本连续实录及公开媒体授权。"
+  ],
+  "operations": "仅写本 ID 的 references/independent-review.json；未改 skill、catalog、素材或其他文件，未生成假作业/GIF，未安装、commit 或 push。"
+}

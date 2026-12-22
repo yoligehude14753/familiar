@@ -1,0 +1,75 @@
+{
+  "schema": "scene-local-014.catalog.v1",
+  "entry": {
+    "id": "scene-local-014",
+    "name": "multimodal_generation_bench",
+    "title": "多模态生成评测台",
+    "category": "Creation",
+    "kind": "local_skill_package",
+    "status": "implemented_local_entry",
+    "familiar_integrated": false,
+    "run_id": null,
+    "publish_state": "blocked"
+  },
+  "dependencies": {
+    "python": ">=3.12",
+    "image_review": "Pillow",
+    "video_metadata": "ffprobe",
+    "optional_full_stream_decode": "ffmpeg",
+    "models_or_external_services": []
+  },
+  "fixture": {
+    "status": "blocked_missing_public_fixture",
+    "path": "examples/demo/manifest.json",
+    "reason": "No located public input, independent expected results, or confirmed redistribution rights. Historical sources are method references only."
+  },
+  "media": {
+    "status": "none_copied",
+    "gif": null,
+    "reason": "No genuine same-version Familiar run exists to record."
+  },
+  "method_references": [
+    {
+      "source": "file://~/Documents/video/output/research_benchmark_20260710_154124/product_benchmark/artifacts/gpu_generation_controlled_benchmark.json",
+      "use": "Same input/task with model configuration, output identity, and dimension-by-dimension review method only.",
+      "permission": "private_method_reference; public authorization unverified",
+      "copied_content": false
+    },
+    {
+      "source": "file://~/Documents/video/output/research_benchmark_20260710_154124/claude_code_node_ab/product_by_product/product_comparison_two_axis.json",
+      "use": "A/B/C comparison record shape and separate product capability from workflow effect; historical scores not reused.",
+      "permission": "private_method_reference; public authorization unverified",
+      "copied_content": false
+    },
+    {
+      "source": "file://~/Documents/video/output/research_benchmark_20260710_154124/strict_e2e/build_strict_audit.py",
+      "use": "Artifact, structured JSON, ffprobe and full-stream decode audit pattern; not content quality validation.",
+      "permission": "private_method_reference; public authorization unverified",
+      "copied_content": false
+    },
+    {
+      "source": "file://~/Documents/video/output/research_benchmark_20260710_154124/open_source_benchmark/open_source_benchmark_manifest.json",
+      "use": "Versioned fixed-input manifest shape only; no license inferred from the name or location.",
+      "permission": "private_method_reference; public authorization unverified",
+      "copied_content": false
+    },
+    {
+      "source": "file://~/Documents/video/output/research_benchmark_20260710_154124/strict_e2e/run_cutclaw_e2e.py and run_videoagent_e2e.py",
+      "use": "Input construction, stage and artifact checking patterns; embedded synthetic scene/timing is not a general expected answer.",
+      "permission": "private_method_reference; public authorization unverified",
+      "copied_content": false
+    },
+    {
+      "source": "file://~/Documents/video/output/research_benchmark_20260710_154124/strict_e2e/media_qc.json and STRICT_END_TO_END_PRODUCT_AUDIT.md",
+      "use": "Historical evidence categories and failure taxonomy only; no historical results copied.",
+      "permission": "private_method_reference; public authorization unverified",
+      "copied_content": false
+    }
+  ],
+  "limitations": [
+    "Historical scores are judgments, not a portable defined scale.",
+    "No image-edit protected/edit masks, independent expected output, scoring standard, or public fixture was found.",
+    "Human visual and audio review is attested, not automatically verified by this script.",
+    "Familiar catalog schema/marketplace runner is not integrated and this catalog is provisional."
+  ]
+}

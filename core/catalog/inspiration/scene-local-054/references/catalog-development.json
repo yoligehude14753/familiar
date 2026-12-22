@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "entry": {
+    "id": "scene-local-054",
+    "version": "1.0.0",
+    "name": "视频节点路由评测台",
+    "summary": "节点输出、模型路由、缓存及失败对比报告",
+    "market_category": "知识工作",
+    "tags": ["模型路由", "视频节点", "评测"],
+    "icon": "route",
+    "skill_ref": "video_node_route_audit",
+    "source": [{"url": "file://~/Documents/video/hyperframes/docs/engineering/MODEL_AB_YUNWU.md", "license": "unknown"}],
+    "publish_state": "blocked"
+  },
+  "prerequisites": [
+    {"id": "route_records", "type": "material", "required": true, "description": "授权的视频节点输入、逐次真实路由记录和独立检查表", "accepts": [".json"], "setup": "提供可回放且已去标识的真实材料"},
+    {"id": "python", "type": "runtime", "required": true, "description": "Python 3.12或更新版本", "command": "python3", "setup": "配置Python运行环境"}
+  ],
+  "fixture": null,
+  "media": null,
+  "evidence": {"run_id": null, "verified": false, "license_verified": false, "acceptance_result": "24项本地边界测试通过；缺授权公开夹具、真实 Familiar 运行和实录，未完成发布验收。"}
+}

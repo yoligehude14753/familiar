@@ -1,0 +1,16 @@
+01	artifacts-list/桌面 · 中文 · 列表（默认）	283:23596
+02	artifacts-list/桌面 · 中文 · 网格（缩略图 / 类型色块）	283:23814
+03	artifacts-list/桌面 · 中文 · 搜索 + 筛选 + 计数	283:24003
+04	artifacts-list/桌面 · 中文 · ⋯ 菜单展开	283:24120
+05	artifacts-list/桌面 · 中文 · 删除确认	283:24349
+06	artifacts-list/桌面 · 中文 · 空态	283:24574
+07	artifacts-list/桌面 · 中文 · 无结果	283:24640
+08	artifacts-list/桌面 · 中文 · 加载失败	283:24739
+09	artifacts-list/桌面 · English · 列表（默认）	283:24811
+10	artifacts-list/桌面 · English · 网格（缩略图 / 类型色块）	283:25029
+11	artifacts-list/桌面 · English · 搜索 + 筛选 + 计数	283:25218
+12	artifacts-list/桌面 · English · ⋯ 菜单展开	283:25335
+13	artifacts-list/桌面 · English · 删除确认	283:25564
+14	artifacts-list/桌面 · English · 空态	283:25789
+15	artifacts-list/桌面 · English · 无结果	283:25855
+16	artifacts-list/桌面 · English · 加载失败	283:25954

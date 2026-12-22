@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "derivation": "Read by hand. Commit de92ce54 (Fix RV32E shifts) changes picorv32.v lines 652-659, inside module picorv32 (lines 62-2167). Modules that instantiate picorv32 directly: picorv32_axi (line 2648), picorv32_wb (line 2912), picosoc (picosoc.v line 134). picosoc is instantiated by hx8kdemo and icebreaker. The PCPI cores, picorv32_axi_adapter, picorv32_regs, simpleuart, spimemio, spimemio_xfer and picosoc_mem/picosoc_regs do not contain picorv32 and are not affected. In picosoc/Makefile every rule that lists ../picorv32.v, plus everything built from those outputs, is affected: for each board json, _tb.vvp, _syn.v, _syn_tb.vvp, .asc, .bin, the prog and two sim phony targets (9 per board), plus cmos.log. Firmware-only targets are not affected. SB_IO and ice40up5k_spram are vendor or board files outside the fixture and stay unknown.",
+  "changed_ids": ["file:picorv32.v", "module:picorv32"],
+  "module_impact": ["module:hx8kdemo", "module:icebreaker", "module:picorv32_axi", "module:picorv32_wb", "module:picosoc"],
+  "build_target_count": 19,
+  "must_include_targets": ["target:cmos.log", "target:hx8kdemo.json", "target:icebreaker.bin", "target:icebsim"],
+  "must_exclude_targets": ["target:hx8kdemo_fw.hex", "target:icebprog_fw", "target:spiflash_tb.vvp"],
+  "must_exclude_modules": ["module:picorv32_pcpi_mul", "module:simpleuart", "module:spimemio_xfer"],
+  "unknown_dependency_ids": ["module:SB_IO", "module:ice40up5k_spram"]
+}

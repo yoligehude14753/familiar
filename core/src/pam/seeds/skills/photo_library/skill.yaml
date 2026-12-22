@@ -1,0 +1,11 @@
+name: photo_library
+title: 相册检索
+description: 要从用户手机相册里找照片时用，讲先按时间地点缩小范围再搜，上传原图前先问，照片里的人和位置按私密对待。
+category: Media
+include_in_prompt: false
+builtin: true
+# 技能页给用户看的文案（memory-ui；第一人称，agent 不读）
+ui_title_zh: 找照片
+ui_title_en: Finding photos
+ui_summary_zh: 你想找手机里的某张照片时，我会按时间、地点帮你找出来。
+ui_summary_en: When you're looking for a photo on your phone, I find it by time and place.

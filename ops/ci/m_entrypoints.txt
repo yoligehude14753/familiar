@@ -1,0 +1,12 @@
+# `python -m` 入口清单：旧名 → 新名 → 归哪个包搬。搬完的行末尾标「已完成」（ops/ci/move_module.py 搬完自动改）。
+# 清单里的模块用不带 --shim 的模式搬（旧位置不留文件，全仓引用同一提交改完）；带 --shim 搬会被引擎拒绝。
+# 基线：全仓实际被 `-m` 启动的模块（括号里是引用处数）。pam.channels.hubctl 已随 N04 删除。
+pam.deploy_config → pam.conf.deploy_config → X16 已完成
+pam.cli → pam.cli（留在顶层，不搬） → X17 保留清单
+pam.engine_win → pam.model.engine_win → X15 已完成
+pam.config_table → pam.conf.config_table → X16 已完成
+pam.avatar → pam.chat.avatar → X14 已完成
+pam.browser.xclip → pam.browser.xclip（本来就在包里，不搬） → 不动
+pam.app_knowledge → pam.phone.app_knowledge → X14 已完成
+pam.gateway → pam.entry.gateway → X17 已完成
+pam.agent_ingest.sqlite_child → pam.agent_ingest.sqlite_child（本来就在包里，不搬） → 不动

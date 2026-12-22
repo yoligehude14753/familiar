@@ -1,0 +1,3 @@
+VCD info: dumpfile bubble_free2.vcd opened for output.
+SUMMARY bubble=1 injected=36 delivered=0 last_progress_cycle=11 depth=4,4,4,4
+ring_tb.v:118: $finish called at 6005000 (1ps)

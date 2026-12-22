@@ -1,0 +1,9 @@
+{
+  "id": "b-008",
+  "status": "blocked",
+  "public_assets": [],
+  "input_records": [{"source":"~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-cited-research-report/materials/question.md","sha256":"b1e1bfb5c5e3b661ddfded1832f25171c11444e2f95a3868fdd74df2c888cfb3","purpose":"冻结合同原始输入候选，仅引用路径","permission":"provenance 声明自制可对外，但尚未逐件复核配套快照","copied":false,"transformations":[],"public_approved":false}],
+  "other_contract_assets": {"definition":"~/Documents/familiar-capability-research/additional-review/phase1-skill-contracts.json#skills[id=b-008].materials.reuse_assets","selection":"未选入本包。目录、市场来源、旧输出/脚本、报告和 GIF 均保持引用，不复制","license":"unknown，具体记录见 references/sources-and-license.md","sha256":null,"purpose":"来源线索或历史输出模板，不作本次成果"},
+  "third_party_redistribution": "未授予或未证实，不发布第三方文本、字体、截图或输出",
+  "public_release_blockers": ["配套八份来源快照仍需逐件复核", "当前任务版本未真实运行和录制"]
+}

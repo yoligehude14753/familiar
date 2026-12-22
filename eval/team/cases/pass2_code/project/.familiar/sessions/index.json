@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "project_id": "prj_pass2",
+  "sessions": [
+    {
+      "id": "sess_pass2_01",
+      "it_id": "it_0001",
+      "visibility": "team",
+      "summary": "时间归一初版",
+      "private": false,
+      "bytes": 0
+    },
+    {
+      "id": "sess_pass2_02",
+      "it_id": "it_0002",
+      "visibility": "team",
+      "summary": "补边界用例后暴露静默跳过",
+      "private": false,
+      "bytes": 0
+    },
+    {
+      "id": "sess_pass2_03",
+      "it_id": "it_0003",
+      "visibility": "team",
+      "summary": "根因修复并增强断言",
+      "private": false,
+      "bytes": 0
+    }
+  ]
+}

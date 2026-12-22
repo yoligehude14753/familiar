@@ -1,0 +1,14 @@
+{
+  "catalog_id": "scope-market-monitor",
+  "job": "持续按用户阈值监测行情并整理命中提醒及依据",
+  "inputs": ["显式标的 allowlist", "授权行情文件或已配置行情连接", "规则 JSON", "带时区的监控窗口", "最大行情年龄和 cooldown"] ,
+  "quote_record": {"symbol":"string", "source":"string", "as_of":"ISO-8601 with timezone", "observed_at":"ISO-8601 with timezone", "close":"finite number", "change_pct":"fraction, not percent points", "volume":"finite number", "amount":"finite number"},
+  "rule_fields": {"id":"string", "symbols":"nonempty list", "source":"exact provider identifier", "conditions":"field/operator/threshold/unit list", "logic":"AND or OR", "window_start":"ISO-8601", "window_end":"ISO-8601", "max_age_seconds":"positive", "cooldown_seconds":"nonnegative"},
+  "output": "Local JSON receipt with alert drafts, cited source/quote time/observed time/threshold, suppressed or stale decisions, and sent=false",
+  "method_basis": {"repository":"https://github.com/shy3130/tick-stock-panel", "code_license":"MIT observed in LICENSE source, copyright/notice retention required; selected methods adapted, no upstream code copied into package", "quote_data_license":"Not granted; source tests' in-memory values are not selected or redistributed", "notification_delivery":"No destination authorized, no send performed"},
+  "readiness": {"connection": ["licensed quote provider entitlement", "optional separately authorized notification destination"], "material": ["user-authorized timestamped quote input or source-owner licensed fixture"], "runtime": ["scheduled monitor service for continuous operation, not included"], "device": []},
+  "fixture": {"prompt":"Blocked: use user-authorized dated quotes and user-defined rule only after selected and approved", "files": [], "expected":"No fixture chosen. Do not substitute in-memory upstream tests as a downloadable dataset.", "source_license":"No quote fixture license located"},
+  "media": {"status":"missing", "blockers":["No current Familiar run recording", "No authorized public quote material"]},
+  "blocked": ["No quote provider entitlement", "No notification target authorization", "No continuous scheduler or real delivery receipt", "No user-authorized fixture", "No current Familiar run_id"],
+  "implementation_status":"local_adapter_written; Familiar run not yet verified"
+}

@@ -1,0 +1,313 @@
+{
+  "media": "lesson-07-raw.mp4",
+  "captions": "lesson-07-autocaption.vtt",
+  "fps": 30,
+  "silence": {
+    "noise_db": -35,
+    "min_seconds": 0.15
+  },
+  "pad": 0.12,
+  "lead": 0.12,
+  "tail": 0.3,
+  "default_gap": 0.3,
+  "reviewed_by": "依据 brief.md 与历史审片 CHUNKS 决定（cx-talking-head-cleanup/generalize/output/_scripts/cut.py）",
+  "chunks": [
+    {
+      "text": "好",
+      "action": "keep",
+      "gap_after": null,
+      "reason": ""
+    },
+    {
+      "text": "同学们好",
+      "action": "keep",
+      "gap_after": null,
+      "reason": ""
+    },
+    {
+      "text": "今天我们讲 VLOOKUP",
+      "action": "keep",
+      "gap_after": 0.45,
+      "reason": "段落间"
+    },
+    {
+      "text": "呃",
+      "action": "delete",
+      "gap_after": null,
+      "reason": "口癖"
+    },
+    {
+      "text": "很多人一用就报错",
+      "action": "keep",
+      "gap_after": null,
+      "reason": ""
+    },
+    {
+      "text": "对吧",
+      "action": "keep",
+      "gap_after": 0.3,
+      "reason": "口头禅，用户要求保留"
+    },
+    {
+      "text": "那个",
+      "action": "delete",
+      "gap_after": null,
+      "reason": "口癖"
+    },
+    {
+      "text": "今天就把最常见的三个错误讲清楚",
+      "action": "keep",
+      "gap_after": 0.6,
+      "reason": "换下一个错误，停顿留长"
+    },
+    {
+      "text": "首先是第一个错误",
+      "action": "keep",
+      "gap_after": null,
+      "reason": ""
+    },
+    {
+      "text": "查找值的位置",
+      "action": "keep",
+      "gap_after": 0.3,
+      "reason": ""
+    },
+    {
+      "text": "就是就是",
+      "action": "delete",
+      "gap_after": null,
+      "reason": "口吃"
+    },
+    {
+      "text": "查找值必须放在查找区域的第一列",
+      "action": "keep",
+      "gap_after": 0.6,
+      "reason": "换下一个错误，停顿留长"
+    },
+    {
+      "text": "嗯",
+      "action": "delete",
+      "gap_after": null,
+      "reason": "口癖"
+    },
+    {
+      "text": "第二个错误是",
+      "action": "delete",
+      "gap_after": null,
+      "reason": "口吃"
+    },
+    {
+      "text": "第二个",
+      "action": "delete",
+      "gap_after": null,
+      "reason": "口吃"
+    },
+    {
+      "text": "第二个错误是忘了写精确匹配",
+      "action": "keep",
+      "gap_after": null,
+      "reason": ""
+    },
+    {
+      "text": "最后一个参数要填 0 或者 FALSE",
+      "action": "keep",
+      "gap_after": 0.6,
+      "reason": "换下一个错误，停顿留长"
+    },
+    {
+      "text": "第三个错误是区域没锁",
+      "action": "delete",
+      "gap_after": null,
+      "reason": "重说，只留后面讲清楚的那遍"
+    },
+    {
+      "text": "往下拖的时候",
+      "action": "delete",
+      "gap_after": null,
+      "reason": "重说"
+    },
+    {
+      "text": "额",
+      "action": "delete",
+      "gap_after": null,
+      "reason": "口癖"
+    },
+    {
+      "text": "这个我换个说法",
+      "action": "delete",
+      "gap_after": null,
+      "reason": "重说提示"
+    },
+    {
+      "text": "然后第三个错误",
+      "action": "keep",
+      "gap_after": null,
+      "reason": "「然后」表顺序，保留"
+    },
+    {
+      "text": "就是区域没有锁定",
+      "action": "keep",
+      "gap_after": null,
+      "reason": "「就是」作判断词，保留"
+    },
+    {
+      "text": "往下拖公式的时候区域会跟着跑",
+      "action": "keep",
+      "gap_after": null,
+      "reason": ""
+    },
+    {
+      "text": "所以要按 F4",
+      "action": "keep",
+      "gap_after": null,
+      "reason": ""
+    },
+    {
+      "text": "加上美元符号",
+      "action": "keep",
+      "gap_after": null,
+      "reason": ""
+    },
+    {
+      "text": "把区域锁住",
+      "action": "keep",
+      "gap_after": null,
+      "reason": ""
+    },
+    {
+      "text": "对吧",
+      "action": "keep",
+      "gap_after": 0.45,
+      "reason": "口头禅，用户要求保留"
+    },
+    {
+      "text": "那个表格我放在评论区了",
+      "action": "keep",
+      "gap_after": null,
+      "reason": "「那个」指代表格，保留"
+    },
+    {
+      "text": "大家下载下来练一练",
+      "action": "keep",
+      "gap_after": 0.3,
+      "reason": ""
+    },
+    {
+      "text": "嗯",
+      "action": "delete",
+      "gap_after": null,
+      "reason": "口癖"
+    },
+    {
+      "text": "好",
+      "action": "keep",
+      "gap_after": null,
+      "reason": "「好」表收尾转场，保留"
+    },
+    {
+      "text": "下课",
+      "action": "keep",
+      "gap_after": null,
+      "reason": ""
+    }
+  ],
+  "cues": [
+    {
+      "chunks": [
+        0,
+        1
+      ],
+      "text": "好 同学们好"
+    },
+    {
+      "chunks": [
+        2
+      ],
+      "text": "今天我们讲 VLOOKUP"
+    },
+    {
+      "chunks": [
+        4,
+        5
+      ],
+      "text": "很多人一用就报错 对吧"
+    },
+    {
+      "chunks": [
+        7
+      ],
+      "text": "今天就把最常见的三个错误讲清楚"
+    },
+    {
+      "chunks": [
+        8,
+        9
+      ],
+      "text": "首先是第一个错误 查找值的位置"
+    },
+    {
+      "chunks": [
+        11
+      ],
+      "text": "查找值必须放在查找区域的第一列"
+    },
+    {
+      "chunks": [
+        15
+      ],
+      "text": "第二个错误是忘了写精确匹配"
+    },
+    {
+      "chunks": [
+        16
+      ],
+      "text": "最后一个参数要填\n0 或者 FALSE"
+    },
+    {
+      "chunks": [
+        21,
+        22
+      ],
+      "text": "然后第三个错误 就是区域没有锁定"
+    },
+    {
+      "chunks": [
+        23
+      ],
+      "text": "往下拖公式的时候区域会跟着跑"
+    },
+    {
+      "chunks": [
+        24,
+        25
+      ],
+      "text": "所以要按 F4 加上美元符号"
+    },
+    {
+      "chunks": [
+        26,
+        27
+      ],
+      "text": "把区域锁住 对吧"
+    },
+    {
+      "chunks": [
+        28
+      ],
+      "text": "那个表格我放在评论区了"
+    },
+    {
+      "chunks": [
+        29
+      ],
+      "text": "大家下载下来练一练"
+    },
+    {
+      "chunks": [
+        31,
+        32
+      ],
+      "text": "好 下课"
+    }
+  ]
+}

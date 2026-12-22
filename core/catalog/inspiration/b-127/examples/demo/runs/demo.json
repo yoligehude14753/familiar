@@ -1,0 +1,102 @@
+{
+  "group": "demo",
+  "command": [
+    "python3",
+    "-I",
+    "scripts/checkin.py",
+    "--backup",
+    "fixtures/xiaolu-backup-2026-11-04.json",
+    "--today",
+    "2026-11-05",
+    "--operations",
+    "fixtures/demo-operations.json",
+    "--checked-at",
+    "2026-11-05T18:30:00+08:00",
+    "--confirm-changes",
+    "--export",
+    "<scratch>/demo-export.json",
+    "--out",
+    "<scratch>/demo-report.json"
+  ],
+  "inputs_sha256": {
+    "fixtures/xiaolu-backup-2026-11-04.json": "15fc4ffedc6c789227cb3a79bd700382633d6ea2489748f319f1191f88aaac16",
+    "fixtures/demo-operations.json": "376c56b0e5ab991d8c1ef0c0838e0de2d454e9c569487cc5f00bea93c5fde07b"
+  },
+  "exit_code": 0,
+  "stderr": "",
+  "report_summary": {
+    "week_start": "2026-11-02",
+    "completed_records": 13,
+    "full_days": 4,
+    "by_task": {
+      "t-read": 4,
+      "t-math": 4,
+      "t-stretch": 4,
+      "t-rope": 1
+    },
+    "current_streak_days": 8,
+    "longest_streak_days": 8,
+    "longest_streak_ending": "2026-11-05",
+    "complete_days_this_week": [
+      "2026-11-02",
+      "2026-11-03",
+      "2026-11-04",
+      "2026-11-05"
+    ]
+  },
+  "independent_recompute": {
+    "week_start": "2026-11-02",
+    "completed_records": 13,
+    "full_days": 4,
+    "by_task": {
+      "t-read": 4,
+      "t-math": 4,
+      "t-stretch": 4,
+      "t-rope": 1
+    },
+    "current_streak_days": 8,
+    "longest_streak_days": 8,
+    "late_records": [
+      "2026-11-02 t-stretch",
+      "2026-11-03 t-math"
+    ]
+  },
+  "export_sha256": "6f145975d878542055f658c807dba01c4ce1b9e06e98bf6a7cebd3676bb39838",
+  "export_records": 33,
+  "checks": {
+    "exit_code_zero": true,
+    "inputs_unchanged": true,
+    "export_sha256_matches_report": true,
+    "input_sha256_matches_report": true,
+    "reread_export_same_week": true,
+    "independent_recompute_matches": true
+  },
+  "negative_cases": [
+    {
+      "case": "broken-backup",
+      "inputs_sha256": {
+        "fixtures/broken-backup.json": "c63fb938a18656030e82ed00f04810becf6137618ac91221e623ec23eaf34870"
+      },
+      "command": [
+        "python3",
+        "-I",
+        "scripts/checkin.py",
+        "--backup",
+        "fixtures/broken-backup.json",
+        "--today",
+        "2026-11-05"
+      ],
+      "exit_code": 2,
+      "stderr": "checkin: invalid JSON: Expecting value: line 102 column 2 (char 2180)",
+      "passed": true
+    }
+  ],
+  "passed": true,
+  "ran_at": "2026-11-04T03:14:43+00:00",
+  "runtime": {
+    "python": "3.14.7",
+    "platform": "Darwin"
+  },
+  "implementation_sha256": "e479301e1a5d17aff0e23a1a015fcb67246d131e6609116ea985033995eadf06",
+  "familiar_verified": false
+}

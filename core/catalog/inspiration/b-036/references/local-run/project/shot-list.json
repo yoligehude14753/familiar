@@ -1,0 +1,50 @@
+{
+  "brief": "brief.json",
+  "size": [
+    1920,
+    1080
+  ],
+  "duration": 10,
+  "shots": [
+    {
+      "shot": "hero",
+      "start": 0,
+      "duration": 4,
+      "media": "fixtures/media/01-main.jpg",
+      "on_screen": [
+        "1.1 kg，一手拎走",
+        "承重 150 kg ｜ 座面宽 52 cm ｜ 约 30 秒展开"
+      ],
+      "evidence": [
+        "fixtures/product-sheet.md#weight",
+        "fixtures/product-sheet.md#load,seat_w,setup"
+      ]
+    },
+    {
+      "shot": "pack",
+      "start": 4,
+      "duration": 4,
+      "media": "fixtures/media/05-pack.jpg",
+      "on_screen": [
+        "收起来，35 cm",
+        "比一瓶 1.5L 水还轻"
+      ],
+      "evidence": [
+        "fixtures/product-sheet.md#pack_l",
+        "fixtures/product-sheet.md 对比参照: 1.5L 瓶装水约 1.5 kg"
+      ]
+    },
+    {
+      "shot": "end",
+      "start": 8,
+      "duration": 2,
+      "media": null,
+      "on_screen": [
+        "折叠露营椅 · 沙漠卡其"
+      ],
+      "evidence": [
+        "fixtures/product-sheet.md#name,color"
+      ]
+    }
+  ]
+}

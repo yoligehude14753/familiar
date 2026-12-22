@@ -1,0 +1,23 @@
+{
+  "output": "check.mp4",
+  "sha256": "18969804ca78eea2aede08e9dd2a6d2424b88299a60b875ae6252954db0ab644",
+  "probe": {
+    "codec": "h264",
+    "width": 540,
+    "height": 960,
+    "pix_fmt": "yuvj420p",
+    "fps": "30/1",
+    "frames": 450,
+    "duration": 15.0
+  },
+  "checks": {
+    "frames": true,
+    "duration": true,
+    "codec": true,
+    "fps": true,
+    "portrait_9_16": true,
+    "hold_at_least_2s": true,
+    "title_within_2s": true
+  },
+  "pass": true
+}

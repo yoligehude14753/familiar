@@ -1,0 +1,54 @@
+{
+  "catalog": {"id": "scope-xianyu-listing", "name": "闲鱼卖货助手"},
+  "review_date": "2026-11-04",
+  "scope": "source review only; no adapter, installation, account access, publishing, deletion, or fixture creation",
+  "status": "public_source_verified_demo_input_missing",
+  "frozen_records_read": {
+    "root": "~/Documents/familiar-capability-research/additional-review",
+    "files": ["development-batches.json", "phase1-skill-manifest.json", "phase1-skill-contracts.json", "phase1-prerequisites.json", "phase1-display-names.json"],
+    "selection": "生产力 batch and every corresponding scope-xianyu-listing entry",
+    "plans": ["~/Documents/familiar-capability-research/PHASE1_PRODUCT_PLAN.md", "~/Documents/familiar-capability-research/PHASE1_ENGINEERING_PLAN.md"]
+  },
+  "source_url": "https://github.com/fancyboi999/goofish-cli",
+  "source_revision": "5b6b64ca72c54038874d57d61384765ee4e9b2be",
+  "repository_facts": [
+    "GitHub metadata at review time describes a Python CLI/MCP with listing creation, deletion, querying and image upload. Repository metadata reports Apache-2.0. README explicitly says repository sample claims include real-account end-to-end validation; this review did not reproduce or rely on that claim.",
+    "At the inspected revision, skills/goofish-publish-item/SKILL.md describes auth_status, category recommendation, draft generation/risk scan, image upload and explicit user confirmation before item_publish. After accepted/item_id it requires item_get readback.",
+    "src/goofish_cli/commands/item/publish.py validates title, description, price, image count, category and address; invokes upload/category/location as needed; marks the operation as a write; returns accepted/item_id/requires_readback. If a submission result is uncertain it returns submission_unknown and explicitly requires checking the user's item list before any retry.",
+    "examples/publish_from_folder.py accepts folders containing meta.json and images, then calls publish sequentially. It has no per-item approval gate and must not be used as a Run demo entry without redesign. No example listing folder, product photos, permitted test account, or actual safe non-submitting dry-run fixture was located in this repo tree review.",
+    "README and upstream skill are method/interface documentation, not user product details, photos, category DTOs, or a safe listing fixture. No local Xianyu source data was found in the per-item contract."
+  ],
+  "read_evidence": [
+    {"path": "README.md", "revision": "5b6b64ca72c54038874d57d61384765ee4e9b2be", "sha256": "6f38cfafc5a022a4ef690887f3989e241a3e65756e64a3e02ff1585822ab78c2", "role": "command/interface reference only; not listing input"},
+    {"path": "LICENSE", "revision": "5b6b64ca72c54038874d57d61384765ee4e9b2be", "sha256": "0fa522a0656c6af438701e6447d938bb53230b19e0ba6a89b08accd21057ea6b", "role": "public source-code license"},
+    {"path": "NOTICE", "revision": "5b6b64ca72c54038874d57d61384765ee4e9b2be", "sha256": "8f2fdd8cbf6d5ea2f4b612266e8c4c0be4f15054c1de2c0fbbc8af978ac93525", "role": "attribution and use restrictions"},
+    {"path": "skills/goofish-publish-item/SKILL.md", "revision": "5b6b64ca72c54038874d57d61384765ee4e9b2be", "sha256": "fa1c8397053a6b9f188bb238c5e4dd1c39006e6ad6a21fa5cff1da8610f664a4", "role": "read-only method and confirmation contract"},
+    {"path": "src/goofish_cli/commands/item/publish.py", "revision": "5b6b64ca72c54038874d57d61384765ee4e9b2be", "sha256": "960fe095200b1372848d5466a21a7861677b8252677f38cf8e8dc96656a256ef", "role": "publish inputs, validation and outcome semantics"},
+    {"path": "examples/publish_from_folder.py", "revision": "5b6b64ca72c54038874d57d61384765ee4e9b2be", "sha256": "fe8a0c9504b115f559bbf0f15c8fac02ff81dcc6402de8ac307e0ed81e5e11d6", "role": "batch path inspected and rejected as direct demo entry"}
+  ],
+  "actual_inputs": {
+    "path": null,
+    "status": "not_found",
+    "what_is_missing": ["authorized listing text: item, brand/model, condition, price, defects and shipping", "one or more user-owned product photos", "category/location DTO or explicitly selected values", "permission and test account for any actual platform operation"],
+    "not_inputs": ["repository README", "repository promo media", "masked sample account output", "published/unpublished item ID invented for a test"]
+  },
+  "license_review": {
+    "source_code": {"license": "Apache-2.0", "evidence": "LICENSE contains the Apache License Version 2.0 grant and redistribution conditions. Preserve upstream copyright and license, mark modified files, include license and applicable NOTICE attribution when distributing adapted code. GitHub tree also contains NOTICE.", "allowed_scope": "May adapt eligible source code subject to Apache-2.0 and dependency licenses. This does not grant rights to Xianyu marks, API, accounts, service access, or assets."},
+    "media_and_demo_assets": {"status": "separate_rights_not_cleared", "evidence": "Repository README links promo video, banner, screenshots and examples. No media re-distribution grant was established by the source-code license review; README includes a promotional banner link and repository-specific content.", "allowed_scope": "Do not copy upstream promo video, banners, screenshots, account outputs or media into package/demo. Upstream code license is not a blanket media license."},
+    "sample_data": {"status": "missing", "evidence": "No actual per-item safe fixture was found. README examples include masked account identifiers and sample command output, not transferable live listing data.", "allowed_scope": "No listing sample or public demonstration payload may be distributed until separately user-authorized or sourced with explicit rights."},
+    "constraints": "Upstream NOTICE disallows fraud, scalping/fake transactions, SaaS resale targeting Goofish, and violations of platform terms. Use only the user's own account and comply with platform rules. Credentials remain a user-managed connection and are never fixtures."
+  },
+  "production_reuse": {
+    "exact_source_path": "https://github.com/fancyboi999/goofish-cli/tree/5b6b64ca72c54038874d57d61384765ee4e9b2be/skills/goofish-publish-item/SKILL.md",
+    "implementation_path": "https://github.com/fancyboi999/goofish-cli/blob/5b6b64ca72c54038874d57d61384765ee4e9b2be/src/goofish_cli/commands/item/publish.py",
+    "method": "Later adapt the source skill's seven-step flow and invoke a pinned goofish CLI/MCP interface: auth status; collect required product fields; category recommendation; user review of generated title/description; upload 1-9 user-provided images; resolve location DTO; show the complete pending post and wait for explicit confirmation; call item_publish once; read item_get by returned item_id. Treat submission_unknown as a manual readback blocker, never auto-retry.",
+    "parameters_to_bind": ["title", "desc", "price", "images or images_json", "category_json containing cat_id/cat_name/channel_cat_id/tb_cat_id", "location_json with selected.divisionId"],
+    "required_runtime": ["user-owned authenticated account", "pinned compatible goofish-cli version", "MCP or CLI subprocess adapter", "user-authorized images and listing facts", "explicit confirmation gate"],
+    "validation_command_suggestion": "python3 -I -c 'import ast,pathlib,sys; t=ast.parse(pathlib.Path(sys.argv[1]).read_text()); p=next(n for n in t.body if isinstance(n,ast.FunctionDef) and n.name==\"publish\"); a={x.arg for x in p.args.args+p.args.kwonlyargs}; assert {\"title\",\"desc\",\"price\",\"images_json\",\"category_json\",\"location_json\"}<=a; print(\"publish signature verified without importing upstream code\")' /ABS/ISOLATED_SOURCE/src/goofish_cli/commands/item/publish.py",
+    "validation_note": "Upstream test filenames were not verified because GitHub API access failed intermittently. No upstream tests, package installation, live account, real publish/unpublish or remote mutation were run."
+  },
+  "gaps": ["No authorized product, image, category/location values or publish fixture", "No approved test account or operation boundary", "No Familiar CLI/MCP bridge or current end-to-end evidence", "Code license verified, but bundled media and sample-data redistribution rights are not"],
+  "new_run_id": null,
+  "new_outputs": [],
+  "new_recording": null
+}

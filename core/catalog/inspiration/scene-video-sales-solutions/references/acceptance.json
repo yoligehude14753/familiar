@@ -1,0 +1,7 @@
+{
+  "checks": ["Every positive match has exact source page/section evidence", "Hard-constraint miss is never recommended", "No match returns explicit empty result", "Unknown remains unknown", "Reads remain under approved corpus root"],
+  "familiar_agent_run": "not_run",
+  "run_id": null,
+  "blockers": ["No authorized customer requirement", "No approved solution corpus", "No confirmed read-only connector or runtime", "Candidate synthetic fixture requires user confirmation"],
+  "show": "missing"
+}

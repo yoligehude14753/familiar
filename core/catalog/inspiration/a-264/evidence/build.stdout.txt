@@ -1,0 +1,1 @@
+{"status": "built", "rows": 54449, "amount_yuan": "1327651.50", "distinct_tickets": 33800, "outputs": ["~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration/a-264/output/dashboard.html"], "offline": true}

@@ -1,0 +1,950 @@
+# 权限登记表（docs/design/permissions.md）：凡是回答「这件事能不能做、要不要先问、谁说了算、记在哪、用户在哪看和改」的判断都登记一项。
+# 只照现状登记，不改任何行为；core/tests/test_permission_registry.py 读这张表和 core/tests/data/permission_baseline.json 把现状冻住，旁路只许减、不许加。
+# 加一项权限：在末尾追加 [[permission]]，跑 uv run pytest tests/test_permission_registry.py（只能在 daheng 上跑，见 docs/design/permissions.md）。
+#
+# 字段
+#   id          稳定的名字（类别.名字）
+#   class       判断的性质（八选一，各管各的，不合并成一套代码）：
+#               consent 要不要先问用户 / source 是不是用户本人说的 / caller 这条连接和设备是谁 / admission 现在能不能跑、花不花钱 /
+#               switch 功能开没开 / os 操作系统给没给 / credential 凭据 / share 朋友分享算力的成员权限
+#   cat         登记依据里的 13 类编号（1 工具执行要不要问 2 长期授权 3 来源校验 4 付款同意 5 手机 / 浏览器动作风险 6 任务准入与后台付费 7 设备与登录
+#               8 信任判定 9 数据源 / 模块开关 / 不再提醒 10 端上系统权限 11 保险箱与凭据 12 分享算力的成员权限 13 无人值守）；13 类每类至少一项
+#   what        给开发者看的说明（简体中文，遵守 docs/design/glossary.md）
+#   decide      唯一的判断函数：「模块:限定名」（用 ast 找，函数、类、常量都行）；判断在端上写 client:<仓库路径>；操作系统说了算写 system
+#   ledger      记在哪：table:表名（须在源码的建表语句里）/ kv:键（须在源码里出现；末尾 * 管一整类前缀）/ local:端上本地存储 / memory:只在内存
+#   policy      策略文件里的段：「文件:段」（prompts/policies 下；点号分层；features.toml:* 管整份文件）
+#   change_by   用户或模型改它的入口：rpc:接口名 / tool:工具名 / local:端上界面 / code:只有程序改（空 = 没有人能改）。每个 rpc: 都会被检查有没有查调用方身份
+#   caller      改它的接口要什么身份：unchecked（现在没查）/ owner_device（只给用户自己登录的设备）/ internal_ok（内部登录也行）/ n/a（没有 rpc 入口）
+#   unattended  没人在场时：held 不出卡、停在差一步 / deny 直接拒 / carry 照常 / n/a 与此无关
+#   user_where  用户在哪看和改；没有写「none: 理由」
+#   owner       后续由哪个包动（统一编号 M65、M66/M36；暂缓；无）
+#   merge       该不该并进别的项；false 要带一句 why
+#   conditional_ask （可选）工具内部按条件送审时的卡片名。审批模块按 id 识别，只有 decide 指定的函数能申请。
+#   tools       （可选）这一项管的有后果的工具名；末尾 * 管一类前缀；risk:xxx 是手机操作风险类，cmd:xxx 是设备对外命令。每个有后果的工具必须有一项认领
+
+# ---------- ① 工具执行要不要问 ----------
+[[permission]]
+id = "tool.approval"
+class = "consent"
+cat = 1
+what = "有后果的工具（对外发送、付款、删除、改设置……）调用前要不要问用户：工具自己声明审批类型，策略只能加严；审批模块判是否出卡、等用户点、批准后放行一次。点卡批准：approval.decide 接口发一条点击的用户消息、交给主模型，由 approval.decide 工具决定（点和说同一条路，M65）"
+decide = "pam.tasking.sentinel:Sentinel.gate"
+ledger = ["table:approvals"]
+policy = ["approvals.toml:timeout_s", "approvals.toml:payment_timeout_s", "tools.toml:approval"]
+change_by = ["rpc:approval.decide", "rpc:approvals.delete"]
+caller = "owner_device"
+unattended = "held"
+user_where = "聊天里的审批卡；设置 › 权限"
+owner = "M65/M36"
+merge = false
+why = "「要不要问」和「这条连接是谁」是两个问题，合并会让信任一条连接和同意一件事互相替代"
+tools = ["cron.add", "cron.update", "hooks.add", "hooks.update", "hooks.enable", "browser.profiles", "device.invoke", "mail.use", "message.use", "setup.connect", "setup.engine", "setup.entry", "calendar.use", "skill_install"]
+
+[[permission]]
+id = "tool.outside_ask"
+class = "consent"
+cat = 1
+what = "这一轮读过外来内容（网页、邮件、短信、通知、文件……）之后，平时不问的动作也要先问；每个实际请求单独批准，显式长期授权照旧算"
+decide = "pam.tasking.sentinel:outside_content"
+ledger = ["memory:本轮 ctx.turn 的 outside_read"]
+policy = ["approvals.toml:outside_ask", "safety.toml:injection"]
+change_by = []
+caller = "n/a"
+unattended = "held"
+user_where = "none: 程序按本轮读过什么判定，不让用户改"
+owner = "M66"
+merge = false
+why = "它依赖本轮读过什么，是来源事实的一部分，不是用户设置"
+tools = ["goal.create", "tracking.create", "artifact.share"]
+
+[[permission]]
+id = "tool.every_time"
+class = "consent"
+cat = 1
+what = "每次都出卡、不看授权和对话窗口、也不生成授权的工具（移除设备、命令访问内网或本机、助理打开实验项）；以及不在工具注册表里、由浏览器和手机操作器现建名字送审的虚拟工具"
+decide = "pam.tasking.sentinel:EVERY_TIME"
+ledger = ["table:approvals"]
+policy = ["approvals.toml:outside_ask"]
+change_by = []
+caller = "n/a"
+unattended = "held"
+user_where = "聊天里的审批卡"
+owner = "M65"
+merge = false
+why = "名单是代码里的加严规则，每次都问，不能由用户长期授权掉"
+tools = ["device.unpair", "setup.module", "setup.engine", "local_net.command", "exec.danger"]
+
+[[permission]]
+id = "tool.danger_command"
+class = "consent"
+cat = 1
+what = "命令命中危险清单（10 类）时出危险命令卡；「这一类以后不用问」按类记成长期授权，所有设备生效，没有「始终拒绝」"
+decide = "pam.tasking.danger:gate"
+ledger = ["table:approvals", "table:grants"]
+policy = ["approvals.toml:danger"]
+change_by = ["rpc:grants.revoke"]
+caller = "owner_device"
+unattended = "held"
+user_where = "设置 › 权限 › 危险命令的类"
+owner = "M50/M36"
+merge = false
+why = "危险命令按类放行，和按收件人、站点放行的长期授权键不同，不能互相顶替"
+
+[[permission]]
+id = "exec.outside_workspace"
+class = "consent"
+cat = 1
+what = "本机命令越出工作区时，在执行前确认目标路径。完全权限和远端设备另按各自规则处理。"
+decide = "pam.tools.exec:_mode_gate"
+conditional_ask = "工作区外执行确认"
+ledger = ["table:approvals"]
+policy = []
+change_by = []
+caller = "n/a"
+unattended = "held"
+user_where = "聊天里的审批卡"
+owner = "M65"
+merge = false
+why = "执行档位、实际工作目录和路径决定是否越界，危险命令另判。"
+
+[[permission]]
+id = "web_fetch.egress"
+class = "consent"
+cat = 1
+what = "网页请求解析出最终网址后，疑似携带编码数据或策略要求确认首次访问的域名时，发请求前先问。"
+decide = "pam.tools.web.tool:_egress_guard"
+conditional_ask = "网页出站确认"
+ledger = ["table:approvals"]
+policy = ["tools.toml:browser"]
+change_by = []
+caller = "n/a"
+unattended = "held"
+user_where = "聊天里的审批卡"
+owner = "M65"
+merge = false
+why = "工具必须先解析搜索引用并检查会话缓存，才能知道这次会访问哪个地址。"
+
+[[permission]]
+id = "tool.local_net"
+class = "consent"
+cat = 1
+what = "读过外来内容的回合里，命令访问内网或本机每次都问，只有允许一次或拒绝"
+decide = "pam.tasking.lan_guard:command_of"
+ledger = ["table:approvals"]
+policy = ["safety.toml:local_net"]
+change_by = []
+caller = "n/a"
+unattended = "held"
+user_where = "聊天里的审批卡"
+owner = "M29"
+merge = false
+why = "它判断的是命令去哪儿，不是用户同意了什么；出口网络名单归 M29 收"
+
+[[permission]]
+id = "tool.device_outward"
+class = "consent"
+cat = 1
+what = "手机和电脑节点上代表用户对外发送、打电话、付款的命令（OUTWARD）要审批；其余节点命令直接执行"
+decide = "pam.mesh.nodes:OUTWARD"
+ledger = ["table:approvals"]
+policy = []
+change_by = []
+caller = "n/a"
+unattended = "held"
+user_where = "聊天里的审批卡"
+owner = "M56"
+merge = false
+why = "名单属于设备命令，和模型工具的审批声明是两处来源，M56 把工具侧并进声明后再看"
+tools = ["cmd:*"]
+
+[[permission]]
+id = "consent.remote_approvals"
+class = "consent"
+cat = 1
+what = "桌面混合执行时，对端发来的审批：同一张卡在云端的 Familiar 里出，批准结果回写这台电脑的审批表；另有一张记录对端审批的表"
+decide = "pam.hybrid.remote:RemoteScope.request"
+ledger = ["table:remote_approvals", "table:approvals"]
+policy = []
+change_by = ["rpc:approval.decide"]
+caller = "owner_device"
+unattended = "held"
+user_where = "聊天里的审批卡"
+owner = "M50"
+merge = false
+why = "同一张卡在别处显示，业务表不合并，只统一出卡、等、写回三步"
+
+[[permission]]
+id = "consent.collab_sessions"
+class = "consent"
+cat = 1
+what = "多 Bot、群聊、跨会话通信里的发帖、传话类工具：照现状登记，暂缓，不治理"
+decide = "pam.tasking.sentinel:Sentinel.gate"
+ledger = ["table:approvals"]
+policy = []
+change_by = []
+caller = "n/a"
+unattended = "held"
+user_where = "聊天里的审批卡"
+owner = "暂缓"
+merge = false
+why = "暂缓（用户 11-17 14:56）：代码留着，不治理、不开工"
+
+# ---------- ② 长期授权 ----------
+[[permission]]
+id = "grant.durable"
+class = "consent"
+cat = 2
+what = "审批卡上「以后都允许 / 以后都拒绝 / 今天都允许 / 此聊天内允许」写下的长期授权：按收件人、渠道、站点、连接器、工作流匹配，命中就免卡"
+decide = "pam.tasking.sentinel:Sentinel.match_grant"
+ledger = ["table:grants"]
+policy = []
+change_by = ["rpc:grants.revoke", "tool:permissions.grant", "tool:permissions.revoke"]
+caller = "owner_device"
+unattended = "carry"
+user_where = "设置 › 权限 › 记住的选择；聊天里问「我都允许了你什么」"
+owner = "M50/M66"
+merge = false
+why = "它记的是用户的同意，和只判断「这一轮是不是用户说的」的来源校验是两件事"
+
+[[permission]]
+id = "grant.danger_class"
+class = "consent"
+cat = 2
+what = "危险命令的类的长期授权：一条命令命中几类就要每一类都放行过才不问"
+decide = "pam.tasking.sentinel:Sentinel.match_danger"
+ledger = ["table:grants"]
+policy = ["approvals.toml:danger", "approvals.toml:danger_grant_ttl_s", "approvals.toml:danger_grant_max_uses"]
+change_by = ["rpc:grants.revoke", "tool:permissions.revoke"]
+caller = "owner_device"
+unattended = "carry"
+user_where = "设置 › 权限 › 危险命令的类"
+owner = "M50"
+merge = false
+why = "键是危险类，和收件人、站点的授权键不同"
+
+[[permission]]
+id = "grant.task"
+class = "consent"
+cat = 2
+what = "还在做的事里「这件事里不再问」一类的临时授权（按本轮、定时任务、点子、动态页），随那件事结束作废"
+decide = "pam.tasking.task_grants:live"
+ledger = ["table:grants"]
+policy = []
+change_by = ["rpc:grants.revoke"]
+caller = "owner_device"
+unattended = "carry"
+user_where = "设置 › 权限 › 这件事里不再问"
+owner = "M50"
+merge = false
+why = "按任务范围记，生命周期跟着任务走"
+
+# ---------- ③ 来源校验 ----------
+[[permission]]
+id = "source.user_driven"
+class = "source"
+cat = 3
+what = "「这一轮是不是用户本人」的判断：看当轮输入的结构化来源字段，不看措辞，外来内容借不到用户的来源章；改设置、建授权、遗忘、删产物、移除设备都用它。手机 reply 的授权信封与回合同意级别这两个消费点单独登记（source.phone_auth_reply / source.turn_consent）"
+decide = "pam.base.tool_api:user_driven"
+ledger = ["memory:消息 meta.input 与本轮 ctx.turn"]
+policy = ["safety.toml:injection"]
+change_by = []
+caller = "n/a"
+unattended = "n/a"
+user_where = "none: 来源是程序记下的事实，不该让用户改"
+owner = "M66"
+merge = false
+why = "「是不是用户本人说的」和「要不要问」「这条连接是谁」是三个问题，合并会让一个替代另一个"
+
+[[permission]]
+id = "source.tool_check"
+class = "source"
+cat = 3
+what = "工具里判「是不是用户本人让做的」只有 tools.source_error 一个函数：用户本人触发、有本轮用户消息；strict 档还要求本轮没读过外来内容，loose 档只看是不是用户本人触发（只会收紧的）。档位写在 source_tiers（工具名:档位），调用处不传档位；只问不拒的入口 source_ok 只看是不是用户本人触发"
+decide = "pam.tools:source_error"
+ledger = ["memory:本轮 ctx.turn 的 outside_read"]
+policy = ["safety.toml:injection"]
+change_by = []
+caller = "n/a"
+unattended = "n/a"
+user_where = "none: 来源是程序记下的事实，不该让用户改"
+owner = "M66"
+merge = false
+why = "它是来源校验的唯一入口，不和别的项合并"
+source_tiers = [
+    "permissions.grant:strict", "permissions.revoke:loose",
+    "device.unpair:strict", "feedback.send:strict",
+    "artifact.delete:strict", "forget.plan:strict", "forget.confirm:strict",
+    "approval.decide:loose",
+    "proactivity.card_accept:strict", "proactivity.card_decline:loose", "proactivity.card_wait:loose", "proactivity.select:loose",
+    "proactivity.settings:loose", "proactivity.settings.widen:strict", "proactivity.preferences_file:strict",
+    "task.mark_done:loose",
+    "setup.module:strict", "setup.module.off:loose",
+]
+
+[[permission]]
+id = "source.outside_content"
+class = "source"
+cat = 3
+what = "外来内容标记：哪些工具的结果算外来内容（网页、邮件、短信、通知、文件、连接器），读过之后本轮的放行类判断收紧"
+decide = "pam.guard.safety:external_tool"
+ledger = ["memory:本轮 ctx.turn 的 outside_read"]
+policy = ["safety.toml:injection"]
+change_by = []
+caller = "n/a"
+unattended = "n/a"
+user_where = "none: 内外名单是代码里的安全边界，不让用户改"
+owner = "M66"
+merge = false
+why = "它回答「这段文字能不能当成用户的话」，是来源校验的输入"
+
+[[permission]]
+id = "source.phone_auth_reply"
+class = "source"
+cat = 3
+what = "手机任务的 reply 进手机前的来源判断（R1-授权参数 §5.3 第 6 条）：用户本人说的新车次 / 日期 / 时段写回授权信封、算改授权；父 Agent 代答或带了外来内容的输入说的不写回，只做冲突判定、带 diff 拦下。判「是不是用户本人」仍然只有 pam.base.tool_api.user_driven 那一处，这里登记它的一个消费点"
+decide = "pam.phone.phone_use:_auth_reply_gate"
+ledger = ["table:phone_runs", "memory:run.params 的 auth 段（写回后随任务行落库）"]
+policy = []
+change_by = []
+caller = "n/a"
+unattended = "deny"
+user_where = "none: 授权参数只认用户本人在对话里说的话，界面上没有单独的改法"
+owner = "无"
+merge = false
+why = "它只是 user_driven 的一个消费点，判断函数不另立；全并进 source.user_driven 就看不见「谁在读它」"
+
+[[permission]]
+id = "source.turn_consent"
+class = "source"
+cat = 3
+what = "这一轮他的话最高能到哪一级副作用（plan / commit / follow_up）：先看提议卡回执和刚批过的那张卡，再判是不是用户本人说的；后台轮次、隐藏输入、带了外来来源文字的输入没有他的话可读，只到 plan 级。判「是不是用户本人」仍然是 pam.base.tool_api.user_driven 那一处"
+decide = "pam.turn.consent:Consent._judge"
+ledger = ["memory:本轮 ctx.turn 的 consent 缓存"]
+policy = ["consent.toml:default"]
+change_by = []
+caller = "n/a"
+unattended = "held"
+user_where = "none: 级别按他这一轮说的话判，界面上没有开关"
+owner = "无"
+merge = false
+why = "它是 user_driven 的一个消费点，改的是「这一轮能到几级」，和「要不要问」不合并"
+
+# ---------- ④ 付款同意 ----------
+[[permission]]
+id = "pay.phone_consent"
+class = "consent"
+cat = 4
+what = "手机上替用户付款：按页面类型判要不要付款授权，付款卡出卡，批准的这一单在同一件手机任务里有效，金额对不上重新出卡；现状只认在卡上点（二次确认改造见 M65）"
+decide = "pam.phone.phone_pay:needs_authorization"
+ledger = ["table:pay_consents", "table:pay_orders"]
+policy = ["approvals.toml:phone_pay", "approvals.toml:payment_timeout_s"]
+change_by = []
+caller = "n/a"
+unattended = "held"
+user_where = "付款卡"
+owner = "M65/M43"
+merge = false
+why = "付款永远逐笔确认，不生成常设授权，和长期授权不能共用一本账"
+
+[[permission]]
+id = "pay.browser_checkout"
+class = "consent"
+cat = 4
+what = "云浏览器里提交订单、结账、上传文件前出卡，付款类按付款卡处理"
+decide = "pam.browser.manager:BrowserManager.approve"
+ledger = ["table:approvals", "table:pay_orders"]
+policy = ["approvals.toml:payment_timeout_s"]
+change_by = ["rpc:approval.decide"]
+caller = "owner_device"
+unattended = "held"
+user_where = "聊天里的审批卡"
+owner = "M43/M28"
+merge = false
+why = "浏览器的页面事实来自网页读取，手机来自读页模型，金额解析合一由 M28 做"
+tools = ["browser.submit", "browser.files", "checkout.submit"]
+
+# ---------- ⑤ 手机 / 浏览器动作风险 ----------
+[[permission]]
+id = "phone.risk"
+class = "consent"
+cat = 5
+what = "手机操作器的点击按风险类送审：风险只来自模型报的 risk 字段（M62 删了按钮词表），money 走付款，outbound 先由 Core 读屏再核一次（只有纯选择如选日期 / 选车站才免卡，核实成付款按付款走，判不出一律出卡），destructive 出卡，模型没报或取值不认识一律按 outbound 出卡；通知上的按钮同规则；放权三档（只这一次 / 这个 App 这类 / 这类都允许）记成授权"
+decide = "pam.phone.phone_use:RISKS"
+ledger = ["table:approvals", "table:grants"]
+policy = ["approvals.toml:phone_tap"]
+change_by = ["rpc:approval.decide"]
+caller = "owner_device"
+unattended = "held"
+user_where = "手机任务的审批卡"
+owner = "M22/M62"
+merge = false
+why = "风险类来自读页结果，和工具声明的审批类型是两处来源"
+tools = ["risk:*", "phone.task.tap", "phone.sms", "phone.notifications"]
+
+[[permission]]
+id = "phone.opens_entry"
+class = "consent"
+cat = 5
+what = "只打开入口、发不出任何东西的按钮（只认 App 知识里按应用 / 页面登记写明的）不出卡，别的一律照常出卡（M62 删了按按钮名 + 标签栏几何放行的那条）"
+decide = "pam.phone.phone_risk:opens_entry"
+ledger = ["table:approvals"]
+policy = []
+change_by = []
+caller = "n/a"
+unattended = "held"
+user_where = "none: 按页面结构事实判，不让用户改"
+owner = "M62"
+merge = false
+why = "它只能放宽「是不是入口按钮」，不是同意"
+
+[[permission]]
+id = "phone.device_guard"
+class = "consent"
+cat = 5
+what = "手机端点击前的复核：系统权限框和「始终允许」类按钮一律交给用户亲手点，密码框不代输；点击风险只看模型报的 risk（缺字段 / 不认识一律送审），端上和 Core 都没有按钮词表（M62 已删）"
+decide = "client:android/app/src/main/java/dev/yoli/pam/hands/PhoneGuard.kt"
+ledger = ["local:Android 内存（一件手机任务内）"]
+policy = []
+change_by = ["local:手机任务审批卡上的三档放权"]
+caller = "n/a"
+unattended = "n/a"
+user_where = "手机任务的审批卡"
+owner = "M22/M62"
+merge = false
+why = "判断在手机上，Core 不能代替；跨端不扫，只登记"
+
+# ---------- ⑥ 任务准入、后台付费 ----------
+[[permission]]
+id = "admission.task_gate"
+class = "admission"
+cat = 6
+what = "任务准入闸门：在办的后台任务总数不超过最大并发的两倍，超出的排队等位；用户交办的事不排队"
+decide = "pam.jobs.admission:Admission.request"
+ledger = ["kv:jobs.registry"]
+policy = ["runs.toml:admission"]
+change_by = []
+caller = "n/a"
+unattended = "n/a"
+user_where = "运行中心（排队和正在跑的）"
+owner = "M44"
+merge = false
+why = "准入管的是资源，不是许可"
+
+[[permission]]
+id = "admission.bg_paid"
+class = "admission"
+cat = 6
+what = "后台任务能不能用要钱的云端 key：第一次配好付费 key 时问一次，后台每日用量按上限停"
+decide = "pam.tasking.bg_paid:BgPaid.held"
+ledger = ["kv:models.bg_paid"]
+policy = []
+change_by = ["rpc:models.bg_paid.set"]
+caller = "owner_device"
+unattended = "deny"
+user_where = "设置 › 模型"
+owner = "M36"
+merge = false
+why = "花不花钱是资源上限，不是对某件事的同意"
+
+[[permission]]
+id = "admission.cloud_cap"
+class = "admission"
+cat = 6
+what = "目标 loop 在用户改过的云端 key 上每日最多用多少额度"
+decide = "pam.tasking.loops:CLOUD_CAP_KV"
+ledger = ["kv:loop.cloud_daily_tokens"]
+policy = []
+change_by = ["code:background.budget 接口写入（现在没查调用方身份）"]
+caller = "n/a"
+unattended = "deny"
+user_where = "设置 › 模型"
+owner = "M36"
+merge = false
+why = "和 bg_paid 同属花钱上限，但键和作用对象不同，先分开登记"
+
+[[permission]]
+id = "admission.bg_guard"
+class = "admission"
+cat = 6
+what = "后台前置拦截：后台回合里碰到会动手的工具、读内网、跳出工作目录，在出卡之前先判一次，拦下的停在差一步"
+decide = "pam.tasking.bg_guard:check"
+ledger = ["memory:本轮 ctx.turn"]
+policy = []
+change_by = []
+caller = "n/a"
+unattended = "held"
+user_where = "none: 后台护栏，只有程序判"
+owner = "M29/M56"
+merge = false
+why = "它是出卡之前的一道门，规则是名字表，由 M56 的工具声明收"
+
+# ---------- ⑦ 设备与登录 ----------
+[[permission]]
+id = "device.login"
+class = "caller"
+cat = 7
+what = "设备与登录：每条连接的令牌、设备表、登录事件、限流；移除设备、生成加入码只给用户自己登录的设备，内部令牌不行"
+decide = "pam.identity.auth:Auth.check_access"
+ledger = ["table:devices", "table:auth_tokens", "table:login_events", "table:auth_throttle", "kv:owner.*", "kv:devices.*"]
+policy = []
+change_by = ["rpc:devices.remove", "rpc:devices.pairing.create"]
+caller = "owner_device"
+unattended = "n/a"
+user_where = "设置 › 设备"
+owner = "M36"
+merge = false
+why = "「这条连接是谁」和「要不要问」是两个问题，合并会让信任一条连接和同意一件事互相替代"
+
+[[permission]]
+id = "device.network_mode"
+class = "caller"
+cat = 7
+what = "联网方式（公网或局域网）和通道开关：决定外面的设备能不能连进来"
+decide = "pam.identity.access:Access.set_mode"
+ledger = ["kv:network.mode"]
+policy = []
+change_by = ["rpc:network.set", "rpc:relay.enable", "rpc:relay.disable", "rpc:relay.custom.set"]
+caller = "owner_device"
+unattended = "n/a"
+user_where = "设置 › 设备"
+owner = "M36"
+merge = false
+why = "改的是谁能连进来，不是同意某件事"
+
+[[permission]]
+id = "device.data_confirm"
+class = "caller"
+cat = 7
+what = "恢复、导入、重置前的确认：别的已登录设备上允许，或输入「删除全部数据」并等满规定时间；确认只在内存"
+decide = "pam.datalife.data_confirm:DataConfirm"
+ledger = ["memory:确认请求只在内存里，不落表"]
+policy = []
+change_by = []
+caller = "n/a"
+unattended = "n/a"
+user_where = "none: 确认只在发起恢复、导入、重置的那一刻出现"
+owner = "M36"
+merge = false
+why = "它证明发起人是本人，不是对某件工具调用的同意"
+
+# ---------- ⑧ 信任判定 ----------
+[[permission]]
+id = "trust.gateway"
+class = "caller"
+cat = 8
+what = "来源与准入的信任判定（trust.py）：请求是不是来自本机、是不是公网入口、Host 和来源网页是否合法、本机免令牌；联网方式「只局域网」时公网入口多一道闸"
+decide = "pam.identity.trust:admit"
+ledger = ["memory:不落表"]
+policy = []
+change_by = []
+caller = "n/a"
+unattended = "n/a"
+user_where = "none: 信任判定不让用户改"
+owner = "M36"
+merge = false
+why = "信任这条连接不等于同意这件事，不能并进审批"
+
+[[permission]]
+id = "trust.rpc_identity"
+class = "caller"
+cat = 8
+what = "接口调用的统一入口：混合模式对端（Familiar 身份）只能调白名单里的方法；关着的功能模块的方法回 module_disabled"
+decide = "pam.entry.rpc:Rpc.call"
+ledger = ["memory:不落表"]
+policy = []
+change_by = []
+caller = "n/a"
+unattended = "n/a"
+user_where = "none: 调用方身份由连接决定，不让用户改"
+owner = "M36/M57"
+merge = false
+why = "它按连接身份拦，和按用户同意拦是两件事"
+
+[[permission]]
+id = "trust.owner_device_only"
+class = "caller"
+cat = 8
+what = "「只给用户自己登录的设备」的检查：平台不在名单、是内部登录、或内部节点就拒；全部走 trust.require(who, \"owner_device\")，一处写法"
+decide = "pam.identity.trust:allows"
+ledger = ["memory:不落表"]
+policy = []
+change_by = []
+caller = "n/a"
+unattended = "n/a"
+user_where = "none: 检查由程序做"
+owner = "M36"
+merge = false
+why = "已收进 trust.py 一处；不并进审批，信任这个人的设备和同意这件事是两个问题"
+
+[[permission]]
+id = "trust.local_ops_approve"
+class = "caller"
+cat = 8
+what = "本机回环的内部登录可批审批卡（内部：运维 / 调试入口）：联调脚本在本机上批卡照旧可用；云端浏览器接管页这类不是从本机回环来的内部登录不行；通知上不能批付款 / 危险命令的限制对它同样生效"
+decide = "pam.identity.trust:allows"
+ledger = ["memory:不落表"]
+policy = []
+change_by = []
+caller = "n/a"
+unattended = "n/a"
+user_where = "none: 运维 / 调试入口，不给用户界面"
+owner = "M36"
+merge = false
+why = "只有 approval.decide 放宽到它，别的 6 个改权限的接口和所有「只给本人设备」的检查都不放宽"
+
+# ---------- ⑨ 数据源、模块开关、不再提醒 ----------
+[[permission]]
+id = "switch.module"
+class = "switch"
+cat = 9
+what = "功能模块和工具级开关：关着的模块的接口、工具、提示块、调度、路由都不工作，数据原样保留；覆盖值记在键值里"
+decide = "pam.modules:Modules.rpc_ok"
+ledger = ["kv:modules.overrides", "kv:modules.tool_overrides"]
+policy = []
+change_by = ["rpc:modules.set", "rpc:modules.reset", "rpc:modules.undo"]
+caller = "owner_device"
+unattended = "n/a"
+user_where = "设置 › 关于 › 开发者选项"
+owner = "无"
+merge = false
+why = "开关管功能开没开，不管某件事要不要问"
+
+[[permission]]
+id = "switch.assistant_toggle"
+class = "switch"
+cat = 9
+what = "助理替用户开关功能（打开实验项、关数据来源或主动消息）：必须是用户本人这一轮说的，且每次出卡"
+decide = "pam.conf.module_switch:switch"
+ledger = ["kv:modules.overrides"]
+policy = ["approvals.toml:outside_ask"]
+change_by = ["tool:setup.module"]
+caller = "n/a"
+unattended = "held"
+user_where = "聊天里的审批卡；设置 › 关于 › 开发者选项"
+owner = "M66"
+merge = false
+why = "它是替用户改开关的入口，要同时过来源校验和审批两道"
+
+[[permission]]
+id = "switch.features"
+class = "switch"
+cat = 9
+what = "后台能力开关（主动消息、巡检、各采集、记忆整理、日记、动态、点子、语音识别服务……）：关了不跑，已有数据不动"
+decide = "pam.conf.switches:on"
+ledger = ["local:配置文件 [features] 覆盖值，策略文件给默认"]
+policy = ["features.toml:*"]
+change_by = ["local:设置里对应的开关（主动消息 → 设置 › 主动消息；各处采集 → 设置 › 数据源；其余在 设置 › 关于 › 开发者选项 的 config.overrides）"]
+caller = "n/a"
+unattended = "n/a"
+user_where = "设置里对应的页；设置 › 关于 › 开发者选项"
+owner = "无"
+merge = false
+why = "功能开没开是资源和范围，不是许可"
+
+[[permission]]
+id = "switch.proactive_dont"
+class = "switch"
+cat = 9
+what = "主动消息的「不再提醒」：按类别、来源、话题记下用户不想再收到的，记在键值里，到期或撤销后恢复"
+decide = "pam.initiative.proactive_dont:kind_blocked"
+ledger = ["kv:proactive.dont"]
+policy = []
+change_by = ["tool:proactivity.select", "tool:proactivity.settings"]
+caller = "n/a"
+unattended = "n/a"
+user_where = "主动消息设置；卡上的「不再提醒」"
+owner = "无"
+merge = false
+why = "它只会收紧主动消息，不放宽任何动作"
+
+[[permission]]
+id = "switch.data_sources"
+class = "switch"
+cat = 9
+what = "数据来源开关：手机和电脑各自报上来哪些来源在开，Core 只收开着的；端上自己也存一份开关"
+decide = "pam.ingest.android:AndroidIngest.on_capabilities"
+ledger = ["kv:data_sources:*", "local:Android SharedPreferences（DataSources.kt）"]
+policy = ["features.toml:*"]
+change_by = ["local:Android 数据来源页"]
+caller = "n/a"
+unattended = "n/a"
+user_where = "Android 数据来源页；设置 › 数据源"
+owner = "无"
+merge = false
+why = "开关在端上，Core 只记结果，两处不合并"
+
+# ---------- ⑩ 端上系统权限 ----------
+[[permission]]
+id = "os.android_permissions"
+class = "os"
+cat = 10
+what = "Android 的系统权限：由系统说了算，Familiar 只负责引导、清单顺序和上报；拿到 shell 后替用户开的那部分在 ShellGrants"
+decide = "client:android/app/src/main/java/dev/yoli/pam/node/PermGuide.kt"
+ledger = ["local:操作系统自己"]
+policy = []
+change_by = ["local:权限引导页、权限清单页"]
+caller = "n/a"
+unattended = "n/a"
+user_where = "权限引导页、权限清单页"
+owner = "无"
+merge = false
+why = "操作系统说了算，Familiar 只能引导；跨端不扫"
+
+[[permission]]
+id = "os.android_node_policy"
+class = "os"
+cat = 10
+what = "手机「操作」每组三档（每次询问 / 始终允许 / 始终拒绝）：存在手机本地，不和 Core 的授权合一本账"
+decide = "client:android/app/src/main/java/dev/yoli/pam/node/NodePolicy.kt"
+ledger = ["local:Android SharedPreferences（pam_node_perm）"]
+policy = []
+change_by = ["local:设置 › 权限 › 操作"]
+caller = "n/a"
+unattended = "n/a"
+user_where = "设置 › 权限 › 操作"
+owner = "无"
+merge = false
+why = "一本在手机本地、一本在 Core，合了反而要同步"
+
+[[permission]]
+id = "os.android_shell_grants"
+class = "os"
+cat = 10
+what = "拿到 shell 后替用户开系统权限的那一段"
+decide = "client:android/app/src/main/java/dev/yoli/pam/hands/shell/ShellGrants.kt"
+ledger = ["local:操作系统自己"]
+policy = []
+change_by = ["local:权限引导页"]
+caller = "n/a"
+unattended = "n/a"
+user_where = "权限引导页"
+owner = "无"
+merge = false
+why = "操作系统说了算，只登记"
+
+[[permission]]
+id = "os.mac_system_access"
+class = "os"
+cat = 10
+what = "Mac 的系统授权（屏幕、自动化、文件、辅助功能）和被屏蔽的文件夹：系统说了算，壳只检测和引导"
+decide = "client:macos/Sources/PamMac/SystemAccess.swift"
+ledger = ["local:macOS 系统自己；UserDefaults"]
+policy = []
+change_by = ["local:设置 › 权限 › 系统授权、被屏蔽的文件夹"]
+caller = "n/a"
+unattended = "n/a"
+user_where = "设置 › 权限 › 系统授权、被屏蔽的文件夹"
+owner = "无"
+merge = false
+why = "操作系统说了算，只登记"
+
+[[permission]]
+id = "os.android_record_audio"
+class = "os"
+cat = 10
+what = "Android 录音（RECORD_AUDIO）：语音输入用；用到时才申请，系统说了算"
+decide = "client:android/app/src/main/AndroidManifest.xml"
+ledger = ["local:操作系统自己"]
+policy = []
+change_by = ["local:系统权限弹窗、权限清单页"]
+caller = "n/a"
+unattended = "n/a"
+user_where = "语音输入第一次用时的系统弹窗；权限清单页"
+owner = "V07"
+merge = false
+why = "操作系统说了算，只登记"
+
+[[permission]]
+id = "os.mac_microphone_speech"
+class = "os"
+cat = 10
+what = "Mac 麦克风与语音识别（Info.plist 的 NSMicrophoneUsageDescription、NSSpeechRecognitionUsageDescription）：语音输入用，系统说了算；网页里的录音放行由壳判断（V04）"
+decide = "client:macos/Resources/Info.plist"
+ledger = ["local:macOS 系统自己"]
+policy = []
+change_by = ["local:系统设置 › 隐私与安全性"]
+caller = "n/a"
+unattended = "n/a"
+user_where = "语音输入第一次用时的系统弹窗；系统设置 › 隐私与安全性"
+owner = "V07"
+merge = false
+why = "操作系统说了算，只登记"
+
+[[permission]]
+id = "os.web_microphone"
+class = "os"
+cat = 10
+what = "Windows 壳与浏览器的网页录音：只放同源、只要音频的请求，语音输入用"
+decide = "client:windows/src/navigation.ts"
+ledger = ["local:壳进程内存；浏览器自己的站点权限"]
+policy = []
+change_by = ["local:浏览器的站点权限"]
+caller = "n/a"
+unattended = "n/a"
+user_where = "none: 壳按同源且仅音频判定，不让用户改"
+owner = "V07"
+merge = false
+why = "壳和浏览器说了算，只登记"
+
+[[permission]]
+id = "trust.asr_model_public"
+class = "caller"
+cat = 8
+what = "识别模型分发路由 /v1/app/asr-models/<name> 公开、不鉴权（同安装包的 _dist_guard）：开源模型，不含用户数据，端上要从公网直接下"
+decide = "pam.entry.release_http:ReleaseHttp._dist_guard"
+ledger = ["memory:不落表"]
+policy = []
+change_by = []
+caller = "n/a"
+unattended = "n/a"
+user_where = "none: 公开分发路由，不含用户数据"
+owner = "V07"
+merge = false
+why = "公开分发开源模型，和「这条连接是谁」无关"
+
+# ---------- ⑪ 保险箱与凭据 ----------
+[[permission]]
+id = "credential.vault_mac"
+class = "credential"
+cat = 11
+what = "Mac 保险箱：密码存在钥匙串（service dev.yoli.pam.vault），要求本人在场的开关默认关；密码永远不进 Core 的表"
+decide = "client:macos/Sources/PamMac/CredentialVault.swift"
+ledger = ["local:macOS 钥匙串；UserDefaults pam.vault.credentials"]
+policy = []
+change_by = ["local:设置 › 密码"]
+caller = "n/a"
+unattended = "n/a"
+user_where = "设置 › 密码（只在 Mac 壳里有）"
+owner = "无"
+merge = false
+why = "密码永远不该进 Core 的表，和 Core 的打码是两处职责"
+
+[[permission]]
+id = "credential.redactor"
+class = "credential"
+cat = 11
+what = "Core 侧凭据打码：模型和日志里只出现代号，原值在需要时才换回；代号表记在键值里"
+decide = "pam.guard.safety:Redactor"
+ledger = ["kv:secrets.vault"]
+policy = ["safety.toml:secrets"]
+change_by = []
+caller = "n/a"
+unattended = "n/a"
+user_where = "none: 打码在程序里，不让用户改"
+owner = "无"
+merge = false
+why = "钥匙串在端上，打码在 Core，职责不同，各管各的"
+
+[[permission]]
+id = "credential.chat_input"
+class = "credential"
+cat = 11
+what = "用户在聊天里发的密码和验证码：入库和发给模型前换成占位，只换值、说法留着"
+decide = "pam.guard.credentials:redact"
+ledger = ["memory:占位替换发生在入库和发给模型之前，不落原值"]
+policy = ["safety.toml:chat_credentials"]
+change_by = []
+caller = "n/a"
+unattended = "n/a"
+user_where = "none: 打码在程序里，不让用户改"
+owner = "无"
+merge = false
+why = "它按文本里像凭据的串判断，和 Redactor 的代号表是两道"
+
+# ---------- ⑫ 朋友分享算力的成员权限 ----------
+[[permission]]
+id = "share.limits"
+class = "share"
+cat = 12
+what = "朋友分享算力的成员权限：口令、人数上限、每人额度、并发和范围检查，各种拒绝都在存储层判"
+decide = "pam.compute_share.store:check_limits"
+ledger = ["table:share_shares", "table:share_members", "table:share_usage"]
+policy = []
+change_by = ["rpc:share.revoke", "rpc:share.kick"]
+caller = "owner_device"
+unattended = "n/a"
+user_where = "共享算力页"
+owner = "M36"
+merge = false
+why = "主体是别人用我的算力，不是用户本人"
+
+# ---------- ⑬ 子 agent、工作流、定时任务的无人值守 ----------
+[[permission]]
+id = "unattended.origins"
+class = "consent"
+cat = 13
+what = "「没人在场」只有一处判断：定时任务、事件触发、主动消息、主动产出是无人值守，用户自己建的定时任务照常出卡；没有长期授权就不出卡，停在差一步"
+decide = "pam.jobs.origins:unattended"
+ledger = ["table:tasks"]
+policy = ["approvals.toml:later"]
+change_by = []
+caller = "n/a"
+unattended = "held"
+user_where = "none: 无人值守由来源推出，不让用户改"
+owner = "无"
+merge = false
+why = "它是来源推出来的事实，不是用户设置"
+
+[[permission]]
+id = "unattended.park"
+class = "consent"
+cat = 13
+what = "定时任务的审批等满没人批：不作废，留成「待你批准」，用户之后批准就在那次运行的会话里接着做；最多留固定张数"
+decide = "pam.tasking.sentinel:Sentinel.park"
+ledger = ["table:approvals"]
+policy = ["approvals.toml:later"]
+change_by = ["rpc:approval.decide", "rpc:approvals.delete"]
+caller = "owner_device"
+unattended = "held"
+user_where = "聊天里「待你批准」的卡"
+owner = "M65/M60"
+merge = false
+why = "它借审批表的 later 列留卡，批准仍走审批模块"
+
+[[permission]]
+id = "unattended.subagent_tools"
+class = "consent"
+cat = 13
+what = "子 agent 能用哪些工具：预设类型各有一份白名单（general 不限），会话还能另外放开；受众、深度和审批照常"
+decide = "pam.tools.subagent.subagents:session_allow"
+ledger = ["table:subagents"]
+policy = ["subagent.toml:types"]
+change_by = []
+caller = "n/a"
+unattended = "carry"
+user_where = "none: 白名单是策略文件，不让用户在界面上改"
+owner = "无"
+merge = false
+why = "它按子任务类型限工具，不是对某件事的同意"
+
+[[permission]]
+id = "unattended.workflow_card"
+class = "consent"
+cat = 13
+what = "工作流自己出卡自己等：先匹配长期授权，没有就出「运行工作流前确认」的卡；不过审批模块的主入口，所以没人在场不出卡、外来内容强制出卡这两条它都不吃"
+decide = "pam.workflows:Workflows.start"
+ledger = ["table:approvals", "table:wf_runs"]
+policy = []
+change_by = ["rpc:approval.decide"]
+caller = "owner_device"
+unattended = "carry"
+user_where = "聊天里的审批卡"
+owner = "M65"
+merge = false
+why = "照现状冻进基线；它的等卡方式由 M65 收口"
+
+[[permission]]
+id = "unattended.proactive_one_step"
+class = "consent"
+cat = 13
+what = "主动卡的「差一步」：只读核实完、提议写好，用户点卡上的肯定项才往下做；按钮文字全由模型写，动作是结构化的"
+decide = "pam.initiative.proactive_exits:ProactiveExits.post"
+ledger = ["table:proactive_exits"]
+policy = []
+change_by = []
+caller = "n/a"
+unattended = "held"
+user_where = "主聊天里的主动卡"
+owner = "M65"
+merge = false
+why = "它是另一类「要用户点头」（主动提议），不并进审批表"

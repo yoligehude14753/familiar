@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="dlg_title">Delegated tasks</string>
+    <string name="dlg_head_one">1 thing running in the background</string>
+    <string name="dlg_head_fmt">%1$d things running in the background</string>
+    <string name="dlg_kind_subagent">Subtask</string>
+    <string name="dlg_kind_command">Background command</string>
+    <string name="dlg_kind_workflow">Workflow</string>
+    <string name="dlg_kind_browser">Browser task</string>
+    <string name="dlg_kind_phone">Phone task</string>
+    <string name="dlg_queued">Queued; starts when the earlier ones finish</string>
+    <string name="dlg_needs_user">Needs you</string>
+    <string name="dlg_paused">Paused</string>
+    <string name="dlg_running">Working</string>
+    <string name="dlg_just_started">Just started</string>
+    <string name="dlg_mins_fmt">%1$d min in</string>
+    <string name="dlg_hours_fmt">%1$d h %2$d min in</string>
+    <string name="dlg_stop">Stop</string>
+    <string name="dlg_stop_once">Stop this run</string>
+    <string name="dlg_stopping">Stopping…</string>
+    <string name="dlg_loading">Loading…</string>
+    <string name="dlg_no_output">No output yet</string>
+    <string name="dlg_no_progress">Just started; no progress yet</string>
+</resources>

@@ -1,0 +1,25 @@
+{
+  "fixture": {
+    "id": "b-038-cabin-scene",
+    "files": [
+      {
+        "path": "fixtures/request.md",
+        "sha256": "a5f272dd8098a362b67594322066dbf98c02428f4311a580e11926ff83f365d0"
+      },
+      {
+        "path": "fixtures/reference-sketch.png",
+        "sha256": "bae30622a6cefb436b05e17d9f2cfbb38e3d7bea69eb509fd1b5a77dc589c486"
+      },
+      {
+        "path": "fixtures/scene-spec.json",
+        "sha256": "5d9e7e1e3a94c2f1bed1610724fef8f9efb749387d1c282f73be1c2cf0caea4b"
+      }
+    ]
+  },
+  "origin_sha256": {
+    "request.md": "a5f272dd8098a362b67594322066dbf98c02428f4311a580e11926ff83f365d0",
+    "reference-sketch.png": "bae30622a6cefb436b05e17d9f2cfbb38e3d7bea69eb509fd1b5a77dc589c486"
+  },
+  "license": "用户授权内部与公开demo使用 (2026-11-04)",
+  "pii_check": "request names a fictional hobbyist and game, no real identifiers, no absolute paths"
+}

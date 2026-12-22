@@ -1,0 +1,11 @@
+{
+  "id": "b-192",
+  "one_job": "按问题读取授权范围内飞书消息上下文",
+  "inputs": ["明确授权的 user 或 bot 身份", "真实可见 chat_id", "带时区的起止时间", "检索问题"],
+  "outputs": ["相关消息及 message_id/chat_id/发送者/时间", "线程补读命令", "分页截断标记", "引用事实与未确认项"],
+  "fixture": {"prompt": "按给定问题检索指定授权会话", "files": [], "expected": "每条事实可回溯消息位置；无授权或无结果明确阻塞", "status": "blocked", "source_license": "无业务会话；上游 larksuite/cli 代码 MIT，材料无再分发许可"},
+  "prerequisites": [{"type": "connection", "required": true, "detail": "用户已授权的 Lark CLI user 或 bot 身份及消息搜索权限"}, {"type": "material", "required": true, "detail": "实际 chat_id、问题和带时区时间范围；演示需用户授权且可公开的消息"}, {"type": "runtime", "required": true, "detail": "兼容的 lark-cli 版本；版本需在真实执行前核对"}, {"type": "device", "required": false, "detail": "无"}],
+  "media": {"status": "missing", "blockers": ["无获授权当前 Familiar 运行", "无新实录"]},
+  "source_license": {"code": "larksuite/cli MIT，复制上游实质代码时附许可全文；当前脚本为本地适配实现", "materials": "无授权会话或消息附件的再分发权"},
+  "familiar_run": {"run_id": null, "status": "not_run", "blockers": ["Lark 连接与授权演示会话缺失", "Familiar 模型和运行路径未验证"]}
+}

@@ -1,0 +1,225 @@
+{
+  "catalog_id": "b-031",
+  "run_id": "insrun_8f2abf3ca2c1",
+  "session_id": "ses_a8644e223f4b",
+  "status": "succeeded",
+  "error": "产物已生成，尚未按 fixture.acceptance 验收",
+  "outputs": [
+    {
+      "artifact_id": "art_70998b45fa4a",
+      "title": "segments",
+      "kind": "json",
+      "created_at": 1793817943330,
+      "file": {
+        "name": "segments.json",
+        "ext": "json",
+        "mime": "application/json",
+        "size": 353,
+        "mtime": 1793817406155,
+        "url": "/v1/artifacts/art_70998b45fa4a/file",
+        "viewer": ""
+      }
+    },
+    {
+      "artifact_id": "art_c03838d4d101",
+      "title": "clean",
+      "kind": "srt",
+      "created_at": 1793817943339,
+      "file": {
+        "name": "clean.srt",
+        "ext": "srt",
+        "mime": "application/x-subrip",
+        "size": 1010,
+        "mtime": 1793817406156,
+        "url": "/v1/artifacts/art_c03838d4d101/file",
+        "viewer": ""
+      }
+    },
+    {
+      "artifact_id": "art_c04cd9073818",
+      "title": "cut list",
+      "kind": "csv",
+      "created_at": 1793817943340,
+      "file": {
+        "name": "cut-list.csv",
+        "ext": "csv",
+        "mime": "text/csv",
+        "size": 2352,
+        "mtime": 1793817406156,
+        "url": "/v1/artifacts/art_c04cd9073818/file",
+        "viewer": ""
+      }
+    },
+    {
+      "artifact_id": "art_3931f887c6db",
+      "title": "crossing report",
+      "kind": "json",
+      "created_at": 1793817943342,
+      "file": {
+        "name": "crossing-report.json",
+        "ext": "json",
+        "mime": "application/json",
+        "size": 2073,
+        "mtime": 1793817406156,
+        "url": "/v1/artifacts/art_3931f887c6db/file",
+        "viewer": ""
+      }
+    },
+    {
+      "artifact_id": "art_45e94974ad6f",
+      "title": "clean",
+      "kind": "mp4",
+      "created_at": 1793817943343,
+      "file": {
+        "name": "clean.mp4",
+        "ext": "mp4",
+        "mime": "video/mp4",
+        "size": 1287748,
+        "mtime": 1793817409899,
+        "url": "/v1/artifacts/art_45e94974ad6f/file",
+        "viewer": ""
+      }
+    },
+    {
+      "artifact_id": "art_8d8c514f9d9b",
+      "title": "cut 00",
+      "kind": "wav",
+      "created_at": 1793817943350,
+      "file": {
+        "name": "cut_00.wav",
+        "ext": "wav",
+        "mime": "audio/wav",
+        "size": 38478,
+        "mtime": 1793817860036,
+        "url": "/v1/artifacts/art_8d8c514f9d9b/file",
+        "viewer": ""
+      }
+    },
+    {
+      "artifact_id": "art_dbcf7c05db49",
+      "title": "cut 01",
+      "kind": "wav",
+      "created_at": 1793817943355,
+      "file": {
+        "name": "cut_01.wav",
+        "ext": "wav",
+        "mime": "audio/wav",
+        "size": 38478,
+        "mtime": 1793817860123,
+        "url": "/v1/artifacts/art_dbcf7c05db49/file",
+        "viewer": ""
+      }
+    },
+    {
+      "artifact_id": "art_0e4f3b1bb15f",
+      "title": "cut 02",
+      "kind": "wav",
+      "created_at": 1793817943356,
+      "file": {
+        "name": "cut_02.wav",
+        "ext": "wav",
+        "mime": "audio/wav",
+        "size": 38478,
+        "mtime": 1793817860248,
+        "url": "/v1/artifacts/art_0e4f3b1bb15f/file",
+        "viewer": ""
+      }
+    },
+    {
+      "artifact_id": "art_b87a2afcfdb3",
+      "title": "cut 03",
+      "kind": "wav",
+      "created_at": 1793817943358,
+      "file": {
+        "name": "cut_03.wav",
+        "ext": "wav",
+        "mime": "audio/wav",
+        "size": 38478,
+        "mtime": 1793817860357,
+        "url": "/v1/artifacts/art_b87a2afcfdb3/file",
+        "viewer": ""
+      }
+    },
+    {
+      "artifact_id": "art_e8f6b3b976bb",
+      "title": "cut 04",
+      "kind": "wav",
+      "created_at": 1793817943362,
+      "file": {
+        "name": "cut_04.wav",
+        "ext": "wav",
+        "mime": "audio/wav",
+        "size": 38478,
+        "mtime": 1793817860467,
+        "url": "/v1/artifacts/art_e8f6b3b976bb/file",
+        "viewer": ""
+      }
+    },
+    {
+      "artifact_id": "art_b3c043e5cd17",
+      "title": "cut 05",
+      "kind": "wav",
+      "created_at": 1793817943364,
+      "file": {
+        "name": "cut_05.wav",
+        "ext": "wav",
+        "mime": "audio/wav",
+        "size": 38478,
+        "mtime": 1793817860549,
+        "url": "/v1/artifacts/art_b3c043e5cd17/file",
+        "viewer": ""
+      }
+    },
+    {
+      "artifact_id": "art_76e00451d843",
+      "title": "cut 06",
+      "kind": "wav",
+      "created_at": 1793817943366,
+      "file": {
+        "name": "cut_06.wav",
+        "ext": "wav",
+        "mime": "audio/wav",
+        "size": 38478,
+        "mtime": 1793817860641,
+        "url": "/v1/artifacts/art_76e00451d843/file",
+        "viewer": ""
+      }
+    },
+    {
+      "artifact_id": "art_d9ae2885daf0",
+      "title": "cut 07",
+      "kind": "wav",
+      "created_at": 1793817943368,
+      "file": {
+        "name": "cut_07.wav",
+        "ext": "wav",
+        "mime": "audio/wav",
+        "size": 38478,
+        "mtime": 1793817860699,
+        "url": "/v1/artifacts/art_d9ae2885daf0/file",
+        "viewer": ""
+      }
+    }
+  ],
+  "elapsed_seconds": 795,
+  "recorded_at": "2026-11-05T02:45:46+0800",
+  "recording_kind": "actual_run",
+  "video": "demo.mp4",
+  "model": [
+    "qwen3.8-flash-next-gyro-gyro-s"
+  ],
+  "gif": "demo.gif",
+  "poster": "poster.png",
+  "edit": {
+    "segments_seconds": [
+      [
+        0.0,
+        799.8
+      ]
+    ],
+    "kept_seconds": 799.8,
+    "gif_speedup": 159.96,
+    "gif_bytes": 436041,
+    "edit": "只剪掉模型处理中的静止等待段，画面未改动"
+  }
+}

@@ -1,0 +1,202 @@
+{
+  "schema": "familiar.app-eval-records.v1",
+  "evaluation_id": "squad-val-5",
+  "recorded_at": "2026-11-04T04:37:00+00:00",
+  "task_version": "open-domain-short-answer.v1",
+  "scoring_rules_version": "squad-norm-em-f1.v1",
+  "target": {
+    "id": "Qwen3.8-Flash",
+    "version": "qwen3.8-flash"
+  },
+  "fixture_authorization": "authorized",
+  "declared_metrics": [
+    "exact_match",
+    "token_f1"
+  ],
+  "expected_sample_count": 5,
+  "samples": [
+    {
+      "sample_id": "squad-v1.1-val-570d4606b3d812140066d619",
+      "input_version": "upl_8a9a9b1a688d-questions.jsonl@a299539c5bc7",
+      "request": "Context: Victoria is the centre of dairy farming in Australia. It is home to 60% of Australia's 3 million dairy cattle and produces nearly two-thirds of the nation's milk, almost 6.4 billion litres. The state also has 2.4 million beef cattle, with more than 2.2 million cattle and calves slaughtered each year. In 2003–04, Victorian commercial fishing crews and aquaculture industry produced 11,634 tonnes of seafood valued at nearly A$109 million. Blacklipped abalone is the mainstay of the catch, bringing in A$46 million, followed by southern rock lobster worth A$13.7 million. Most abalone and rock lobster is exported to Asia.\nQuestion: What state in Australia is the center of dairy farming?",
+      "response": "Victoria",
+      "error_reason": null,
+      "gold_answers": [
+        "Victoria"
+      ],
+      "evidence_refs": [
+        "upl_8a9a9b1a688d-questions.jsonl#squad-v1.1-val-570d4606b3d812140066d619",
+        "upl_e678448f77be-gold_answers.jsonl#squad-v1.1-val-570d4606b3d812140066d619",
+        "responses.jsonl#squad-v1.1-val-570d4606b3d812140066d619"
+      ],
+      "automatic_scores": [
+        {
+          "metric": "exact_match",
+          "status": "pass",
+          "value": 1,
+          "rule_version": "squad-norm-em-f1.v1",
+          "evidence_ref": "responses.jsonl#squad-v1.1-val-570d4606b3d812140066d619",
+          "reason": "normalized response equals a gold answer"
+        },
+        {
+          "metric": "token_f1",
+          "status": "pass",
+          "value": 1.0,
+          "rule_version": "squad-norm-em-f1.v1;threshold=0.5",
+          "evidence_ref": "responses.jsonl#squad-v1.1-val-570d4606b3d812140066d619",
+          "reason": "max token F1 over 1 gold answer(s)"
+        }
+      ],
+      "human_adjudication": null,
+      "status": "succeeded",
+      "human_review_required": false
+    },
+    {
+      "sample_id": "squad-v1.1-val-570d4606b3d812140066d61c",
+      "input_version": "upl_8a9a9b1a688d-questions.jsonl@a299539c5bc7",
+      "request": "Context: Victoria is the centre of dairy farming in Australia. It is home to 60% of Australia's 3 million dairy cattle and produces nearly two-thirds of the nation's milk, almost 6.4 billion litres. The state also has 2.4 million beef cattle, with more than 2.2 million cattle and calves slaughtered each year. In 2003–04, Victorian commercial fishing crews and aquaculture industry produced 11,634 tonnes of seafood valued at nearly A$109 million. Blacklipped abalone is the mainstay of the catch, bringing in A$46 million, followed by southern rock lobster worth A$13.7 million. Most abalone and rock lobster is exported to Asia.\nQuestion: How much of Australia's milk is produced in Victoria?",
+      "response": "nearly two-thirds",
+      "error_reason": null,
+      "gold_answers": [
+        "two-thirds",
+        "nearly two-thirds"
+      ],
+      "evidence_refs": [
+        "upl_8a9a9b1a688d-questions.jsonl#squad-v1.1-val-570d4606b3d812140066d61c",
+        "upl_e678448f77be-gold_answers.jsonl#squad-v1.1-val-570d4606b3d812140066d61c",
+        "responses.jsonl#squad-v1.1-val-570d4606b3d812140066d61c"
+      ],
+      "automatic_scores": [
+        {
+          "metric": "exact_match",
+          "status": "pass",
+          "value": 1,
+          "rule_version": "squad-norm-em-f1.v1",
+          "evidence_ref": "responses.jsonl#squad-v1.1-val-570d4606b3d812140066d61c",
+          "reason": "normalized response equals a gold answer"
+        },
+        {
+          "metric": "token_f1",
+          "status": "pass",
+          "value": 1.0,
+          "rule_version": "squad-norm-em-f1.v1;threshold=0.5",
+          "evidence_ref": "responses.jsonl#squad-v1.1-val-570d4606b3d812140066d61c",
+          "reason": "max token F1 over 2 gold answer(s)"
+        }
+      ],
+      "human_adjudication": null,
+      "status": "succeeded",
+      "human_review_required": false
+    },
+    {
+      "sample_id": "squad-v1.1-val-5725bae289a1e219009abd90",
+      "input_version": "upl_8a9a9b1a688d-questions.jsonl@a299539c5bc7",
+      "request": "Context: Almost all ctenophores are predators, taking prey ranging from microscopic larvae and rotifers to the adults of small crustaceans; the exceptions are juveniles of two species, which live as parasites on the salps on which adults of their species feed. In favorable circumstances, ctenophores can eat ten times their own weight in a day. Only 100–150 species have been validated, and possibly another 25 have not been fully described and named. The textbook examples are cydippids with egg-shaped bodies and a pair of retractable tentacles fringed with tentilla (\"little tentacles\") that are covered with colloblasts, sticky cells that capture prey. The phylum has a wide range of body forms, including the flattened, deep-sea platyctenids, in which the adults of most species lack combs, and the coastal beroids, which lack tentacles and prey on other ctenophores by using huge mouths armed with groups of large, stiffened cilia that act as teeth. These variations enable different species to build huge populations in the same area, because they specialize in different types of prey, which they capture by as wide a range of methods as spiders use.\nQuestion: How much can Ctenophores eat in one day?",
+      "response": "ten times their own weight",
+      "error_reason": null,
+      "gold_answers": [
+        "ten times their own weight"
+      ],
+      "evidence_refs": [
+        "upl_8a9a9b1a688d-questions.jsonl#squad-v1.1-val-5725bae289a1e219009abd90",
+        "upl_e678448f77be-gold_answers.jsonl#squad-v1.1-val-5725bae289a1e219009abd90",
+        "responses.jsonl#squad-v1.1-val-5725bae289a1e219009abd90"
+      ],
+      "automatic_scores": [
+        {
+          "metric": "exact_match",
+          "status": "pass",
+          "value": 1,
+          "rule_version": "squad-norm-em-f1.v1",
+          "evidence_ref": "responses.jsonl#squad-v1.1-val-5725bae289a1e219009abd90",
+          "reason": "normalized response equals a gold answer"
+        },
+        {
+          "metric": "token_f1",
+          "status": "pass",
+          "value": 1.0,
+          "rule_version": "squad-norm-em-f1.v1;threshold=0.5",
+          "evidence_ref": "responses.jsonl#squad-v1.1-val-5725bae289a1e219009abd90",
+          "reason": "max token F1 over 1 gold answer(s)"
+        }
+      ],
+      "human_adjudication": null,
+      "status": "succeeded",
+      "human_review_required": false
+    },
+    {
+      "sample_id": "squad-v1.1-val-572763a8708984140094dcdd",
+      "input_version": "upl_8a9a9b1a688d-questions.jsonl@a299539c5bc7",
+      "request": "Context: In 1990, Thomas S. Murphy delegated his position as president to Daniel B. Burke while remaining ABC's chairman and CEO. Capital Cities/ABC reported revenues of $465 million. Now at a strong second place, the network entered the 1990s with additional family-friendly hits including America's Funniest Home Videos (which has gone on to become the longest-running prime time entertainment program in the network's history), Step by Step, Hangin' with Mr. Cooper, Boy Meets World and Perfect Strangers spinoff Family Matters, as well as series such as Doogie Howser, M.D., Life Goes On, cult favorite Twin Peaks and The Commish. In September 1991, the network premiered Home Improvement, a sitcom starring stand-up comic Tim Allen centering on the family and work life of an accident-prone host of a cable-access home improvement show. Lasting nine seasons, its success led ABC to greenlight additional sitcom projects helmed by comedians during the 1990s including The Drew Carey Show; Brett Butler vehicle Grace Under Fire; and Ellen, which became notable for a 1997 episode which served as the coming out of series star Ellen DeGeneres (as well as her character in the series) as a lesbian.\nQuestion: What comedy featuring stand up comedian Tim Allen debuted in 1991?",
+      "response": "Home Improvement",
+      "error_reason": null,
+      "gold_answers": [
+        "Home Improvement"
+      ],
+      "evidence_refs": [
+        "upl_8a9a9b1a688d-questions.jsonl#squad-v1.1-val-572763a8708984140094dcdd",
+        "upl_e678448f77be-gold_answers.jsonl#squad-v1.1-val-572763a8708984140094dcdd",
+        "responses.jsonl#squad-v1.1-val-572763a8708984140094dcdd"
+      ],
+      "automatic_scores": [
+        {
+          "metric": "exact_match",
+          "status": "pass",
+          "value": 1,
+          "rule_version": "squad-norm-em-f1.v1",
+          "evidence_ref": "responses.jsonl#squad-v1.1-val-572763a8708984140094dcdd",
+          "reason": "normalized response equals a gold answer"
+        },
+        {
+          "metric": "token_f1",
+          "status": "pass",
+          "value": 1.0,
+          "rule_version": "squad-norm-em-f1.v1;threshold=0.5",
+          "evidence_ref": "responses.jsonl#squad-v1.1-val-572763a8708984140094dcdd",
+          "reason": "max token F1 over 1 gold answer(s)"
+        }
+      ],
+      "human_adjudication": null,
+      "status": "succeeded",
+      "human_review_required": false
+    },
+    {
+      "sample_id": "squad-v1.1-val-57284e9fff5b5019007da151",
+      "input_version": "upl_8a9a9b1a688d-questions.jsonl@a299539c5bc7",
+      "request": "Context: The University of Chicago also maintains facilities apart from its main campus. The university's Booth School of Business maintains camfamiliars in Singapore, London, and the downtown Streeterville neighborhood of Chicago. The Center in Paris, a campus located on the left bank of the Seine in Paris, hosts various undergraduate and graduate study programs. In fall 2010, the University of Chicago also opened a center in Beijing, near Renmin University's campus in Haidian District. The most recent additions are a center in New Delhi, India, which opened in 2014, and a center in Hong Kong which opened in 2015.\nQuestion: The Center in Paris is located near what river?",
+      "response": "the Seine",
+      "error_reason": null,
+      "gold_answers": [
+        "Seine",
+        "the Seine"
+      ],
+      "evidence_refs": [
+        "upl_8a9a9b1a688d-questions.jsonl#squad-v1.1-val-57284e9fff5b5019007da151",
+        "upl_e678448f77be-gold_answers.jsonl#squad-v1.1-val-57284e9fff5b5019007da151",
+        "responses.jsonl#squad-v1.1-val-57284e9fff5b5019007da151"
+      ],
+      "automatic_scores": [
+        {
+          "metric": "exact_match",
+          "status": "pass",
+          "value": 1,
+          "rule_version": "squad-norm-em-f1.v1",
+          "evidence_ref": "responses.jsonl#squad-v1.1-val-57284e9fff5b5019007da151",
+          "reason": "normalized response equals a gold answer"
+        },
+        {
+          "metric": "token_f1",
+          "status": "pass",
+          "value": 1.0,
+          "rule_version": "squad-norm-em-f1.v1;threshold=0.5",
+          "evidence_ref": "responses.jsonl#squad-v1.1-val-57284e9fff5b5019007da151",
+          "reason": "max token F1 over 2 gold answer(s)"
+        }
+      ],
+      "human_adjudication": null,
+      "status": "succeeded",
+      "human_review_required": false
+    }
+  ],
+  "unmatched_response_ids": []
+}

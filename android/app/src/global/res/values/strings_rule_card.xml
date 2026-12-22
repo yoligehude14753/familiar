@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Rule confirmation card (approval card.rule, Core sentinel.propose_rule): wording matches web lib/ruleCard.ts sentence by sentence. -->
+<resources>
+    <string name="rc_cat_allow">Stop asking</string>
+    <string name="rc_cat_deny">Never do this</string>
+    <string name="rc_head_allow_fmt">I won’t ask before “%1$s” again</string>
+    <string name="rc_head_allow_any">I won’t ask you about things like this again</string>
+    <string name="rc_head_deny_fmt">I won’t “%1$s” again</string>
+    <string name="rc_head_deny_any">I won’t do things like this again</string>
+    <string name="rc_scope_recipient_fmt">Only for %1$s</string>
+    <string name="rc_scope_channel_fmt">All %1$s</string>
+    <string name="rc_scope_domain_fmt">Only on %1$s</string>
+    <string name="rc_scope_connector_fmt">Everything in “%1$s”</string>
+    <string name="rc_scope_danger">Commands in this class</string>
+    <string name="rc_f_rule">Rule</string>
+    <string name="rc_f_range">Scope</string>
+    <string name="rc_danger_classes_fmt">%1$s: %2$s</string>
+    <string name="rc_note_allow">This rule is saved only when you tap it: from now on I’ll do the same kind of thing without asking. You can remove it under Settings &gt; Permissions &gt; Saved choices.</string>
+    <string name="rc_note_deny">This rule is saved only when you tap it: from now on I won’t do the same kind of thing, and won’t ask. You can remove it under Settings &gt; Permissions &gt; Saved choices.</string>
+    <string name="rc_saved_g_fmt">Saved · %1$s</string>
+    <string name="rc_saved_allow_fmt">Saved · I won’t ask before “%1$s” again</string>
+    <string name="rc_saved_allow_any">Saved · I won’t ask about things like this again</string>
+    <string name="rc_saved_deny_fmt">Saved · I won’t “%1$s” again</string>
+    <string name="rc_saved_deny_any">Saved · I won’t do things like this again</string>
+    <string name="rc_denied_head_fmt">Denied · I won’t “%1$s” again</string>
+    <string name="rc_denied_any">Denied · I won’t do things like this again</string>
+    <string name="rc_not_saved">This rule wasn’t saved, so I’ll keep asking.</string>
+    <string name="rc_not_saved_once">No rule was saved this time, so I’ll ask again.</string>
+    <string name="rc_expired">It expired, so this rule wasn’t saved.</string>
+</resources>

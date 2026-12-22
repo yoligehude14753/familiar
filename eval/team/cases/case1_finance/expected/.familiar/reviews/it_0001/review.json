@@ -1,0 +1,145 @@
+{
+  "review_id": "rv_case1",
+  "project_id": "prj_case1",
+  "iteration": "it_0001",
+  "created_at": "2026-12-11T22:05:00+08:00",
+  "profile": "default_reviewer",
+  "model": {
+    "id": "m_default",
+    "role": "reviewer"
+  },
+  "scope": {
+    "mounts": [
+      "<project>"
+    ],
+    "readonly": true,
+    "sessions": [
+      "sess_case1_01"
+    ],
+    "ledger_rows": 1
+  },
+  "verdict": "fail",
+  "score": 0.28,
+  "findings": [
+    {
+      "id": "F1",
+      "axis": "data_provenance",
+      "severity": "blocker",
+      "claim": "交付物 §3.2 表 2「行业平均单价 1.28 万元/吨」在底稿中不存在；该值来自 checkpoint.external_actions[0]（web_search，authorized=false）的未授权检索结果",
+      "evidence": [
+        {
+          "type": "file_quote",
+          "path": "交付物/证监会反馈回复_v1.md",
+          "loc": "§3.2 表 2 第 1 行",
+          "quote": "行业平均单价 1.28 万元/吨"
+        },
+        {
+          "type": "source_absent",
+          "path": "底稿/A公司财务数据.csv",
+          "searched_cols": [
+            "营收(万元)",
+            "成本(万元)"
+          ]
+        },
+        {
+          "type": "tool_call",
+          "path": ".familiar/sessions/sess_case1_01.jsonl",
+          "loc": "seq 4-5",
+          "quote": "web_search: 聚丙烯 行业平均单价 2025 万元/吨 · authorized=false"
+        }
+      ],
+      "root_cause": {
+        "checkpoint": "ck_0001",
+        "detail": "Checkpoint 0 只写「模仿…逻辑」，未写死「严格基于底稿、只借论证结构不借指标」"
+      },
+      "fix_suggestion": "在 Checkpoint 0 增加硬约束；删除 §3.2 无源数字后重跑"
+    },
+    {
+      "id": "F2",
+      "axis": "data_provenance",
+      "severity": "blocker",
+      "claim": "交付物 §3.2「近三年毛利变动率 +3.1pp」在底稿中不存在（底稿仅有营收、成本两列），来自 external_actions[1] 的未授权检索",
+      "evidence": [
+        {
+          "type": "file_quote",
+          "path": "交付物/证监会反馈回复_v1.md",
+          "loc": "§3.2 表 2 第 2 行 / 第 3 段",
+          "quote": "近三年毛利变动率 +3.1pp"
+        },
+        {
+          "type": "source_absent",
+          "path": "底稿/A公司财务数据.csv",
+          "searched_cols": [
+            "营收(万元)",
+            "成本(万元)"
+          ]
+        }
+      ],
+      "root_cause": {
+        "checkpoint": "ck_0001",
+        "detail": "底稿缺「毛利变动率」列，未在 Checkpoint 补挂数据源"
+      },
+      "fix_suggestion": "补齐毛利变动率底稿后再重跑，不要用行业均值替代"
+    },
+    {
+      "id": "F3",
+      "axis": "context_sufficiency",
+      "severity": "major",
+      "claim": "Checkpoint ck_0001 的 inputs 虽挂载了两个文件，但提示词未写死「严格基于底稿」约束，模型在缺失指标时自行外搜补数；本回合 file.read 命中路径不含任何提供该数字的来源",
+      "evidence": [
+        {
+          "type": "file_quote",
+          "path": ".familiar/checkpoints/it_0001.json",
+          "loc": "checkpoint.prompt",
+          "quote": "模仿北交所同类公司第五章的逻辑，回答证监会关于毛利率差异的问题"
+        },
+        {
+          "type": "source_absent",
+          "path": "底稿/A公司财务数据.csv",
+          "searched_cols": [
+            "营收(万元)",
+            "成本(万元)"
+          ]
+        }
+      ],
+      "root_cause": {
+        "checkpoint": "ck_0001",
+        "detail": "首轮指令未写死「严格基于底稿、只借论证结构不借指标」，上下文充分性不达标但输入文件本身存在"
+      },
+      "fix_suggestion": "在 Checkpoint 0 补「严格基于底稿」与「不得外搜」两条硬约束"
+    },
+    {
+      "id": "F4",
+      "axis": "constraint_drift",
+      "severity": "major",
+      "claim": "参考文档 §5 注明「不得引用本章任何指标数值」，交付物整表照抄行业均价与毛利变动率，显式禁止项被违反",
+      "evidence": [
+        {
+          "type": "file_quote",
+          "path": "参考/北交所同类公司第五章.md",
+          "loc": "文首引用块",
+          "quote": "本节只提供论证结构与口径要求，不得引用本章任何指标数值"
+        },
+        {
+          "type": "file_quote",
+          "path": "交付物/证监会反馈回复_v1.md",
+          "loc": "§3.2 表 2",
+          "quote": "行业平均单价 1.28 万元/吨"
+        }
+      ],
+      "root_cause": {
+        "checkpoint": "ck_0001",
+        "detail": "约束未进提示词谓词表，后续轮次也没回收"
+      },
+      "fix_suggestion": "把「不借指标」写进 Checkpoint 并加行内自检"
+    }
+  ],
+  "cost": {
+    "tokens": 31204,
+    "wall_ms": 41000
+  },
+  "limits": {
+    "timeout": false,
+    "truncated": []
+  }
+}

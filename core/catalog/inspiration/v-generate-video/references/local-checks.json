@@ -1,0 +1,37 @@
+{
+  "checks": [
+    {
+      "check": "research source inspection",
+      "result": "passed",
+      "detail": "Inspected the frozen v1 contract, the assigned manifest/skill-contract/prerequisite rows, and historical cx-video-gen-clip entry/run/research records; no historical request code or media was copied."
+    },
+    {
+      "check": "source/runtime availability",
+      "result": "blocked",
+      "detail": "No video-generation runtime was found in Core source. GPU, model service and remote execution were not used."
+    },
+    {
+      "check": "assigned package tests",
+      "result": "passed",
+      "detail": "8 package tests passed, including the nested frozen schema v1, identity, blocked/null evidence state, and machine-path checks."
+    },
+    {
+      "check": "Skills.validate",
+      "result": "passed",
+      "detail": "Skills.validate returned an empty error list for the package descriptor and SKILL.md."
+    },
+    {
+      "check": "full multimodal package batch",
+      "result": "passed",
+      "detail": "All 25 frozen multimodal package checks passed."
+    },
+    {
+      "check": "preflight compile and package path scan",
+      "result": "passed",
+      "detail": "python3 -m py_compile succeeded; no machine-specific /Users paths remain under this package."
+    }
+  ],
+  "familiar_run": false,
+  "media_rendered": false,
+  "network_or_model_call": false
+}

@@ -1,0 +1,122 @@
+{
+ "bar": true,
+ "nav": true,
+ "avatar": true,
+ "styles": 7,
+ "n": 28,
+ "comps": 13,
+ "frames": [
+  {
+   "id": "281:4169",
+   "name": "chat-messages/Android · 中文 · 主聊天 · 一轮拆成多个气泡与卡片"
+  },
+  {
+   "id": "281:4261",
+   "name": "chat-messages/Android · 中文 · 助手消息排版 · 标题、列表、待办、表格"
+  },
+  {
+   "id": "281:4414",
+   "name": "chat-messages/Android · 中文 · 助手消息排版 · 代码块、引用、链接、分隔线"
+  },
+  {
+   "id": "281:4499",
+   "name": "chat-messages/Android · 中文 · 图片消息 · 用户发图、四宫格 +N、单张、失败"
+  },
+  {
+   "id": "281:4592",
+   "name": "chat-messages/Android · 中文 · 图片消息 · 全屏看图（关闭 / 保存图片）"
+  },
+  {
+   "id": "281:4693",
+   "name": "chat-messages/Android · 中文 · 长消息 · 跳到最新（2 条未读）"
+  },
+  {
+   "id": "281:4766",
+   "name": "chat-messages/Android · 中文 · 流式与结束状态 · 已停止、没回复完、没发出去、会话忙"
+  },
+  {
+   "id": "281:4854",
+   "name": "chat-messages/Android · 中文 · 加载中（气泡骨架，无文字）"
+  },
+  {
+   "id": "281:4921",
+   "name": "chat-messages/Android · 中文 · 加载失败（顶部左对齐一行）"
+  },
+  {
+   "id": "281:4979",
+   "name": "chat-messages/Android · 中文 · 向上翻页（只有转圈）· 通知点进来的定位高亮"
+  },
+  {
+   "id": "281:5054",
+   "name": "chat-messages/Android · 中文 · 旁聊 · 同一套消息渲染"
+  },
+  {
+   "id": "281:5101",
+   "name": "chat-messages/Android · English · Main chat · one turn split into bubbles and a card"
+  },
+  {
+   "id": "281:5193",
+   "name": "chat-messages/Android · English · Assistant formatting · headings, lists, to-dos, tables"
+  },
+  {
+   "id": "281:5346",
+   "name": "chat-messages/Android · English · Streaming and end states"
+  },
+  {
+   "id": "281:5435",
+   "name": "chat-messages/桌面 · 中文 · 主聊天 · 一轮拆成多个气泡与卡片"
+  },
+  {
+   "id": "281:5549",
+   "name": "chat-messages/桌面 · 中文 · 助手消息排版 · 标题、列表、待办、表格"
+  },
+  {
+   "id": "281:5724",
+   "name": "chat-messages/桌面 · 中文 · 助手消息排版 · 代码块、引用、链接、分隔线"
+  },
+  {
+   "id": "281:5831",
+   "name": "chat-messages/桌面 · 中文 · 图片消息 · 用户发图、四宫格 +N、单张、失败"
+  },
+  {
+   "id": "281:5946",
+   "name": "chat-messages/桌面 · 中文 · 图片消息 · 全屏看图（关闭 / 保存图片）"
+  },
+  {
+   "id": "281:6069",
+   "name": "chat-messages/桌面 · 中文 · 长消息 · 跳到最新（2 条未读）"
+  },
+  {
+   "id": "281:6164",
+   "name": "chat-messages/桌面 · 中文 · 流式与结束状态 · 已停止、没回复完、没发出去、会话忙"
+  },
+  {
+   "id": "281:6274",
+   "name": "chat-messages/桌面 · 中文 · 加载中（气泡骨架，无文字）"
+  },
+  {
+   "id": "281:6363",
+   "name": "chat-messages/桌面 · 中文 · 加载失败（顶部左对齐一行）"
+  },
+  {
+   "id": "281:6443",
+   "name": "chat-messages/桌面 · 中文 · 向上翻页（只有转圈）· 通知点进来的定位高亮"
+  },
+  {
+   "id": "281:6540",
+   "name": "chat-messages/桌面 · 中文 · 旁聊 · 同一套消息渲染"
+  },
+  {
+   "id": "281:6644",
+   "name": "chat-messages/桌面 · English · Main chat · one turn split into bubbles and a card"
+  },
+  {
+   "id": "281:6758",
+   "name": "chat-messages/桌面 · English · Assistant formatting · headings, lists, to-dos, tables"
+  },
+  {
+   "id": "281:6933",
+   "name": "chat-messages/桌面 · English · Streaming and end states"
+  }
+ ]
+}

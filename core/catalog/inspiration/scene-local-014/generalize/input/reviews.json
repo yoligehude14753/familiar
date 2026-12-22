@@ -1,0 +1,52 @@
+{
+  "task_sha256": "2c74de51e491010bc6bae8cd7778f0683f37b790c16165633ef19c3359d25501",
+  "candidates": {
+    "cand_contrast_bottom": {
+      "output_sha256": "f08f63fd5f19b80d60f472b53873276cc8d4db0a947844ae2a78f27cf44357e8",
+      "reviewer": "independent_human_reviewer",
+      "reviewed_at": "2026-11-04T12:00:00Z",
+      "dimensions": [
+        {
+          "id": "contrast_increase",
+          "verdict": "pass",
+          "evidence": "Bottom half contrast clearly higher."
+        },
+        {
+          "id": "sharpness",
+          "verdict": "pass",
+          "evidence": "No blur introduced."
+        }
+      ],
+      "issues": [],
+      "evidence": {
+        "path": "review_evidence.json",
+        "sha256": "1c9a9e0ce4028ebc1a1dd11df9dbdf801dbbd8d718f2de35cabd904139582529"
+      }
+    },
+    "cand_global_blur": {
+      "output_sha256": "5865f22f2bf3d4ce47ee63a4da35387a137f2d3865c2cb23162965d35f5d9531",
+      "reviewer": "independent_human_reviewer",
+      "reviewed_at": "2026-11-04T12:00:00Z",
+      "dimensions": [
+        {
+          "id": "contrast_increase",
+          "verdict": "pass",
+          "evidence": "Bottom half contrast higher."
+        },
+        {
+          "id": "sharpness",
+          "verdict": "fail",
+          "evidence": "Gaussian blur softens the entire image."
+        }
+      ],
+      "issues": [
+        "edit leaked into protected top half",
+        "blur"
+      ],
+      "evidence": {
+        "path": "review_evidence.json",
+        "sha256": "1c9a9e0ce4028ebc1a1dd11df9dbdf801dbbd8d718f2de35cabd904139582529"
+      }
+    }
+  }
+}

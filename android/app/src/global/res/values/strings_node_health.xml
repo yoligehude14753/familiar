@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Health node commands (node/HealthCommands.kt) -->
+<resources>
+    <string name="nd_health_perm">Health data</string>
+</resources>

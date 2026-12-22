@@ -1,0 +1,10 @@
+{
+ "source": "still-life.png",
+ "source_sha256": "545a924e116fb794d5f3e7b9f7924de522ce8e80d633c85ea7f32be0aaed0de7",
+ "instruction": "把桌上那个红苹果改成黄绿色的青苹果，保持苹果的形状、大小、位置、高光和阴影不变，其它东西都不要改。Change the red apple on the table into a yellow-green apple, keep its shape, size, position, highlight and shadow; do not change anything else.",
+ "negative": "",
+ "region": {"shape": "ellipse", "box": [524, 466, 696, 620], "label": "苹果果身"},
+ "keep": ["白色马克杯和咖啡", "苹果叶子", "蓝色笔记本", "桌面木纹和墙面"],
+ "target_hue_deg": [40, 120],
+ "seed": 34, "steps": 20, "cfg": 2.5, "feather": 6
+}

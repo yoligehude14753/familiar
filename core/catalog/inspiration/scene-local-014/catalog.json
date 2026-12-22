@@ -1,0 +1,185 @@
+{
+  "schema_version": 1,
+  "entry": {
+    "id": "scene-local-014",
+    "version": "1.0.0",
+    "name": "多模态生成评测台",
+    "summary": "媒体输出对比与质量问题记录",
+    "market_category": "知识工作",
+    "tags": [
+      "图像视频",
+      "质量核验"
+    ],
+    "icon": "images",
+    "skill_ref": "multimodal_generation_bench",
+    "source": [
+      {
+        "url": "https://commons.wikimedia.org/wiki/File:JPEG_example_flower.jpg",
+        "license": "CC0-1.0"
+      }
+    ],
+    "publish_state": "published"
+  },
+  "prerequisites": [
+    {
+      "id": "task_definition",
+      "type": "material",
+      "required": true,
+      "description": "冻结任务 JSON：任务类型、输入、候选模型配置、输出文件及哈希、审看维度定义",
+      "accepts": [
+        ".json"
+      ],
+      "setup": "准备包含任务、输入版本、至少两个候选输出及执行证据的任务文件"
+    },
+    {
+      "id": "media_inputs",
+      "type": "material",
+      "required": true,
+      "description": "任务输入文件：原始图像或视频，图像编辑需保护区与编辑区掩码",
+      "accepts": [
+        ".png",
+        ".jpg",
+        ".mp4"
+      ],
+      "setup": "提供与任务文件 SHA-256 匹配的真实媒体文件"
+    },
+    {
+      "id": "review_records",
+      "type": "material",
+      "required": true,
+      "description": "人工审看记录：逐候选、逐维度的 pass/fail/uncertain 判断及证据",
+      "accepts": [
+        ".json"
+      ],
+      "setup": "对每个候选输出完成独立审看并绑定输出哈希"
+    },
+    {
+      "id": "python",
+      "type": "runtime",
+      "required": true,
+      "description": "Python 3.12 或更新版本，需已安装 Pillow 库用于图像处理",
+      "command": "python3",
+      "setup": "配置 Python 运行环境并安装 Pillow"
+    },
+    {
+      "id": "ffprobe",
+      "type": "runtime",
+      "required": true,
+      "description": "视频元数据检查工具 ffprobe",
+      "command": "ffprobe",
+      "setup": "安装 FFmpeg 工具链"
+    }
+  ],
+  "fixture": {
+    "id": "demo-image-edit-brightness",
+    "version": "1",
+    "prompt": "使用技能包 scripts/compare_media.py 审计附件中的图像编辑任务（公开花卉照片右半亮度调整，两个候选：一个增亮、一个降暗加饱和）。先把所有附件放在同一目录（task.json 内路径相对该目录），运行 python3 -I scripts/compare_media.py audit --task task.json --reviews reviews.json --output scene-local-014-audit-report.json，不要修改任何附件。然后用 artifact 发布工具把报告显式保存为产物，文件名必须是 scene-local-014-audit-report.json，并在回复中给出 summary 计数、每个候选的保护区变化比例与最终判定。",
+    "files": [
+      {
+        "path": "fixtures/task.json",
+        "prerequisite_id": "task_definition",
+        "source": "CC0 flower image from Wikimedia Commons, synthetic brightness edits via PIL",
+        "license": "CC0-1.0",
+        "public": true
+      },
+      {
+        "path": "fixtures/original.jpg",
+        "prerequisite_id": "media_inputs",
+        "source": "https://commons.wikimedia.org/wiki/File:JPEG_example_flower.jpg",
+        "license": "CC0-1.0",
+        "public": true
+      },
+      {
+        "path": "fixtures/candidate1.jpg",
+        "prerequisite_id": "media_inputs",
+        "source": "Synthetic brightness enhancement (factor 1.2) of original via PIL",
+        "license": "CC0-1.0",
+        "public": true
+      },
+      {
+        "path": "fixtures/candidate2.jpg",
+        "prerequisite_id": "media_inputs",
+        "source": "Synthetic brightness reduction (factor 0.9) plus saturation boost via PIL",
+        "license": "CC0-1.0",
+        "public": true
+      },
+      {
+        "path": "fixtures/protected_mask.png",
+        "prerequisite_id": "media_inputs",
+        "source": "Generated binary mask for left-half protection zone",
+        "license": "CC0-1.0",
+        "public": true
+      },
+      {
+        "path": "fixtures/edit_mask.png",
+        "prerequisite_id": "media_inputs",
+        "source": "Generated binary mask for right-half edit zone",
+        "license": "CC0-1.0",
+        "public": true
+      },
+      {
+        "path": "fixtures/reviews.json",
+        "prerequisite_id": "review_records",
+        "source": "Independent dimension-level review: candidate1 passes both dimensions, candidate2 fails brightness_adjustment",
+        "license": "CC0-1.0",
+        "public": true
+      },
+      {
+        "path": "fixtures/execution_log_1.json",
+        "prerequisite_id": "task_definition",
+        "source": "Execution log for synthetic PIL brightness enhancement (candidate1)",
+        "license": "CC0-1.0",
+        "public": true
+      },
+      {
+        "path": "fixtures/execution_log_2.json",
+        "prerequisite_id": "task_definition",
+        "source": "Execution log for synthetic PIL brightness/saturation edit (candidate2)",
+        "license": "CC0-1.0",
+        "public": true
+      },
+      {
+        "path": "fixtures/review_evidence_1.json",
+        "prerequisite_id": "review_records",
+        "source": "Review evidence notes for candidate1",
+        "license": "CC0-1.0",
+        "public": true
+      },
+      {
+        "path": "fixtures/review_evidence_2.json",
+        "prerequisite_id": "review_records",
+        "source": "Review evidence notes for candidate2",
+        "license": "CC0-1.0",
+        "public": true
+      }
+    ],
+    "expected": [
+      "审计报告包含 2 个候选的完整技术检查",
+      "保护区检查：candidate1 和 candidate2 的左半部分变化应低于阈值",
+      "质量验收：candidate1 通过所有维度，candidate2 因亮度方向错误判定为 failed",
+      "summary 显示 passed=0, failed=1, pending=1（因 candidate1 缺少视频时间覆盖或其他条件）或 passed=1, failed=1"
+    ],
+    "acceptance": "报告的 quality_acceptance 必须反映真实审看结果：candidate1 通过、candidate2 失败；保护区测量值必须由 compare_media.py 对本次文件计算得出；不得修改任务或审看文件的哈希。",
+    "restrictions": [
+      "只审计已有文件，不调用生成模型",
+      "不修改任务定义、候选输出或审看记录"
+    ],
+    "estimated_seconds": 30,
+    "cost_note": "本地处理，无 API 调用"
+  },
+  "media": {
+    "gif": "media/demo.gif",
+    "poster": "media/poster.png",
+    "source_video": "media/demo.mp4",
+    "run_id": "insrun_2a8b4f5169a9",
+    "recorded_at": "2026-11-04T11:49:11+00:00",
+    "recording_kind": "actual_run",
+    "public": true
+  },
+  "evidence": {
+    "run_id": "insrun_2a8b4f5169a9",
+    "verified": true,
+    "license_verified": true,
+    "acceptance_result": "独立复核通过：产物 scene-local-014-audit-report.json 由本次会话于 2026-11-04T11:21 生成，task_sha256 与夹具一致；用包内 compare_media.py 对夹具独立重算，去除路径/时间字段后报告完全一致：summary expected=2 passed=1 failed=1 pending=0；candidate1 保护区 115/119250 像素变化（0.096%<5%），审看两维 pass，判定 passed；candidate2 保护区 113/119250（0.095%），亮度方向错误审看 fail，判定 failed。"
+  }
+}

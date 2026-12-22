@@ -1,0 +1,458 @@
+{
+  "schema_version": 1,
+  "task": {
+    "version": "k3-historical-20260717",
+    "duration_seconds": 270,
+    "tolerance_seconds": 0.05
+  },
+  "facts": [],
+  "evidence": [
+    {
+      "id": "glm52.video",
+      "path": "~/Desktop/K3视频/GLM52_K3_Architecture_Explainer_1080p.mp4",
+      "sha256": "ea21a7f83bbc1eaf18d61d83074c51e6cf8e1d58142a822f7ab54ef356e32e7e",
+      "permission": "private",
+      "license_evidence": null,
+      "usage": "method_reference"
+    },
+    {
+      "id": "glm52.captions",
+      "path": "~/Documents/video/output/k3_model_comparison_20260717/glm52/content/captions.srt",
+      "sha256": "ee5ba142c715f9b5165215c3eb5d1be41404dc0d6d3f277c0127613147bf3fa2",
+      "permission": "private",
+      "license_evidence": null,
+      "usage": "method_reference"
+    },
+    {
+      "id": "glm52.storyboard",
+      "path": "~/Documents/video/output/k3_model_comparison_20260717/glm52/content/storyboard.json",
+      "sha256": "7b2cf4c7dcf49a3761b226a69c33b07fea151d4aa11422d5680028095675bca7",
+      "permission": "private",
+      "license_evidence": null,
+      "usage": "method_reference"
+    },
+    {
+      "id": "glm52.narration",
+      "path": "~/Documents/video/output/k3_model_comparison_20260717/glm52/content/narration.md",
+      "sha256": "7c8c85811914bd7fbe00840428a334813a9f590826cabac9f56f91a5f096d8ac",
+      "permission": "private",
+      "license_evidence": null,
+      "usage": "method_reference"
+    },
+    {
+      "id": "glm52.call_manifest",
+      "path": "~/Documents/video/output/k3_model_comparison_20260717/glm52/call_manifest.json",
+      "sha256": "53f5633cab1fcdf98f570603687ac4ece61c367fdbcc695288c2b7e75e9b02c9",
+      "permission": "private",
+      "license_evidence": null,
+      "usage": "method_reference"
+    },
+    {
+      "id": "glm52.facts_and_boundaries",
+      "path": "~/Documents/video/output/k3_model_comparison_20260717/glm52/content/facts_and_boundaries.md",
+      "sha256": "77d3e82b88565882d99e0dc5b8c25e454f5c3796e66579a30035231e8288dacb",
+      "permission": "private",
+      "license_evidence": null,
+      "usage": "method_reference"
+    },
+    {
+      "id": "glm52.redacted_request",
+      "path": "~/Documents/video/output/k3_model_comparison_20260717/glm52/request_redacted.json",
+      "sha256": "99573f5e1718c29617d882505924d18af0b83ce93bcdf1f6b7cab15cad3b6565",
+      "permission": "private",
+      "license_evidence": null,
+      "usage": "method_reference"
+    },
+    {
+      "id": "glm52.historical_qa",
+      "path": "~/Documents/video/output/k3_model_comparison_20260717/glm52/qa_independent/independent_qa_report.json",
+      "sha256": "d315e3b37acb32603355cfdc76596aab352c3004bacf6f55931135b5b22ab46c",
+      "permission": "private",
+      "license_evidence": null,
+      "usage": "method_reference"
+    },
+    {
+      "id": "glm52.raw_response",
+      "path": "~/Documents/video/output/k3_model_comparison_20260717/glm52/raw_response.txt",
+      "sha256": "66e413ff41f06463c1c74a38d12c45742c1f2cc4ea52c5390fc626da2b526c61",
+      "permission": "private",
+      "license_evidence": null,
+      "usage": "method_reference"
+    },
+    {
+      "id": "glm52.audio_timing",
+      "path": "~/Documents/video/output/k3_model_comparison_20260717/glm52/audio/final/timing_report.json",
+      "sha256": "988c348658a33bc07472583dfc6b38eeacc7e62f4df7b53f95d39eb835de5ed1",
+      "permission": "private",
+      "license_evidence": null,
+      "usage": "method_reference"
+    },
+    {
+      "id": "glm52.audio_mix",
+      "path": "~/Documents/video/output/k3_model_comparison_20260717/glm52/audio/final/mix.m4a",
+      "sha256": "1323f16adc7fb369b615a1e5d980829dffbb854b90aad397b83883baebbeb9d6",
+      "permission": "private",
+      "license_evidence": null,
+      "usage": "method_reference"
+    },
+    {
+      "id": "v4flash.video",
+      "path": "~/Desktop/K3视频/V4Flash_K3_Architecture_Explainer_1080p.mp4",
+      "sha256": "6be3298f53d00ec35861a2d225d9ef7d2326f56be86895460c2b760921987fa7",
+      "permission": "private",
+      "license_evidence": null,
+      "usage": "method_reference"
+    },
+    {
+      "id": "v4flash.captions",
+      "path": "~/Documents/video/output/k3_model_comparison_20260717/v4flash/content/captions.srt",
+      "sha256": "19391396731d42d6273985e99e125b6b2a4a4104869a243e25c9987b7df936b5",
+      "permission": "private",
+      "license_evidence": null,
+      "usage": "method_reference"
+    },
+    {
+      "id": "v4flash.storyboard",
+      "path": "~/Documents/video/output/k3_model_comparison_20260717/v4flash/content/storyboard.json",
+      "sha256": "cbcc03bd29df530db21e941310362fc756b8187fd566ccbd6e388ede94aad429",
+      "permission": "private",
+      "license_evidence": null,
+      "usage": "method_reference"
+    },
+    {
+      "id": "v4flash.narration",
+      "path": "~/Documents/video/output/k3_model_comparison_20260717/v4flash/content/narration.md",
+      "sha256": "ae9ede61853360682e0114e07971a7335c566a4becb2fb9e20da000df19a3f6f",
+      "permission": "private",
+      "license_evidence": null,
+      "usage": "method_reference"
+    },
+    {
+      "id": "v4flash.call_manifest",
+      "path": "~/Documents/video/output/k3_model_comparison_20260717/v4flash/call_manifest.json",
+      "sha256": "7fff4c2d87df06753bc7cd85fcb05cac81cefa23e12c1d20725b1fccfbb04087",
+      "permission": "private",
+      "license_evidence": null,
+      "usage": "method_reference"
+    },
+    {
+      "id": "v4flash.facts_and_boundaries",
+      "path": "~/Documents/video/output/k3_model_comparison_20260717/v4flash/content/facts_and_boundaries.md",
+      "sha256": "ea520ab6a2a00b92e2995fd628990c779e57daebf0c4ac5734355993d1787f8e",
+      "permission": "private",
+      "license_evidence": null,
+      "usage": "method_reference"
+    },
+    {
+      "id": "v4flash.redacted_request",
+      "path": "~/Documents/video/output/k3_model_comparison_20260717/v4flash/request_redacted.json",
+      "sha256": "55253807e2ab0116b6d5f329ffff48bcbb79effff16f358ff757b315fb09a4e5",
+      "permission": "private",
+      "license_evidence": null,
+      "usage": "method_reference"
+    },
+    {
+      "id": "v4flash.historical_qa",
+      "path": "~/Documents/video/output/k3_model_comparison_20260717/v4flash/qa_independent/report.md",
+      "sha256": "75565268681171a22bf41eac37f6bec1c123850b73a3bcb3fed45da4f3c1361a",
+      "permission": "private",
+      "license_evidence": null,
+      "usage": "method_reference"
+    },
+    {
+      "id": "v4flash.raw_response",
+      "path": "~/Documents/video/output/k3_model_comparison_20260717/v4flash/raw_response.txt",
+      "sha256": "11d878583f9bb97103eaa68ddac0c19e9f7d97d96c1ec2e3769bd6a64813558c",
+      "permission": "private",
+      "license_evidence": null,
+      "usage": "method_reference"
+    },
+    {
+      "id": "v4flash.audio_timing",
+      "path": "~/Documents/video/output/k3_model_comparison_20260717/v4flash/audio/final/timing_report.json",
+      "sha256": "92aa2badbc4867b6ea3f5ed95d4c9a247eb345e928eb80fbb139510e1a814754",
+      "permission": "private",
+      "license_evidence": null,
+      "usage": "method_reference"
+    },
+    {
+      "id": "v4flash.audio_mix",
+      "path": "~/Documents/video/output/k3_model_comparison_20260717/v4flash/audio/final/mix.m4a",
+      "sha256": "d279331ab6a2ccd8e0f26a7d3eb69423e2186ec1bd42737bb99c9e9e10815571",
+      "permission": "private",
+      "license_evidence": null,
+      "usage": "method_reference"
+    }
+  ],
+  "routes": [
+    {
+      "id": "glm52",
+      "task_version": "k3-historical-20260717",
+      "artifacts": {
+        "video": "glm52.video",
+        "captions": "glm52.captions",
+        "storyboard": "glm52.storyboard",
+        "narration": "glm52.narration",
+        "call_manifest": "glm52.call_manifest"
+      },
+      "attempts": [
+        {
+          "id": 1,
+          "seconds": 56.289,
+          "recorded_seconds": 56.289,
+          "evidence": "glm52.call_manifest",
+          "status": "content_generated_and_mechanically_validated",
+          "validation": {
+            "json_parse": "PASS",
+            "scene_count": 11,
+            "scene_duration_total_seconds": 270.0,
+            "continuous_scene_timeline": "PASS",
+            "caption_count": 42,
+            "model_caption_count_before_normalization": 0,
+            "caption_derivation": "deterministically segmented from model-generated storyboard narration_sentences",
+            "caption_duration_total_seconds": 270.0,
+            "continuous_caption_timeline": "PASS",
+            "srt_generated": "PASS"
+          },
+          "usable_response": null,
+          "purpose": null,
+          "usage": {
+            "prompt_tokens": 2612,
+            "completion_tokens": 4369,
+            "total_tokens": 6981
+          },
+          "response_sha256": "6611d0fc1e9d47bd25144649331886ba99d8bc4dc65aef3c7d9490e0057d2a83"
+        }
+      ],
+      "attempt_inventory_complete": false,
+      "narration_format": "scene_markdown",
+      "steps": {
+        "model": {
+          "status": "completed",
+          "evidence": "glm52.call_manifest"
+        },
+        "editing": {
+          "status": "completed",
+          "evidence": "glm52.call_manifest"
+        },
+        "audio": {
+          "status": "completed",
+          "evidence": "glm52.audio_mix"
+        },
+        "render": {
+          "status": "missing",
+          "reason": "render event evidence not imported"
+        }
+      },
+      "timing": {},
+      "reviews": [],
+      "provenance": {
+        "historical": true,
+        "final_raw_response": "glm52.raw_response",
+        "model_identity": "imported_manifest_claim_not_independently_verified",
+        "call_manifest": "glm52.call_manifest",
+        "historical_qa": "glm52.historical_qa",
+        "facts_and_boundaries": "glm52.facts_and_boundaries",
+        "redacted_request": "glm52.redacted_request",
+        "historical_audio_preview": {
+          "classification": "PREVIEW_ONLY",
+          "max_speed_factor": 1.396117,
+          "cues_over_1_25": [
+            4,
+            15,
+            18,
+            21
+          ],
+          "cue21_speed_factor": 1.396117
+        },
+        "response_identity_and_usage_not_inferred_from_body": true,
+        "caption_derivation": "deterministically segmented from model-generated storyboard narration_sentences"
+      },
+      "editing_steps": [
+        {
+          "operation": "comparison_view_excludes_markdown_preamble_and_headings",
+          "evidence": "glm52.narration",
+          "changes_source_file": false
+        },
+        {
+          "operation": "caption_derivation_from_storyboard_not_speech_alignment",
+          "evidence": "glm52.call_manifest"
+        }
+      ],
+      "audio_publication_state": "PREVIEW_ONLY"
+    },
+    {
+      "id": "v4flash",
+      "task_version": "k3-historical-20260717",
+      "artifacts": {
+        "video": "v4flash.video",
+        "captions": "v4flash.captions",
+        "storyboard": "v4flash.storyboard",
+        "narration": "v4flash.narration",
+        "call_manifest": "v4flash.call_manifest"
+      },
+      "attempts": [
+        {
+          "id": 1,
+          "seconds": 35.319,
+          "recorded_seconds": 35.319,
+          "evidence": "v4flash.call_manifest",
+          "status": "recorded",
+          "validation": {
+            "structure": {
+              "status": "PASS",
+              "scene_count": 11,
+              "caption_count": 44,
+              "duration_seconds": 270,
+              "errors": []
+            },
+            "editorial": "FAIL: narration too short and unsupported performance claims"
+          },
+          "usable_response": null,
+          "purpose": "initial complete rewrite",
+          "usage": {
+            "prompt_tokens": 2162,
+            "total_tokens": 15997,
+            "completion_tokens": 13835,
+            "prompt_tokens_details": {
+              "cached_tokens": 0,
+              "multimodal_tokens": null
+            }
+          },
+          "response_sha256": "b5f0d7b8c261682900606fff5ace2b6975bd06c626a77d11c2e55b9954af5ead"
+        },
+        {
+          "id": 2,
+          "seconds": 15.33,
+          "recorded_seconds": 15.33,
+          "evidence": "v4flash.call_manifest",
+          "status": "recorded",
+          "validation": {
+            "status": "FAIL",
+            "scene_count": 11,
+            "caption_count": 44,
+            "duration_seconds": 270,
+            "errors": [
+              "narration Han character count 574 outside 850..1150"
+            ],
+            "narration_han_characters": 574
+          },
+          "usable_response": null,
+          "purpose": "repair factual boundaries and narration length",
+          "usage": {
+            "prompt_tokens": 6950,
+            "total_tokens": 12979,
+            "completion_tokens": 6029,
+            "prompt_tokens_details": {
+              "cached_tokens": 0,
+              "multimodal_tokens": null
+            }
+          },
+          "response_sha256": "6612e016a480904acd1f24b8d369558610323ae47ed046fec42840b131a5838c"
+        },
+        {
+          "id": 3,
+          "seconds": 66.252,
+          "recorded_seconds": 66.252,
+          "evidence": "v4flash.call_manifest",
+          "status": "recorded",
+          "validation": {
+            "status": "PASS",
+            "scene_count": 11,
+            "caption_count": 44,
+            "duration_seconds": 270,
+            "errors": [],
+            "narration_han_characters": 986,
+            "caption_han_characters": 940
+          },
+          "usable_response": null,
+          "purpose": "expand narration to production duration",
+          "usage": {
+            "prompt_tokens": 6802,
+            "total_tokens": 33685,
+            "completion_tokens": 26883,
+            "prompt_tokens_details": {
+              "cached_tokens": 0,
+              "multimodal_tokens": null
+            }
+          },
+          "response_sha256": "11d878583f9bb97103eaa68ddac0c19e9f7d97d96c1ec2e3769bd6a64813558c"
+        },
+        {
+          "id": 4,
+          "seconds": null,
+          "recorded_seconds": "unrecorded_due_to_client_failure",
+          "evidence": "v4flash.call_manifest",
+          "status": "response_content_null",
+          "validation": null,
+          "usable_response": false,
+          "purpose": "final clean-room fact-boundary rewrite",
+          "usage": null,
+          "response_sha256": null
+        }
+      ],
+      "attempt_inventory_complete": false,
+      "narration_format": "scene_markdown",
+      "steps": {
+        "model": {
+          "status": "completed",
+          "evidence": "v4flash.call_manifest"
+        },
+        "editing": {
+          "status": "completed",
+          "evidence": "v4flash.call_manifest"
+        },
+        "audio": {
+          "status": "completed",
+          "evidence": "v4flash.audio_mix"
+        },
+        "render": {
+          "status": "missing",
+          "reason": "render event evidence not imported"
+        }
+      },
+      "timing": {},
+      "reviews": [],
+      "provenance": {
+        "historical": true,
+        "final_raw_response": "v4flash.raw_response",
+        "model_identity": "imported_manifest_claim_not_independently_verified",
+        "call_manifest": "v4flash.call_manifest",
+        "historical_qa": "v4flash.historical_qa",
+        "facts_and_boundaries": "v4flash.facts_and_boundaries",
+        "redacted_request": "v4flash.redacted_request",
+        "historical_audio_preview": null,
+        "response_identity_and_usage_not_inferred_from_body": true,
+        "content_provenance": {
+          "visual_concept_and_scene_structure": "model_generated_attempt_3",
+          "narration_and_captions": "deterministically_sanitized_from_model_structure",
+          "facts_source": "content/facts_and_boundaries.md"
+        },
+        "raw_response_note": "raw_response.txt is the last usable model response (attempt 3); attempt 4 returned content=null.",
+        "request_attempt": 4,
+        "request_evidence": "v4flash.redacted_request",
+        "selected_response_attempt": 3,
+        "request_response_pair_verified": false
+      },
+      "editing_steps": [
+        {
+          "operation": "comparison_view_excludes_markdown_preamble_and_headings",
+          "evidence": "v4flash.narration",
+          "changes_source_file": false
+        },
+        {
+          "operation": "editorial_boundary_sanitization",
+          "recorded": true,
+          "evidence": "v4flash.call_manifest"
+        }
+      ],
+      "audio_publication_state": "unknown"
+    }
+  ],
+  "import_limitations": [
+    "historical locator only, not public demo",
+    "no independent fact baseline imported",
+    "render and phase timings unimported, remain missing",
+    "historical QA not accepted as current independent review"
+  ]
+}

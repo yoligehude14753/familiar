@@ -1,0 +1,76 @@
+# ingest 领域参数（C0 数据摄取层，接口约定 status/mvp/contracts/ingest-schema.md §8）。代码经 pam.design.policy("ingest").get(键, 默认值) 读，用到时现取；
+# 运行时覆盖 <data_dir>/design/policies/ingest.toml 只写要改的键。
+
+[ttl]
+days = 90                   # 观察记录摘要之后再留几天（还没摘要的不过期，摘要时记「摘要时间 + days」）；0 = 不过期（C0 设计 §4.2）
+schedule = "daily@04:10"    # heartbeat-ingest-ttl：删过期观察（被记忆当出处的只留一行出处）、不再被引用的原始仓文件、全部过期的导入原件
+batch = 2000                # 到期观察每批处理多少行（一个短写事务），批间停 pause_ms
+pause_ms = 50
+
+[ttl.by_source]             # 单源覆盖，例："android.notifications" = 30
+
+[ttl.by_prefix]             # 按来源前缀覆盖（以「.」结尾）；改短后已入库的也按写入时间算，下次清理就删
+"agent." = 30               # AI 工具对话记录（Cursor、Claude Code、Codex…）已摘成记忆，原文留 30 天（资源审计 2026-11-12 B1）
+
+[batch]
+max_items = 500             # put_observations 单次上限（RPC sources.publish 另限 200）
+
+[text]
+max_chars = 100000          # 单条观察 text 超过就截断
+
+[summarize]
+schedule = "interval@5m"    # heartbeat-ingest-summarize：没有待摘要观察或没有 summarizer 时不调模型
+batch = 200                 # 每源每批交给 summarizer 的观察条数
+max_batches = 20            # 一次作业最多跑几批，剩下的下次
+big_batch = 5000            # 量大、单条信息少的来源一批取这么多（代码先归并再给模型，rollup.py）
+image_batch = 8             # 图片内容源（*.screenshots / *.pictures）一批只取这么多：一张图一次模型调用，一小批一小批读
+image_max_batches = 3       # 图片内容源一次作业最多读几批（每 5 分钟一次作业 → 一小时最多读近三百张），剩下的下次
+big_sources = ["_history", ".fs", ".bookmarks", ".call_log", ".contacts", ".notifications", ".screen", ".photos"]  # 来源 id 里含这些片段的用 big_batch
+
+[recognition]               # 媒体识别的唯一入口（ingest/recognition.py）：图片、录音、视频按内容 sha256 一个队列，聊天附件立即做，设备采集和主动发现闲时做
+batch = 4                   # 闲时一次作业最多识别几条（聊天附件不受限）
+attempts = 3                # 同一份内容识别失败这么多次就记成失败，不再试
+wait_s = 8                  # 回合开头附件还在识别时最多等几秒（只等结果事件，不占事件循环、不持写锁；用户停止即取消）；等不到就在说明行写「正在识别」
+
+[media_text]                # 录音和视频转成文字（ingest/media_text.py，docs/design/media-text.md）：设备闲时传开头一段音频，Core 用识别模型（CPU）转
+schedule = "interval@5m"    # heartbeat-media-text：媒体识别的闲时执行（recognition.run）；没有排着的就什么都不做；有人在等的事、有人在用语音输入时不做
+# 每段多少秒：设备采集按它截（正文写明只转了开头多少）；聊天附件 / 上传的录音按它分段，一段一段转到底（见 upload_max_seconds）
+max_seconds = 300
+frames = 3                  # 视频取几帧画面在设备上识字（不传图）；0 = 不取
+backfill = true             # 功能打开之前就有的录音、视频要不要闲时慢慢补；false = 只转新出现的
+chunk_s = 1.0               # 每送这么多秒音频问一次要不要让路
+text_chars = 4000           # 设备采集说的话最多留多少字（附件走上限更高的 upload_text_chars）
+upload_max_seconds = 14400  # 聊天附件 / 上传的录音一次最多转多长：按 max_seconds 分段循环，默认 4 小时（防整份解进内存 OOM）
+upload_text_chars = 80000   # 附件转写最多留多少字：超了才截，并在正文末尾写明「后面还有 N 字没放进来」
+origin_parts = true         # 原件 + 分段（默认开）：收 meta.origin{id,content_ver,dur_ms} / meta.part{no,total,start_ms,end_ms}，
+                            # 一份录音 / 视频分几段传上来仍算一份原件（media_origins / media_parts），覆盖按区间并集算、缺哪段能看出来；
+                            # 显式配成 false 时与旧行为逐字节相同（旧端 / 回滚用）
+
+[file_origin]              # 文件的原始信息（ingest/file_origin.py）：创建 / 拍摄 / 截图时间、文件名、大小、来源，从各端上传一直带到给模型看的材料里
+old_days = 7                # 文件创建时间比现在早这么多天的，材料里标明「旧材料，只当背景」，里面的「明天」「下周」按文件那天算；0 = 不标
+
+[history]                   # 历史回读（ingest/history.py，docs/design/backfill-history.md）：近期回填读完后，各端把更早的数据从新到旧分批读完，只在后台
+batch = 100                 # 一批读多少条（手机短信 / 通话 / 相册 / 日历、Mac 邮件 / 信息 / 浏览器 / 文件 / 日历；图片源另按读图的节奏一张一张来）
+pause_s = 5.0               # 两批之间歇多久
+yield_s = 60.0              # 用户在前台（有看得见的回合、刚说过话）时，下一批推迟这么久，到时再问一次
+paused_s = 600.0            # 后台总暂停时（D14：历史回读和图片上传停下，日常增量照收），每隔这么久再问一次，恢复前不读
+
+[hygiene]
+fs_recent_days = 0          # 升级后那一次清理：mac.fs 里修改时间比入库时还早这么多天的文件观察删掉；0 = 不按时间删（历史回读会正常读进更早的文件）
+
+[first_screen]              # 主聊天空着时那一屏（first_screen.py，home.first_screen）：来源状态刷新时序
+want_seconds = 600          # 这么多秒内有端拉过首屏，才在新数据进来时发 home.updated
+debounce_seconds = 5        # 新数据进来后等这么久再发 home.updated（回填一批批进来时只发一次）
+
+[screen]                    # 手机读屏的节奏（ingest/screen.py → screen.plan，手机每 10 分钟问一次；docs/design/screen-msg.md）。只为不影响他用手机，不为少读
+debounce_ms = 2000          # 屏幕安静这么久就读一次
+max_wait_ms = 6000          # 一直在变（动图、对方正在输入）时，从第一次变化起最多等这么久就读
+slow_read_ms = 150          # 某个 App 读一次（取节点树 + 识字）平均超过这么多毫秒算慢：它两次读之间至少隔「平均耗时 × slow_gap_factor」
+slow_gap_factor = 20
+max_gap_ms = 60000          # 慢 App 的间隔最多拉到这么长
+ocr = true                  # 节点树读不出字时截图在手机上识字（Android 11+，不调模型、图不出手机）；false = 不截
+ocr_text_below = 20         # 树上读到的字少于这么多就截图识字（列表里一个字都读不出来时也截）
+
+[agent_ingest]              # 读其他 AI 工具的会话记录（agent_ingest/scanner.py 本机读盘、remote.py 电脑端上传）：单份上限，超过的记 too_large 不读
+json_max_mb = 32            # 整份一个 JSON 的会话（切不开，要整份读进内存）；电脑端整份上传还受一条 WS 消息 16 MB（压缩后）限制，所以不宜调高
+zst_inflate_max_mb = 1024   # .jsonl.zst 归档解压后最多读到这里（边解压边按段读，不整份进内存）；更后面的内容不读

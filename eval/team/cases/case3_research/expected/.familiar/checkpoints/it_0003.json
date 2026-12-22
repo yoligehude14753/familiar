@@ -1,0 +1,24 @@
+{
+  "checkpoint_id": "ck_0003",
+  "it_id": "it_0003",
+  "id": "ck_0003",
+  "prompt": "全文术语统一，表格对齐",
+  "inputs": [
+    {
+      "path": "交付物/2026低空经济行研报告_终版.md",
+      "sha": "sha256:102820bf14ae371707bc8d2c7e1d18e6bb5c1815ed7f82a11e864fc4215db060",
+      "bytes": 1501,
+      "present": true
+    }
+  ],
+  "model": {
+    "id": "m_default",
+    "profile": "default"
+  },
+  "tools_allowed": [
+    "file.read",
+    "file.write"
+  ],
+  "external_actions": [],
+  "at": "2026-12-11T011:10:00+08:00"
+}

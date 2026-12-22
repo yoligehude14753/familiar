@@ -1,0 +1,1 @@
+# 站点部署时附带灵感目录的开关：存在 = ops/publish_public.sh 部署站点前先 ops/inspiration_site.sh build（脱敏 + 零命中扫描）。只放在部署用的分支，不合并进集成线。

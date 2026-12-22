@@ -1,0 +1,3 @@
+# Acceptance
+
+For every reported deadlock, provide a concrete triggering combination, held resources, waiting requests and the full closed dependency path, with a replay command and waveform or proof reference. Verify the model's reachability, fairness and release assumptions. State exactly which combinations and time bounds were covered. A simulator zero exit, a timeout or a static cycle is insufficient. No whole-system safety claim follows from a small sample. Missing real PCIe inputs and solver keep this capability blocked.

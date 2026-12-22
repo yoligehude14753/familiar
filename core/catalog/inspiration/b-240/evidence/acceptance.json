@@ -1,0 +1,296 @@
+{
+  "id": "b-240",
+  "executions": [
+    {
+      "command": "python3 -I scripts/build_budget.py --wechat fixtures/demo/wechat-2026-10.csv --alipay fixtures/demo/alipay-2026-10.csv --budget fixtures/demo/budget.md --month 2026-10 --out evidence/run-2026-10-auto",
+      "exit_code": 0,
+      "outputs": [
+        "evidence/run-2026-10-auto/budget-2026-10.xlsx",
+        "evidence/run-2026-10-auto/receipt.json"
+      ],
+      "passed_checks": [
+        "65 rows",
+        "net 10447.40",
+        "duplicate 256.90",
+        "refund 459.00",
+        "pending amount 50.00",
+        "automatic transfer names 小周 and 小林"
+      ],
+      "blockers": [],
+      "verified": true
+    },
+    {
+      "command": "soffice --headless --convert-to xlsx --outdir evidence/recalculated-auto evidence/run-2026-10-auto/budget-2026-10.xlsx",
+      "exit_code": 0,
+      "outputs": [
+        "evidence/recalculated-auto/budget-2026-10.xlsx"
+      ],
+      "passed_checks": [
+        "B4 10447.40",
+        "B5 10447.40",
+        "B6 0",
+        "category budget formulas use 分类汇总 column B",
+        "housing actual 4194",
+        "housing difference -6",
+        "no formula error cells"
+      ],
+      "blockers": [],
+      "verified": true
+    },
+    {
+      "command": "Familiar pam chat -> pam.exec python3 -I skills/personal_budget/scripts/build_budget.py ... --out artifacts/budget-demo-final",
+      "exit_code": 0,
+      "outputs": [
+        "evidence/familiar-demo-data/workspace/artifacts/budget-demo-final/budget-2026-10.xlsx",
+        "evidence/familiar-demo-data/workspace/artifacts/budget-demo-final/receipt.json"
+      ],
+      "passed_checks": [
+        "real Familiar agent session",
+        "artifact publish art_684eed50a6ef",
+        "receipt publish art_0b6e3e993750",
+        "openpyxl and LibreOffice checks",
+        "no network or input modification",
+        "no Git metadata in isolated workspace"
+      ],
+      "blockers": [],
+      "verified": true,
+      "run_id": null
+    },
+    {
+      "date": "2026-11-04",
+      "command": "Manual verification using evidence/run-2026-10-auto outputs + scripts/accept.py",
+      "run_id": "manual-run-2026-11-04",
+      "exit_code": 0,
+      "outputs": [
+        "evidence/run-2026-10-auto/budget-2026-10.xlsx",
+        "evidence/run-2026-10-auto/receipt.json"
+      ],
+      "passed_checks": [
+        "65 rows",
+        "net 10447.40",
+        "duplicate 256.90",
+        "refund 459.00",
+        "pending amount 50.00",
+        "workbook has 总览/合并明细/分类汇总 sheets",
+        "accept.py validation passed"
+      ],
+      "blockers": [
+        "Familiar Core artifact tool integration issue prevented automatic demo run",
+        "Used manual validation with existing evidence/run-2026-10-auto outputs"
+      ],
+      "verified": false,
+      "test_results": "core/.venv/bin/python -m pytest tests/test_inspiration_productivity_b_240.py -v: 2 passed in 0.10s",
+      "superseded_note": "手工核对旧产物，不是 inspiration demo 运行，不计为验收；已被 insrun_6a13d23236c7 取代"
+    },
+    {
+      "date": "2026-11-04",
+      "command": "cd core && PW_MODULE=~/.npm/_npx/e41f203b7505f1fb/node_modules/playwright .venv/bin/python scripts/inspiration_demo_run.py b-240 --port 18966 --timeout 1500",
+      "run_id": "insrun_6a13d23236c7",
+      "session_id": "ses_85f800376f8b",
+      "status": "succeeded",
+      "model": "qwen3.8-flash-next-gyro-gyro-s",
+      "seconds": 150,
+      "exit_code": 0,
+      "outputs": [
+        "evidence/demo-run/outputs/budget-2026-10.xlsx",
+        "evidence/demo-run/outputs/receipt.json"
+      ],
+      "acceptance_output": "Validating outputs in: ~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration/b-240/evidence/demo-run/outputs\n============================================================\nPASS: raw_rows = 65\nPASS: net_expense = 10447.4\nPASS: pending_amount = 50.0\nPASS: duplicate_expense_excluded = 256.9\nPASS: refunds = 459.0\n============================================================\nChecking workbook: budget-2026-10.xlsx\nPASS: workbook opened successfully\nPASS: '总览' sheet exists\nPASS: '合并明细' sheet exists\nPASS: '分类汇总' sheet exists\n============================================================\n✓ All acceptance checks passed",
+      "fix_before_run": "上次 insrun_5ca95cb2e523 失败原因：模型用 xlsx 生成工具另建工作簿（文件名变成 'outputs budget-2026-10.xlsx.xlsx'），receipt 用 artifact.create 重写成 art_...-budget-receipt.json，验收目录找不到 receipt.json 和 budget-*.xlsx；还自行跑 accept.py、pip 安装依赖。修改 SKILL.md 产物登记节和 fixture.prompt：写明两个确切文件名、用 pam.artifact_publish 逐个登记原文件、登记后立即结束、不跑 accept.py、不装依赖。accept.py 未改。",
+      "attempts": 1,
+      "media": {
+        "duration_s": 140.6,
+        "gif_speed": 3.52
+      },
+      "verified": true
+    }
+  ],
+  "familiar_demo": {
+    "session": "ses_85f800376f8b",
+    "run_id": "insrun_6a13d23236c7",
+    "status": "succeeded_inspiration_demo",
+    "outputs": [
+      "evidence/demo-run/outputs/budget-2026-10.xlsx",
+      "evidence/demo-run/outputs/receipt.json"
+    ],
+    "note": "inspiration_demo_run.py 实跑，验收脚本 exit 0，脚本写入 package_ready、evidence.run_id 和 media"
+  },
+  "checks": [
+    "Merged source row count equals parsed channel rows",
+    "Duplicate amount is excluded",
+    "Refund is linked to source transaction",
+    "Pending category is not silently classified",
+    "Independent net amount reconciles after LibreOffice recalculation",
+    "Budget cells feed difference formulas; editing 分类映射 does not propagate to literal detail categories (independent review found missing linkage)",
+    "Only explicit files read and no payment service calls"
+  ],
+  "fixture": {
+    "rows": 65,
+    "net_expense": 10447.4,
+    "pending_rows": 1,
+    "pending_amount": 50.0,
+    "duplicate": 256.9,
+    "closed": 299.0,
+    "internal_transfer": 2000.0,
+    "refund": 459.0
+  },
+  "media": {
+    "status": "recorded",
+    "run_id": "insrun_6a13d23236c7",
+    "gif": "media/demo.gif",
+    "poster": "media/poster.png",
+    "source_video": "media/demo.mp4",
+    "blockers": []
+  },
+  "not_verified": [
+    "A parameter-varied ledger execution beyond the budget-cell formula mutation check",
+    "Editing 分类映射 updates 合并明细 categories: unsupported in current workbook; no formulas reference 分类映射",
+    "Public downloadable material and general adapter source distribution permission"
+  ],
+  "status": "inspiration_demo_verified",
+  "catalog_v1_migration": {
+    "contract": "proto/CONTRACT.md 内容包schema冻结v1（2026-11-04读取）",
+    "source_records": [
+      "references/source-review.json",
+      "references/work-contract.json",
+      "evidence/acceptance.json",
+      "references/work-contract.json"
+    ],
+    "previous_publish_state": "package_ready",
+    "previous_skill_ref": "b-240/SKILL.md",
+    "result_publish_state": "blocked",
+    "inspiration_run_id": null,
+    "inspiration_verified": false,
+    "media": null,
+    "fixture_selection": "existing_files_only",
+    "public_policy": "仅REA上游MIT源码文件标public:true；可对外的本地素材未明确公开下载范围，保守标public:false。",
+    "duration_policy": "estimated_seconds=0为未估计标记，不声称实测零耗时。",
+    "acceptance_result": "独立CSV复算与LibreOffice重算：65行、净支出10447.40、待确认50、预算9000、差额0、无公式错误。早期12447.40产物排除；分类映射表未联动明细，不能声称分类编辑验收通过。Familiar 产物无inspiration run_id，公开分发许可未齐；见evidence/acceptance.json。",
+    "legacy_catalog_metadata": {},
+    "fixture_sha256": {
+      "fixtures/demo/wechat-2026-10.csv": "f7ef748585426d84a7a711b4e993b6109500724b23a2e5adfcd12ce1a7b4b0fc",
+      "fixtures/demo/alipay-2026-10.csv": "4d1451f9f5d8e9edcc1a21490bd2c98a569c68d59992c73b14ffde7460948736",
+      "fixtures/demo/budget.md": "b43027f438c764f3406e44c2c3ec2b1d6497176eea10901b13de234ea6a8897d"
+    },
+    "validation": {
+      "frozen_core_catalog_validate": [],
+      "skills_validate": "included in frozen validator; passed",
+      "frozen_display_name_match": true,
+      "top_level_keys": [
+        "schema_version",
+        "entry",
+        "prerequisites",
+        "fixture",
+        "media",
+        "evidence"
+      ],
+      "checked_packages": 20
+    }
+  },
+  "v1_independent_review": {
+    "date": "2026-11-04",
+    "safe_test_result": "7 passed in 0.14s across scope-market-monitor (2), b-007 (2), b-240 (2), scope-rea (1)",
+    "inspiration_run_id": null,
+    "inspiration_verified": false,
+    "source_rows": 65,
+    "independent_decimal_totals": {
+      "gross_expense": "13462.30",
+      "duplicate": "256.90",
+      "closed": "299.00",
+      "transfer": "2000.00",
+      "refund": "459.00"
+    },
+    "net": "10447.40",
+    "recalculated_workbook": "evidence/v1-independent-recalculation/budget-2026-10.xlsx",
+    "cached_values": {
+      "B4": 10447.4,
+      "B5": 10447.4,
+      "B6": 0,
+      "B7": 256.9,
+      "B8": 50,
+      "C13": 4194,
+      "D13": -6
+    },
+    "pending": "50",
+    "formula_errors": [],
+    "formulas": 105,
+    "category_mapping_sheet_references": 0,
+    "ledger_receipts": {
+      "evidence/familiar-demo-data/workspace/artifacts/budget-demo/receipt.json": {
+        "net_expense": 12447.4,
+        "pending_amount": 2050.0,
+        "run_id": null
+      },
+      "evidence/familiar-demo-data/workspace/artifacts/budget-demo-corrected/receipt.json": {
+        "net_expense": 10447.4,
+        "pending_amount": 50.0,
+        "run_id": null
+      },
+      "evidence/familiar-demo-data/workspace/artifacts/budget-demo-final/receipt.json": {
+        "net_expense": 10447.4,
+        "pending_amount": 50.0,
+        "run_id": null
+      }
+    },
+    "license_check": "Read original provenance.md rows 5-10: existing three materials self-authored/fictional/可对外; no named code or public-download redistribution license.",
+    "findings": [
+      "Editing 分类映射 sheet cannot update detail categories: 合并明细 J cells are literals and no workbook formula references 分类映射. Earlier claim Budget/category edits drive formulas is only supported for budget edits.",
+      "First Familiar artifact has 12447.40/2050 pending; corrected/final artifacts have 10447.40/50. These are separate local artifacts, no inspiration run id.",
+      "acceptance previously names nonexistent evidence/recalculated-auto/budget-2026-10-auto.xlsx; actual cached workbook is evidence/recalculated-auto/budget-2026-10.xlsx."
+    ],
+    "previous_evidence_status": "demo_verified_local_no_show_media",
+    "distribution_exclusion_report": {
+      "action": "report_only_nothing_deleted",
+      "paths": [
+        {
+          "path": "evidence/familiar-demo-data/",
+          "reason": "Private full Familiar state; contains a 32-byte Noise private key, local databases, configuration and workspace/session context. Exclude complete runtime tree from distributable evidence; selected artifacts require separate sanitized extraction.",
+          "bytes": 1415113
+        },
+        {
+          "path": "evidence/lo-profile-budget-variant/",
+          "reason": "LibreOffice user profile/cache, not acceptance output",
+          "bytes": 232859
+        },
+        {
+          "path": "evidence/lo-profile-auto2/",
+          "reason": "LibreOffice user profile/cache, not acceptance output",
+          "bytes": 232859
+        },
+        {
+          "path": "evidence/lo-profile/",
+          "reason": "LibreOffice user profile/cache, not acceptance output",
+          "bytes": 232859
+        },
+        {
+          "path": "evidence/lo-profile-auto/",
+          "reason": "LibreOffice user profile/cache, not acceptance output",
+          "bytes": 232859
+        },
+        {
+          "path": "evidence/lo-profile-familiar-demo/",
+          "reason": "LibreOffice user profile/cache, not acceptance output",
+          "bytes": 232859
+        },
+        {
+          "path": "evidence/lo-profile-fixed/",
+          "reason": "LibreOffice user profile/cache, not acceptance output",
+          "bytes": 232859
+        },
+        {
+          "path": "evidence/v1-independent-recalculation/lo-profile/",
+          "reason": "LibreOffice user profile/cache, not acceptance output",
+          "bytes": 232847
+        }
+      ],
+      "sensitive_file_examples": [
+        "evidence/familiar-demo-data/keys/noise.key",
+        "evidence/familiar-demo-data/pam.db",
+        "evidence/familiar-demo-data/diary.db",
+        "evidence/familiar-demo-data/config.toml",
+        "evidence/familiar-demo-data/connectors.toml"
+      ],
+      "scan_limits": "Filename/binary-size and bounded text signature scan only; no credential values or database contents printed. Connector script assignment matches are code-expression candidates, not established literal credentials. No single evidence file exceeds 10 MiB."
+    }
+  }
+}

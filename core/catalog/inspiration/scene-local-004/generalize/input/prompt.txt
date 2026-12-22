@@ -1,0 +1,4 @@
+用信息抽取评测台评测附件里的 3 段百科原文（吉萨大金字塔、马里亚纳海沟、悉尼海港大桥）。严格按两步做：
+第一步，只打开 sources.json 和 field_spec.json，绝对不要打开、复制、打印或读取 gold.json。从原文自己抽取每个字段：原文没有的写 null；数值字段写数字字符串和允许的单位；每个非空值给一条 citation，quote 是你自己挑的、原文里含该值（数值连同单位）的逐字短句，start/end 用 Python 对 source 执行 find(quote) 计算。用 Python 写到 outputs/kb004-gen2/predictions.json。
+第二步，predictions.json 写完之后才可以使用 gold.json：用 Python 按技能包输入契约把字段定义、gold.json（原样，不打印内容）和抽取结果按 id 合并成 outputs/kb004-gen2/eval-input.json，用技能包 evaluate_extraction.py 生成 outputs/kb004-gen2/report.json。
+三个文件用 artifact.publish 按路径发布，不要粘贴 JSON 或写占位内容，最后简述通过、错误与未知数量。

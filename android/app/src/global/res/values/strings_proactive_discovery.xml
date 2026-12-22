@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Goals "Found for you", goal detail "Working on it", proactive exit card (old work card removed in M61) -->
+<resources>
+    <string name="pw_goal_fmt">Goal: %1$s</string>
+    <string name="pw_open">Open</string>
+    <string name="pw_undo">Undo</string>
+    <string name="pw_failed">That didn\'t work. Try again later</string>
+    <string name="pd_card_changed">This card has changed. Your action was not started.</string>
+    <string name="pd_review">View latest version</string>
+    <string name="pd_apply_changes">Apply changes</string>
+    <string name="pd_not_now">Not now</string>
+    <string name="pd_no_receipt">No response received. Check this card’s status after reconnecting.</string>
+    <string name="pw_discoveries">Discoveries</string>
+    <string name="pw_plan_section">Working on it</string>
+    <string name="pw_plan_steps_fmt">%1$d/%2$d steps done</string>
+    <string name="pw_plan_next_fmt">Next: %1$s</string>
+    <string name="pw_step_done">Done</string>
+    <string name="pw_step_running">Working</string>
+    <string name="pw_step_failed">Failed</string>
+    <string name="pw_step_skipped">Skipped</string>
+    <string name="pw_step_stopped">Stopped</string>
+    <string name="pw_step_pending">To do</string>
+    <string name="pw_see_process">See how it went</string>
+    <string name="pw_by_familiar">Done by Familiar on its own</string>
+    <string name="gd_by_familiar">By Familiar</string>
+    <string name="pd_sec_done">Done</string>
+    <string name="pd_sec_suggest">Suggestions</string>
+    <string name="pd_dismiss">No thanks</string>
+    <string name="pd_mute">Don\'t remind me again</string>
+    <string name="pd_muted_now">Won\'t remind you about this kind again</string>
+    <string name="pd_muted_now_fmt">Won\'t remind you about \u201c%1$s\u201d again</string>
+    <string name="pd_removed">You said no to this</string>
+    <string name="pd_gone">This item is gone</string>
+    <string name="pd_sec_one_step">One step left</string>
+    <string name="pd_empty">No discoveries yet</string>
+    <string name="pd_removed_fmt">OK, I\'ve put “%1$s” away</string>
+    <string name="pd_remove_failed">Couldn\'t put it away. Try again later</string>
+    <string name="pd_busy">Still replying. Tap again when it’s done</string>
+    <string name="pd_idea_unavailable">This idea can’t be started right now.</string>
+    <string name="pd_undone">Undone</string>
+    <string name="pd_wrong">OK, withdrawn. I won’t act on it again</string>
+    <string name="pd_retry">OK, trying this one again. I’ll tell you when it’s done</string>
+    <string name="pc_heading_fmt">Handled %1$d things for you today</string>
+    <string name="pc_mute_done">OK, I won\'t handle this kind of thing anymore. You can bring it back in Settings › Proactive messages.</string>
+    <string name="pc_said_fmt">You replied: %1$s</string>
+    <string name="pc_picked_fmt">You chose “%1$s”</string>
+    <string name="pc_note_acted">Handled</string>
+    <string name="pc_note_expired">Expired</string>
+    <string name="pc_open_side">Open the side chat</string>
+    <string name="pd_src_chat">From: Chat</string>
+    <string name="pd_src_goal">From: Goals</string>
+    <string name="pd_src_feed">From: Feed</string>
+    <string name="pd_src_web">From: Web</string>
+</resources>

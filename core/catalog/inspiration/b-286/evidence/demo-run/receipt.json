@@ -1,0 +1,23 @@
+{
+ "catalog_id": "b-286",
+ "run_id": "insrun_809731e7fbf1",
+ "session_id": "ses_0970842e0a36",
+ "status": "succeeded",
+ "error": null,
+ "outputs": [
+  "经营分析数据",
+  "清洗后明细",
+  "清洗决定",
+  "运行回执",
+  "经营分析报告"
+ ],
+ "acceptance_exit": 0,
+ "acceptance": "Check 1: Required output files exist\n  ✓ analysis.json exists\n  ✓ clean.csv exists\n  ✓ cleaning-decisions.json exists\n  ✓ receipt.json exists\n\nCheck 2: Row counts reconciliation (3117 - 42 - 2 = 3073)\n  ✓ Raw rows: 3117\n  ✓ Duplicates removed: 42\n  ✓ Test rows removed: 2\n  ✓ Clean rows: 3073\n  ✓ Reconciliation: 3117 - 42 - 2 = 3073\n\nCheck 3: Order count (2672 orders)\n  ✓ Order count: 2672\n\nCheck 4: Sales totals\n  ✓ Current period sales: 362236.00\n  ✓ Prior period sales: 325684.00\n\nCheck 5: Sales conservation (recalculate from clean.csv)\n  ✓ Current sales recalculated: 362236.00 matches analysis\n  ✓ Prior sales recalculated: 325684.00 matches analysis\n\nCheck 6: Required analysis structure\n  ✓ analysis.json has 'current'\n  ✓ analysis.json has 'prior'\n  ✓ analysis.json has 'dimensions'\n  ✓ analysis.json has 'cleaning'\n\nCheck 7: Dimension analysis exists\n  ✓ 商品 dimension has data\n  ✓ 地区 dimension has data\n  ✓ 渠道 dimension has data\n\nCheck 8: Receipt completeness\n  ✓ receipt.json has 'execution_kind'\n  ✓ receipt.json has 'inputs'\n  ✓ receipt.json has 'outputs'\n\n============================================================\nAcceptance Results: 24 passed, 0 failed\n============================================================\n\n✓ All acceptance checks passed",
+ "seconds": 295,
+ "core_data_dir": "/tmp/pam-insp-b-286",
+ "model": "qwen3.8-flash-next-gyro-gyro-s",
+ "media": {
+  "duration_s": 242.2,
+  "gif_speed": 6.05
+ }
+}

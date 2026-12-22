@@ -1,0 +1,56 @@
+Installed 3 packages in 440ms
+  Reducing frames from 20 to ~12 for emoji size
+
+✓ GIF created successfully!
+  Path: references/local-run/goodnight-128.gif
+  Size: 78.9 KB (0.08 MB)
+  Dimensions: 128x128
+  Frames: 20 @ 8 fps
+  Duration: 2.5s
+  Colors: 48
+  Optimized for emoji (128x128, reduced colors)
+{
+  "operation": "encode_authorized_frames",
+  "bytes": 80778,
+  "dimensions": [
+    128,
+    128
+  ],
+  "frames": 20,
+  "durations_ms": [
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120
+  ],
+  "duration_ms": 2400,
+  "loop": 0,
+  "seam_mean_absolute_rgb_difference": 1.2407430013020833,
+  "checks": {
+    "dimensions": true,
+    "byte_limit": true,
+    "animated": true,
+    "positive_frame_delays": true,
+    "infinite_loop": true
+  },
+  "technical_pass": true,
+  "visual_loop_acceptance": "requires continuous human playback review",
+  "new_generation": true,
+  "familiar_run": false
+}

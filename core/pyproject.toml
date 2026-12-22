@@ -1,0 +1,70 @@
+[project]
+name = "pam"
+version = "0.1.0"
+description = "personal-ai-muse Agent Core MVP (CLI driven)"
+authors = [
+    { name = "Yoli", email = "yoli@yoli.dev" }  # oss-scan: allow email
+]
+requires-python = ">=3.12"
+dependencies = [
+    "agent-diary",
+    "aiohttp==3.13.2",
+    "anyio>=4.15.1",  # 重活执行器（pam.jobs.heavy）用 anyio.to_process / to_thread；原先只是别的依赖带入
+    "aiohttp-socks==0.12.0",
+    "aiolimiter==1.3.0",  # 模型来源的每分钟请求数 / 字数限流（pam.model_gate Lane）
+    "httpx==0.28.1",
+    "markdown-it-py==4.2.0",
+    "openpyxl==3.1.5",
+    "playwright==1.64.1",
+    "websockify==0.13.0; sys_platform == 'linux'",
+    "pypdf==6.21.4",
+    "python-docx==1.2.0",
+    "python-pptx==1.0.2",
+    "pypdfium2==4.30.0",
+    "segno==1.6.6",
+    "cryptography>=42",
+    "h2==4.3.0",  # APNs 只收 HTTP/2（pam.apns，httpx http2=True）
+    "socksio==1.0.0",
+    "mcp==2.3.0",
+    "sherpa-onnx==2.0.1",  # 服务器语音识别（pam.voice.stream_asr）；装不上时这一项显示不可用，Core 照常起
+    "tzdata==2026.6; sys_platform == 'win32'",  # Windows 没有系统时区库，zoneinfo 只能从这个包读
+    "pyyaml>=6.0.4",
+    "icalendar>=7.3.2",
+]
+
+[project.scripts]
+pam = "pam.cli:main"
+# Enterprise 治理平面（WP-09）：独立 OS 管理进程。标准用户实例从不 import 这个模块，
+# 这条入口只在管理账号里被显式调用（校验监听地址 → 起管理面，绑公网直接 exit 78）。
+pam-admin = "pam.enterprise.admin_daemon:run"
+
+[build-system]
+requires = ["uv_build>=0.9.26,<0.10.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "ast-grep-cli==0.51.3",  # 端上调用点 ↔ Core 契约对账（ops/ci/contract_scan.py）
+    "blockbuster==1.5.29",  # 回归保护：重活函数直接在事件循环里调就报错（Apache-2.0；依赖 forbiddenfruit 是 MIT / GPLv3 双许可，取 MIT；只在 dev 组，不进发行包）
+    "cryptography==50.0.2",
+    "jsonschema==4.26.0",  # 评测判官 v3.3.0 起是硬依赖：缺它 judge/semantic 直接 exit 2，不再静默降级弱校验（J-14）
+    "pytest==8.4.2",
+    "pytest-asyncio==1.2.0",
+    "pytest-xdist==3.8.0",
+    # ops/ci/check_ratchets.sh 的「宽泛捕获与有效 noqa」关卡就是 ruff check src/pam（BLE001 / RUF100）。
+    # 之前 ruff 既不在 dev 组也不在 uv.lock 里，uv run 只是回落 PATH，于是 heyi / daheng 上一律失败。
+    # 钉死版本：同一份代码必须给出同一份 lint 结果，规则集随 ruff 版本变化，不能让它随机器漂。
+    "ruff==0.16.5",
+]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+filterwarnings = ["error:coroutine 'App.close' was never awaited:RuntimeWarning"]
+# 并发默认值收到可跑的 2（E-03）：旧默认（verify_build 的 `-n auto` / CI 的 `-n 4`）在 macOS 默认
+# fd 256 下会打出 102 个 OSError、跑到 30 个失败就中断。显式 -n N 仍然覆盖这里；统一入口是
+# scripts/test_all.sh（先 ulimit -n 8192，再 -n 2）。--dist loadfile：同一文件的模块级夹具只起一份。
+addopts = "-n 2 --dist loadfile"
+
+[tool.uv.sources]
+agent-diary = { path = "../diary", editable = true }

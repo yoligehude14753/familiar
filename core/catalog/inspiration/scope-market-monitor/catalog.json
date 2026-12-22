@@ -1,0 +1,102 @@
+{
+  "schema_version": 1,
+  "entry": {
+    "id": "scope-market-monitor",
+    "version": "1.0.0",
+    "name": "行情盯盘助手",
+    "summary": "取免费公开 A 股行情，按规则在对话里发出带时点和来源的提醒",
+    "market_category": "生产力",
+    "tags": [
+      "行情",
+      "提醒"
+    ],
+    "icon": "briefcase",
+    "skill_ref": "scope_market_monitor",
+    "source": [
+      {
+        "url": "references/data-sources.md",
+        "license": "MIT（本仓库自写说明）"
+      },
+      {
+        "url": "https://github.com/shy3130/tick-stock-panel",
+        "license": "MIT"
+      }
+    ],
+    "publish_state": "published",
+    "published_at": "2026-11-05"
+  },
+  "prerequisites": [
+    {
+      "id": "rules",
+      "type": "material",
+      "required": true,
+      "description": "盯盘标的、阈值单位、交易时段、延迟上限和冷却时间",
+      "accepts": [
+        ".json",
+        ".md"
+      ],
+      "setup": "提供规则 JSON（涨跌幅用小数，成交额单位元）和一段文字说明"
+    },
+    {
+      "id": "python",
+      "type": "runtime",
+      "required": true,
+      "description": "Python 3，运行取数、判断和送达记录脚本",
+      "command": "python3",
+      "setup": "安装 Python 3，并允许访问 hq.sinajs.cn 或 push2.eastmoney.com"
+    }
+  ],
+  "fixture": {
+    "id": "scope-market-monitor-ashare-live",
+    "version": "1",
+    "prompt": "附件是盯盘说明.md 和规则 watchlist.json（本仓库自写示例规则）。请按 scope_market_monitor 技能，现在从免费公开接口取一次这三只 A 股的实时行情，按规则判断新鲜度和阈值，把命中的提醒按 record_delivery.py 输出的原文逐条发在本轮回复里，并用 pam.artifact_publish 登记送达记录。回复里写清每只股票每条规则的判断、实际值、行情时点和数据来源。不要下单，不要发到对话以外。",
+    "files": [
+      {
+        "path": "fixtures/demo/watchlist.json",
+        "prerequisite_id": "rules",
+        "source": "本仓库自写示例规则，标的为公开上市公司代码，阈值虚构",
+        "license": "MIT（本仓库示例数据）",
+        "public": true
+      },
+      {
+        "path": "fixtures/demo/盯盘说明.md",
+        "prerequisite_id": "rules",
+        "source": "本仓库自写示例说明",
+        "license": "MIT（本仓库示例数据）",
+        "public": true
+      }
+    ],
+    "expected": [
+      "从新浪或东方财富公开接口实际取到三只股票的行情，每行带来源、行情时点和取数时间",
+      "按两条规则逐只判断，超过 180 秒的行情记为旧数据不出提醒",
+      "命中的每条提醒以【行情提醒】原文出现在本轮回复里，与送达记录 delivery.json 一一对应",
+      "回复写明数据来源和延迟，不下单、不对外发送"
+    ],
+    "acceptance": "scripts/accept.py 用运行产出的 quotes 重算两条规则，核对 delivery.json 的提醒与重算一致、来源是公开接口、行情时点与取数时间间隔合规，并在会话记录里找到每条提醒原文。",
+    "restrictions": [
+      "只用免费免 key 的公开行情接口",
+      "不交易、不下单",
+      "提醒只发在当前 Familiar 对话"
+    ],
+    "estimated_seconds": 180,
+    "cost_note": "调用一次对话模型，访问两个公开行情接口，可能计费"
+  },
+  "media": {
+    "gif": "media/demo.gif",
+    "poster": "media/poster.png",
+    "source_video": "media/demo.mp4",
+    "run_id": "insrun_04e14420fd76",
+    "recorded_at": "2026-11-05T05:10:59+00:00",
+    "recording_kind": "actual_run",
+    "public": true
+  },
+  "evidence": {
+    "run_id": "insrun_04e14420fd76",
+    "verified": true,
+    "license_verified": true,
+    "acceptance_result": "OK 来源 ['sina_hq']，行情时点到取数间隔(秒) {'sh600519': 5.0, 'sz000001': 7.0, 'sz300750': 7.0}\nOK 命中并在会话送达 2 条：[('big-move', 'sz300750'), ('heavy-turnover', 'sz300750')]",
+    "run_record": "evidence/demo-run/receipt.json",
+    "verified_at": "2026-11-05T13:12:28+08:00",
+    "execution": "隔离 Familiar Core（本分支源码，模型 qwen3.8-flash-next-gyro-gyro-s 经独立隧道），交易时段实取新浪公开行情，inspiration.demo.run → agent 回合 → scripts/accept.py → inspiration.demo.verify"
+  }
+}

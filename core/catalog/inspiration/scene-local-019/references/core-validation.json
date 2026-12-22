@@ -1,0 +1,35 @@
+{
+  "catalog_id": "scene-local-019",
+  "checked_at": "2026-11-04T01:31:08.372825+00:00",
+  "check_kind": "static_package_validation",
+  "core_source": {
+    "branch": "refs/heads/claude/elastic-wu-d7d22b",
+    "head": "41fa64f80285a55a071073fd6c8f6c5ecf6bfd56",
+    "module": "core/src/pam/inspiration_catalog.py",
+    "sha256": "2254b7df91cbe9deb2c6a1c70b2e72d9642000ec9a703757413edba2cd99c181",
+    "imported_from": "~/Documents/personal-ai-muse/.claude/worktrees/elastic-wu-d7d22b/core/src/pam/inspiration_catalog.py",
+    "scope": "Core separate working tree; source file hash identifies the exact validator used"
+  },
+  "interpreter": "~/Documents/personal-ai-muse/core/.venv/bin/python",
+  "invocations": [
+    "Catalog.validate(package_dir)",
+    "Skills.validate(yamlish.loads(skill_yaml), skill_markdown)"
+  ],
+  "catalog_errors": [],
+  "skill_errors": [],
+  "checked_file_sha256": {
+    "catalog.json": "40420eb14b9f78a21a67476ccdbd3e7470d2f447d528a3f3adb6b01012f0a6d5",
+    "skill.yaml": "1da65882105c9ab8fe569efc19854f6d446223fac6316d3d21b2c66f080f6da7",
+    "SKILL.md": "8b9b0c19e2025cab2c5faf25c942acd6c5f33ca3fd5c5ffb70101e1f527fd442"
+  },
+  "state_checks": {
+    "publish_state": "blocked",
+    "fixture": null,
+    "media": null,
+    "run_id": null,
+    "verified": false,
+    "license_verified": false
+  },
+  "result": "passed",
+  "boundary": "Only schema and skill format validated. No Familiar business run, fixture authorization, generalized output, or recording was performed or approved."
+}

@@ -1,0 +1,8 @@
+{
+  "tool": "PIL",
+  "config": {
+    "method": "contrast_bottom_half",
+    "factor": 1.4
+  },
+  "status": "succeeded"
+}

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 手机节点：短信、通话记录命令的系统权限名（node/MessageCommands.kt、CallLogCommands.kt）；英文在 global/res/values/strings_node_message.xml -->
+<resources>
+    <string name="nd_message_perm_sms">短信</string>
+    <string name="nd_message_perm_sms_send">发送短信</string>
+    <string name="nd_message_perm_call_log">通话记录</string>
+</resources>

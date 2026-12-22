@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 手机动手（node/hands、accessibility）。hands_* 出处：nanoMuse android/src/android/app/src/main/res/values-zh/nm_strings.xml 的 nm_hands_*（GPL-3.0-or-later，commit f86708a），nanoMuse 改成 Familiar。 -->
+<resources>
+    <!-- 系统 无障碍 列表里 Familiar 这一项 -->
+    <string name="hands_a11y_description">让 Familiar 在你要求时读取屏幕内容、替你点击、输入和滑动。每次读屏或操作都按「手机权限」里的设置询问；密码和验证码不会代输，付款、删除、发送前会先请你确认。</string>
+    <string name="hands_a11y_summary">读屏和替你操作手机</string>
+    <!-- 手机权限：三档组 -->
+    <string name="npg_screen_read">读取屏幕</string>
+    <string name="npg_screen_read_desc">读取当前屏幕上的文字和界面结构</string>
+    <string name="npg_ask_screen_read">Familiar 想读取你当前的屏幕</string>
+    <string name="npg_cap_screen_read">读取屏幕</string>
+    <string name="npg_screen_control">操作屏幕</string>
+    <string name="npg_screen_control_desc">替你在屏幕上点击、输入、滑动，或完成一件事</string>
+    <string name="npg_ask_screen_control">Familiar 想操作你的屏幕</string>
+    <string name="npg_cap_screen_control">操作屏幕</string>
+</resources>

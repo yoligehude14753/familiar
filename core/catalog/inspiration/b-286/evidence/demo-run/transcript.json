@@ -1,0 +1,134 @@
+[
+ {
+  "role": "assistant",
+  "text": "灵感库示例：销售经营分析师\n用本包技能比较附件里2025-10至2026-09与前12个月的销售、净销售、商品、地区、渠道和退款，区分事实与假设：把三个附件按原文件名复制到b286-run/materials，运行技能自带的scripts/analyze_sales.py，--out用outputs/b286-run。脚本成功后立即用artifact.publish工具（pam.artifact_publish）逐个登记outputs/b286-run下的analysis.json、clean.csv、cleaning-decisions.json、receipt.json、report.md五个文件，然后写文字回复行数、订单数和两期销售退款并结束。不要自己运行accept.py，不要安装依赖。"
+ },
+ {
+  "role": "user",
+  "text": "使用 skills/b_286/SKILL.md 执行下面的公开示例。\n用本包技能比较附件里2025-10至2026-09与前12个月的销售、净销售、商品、地区、渠道和退款，区分事实与假设：把三个附件按原文件名复制到b286-run/materials，运行技能自带的scripts/analyze_sales.py，--out用outputs/b286-run。脚本成功后立即用artifact.publish工具（pam.artifact_publish）逐个登记outputs/b286-run下的analysis.json、clean.csv、cleaning-decisions.json、receipt.json、report.md五个文件，然后写文字回复行数、订单数和两期销售退款并结束。不要自己运行accept.py，不要安装依赖。\n验收要求：核3117原行-42重复-2测试=3073；2672订单，本期销售362236退款12553，上期销售325684退款13014；各期与明细守恒，原因假设不得当事实。\n限制：仅使用本包已落盘材料；不生成或替换业务样本；本地核验不代表 Familiar inspiration demo通过；不执行外部发送、支付、发布或写入账号操作"
+ },
+ {
+  "role": "assistant",
+  "text": ""
+ },
+ {
+  "role": "tool",
+  "text": "{\"path\": \"skills/b_286/SKILL.md\", \"lines\": \"1-34/34\", \"content\": \"# 销售经营分析师\\n\\n在用户需要分析销售经营变化时使用。只对授权的订单行、商品清单和店铺说明计算，不能凭空补成本、访客数或库存。\\n\\n## 在 Familiar 里运行灵感库示例\\n\\n技能装在工作区 `skills/b_286/`，附件在 `uploads/` 下且文件名带上传前缀（如 `upl_xxx-products.csv`）。按顺序做：\\n\\n1. 用 pam.exec 建工作目录 `b286-run/materials`，把三个附件复制进去并恢复原名 `orders_2024-10_2026-09.csv`、`products.csv`、`shop_notes.md`，不改文件内容。\\n2. 运行 `python3 -I skills/b_286/scripts/analyze_sales.py --materials b286-run/materials --out outputs/b286-run --as-of 2026-10-08`（默认本期2025-10-01至2026-09-30、上期2024-10-01至2025-09-30）。\\n3. 脚本成功后立即用 artifact.publish 工具（即 pam.artifact_publish）逐个登记这五个文件，一个都不能少：`outputs/b286-run/analysis.json`（标题「经营分析数据」）、`outputs/b286-run/clean.csv`（标题「清洗后明细」）、`outputs/b286-run/cleaning-decisions.json`（标题「清洗决定」）、`outputs/b286-run/receipt.json`（标题「运行回执」）、`outputs/b286-run/report.md`（标题「经营分析报告」）。不要用 ls 检查后就停下，登记五个文件之前不能结束本轮。\\n4. 登记完立即结束本轮，必须写出文字回复：回复里写上返回的 embed_token，报告原行、重复、测试、清洗后行数、订单数、两期销售额与退款，并把活动、渠道、新品等原因标为待验证假设。\\n\\n灵感库示例的验收由运行方用 `scripts/accept.py` 独立执行，不要自己运行 accept.py，不要安装任何依赖，不要手写或改写上述输出文件。脚本失败时原样报告错误。\\n\\n## 核对输入口径\\n\\n读取 references/work-contract.json 和材料中的 shop_notes.md。核对订单行定义、币种、退款快照时点、商品上架日期和两个对比期。示例材料是既有自制虚构茶店数据，不代表真实经营业绩。未提供成本、访客数和库存时明确相应指标不可计算。\\n\\n## 清洗并复算\\n\\n在包目录运行 `python3 -I scripts/analyze_sales.py --materials examples/demo/materials --out evidence/local --as-of 2026-10-08`。用 `--current START END` 和 `--prior START END` 修改周期。脚本移除完全重复行及明确测试行，保留原 CSV 行号，按销售额与退款分别计算净销售额。核对 clean.csv、cleaning-decisions.json 和 analysis.json。\\n\\n## 解释并交付\\n\\n从 monthly 和 dimensions 核对月度、商品、地区、渠道变化。从 refund_groups 定位退款集中组，回到原行检查。输出 report.md、analysis.json、clean.csv 和 receipt.json。活动、渠道投入和新品上架只是背景，原因应标为待验证假设。用户需要图表或排版报告时通过 Familiar 既有工具从本次数据生成，当前本地入口不包含图表渲染，不能声称完整展示已验收。\\n\\n## Available connectors\\n\\n使用 Familiar 的 pam.read、pam.exec 读取授权材料并运行本地入口。通过 artifact.create 保存结构化结果或 artifact.create_file 生成文件卡，返回实际 artifact 引用。Familiar Agent 运行使用 core/README.md 的 pam chat 入口，由调用方安装此技能到隔离 workspace/skills/b_286。不要把纯脚本 receipt 当作 Agent run_id。\\n\\n## Alternatives for better results\\n\\n补充成本、广告费用、访客数和库存快照后再开展利润、投放效率、转化或库存分析。要验证原因，应补同口径业务记录及对照依据。\"}"
+ },
+ {
+  "role": "assistant",
+  "text": ""
+ },
+ {
+  "role": "tool",
+  "text": "<<<外部内容 id=\"6dd7828f\">>>\n来源：文件\n{\"exit_code\": 0, \"cwd\": \".\", \"output\": \"total 456\\n-rw-r--r--  1 yoligehude  wheel  223122 Nov  4 20:37 orders_2024-10_2026-09.csv\\n-rw-r--r--  1 yoligehude  wheel     771 Nov  4 20:37 products.csv\\n-rw-r--r--  1 yoligehude  wheel    1842 Nov  4 20:37 shop_notes.md\\n\", \"truncated\": false}\n<<<外部内容结束 id=\"6dd7828f\">>>"
+ },
+ {
+  "role": "assistant",
+  "text": ""
+ },
+ {
+  "role": "tool",
+  "text": "{\"exit_code\": 0, \"cwd\": \".\", \"output\": \"{\\\"cleaning\\\": {\\\"raw_rows\\\": 3117, \\\"duplicates\\\": 42, \\\"test_rows\\\": 2, \\\"clean_rows\\\": 3073, \\\"orders\\\": 2672}, \\\"current\\\": {\\\"sales\\\": \\\"362236.00\\\", \\\"refunds\\\": \\\"12553.00\\\", \\\"net_sales\\\": \\\"349683.00\\\", \\\"orders\\\": 1407, \\\"lines\\\": 1610, \\\"refund_order_rate\\\": \\\"0.04690831556503198294243070362\\\", \\\"refund_amount_rate\\\": \\\"0.03465420333705098333683013284\\\"}, \\\"prior\\\": {\\\"sales\\\": \\\"325684.00\\\", \\\"refunds\\\": \\\"13014.00\\\", \\\"net_sales\\\": \\\"312670.00\\\", \\\"orders\\\": 1265, \\\"lines\\\": 1463, \\\"refund_order_rate\\\": \\\"0.06086956521739130434782608696\\\", \\\"refund_amount_rate\\\": \\\"0.03995897864187371808255855369\\\"}}\\n\", \"truncated\": false}"
+ },
+ {
+  "role": "assistant",
+  "text": ""
+ },
+ {
+  "role": "tool",
+  "text": "{\"exit_code\": 0, \"cwd\": \".\", \"output\": \"total 592\\n-rw-r--r--  1 yoligehude  wheel   50627 Nov  4 20:37 analysis.json\\n-rw-r--r--  1 yoligehude  wheel  235839 Nov  4 20:37 clean.csv\\n-rw-r--r--  1 yoligehude  wheel    3835 Nov  4 20:37 cleaning-decisions.json\\n-rw-r--r--  1 yoligehude  wheel     464 Nov  4 20:37 receipt.json\\n-rw-r--r--  1 yoligehude  wheel    1035 Nov  4 20:37 report.md\\n# 青岚茶舍 店主说明（2026-10-08）\\n\\n店是虚构的，数据也是虚构的，只用于演示。\\n\\n## 店铺情况\\n\\n- 卖杭州龙井、福建白茶、红茶、乌龙、普洱和节日礼盒，在淘宝、拼多多、抖音、微信小店四个渠道开店。\\n- 我一个人管选品和直播，带两个客服。没有专职运营，也没有数据分析的人。\\n- 2025 年下半年开始做抖音直播，拼多多那边精力顾不过来，活动报得少。\\n- 2026 年 6 月 10 日到 18 日在抖音做了一场 618 直播，主推四季茶礼盒。\\n- 桂花乌龙冷泡茶是 2026 年 6 月 1 日才上架的夏季新品。\\n\\n## 这份表\\n\\n- `orders_2024-10_2026-09.csv` 是我从四个后台分别导出再拼起来的，2024 年 10 月 1 日到 2026 年 9 月 30 日，一行是订单里的一个商品，一个订单可能有好几行。\\n- 拼的时候有的行可能重复贴了，几个后台日期和金额格式也不一样。里面还有两条我自己拍的 0.01 元测试单。\\n- 「退款金额」是这一行商品退掉的钱，空着就是没退。有的是整单退，有的只是补了运费差价。\\n- 表里没有进货成本、运费和推广费，这些我自己心里有数，报告里不用算。\\n- `products.csv` 是在售商品清单和上架日期。\\n\\n## 我想知道的\\n\\n1. 这一年（2025 年 10 月到 2026 年 9 月）比上一年是涨了还是跌了，涨在哪、跌在哪。\\n2. 哪些茶好卖，哪些基本卖不动，要不要下架。\\n3. 哪个地区、哪个渠道值得多花精力。\\n4. 退款有没有哪里不正常。我感觉 618 那场直播退得多，但说不准。\\n5. 第四季度（10 到 12 月）我该做哪三件事。人手就这么多，别给我太虚的建议。\\n\\n报告我要能打印出来慢慢看，6 页左右就够。里面的数我要能自己在表里翻到。\\n\", \"truncated\": false}"
+ },
+ {
+  "role": "assistant",
+  "text": ""
+ },
+ {
+  "role": "tool",
+  "text": "{\"exit_code\": 0, \"cwd\": \".\", \"output\": \"# 销售经营分析 2026-10-08\\n\\n本期销售额 362236.00 元，对比期 325684.00 元。\\n本期退款 12553.00 元，净销售额 349683.00 元。\\n\\n数据事实\\n- 微信小店销售额变化 1728.00 元，可追溯 analysis.json 和 clean.csv 原行。\\n- 抖音销售额变化 69874.00 元，可追溯 analysis.json 和 clean.csv 原行。\\n- 拼多多销售额变化 -40457.00 元，可追溯 analysis.json 和 clean.csv 原行。\\n- 淘宝销售额变化 5407.00 元，可追溯 analysis.json 和 clean.csv 原行。\\n\\n待验证假设\\n- 店主说明中的活动和投入变化可能有关，但没有对照实验，不能证明因果。\\n\\n建议\\n- 先核对退款比例最高的商品渠道组及原订单，区分退款原因后再调整活动。\\n- 按渠道销售额变化复核经营投入，结合广告费与人力记录再决定预算。\\n- 新品只按上架后观察窗口比较，不把零基数同比当增幅。\\n\\n无成本，不能算毛利\\n无访客和库存，不能算转化或库存\\n活动和渠道变动不证明因果\\n---\\n{\\\"periods\\\": {\\\"current\\\": [\\\"2025-10-01\\\", \\\"2026-09-30\\\"], \\\"prior\\\": [\\\"2024-10-01\\\", \\\"2025-09-30\\\"]}, \\\"dimensions\\\": {\\\"商品\\\": {\\\"云南普洱熟茶\\\": {\\\"current\\\": {\\\"sales\\\": \\\"30912.00\\\", \\\"refunds\\\": \\\"1512.00\\\", \\\"net_sales\\\": \\\"29400.00\\\", \\\"orders\\\": 126, \\\"lines\\\": 126, \\\"refund_order_rate\\\": \\\"0.04761904761904761904761904762\\\", \\\"refund_amount_rate\\\": \\\"0.04891304347826086956521739130\\\"}, \\\"prior\\\": {\\\"sales\\\": \\\"29064.00\\\", \\\"refunds\\\": \\\"1542.00\\\", \\\"net_sales\\\": \\\"27522.00\\\", \\\"orders\\\": 132, \\\"lines\\\": 132, \\\"refund_order_rate\\\": \\\"0.06818181818181818181818181818\\\", \\\"refund_amount_rate\\\": \\\"0.05305532617671345995045417011\\\"}, \\\"sales_change\\\": \\\"1848.00\\\"}, \\\"凤凰单丛\\\": {\\\"current\\\": {\\\"sales\\\": \\\"27492.00\\\", \\\"refunds\\\": \\\"1294.00\\\", \\\"net_sales\\\": \\\"26198.00\\\", \\\"orders\\\": 116, \\\"lines\\\": 116, \\\"refund_order_rate\\\": \\\"0.04310344827586206896551724138\\\", \\\"refund_amount_rate\\\": \\\"0.04706823803288229303069983995\\\"}, \\\"prior\\\": {\\\"sales\\\": \\\"21488.00\\\", \\\"refunds\\\": \\\"790.00\\\", \\\"net_sales\\\": \\\"20698.00\\\", \\\"orders\\\": 102, \\\"lines\\\": 102, \\\"refund_order_rate\\\": \\\"0.04901960784313725490196078431\\\", \\\"refund_amount_rate\\\": \\\"0.03676470588235294117647058824\\\"}, \\\"sales_change\\\": \\\"6004.00\\\"}, \\\"四季茶礼盒\\\": {\\\"current\\\": {\\\"sales\\\": \\\"42688.00\\\", \\\"refunds\\\": \\\"3720.00\\\", \\\"net_sales\\\": \\\"38968.00\\\", \\\"orders\\\": 116, \\\"lines\\\": 116, \\\"refund_order_rate\\\": \\\"0.1120689655172413793103448276\\\", \\\"refund_amount_rate\\\": \\\"0.08714392803598200899550224888\\\"}, \\\"prior\\\": {\\\"sales\\\": \\\"28336.00\\\", \\\"refunds\\\": \\\"1134.00\\\", \\\"net_sales\\\": \\\"27202.00\\\", \\\"orders\\\": 77, \\\"lines\\\": 77, \\\"refund_order_rate\\\": \\\"0.05194805194805194805194805195\\\", \\\"refund_amount_rate\\\": \\\"0.04001976284584980237154150198\\\"}, \\\"sales_change\\\": \\\"14352.00\\\"}, \\\"安溪铁观音\\\": {\\\"current\\\": {\\\"sales\\\": \\\"37612.00\\\", \\\"refunds\\\": \\\"251.00\\\", \\\"net_sales\\\": \\\"37361.00\\\", \\\"orders\\\": 187, \\\"lines\\\": 187, \\\"refund_order_rate\\\": \\\"0.02139037433155080213903743316\\\", \\\"refund_amount_rate\\\": \\\"0.006673402105710943315962990535\\\"}, \\\"prior\\\": {\\\"sales\\\": \\\"35794.00\\\", \\\"refunds\\\": \\\"1542.00\\\", \\\"net_sales\\\": \\\"34252.00\\\", \\\"orders\\\": 179, \\\"lines\\\": 181, \\\"refund_order_rate\\\": \\\"0.04469273743016759776536312849\\\", \\\"refund_amount_rate\\\": \\\"0.04307984578420964407\\nclean rows 3073\\n\", \"truncated\": false}"
+ },
+ {
+  "role": "assistant",
+  "text": ""
+ },
+ {
+  "role": "tool",
+  "text": "{\"exit_code\": 1, \"cwd\": \".\", \"output\": \"Traceback (most recent call last):\\n  File \\\"<stdin>\\\", line 7, in <module>\\n  File \\\"<stdin>\\\", line 6, in per\\nKeyError: 'date'\\n\", \"truncated\": false}"
+ },
+ {
+  "role": "assistant",
+  "text": ""
+ },
+ {
+  "role": "tool",
+  "text": "{\"exit_code\": 0, \"cwd\": \".\", \"output\": \"﻿source_row,订单号,下单日期,商品,规格,单价,数量,地区,渠道,退款金额\\r\\n2,QL241001001,2024-10-01,明前西湖龙井,50g,98.00,1,云南,淘宝,0\\r\\n\", \"truncated\": false}"
+ },
+ {
+  "role": "assistant",
+  "text": ""
+ },
+ {
+  "role": "tool",
+  "text": "{\"exit_code\": 0, \"cwd\": \".\", \"output\": \"current lines 1610 orders 1407\\nprior lines 1463 orders 1265\\ntotal lines 3073 orders 2672\\n\", \"truncated\": false}"
+ },
+ {
+  "role": "assistant",
+  "text": ""
+ },
+ {
+  "role": "tool",
+  "text": "{\"exit_code\": 0, \"cwd\": \".\", \"output\": \"current sales 362236.00 refunds 12553.00 net 349683.00\\nprior sales 325684.00 refunds 13014.00 net 312670.00\\n['currency', 'as_of', 'refund_cutoff', 'periods', 'cleaning', 'current', 'prior', 'sales_yoy', 'dimensions', 'monthly', 'refund_groups', 'limits', 'inputs']\\n\", \"truncated\": false}"
+ },
+ {
+  "role": "assistant",
+  "text": ""
+ },
+ {
+  "role": "tool",
+  "text": "{\"loaded\": {\"artifact\": [\"artifact.create_file\", \"artifact.create_web\", \"artifact.create_app\", \"artifact.edit\", \"artifact.inspect\", \"artifact.list\", \"artifact.actions\", \"artifact.invoke\", \"artifact.publish\", \"artifact.share\", \"artifact.unshare\", \"artifact.export\", \"artifact.status\", \"artifact.delete\", \"artifact.restore\"]}, \"already_available\": [\"widget\"], \"note\": \"这些工具从下一步起可用，本会话之后一直带着。\"}"
+ },
+ {
+  "role": "assistant",
+  "text": ""
+ },
+ {
+  "role": "tool",
+  "text": "{\"artifact_id\": \"art_e1c986b4e264\", \"path\": \"outputs/b286-run/analysis.json\", \"name\": \"analysis.json\", \"embed_token\": \"[[widget:wgt_81b3ea295132]]\", \"note\": \"把 embed_token 原样写进回复，文件卡会显示在那里。\"}"
+ },
+ {
+  "role": "assistant",
+  "text": ""
+ },
+ {
+  "role": "tool",
+  "text": "{\"artifact_id\": \"art_9b2cf40591ba\", \"path\": \"outputs/b286-run/clean.csv\", \"name\": \"clean.csv\", \"embed_token\": \"[[widget:wgt_b55e4da4189c]]\", \"note\": \"把 embed_token 原样写进回复，文件卡会显示在那里。\"}"
+ },
+ {
+  "role": "assistant",
+  "text": ""
+ },
+ {
+  "role": "tool",
+  "text": "{\"artifact_id\": \"art_7a282251c30a\", \"path\": \"outputs/b286-run/cleaning-decisions.json\", \"name\": \"cleaning-decisions.json\", \"embed_token\": \"[[widget:wgt_0cd7f2f3d7e9]]\", \"note\": \"把 embed_token 原样写进回复，文件卡会显示在那里。\"}"
+ },
+ {
+  "role": "assistant",
+  "text": ""
+ },
+ {
+  "role": "tool",
+  "text": "{\"artifact_id\": \"art_058d405f7b73\", \"path\": \"outputs/b286-run/receipt.json\", \"name\": \"receipt.json\", \"embed_token\": \"[[widget:wgt_95a7e9e97a14]]\", \"note\": \"把 embed_token 原样写进回复，文件卡会显示在那里。\"}"
+ },
+ {
+  "role": "assistant",
+  "text": ""
+ },
+ {
+  "role": "tool",
+  "text": "{\"artifact_id\": \"art_8551266a7fcb\", \"path\": \"outputs/b286-run/report.md\", \"name\": \"report.md\", \"embed_token\": \"[[widget:wgt_fb513dd28f5a]]\", \"note\": \"把 embed_token 原样写进回复，文件卡会显示在那里。\"}"
+ },
+ {
+  "role": "assistant",
+  "text": "分析跑完了，五个文件都已登记成卡。\n\n数据事实（脚本输出，已按明细复算核对，各期与明细守恒）：\n- 原行 3117，去掉完全重复 42 行、店主自拍的 0.01 元测试单 2 行，清洗后 3073 行，共 2672 个订单。\n- 本期（2025-10-01 至 2026-09-30）：销售 362236.00 元，退款 12553.00 元，净销售额 349683.00 元。\n- 上期（2024-10-01 至 2025-09-30）：销售 325684.00 元，退款 13014.00 元，净销售额 312670.00 元。\n- 渠道变化：抖音 +69874.00，淘宝 +5407.00，微信小店 +1728.00，拼多多 -40457.00。四季茶礼盒销售额涨 14352.00，但本期退款率明显偏高（订单口径约 11.2%）。\n\n待验证假设（不是事实）：店主说的 618 直播、抖音投入、6 月新品上架可能和增长有关，但没有对照数据，不能证明因果；618 退款多也只是他的感觉，需要回到原订单核实退款原因。表里没有成本、访客和库存，毛利、转化和库存指标算不了。\n\n这是虚构茶店的演示数据，本地核验不代表灵感库示例验收通过。\n\n[[widget:wgt_81b3ea295132]]\n[[widget:wgt_b55e4da4189c]]\n[[widget:wgt_0cd7f2f3d7e9]]\n[[widget:wgt_95a7e9e97a14]]\n[[widget:wgt_fb513dd28f5a]]"
+ }
+]

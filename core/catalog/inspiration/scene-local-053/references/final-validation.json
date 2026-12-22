@@ -1,0 +1,42 @@
+{
+  "id": "scene-local-053",
+  "checked_at": "2026-11-04T01:52:09.790130+00:00",
+  "schema_validation": {
+    "status": "passed",
+    "errors": [],
+    "validator": "pam.inspiration_catalog.Catalog.validate",
+    "validator_sha256": "2254b7df91cbe9deb2c6a1c70b2e72d9642000ec9a703757413edba2cd99c181"
+  },
+  "local_tests": {
+    "command": [
+      "/opt/homebrew/opt/python@3.14/bin/python3.14",
+      "-I",
+      "-B",
+      "-m",
+      "unittest",
+      "discover",
+      "-s",
+      "core/catalog/inspiration/scene-local-053/tests",
+      "-q"
+    ],
+    "passed": true,
+    "count": 16,
+    "exit_code": 0,
+    "output": "----------------------------------------------------------------------\nRan 16 tests in 0.002s\n\nOK\n"
+  },
+  "execution": {
+    "status": "blocked",
+    "run_id": null,
+    "fixture": null,
+    "media": null,
+    "reason": "尚无获准固定文本样本、上下文梯度和独立判据；服务版本、路由、额度及冷态未独立验证，历史视频帧数据不能转换为文本 token 指标。 材料的正式许可及公开再分发范围尚未核实，缺获准公开的固定 fixture 与独立预期结果；本包尚未完成共享运行接入、同版本真实 Familiar run 验收及连续实录，因此无可发布 GIF。旧 catalog 仅保存在 references/catalog-development.json 供查阅开发来源与方法细节，不作为运行契约或运行证据。"
+  },
+  "publish_state": "blocked",
+  "file_sha256": {
+    "catalog.json": "2d1fb6f3b32687124dba7958a84404c7610844e1d11cd53ba41b7c76d7cb9b57",
+    "scripts/audit_history.py": "09cf1d56b3349ec0d90902b76daf01220e1f325b40b759aa873583fc8f2f5fff",
+    "scripts/benchmark_h3.py": "df2a12358982560bd7b56aee5bb3d77d90361e914a87b33eccbfdd0fb31f3397",
+    "skill.yaml": "268a680de52a1c94549b69555b31ffbb9b7a4651774a8e15771d7f107ca2530b",
+    "tests/test_benchmark_h3.py": "a887551fb7f922da8804d44e2552967ffd127a5efb604910dd7a5f687d1d7519"
+  }
+}

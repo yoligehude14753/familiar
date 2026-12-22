@@ -1,0 +1,8 @@
+# 磁盘快满（docs/design/disk-space.md，D35 §2.4）：查的是 Familiar 数据目录所在的那块盘，不是根分区。
+# 代码读法：pam.design.policy("storage").get("rearm_gb", 1)。运行时覆盖：~/.pam/design/policies/storage.toml 只写要改的键。
+# 各档的线不在这里：一律用 policies/diskspace.toml 的 low / critical / readonly（disk.py 照它停大写入、推送、给上传留保底）。
+rearm_gb = 1                # 剩余回到 critical 那条线以上这么多才算解除，下次再低才再推（不在线上抖来抖去反复推）
+
+[raw_images]
+# 收进来的截图 / 照片（data_dir/raw/<图片源>/）合计上限：超过就从最旧的、已经读过的删起（没读的不删）；0 = 不设上限
+cap_gb = 2

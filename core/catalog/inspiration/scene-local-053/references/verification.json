@@ -1,0 +1,84 @@
+{
+  "schema_version": 1,
+  "skill_id": "scene-local-053",
+  "task_version": "h3-inference-benchmark@1",
+  "verification_kind": "package_local_boundary_and_contract_check",
+  "verified_at": "2026-11-04",
+  "scope": "Local package code, documentation, and metadata only. No model endpoint or Familiar service was called.",
+  "frozen_contract": {
+    "name": "H3推理性能实验台",
+    "one_job": "测量H3模型推理与上下文性能",
+    "acceptance": [
+      "冷/热态分别记录；冷态仅为操作者声明",
+      "吞吐只使用服务实际返回的 completion_tokens 和可测输出区间",
+      "目标上下文只按外部 suite 的目标与容差核对",
+      "历史视频生成数据不转作文本 token/context 基准",
+      "性能检查不声称业务质量、模型或 Familiar 集成通过"
+    ]
+  },
+  "checks": [
+    {
+      "name": "repository_skill_validator",
+      "command": "python3 -I -c 'import sys; sys.path.insert(0, \"core/src\"); from pathlib import Path; from pam.skills import Skills; from pam.yamlish import loads; p=Path(\"core/catalog/inspiration/scene-local-053\"); d=loads((p/\"skill.yaml\").read_text(encoding=\"utf-8\")); m=(p/\"SKILL.md\").read_text(encoding=\"utf-8\"); print(Skills.validate(d,m))'",
+      "result": "passed",
+      "problems": []
+    },
+    {
+      "name": "package_tests",
+      "command": "python3 -I -m unittest discover -s core/catalog/inspiration/scene-local-053/tests -v",
+      "result": "passed",
+      "tests_passed": 16,
+      "tests_failed": 0,
+      "coverage_boundary": "Synthetic/unit boundary checks of parsing, suite validation, accounting, historical-shape audit, and summary behavior only; not a model or service run."
+    },
+    {
+      "name": "provider_error_stream_boundary",
+      "result": "passed",
+      "details": "An SSE error event followed by [DONE] is rejected as invalid stream evidence and cannot be promoted to a completed benchmark record."
+    },
+    {
+      "name": "incomplete_http_200_completion_boundary",
+      "result": "passed",
+      "details": "Mocked urlopen only; no model/service calls. HTTP 200 usage-only streams with choices:[], prompt_tokens=4, completion_tokens=0 and [DONE] remain failed with missing_output; output without a nonempty finish_reason remains failed with missing_finish_reason. Actual usage, output metadata and attempt/failure denominators are preserved; invalid completions do not contribute throughput. A complete output/finish stream still computes throughput. run_case retains all cold/warmup/warm attempts, null run IDs and blocked publication."
+    },
+    {
+      "name": "unfamiliar_input_generalization",
+      "result": "passed",
+      "details": "Summary calculation follows two distinct non-default case IDs, context tiers, target lengths, token counts, and throughput values rather than a fixed case or expected result. This verifies local accounting generality only; performance generalization across real models, suites, or runs remains untested."
+    },
+    {
+      "name": "package_metadata_and_rights_gate",
+      "result": "passed",
+      "details": "Package metadata retains null run IDs, blocked publication, disabled demo actions, absent fixture/media, and unknown source redistribution permission. No substitute fixture, media, or success claim was added."
+    }
+  ],
+  "change": {
+    "file": "scripts/benchmark_h3.py",
+    "details": "Reject provider SSE error events. Require text output and a nonempty string finish_reason before marking a parsed stream completed; retain actual usage and error codes on incomplete completions.",
+    "regression_test": "tests/test_benchmark_h3.py::BenchmarkBoundaryTests::test_provider_sse_error_is_rejected_even_if_stream_ends_cleanly",
+    "completion_regression_tests": [
+      "tests/test_benchmark_h3.py::BenchmarkBoundaryTests::test_http_200_incomplete_completion_fails_and_preserves_usage",
+      "tests/test_benchmark_h3.py::BenchmarkBoundaryTests::test_empty_http_200_run_keeps_all_attempts_and_blocked_null_run",
+      "tests/test_benchmark_h3.py::BenchmarkBoundaryTests::test_http_200_output_with_finish_reason_remains_completed"
+    ]
+  },
+  "publish_state": "blocked",
+  "run_id": null,
+  "familiar_run_id": null,
+  "blockers": [
+    "Historical source authorship, customer-data status, third-party rights, and public redistribution permission remain unverified; public visibility does not establish permission.",
+    "No fixed, isolated, authorized text fixture with replayable records is available.",
+    "No independently approved context-length tiers or business-quality scoring criteria are available; video history cannot supply them.",
+    "Current model service version, route, quota, and independently verified cold state have not been tested.",
+    "Core market runner and Familiar task submission/result readback are not connected or tested.",
+    "No accepted real Familiar run, matching-version recording, or GIF exists."
+  ],
+  "not_verified": [
+    "Live model behavior or correctness",
+    "Cold/warm service performance",
+    "Model-provider integration and quota",
+    "Familiar integration or cross-platform execution",
+    "Public fixture or asset redistribution rights",
+    "Run demo acceptance or Show demo recording"
+  ]
+}

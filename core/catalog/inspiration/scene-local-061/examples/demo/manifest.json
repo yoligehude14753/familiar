@@ -1,0 +1,12 @@
+{
+  "status": "blocked",
+  "fixture": null,
+  "task_version": null,
+  "expected_result": "逐题多模型对照与统计",
+  "source_path": "~/Documents/benchmark/outputs/realworld-eight-model-full-fresh-20260813/final/report-data.json",
+  "source_sha256": "3b84fd70b062001f3a25f3ab5f3421e0f0f9a432c883c33e1bcb97c531d1f212",
+  "license_status": "unknown",
+  "reason": "该历史报告只作为 schema 和统计方法参考。没有整份报告及嵌入任务/输出的再分发授权，不复制为 demo fixture。",
+  "run_id": null,
+  "recording": null
+}

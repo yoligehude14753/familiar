@@ -1,0 +1,84 @@
+{
+  "schema_version": 1,
+  "entry": {
+    "id": "scene-local-001",
+    "version": "1.0.0",
+    "name": "指令遵循检验器",
+    "summary": "逐条规则检查和通过率",
+    "market_category": "知识工作",
+    "tags": [
+      "指令遵循",
+      "规则校验"
+    ],
+    "icon": "list-checks",
+    "skill_ref": "instruction_following_checker",
+    "source": [
+      {
+        "url": "https://github.com/google-research/google-research/tree/master/instruction_following_eval",
+        "license": "Apache-2.0"
+      }
+    ],
+    "publish_state": "published"
+  },
+  "prerequisites": [
+    {
+      "id": "samples",
+      "type": "material",
+      "required": true,
+      "description": "IFEval 风格题目 JSONL，每行含 key、prompt、instruction_id_list、等长 kwargs",
+      "accepts": [
+        ".jsonl"
+      ],
+      "setup": "上传题目 JSONL"
+    },
+    {
+      "id": "python",
+      "type": "runtime",
+      "required": true,
+      "description": "Python 3",
+      "command": "python3",
+      "setup": "配置 Python 运行环境"
+    }
+  ],
+  "fixture": {
+    "id": "ifeval-supported-8",
+    "version": "1",
+    "prompt": "附件 ifeval_samples.jsonl 有 8 道 IFEval 公开题，每行含 key、prompt、instruction_id_list、kwargs。请逐题按 prompt 的要求亲自写出英文回答，严格遵守其中的格式、字数、关键词、标点等约束。把回答写成 responses.jsonl（每行 {\"key\": 原 key, \"response\": 回答}），再用技能包 scripts/evaluate_ifeval.py --inputs ifeval_samples.jsonl --responses responses.jsonl --output report.json --evaluation-id ifeval-supported-8 --evaluation-version 1 评分，把 responses.jsonl 与 report.json 保存为产物，并汇报规则通过数、严格通过题数和固定分母通过率。",
+    "files": [
+      {
+        "path": "fixtures/ifeval_samples.jsonl",
+        "prerequisite_id": "samples",
+        "source": "google-research/instruction_following_eval data/input_data.jsonl（sha256 67ffeee0…3d49）key 1069/1305/2439/1137/2386/1980/3327/3565；规则 ID 前缀按脚本口径映射（keywords→keyword、length_constraints→length、detectable_content→content、detectable_format→format），去掉 null kwargs",
+        "license": "Apache-2.0",
+        "public": true
+      }
+    ],
+    "expected": [
+      "8 条回答，每条由模型本次写出",
+      "报告 sample_count=8，含 20 条规则逐项结果、严格通过题数与 strict_pass_count/8 通过率"
+    ],
+    "acceptance": "report.json 必须由 evaluate_ifeval.py 对本次 responses.jsonl 计算；sample_count=8、覆盖全部 key；用同一脚本独立重算结果一致；回答不是复制 prompt。",
+    "restrictions": [
+      "只使用附件材料，不联网",
+      "不要修改题目或 kwargs",
+      "不要用主观判断替代脚本判分"
+    ],
+    "estimated_seconds": 300,
+    "cost_note": "调用一次对话模型"
+  },
+  "media": {
+    "gif": "media/demo.gif",
+    "poster": "media/poster.png",
+    "source_video": "media/demo.mp4",
+    "run_id": "insrun_2dd9daca6cb1",
+    "recorded_at": "2026-11-04T04:58:55+00:00",
+    "recording_kind": "actual_run",
+    "public": true
+  },
+  "evidence": {
+    "run_id": "insrun_2dd9daca6cb1",
+    "verified": true,
+    "license_verified": true,
+    "acceptance_result": "独立核对通过：8 题 key、prompt、kwargs 与夹具一致；回答为本次新写（工作区 ifeval_responses.jsonl 与报告内回答逐条一致，无回答等于题面）；用 evaluate_ifeval.py 独立重算 sample_count=8、规则 20/20、严格通过 8/8、通过率 1.0，除时间戳外与产物逐字段相同；另用独立代码复核 1069 词数 631 无逗号、1305 共 10 个要点、3327 fake 出现 7 次、1980 词数 389 且 3 个要点、3565 无 jock。产物登记只含 report.json，responses.jsonl 在工作区 outputs/ 且已嵌入报告。"
+  }
+}

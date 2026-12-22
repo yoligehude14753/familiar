@@ -1,0 +1,11 @@
+name: messaging
+title: 替用户发消息
+description: 要用用户自己的账号给别人发消息、回消息、跟进一段对话时用，讲选对人和渠道、照他的口吻起草、确认后只发一次。
+category: Communication
+include_in_prompt: false
+builtin: true
+# 技能页给用户看的文案（memory-ui；第一人称，agent 不读）
+ui_title_zh: 帮你发消息
+ui_title_en: Messaging for you
+ui_summary_zh: 你想给某人发消息时，我会照你的口吻起草，你确认后从你的账号发出去。
+ui_summary_en: When you want to message someone, I draft it in your voice and send it from your account once you confirm.

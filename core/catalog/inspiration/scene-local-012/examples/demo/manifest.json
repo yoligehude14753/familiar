@@ -1,0 +1,12 @@
+{
+  "schema": "rtl-demo-fixture.v1",
+  "state": "missing",
+  "fixture": null,
+  "expected_checklist": null,
+  "task_revision": null,
+  "source_and_permission": null,
+  "reason": "Frozen specific_material_files and material_reuse_records are empty. No exact RTL task, independent expected result, reproducible execution source, or public redistribution approval is confirmed. No replacement demo fixture was created.",
+  "run_enabled": false,
+  "show_enabled": false,
+  "gif": null
+}

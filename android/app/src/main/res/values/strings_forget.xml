@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 「忘掉 X」预览卡、记忆页「不再记的话题」（T-097）；两个渠道同一组名字 -->
+<resources>
+    <string name="fg_title_fmt">忘掉「%1$s」</string>
+    <string name="fg_cat_memory_fmt">记忆条目 %1$s 条</string>
+    <string name="fg_cat_chat_fmt">聊天原话 %1$s 条</string>
+    <string name="fg_cat_material_fmt">读到的材料 %1$s 份</string>
+    <string name="fg_sep_semi">；</string>
+    <string name="fg_sep_list">、</string>
+    <string name="fg_sentence_fmt">%1$s。</string>
+    <string name="fg_forgotten_fmt">已忘掉：%1$s。</string>
+    <string name="fg_cold_fmt">每日冷备最晚 %1$s 后不再保留。</string>
+    <string name="fg_block_fmt">以后也不再记关于「%1$s」的。</string>
+    <string name="fg_block_done_fmt">已经忘掉，以后也不再记关于「%1$s」的。</string>
+    <string name="fg_followups">目标、提醒或点子里还用到它，不会自动改。</string>
+    <string name="fg_quote_fmt">「%1$s」</string>
+    <string name="fg_expand_fmt">%1$s · 展开</string>
+    <string name="fg_collapse_fmt">%1$s · 收起</string>
+    <string name="fg_not_found_fmt">没找到和「%1$s」有关的内容。</string>
+    <string name="fg_too_broad">你具体想忘掉哪一件事？说清话题或一段经历，我再找相关内容。</string>
+    <string name="fg_forgetting">正在忘掉…</string>
+    <string name="fg_residue">已清理部分内容，还有地方提到它。</string>
+    <string name="fg_cancelled">没有忘</string>
+    <string name="fg_expired">已过期，要忘掉的话，请重新说一次。</string>
+    <string name="fg_failed">没忘成，再试一次</string>
+    <string name="fg_elsewhere">已在另一台设备处理</string>
+    <string name="fg_offline">连接断了，恢复后才能操作。</string>
+    <string name="fg_keep">不忘了</string>
+    <string name="fg_forget">忘掉</string>
+    <string name="fg_retry">重试</string>
+    <string name="fg_submit_failed">没能提交，请再试一次。</string>
+    <string name="fg_topics_title">不再记的话题</string>
+    <string name="fg_topics_note">你让我忘掉的话题。以后读到也不会记下来。解除后会重新开始记，已经忘掉的不会回来。</string>
+    <string name="fg_topics_empty">还没有。在聊天里说「忘掉……」时会加到这里。</string>
+    <string name="fg_topics_footer">只能解除，不能在这里新增。</string>
+    <string name="fg_topics_failed">没加载出来</string>
+    <string name="fg_topic_said_fmt">%1$s · %2$s说的</string>
+    <string name="fg_unblock">解除</string>
+    <string name="fg_unblocking">正在解除…</string>
+    <string name="fg_unblocked_fmt">已解除「%1$s」，以后又会记了。已经忘掉的不会回来。</string>
+    <string name="fg_unblock_failed">没能解除，请再试一次</string>
+    <string name="fg_undo_failed">没能撤掉，请再试一次</string>
+</resources>

@@ -1,0 +1,2 @@
+{"isError":false,"saved":[],"structured":null}
+{"ok":true,"shots":[{"id":"270:3377","name":"soul-avatar/avatar/model","children":28,"texts":16},{"id":"270:3576","name":"soul-avatar/avatar/params","children":48,"texts":40},{"id":"270:3642","name":"soul-avatar/avatar/tap","children":24,"texts":16}]}

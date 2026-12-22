@@ -1,0 +1,257 @@
+{
+  "catalog_id": "m-calendar-extract",
+  "display_name": "通知日程整理器",
+  "review_date": "2026-11-04",
+  "scope": "source_review_only",
+  "status": "historical_fixture_present_reuse_blocked_pending_rights_and_current_rerun",
+  "frozen_records_read": {
+    "directory": "~/Documents/familiar-capability-research/additional-review",
+    "files": [
+      "development-batches.json",
+      "phase1-skill-manifest.json",
+      "phase1-skill-contracts.json",
+      "phase1-prerequisites.json",
+      "phase1-display-names.json"
+    ],
+    "plans_read": [
+      "~/Documents/familiar-capability-research/PHASE1_PRODUCT_PLAN.md",
+      "~/Documents/familiar-capability-research/PHASE1_ENGINEERING_PLAN.md"
+    ],
+    "record_selector": "id=m-calendar-extract, development-batches.batches.生产力 contains m-calendar-extract",
+    "contract": "从通知和聊天提取事项并准备日程提醒；日期时区准确、改期不重复建事件、ICS 可导入、写入前可核对",
+    "file_sha256": {
+      "development-batches.json": "653268535a4818ed0efe9b1a4a4a2468fe835ed6c0154ea92bd8daecd33f4869",
+      "phase1-skill-manifest.json": "33a7980168625a373d6c9ad180f4d30494cb2b6f2087f010ee875c77aa51aeff",
+      "phase1-skill-contracts.json": "2d5af3f46ec8268297344d5eff55e21f9501965c47bfe0c01854d33ddf1f6478",
+      "phase1-prerequisites.json": "1dcb2bbed428adc5ebc8008f4c876df406c8ae7e033e4e6bd9fa0a1222cd96b5",
+      "phase1-display-names.json": "06490fd4280caa21a995abd78599c7e8727c334cd6fb683d654f1acd7defad4a"
+    },
+    "plan_sha256": {
+      "~/Documents/familiar-capability-research/PHASE1_PRODUCT_PLAN.md": "b01db654580663f23741bdb0c03dc0bf25aea72f8219fef83dec9abbe701ed40",
+      "~/Documents/familiar-capability-research/PHASE1_ENGINEERING_PLAN.md": "d85db04942d1bf6cc9b38356c926787ae309253496a778e0cd9d4b690597946e"
+    }
+  },
+  "facts": [
+    "历史材料实际落在 ~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-notices-to-calendar。目录存在；含历史输入、输出、run.md、verify.md、quality.md 和可重跑脚本。",
+    "输入由本机 _make_materials.py 生成；脚本头标注人物、学校、图书馆和日期安排全部虚构。群导出头则含 41 人群成员列表，虽标为虚构，公开前仍需按敏感个人信息和样本再分发权确认处理。",
+    "输入为班级群导出文本、两张活动海报、已有日历 ICS。已有输出为 6 项日程清单和 5 事件的新增 ICS；脚本仅标准库可生成，check 脚本校验重跑一致和提醒时刻。",
+    "历史 verify 记录称 19 条预期和 13 项质量标准通过；但未实际导入 Google/Apple 日历。它是 2026-11-01 的历史记录，不代表 Familiar 当前适配或本次运行。",
+    "旧 demo 目录有 .venv，不能整目录复制。脚本与输入/输出可分开引用，外来素材若后续复制，须放每项独立空 fixtures 目录，不能复用历史 .venv。",
+    "历史输入已存在不等于用户授权公开再分发。群文本、海报图像、ICS、输出中具体名称/活动及 GIF 权利均需分别核实。",
+    "预览脚本 make_preview.py 的 demo_frame 使用 Image.new/ImageDraw 绘画，make_demo 将 58 个静态绘制帧编码为 GIF。没有屏幕录制入口，故该历史 GIF 不能通过实录发布门。"
+  ],
+  "read_sources": [
+    {
+      "path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-notices-to-calendar/_make_materials.py",
+      "sha256": "730d247cd5d64a91c75105fb526f6e1015c7738c06c0da655dc99eb0e38e8d14",
+      "role": "sample provenance",
+      "reviewed_section": "头注及生成字段：虚构人物和组织、出题群组成员、消息生成逻辑"
+    },
+    {
+      "path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-notices-to-calendar/run.md",
+      "sha256": "bd7c7773f05aa9f9bda3b99163baa18258e384de93dc04db32d4a1cfe09d8a2b",
+      "role": "historical run record",
+      "reviewed_section": "运行环境、输入、命令、步骤、输出和限制"
+    },
+    {
+      "path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-notices-to-calendar/verify.md",
+      "sha256": "fc81d51ee30547eb7976e3577f47fbf7d283fef437a0ed442c5ada2dfc6dda54",
+      "role": "historical independent checks",
+      "reviewed_section": "来源行引用、提醒解析、重跑一致、未做日历导入验证"
+    },
+    {
+      "path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-notices-to-calendar/materials/班级群导出-1102至1108.txt",
+      "sha256": "7bd4a54c64ca263296461c3e41e12babc47d5c866b35eee66c814c847377082b",
+      "size_bytes": 10310,
+      "role": "input"
+    },
+    {
+      "path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-notices-to-calendar/materials/海报-亲子运动会.png",
+      "sha256": "a06377ada36914c17cded3e8c3825c7a9aabb0e8b29ecc89b98bd1b30a0164d2",
+      "size_bytes": 177974,
+      "role": "input"
+    },
+    {
+      "path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-notices-to-calendar/materials/海报-图书馆节气讲座.png",
+      "sha256": "16f268ec827c58ea998371e763fe0b216cea19a38299f0eb47e908c4d4c5ebc2",
+      "size_bytes": 171262,
+      "role": "input"
+    },
+    {
+      "path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-notices-to-calendar/materials/我的日程.ics",
+      "sha256": "6fb575853633215cbc3dfd37d3950c31195daa106489a7f669049cc140a63192",
+      "size_bytes": 1424,
+      "role": "input"
+    },
+    {
+      "path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-notices-to-calendar/output/日程清单.md",
+      "sha256": "37516b53e5f1a2af7093320132ae9427c16b9a3c56d42e20ceb33bd28fceca0b",
+      "size_bytes": 6762,
+      "role": "historical_reference_output_not_current_result"
+    },
+    {
+      "path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-notices-to-calendar/output/新增日程.ics",
+      "sha256": "50c6baa1c2e25a29ad67fed954bc1bf2bba98555354723abf0013af08fab22dc",
+      "size_bytes": 5041,
+      "role": "historical_reference_output_not_current_result"
+    },
+    {
+      "path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-notices-to-calendar/output/_scripts/build_ics.py",
+      "sha256": "86b3c984705c69c1d5a515f4a8d477d0f094114165e3f9be3aae866dc4591418",
+      "role": "reusable narrow script, only after porting parameters away from the historical fictional event data"
+    },
+    {
+      "path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-notices-to-calendar/output/_scripts/check_ics.py",
+      "sha256": "57e3ff180e37962d4c997732f40950f1f0a6747e4e12b4687371ab811f9bf0e9",
+      "role": "historical acceptance checker; hardcodes fixture dates, five events, and prior SHA1"
+    },
+    {
+      "path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-notices-to-calendar/preview/demo.gif",
+      "sha256": "ba0ee5eabaef9100493eed62c2aa61f52b87f3ab25818d781b2dfc11208e7bae",
+      "role": "historical generated animation, not continuous actual execution recording"
+    },
+    {
+      "path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-notices-to-calendar/output/_scripts/make_preview.py",
+      "sha256": "eeddc86fabfeb2793f0138c0c8d835830a0f9034d4c209358f3f68fff9f756e5",
+      "role": "reviewed preview generation mechanics: Pillow draws frames and ffmpeg encodes demo.gif, not screen capture"
+    },
+    {
+      "path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-notices-to-calendar/materials/vendor/OFL-NotoSansCJK.txt",
+      "sha256": "6a73f9541c2de74158c0e7cf6b0a58ef774f5a780bf191f2d7ec9cc53efe2bf2",
+      "role": "full OFL 1.1 text read, no per-font copyright header present in this text"
+    },
+    {
+      "path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-notices-to-calendar/entry.json",
+      "sha256": "0fc02246a11a0f5e9b0a83a64878d894d368a2e73897f7c4a6ae4564fe4ec70b",
+      "role": "historical full skill instructions and exact prompt/expected records, reviewed"
+    },
+    {
+      "path": "~/Documents/pam-wt-inspiration/inspiration/catalog/_backlog/sc-life.json",
+      "sha256": "5cef1ee6b5ebfcb9df65677292acf37987d2e80295fa0df82905aa1226293da7",
+      "record": "sc-chat-to-reminders",
+      "role": "original backlog record, read as structured JSON"
+    },
+    {
+      "path": "~/Downloads/场景演示视频/工程师.mp4",
+      "sha256": "1d6771a30236f5373f2a1a3ae74a17edd8dea8abe7f74d5d5882c7333074fc6c",
+      "size_bytes": 133488971,
+      "role": "story reference only, full-file hash and existence checked, no frame inspection"
+    }
+  ],
+  "licenses": {
+    "code": {
+      "status": "not_individually_established",
+      "evidence": "Historical script files contain no reviewed adjacent license evidence in this source review. Authorship/proprietary rights remain with source owner; do not infer open-source redistribution permission from local possession."
+    },
+    "fonts": {
+      "status": "OFL_1_1_text_reviewed_copyright_metadata_still_to_check",
+      "evidence_path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-notices-to-calendar/materials/vendor/OFL-NotoSansCJK.txt",
+      "evidence_sha256": "6a73f9541c2de74158c0e7cf6b0a58ef774f5a780bf191f2d7ec9cc53efe2bf2",
+      "exact_evidence": [
+        "SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007",
+        "Neither the Font Software nor any of its individual components ... may be sold by itself.",
+        "each copy contains the above copyright notice and this license."
+      ],
+      "scope": "允许按条款嵌入/打包字体，但本地文本缺具体字体版权头，子集字体的 copyright/Reserved Font Name 元数据仍待核。字体许可不授予海报内容、群文本或 GIF 的再分发权。"
+    },
+    "fixture_materials": {
+      "status": "unknown",
+      "evidence": "_make_materials.py says content is fictional, but no explicit grant covering public download/republication of group transcript, generated poster artwork, calendar data, and derived output was reviewed. Do not publish unchanged on that statement alone."
+    },
+    "recording": {
+      "status": "unknown",
+      "evidence": "Historical run.md describes script and generated outputs, not an approved current Familiar continuous screen recording. Existing GIF not used as proof."
+    }
+  },
+  "actual_input_files": [
+    {
+      "path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-notices-to-calendar/materials/班级群导出-1102至1108.txt",
+      "per_contract_role": "notice/chat input",
+      "known_content": "160 generated chat messages covering 2026-11-02 to 2026-11-08; contains announcement, date ambiguity/resolution, irrelevant chat and one already-completed deadline"
+    },
+    {
+      "path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-notices-to-calendar/materials/海报-亲子运动会.png",
+      "per_contract_role": "notice image input",
+      "known_content": "event date/time/place, entry requirements and supplies; visible QR marked illustrative"
+    },
+    {
+      "path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-notices-to-calendar/materials/海报-图书馆节气讲座.png",
+      "per_contract_role": "notice image input",
+      "known_content": "event, booking start, age/capacity, venue and late-arrival terms"
+    },
+    {
+      "path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-notices-to-calendar/materials/我的日程.ics",
+      "per_contract_role": "read-only existing calendar for duplicate/conflict detection",
+      "known_content": "contains the deadline already completed, piano lesson and business trip conflict; synthetic names use linxia.example"
+    }
+  ],
+  "source_hashes": {
+    "run_md_sha256": "bd7c7773f05aa9f9bda3b99163baa18258e384de93dc04db32d4a1cfe09d8a2b",
+    "verify_md_sha256": "fc81d51ee30547eb7976e3577f47fbf7d283fef437a0ed442c5ada2dfc6dda54",
+    "generator_script_sha256": "86b3c984705c69c1d5a515f4a8d477d0f094114165e3f9be3aae866dc4591418",
+    "checker_script_sha256": "57e3ff180e37962d4c997732f40950f1f0a6747e4e12b4687371ab811f9bf0e9"
+  },
+  "permission_and_distribution": {
+    "method_reference": "Internal method reference is supported by the local recorded workflow; do not copy whole demo directory or embedded venv.",
+    "input_and_output_distribution": "Not cleared. Require material-by-material creator/owner permission for external downloads and public display, plus privacy review even for synthetic-looking data.",
+    "assets": "Do not ship screenshots, fonts, GIF, or posters until their separate license and redistribution scope are documented.",
+    "old_output": "Can serve as historical comparison only; never claim as the current skill output."
+  },
+  "production_reuse": {
+    "exact_reusable_path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-notices-to-calendar/output/_scripts/build_ics.py",
+    "method": "Port only the RFC5545 escaping, UTF-8 byte folding, stable UID and explicit timezone event construction. Replace fixed EVENTS and DTSTAMP with validated inputs; do not reuse fictional event records or hardcoded checker expectations as general behavior.",
+    "parameters": {
+      "input_notice_files": "per-run explicit file paths",
+      "existing_calendar_ics": "read-only",
+      "current_local_datetime": "explicit timestamp with IANA timezone",
+      "reminder_policy": "explicit preference, otherwise draft without external calendar writes",
+      "output_directory": "per-run empty output path"
+    },
+    "validation": "Run generated independent parser/checker against input-linked dates, timezone and source quotations; assert duplicate event not re-added, ICS CRLF/folding and import structure. Test with a parser or an authorized disposable calendar account only after permissions are available.",
+    "suggested_command_not_run": "python3 -I <adapted-checker.py> --materials <fixture-copy-dir> --out <new-run-output-dir>",
+    "do_not_run_historical_command": "Original run command writes into old source tree and uses frozen fixture-specific expectations; it was inspected only, not executed.",
+    "historical_fixture_parameters": {
+      "now": "2026-11-08T20:40:00+08:00",
+      "timezone": "Asia/Shanghai",
+      "authoritative_senders": [
+        "王老师",
+        "周老师",
+        "李老师"
+      ],
+      "scope": "老师原话与两张海报，家长猜测以老师原话为准",
+      "reminders": "前一晚20:00、出门前、预约开放时刻",
+      "expected": "6项清单、5个新增VEVENT、7个VALARM，已办报名不重复，家长会与出差冲突"
+    }
+  },
+  "gaps": [
+    {
+      "type": "rights",
+      "detail": "No explicit public redistribution grant documented for each historical material and output."
+    },
+    {
+      "type": "privacy",
+      "detail": "Fixture claims wholly fictional content, but participant list and contextual event facts require specific external-use review and de-identification."
+    },
+    {
+      "type": "validation",
+      "detail": "Historical tests do not prove import compatibility in Google/Apple Calendar or current Familiar path."
+    },
+    {
+      "type": "recording",
+      "detail": "No proof current GIF corresponds to actual Familiar run; no new run or recording in this review."
+    },
+    {
+      "type": "historical_timestamp_discrepancy",
+      "detail": "run.md 称本机录制日期2026-11-01，但 fixture 当前日期为2026-11-08，只有历史作者自报，没有当前真实运行时间链，不能以该日期作为新实录时间。"
+    }
+  ],
+  "performed_actions": {
+    "external_write": false,
+    "calendar_write": false,
+    "dependency_install": false,
+    "new_fixture_created": false,
+    "business_run": false,
+    "gif_created": false,
+    "git_commit": false
+  }
+}

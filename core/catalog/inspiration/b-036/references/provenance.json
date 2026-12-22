@@ -1,0 +1,63 @@
+{
+  "inspected_at": "2026-11-03T20:42:55.281260+00:00",
+  "sources": [
+    {
+      "source": "file://~/Desktop/pitch/2026-08-13_%E9%A3%9E%E4%B9%A6%E5%B7%AE%E6%97%85%E6%8A%A5%E9%94%80_AgentComputer%E7%9F%AD%E7%89%87_v1.0/README.md",
+      "exists": true,
+      "license": "unknown",
+      "public": false,
+      "copied_as_fixture": false,
+      "adaptation": "Original instructions and minimal read-only adapters. No source code or media copied.",
+      "sha256": "84a310fbb2075f34e2056b92ceca582202a0b67d0ec501537c9a1f641f391c87",
+      "bytes": 1620
+    },
+    {
+      "source": "file://~/Desktop/pitch/2026-08-13_%E9%A3%9E%E4%B9%A6%E5%B7%AE%E6%97%85%E6%8A%A5%E9%94%80_AgentComputer%E7%9F%AD%E7%89%87_v1.0/production/composition/package.json",
+      "exists": true,
+      "license": "unknown",
+      "public": false,
+      "copied_as_fixture": false,
+      "adaptation": "Original instructions and minimal read-only adapters. No source code or media copied.",
+      "sha256": "9e6bf9053a1c0a7752cb8c03248d8db600e929f48039e8c470673de8f32ca50e",
+      "bytes": 319
+    },
+    {
+      "source": "file://~/Desktop/pitch/2026-08-13_%E9%A3%9E%E4%B9%A6%E5%B7%AE%E6%97%85%E6%8A%A5%E9%94%80_AgentComputer%E7%9F%AD%E7%89%87_v1.0/production/composition/hyperframes.json",
+      "exists": true,
+      "license": "unknown",
+      "public": false,
+      "copied_as_fixture": false,
+      "adaptation": "Original instructions and minimal read-only adapters. No source code or media copied.",
+      "sha256": "ae95461d4198cd55dc6ef5e726099f555c6773751da22500cc5f6a7a0df94515",
+      "bytes": 326
+    },
+    {
+      "source": "file://~/Desktop/pitch/2026-08-13_%E9%A3%9E%E4%B9%A6%E5%B7%AE%E6%97%85%E6%8A%A5%E9%94%80_AgentComputer%E7%9F%AD%E7%89%87_v1.0/production/composition/index.html",
+      "exists": true,
+      "license": "unknown",
+      "public": false,
+      "copied_as_fixture": false,
+      "adaptation": "Original instructions and minimal read-only adapters. No source code or media copied.",
+      "sha256": "4368b46f9d34b150f061fe3a3b100ebfbbd24df417110d83eca4caed8d743f41",
+      "bytes": 14799
+    },
+    {
+      "source": "file://~/.claude/skills/hyperframes/references/routes/product-launch-video.md",
+      "exists": true,
+      "license": "unknown",
+      "public": false,
+      "copied_as_fixture": false,
+      "adaptation": "Original instructions and minimal read-only adapters. No source code or media copied.",
+      "sha256": "ed2cba0be42a1e34361f65f7c633110935ef53c47933584e7b9ffc2ff07c366f",
+      "bytes": 2006
+    }
+  ],
+  "public_assets": [],
+  "license_boundary": "No explicit grant for public redistribution was verified. Do not infer license from local existence or public availability.",
+  "additional_source_gap": {
+    "source": "file://~/Desktop/pitch/2026-09-16_AgentComputer_%E5%AE%A3%E4%BC%A0%E7%89%87_v1.0",
+    "exists": true,
+    "files_present": false,
+    "note": "Directory was listed and empty; no usable project there."
+  }
+}

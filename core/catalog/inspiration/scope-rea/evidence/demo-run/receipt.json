@@ -1,0 +1,19 @@
+{
+ "catalog_id": "scope-rea",
+ "run_id": "insrun_11c8a79994ec",
+ "session_id": "ses_9c7e0caee918",
+ "status": "succeeded",
+ "error": null,
+ "outputs": [
+  "REA Static Analysis scope-rea code-split checkout chain"
+ ],
+ "acceptance_exit": 0,
+ "acceptance": "Validating outputs in: ~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration/scope-rea/evidence/demo-run/outputs\n\n\n--- Checking artifact structure ---\n✓ PASS: Found 1 artifact file(s)\n✓ PASS: Artifact has field: type\n✓ PASS: Artifact has field: metadata\n✓ PASS: Evidence ID present: ev_e7b6ac2d967b3e8a9...\n✓ PASS: Application graph ID present: jag_70bdfc4191529b1e...\n✓ PASS: Parsed 3 JavaScript files (≥3)\n✓ PASS: Has 6 findings\n\n--- Checking source file hashes ---\n✓ PASS: entry.mjs hash matches: c620a046f32bf85c...\n✓ PASS: checkout.mjs hash matches: 1628ec7cfa4d4530...\n✓ PASS: shared.mjs hash matches: 3f57ad7060ec8ad2...\n\n--- Checking static analysis claims ---\n✓ PASS: art_c7123cf22c9d-rea-static-analysis-scope-rea-code-split.json correctly claims runtime_observed: false\n✓ PASS: art_c7123cf22c9d-rea-static-analysis-scope-rea-code-split.json correctly claims target_executed: false\n✓ PASS: Checked 1 output files for static analysis claims\n\n--- Checking line citations ---\n✓ PASS: Found file and line citations in JSON analysis output\n\n============================================================\n✓ ALL CHECKS PASSED",
+ "seconds": 1680,
+ "core_data_dir": "/tmp/pam-insp-scope-rea",
+ "model": "qwen3.8-flash-next-gyro-gyro-s",
+ "media": {
+  "duration_s": 1503.5,
+  "gif_speed": 37.59
+ }
+}

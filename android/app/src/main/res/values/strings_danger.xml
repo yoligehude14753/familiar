@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 危险命令确认卡、通知、权限页「危险命令的类」（T-041）；两个渠道同一组名字 -->
+<resources>
+    <string name="dg_title">危险命令 · 执行前需要你确认</string>
+    <string name="dg_where_fmt">设备：%1$s · 在 %2$s 中</string>
+    <string name="dg_where_dev_fmt">设备：%1$s</string>
+    <string name="dg_where_cwd_fmt">在 %1$s 中</string>
+    <string name="dg_full_cmd">完整命令</string>
+    <string name="dg_expand">展开完整命令</string>
+    <string name="dg_collapse">收起</string>
+    <string name="dg_reason_fmt">%1$s：%2$s</string>
+    <string name="dg_offline">设备离线，不能执行。</string>
+    <string name="dg_granted_fmt">以后%1$s不用问</string>
+    <string name="dg_sep">、</string>
+    <string name="dg_granted_sub">所有设备生效，可在权限页撤掉。</string>
+    <string name="dg_denied">已拒绝，没有执行</string>
+    <string name="dg_expired_fmt">已过期，没有执行。需要的话让 %1$s 再试一次。</string>
+    <string name="dg_ran_fmt">已执行 · %1$s</string>
+    <string name="dg_ran">已执行</string>
+    <string name="dg_running_fmt">已批准 · 正在执行 · %1$s</string>
+    <string name="dg_running">已批准 · 正在执行</string>
+    <string name="dg_notif_act">运行危险命令</string>
+    <string name="dg_notif_device">设备</string>
+    <string name="dg_notif_command">命令</string>
+    <string name="dg_notif_open">点开看完整命令后再批</string>
+    <string name="dg_perm_section">危险命令的类</string>
+    <string name="dg_perm_desc">在危险命令卡上点过「这一类以后不用问」的，所有设备上都直接执行。撤掉后，下次会重新问你。</string>
+    <string name="dg_perm_row_fmt">%1$s · 以后不用问</string>
+    <string name="dg_perm_revoke">撤掉</string>
+    <string name="dg_perm_revoke_cd_fmt">撤掉「%1$s」</string>
+    <string name="dg_perm_saved_fmt">%1$s记下</string>
+    <string name="dg_perm_from_card">在审批卡上点的</string>
+    <string name="dg_perm_from_chat">在聊天里说的</string>
+    <string name="dg_perm_revoke_failed">没能撤掉，请再试一次</string>
+</resources>

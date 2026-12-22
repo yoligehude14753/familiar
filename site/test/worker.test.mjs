@@ -1,0 +1,200 @@
+// 干什么：公开站点 Worker（site/worker.js）的路由——只有 Core 的路径转源站，别的回 404 页（带下载页链接），/app 跳网页版，安装包回源不缓存；
+//         另外核对站点自己的页面内容（隐私页可达、页脚有入口、术语统一）。
+// 怎么跑（仓库根）：node --test site/test/worker.test.mjs（core/tests/test_site_worker.py 也会跑它）。不联网、不连 Core。
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import worker, { isImmutableInstaller, isInstaller, routeOf } from '../worker.js'
+
+// 站点自己的页面（public/ 下），用来核页面内容：隐私页可达、页脚有入口、术语统一
+const page = (name) => readFileSync(new URL(`../public/${name}`, import.meta.url), 'utf8')
+const annualViewer = readFileSync(new URL('../../web/annual-report-viewer.html', import.meta.url), 'utf8')
+const annualViewerScript = readFileSync(new URL('../../web/src/annual-report-viewer.ts', import.meta.url), 'utf8')
+
+test('routeOf — Core 的路径：接口、网页版入口及其资源、安装脚本、灵感页', () => {
+  for (const p of ['/v1/health', '/v1/ws', '/v1/auth/login_request', '/v1/app/android-cn.apk', '/', '/index.html', '/assets/index-abc.js', '/mili/00-white/00-idle.webp', '/mili/swatch/05-stars.webp', '/mili/icon.png', '/sw.js', '/version.json', '/install', '/inspiration', '/inspiration/x.html', '/annual-report-viewer.html']) {
+    assert.equal(routeOf(p), 'core', p)
+  }
+})
+
+test('routeOf — 公开公网年报 URL uses Core’s existing HTTP share route', () => {
+  assert.equal(routeOf('/v1/shared/one-time-capability'), 'core')
+})
+
+test('routeOf — 站点自己的页面', () => {
+  for (const p of ['/download', '/download/ai-join.md', '/s', '/s/FAMILIAR-X', '/hosting', '/privacy', '/_site/site.js', '/.well-known/assetlinks.json']) assert.equal(routeOf(p), 'site', p)
+})
+
+test('routeOf — 别的都不转 Core：不再落到网页版的 SPA 回退', () => {
+  for (const p of ['/admin', '/chat', '/v1', '/assets', '/mili', '/military/', '/installer', '/inspirationx', '/.env', '/wp-login.php', '/sw.js.map', '/download.html.bak',
+    '/annual-report-viewer.html/', '/annual-report-viewer.html/x', '/annual-report-viewer', '/ANNUAL-REPORT-VIEWER.HTML', '/x/annual-report-viewer.html']) assert.equal(routeOf(p), 'none', p)
+  assert.equal(routeOf('/app'), 'app'); assert.equal(routeOf('/app/'), 'app'); assert.equal(routeOf('/app/x'), 'app')
+})
+
+test('年报查看器 — 仅允许报告脚本运行在不透明源沙箱，不合成下载，官网入口按报告语言给', () => {
+  assert.match(annualViewer, /sandbox="allow-scripts"/)
+  assert.doesNotMatch(annualViewer, /allow-downloads/)
+  assert.doesNotMatch(annualViewer, /allow-same-origin/)
+  assert.match(annualViewer, /script-src 'self'/)
+  assert.match(annualViewer, /id="download-app"/)
+  assert.doesNotMatch(annualViewer, /id="download-entry"/)
+  assert.doesNotMatch(annualViewer, /\sdownload(?=\s|>|=)/) // 外层没有 <a download> 合成下载
+  assert.doesNotMatch(annualViewer, /script-src[^;]*(?:https:|blob:|data:)/)
+  assert.match(annualViewerScript, /script-src \\'unsafe-inline\\'/)
+  assert.match(annualViewerScript, /connect-src \\'none\\'/)
+  assert.match(annualViewerScript, /event\.source !== reportFrame\.contentWindow/)
+  assert.match(annualViewerScript, /annual-report-png/)
+  assert.match(annualViewerScript, /长按或右键/)
+  assert.doesNotMatch(annualViewerScript, /URL\.createObjectURL|\.download\s*=\s*|new Blob\(/) // 走报告里的「长按/右键保存原图」面板
+  assert.match(annualViewerScript, /target\.searchParams\.set\('lang', english \? 'en' : 'zh'\)/)
+  assert.match(annualViewerScript, /downloadApp\.hidden = false/)
+})
+
+test('isInstaller — 只有 /v1/app/<file>，不含 manifest 和更深的路径', () => {
+  assert.equal(isInstaller('/v1/app/android-cn.apk'), true)
+  assert.equal(isInstaller('/v1/app/macos-zh.zip'), true)
+  assert.equal(isInstaller('/v1/app/manifest'), false)
+  assert.equal(isInstaller('/v1/app/asr-models/zh.json'), false)
+  assert.equal(isInstaller('/v1/health'), false)
+  assert.equal(isInstaller('/v1/app/i/0123456789abcdef/windows-zh.exe'), false)
+})
+
+test('isImmutableInstaller — 只认 /v1/app/i/<16 位小写十六进制>/<安装包>', () => {
+  assert.equal(isImmutableInstaller('/v1/app/i/0123456789abcdef/windows-zh.exe'), true)
+  assert.equal(isImmutableInstaller('/v1/app/i/0123456789abcdef/android-cn.apk'), true)
+  assert.equal(isImmutableInstaller('/v1/app/i/0123456789abcdef/ios-control.ipa'), true)
+  assert.equal(isImmutableInstaller('/v1/app/i/0123456789ABCDEF/macos-zh.zip'), false)
+  assert.equal(isImmutableInstaller('/v1/app/i/0123456789abcde/macos-zh.zip'), false)
+  assert.equal(isImmutableInstaller('/v1/app/i/0123456789abcdef/ota-manifest.json'), false)
+  assert.equal(isImmutableInstaller('/v1/app/android-cn.apk'), false)
+})
+
+const env = {
+  ASSETS: {
+    async fetch(req) {
+      const p = new URL(req.url).pathname
+      if (p === '/404.html') return new Response('<a href="/download">下载页</a>', { status: 200 })
+      if (p === '/download') return new Response('download', { status: 200 })
+      return new Response('nope', { status: 404 })
+    },
+  },
+}
+
+test('fetch — 未知路径回 404 页（带下载页链接），不请求源站', async () => {
+  const seen = []
+  const orig = globalThis.fetch
+  globalThis.fetch = async (r) => { seen.push(r.url); return new Response('core') }
+  try {
+    const r = await worker.fetch(new Request('https://site.example/chat'), env)
+    assert.equal(r.status, 404)
+    assert.match(await r.text(), /href="\/download"/)
+    const m = await worker.fetch(new Request('https://site.example/download/nothing-here'), env)
+    assert.equal(m.status, 404)
+    for (const p of ['/annual-report-viewer.html/', '/annual-report-viewer.html/x', '/annual-report-viewer', '/ANNUAL-REPORT-VIEWER.HTML']) {
+      const n = await worker.fetch(new Request(`https://site.example${p}`), env)
+      assert.equal(n.status, 404, p) // 只转发精确的 /annual-report-viewer.html
+    }
+    assert.deepEqual(seen, [])
+  } finally { globalThis.fetch = orig }
+})
+
+test('fetch — Core 路径转源站；只有内容寻址安装包开边缘缓存；/app 302 到根路径并保留 query', async () => {
+  const seen = []
+  const orig = globalThis.fetch
+  globalThis.fetch = async (r, init) => { seen.push([new URL(r.url).pathname, init?.cf?.cacheTtl, init?.cf?.cacheEverything]); return new Response('core') }
+  try {
+    assert.equal(await (await worker.fetch(new Request('https://site.example/v1/health'), env)).text(), 'core')
+    await worker.fetch(new Request('https://site.example/v1/app/android-cn.apk?v=1'), env)
+    await worker.fetch(new Request('https://site.example/v1/app/i/0123456789abcdef/android-cn.apk'), env)
+    await worker.fetch(new Request('https://site.example/'), env)
+    assert.deepEqual(seen, [['/v1/health', undefined, undefined], ['/v1/app/android-cn.apk', undefined, undefined],
+      ['/v1/app/i/0123456789abcdef/android-cn.apk', undefined, true], ['/', undefined, undefined]])
+    const a = await worker.fetch(new Request('https://site.example/app?lang=en'), env)
+    assert.equal(a.status, 302)
+    assert.equal(a.headers.get('Location'), 'https://site.example/?lang=en')
+  } finally { globalThis.fetch = orig }
+})
+
+test('fetch — 年报查看页转 Core 并带隔离入口所需的安全响应头', async () => {
+  const orig = globalThis.fetch
+  const seen = []
+  // Core 就算回了宽松/陈旧的头，Worker 也必须用固定策略覆盖（含缓存与 Referer）
+  globalThis.fetch = async (r) => {
+    seen.push(new URL(r.url).pathname)
+    return new Response('<!doctype html><title>Annual report</title>', {
+      status: 200,
+      headers: {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Content-Security-Policy': "default-src * 'unsafe-inline' 'unsafe-eval'",
+        'Referrer-Policy': 'unsafe-url',
+        'X-Content-Type-Options': 'sniff',
+        'Cache-Control': 'public, max-age=3600',
+      },
+    })
+  }
+  try {
+    const r = await worker.fetch(new Request('https://site.example/annual-report-viewer.html'), env)
+    assert.equal(r.status, 200)
+    assert.deepEqual(seen, ['/annual-report-viewer.html'])
+    assert.equal(r.headers.get('Content-Type'), 'text/html; charset=utf-8')
+    const csp = r.headers.get('Content-Security-Policy') ?? ''
+    assert.match(csp, /default-src 'none'/)
+    assert.match(csp, /frame-ancestors 'none'/)
+    assert.match(csp, /script-src 'self'/)
+    // The report is rendered in a script-enabled opaque-origin iframe. Its
+    // inline painter inherits the outer policy container, so inline script is
+    // limited to this dedicated page while external script origins stay off.
+    assert.match(csp, /script-src 'self' 'unsafe-inline'/)
+    assert.doesNotMatch(csp, /script-src[^;]*(?:https:|blob:|data:)/)
+    assert.doesNotMatch(csp, /unsafe-eval|default-src \*/)
+    assert.equal(r.headers.get('Referrer-Policy'), 'no-referrer')
+    assert.equal(r.headers.get('X-Content-Type-Options'), 'nosniff')
+    assert.equal(r.headers.get('Cache-Control'), 'no-store')
+  } finally { globalThis.fetch = orig }
+})
+
+test('fetch — 安装包和 manifest 的缓存头照 Core 原样回给客户端：旧地址 no-store、内容寻址长缓存、manifest 不缓存', async () => {
+  const core = {
+    '/v1/app/windows-zh.exe': 'no-store',
+    '/v1/app/i/0123456789abcdef/windows-zh.exe': 'public, max-age=31536000, immutable',
+    '/v1/app/manifest': 'no-cache',
+  }
+  const orig = globalThis.fetch
+  globalThis.fetch = async (r) => new Response('x', { headers: { 'Cache-Control': core[new URL(r.url).pathname] } })
+  try {
+    for (const [path, cc] of Object.entries(core)) {
+      const r = await worker.fetch(new Request(`https://site.example${path}?platform=windows&channel=zh`), env)
+      assert.equal(r.headers.get('Cache-Control'), cc, path)
+    }
+    globalThis.fetch = async () => new Response('x')  // Core 没给缓存头：旧地址仍按 no-store
+    assert.equal((await worker.fetch(new Request('https://site.example/v1/app/android-cn.apk'), env)).headers.get('Cache-Control'), 'no-store')
+  } finally { globalThis.fetch = orig }
+})
+
+test('fetch — /privacy 走静态资源（隐私政策是站点自己的页面），不转 Core', async () => {
+  const seen = []
+  const orig = globalThis.fetch
+  globalThis.fetch = async (r) => { seen.push(new URL(r.url).pathname); return new Response('core') }
+  try {
+    const e = { ASSETS: { fetch: async (req) => (new URL(req.url).pathname === '/privacy' ? new Response('privacy', { status: 200 }) : new Response('nope', { status: 404 })) } }
+    const r = await worker.fetch(new Request('https://site.example/privacy'), e)
+    assert.equal(r.status, 200)
+    assert.equal(await r.text(), 'privacy')
+    assert.deepEqual(seen, [])   // 没有回源
+  } finally { globalThis.fetch = orig }
+})
+
+test('privacy.html — 可从 /privacy 打开，页脚有入口，正文没有【待定】/[TBD] 审稿标记', () => {
+  const privacy = page('privacy.html')
+  assert.equal(/【待定】|\[TBD/.test(privacy), false, '隐私页不该留内部审稿标记')
+  assert.match(privacy, /TestFlight 旧包/)   // 口径：iPhone 用网页版；装过 TestFlight 旧包的权限说明看安装文档
+  assert.match(privacy, /安装文档/)
+  for (const name of ['download.html', '404.html']) assert.match(page(name), /href="\/privacy"/, `${name} 页脚要有「隐私」入口`)
+})
+
+test('站点术语：统一说「加入链接」，没有「接入链接」', () => {
+  for (const name of ['download.html', 'download/ai-join.md', 'download/ai-server.md']) {
+    assert.equal(page(name).includes('接入链接'), false, name)
+    assert.equal(page(name).includes('加入链接'), true, name)
+  }
+})

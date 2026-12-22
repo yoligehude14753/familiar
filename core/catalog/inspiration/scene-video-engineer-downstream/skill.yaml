@@ -1,0 +1,5 @@
+name: inspiration_scene_video_engineer_downstream
+title: 工程变更追踪器
+description: 根据已核实的工程依赖边列出变更影响候选并保留未知项
+category: Work and knowledge
+include_in_prompt: false

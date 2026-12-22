@@ -1,0 +1,34 @@
+# 运行环境管理的参数（docs/design/runtime-environment.md §9）。M60 删掉了「步骤开关」（登记、对账、池、嵌套校验、运行中心栏、租约心跳、变量归并……一律在线），
+# 这里只剩参数和三个仍留着的开关：reconcile.reap（默认开）、lease.reap（默认关）、workflow.sandbox（默认关），原因写在各自上面。
+# 代码读法：pam.runtime.conf.value("reconcile.reap", True)（内部走 pam.design.policy("runtime")，用到时现取，改了很快生效）。
+# 热改：<数据目录>/design/policies/runtime.toml 只写要改的键。登记表放 kv（键 runtime.registry），审计放追加文件 <数据目录>/runtime/audit.jsonl：卸载按「数据」一步整个目录删除，不留残表。
+
+[reconcile]
+# 启动对账自动收：只收「登记过、不是本次启动登记的、进程起来时间对得上」的；没登记的只报告，绝不动用户自己的进程。
+# 默认开：它替掉了旧的 procs.reap（启动时收上个进程被硬杀留下的后台命令孤儿），关掉就没有人收孤儿了。
+reap = true
+
+[browser_pool]
+# 0 = 按主机推算：min(虚拟显示槽位 64, 内存总量 ÷ [browser] memory_max)，内存读不到就只看槽位。配置表 PAM_BROWSER_WINDOWS_MAX 写了就以它为准。
+max_windows = 0
+# 排队最久等多少秒，到点报「浏览器窗口排队太久」；排队中被取消 / 停止会当场出队。0 = 一直等到被取消。
+queue_timeout_s = 1800
+
+[nesting]
+# 里层限额比外层宽时怎么办：clamp = 取两者较小的并如实报告；refuse = 拒绝启动并写明原因。
+on_violation = "clamp"
+# 限额探测要不要真起一个一次性的 systemd 单元试一下；false 时只读 cgroup 文件判断。
+probe_spawn = false
+
+[workflow]
+# 工作流脚本子进程进命令沙箱（§13 拍板）。默认关；开了以后脚本子进程和 exec 命令同一个标准（bwrap / sandbox-exec，只写工作区和临时目录）。
+# 注意：只在单元测试里验证了命令行的拼法，没有在真实 bwrap / sandbox-exec 下跑过完整工作流——打开前先在一台测试机上实跑一次。
+sandbox = false
+
+[lease]
+# 登记的环境按 heartbeat_s 报心跳，连续两次没报判 lost（登记里拿掉并给 owner 发 lease.lost；owner 的状态不动）。
+# 本机起的命令 / 浏览器窗口由 Core 侧按进程还在不在代报；手机、云电脑这类远端环境自己调 runtime.beat。
+# reap：判 lost 时进程其实还在（心跳停了但进程没退）：true = 按「登记过 + 起来时间对得上」收掉；false = 只拿掉登记并告警。默认关：这一条从没在线上开过。
+reap = false
+# 心跳间隔（秒）。判 lost 的线是 2 × 间隔。
+heartbeat_s = 30

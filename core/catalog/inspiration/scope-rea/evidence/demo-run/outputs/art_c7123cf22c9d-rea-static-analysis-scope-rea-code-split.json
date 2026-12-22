@@ -1,0 +1,101 @@
+{
+  "type": "REA Static Analysis",
+  "schema_version": 1,
+  "metadata": {
+    "evidence_id": "ev_e7b6ac2d967b3e8a95a7465495763638ec3b14240678eaead98539c3b958cf0c",
+    "application_graph_id": "jag_70bdfc4191529b1ea6579b6dee3b295ee3d738c0bfcf9b103003e4b44dd1a74f",
+    "root_artifact_sha256": "252f847fc86ebd4ae6873a67f8c5e26150c0eec9208e5b12dcf800a2f98ce3fd",
+    "analysis_mode": "static_source_text_only",
+    "runtime_observed": false,
+    "target_executed": false,
+    "fixture_ready": false,
+    "source_code_license": {
+      "spdx": "MIT",
+      "copyright": "Copyright (c) 2026 morluto",
+      "notice_path": "fixtures/upstream-javascript-recovery/LICENSE",
+      "quote": "The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software."
+    },
+    "statistics": {
+      "relevant_files": 3,
+      "text_bytes_read": 675,
+      "parsed_javascript_files": 3,
+      "skipped_javascript_files": 0,
+      "parse_failures": 0,
+      "visited_ast_nodes": 146,
+      "findings": 6,
+      "modules": 0
+    },
+    "limitations": [
+      "仅静态源码文本分析",
+      "无 JavaScript 目标执行，禁止执行目标代码",
+      "无编译目标、无运行观察",
+      "运行时分支与副作用未证明",
+      "本地核验不代表 Familiar inspiration demo 通过"
+    ]
+  },
+  "files": [
+    {
+      "file": "scripts/fixtures/javascript-recovery/code-split/entry.mjs",
+      "sha256": "c620a046f32bf85c0c8df9ec97b764bf4b1c6ca9e7d4a4c231a71bc0141202d0",
+      "attachment": "uploads/inspiration/upl_123a2b9ec5de-entry.mjs"
+    },
+    {
+      "file": "scripts/fixtures/javascript-recovery/code-split/checkout.mjs",
+      "sha256": "1628ec7cfa4d4530cd8bc0fadf8fc075303bfe193e94158f5f564296916008f8",
+      "attachment": "uploads/inspiration/upl_af9dc1f0cb75-checkout.mjs"
+    },
+    {
+      "file": "scripts/fixtures/javascript-recovery/code-split/shared.mjs",
+      "sha256": "3f57ad7060ec8ad2143bd28671f1347e44ee0a6ab5f3eeeb2d87294b313e33fa",
+      "attachment": "uploads/inspiration/upl_bee5edb39959-shared.mjs"
+    }
+  ],
+  "evidence": [
+    {
+      "id": "ev_entry1_shared_formatPrice",
+      "file": "scripts/fixtures/javascript-recovery/code-split/entry.mjs",
+      "line": 1,
+      "kind": "static_import_edge",
+      "detail": "静态文本级导入边：entry.mjs:1 从 ./shared.mjs 导入 formatPrice（附件 upl_123a2b9ec5de-entry.mjs）"
+    },
+    {
+      "id": "ev_entry3_dynamic_checkout",
+      "file": "scripts/fixtures/javascript-recovery/code-split/entry.mjs",
+      "line": 3,
+      "kind": "static_dynamic_import_edge",
+      "detail": "静态文本级动态导入边：entry.mjs:3 import(\"./checkout.mjs\")，then 解构 checkout 并以 [1,2] 调用（附件 upl_123a2b9ec5de-entry.mjs）"
+    },
+    {
+      "id": "ev_checkout35_cart_total_tax",
+      "file": "scripts/fixtures/javascript-recovery/code-split/checkout.mjs",
+      "line": 3,
+      "line_range": [
+        3,
+        5
+      ],
+      "kind": "static_call_chain",
+      "detail": "静态推断：checkout(prices) 第3行 new Cart()，第4行 forEach 调 cart.add(price)，第5行 return formatPrice(cart.total() * (1 + TAX_RATE))（附件 upl_af9dc1f0cb75-checkout.mjs）"
+    },
+    {
+      "id": "ev_shared10_reduce",
+      "file": "scripts/fixtures/javascript-recovery/code-split/shared.mjs",
+      "line": 10,
+      "kind": "static_source_fact",
+      "detail": "静态源码事实：shared.mjs:10 total() 用 items.reduce((sum, price) => sum + price, 0)（附件 upl_bee5edb39959-shared.mjs）"
+    },
+    {
+      "id": "ev_shared13_tofixed2",
+      "file": "scripts/fixtures/javascript-recovery/code-split/shared.mjs",
+      "line": 13,
+      "kind": "static_source_fact",
+      "detail": "静态源码事实：shared.mjs:13 formatPrice = (value) => `$${value.toFixed(2)}`，两位小数格式化（附件 upl_bee5edb39959-shared.mjs）"
+    },
+    {
+      "id": "ev_shared14_taxrate008",
+      "file": "scripts/fixtures/javascript-recovery/code-split/shared.mjs",
+      "line": 14,
+      "kind": "static_source_fact",
+      "detail": "静态源码事实：shared.mjs:14 export const TAX_RATE = 0.08（附件 upl_bee5edb39959-shared.mjs）"
+    }
+  ]
+}

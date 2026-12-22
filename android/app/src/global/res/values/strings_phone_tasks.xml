@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Phone tasks (docs/design/phone-tasks.md): hand-over notification, in-flight task list on the devices page -->
+<resources>
+    <string name="phone_handover_title">Your turn on the phone</string>
+    <string name="phone_handover_done">Done</string>
+    <string name="phone_operating_title">Familiar is using your phone</string>
+    <string name="phone_operating_stop">Stop</string>
+    <string name="phone_tasks_title">Tasks on the phone</string>
+    <string name="phone_tasks_stop">Stop</string>
+    <string name="phone_tasks_stop_failed">Couldn\'t stop: %1$s</string>
+    <string name="phone_task_running">Working</string>
+    <string name="phone_task_waiting_user">Waiting for your answer</string>
+    <string name="phone_task_waiting_approval">Waiting for your approval</string>
+    <string name="phone_task_done_waiting">Done, waiting for your next step</string>
+    <string name="phone_task_paused">Paused for another task</string>
+    <string name="phone_task_queued">Queued · #%1$d</string>
+    <string name="phone_task_stopping">Stopping</string>
+    <string name="handoff_unfinished_title">Not sure you finished</string>
+    <string name="handoff_unfinished_body">That page sat untouched for 10 minutes, so it\'s back in the background. Tell me if you want to continue.</string>
+</resources>

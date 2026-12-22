@@ -1,0 +1,6 @@
+{
+  "status": "research_gate_not_passed",
+  "facts": ["Scene source maps meeting-record to historical-solution matching", "No business requirements or approved solution library located", "No existing read-only connector or matching runtime confirmed"],
+  "next_required": ["obtain authorized requirements and corpus", "establish page-stable parser and read-only boundary", "verify hard-constraint no-match behavior against independently reviewable expected results"],
+  "prohibited_claims": ["film storyboard metrics are real matching output", "OCR snippets establish an actual customer need", "package is ready to run against a business library"]
+}

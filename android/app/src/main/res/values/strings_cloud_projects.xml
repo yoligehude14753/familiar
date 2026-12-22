@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 云电脑页「项目与网页」（ui/CloudProjects.kt）；英文在 global/res/values/strings_cloud_projects.xml，文案同 web en.ts -->
+<resources>
+    <string name="cp_title">项目与网页</string>
+    <string name="cp_where_fmt">做在%1$s上，链接手机也能打开</string>
+    <string name="cp_load_failed">项目列表没加载出来</string>
+    <string name="cp_empty">还没有做过网页或项目。让我做个小游戏、小工具，做好的会列在这里。</string>
+    <string name="cp_kind_app">网页应用</string>
+    <string name="cp_kind_web">网页</string>
+    <string name="cp_kind_project">项目</string>
+    <string name="cp_versions_one">1 个版本</string>
+    <string name="cp_versions_fmt">%1$d 个版本</string>
+    <string name="cp_edited_fmt">%1$s 修改</string>
+    <string name="cp_copy_link">复制链接</string>
+    <string name="cp_link_copied">已复制链接</string>
+    <string name="cp_share">转发</string>
+    <string name="cp_versions_btn_fmt">版本历史 %1$d</string>
+    <string name="cp_versions_of_fmt">%1$s 的版本历史</string>
+    <string name="cp_versions_failed">版本没加载出来</string>
+    <string name="cp_open_version_fmt">打开第 %1$d 版</string>
+    <string name="cp_copy_version_fmt">复制第 %1$d 版的链接</string>
+    <string name="cp_preview_versions">预览各版、恢复旧版</string>
+</resources>

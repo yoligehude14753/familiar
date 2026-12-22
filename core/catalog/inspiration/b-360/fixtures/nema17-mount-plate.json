@@ -1,0 +1,18 @@
+{
+  "part": "NEMA 17 motor mounting plate",
+  "revision": "A",
+  "unit": "mm",
+  "material": "6061 aluminium sheet, 5 mm",
+  "spec_sources": [
+    {"fact": "NEMA 17 faceplate 1.7 x 1.7 inch (43.18 mm)", "url": "https://reprap.org/wiki/NEMA_17_Stepper_motor", "license": "GNU FDL (page footer), fact cited, text not copied"},
+    {"fact": "NEMA17_40 side 42.3, boss radius 11, hole spacing 31, thread M3", "url": "https://github.com/nophead/NopSCADlib/blob/00ec2898c0a2cdebd446f0175671b633d5ae7d5f/vitamins/stepper_motors.scad", "license": "GPL-3.0, numeric spec cited, file not copied"}
+  ],
+  "features": {
+    "plate": {"width": 60.0, "height": 60.0, "thickness": 5.0, "origin": "plate centre, motor axis on Z"},
+    "pilot_clearance_hole": {"diameter": 22.5, "rule": "boss diameter 22 + 0.5 clearance", "through": true},
+    "motor_screw_holes": {"count": 4, "diameter": 3.4, "rule": "M3 normal clearance", "pattern": "square", "spacing": 31.0, "through": true},
+    "frame_slots_holes": {"count": 2, "diameter": 5.5, "rule": "M5 normal clearance", "positions": [[-24.0, 0.0], [24.0, 0.0]], "through": true}
+  },
+  "tolerances": {"general": "ISO 2768-m", "hole_pattern_position": 0.1},
+  "drawing": {"format": "DXF R2013 plus STEP AP214 solid", "views": ["top"], "required_dimensions": ["plate width 60", "plate height 60", "screw spacing 31 (x and y)", "pilot diameter 22.5", "screw diameter 3.4", "frame hole diameter 5.5", "frame hole spacing 48", "thickness 5 as note"]}
+}

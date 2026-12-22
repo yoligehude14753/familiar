@@ -1,0 +1,16 @@
+# 本轮上下文里的「新到事件」指向（CONTEXT 的 context/new_events 块；说明 docs/design/prompt-prefix.md「本轮上下文」）。
+#
+# 产品设计：短信 / 通知 / 快递 / 扣款提醒这类新到的事实**不进 CONTEXT 正文**，原文由模型调 context{action: "notifications"} 现查
+# （blocks/shared/tools.md：设备上的实时事实必须先调工具核验）。缺的是「这一轮有没有新东西」这个信号：没有它，模型不会想到去查，
+# 主动链路的用例整段塌（6J V2-PI04 / V2-PI05 / V2-PB01：工具序列里没有 context.notifications，期望事实在任何回包里 0 次出现）。
+# 所以这里只给一行**指向**：条数 + 窗口 + 该调哪个工具；不注入通知原文，不写库，不改审计时间戳。
+#
+# 预算：没有新事件时这一行一个字都不加（prompts._new_events_block 返回空串，块被跳过）；有事件时整行硬截到 max_chars。
+# 关掉：enabled = false（或 <data_dir>/design/policies/events_context.toml 同名覆盖）。
+
+[new_events]
+enabled = true      # 本轮上下文要不要带这行指向；关掉 = 一个字节都不加（模型照旧可以自己调 context.notifications）
+hours = 2           # 算「新到」的窗口（小时）：和提示词里写给模型的 since_hours 是同一个数
+max_apps = 3        # 指向行里最多点几个 App 名（只点名字，不带正文）
+max_chars = 240     # 整行硬上限（字符）：再多的来源数也不展开，超了截断
+scan_limit = 500    # 一次最多数多少行观察（条数上限；超出按窗口内最新的 500 条算，防止大库里一次扫太多）

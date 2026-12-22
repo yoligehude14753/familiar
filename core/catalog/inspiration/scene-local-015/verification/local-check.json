@@ -1,0 +1,32 @@
+{
+  "kind": "static_preflight_not_benchmark_result",
+  "status": "passed_static_checks_blocked_for_evaluation",
+  "commands": [
+    {
+      "command": "python3 -I -B -m unittest discover -s core/catalog/inspiration/scene-local-015/tests -v",
+      "result": "passed",
+      "tests": 7
+    },
+    {
+      "command": "python3 -I -B scripts/check_action_plan.py --plan <actual upstream template> --audit <actual upstream audit> --allow-template --output verification/template-preflight-rerun.json",
+      "result": "static_status=passed",
+      "unresolved_controls": 14,
+      "source_status": "not_checked"
+    },
+    {
+      "command": "Core Skills.validate(skill.yaml, SKILL.md)",
+      "result": "passed",
+      "problems": []
+    }
+  ],
+  "template_report": "verification/template-preflight-rerun.json",
+  "template_report_sha256": "9e164b8f0032c73d3848daf228d9ef0478490301ef978ff71287ce1a3e79c72e",
+  "familiar_run_id": null,
+  "publish_state": "blocked",
+  "readiness": "research_only",
+  "score": null,
+  "benchmark_evidence": false,
+  "model_executed": false,
+  "gpu_touched": false,
+  "demo_recorded": false
+}

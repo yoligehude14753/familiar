@@ -1,0 +1,88 @@
+{
+  "catalog_id": "a-172",
+  "checked_at": "2026-11-04",
+  "status": "package_ready",
+  "run_id": "insrun_c13be5d0f7f0",
+  "familiar_run_verified": true,
+  "script_sha256": "216abea0c404b179657212684fb8cda9bc46ef8ca40c6cb03b4267fb03beaefe",
+  "local_execution": {
+    "executed": true,
+    "kind": "local_python_cli_and_headless_browser_not_familiar_run",
+    "command": "python3 -I scripts/analyze_funnel.py --csv ~/Documents/pam-wt-inspiration/inspiration/catalog/demos/wb-funnel-page/materials/funnel-2026-10.csv --start 2026-10-01 --end 2026-10-31 --cohort 同期店铺去重访客封闭人群 --output evidence/local-funnel.json --html evidence/local-funnel.html",
+    "exit_code": 0,
+    "permission_basis": "原provenance声明CSV与brief自制可对外；仅使用现有CSV，不复制带字体风险的线框图或专有参考文件",
+    "outputs": [
+      "evidence/local-funnel.json",
+      "evidence/local-funnel.html"
+    ],
+    "observed": {
+      "counts": [
+        1000,
+        200,
+        80,
+        20
+      ],
+      "conversion_pct": [
+        "20.0",
+        "40.0",
+        "25.0"
+      ],
+      "lost": [
+        800,
+        120,
+        60
+      ],
+      "overall_pct": "2.0"
+    },
+    "browser_check": {
+      "input": "evidence/local-funnel.html",
+      "engine": "installed Playwright Chromium, headless",
+      "default_overall": "2.0%",
+      "visit300_overall": "6.7%",
+      "separate_rankings_correct": true,
+      "invalid_input_clears_old_results": true,
+      "viewport_widths": [
+        1440,
+        375
+      ],
+      "mobile_document_fits": true,
+      "external_requests": 0,
+      "page_errors": []
+    },
+    "limits": "页面修改只是情景比较，未写回CSV。未进行真实业务因果分析，未录制GIF。"
+  },
+  "validation": {
+    "skills_validate": [],
+    "test_file": "core/tests/test_inspiration_productivity_a_172.py",
+    "passed": 12,
+    "combined_run": "65 passed in 1.17s",
+    "coverage": [
+      "六顶层schema",
+      "精确公式和两种损失排名",
+      "并列/零分母/小样本",
+      "非法人数/封闭口径拒绝",
+      "浏览器实时改数/恢复/安全文本/375宽度/无联网"
+    ]
+  },
+  "blockers": [],
+  "fixture": null,
+  "media": null,
+  "no_external_actions": true,
+  "demo_runs": [
+    {
+      "command": "cd core && PW_MODULE=~/.npm/_npx/e41f203b7505f1fb/node_modules/playwright .venv/bin/python scripts/inspiration_demo_run.py a-172 --port 18961 --timeout 1500",
+      "run_id": "insrun_f1f71b9c5656",
+      "status": "failed",
+      "acceptance": "46/47 通过",
+      "failure": "accept.py 浏览器核对把页面自身 file:// 导航计为外部请求（验收脚本误判，产物本身正确）",
+      "fix": "scripts/accept.py 的浏览器脚本只排除 page.url() 自身导航，其他任何请求仍判失败"
+    },
+    {
+      "command": "cd core && PW_MODULE=~/.npm/_npx/e41f203b7505f1fb/node_modules/playwright .venv/bin/python scripts/inspiration_demo_run.py a-172 --port 18961 --timeout 1500",
+      "run_id": "insrun_c13be5d0f7f0",
+      "status": "passed",
+      "acceptance": "48/48 通过，全部验收通过",
+      "seconds": 44
+    }
+  ]
+}

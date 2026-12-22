@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "samples": [
+    {
+      "id": "pyramid",
+      "title": "Great Pyramid of Giza",
+      "url": "https://en.wikipedia.org/w/index.php?title=Great_Pyramid_of_Giza&oldid=1378503482",
+      "revid": 1378503482,
+      "license": "CC BY-SA 4.0",
+      "section": "lead (intro extract via MediaWiki API, plaintext)",
+      "source": "The Great Pyramid of Giza is the largest of the Egyptian pyramids and the most famous landmark of the Giza pyramid complex in Giza, Egypt. It is the oldest of the Seven Wonders of the Ancient World, and the only wonder that has remained largely intact. The Great Pyramid served as the tomb of Egyptian Pharaoh Khufu (\"Cheops\"), who ruled during the Fourth Dynasty of the Old Kingdom. It was built c. 2600 BC over a period of about 26 years.\nInitially standing at 146.6 metres (481 feet), the Great Pyramid was the world's tallest human-made structure for more than 3,700 years. Over time, most of the smooth white limestone casing was removed, which lowered the pyramid's height to the current 138.5 metres (454.4 ft); what is seen today is the underlying core structure. Each side of the base was measured to be about 230.3 metres (755.6 ft) in length, giving a volume of roughly 2.6 million cubic metres (92 million cubic feet), which includes an internal hillock. The dimensions of the pyramid were 280 royal cubits (146.7 m; 481.4 ft) high, a base length of 440 cubits (230.6 m; 756.4 ft), with a seked of ⁠5+1/2⁠ palms (a slope of 51°50'40\").\nThe Great Pyramid was built by quarrying an estimated 2.3 million large blocks, weighing 6 million tonnes in total. The majority of the stones are not uniform in size or shape, and are only roughly dressed. The outside layers were bound together by mortar, primarily local limestone from the Giza Plateau was used for its construction. Other blocks were imported by boat on the Nile: white limestone from Tura for the casing, and blocks of granite from Aswan, weighing up to 80 tonnes, for the \"King's Chamber\" structure.\nThere are three known chambers inside of the Great Pyramid. The lowest was cut into the bedrock, upon which the pyramid was built, but remained unfinished. The so-called Queen's Chamber and King's Chamber, which contain a granite sarcophagus, are above ground within the pyramid structure. Hemiunu, Khufu's vizier, is believed by some to be the architect of the Great Pyramid. Many varying scientific and alternative hypotheses attempt to explain the exact construction techniques, but, as is the case for other such structures, there is no definite consensus.\nThe funerary complex around the pyramid consisted of two mortuary temples connected by a causeway (one close to the pyramid and one near the Nile); tombs for the immediate family and court of Khufu, including three smaller pyramids for Khufu's wives; an even smaller \"satellite pyramid\"; and five buried solar barques. It is part of the UNESCO World Heritage Site \"Memphis and its Necropolis\".\n\n"
+    },
+    {
+      "id": "mariana",
+      "title": "Mariana Trench",
+      "url": "https://en.wikipedia.org/w/index.php?title=Mariana_Trench&oldid=1383165886",
+      "revid": 1383165886,
+      "license": "CC BY-SA 4.0",
+      "section": "lead (intro extract via MediaWiki API, plaintext)",
+      "source": "The Mariana Trench is the deepest oceanic trench on Earth, located in the western Pacific Ocean, about 200 kilometers (124 mi) east of the Mariana Islands. It is crescent-shaped and measures about 2,550 km (1,580 mi) in length and 69 km (43 mi) in width. The maximum known depth is 10,935 ± 6 meters (35,876 ± 20 ft; 5,979.3 ± 3.3 fathoms; 6.7947 ± 0.0037 mi) at the southern end of a small slot-shaped valley in its floor known as the Challenger Deep. This makes the deepest point of the trench more than 2 km (1.2 mi) farther from sea level than the peak of Mount Everest.\nAt the bottom of the trench the water column above exerts a pressure of 1,086 bar (15,750 psi), approximately 1,071.8 times the standard atmospheric pressure at sea level or eight tons per square inch. The temperature at the bottom is 1 to 4 °C (34 to 39 °F).\nIn 2009, the United States established the Mariana Trench Marine National Monument as national monument from the parts of the Mariana Trench that are inside the exclusive economic zone (EEZ) of the United States. This does not include the Challenger Deep, which lies inside the EEZ of the Federated States of Micronesia.\nSingle-celled organisms called monothalamea have been found in the trench at a record depth of 10.6 km (35,000 ft; 6.6 mi) below the sea surface by researchers from the Scripps Institution of Oceanography. Data has also suggested that microbial life forms thrive within the trench.\n\n"
+    },
+    {
+      "id": "sydney",
+      "title": "Sydney Harbour Bridge",
+      "url": "https://en.wikipedia.org/w/index.php?title=Sydney_Harbour_Bridge&oldid=1383375156",
+      "revid": 1383375156,
+      "license": "CC BY-SA 4.0",
+      "section": "lead (intro extract via MediaWiki API, plaintext)",
+      "source": "The Sydney Harbour Bridge is a steel through arch bridge in Sydney, New South Wales, Australia, spanning Sydney Harbour from the central business district (CBD) to the North Shore. The view of the bridge, the harbour, and the nearby Sydney Opera House is widely regarded as an iconic image of Sydney, and of Australia itself. Nicknamed \"the Coathanger\" because of its arch-based design, the bridge carries rail, vehicular, bicycle and pedestrian traffic.\nUnder the direction of John Bradfield of the New South Wales Department of Public Works, the bridge was designed and built by British firm Dorman Long of Middlesbrough, and opened in 1932. The bridge's general design, which Bradfield tasked the NSW Department of Public Works with producing, was a rough copy of the Hell Gate Bridge in New York City. The design chosen from the tender responses was original work created by Dorman Long, who leveraged some of the design from its own Tyne Bridge.\nIt is the eleventh-longest spanning-arch bridge in the world and the tallest steel arch bridge, measuring 134 m (440 ft) from top to water level. It was also the world's widest long-span bridge, at 48.8 m (160 ft) wide, until construction of the new Port Mann Bridge in Vancouver was completed in 2012.\nThe road over the bridge is currently owned by the state government through NSW Motorways."
+    }
+  ]
+}

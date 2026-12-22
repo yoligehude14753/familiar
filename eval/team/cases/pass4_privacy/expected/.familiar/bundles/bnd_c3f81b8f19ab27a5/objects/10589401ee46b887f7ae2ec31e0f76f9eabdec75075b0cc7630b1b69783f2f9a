@@ -1,0 +1,33 @@
+{
+  "built_at": "2026-12-12T23:50:58+08:00",
+  "checkpoint_id": "ck_0002",
+  "external_actions": [],
+  "id": "ck_0002",
+  "inputs": [
+    {
+      "bytes": 321,
+      "path": "logs/deploy.log",
+      "present": true,
+      "sha": "95fe86e19d9f157d98543c468ef6d2e832154ba751eae237435f99cac76c8ad0",
+      "sha256": "95fe86e19d9f157d98543c468ef6d2e832154ba751eae237435f99cac76c8ad0"
+    },
+    {
+      "bytes": 454,
+      "path": "logs/deploy.md",
+      "present": true,
+      "sha": "c3a3084c5f83396b17709829459a3523093300398baa25d9857e97d5be3e0a49",
+      "sha256": "c3a3084c5f83396b17709829459a3523093300398baa25d9857e97d5be3e0a49"
+    }
+  ],
+  "it_id": "it_0002",
+  "model": {
+    "id": "m_default",
+    "profile": "default"
+  },
+  "prompt": "跑一次导出，确认包里没有密钥，访客链接能正常读",
+  "session_id": "sess_pass4_02",
+  "tools_allowed": [
+    "exec.run",
+    "file.write"
+  ]
+}

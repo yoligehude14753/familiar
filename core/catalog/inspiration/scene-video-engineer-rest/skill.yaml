@@ -1,0 +1,8 @@
+name: scene_video_engineer_rest
+title: 职场休息顾问
+description: 根据用户提供的近期作息、明确空闲时段和偏好，整理一次可调整的休息安排及有来源标注的附近健身活动候选。
+category: Health and fitness
+include_in_prompt: false
+builtin: false
+ui_title_zh: 职场休息顾问
+ui_summary_zh: 我按你确认的作息和偏好整理休息时段与活动候选。

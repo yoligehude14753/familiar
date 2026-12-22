@@ -1,0 +1,9 @@
+{
+  "status": "blocked",
+  "run_id": null,
+  "blockers": [
+    "authorized financial CSV and --as-of are required; no public sample is cleared"
+  ],
+  "network_fetch": false,
+  "investment_recommendation": false
+}

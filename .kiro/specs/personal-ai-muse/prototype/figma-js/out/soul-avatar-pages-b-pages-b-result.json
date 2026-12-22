@@ -1,0 +1,41 @@
+{
+ "ok": true,
+ "shots": [
+  {
+   "id": "269:30",
+   "name": "soul-avatar/avatar/bubble",
+   "children": 69,
+   "texts": 31
+  },
+  {
+   "id": "269:304",
+   "name": "soul-avatar/avatar/tiers",
+   "children": 14,
+   "texts": 10
+  },
+  {
+   "id": "269:410",
+   "name": "soul-avatar/Android · 中文 · 顶部栏形象",
+   "children": 58,
+   "texts": 16
+  },
+  {
+   "id": "269:544",
+   "name": "soul-avatar/Android · English · 顶部栏形象",
+   "children": 58,
+   "texts": 16
+  },
+  {
+   "id": "269:679",
+   "name": "soul-avatar/桌面 · 中文 · 顶部栏形象",
+   "children": 76,
+   "texts": 19
+  },
+  {
+   "id": "269:848",
+   "name": "soul-avatar/桌面 · English · 顶部栏形象",
+   "children": 76,
+   "texts": 19
+  }
+ ]
+}

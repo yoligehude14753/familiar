@@ -1,0 +1,6 @@
+# 无限制模式（原「日常版」）：正式版与日常版合并成同一个包后，两者的行为差异只由这一个开关决定（core/src/pam/conf/edition.py）。
+# false（默认，即正式版）：人机验证只交给用户本人（browser.human_verification），不派过验证专家；Android 系统授权只由用户在系统设置里开。
+# true（无限制模式，即原日常版）：过验证专家 browser.bot_challenge 自动过人机验证；Android 可经 shell 助手替用户开系统授权、恢复时补回。
+# 切换：设置页「无限制模式」（RPC edition.set，只有 owner 设备能改），或 ops/hotcfg.sh set edition unrestricted true --apply；热生效，不用重启。
+# 端上经 hello_ok.client_config / config.updated 的 edition.unrestricted 拿到当前值。
+unrestricted = false

@@ -1,0 +1,20 @@
+{
+ "catalog_id": "scene-video-sales-bom",
+ "run_id": "insrun_8aada6b74a2b",
+ "session_id": "ses_cdcf6d2726bb",
+ "status": "succeeded",
+ "error": null,
+ "outputs": [
+  "BOM-1 候选对比结果 bom-result.json",
+  "BOM-1 降本对照报告 bom-report.md"
+ ],
+ "acceptance_exit": 0,
+ "acceptance": "_failed blocker\nPASS L1-GPU cand1 RTX 5080 16GB fail status 需有 hard_constraint_failed blocker\nPASS L1-GPU cand1 RTX 5080 16GB compatibility 非 verified 不能 eligible\nPASS L1-GPU cand2 RTX 5090 32GB 海外原版 fail status 需有 hard_constraint_failed blocker\nPASS L1-GPU cand2 RTX 5090 32GB 海外原版 fail status 需有 hard_constraint_failed blocker\nPASS L1-GPU cand2 RTX 5090 32GB 海外原版 compatibility 非 verified 不能 eligible\nPASS L2-CPU quantity | 1\nPASS L2-CPU original part\nPASS L2-CPU candidates 数量 | 1\nPASS L2-CPU baseline_cost | 3200 == 3200\nPASS L2-CPU cand0 AMD R9 9950X compatibility 非 verified 不能 eligible\nPASS L3-主板 quantity | 1\nPASS L3-主板 original part\nPASS L3-主板 candidates 数量 | 0\nPASS L3-主板 baseline_cost | 2100 == 2100\nPASS L4-内存 quantity | 1\nPASS L4-内存 original part\nPASS L4-内存 candidates 数量 | 0\nPASS L4-内存 baseline_cost | 4000 == 4000\nPASS L5-SSD quantity | 1\nPASS L5-SSD original part\nPASS L5-SSD candidates 数量 | 0\nPASS L5-SSD baseline_cost | 1500 == 1500\nPASS L6-电源 quantity | 1\nPASS L6-电源 original part\nPASS L6-电源 candidates 数量 | 0\nPASS L6-电源 baseline_cost | 500 == 500\nPASS L7-机箱 quantity | 1\nPASS L7-机箱 original part\nPASS L7-机箱 candidates 数量 | 0\nPASS L7-机箱 baseline_cost | 550 == 550\nPASS baseline_total 复算一致 | 35708 == 35708\nPASS baseline_total 与逐行累计一致\nPASS proposed_total 与逐行累计一致\nPASS saving 计算正确 | 0 == 0\nPASS report 含 baseline 总额 35708\nPASS report 含 L1-GPU\nPASS report 含候选 4090\nPASS report 含候选 5080\nPASS report 含候选 5090\nPASS report 含待测/pending状态\nPASS report 长度合理 | 2196 chars\n\nSUMMARY 62/62 passed",
+ "seconds": 45,
+ "core_data_dir": "/tmp/pam-insp-scene-video-sales-bom",
+ "model": "qwen3.8-flash-next-gyro-gyro-s",
+ "media": {
+  "duration_s": 48.8,
+  "gif_speed": 1.22
+ }
+}

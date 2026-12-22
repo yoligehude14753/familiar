@@ -1,0 +1,13 @@
+{
+  "id": "b-125",
+  "fixture_status": "blocked",
+  "source_id": "b2-home-troubleshoot",
+  "scenario": "A fictional appliance scenario and manual were identified by historical research, but their package-level fixture reuse is blocked pending explicit permission and font clearance.",
+  "materials_manifest": "../../assets/manifest.json",
+  "input_files_included": [],
+  "expected_output": "A source-cited sequence of symptom checks, unresolved possible causes, safety stop state, and repair handoff.",
+  "run_evidence": null,
+  "show_demo": null,
+  "familiar_verified": false,
+  "note": "No sample input, expected diagnosis, run log, screenshot, or recording is fabricated."
+}

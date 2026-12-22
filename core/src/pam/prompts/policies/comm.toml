@@ -1,0 +1,7 @@
+# 跨会话通信领域参数（负责：claude/mod-session-comm）。说明见 docs/design/collab.md §2.4。
+# 代码读法：pam.design.policy("comm").get("max_hop", 4)。运行时覆盖：~/.pam/design/policies/comm.toml 只写要改的键。
+
+# 转发层数上限：用户发的消息 hop=0，每经一次 comm.send / comm.deliver +1，超过回 hop_limit
+max_hop = 4
+# 同一对会话（from → to）60 秒内最多几条，超过回 rate_limited
+max_per_minute = 6

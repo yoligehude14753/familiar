@@ -1,0 +1,21 @@
+{
+  "schema": "scene-local-014.readiness.v1",
+  "record_type": "local_readiness_check_not_demo",
+  "checked_at": "2026-11-03T20:36:10.624598+00:00",
+  "run_id": null,
+  "publish_state": "blocked",
+  "fixture_status": "blocked",
+  "asset_count": 0,
+  "public_approved_count": 0,
+  "blockers": [
+    "Publicly usable source image or video and its exact versioned task input",
+    "At least two corresponding real candidate outputs with traceable execution evidence",
+    "Independent task-specific expected result and frozen review dimensions",
+    "Image-edit protected and edit masks plus owner-defined measurement threshold, if demonstrating image editing",
+    "Confirmed rights and deidentification for every input, output, sound, person, and third-party component",
+    "Familiar runner entry and run_id unavailable",
+    "Same-version real Familiar capture/GIF missing"
+  ],
+  "entry_exists": true,
+  "effect_passed": false
+}

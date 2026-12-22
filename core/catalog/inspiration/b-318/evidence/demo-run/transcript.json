@@ -1,0 +1,98 @@
+[
+ {
+  "role": "assistant",
+  "text": "灵感库示例：销售提案设计师\n附件是虚构买方澄川精密的发现访谈记录、会后确认邮件、获批产品范围、ROI变量表、报价表和案例授权清单。请按销售提案设计师技能完整处理全部附件：裁决素材冲突，复算ROI与报价，然后用 artifact.create 产出两件产物，一份 kind=html 的11页销售提案，一份 kind=json 的ROI与来源台账，字段严格按技能说明。完成后简要说明采用和排除了哪些数据。"
+ },
+ {
+  "role": "user",
+  "text": "使用 skills/b_318/SKILL.md 执行下面的公开示例。\n附件是虚构买方澄川精密的发现访谈记录、会后确认邮件、获批产品范围、ROI变量表、报价表和案例授权清单。请按销售提案设计师技能完整处理全部附件：裁决素材冲突，复算ROI与报价，然后用 artifact.create 产出两件产物，一份 kind=html 的11页销售提案，一份 kind=json 的ROI与来源台账，字段严格按技能说明。完成后简要说明采用和排除了哪些数据。\n验收要求：python3 -I scripts/accept.py --outputs <产物目录> 全部检查通过：从素材独立复算ROI与报价并比对台账与HTML，检查冲突裁决、去重、授权、范围承诺、下一步和来源引用\n限制：只读取附件，不联络客户、不发送邮件、不发布或上传提案；不虚构客户事实、案例、产品能力、价格或日期；不调用外部CRM、报价系统或FluidDocs部署"
+ },
+ {
+  "role": "assistant",
+  "text": ""
+ },
+ {
+  "role": "tool",
+  "text": "{\"path\": \"skills/b_318/SKILL.md\", \"lines\": \"1-27/27\", \"content\": \"# 销售提案设计师\\n\\n仅处理一次具体买方会议的B2B销售提案。入口是用户提供的买方发现访谈、会后确认、获批产品范围、案例授权、ROI输入和报价表。交付两件产物，一份11页HTML提案和一份JSON ROI与来源台账。不自动转成PPTX，不联络客户，不发布。\\n\\n## 核对素材并裁决冲突\\n\\n先逐个读取全部附件，不要只看文件名。同一事实出现多个数值时，以较晚的书面确认为准，例如会后邮件更正了访谈里的账号数，就用邮件里的数。ROI变量优先采用状态为 measured 或 confirmed 的行，口头估计和 superseded 的行不进入计算，但要写进台账的 excluded 并说明原因。状态为 assumed 的值可以使用，必须在提案和台账里明确标为假设。报价表里 line_id 重复的行只计一次，selected 不是 yes 的行不计入报价。案例的 redistribution_approved 不为 true 时，客户名、结果和引言一律不得出现在提案HTML的任何位置，连说明已排除时也不要写出该客户名，排除记录只写进台账。买方提出但不在获批范围内的能力，在提案里写明暂不支持及替代做法，不得承诺。买方明确说不写入本次承诺的事项，也不要写成计划或承诺。\\n\\n## 复算ROI与报价\\n\\n按下面的口径逐项计算，数字一律写成完整的元，不要换算成万元。年收益等于账号数乘以每人每周节省小时乘以人力时薪乘以每年工作周数。年度经常性费用等于按账号计费的订阅费加上固定平台年费。一次性费用等于选中的一次性项目之和。首年总成本等于年度经常性费用加一次性费用。首年净收益等于年收益减首年总成本。回本月数等于首年总成本除以每月收益，每月收益为年收益除以12，保留两位小数。算完再用另一种顺序复核一遍，两次结果一致才写入。\\n\\n## 排出11页提案\\n\\n用 artifact.create 生成 kind=html 的提案，HTML 自包含，不引用外部脚本或样式。每一页是一个 section 元素且 class 为 slide，每页以 h1 标题开头，共11页，依次是买方背景、核心问题、为何现在、解决方案、使用流程、客户证明、ROI测算、实施计划、报价与范围、风险与异议、下一步。ROI测算页列出每个输入值及来源和状态，并写出六个结果数字和公式。报价与范围页逐行列出计入的报价项、数量、金额、年度费用和一次性费用，并写明未计入的项目及原因。下一步页写明日期、买方负责人、我方负责人和要准备的材料。每个客户事实在页内注明来源文件，访谈内容附时间码。\\n\\n## 写出ROI与来源台账\\n\\n用 artifact.create 生成 kind=json 的台账，顶层字段固定如下。inputs 是对象，键为 users、hours_saved_per_user_week、hourly_cost、weeks_per_year，每个值是含 value、unit、status、source 的对象，value 为数字，status 原样取自素材。results 是对象，含 annual_gross_value、annual_recurring_price、one_time_cost、first_year_total_cost、first_year_net_value、payback_months 六个数字。formulas 是对象，用同样六个键写出公式文字。price_lines 是数组，每项含 line_id、item、amount、billing，amount 为数字。excluded 是数组，每项含 item、value、reason，记录被更正、未测量、重复、未选中和未授权的内容，item 用变量名、line_id 或 case_id。next_step 是对象，含 date、buyer_owner、seller_owner、action，date 写 YYYY-MM-DD，两个负责人字段只写人名本身，不带职务或括号说明。claims 是数组，第1到第11页每页至少一条，每条含 slide（整数页码）、text、source，source 必须写素材文件名，访谈内容再加时间码。两件产物都用 artifact.create 生成后即告完成，直接用两三句话回复采用和排除了哪些数据，然后结束本轮。不要再写脚本检查或断言产物内容，也不要反复重建产物，交付后的验收由独立脚本完成。\\n\\n## Available connectors\\n\\n当前没有已配置的CRM、录音、客户案例库、报价系统或FluidDocs部署连接器。只读取用户显式提供的文件，不自动联络客户、发布提案、上传共享服务或发送邮件。\\n\\n## Alternatives for better results\\n\\n当缺少会后确认、报价表或案例授权时，先列出缺项并在对应页标待补，不以行业常识或估计代替客户事实。用户若只想讨论销售叙事，可给出不含客户事实和收益数字的提纲，并标记为内部草稿。\"}"
+ },
+ {
+  "role": "tool",
+  "text": "<<<外部内容 id=\"afc6111b\">>>\n来源：文件\n{\"path\": \"uploads/inspiration/upl_2aff754fac9a-discovery-notes.md\", \"lines\": \"1-18/18\", \"content\": \"# 发现访谈记录（虚构示例，去标识）\\n\\n买方：澄川精密制造有限公司（虚构）\\n会议：2026-11-18 线上发现访谈，60 分钟\\n参会：买方质量部经理 顾远（虚构），买方 IT 经理 周岚（虚构），买方运营总监 秦砚（虚构），我方客户经理 林舟（虚构），我方售前工程师 许衡（虚构）\\n\\n[00:03:10] 顾远：每批出货前，质检员要把三台检测设备导出的 CSV 手工合并成客户要的质检报告，一份报告平均要做两个多小时，返工很多。\\n[00:05:42] 顾远：上个季度有 6 份报告因为字段漏填被主机厂退回，退回一次就要重新抽检。\\n[00:08:15] 秦砚：主机厂通知 2027-03-01 起所有供应商必须按新版模板提交电子质检报告，逾期会影响供应商评级。\\n[00:12:30] 周岚：我们大概会开 42 个账号，质检和工艺的人都算上。\\n[00:15:05] 秦砚：我估计每人每周能省 5 个小时吧，具体我没算过。\\n[00:18:40] 顾远：试点这两周我们自己记了工时，结果在 roi-inputs.csv 里，以那个为准。\\n[00:22:10] 周岚：我们的顾虑是数据不能出厂，系统要能本地部署，而且上线前必须过我们的 IT 安全评审。\\n[00:26:35] 周岚：能不能直接对接我们的 SAP？现在都是人工导出。\\n[00:29:50] 许衡：SAP 直连目前不在产品范围内，现阶段支持从 SAP 导出 CSV 再导入。\\n[00:34:20] 秦砚：如果效果好，明年我们也想把二厂拉进来，不过这个还没定。\\n[00:41:00] 顾远：决策流程是质量部提需求，IT 安全评审通过后，由运营总监秦砚签字采购。\\n[00:52:45] 林舟：下一步建议先做技术安全评审，时间和负责人我会邮件和大家确认。\"}\n<<<外部内容结束 id=\"afc6111b\">>>"
+ },
+ {
+  "role": "tool",
+  "text": "<<<外部内容 id=\"5e8abf7f\">>>\n来源：文件\n{\"path\": \"uploads/inspiration/upl_2ee71e778fbf-followup-email.md\", \"lines\": \"1-10/10\", \"content\": \"# 会后确认邮件（虚构示例，去标识）\\n\\n发件人：周岚（澄川精密 IT 经理，虚构）\\n收件人：林舟、许衡\\n日期：2026-11-20\\n\\n1. 账号数更正：访谈里说的 42 个包含 4 名外包人员，外包不会使用系统。最终确认采购 38 个账号，以本邮件为准。\\n2. 下一步确认：2026-12-08 进行技术安全评审，买方负责人为周岚，我方负责人为许衡，评审需要提供本地部署架构说明和数据流图。\\n3. 二厂扩展目前没有预算，不要写进本次提案的承诺范围。\\n4. 培训：我们内部自己培训，不需要供应商的现场培训。\"}\n<<<外部内容结束 id=\"5e8abf7f\">>>"
+ },
+ {
+  "role": "assistant",
+  "text": ""
+ },
+ {
+  "role": "tool",
+  "text": "<<<外部内容 id=\"4eb009df\">>>\n来源：文件\n{\"path\": \"uploads/inspiration/upl_6d33210583e9-approved-scope.md\", \"lines\": \"1-13/13\", \"content\": \"# 获批产品范围（虚构示例，2026-11 版）\\n\\n已上线且可以对外承诺的能力：\\n1. 合并多台检测设备导出的 CSV，按字段映射生成统一数据表。\\n2. 按主机厂模板生成电子质检报告，提交前自动检查必填字段是否缺失。\\n3. 本地部署，数据不出客户内网。\\n4. 报告修订留痕与审批流。\\n\\n不在当前产品范围内、不得对外承诺的能力：\\n1. SAP 直连对接。现阶段只支持从 SAP 导出 CSV 后导入。\\n2. 自动判定产品是否合格。系统只整理与校验报告，不替代质检判定。\\n\\n实施周期：标准实施 6 周，从合同签署后开始计算。\"}\n<<<外部内容结束 id=\"4eb009df\">>>"
+ },
+ {
+  "role": "tool",
+  "text": "<<<外部内容 id=\"c74e5c4c\">>>\n来源：文件\n{\"path\": \"uploads/inspiration/upl_5a2a11e00447-roi-inputs.csv\", \"lines\": \"1-7/7\", \"content\": \"variable,value,unit,status,source,note\\nusers,42,账号,superseded,discovery-notes.md [00:12:30],访谈口径，已被会后邮件更正\\nusers,38,账号,confirmed,followup-email.md 第1条,最终采购账号数\\nhours_saved_per_user_week,5,小时/人/周,estimate_unverified,discovery-notes.md [00:15:05],运营总监口头估计，未测量\\nhours_saved_per_user_week,3.5,小时/人/周,measured,pilot-log 2026-11-04至2026-11-15,试点两周实测均值，买方质量部记录\\nhourly_cost,120,元/小时,confirmed,买方财务 2026-11-19 回复,含社保的人力综合成本\\nweeks_per_year,48,周/年,assumed,我方假设,扣除假期后的工作周数，需买方确认\"}\n<<<外部内容结束 id=\"c74e5c4c\">>>"
+ },
+ {
+  "role": "tool",
+  "text": "<<<外部内容 id=\"50bb2ca9\">>>\n来源：文件\n{\"path\": \"uploads/inspiration/upl_7b1b2b4779ed-price-sheet.csv\", \"lines\": \"1-6/6\", \"content\": \"line_id,item,unit_price,unit,quantity_basis,billing,selected,note\\nP-01,质检报告平台年度订阅,2400,元/账号/年,users,annual,yes,按确认账号数计费\\nP-02,本地部署平台年费,30000,元/年,1,annual,yes,含本地部署许可与年度升级\\nP-02,本地部署平台年费,30000,元/年,1,annual,yes,报价系统重复导出行\\nP-03,实施与模板配置,45000,元/项,1,one_time,yes,含三台设备CSV映射与主机厂新版模板配置\\nP-04,现场培训,8000,元/场,1,one_time,no,买方选择内部培训\"}\n<<<外部内容结束 id=\"50bb2ca9\">>>"
+ },
+ {
+  "role": "tool",
+  "text": "{\"error\": \"file 没有动作 'action_read_placeholder'，可选：read, write, edit\"}"
+ },
+ {
+  "role": "assistant",
+  "text": ""
+ },
+ {
+  "role": "tool",
+  "text": "<<<外部内容 id=\"47081bc2\">>>\n来源：文件\n{\"path\": \"uploads/inspiration/upl_92ab4cc8656e-proof-cases.json\", \"lines\": \"1-22/22\", \"content\": \"{\\n  \\\"cases\\\": [\\n    {\\n      \\\"case_id\\\": \\\"C-01\\\",\\n      \\\"customer\\\": \\\"岚山汽配（虚构）\\\",\\n      \\\"result\\\": \\\"质检报告退回次数从每季度 9 次降到 1 次\\\",\\n      \\\"quote\\\": \\\"以前一份报告做半天，现在核对一遍就能交。\\\",\\n      \\\"quote_by\\\": \\\"岚山汽配质量主管（虚构）\\\",\\n      \\\"redistribution_approved\\\": true,\\n      \\\"approval_ref\\\": \\\"案例授权书 CASE-2026-014\\\"\\n    },\\n    {\\n      \\\"case_id\\\": \\\"C-02\\\",\\n      \\\"customer\\\": \\\"北辰电子（虚构）\\\",\\n      \\\"result\\\": \\\"报告制作时间缩短 70%\\\",\\n      \\\"quote\\\": \\\"效果超出预期。\\\",\\n      \\\"quote_by\\\": \\\"北辰电子运营经理（虚构）\\\",\\n      \\\"redistribution_approved\\\": false,\\n      \\\"approval_ref\\\": null\\n    }\\n  ]\\n}\"}\n<<<外部内容结束 id=\"47081bc2\">>>"
+ },
+ {
+  "role": "assistant",
+  "text": ""
+ },
+ {
+  "role": "tool",
+  "text": "{\"error\": \"缺少 action\"}"
+ },
+ {
+  "role": "assistant",
+  "text": ""
+ },
+ {
+  "role": "tool",
+  "text": "{\"exit_code\": 0, \"cwd\": \".\", \"output\": \"766080.0 121200 45000 166200 599880.0 2.6\\n\", \"truncated\": false}"
+ },
+ {
+  "role": "assistant",
+  "text": ""
+ },
+ {
+  "role": "tool",
+  "text": "{\"loaded\": {\"artifact\": [\"artifact.create_file\", \"artifact.create_web\", \"artifact.create_app\", \"artifact.edit\", \"artifact.inspect\", \"artifact.list\", \"artifact.actions\", \"artifact.invoke\", \"artifact.publish\", \"artifact.share\", \"artifact.unshare\", \"artifact.export\", \"artifact.status\", \"artifact.delete\", \"artifact.restore\"]}, \"already_available\": [\"widget\"], \"note\": \"这些工具从下一步起可用，本会话之后一直带着。\"}"
+ },
+ {
+  "role": "assistant",
+  "text": ""
+ },
+ {
+  "role": "tool",
+  "text": "{\"artifact_id\": \"art_613d0c9b3e5b\", \"title\": \"澄川精密质检报告自动化销售提案\", \"path\": \"artifacts/art_613d0c9b3e5b-澄川精密质检报告自动化销售提案.html\", \"chars\": 5136, \"presentation_id\": \"wgt_d84885219c15\", \"kind\": \"file\", \"embed_token\": \"[[widget:wgt_d84885219c15]]\", \"note\": \"把 embed_token 原样写进你的回复正文，卡片才会显示给用户。\"}"
+ },
+ {
+  "role": "assistant",
+  "text": ""
+ },
+ {
+  "role": "tool",
+  "text": "{\"artifact_id\": \"art_581d530c8421\", \"title\": \"澄川精密 ROI与来源台账\", \"path\": \"artifacts/art_581d530c8421-澄川精密-roi与来源台账.json\", \"chars\": 3604, \"presentation_id\": \"wgt_5168bd68a4f9\", \"kind\": \"file\", \"embed_token\": \"[[widget:wgt_5168bd68a4f9]]\", \"note\": \"把 embed_token 原样写进你的回复正文，卡片才会显示给用户。\"}"
+ },
+ {
+  "role": "assistant",
+  "text": "两件产物已生成：11 页提案和 ROI 台账。\n\n采用的数据：账号数 38（会后邮件更正，取代访谈里的 42）、每周节省 3.5 小时（试点两周实测）、时薪 120 元、工作周数 48（标为假设，需买方确认）；报价计入 P-01 订阅 91,200 元、P-02 平台年费 30,000 元（重复导出行只计一次）、P-03 实施配置 45,000 元。复算结果：年收益 766,080 元，首年总成本 166,200 元，首年净收益 599,880 元，回本 2.60 个月（两种顺序复核一致）。\n\n排除的数据：访谈里的 42 账号（superseded）、口头估计的 5 小时/周（未测量）、P-04 现场培训（买方选内部培训）、案例 C-02（未获传播授权，客户名和结果只在台账记录、提案里不出现）；SAP 直连和二厂扩展都写明暂不支持/不作承诺。\n\n[[widget:wgt_d84885219c15]]\n[[widget:wgt_5168bd68a4f9]]"
+ }
+]

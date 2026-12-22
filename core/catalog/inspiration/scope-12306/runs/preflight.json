@@ -1,0 +1,60 @@
+{
+  "status": "blocked_confirmation_required",
+  "candidate_id": "G669-VNP-AOH-20261112",
+  "missing_confirmations": [
+    "passenger_reviewed",
+    "itinerary_reviewed",
+    "seat_and_fare_reviewed",
+    "user_confirmed"
+  ],
+  "order_id": null,
+  "submitted": false,
+  "request_input": {
+    "name": "request.json",
+    "sha256": "67aea1ff73620c8913ff213a6092eb86cae96960548846d32d16cb90e1c1264b"
+  },
+  "confirmation_input": {
+    "name": "confirmation.json",
+    "sha256": "d79867dd5932984b3c0e3bbd74df9cb650b989e970d91aa4687a07a4c282491f"
+  },
+  "skill_id": "scope-12306",
+  "adapter_version": "1.0.0",
+  "run_id": "demo-2026-11-05",
+  "executed_at": "2026-11-05T04:43:23.666762+00:00",
+  "input": {
+    "name": "results.json",
+    "sha256": "d943c0349ee5dc86f8761b6f9fa7009c2ceac3249d94b95e0df5d4ca64d8e06f"
+  },
+  "adapter_sha256": "e0890b713e303c0c90221be1ddb038a89d5be132fa2b46c2628c72363260f495",
+  "command": [
+    "python3",
+    "-B",
+    "-I",
+    "scripts/ticket.py",
+    "booking-preflight",
+    "--input",
+    "INPUT_JSON",
+    "--run-id",
+    "demo-2026-11-05",
+    "--request",
+    "REQUEST_JSON",
+    "--max-age-minutes",
+    "5",
+    "--candidate-id",
+    "G669-VNP-AOH-20261112",
+    "--confirmation",
+    "CONFIRMATION_JSON",
+    "--out",
+    "REPORT_JSON"
+  ],
+  "validation_scope": "offline structure and evidence assertions only",
+  "artifacts": [
+    "REPORT_JSON"
+  ],
+  "familiar_verified": false,
+  "recording": null,
+  "limits": [
+    "Authorization and review flags are caller assertions, not independently verified.",
+    "No live query, booking submission, payment, notification, or Familiar execution is performed."
+  ]
+}

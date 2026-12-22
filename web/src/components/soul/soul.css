@@ -1,0 +1,26 @@
+/* mili 图集保持每帧 336 × 428 的固定锚点。只有小头像在圆形窗口内取上方正方形。 */
+.soul { position: relative; display: inline-grid; place-items: center; flex: none; line-height: 0; cursor: default; -webkit-tap-highlight-color: transparent; transition: opacity .3s; }
+.soul.tappable { cursor: pointer; }
+.soul-frame { position: absolute; top: 0; left: 50%; transform: translateX(-50%); height: 100%; width: calc(100% * 336 / 428); overflow: hidden; pointer-events: none; }
+.soul .soul-sheet { object-fit: fill; display: block; width: 500%; height: auto; max-width: none; user-select: none; }
+.soul:not([data-compact])::before { content: ''; position: absolute; left: 17%; bottom: 0; width: 66%; height: 9%; background: radial-gradient(ellipse, rgb(135 75 21 / 22%), transparent 69%); pointer-events: none; }
+.soul[data-compact] .soul-frame { width: 100%; border-radius: 50%; background: #fff2d6; }
+.soul-icon { display: block; width: 100%; height: 100%; border-radius: 50%; pointer-events: none; user-select: none; }
+.soul[data-tier="static"] .soul-bubble, .soul[data-tier="static"] .soul-bub-e { animation: none; }
+.soul[data-tier="static"] .soul-bub-e.old, .soul[data-tier="static"] .soul-bubble.out { display: none; }
+@keyframes soul-fadein { from { opacity: 0; } to { opacity: 1; } }
+
+/* emoji 气泡：右上角，可越出形象；对读屏隐藏（外层已 aria-hidden） */
+.soul-bubble { position: absolute; transform: translate(-50%, -50%); display: grid; place-items: center; border-radius: 50%; line-height: 1;
+  background: var(--bbg); box-shadow: 0 2px 6px rgb(92 50 13 / 16%); pointer-events: none; z-index: 2; }
+.soul-bubble::after { content: ''; position: absolute; left: 8%; bottom: 4%; width: 28%; height: 28%; background: inherit; transform: rotate(45deg); border-radius: 2px; z-index: -1; }
+.soul-bubble.in { animation: soul-bub-in var(--bin) cubic-bezier(.34, 1.56, .64, 1) both; }
+/* 换 emoji：新旧两个叠在同一格里交叉淡化 --bswap（§5.8），气泡本身不重播入场 */
+.soul-bub-e { grid-area: 1 / 1; }
+.soul-bub-e.new { animation: soul-fadein var(--bswap) ease-out both; }
+.soul-bub-e.old { animation: soul-fadeout var(--bswap) ease-in both; }
+.soul:focus-visible { outline: 2px solid var(--focus-ring, currentColor); outline-offset: 2px; border-radius: 50%; }
+.soul-bubble.out { animation: soul-bub-out var(--bout) ease-in both; }
+@keyframes soul-bub-in { from { opacity: 0; transform: translate(-50%, -50%) scale(.6); } to { opacity: 1; transform: translate(-50%, -50%) scale(1); } }
+@keyframes soul-bub-out { from { opacity: 1; transform: translate(-50%, -50%) scale(1); } to { opacity: 0; transform: translate(-50%, -50%) scale(.8); } }
+@keyframes soul-fadeout { from { opacity: 1; } to { opacity: 0; } }

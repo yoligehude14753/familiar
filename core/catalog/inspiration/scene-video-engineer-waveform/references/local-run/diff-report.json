@@ -1,0 +1,290 @@
+{
+  "status": "different",
+  "timescale": "1ps",
+  "end_time": 455000,
+  "clock": "tb_axis_fifo.dut.clk",
+  "clock_period": 10000,
+  "compared_signals": 93,
+  "only_in_actual": [],
+  "only_in_expected": [],
+  "first_divergence_time": 125000,
+  "first_divergence_cycle": 13,
+  "first_divergence_signals": [
+    "tb_axis_fifo.dut.full",
+    "tb_axis_fifo.dut.s_axis_tready"
+  ],
+  "differences": [
+    {
+      "signal": "tb_axis_fifo.dut.full",
+      "first_time": 125000,
+      "first_cycle": 13,
+      "actual_value": "1",
+      "expected_value": "0",
+      "differing_intervals": [
+        [
+          125000,
+          135000
+        ]
+      ],
+      "differing_duration": 10000
+    },
+    {
+      "signal": "tb_axis_fifo.dut.s_axis_tready",
+      "first_time": 125000,
+      "first_cycle": 13,
+      "actual_value": "0",
+      "expected_value": "1",
+      "differing_intervals": [
+        [
+          125000,
+          135000
+        ]
+      ],
+      "differing_duration": 10000
+    },
+    {
+      "signal": "tb_axis_fifo.dut.s_axis",
+      "first_time": 135000,
+      "first_cycle": 14,
+      "actual_value": "100001001",
+      "expected_value": "100001010",
+      "differing_intervals": [
+        [
+          135000,
+          245000
+        ]
+      ],
+      "differing_duration": 110000
+    },
+    {
+      "signal": "tb_axis_fifo.dut.s_axis_tdata",
+      "first_time": 135000,
+      "first_cycle": 14,
+      "actual_value": "00001001",
+      "expected_value": "00001010",
+      "differing_intervals": [
+        [
+          135000,
+          245000
+        ]
+      ],
+      "differing_duration": 110000
+    },
+    {
+      "signal": "tb_axis_fifo.dut.wr_ptr_commit_reg",
+      "first_time": 135000,
+      "first_cycle": 14,
+      "actual_value": "1001",
+      "expected_value": "1010",
+      "differing_intervals": [
+        [
+          135000,
+          245000
+        ]
+      ],
+      "differing_duration": 110000
+    },
+    {
+      "signal": "tb_axis_fifo.dut.wr_ptr_reg",
+      "first_time": 135000,
+      "first_cycle": 14,
+      "actual_value": "1001",
+      "expected_value": "1010",
+      "differing_intervals": [
+        [
+          135000,
+          245000
+        ]
+      ],
+      "differing_duration": 110000
+    },
+    {
+      "signal": "tb_axis_fifo.dut.depth_commit_reg",
+      "first_time": 145000,
+      "first_cycle": 15,
+      "actual_value": "0111",
+      "expected_value": "1000",
+      "differing_intervals": [
+        [
+          145000,
+          255000
+        ]
+      ],
+      "differing_duration": 110000
+    },
+    {
+      "signal": "tb_axis_fifo.dut.depth_reg",
+      "first_time": 145000,
+      "first_cycle": 15,
+      "actual_value": "0111",
+      "expected_value": "1000",
+      "differing_intervals": [
+        [
+          145000,
+          255000
+        ]
+      ],
+      "differing_duration": 110000
+    },
+    {
+      "signal": "tb_axis_fifo.dut.status_depth",
+      "first_time": 145000,
+      "first_cycle": 15,
+      "actual_value": "0111",
+      "expected_value": "1000",
+      "differing_intervals": [
+        [
+          145000,
+          255000
+        ]
+      ],
+      "differing_duration": 110000
+    },
+    {
+      "signal": "tb_axis_fifo.dut.status_depth_commit",
+      "first_time": 145000,
+      "first_cycle": 15,
+      "actual_value": "0111",
+      "expected_value": "1000",
+      "differing_intervals": [
+        [
+          145000,
+          255000
+        ]
+      ],
+      "differing_duration": 110000
+    },
+    {
+      "signal": "tb_axis_fifo.dut.s_axis_tvalid",
+      "first_time": 235000,
+      "first_cycle": 24,
+      "actual_value": "1",
+      "expected_value": "0",
+      "differing_intervals": [
+        [
+          235000,
+          245000
+        ]
+      ],
+      "differing_duration": 10000
+    }
+  ],
+  "handshakes": [
+    {
+      "valid": "tb_axis_fifo.dut.s_axis_tvalid",
+      "ready": "tb_axis_fifo.dut.s_axis_tready",
+      "actual": {
+        "total": 12,
+        "before_first_ready_fall": 9,
+        "first_ready_fall_time": 125000
+      },
+      "expected": {
+        "total": 12,
+        "before_first_ready_fall": 10,
+        "first_ready_fall_time": 135000
+      }
+    },
+    {
+      "valid": "tb_axis_fifo.dut.m_axis_tvalid",
+      "ready": "tb_axis_fifo.dut.m_axis_tready",
+      "actual": {
+        "total": 12,
+        "before_first_ready_fall": null,
+        "first_ready_fall_time": null
+      },
+      "expected": {
+        "total": 12,
+        "before_first_ready_fall": null,
+        "first_ready_fall_time": null
+      }
+    }
+  ],
+  "unknown_policy": "x and z are compared as literal states",
+  "input_sha256": {
+    "actual": "6f5077876688343c675b62bb8080e2897ee441f0c96ef04819d11dc9406c55db",
+    "expected": "e144167d4b9e43eb653fbf451adb9c3067d27a656c6f3337fb7088f3d920eae1"
+  },
+  "viewer_recheck_required": true,
+  "actual": "injected.vcd",
+  "expected": "reference.vcd",
+  "steps": [
+    {
+      "command": [
+        "iverilog",
+        "-g2012",
+        "-s",
+        "tb_axis_fifo",
+        "-o",
+        "reference.vvp",
+        "tb_axis_fifo.v",
+        "reference_axis_fifo.v"
+      ],
+      "returncode": 0,
+      "stdout_tail": [],
+      "stderr_tail": []
+    },
+    {
+      "command": [
+        "vvp",
+        "-n",
+        "reference.vvp",
+        "+vcd=reference.vcd"
+      ],
+      "returncode": 0,
+      "stdout_tail": [
+        "OUT cycle=31 data=10",
+        "OUT cycle=32 data=11",
+        "DONE sent=12 received=12",
+        "tb_axis_fifo.v:58: $finish called at 455000 (1ps)"
+      ],
+      "stderr_tail": []
+    },
+    {
+      "command": [
+        "iverilog",
+        "-g2012",
+        "-s",
+        "tb_axis_fifo",
+        "-o",
+        "injected.vvp",
+        "tb_axis_fifo.v",
+        "injected_axis_fifo.v"
+      ],
+      "returncode": 0,
+      "stdout_tail": [],
+      "stderr_tail": []
+    },
+    {
+      "command": [
+        "vvp",
+        "-n",
+        "injected.vvp",
+        "+vcd=injected.vcd"
+      ],
+      "returncode": 0,
+      "stdout_tail": [
+        "OUT cycle=31 data=10",
+        "OUT cycle=32 data=11",
+        "DONE sent=12 received=12",
+        "tb_axis_fifo.v:58: $finish called at 455000 (1ps)"
+      ],
+      "stderr_tail": []
+    }
+  ],
+  "outputs_sha256": {
+    "injected.vcd": "6f5077876688343c675b62bb8080e2897ee441f0c96ef04819d11dc9406c55db",
+    "reference.vcd": "e144167d4b9e43eb653fbf451adb9c3067d27a656c6f3337fb7088f3d920eae1"
+  },
+  "acceptance": {
+    "passed": true,
+    "checks": {
+      "timescale": true,
+      "first_divergence_time": true,
+      "first_divergence_signals": true,
+      "s_axis_beats_before_first_ready_fall": true,
+      "s_axis_beats_total": true,
+      "m_axis_beats_total": true,
+      "output_sequence_identical": true
+    }
+  }
+}

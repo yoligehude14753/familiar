@@ -1,0 +1,28 @@
+{
+  "demo": {
+    "run_id": "insrun_c1099347cc30",
+    "session_id": "ses_3f95567f136d",
+    "fixture": "verilog-eval-prob085-shift4 r1 (VerilogEval Prob085 规格 + 独立 Python 行为模型生成的 24 周期夹具，MIT)",
+    "status": "succeeded",
+    "model": "qwen3.8-flash-next-gyro-gyro-s",
+    "outputs": [
+      "runs/dut.v",
+      "runs/testbench.v",
+      "runs/observation.json",
+      "runs/wave.vcd",
+      "runs/result.json"
+    ],
+    "independent_check": "独立重新仿真 agent 编写的 dut.v，24 周期输出与 observation.json 完全一致；observation 与 fixture expected 一致；DUT 按规格正确实现了 4-bit 右移寄存器（areset 异步清零 > load 装载 > ena 右移，优先级正确）；rtl_check.py 判定 fixture.status=valid、dut.status=pass、timing_evidence=attached_not_analyzed"
+  },
+  "generalization": {
+    "status": "tool_issue",
+    "note": "ops/inspiration_demo.py generalize 输出了错误的灵感包产物（matrix-game），待修复灵感选用后重试",
+    "input": "generalize/input（VerilogEval Prob067 countslow 规格 + 30 周期夹具）"
+  },
+  "recording": "media/recording.json：同一 run 会话的 Familiar 网页实录，demo.gif/mp4/poster.png",
+  "environment": "隔离 Familiar Core（PAM_HOME=~/.pam-kb-demo，127.0.0.1:18877），本分支代码，模型经本机 heyi Qwen 隧道，iverilog 13.0",
+  "limits": [
+    "24 周期通过，样本小，不代表所有可能状态组合",
+    "脚本只比对逐周期采样值，不解析波形时序；未验证建立/保持时间、毛刺或延迟"
+  ]
+}

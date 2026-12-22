@@ -1,0 +1,134 @@
+{
+ "schema_version": 1,
+ "entry": {
+  "id": "b-019",
+  "version": "1.0.0",
+  "name": "流程架构制图师",
+  "summary": "把已核对的文字关系整理为可重渲染的节点连线图源",
+  "market_category": "多模态",
+  "tags": [
+   "流程图",
+   "架构图",
+   "关系核对"
+  ],
+  "icon": "workflow",
+  "skill_ref": "inspiration_b_019",
+  "source": [
+   {
+    "url": "https://www.npmjs.com/package/mermaid/v/11.17.2",
+    "license": "MIT (scripts/vendor/mermaid-LICENSE.txt; vendored dist/mermaid.min.js, gzip -9 -n)"
+   },
+   {
+    "url": "scripts/reviewed_graph_to_mermaid.py",
+    "license": "用户授权内部与公开demo使用 (2026-11-04); 本包自写的审阅图到 Mermaid 转换与校验器，不从文字里抽取关系"
+   },
+   {
+    "url": "references/provenance.json",
+    "license": "用户授权内部与公开demo使用 (2026-11-04); fixture 为自制虚构公司制度，逐项记录来源与 sha256"
+   }
+  ],
+  "publish_state": "published"
+ },
+ "prerequisites": [
+  {
+   "id": "relationship_source",
+   "type": "material",
+   "required": true,
+   "description": "用户有权使用的流程说明，以及据此逐项核对过的节点与有向边 JSON",
+   "accepts": [
+    ".md",
+    ".txt",
+    ".json"
+   ],
+   "setup": "提供来源和版本；对提取出的节点、方向、条件及不确定项逐项确认后写成 graph JSON"
+  },
+  {
+   "id": "python",
+   "type": "runtime",
+   "required": true,
+   "description": "Python 3 运行适配器",
+   "command": "python3",
+   "setup": "使用系统 python3，脚本只依赖标准库"
+  },
+  {
+   "id": "chrome",
+   "type": "runtime",
+   "required": false,
+   "description": "headless Google Chrome 用于执行随包 Mermaid 渲染出 SVG",
+   "command": "google-chrome",
+   "setup": "安装 Google Chrome；不在 PATH 时脚本也会找 macOS 默认路径或 CHROME 环境变量。缺失时只交付标为未渲染的源文本"
+  }
+ ],
+ "fixture": {
+  "id": "b-019-procure-reimburse",
+  "version": "1.0.0",
+  "prompt": "把 fixtures/process-policy.md 里的采购和报销流程画成两张 Mermaid 流程图，审批节点用菱形，驳回用虚线退回发起节点，制度没定的负责人标待确认。",
+  "expected": [
+   "采购 6 个节点、报销 5 个节点",
+   "P2、R2、R3 为菱形",
+   "驳回虚线 P2 到 P1、R2 到 R1、R3 到 R1",
+   "P6 显示待确认并加橙框",
+   "图上不出现备用金"
+  ],
+  "acceptance": "check 命令对两张 SVG 的 8 项检查全部为 true，且人工查看 PNG 文字可读、连线方向与制度一致",
+  "restrictions": [
+   "不替制度填写待定负责人",
+   "总经理加签不能拆成新节点",
+   "不读取 fixture 以外的材料"
+  ],
+  "estimated_seconds": 60,
+  "cost_note": "本地 CPU 渲染，无外部费用",
+  "files": [
+   {
+    "path": "fixtures/process-policy.md",
+    "prerequisite_id": "relationship_source",
+    "source": "cx-mermaid-flowchart/materials/流程制度说明.md 自制虚构制度",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)",
+    "public": true
+   },
+   {
+    "path": "fixtures/procurement.graph.json",
+    "prerequisite_id": "relationship_source",
+    "source": "依据 process-policy.md 第一节整理的审阅图",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)",
+    "public": true
+   },
+   {
+    "path": "fixtures/reimbursement.graph.json",
+    "prerequisite_id": "relationship_source",
+    "source": "依据 process-policy.md 第二节整理的审阅图",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)",
+    "public": true
+   },
+   {
+    "path": "fixtures/expected.json",
+    "prerequisite_id": "relationship_source",
+    "source": "依据 process-policy.md 独立整理的期望节点、边与陷阱",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)",
+    "public": true
+   }
+  ]
+ },
+ "media": {
+  "gif": "media/demo.gif",
+  "poster": "media/poster.png",
+  "icon": "media/icon.gif",
+  "source_video": "media/demo.mp4",
+  "run_id": "insrun_2c66d223b864",
+  "recorded_at": "2026-11-05T02:25:42+08:00",
+  "recording_kind": "actual_run",
+  "public": true
+ },
+ "evidence": {
+  "run_id": "insrun_2c66d223b864",
+  "verified": true,
+  "license_verified": true,
+  "acceptance_result": "通过：独立复核 agent 原样运行包内 reviewed_graph_to_mermaid.py，两份 graph.json 与 fixture 逐字节一致。用包内 check 重跑两张 SVG，各 8 项检查全部为 true。人工查看 PNG：采购 6 个节点、报销 5 个节点，P2、R2、R3 为菱形，驳回虚线 P2 到 P1、R2 到 R1、R3 到 R1，P6 显示待确认并加橙框，图上没有备用金，文字可读，连线方向与制度一致。",
+  "run_record": "media/run.json",
+  "verified_at": "2026-11-05T02:29:58+08:00",
+  "model": [
+   "qwen3.8-flash-next-gyro-gyro-s"
+  ],
+  "execution": "隔离 Familiar Core（本分支源码，模型 qwen3.8-flash-next-gyro-gyro-s 经 heyi Qwen 直连隧道），inspiration.demo.run → agent 回合 → inspiration.demo.verify"
+ }
+}

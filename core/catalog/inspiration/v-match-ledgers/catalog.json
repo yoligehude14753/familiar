@@ -1,0 +1,113 @@
+{
+  "schema_version": 1,
+  "entry": {
+    "id": "v-match-ledgers",
+    "version": "0.1.0",
+    "name": "账簿流水对账员",
+    "summary": "按账单号、金额、付款方和日期逐笔匹配账簿与交易",
+    "market_category": "生产力",
+    "tags": [
+      "账簿",
+      "对账"
+    ],
+    "icon": "briefcase",
+    "skill_ref": "ledger_transaction_reconciler",
+    "source": [
+      {
+        "url": "references/source-review.json",
+        "license": "MIT（本仓库示例数据）"
+      }
+    ],
+    "publish_state": "published"
+  },
+  "prerequisites": [
+    {
+      "id": "invoices",
+      "type": "material",
+      "required": true,
+      "description": "账单登记CSV",
+      "setup": "本地样例使用examples/demo/materials/invoices.csv；保留唯一账单号及原行"
+    },
+    {
+      "id": "bank",
+      "type": "material",
+      "required": true,
+      "description": "带付款方、日期、金额、备注的银行流水CSV",
+      "setup": "本地样例使用examples/demo/materials/bank-2026.csv；当前只核应收与收入"
+    },
+    {
+      "id": "terms",
+      "type": "material",
+      "required": true,
+      "description": "日期窗、金额容差和歧义处理口径",
+      "setup": "读取examples/demo/materials/terms.md；非唯一候选不分配，保留待确认差额"
+    },
+    {
+      "id": "runtime",
+      "type": "runtime",
+      "required": true,
+      "description": "Python 3标准库Decimal对账适配器",
+      "setup": "配置scripts/reconcile.py，核银行和发票两侧守恒；未覆盖一般双向总账",
+      "command": "python3"
+    }
+  ],
+  "fixture": {
+    "id": "v-match-ledgers-existing-input",
+    "version": "1",
+    "prompt": "我需要对账单登记和银行收入流水进行逐笔核对。请使用账簿流水对账员技能处理附件中的invoices.csv（账单）、bank-2026.csv（银行流水）和terms.md（对账规则），按账单号、金额、付款方和日期进行匹配，生成对账结果文件reconciliation.json和matches.csv。注意只匹配唯一证据，歧义项不能强配。",
+    "files": [
+      {
+        "path": "examples/demo/materials/invoices.csv",
+        "prerequisite_id": "invoices",
+        "source": "自制虚构数据用于演示",
+        "license": "MIT（本仓库示例数据）",
+        "public": true
+      },
+      {
+        "path": "examples/demo/materials/bank-2026.csv",
+        "prerequisite_id": "bank",
+        "source": "自制虚构数据用于演示",
+        "license": "MIT（本仓库示例数据）",
+        "public": true
+      },
+      {
+        "path": "examples/demo/materials/terms.md",
+        "prerequisite_id": "terms",
+        "source": "自制虚构数据用于演示",
+        "license": "MIT（本仓库示例数据）",
+        "public": true
+      }
+    ],
+    "expected": [
+      "生成reconciliation.json，包含invoice_total=64800.00、bank_income=29073.21、allocated=24700.00、unallocated_income=4373.21",
+      "生成matches.csv，包含8条匹配记录，其中4条matched、1条partial、1条pending_review、2条unmatched",
+      "两侧守恒验证通过：allocation_conservation=true、invoice_conservation=true",
+      "部分支付TEST-2026-005保留余额6000.00",
+      "待审核项TEST-2026-004差异30.00且未强制分配"
+    ],
+    "acceptance": "核应收64800、收入29073.21、分配24700、未分配4373.21；3170仅待审，部分支付保留6000；每笔回源行，两侧守恒且歧义不强配。",
+    "restrictions": [
+      "仅使用本包已落盘材料；不生成或替换业务样本",
+      "不执行外部发送、支付、发布或写入账号操作",
+      "只核对收入与应收账款，不处理应付账款或支出"
+    ],
+    "estimated_seconds": 30,
+    "cost_note": "预估30秒基于 Familiar Agent执行；本地脚本不调用模型。"
+  },
+  "media": {
+    "gif": "media/demo.gif",
+    "poster": "media/poster.png",
+    "source_video": "media/demo.mp4",
+    "run_id": "insrun_0726b8fae36c",
+    "recorded_at": "2026-11-04T10:35:24+00:00",
+    "recording_kind": "actual_run",
+    "public": true,
+    "icon": "media/icon.gif"
+  },
+  "evidence": {
+    "run_id": "insrun_0726b8fae36c",
+    "verified": true,
+    "license_verified": true,
+    "acceptance_result": "n.json\n✓ Field 'unallocated_income' present in reconciliation.json\n✓ Field 'allocation_conservation' present in reconciliation.json\n✓ Field 'invoice_conservation' present in reconciliation.json\n✓ Field 'allocations' present in reconciliation.json\n✓ Field 'outstanding' present in reconciliation.json\n✓ Invoice total is 64800.00 (got 64800.00)\n✓ Bank income is 29073.21 (got 29073.21)\n✓ Allocated amount is 24700.00 (got 24700.00)\n✓ Unallocated income is 4373.21 (got 4373.21)\n✓ Allocation conservation: allocated + unallocated = bank_income\n✓ Invoice conservation: allocated + outstanding = invoice_total\n✓ Recalculated bank conservation: 24700.00 + 4373.21 = 29073.21 (expected 29073.21)\n✓ Recalculated invoice conservation: 24700.00 + 40100.00 = 64800.00 (expected 64800.00)\n✓ Allocated does not exceed bank income: 24700.00 <= 29073.21\n✓ 4 matched allocations (got 4)\n✓ 1 partial allocation (got 1)\n✓ 1 pending_review allocation (got 1)\n✓ 2 unmatched allocations (got 2)\n✓ Pending review has zero allocation (got 0.00)\n✓ Pending review includes difference field\n✓ Pending review difference is 30.00 (got 30.00)\n✓ Partial payment is for TEST-2026-005 (got TEST-2026-005)\n✓ Partial payment allocated 9000.00 (got 9000.00)\n✓ Remaining balance is 6000.00 (got 6000.00)\n✓ Allocation has bank_row reference\n✓ matches.csv contains 8 rows\n✓ matches.csv row count matches allocations count\n✓ matches.csv has required columns\n\n============================================================\n✓ ALL CHECKS PASSED"
+  }
+}

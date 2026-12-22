@@ -1,0 +1,50 @@
+# im_patrol 领域参数（消息巡检，docs/design/im-patrol.md）。代码经 pam.design.policy("im_patrol").get(键, 默认值) 读，用到时现取（热生效）；
+# 运行时覆盖 <data_dir>/design/policies/im_patrol.toml 只写要改的键。整个功能还挂在模块 im_patrol 下（设置 › 关于 › 开发者选项）。
+
+enabled = true              # false = 热关：巡检不补看消息、不提示、手机不主动读未读（im_patrol.plan 回 enabled=false）
+dedup_window_hours = 48     # 通知里见过的同一句，副屏在会话列表里又读到（或反过来）多久之内不重复入库
+
+[patrol]                    # 每轮巡检（proactive 的 heartbeat 作业，安静时段不跑）把最近的消息过一遍
+window_hours = 24           # 回看多久之内收到的消息
+classes = ["message"]       # 看哪些类（私聊、群聊、短信都是 message）
+max_per_round = 6           # 一轮最多补看几个会话（新的优先）
+
+[contentless]               # App 设了通知不显示消息详情：一直只有「你收到了一条消息」
+# 同一个 App 第一次来不带内容的通知就提示，每个 App 只提示一次（N-01：原来要连着 3 条）
+# 什么样的通知正文算「不带内容」（正则，整句匹配、不分大小写）；不写或留空用代码里的默认（inbox.CONTENTLESS，就是下面这两条）。App 改了措辞就往这里加
+patterns = [
+  '^(?:\[\d+条\]\s*)?(?:你|您)?(?:收到|有)了?\s*(?:\d+|一|两|几|新的)?\s*(?:个联系人给你发过来\s*\d+\s*)?[条則则封]?\s*新?(?:消息|訊息|信息)[。.!！]?$|^新(?:消息|訊息)[。.!！]?$',
+  '^(?:you\s+(?:have|received|got)\s+)?(?:a|an|\d+)?\s*new\s+messages?(?:\s+from\s+\d+\s+chats?)?[.!]?$',
+]
+
+[contentless.where]         # 去哪里打开；没列的 App 用 default（{app} 换成 App 名）。各 App 改版后路径可能变，这里直接改
+default = "在「{app}」的设置里找「通知」或「新消息通知」，打开「通知显示消息详情」"
+"com.tencent.mm" = "微信 › 我 › 设置 › 消息通知，打开「通知显示消息详情」"
+"com.tencent.wework" = "企业微信 › 我 › 设置 › 新消息通知，打开「通知显示消息详情」"
+"com.tencent.mobileqq" = "QQ › 左上角头像 › 设置 › 消息通知，打开「通知显示消息内容」"
+"com.tencent.tim" = "TIM › 左上角头像 › 设置 › 消息通知，打开「通知显示消息内容」"
+"com.alibaba.android.rimet" = "钉钉 › 我的 › 设置 › 新消息通知，打开「通知显示消息详情」"
+"com.ss.android.lark" = "飞书 › 头像 › 设置 › 通知，打开「通知显示消息详情」"
+"org.telegram.messenger" = "Telegram › 设置 › 通知和声音，把私聊、群组的「消息预览」打开"
+"org.telegram.messenger.web" = "Telegram › 设置 › 通知和声音，把私聊、群组的「消息预览」打开"
+"jp.naver.line.android" = "LINE › 主页 › 设置 › 通知，打开「显示消息内容」"
+
+[muted]                     # 副屏读会话列表时认出的免打扰会话（认不出的不管）
+lookback_days = 14
+min_days = 3                # lookback_days 里有这么多天有新消息才算常用会话，提示一次
+
+[read]                      # 手机主动读未读（Android AppWatch 按 im_patrol.plan 跑；只读会话列表，不发、不点进会话、不改已读）
+interval_minutes = 60       # 多久读一轮
+skip_quiet_hours = false    # 安静时段照读（安静时段只是不推通知，低优先级的活主要就在这时候跑，用户 11-12）；设 true 才在安静时段不读
+when_locked = "auto"        # 锁屏 / 灭屏时：auto = 手机判断副屏在锁屏下能用才读（Android 13 起的受信副屏），否则等亮屏；never = 锁屏不读
+lock_fail_backoff_hours = 168  # 锁屏 / 灭屏下在副屏上读失败一次后，这么久之内锁屏 / 灭屏一律不巡，等亮屏解锁
+# 在副屏上是黑的 App（脚本标了只在主屏读，现在是微信）不在这里列，走下面 [read.wechat] 的主屏补读
+apps = ["com.tencent.mobileqq", "com.tencent.tim", "com.tencent.wework", "com.alibaba.android.rimet", "com.ss.android.lark", "com.larksuite.suite",
+        "org.telegram.messenger", "org.telegram.messenger.web", "com.whatsapp", "jp.naver.line.android", "com.Slack", "com.discord"]
+
+[read.wechat]               # 微信在副屏上是黑的（FLAG_SECURE），平时靠通知；只在下面条件都满足时在主屏补读一次未读，碰屏就停下退出，绝不替他输锁屏密码
+enabled = true
+idle_minutes = 5            # 解锁亮屏、他至少这么久没碰手机
+need_charging = true        # 而且在充电
+min_interval_minutes = 60   # 两次主屏补读至少隔这么久
+confirm_backoff_hours = 24  # 系统弹了「Familiar 想要打开微信」（小米关联启动）时 Familiar 不点，这么久之内不再试

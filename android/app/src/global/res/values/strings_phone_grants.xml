@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Grant buttons, status lines and saved choices for send / delete taps in phone apps (ui/ApprovalCards.kt PhoneGrants) -->
+<resources>
+    <string name="apr_g_phone_app_send_fmt">Always send in %1$s without asking</string>
+    <string name="apr_g_phone_app_delete_fmt">Always delete in %1$s without asking</string>
+    <string name="apr_g_phone_kind_send">Always send on this phone without asking</string>
+    <string name="apr_g_phone_kind_delete">Always delete on this phone without asking</string>
+    <string name="apr_gd_phone_app_send_fmt">Never send in %1$s</string>
+    <string name="apr_gd_phone_app_delete_fmt">Never delete in %1$s</string>
+    <string name="apr_gd_phone_kind_send">Never send on this phone</string>
+    <string name="apr_gd_phone_kind_delete">Never delete on this phone</string>
+</resources>

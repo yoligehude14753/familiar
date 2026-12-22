@@ -1,0 +1,8 @@
+{
+  "prompt": null,
+  "files": [],
+  "expected": "Blocked. No customer requirements or approved historical solution library are present. The source film, sampled OCR, storyboard and mock UI are not workflow inputs.",
+  "missing": ["authorized customer requirement document", "approved read-only solution corpus with stable page references", "Familiar document retrieval and extraction connector", "independently checkable expected result"],
+  "source_permission": "No synthetic replacement fixture created because frozen plan requires user confirmation before creating candidate data.",
+  "source_code_license": "Reviewed local source lacks an established redistribution grant; no code copied."
+}

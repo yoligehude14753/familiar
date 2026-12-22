@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 模型编辑页「思考模式」「识图」（design-trace.md，ui/ModelPrefsLogic.kt）；英文在 global/res/values/strings_trace_models.xml -->
+<resources>
+    <string name="mdl_think">思考模式</string>
+    <string name="mdl_think_sub">让模型先想再答，回答更稳，会多用一些额度</string>
+    <string name="mdl_think_always">这个模型一直会先想，关不掉</string>
+    <string name="mdl_think_none">这个模型不支持</string>
+    <string name="mdl_vision">识图</string>
+    <string name="mdl_vision_sub">关掉后，发给这个模型的图会先转成文字</string>
+    <string name="mdl_vision_auto">改回自动判断</string>
+</resources>

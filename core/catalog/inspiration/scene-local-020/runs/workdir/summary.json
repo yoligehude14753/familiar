@@ -1,0 +1,34 @@
+{
+ "reviewed_at": "2026-11-04T04:58:09.052392+00:00",
+ "instances": [
+  {
+   "instance_id": "django__django-11532",
+   "task_outcome": "fail",
+   "claim_status": {
+    "claim-1": "contradicted",
+    "claim-2": "supported"
+   },
+   "criterion_outcome": {
+    "FAIL_TO_PASS": "pass",
+    "PASS_TO_PASS": "fail"
+   },
+   "analysis_file": "django__django-11532.analysis.json"
+  },
+  {
+   "instance_id": "pytest-dev__pytest-7521",
+   "task_outcome": "pass",
+   "claim_status": {
+    "claim-1": "supported",
+    "claim-2": "supported"
+   },
+   "criterion_outcome": {
+    "FAIL_TO_PASS": "pass",
+    "PASS_TO_PASS": "pass"
+   },
+   "analysis_file": "pytest-dev__pytest-7521.analysis.json"
+  }
+ ],
+ "conflict_instances": [
+  "django__django-11532"
+ ]
+}

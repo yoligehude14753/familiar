@@ -1,0 +1,12 @@
+# restraint 领域参数（companion design §5.1 承诺账本）。说明见 docs/design/restraint.md。
+
+# 回复里的承诺句不再由程序按词表认、按字面重合度算兑现（F-01）：「答应了就当场建，没有工具兜底就别答应」写在系统提示里，由模型自己把握。
+# 旧覆盖文件里留着的 [promise] check / patterns / negations / offers / tools / files / covered_overlap / max_lines 不再读。
+[promise.review]
+# 夜间复盘（alignment.py）读 promises.jsonl 的口径（companion design §5.1）：observe 读过去 lookback_h 小时，没兑现的（kept=false）带原句给 reflect；
+# rupture_handlings 里的处理方式在相处总结里写一句事实（原来还给关系阶段算一次裂痕，阶段已删）。
+# corrected（修正步当面改口说做不到）不算裂痕、不进那句事实，只给 reflect 看。
+lookback_h = 24
+max_quotes = 3                 # 给 reflect 和写进相处总结的原句最多几条
+quote_chars = 120              # 每条原句最多几个字
+rupture_handlings = ["none"]   # none = 没设上也没改口（最后一步、被打断、模型没回应）

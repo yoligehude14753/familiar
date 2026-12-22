@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Sharing files (T-144, ui/ArtifactShare.kt) -->
+<resources>
+    <string name="shl_forward">Share</string>
+    <string name="shl_forward_failed">Couldn\'t create the link. Try again later</string>
+    <string name="shl_shared_stop">Shared · Stop sharing</string>
+    <string name="shl_stop">Stop sharing</string>
+    <string name="shl_stopped">Stopped sharing. Links you sent no longer open</string>
+    <string name="shl_stop_failed">Couldn\'t stop sharing. Try again later</string>
+    <string name="shl_title">Shared links</string>
+    <string name="shl_row_fmt">Shared %1$s · anyone with the link can view without signing in</string>
+    <string name="shl_empty">No shared links yet. Tap Share in a file\'s menu. The view-only link shows up here and you can stop sharing any time.</string>
+    <string name="shl_load_failed">Couldn\'t load. Try again later</string>
+    <string name="shl_rekey">New address</string>
+    <string name="shl_rekeyed">Switched to a new address. The old one no longer opens. View-only links you shared still work</string>
+    <string name="shl_rekey_failed">Couldn\'t change the address. Try again later</string>
+</resources>

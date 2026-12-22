@@ -1,0 +1,54 @@
+# relationships 领域参数（B:relationships-skills）。代码只经 pam.design.policy("relationships").get(键, 默认值) 读；
+# heyi 上 ~/.pam/design/policies/relationships.toml 只写要改的键。说明见 docs/design/relationships.md。
+
+[pages]
+max_bytes = 8192            # 每页上限（R-REL-17，取自 Muse steps/pages.md 的 8 KB）
+max_updates = 24            # 每次最多写几页（R-REL-17，取自 Muse）
+chat_write = false          # true = 聊天、子 agent、worker 可以直接写 memory/people|groups（R-REL-08 应急开关）
+
+[rank]
+every_days = 7              # 没有页面变化时，离上次排序超过几天就例行排一次（R-REL-25）
+max = 60                    # 人多时每次只排前面这么多个（加上这次变了的页），其余的接在后面、相对顺序不变
+
+[index]
+people_head = 8             # 每轮注入 people/INDEX.md 的前几条（R-REL-26，自定）：平时只带最亲近的少数人，聊到别人再读那一页
+groups_head = 5             # 每轮注入 groups/INDEX.md 的前几条
+line_chars = 60             # 索引里每个人、每个圈子的一行摘要最多几个字（摘要的第一句；整段在那一页里）
+min_head = 3                # 常驻预算不够时，先把条数降到这里，还放不下才整份省略
+
+[window]
+max_messages = 200          # 每次最多处理几条消息，多的留到下一小时（R-REL-27）
+message_chars = 1000        # 每条消息截到多少字符（R-REL-28）
+session_kinds = ["main", "side", "feed", "idea", "goal"]  # 哪些会话的可见消息算证据
+require_user_message = false  # true = 窗口里有用户消息才跑写手；不跑时不推进水位
+
+[writer]
+memory_chars = 12000        # 写手看到的 MEMORY.md 截断长度，对齐 memory.MEMORY_BUDGET（R-REL-28）
+user_chars = 4000           # 写手看到的 USER.md 截断长度
+touched_min_name_len = 2    # 名字短于这个长度不做子串匹配，避免“妈”这类误命中（R-REL-28）；按人计数也不数这么短的名字
+roster_summary_max = 40     # 名单不超过这么多页时每行带摘要；再多就只列名字（要看谁，写手自己读那一页）
+roster_max = 600            # 名单最多列这么多行，再多只列排在前面的和这次碰到的
+
+# 人多的时候（people_graph.py，总开关 people_graph）
+[page]
+members_head = 3            # 记忆页上一个圈子默认露出几个人（界面容量，不是判断用的线）
+circles_head = 5            # 默认露出几个圈子
+people_head = 6             # 默认露出几个不在圈子里的人
+step = 20                   # 点一次「更多」再取几个
+max = 50                    # people.page 一次最多给几行
+
+[count]
+batch = 2000                # 按人计数一批读几行观察 / 几条消息（不调模型）
+batches_per_run = 10        # 一个钟点最多数几批观察
+new_names = 40              # 名单上新出现的名字，一次最多给几个补数「他以前提到过几次」
+
+[facts]
+max_items = 6               # 给写手的事实里，一个人最多列几个群、几个项目
+project_messages = 200      # 查「和哪些项目一起被提到」时，最多看他提到这个人的最近几条话
+
+[backfill]
+batch = 6                   # 存量重写一批几页（一批 = 写手一次 + 审查一次）
+batches_per_run = 1         # 一个钟点最多重写几批；每批开工前都要是闲着的
+
+[forget]
+min_name_len = 2            # 昵称短于这个长度不进遗忘清单（“妈”“姨”会挡掉以后同称呼的人）；display_name 总是记（R-REL-19，自定）

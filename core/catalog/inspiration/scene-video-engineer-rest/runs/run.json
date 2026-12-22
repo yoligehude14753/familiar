@@ -1,0 +1,33 @@
+{
+  "catalog_id": "scene-video-engineer-rest",
+  "run_id": "insrun_96df30d3584c",
+  "session_id": "ses_e8e2c7c96e41",
+  "request_id": "rec-761f1b3afe64",
+  "catalog_version": "1.0.0",
+  "fixture_version": "1",
+  "status": "succeeded",
+  "acceptance_result": "独立核对通过（模型 qwen3.8-flash-next-gyro-gyro-s，经 heyi Qwen 直连隧道 127.0.0.1:18792/18794）：休息 2026-11-05 20:20–21:00（+08:00，今晚下班后窗口），为最晚工作结束20:05后15分钟且是最早能容纳40分钟的窗口；活动候选为园区环湖步道快走、周六流瑜伽体验课；排除 overlaps_rest_option 1、not_in_activity_preferences 1，与参考输出一致；input_sha256=29a5819c046ae4d6与输入一致；network_calls为0；中文说明标注候选未独立核验、非医疗建议。",
+  "verified_at": 1793792700.099108,
+  "receipt": {
+    "model": "qwen3.8-flash-next-gyro-gyro-s",
+    "provider_path": "heyi Qwen 直连隧道 127.0.0.1:18792 / 127.0.0.1:18794",
+    "usage": [
+      {
+        "model": "qwen3.8-flash-next-gyro-gyro-s",
+        "calls": 12,
+        "prompt_tokens": 349013,
+        "completion_tokens": 1785
+      }
+    ],
+    "core": "isolated PAM_HOME on branch claude/life-materials-real, providers pinned to the two tunnels only"
+  },
+  "outputs": [
+    {
+      "artifact_id": "art_02955b0f06fc",
+      "title": "rest report demo",
+      "kind": "json",
+      "file": "rest-report-demo.json",
+      "sha256": "658d23cb03e26313d1bf27486003a9359ca255d46307f25eacad240e201f2f94"
+    }
+  ]
+}

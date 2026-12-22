@@ -1,0 +1,13 @@
+{
+  "candidates": [],
+  "selected_fixture": null,
+  "selection_reason": "No candidate has established public redistribution rights. No synthetic replacement created.",
+  "contract_material_gaps": [
+    {
+      "required_material": "尺寸、结构/场景约束、材料或目标引擎要求",
+      "exact_file": "待定位，不用README或项目宣传页代替",
+      "action": "优先在用户既有工程/公开项目示例中选定这一具体输入，确认文件与权属；缺口要在一期完成，不能发布为准备中",
+      "acceptance": "取得可公开且去标识化的实际输入文件、可独立核对的期望结果和可重跑入口"
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "argv": [
+    "/opt/homebrew/opt/python@3.14/bin/python3.14",
+    "-I",
+    "-B",
+    "~/Documents/personal-ai-muse/.claude/worktrees/reverent-easley-3fcaac/core/catalog/inspiration/extra-remotion/scripts/inspect_project.py",
+    "~/.workbuddy/plugins/marketplaces/cb_teams_marketplace/plugins/remotion-video-generator"
+  ],
+  "returncode": 2,
+  "stdout": {
+    "status": "input_rejected",
+    "error": "[Errno 2] No such file or directory: '~/.workbuddy/plugins/marketplaces/cb_teams_marketplace/plugins/remotion-video-generator/package.json'",
+    "rendered": false
+  },
+  "stderr": "",
+  "scope": "Plugin is not the generated executable Remotion project."
+}

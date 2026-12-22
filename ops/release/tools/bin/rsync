@@ -1,0 +1,15 @@
+#!/bin/bash
+# 干什么：发版用的 rsync 包装：自动加 --timeout（连续 RSYNC_TIMEOUT 秒没传数据才断，默认 120）和 --partial（断了保留已传部分），断线类错误自动重试，慢但在传的不打断。
+# 怎么跑：release_env.sh 把 tools/bin 放到 PATH 最前面，发版脚本（deploy_core.sh 等）里的 rsync 自动走这里；RSYNC_RETRIES 改重试次数（默认 3）。
+# 需要：/usr/bin/rsync。调用方自己带了 --timeout 时不重复加。只重试网络类退出码（10 11 12 23 30 35 255），参数错误等直接返回。
+# 发版里（PAM_RELEASE_LOCKED=1）加 --progress：传大文件时持续有输出，release_now 的「无进展」判定才不会把慢速上传当成卡住
+EXTRA=(--partial); [[ -n "${PAM_RELEASE_LOCKED:-}" ]] && EXTRA+=(--progress); has_to=0
+for a in "$@"; do [[ "$a" == --timeout=* ]] && has_to=1; done
+[[ $has_to == 1 ]] || EXTRA+=(--timeout="${RSYNC_TIMEOUT:-120}")
+n="${RSYNC_RETRIES:-3}"
+for ((i = 1; ; i++)); do
+  /usr/bin/rsync "${EXTRA[@]}" "$@"; rc=$?
+  case $rc in 10|11|12|23|30|35|255) ;; *) exit $rc ;; esac
+  [[ $i -ge $n ]] && exit $rc
+  echo "rsync 退出码 ${rc}（断线/超时），$((i * 10))s 后续传，第 $((i + 1))/$n 次" >&2; sleep $((i * 10))
+done

@@ -1,0 +1,222 @@
+{
+ "profile": [
+  {
+   "name": "template",
+   "text": "# USER\n\n<!-- 写给助理的说明 -->\n\n## 基本信息\n- 名字：\n- 头像：https://x/y.png\n\n## 偏好\n（还没有）\n",
+   "expected": "## 基本信息\n- 名字："
+  },
+  {
+   "name": "filled",
+   "text": "# 关于你\n\n## 基本信息\n- 名字：小明\n- 头像: http://a/b.png\n\n## 偏好\n- 喝美式\n- 不吃香菜\n\n## 空小节\n\n## 在做的事\n正在做一个记忆产品。\n",
+   "expected": "## 基本信息\n- 名字：小明\n\n## 偏好\n- 喝美式\n- 不吃香菜\n\n## 在做的事\n正在做一个记忆产品。"
+  },
+  {
+   "name": "label_list",
+   "text": "# U\n\n常用工具：\n- Vim\n- Git\n\n名字：\n\n备注：\n\n- 其它\n",
+   "expected": "常用工具：\n- Vim\n- Git\n\n备注：\n\n- 其它"
+  },
+  {
+   "name": "numbered",
+   "text": "## 小节\n1. 第一条\n2) 第二条\n\n\n\n正文段落\n",
+   "expected": "## 小节\n1. 第一条\n2) 第二条\n\n正文段落"
+  },
+  {
+   "name": "only_noise",
+   "text": "# T\n\n<!-- a -->\n（模板说明）\n## 空\n- 头像：x\nName:\n",
+   "expected": ""
+  },
+  {
+   "name": "english",
+   "text": "# About you\n\n## Basics\n- Name: Ann\n- Avatar: http://x/a.png\n\n## Likes\nTea\n",
+   "expected": "## Basics\n- Name: Ann\n\n## Likes\nTea"
+  },
+  {
+   "name": "empty",
+   "text": "",
+   "expected": ""
+  },
+  {
+   "name": "multi_comment",
+   "text": "# T\n<!--\n多行\n注释\n-->\n正文一\n<!-- x --> 正文二\n",
+   "expected": "正文一\n 正文二"
+  }
+ ],
+ "entries": [
+  {
+   "name": "plain",
+   "text": "# MEMORY\n- 我每天早上都会喝美式\n- 我每天早上都会喝拿铁\n- 不\n- 不吃花生\n",
+   "expected": [
+    {
+     "line": 2,
+     "raw": "- 我每天早上都会喝美式",
+     "text": "我每天早上都会喝美式",
+     "section": ""
+    },
+    {
+     "line": 3,
+     "raw": "- 我每天早上都会喝拿铁",
+     "text": "我每天早上都会喝拿铁",
+     "section": ""
+    },
+    {
+     "line": 4,
+     "raw": "- 不",
+     "text": "不",
+     "section": ""
+    },
+    {
+     "line": 5,
+     "raw": "- 不吃花生",
+     "text": "不吃花生",
+     "section": ""
+    }
+   ]
+  },
+  {
+   "name": "sections",
+   "text": "# MEMORY\n\n## 喜好\n- 喝美式\n- [pref] 不吃香菜\n1. 早上跑步\n2) 周末爬山\n\n## 事实\n* 住在上海\n---\n（模板说明）\n### 子标题\n- 有一只猫\n",
+   "expected": [
+    {
+     "line": 4,
+     "raw": "- 喝美式",
+     "text": "喝美式",
+     "section": "喜好"
+    },
+    {
+     "line": 5,
+     "raw": "- [pref] 不吃香菜",
+     "text": "不吃香菜",
+     "section": "喜好"
+    },
+    {
+     "line": 6,
+     "raw": "1. 早上跑步",
+     "text": "早上跑步",
+     "section": "喜好"
+    },
+    {
+     "line": 7,
+     "raw": "2) 周末爬山",
+     "text": "周末爬山",
+     "section": "喜好"
+    },
+    {
+     "line": 10,
+     "raw": "* 住在上海",
+     "text": "住在上海",
+     "section": "事实"
+    },
+    {
+     "line": 14,
+     "raw": "- 有一只猫",
+     "text": "有一只猫",
+     "section": "子标题"
+    }
+   ]
+  },
+  {
+   "name": "comments",
+   "text": "<!-- 头部说明 -->\n# M\n<!--\n多行注释\n-->\n- 条目一\n<!-- 单行注释 -->\n- [fact] 条目二\n##\n- 无名小节\n",
+   "expected": [
+    {
+     "line": 6,
+     "raw": "- 条目一",
+     "text": "条目一",
+     "section": ""
+    },
+    {
+     "line": 8,
+     "raw": "- [fact] 条目二",
+     "text": "条目二",
+     "section": ""
+    },
+    {
+     "line": 10,
+     "raw": "- 无名小节",
+     "text": "无名小节",
+     "section": ""
+    }
+   ]
+  },
+  {
+   "name": "empty",
+   "text": "",
+   "expected": []
+  },
+  {
+   "name": "only_headers",
+   "text": "# M\n## A\n## B\n",
+   "expected": []
+  },
+  {
+   "name": "raw_keep",
+   "text": "## S\n   - 缩进条目   \n- [Fact_x]   带前缀\n",
+   "expected": [
+    {
+     "line": 2,
+     "raw": "- 缩进条目",
+     "text": "缩进条目",
+     "section": "S"
+    },
+    {
+     "line": 3,
+     "raw": "- [Fact_x]   带前缀",
+     "text": "带前缀",
+     "section": "S"
+    }
+   ]
+  }
+ ],
+ "members": [
+  {
+   "name": "mixed",
+   "text": "- [张三](../people/zhang-san.md) — 同事，常一起开会\n- [李四](people/li-si.md)：朋友\n- 王五（没有页）\n- （不记录）\n- (不记录)\n\n* [赵六](../people/zhao%20liu.md)，\n- [钱七](../people/qian-qi.md)",
+   "expected": [
+    {
+     "name": "张三",
+     "slug": "zhang-san",
+     "sub": "同事，常一起开会"
+    },
+    {
+     "name": "李四",
+     "slug": "li-si",
+     "sub": "朋友"
+    },
+    {
+     "name": "王五（没有页）",
+     "sub": ""
+    },
+    {
+     "name": "赵六",
+     "slug": "zhao liu",
+     "sub": ""
+    },
+    {
+     "name": "钱七",
+     "slug": "qian-qi",
+     "sub": ""
+    }
+   ]
+  },
+  {
+   "name": "empty",
+   "text": "",
+   "expected": []
+  },
+  {
+   "name": "english",
+   "text": "- [Ann](../people/ann.md) - friend, climbing\n- Bob\n",
+   "expected": [
+    {
+     "name": "Ann",
+     "slug": "ann",
+     "sub": "friend, climbing"
+    },
+    {
+     "name": "Bob",
+     "sub": ""
+    }
+   ]
+  }
+ ]
+}

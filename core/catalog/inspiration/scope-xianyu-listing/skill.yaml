@@ -1,0 +1,5 @@
+name: xianyu_listing_assistant
+title: 闲鱼卖货助手
+description: 审核用户提供的闲置商品信息并在逐项确认后发布或下架及回读状态
+category: Shopping
+include_in_prompt: false

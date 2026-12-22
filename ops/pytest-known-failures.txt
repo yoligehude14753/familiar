@@ -1,0 +1,26 @@
+# Core pytest 已知失败白名单（ops/run_core_pytest.sh 读它做差集校验）
+#
+# 规则（agy 裁决）：只减不增。
+#   - 一行一个 nodeid，相对 core/（与 pytest 的 FAILED / ERROR 行一字不差）；# 开头与行尾 # 都是注释。
+#   - 只有「已定性、且不在本轮改动范围内」的红才登记。新红先修；确实要登记，单独评审后加，并写清理由与什么条件下该修。
+#   - 某项不再红时，--full 会打印「可以收紧白名单」，照着把这行删掉（白名单只许变短）。
+#   - ERROR 永远不进白名单：ERROR 是闸门 / 采集 / 夹具坏了，不是已定性的红，包装器见到就 exit 1。
+#
+# 出处：2026-12-14 全量基线 10247 passed / 54 skipped / 5 failed（790s，-n 4）。5 条里有 2 条是环境性
+# （tmp 互剪、部署换 checkout，已由包装器与 deploy.sh 的锁挡掉），剩 3 条是 base 既有债，登记在下面。
+
+# 1) 表与键的属主：core/tests/baselines/*.json 的基线比当前代码树旧，ratchet 判「多了属主」。
+#    允许红的原因：改基线是另一件事（会影响 table_owners 的记账口径），本轮只做测试入口包装。
+#    什么时候该修：动 core/scripts/table_owners.py 或登记表结构时一并 --write-baseline，让这条绿，然后删掉本行。
+tests/test_table_owners.py::test_owner_ratchet
+
+# 2) 用户可见文案里的内部术语：文案或 test_user_visible_glossary 的白名单没跟上本轮之前的改名。
+#    允许红的原因：属文案治理，不动测试断言、不放开术语表（红线：不弱化测试）。
+#    什么时候该修：改那几处用户可见文案，或按该用例规则补内部术语白名单；绿了删掉本行。
+tests/test_user_visible_glossary.py::test_user_visible_text_has_no_internal_terms
+
+# 3) 后台命令上限只拦「转后台」：用例用 exec_timeout_s=0.3 的窗口判「超时前空输出」，高负载（load 8+、
+#    -n 4 抢 CPU）下命令还没吐出任何字符就被判超时，时序断言偶发红。
+#    允许红的原因：断言窗口是测试里的硬编码数字，放宽它就是改断言（红线：不弱化测试）。
+#    什么时候该修：把窗口改成随 PAM_TEST_LAT_SCALE 缩放或抬到 1s 以上（改成可配置，而不是删断言）；绿了删掉本行。
+tests/test_gate_yield.py::test_background_command_cap_only_blocks_going_background

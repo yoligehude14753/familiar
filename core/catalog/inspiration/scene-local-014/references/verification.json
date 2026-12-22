@@ -1,0 +1,90 @@
+{
+  "schema": "scene-local-014.verification.v1",
+  "id": "scene-local-014",
+  "display_name": "多模态生成评测台",
+  "checked_at": "2026-11-03T20:36:10.760645+00:00",
+  "record_type": "independent_local_method_verification_not_familiar_run",
+  "status": "implemented_local_entry",
+  "publish_state": "blocked",
+  "familiar_integrated": false,
+  "run_id": null,
+  "effect_passed": false,
+  "frozen_records_read": {
+    "directory": "~/Documents/familiar-capability-research/additional-review",
+    "files": ["phase1-skill-manifest.json", "phase1-skill-contracts.json", "phase1-prerequisites.json", "phase1-display-names.json"],
+    "record_id": "scene-local-014",
+    "scope": "完整读取本 ID 记录；冻结名称、图像保护区单列、视频完整看听、无输出失败作为核验依据。冻结有效性仍为 evidence，本地检查不提升为效果已通过。"
+  },
+  "implemented_methods": [
+    "冻结任务、版本、模型配置、输入输出和执行证据；逐文件重算 SHA-256，review 绑定任务及输出摘要。",
+    "缺失输出、执行失败、摘要错误或技术检查失败逐候选记失败，所有候选保留在分母内。",
+    "图像编辑使用独立保护区/编辑区二值 mask；按任务显式通道容差和变化占比阈值测量保护区，编辑目标仍需独立人工维度审看。",
+    "图像技术检查执行 verify 并完整载入像素；截断 JPEG 不再误留为 pending。",
+    "视频支持元数据及可选全流解码入口；人工声明必须覆盖完整视觉与听觉时长，无音轨须显式确认。脚本不能证明实际播放行为。",
+    "逐候选保留失败、不确定维度和问题，不生成跨任务总分；报告防止覆盖冻结输入和证据。"
+  ],
+  "minimal_fix": {
+    "file": "scripts/compare_media.py",
+    "defect": "Pillow verify() 对截断 JPEG 仍可成功，原技术检查把损坏候选留在 pending 而非 failed。",
+    "change": "image_info 在重新打开图像后调用 im.load()，完整解码像素再报告技术通过。",
+    "reproduction": "19x13 RGB JPEG 删除末尾 10 字节，真实 SHA-256 仍匹配；新增测试修复前失败，修复后候选为 failed。",
+    "implementation_sha256": "fd93f01618eff6c57832fe81d8b9629cc2a6114097970c29ba56a0da0e09e864",
+    "test_sha256": "b5f38e828c355f6619c293ad46941ffc762e76c3c5e9e756d7afe05759938e84"
+  },
+  "validation": [
+    {
+      "command": "python3 -I core/catalog/inspiration/scene-local-014/tests/test_compare_media.py --result core/catalog/inspiration/scene-local-014/tests/local-checks.json",
+      "cwd": "~/Documents/personal-ai-muse/.claude/worktrees/goofy-jennings-1e4937",
+      "exit_code": 0,
+      "tests_run": 21,
+      "failures": 0,
+      "errors": 0,
+      "passed": true,
+      "result": "tests/local-checks.json",
+      "baseline": "修改前原有 16 项通过；新增测试后 21 项中截断 JPEG 测试失败，最小修复后 21 项全部通过。",
+      "core_validation": "套件调用真实 pam.skills.Skills.validate 校验 skill.yaml 与 SKILL.md，无错误。"
+    },
+    {
+      "command": "python3 -I core/catalog/inspiration/scene-local-014/scripts/compare_media.py readiness --output core/catalog/inspiration/scene-local-014/tests/readiness.local.json",
+      "cwd": "~/Documents/personal-ai-muse/.claude/worktrees/goofy-jennings-1e4937",
+      "exit_code": 2,
+      "result": "tests/readiness.local.json",
+      "meaning": "按设计报告 blocked、run_id=null、effect_passed=false；非演示成功。"
+    }
+  ],
+  "generalization": {
+    "status": "algorithm_boundaries_checked_only",
+    "added_cases": [
+      "从原 2x1 改为 4x2，使用 RGB (60,120,180)、6 个保护像素和 2 个编辑像素；channel_delta=6 时差值 6 不计变化、7 计变化；变化占比 1/6 等于阈值通过，阈值 0.16 失败。",
+      "4 个候选同时包含通过、执行失败、缺输出和执行证据哈希不符；分母仍为 4，结果为 1 passed / 3 failed。",
+      "19x13 截断 JPEG 必须技术失败。",
+      "9.25 秒无序连续区间可覆盖，0.00001 秒缺口拒绝，布尔时间拒绝；无音轨须显式确认。",
+      "catalog 保持 familiar_integrated=false、run_id=null、publish_state=blocked、gif=null，assets 为空。"
+    ],
+    "hardcoded_answer_assessment": "在已读实现和不同尺寸、像素、阈值、候选数、时长的测试中未发现按固定样例返回答案；该有限检查不能证明真实媒体或跨模型生成效果泛化。",
+    "not_verified": ["真实生成图像的内容质量", "真实视频连续性、音轨及全流解码", "跨模型效果或优于基线", "独立真实公开 fixture 的期望结果"]
+  },
+  "claims_checked": {
+    "skill_validate": "passed",
+    "catalog_run_id": null,
+    "catalog_familiar_integrated": false,
+    "catalog_publish_state": "blocked",
+    "media_gif": null,
+    "asset_count": 0,
+    "symlinks": [],
+    "source_license": "private/unverified；公开可见不能推定再分发许可。",
+    "public_release_allowed": false
+  },
+  "blockers": [
+    {"id": "public_fixture", "detail": "缺权属明确、去标识审核通过、版本固定的真实图像/视频输入。"},
+    {"id": "real_candidates", "detail": "缺同任务至少两个模型的真实输出、可追溯执行证据和用量记录；未调用模型。"},
+    {"id": "independent_criteria", "detail": "缺独立期望结果和任务专属审看标准；图像编辑演示还缺真实保护/编辑 mask 与任务方冻结阈值。"},
+    {"id": "rights", "detail": "输入、输出、人物、声音、第三方组件和方法来源的公开许可/去标识审核未完成；历史私有材料未复制。"},
+    {"id": "familiar_runner", "detail": "未接入 Familiar marketplace runner，catalog 为临时包登记；无三端同任务发起与真实结果读回验证，run_id=null。"},
+    {"id": "capture", "detail": "无同版本真实 Familiar Run、原始连续录屏或 GIF；Show 和 Run 均未验收。"},
+    {"id": "real_media_review", "detail": "本轮仅轻量临时像素算法测试；未做真实视频解码、人工完整看听或模型生成效果验收。"}
+  ],
+  "execution_boundary": "仅本机轻量独立测试。临时图片标为算法测试且已清理，不作为 demo、模型输出或公开素材；未访问网络、远端、代理、容器，未发送消息或下单。",
+  "git": {"committed": false, "pushed": false},
+  "changed_files": ["scripts/compare_media.py", "tests/test_compare_media.py", "tests/local-checks.json", "tests/readiness.local.json", "references/verification.json"]
+}

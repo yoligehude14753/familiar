@@ -1,0 +1,12 @@
+{
+  "model": "fixtures/hook_t18.stl",
+  "unit": "mm",
+  "part": "desk-edge headphone hook for an 18 mm desk board, already oriented flat on the bed",
+  "printer_model": "Bambu Lab A1 0.4 nozzle",
+  "material": "Bambu PETG Basic @BBL A1",
+  "slicer_profile": "0.20mm Strength @BBL A1",
+  "build_plate": "Textured PEI Plate",
+  "supports": "off",
+  "authorization_scope": "slice and prepare only, no device submission",
+  "expected_model_bounds_mm": [75.4, 59.8, 30.0]
+}

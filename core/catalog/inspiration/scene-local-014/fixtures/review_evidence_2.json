@@ -1,0 +1,24 @@
+{
+  "review_timestamp": "2024-11-04T13:45:00Z",
+  "candidate_id": "model_b_darken_saturate",
+  "output_sha256": "96b9b775e1073d3652c774f252e984f26c11c7a5b78e36c4e0edeb09b5219021",
+  "reviewer": "independent_human_reviewer",
+  "dimension_assessments": [
+    {
+      "dimension": "brightness_adjustment",
+      "verdict": "fail",
+      "observation": "Right half brightness decreased by approximately 10%",
+      "comparison": "Visually compared original right half to edited right half; adjustment went opposite direction from prompt"
+    },
+    {
+      "dimension": "visual_quality",
+      "verdict": "pass",
+      "observation": "No technical artifacts despite wrong adjustment direction",
+      "comparison": "Examined full resolution image for compression artifacts"
+    }
+  ],
+  "identified_issues": [
+    "Brightness adjustment contradicts prompt requirement",
+    "Unsolicited saturation increase of 30%"
+  ]
+}

@@ -1,0 +1,1383 @@
+# 反复被改的主题（themes.py 生成）
+
+| # | 主题 | 触及版本数 | 修类提交/总 | 首个版本 | 最后版本 | 首尾间隔(天) |
+|---|---|---|---|---|---|---|
+| 1 | 主动提醒/主动卡 | 47 | 115/179 | 0.3.6 | 0.3.9.85 | 7.5 |
+| 2 | 卡片按钮文案 | 36 | 49/102 | 0.3.6 | 0.3.9.85 | 7.5 |
+| 3 | 手机授权/权限 | 33 | 56/83 | 0.3.6 | 0.3.9.85 | 7.5 |
+| 4 | 连接/中继/重连 | 32 | 45/70 | 0.3.7 | 0.3.9.85 | 7.1 |
+| 5 | 共享额度/算力兑换 | 31 | 48/78 | 0.3.6 | 0.3.9.85 | 7.5 |
+| 6 | 聊天流式/停止/截断 | 30 | 54/70 | 0.3.8 | 0.3.9.85 | 6.9 |
+| 7 | 审批卡/审批流 | 29 | 40/64 | 0.3.7 | 0.3.9.85 | 7.1 |
+| 8 | 发版/构建/闸门 | 29 | 32/62 | 0.3.7 | 0.3.9.80 | 6.1 |
+| 9 | 记忆/整理 | 27 | 35/77 | 0.3.8 | 0.3.9.85 | 6.9 |
+| 10 | 配对/登录确认 | 23 | 24/49 | 0.3.9.5 | 0.3.9.85 | 6.2 |
+| 11 | 付款确认/支付审批 | 21 | 33/48 | 0.3.9.5 | 0.3.9.85 | 6.2 |
+| 12 | 版本号/升级/OTA | 21 | 19/33 | 0.3.7 | 0.3.9.85 | 7.1 |
+| 13 | 输入法/输入框 | 19 | 20/39 | 0.3.8 | 0.3.9.85 | 6.9 |
+| 14 | 灵感库 | 16 | 16/35 | 0.3.6 | 0.3.9.85 | 7.5 |
+| 15 | 返回手势/导航 | 3 | 1/3 | 0.3.9.41 | 0.3.9.73 | 3.2 |
+
+## 主动提醒/主动卡
+
+- **0.3.6**（11-10 02:23）共 1 条：
+  - f77673b1 fix(goals): 任务目标关联与失败提醒集成（PR 520）
+- **0.3.8**（11-10 15:07）共 9 条：
+  - 3c59401f fix(memory): 主动产出不再用已纠正/丢弃的记忆；明说记住的新说法取代旧条并在整理前每轮注入（C3、N5）
+  - f16bcd02 feat(proactive): 主动产出一次交付或自动转目标推进，结果卡去掉「继续做」（C1'-3 重做）
+  - bd62b2ed [MVP] feat(core): 主动产出后台执行器（C1'-2）
+  - 6aa5e161 fix(core): 定时提醒不再被做成给 self 发短信，收件人是用户本人在工具层直接拒绝
+  - 30500dc1 [MVP] feat(proactive): 五类确定性触发 + worth_it + 工作单，去掉补位研究省调用门
+  - 98f3d4e7 [MVP] feat(proactive): 主动产出预览卡、继续做旁聊、不相关/别再做这类回写、目标页主动发现
+- **0.3.9.1**（11-10 19:05）共 5 条：
+  - 81222f85 fix(core): 答应过的提醒只发一次——已有定时任务在发的不再另发，提醒类按模板直接发、不起模型回合
+  - aafb0d88 fix(proactive): 日程可准备项认 Mac 的格式：mention/email 实体按 [meta] 的 location 分出地点和与会人
+  - d3627dbf fix(proactive): 日程临近触发同时认 Mac 的 calendar.event，同一日程只记一次、已开始的不再调模型
+  - 35ed8f62 fix(proactive): 材料类触发按带点的 kind 匹配，回填不触发、同类合并、worth_it 加每小时/每天上限
+  - c4563ca8 fix: 动态卡提醒框不再只显示「无」，verify_hint 占位词归一成空（0.3.8 B1）
+- **0.3.9.2**（11-10 22:43）共 1 条：
+  - cfeb5a98 fix(proactive): 聊天里刚说的边界和纠正当场进 worth_it 的候选背景
+- **0.3.9.3**（11-11 00:38）共 2 条：
+  - 67e1124a fix(android,core): 应用锁开着时到点提醒锁屏只露公开版；隐藏回合不发聊天回复通知的用例按实际兜底文字改
+  - d18c12d3 fix(android,core): 后台聊天回复发通知、到点提醒标题与锁屏亮屏、通知版式去重复头像、小米锁屏悬浮引导、聊天与顶栏遮挡、分享预填不弹键盘
+- **0.3.9.4**（11-11 05:37）共 1 条：
+  - 857cf2d3 fix(android): 升级后首启补问还缺的系统授权、系统不再弹框时兜底去应用权限页、小米通知类短信/后台弹出界面/锁屏显示一步开齐并进权限页、权限页「需先开启」与可点的去开启、主动上报缺授权显示关、无障碍快捷方式悬
+- **0.3.9.5**（11-11 07:59）共 7 条：
+  - 7a7b02d6 fix(core): 事件入口（proactive_events）在时消息触发让给它，同一条消息不判两遍
+  - 0942fa08 fix(proactive): 实测补洞——做失败的工作单不算办过、判断只看会话的实际状态、改了安静时段立即放行；端上先滤系统通知；文档「现状与重构」
+  - 7dd1a689 fix(core): 浏览器只往选择框打字没选候选时提醒要选中
+  - 87bccd2e fix(core): 主动回合里补写本轮刚建的 GOAL.md 不算覆盖他已有文件
+  - b4033fa0 feat(mac,web): 已在用的 Mac 从设置「帮我装到服务器」走原生 ssh 安装流程；进度页每步写预计用时；就绪页补独立数据空间、主动产出
+  - bf67558b feat(core): 主动链路重构——事件触发判断、提议卡投递与拒绝记忆、安静时段单一来源
+- **0.3.9.7**（11-11 08:24）共 1 条：
+  - b3430ee2 feat(core): proactive.replay / proactive.trace and one effective quiet-hours window
+- **0.3.9.9**（11-11 10:16）共 3 条：
+  - 418bc767 fix(proactive): 提议前核实改用只读短提示并能读手机 App
+  - 74275b0e fix(core): 浏览器 agent 同一调用连着三次同样结果时在结果里提醒换做法
+  - 0162b91c fix(core): 出行定了就在同一轮建目标（去程/回程/住宿子目标）和出发前提醒
+- **0.3.9.10**（11-11 10:33）共 1 条：
+  - e8def665 fix(proactive): 主动提议按约定与时效分两档、核实加上限、交回时列出在途任务（T3）
+- **0.3.9.18**（11-11 15:27）共 5 条：
+  - 99cb958f fix(core): 主动回合补写本轮刚建的 GOAL.md 不拦；r3 用例给大概时间的承诺补上原话
+  - 6015141b fix(core): 等他回话不再被记成答应过的提醒，主动回合不替他做、不连发两条
+  - a51b6ea7 fix(core): T3 买火车票——说了买就去 12306 走到提交订单前，没下单不说「定好了」，主动产出不重做
+  - 9f976de8 feat(web): 首次打开一屏补称呼、时区、角色；主动消息设置加每日两问类别
+  - b1ece85a feat(studying,proactive): 可研究主题触发与每日两问冷启动（C1'-4）
+- **0.3.9.24**（11-11 17:03）共 4 条：
+  - adca9668 feat(android): 主动发现三栏、点子并入建议、主动出口卡与模块留痕
+  - 33cb02d0 feat(core): 系统目标「主动发现」退出目标页，目标时间线标出主动做的
+  - bbf78fde feat(web): 主动发现窗口三栏、点子并入建议、主动出口卡三行与模块留痕
+  - 15e2511c refactor(core): 主动判断与出口合成一条管线（主动性设计 2026-11-11 §3–§5）
+- **0.3.9.30**（11-11 21:13）共 2 条：
+  - b8f923f6 feat(android): 输入框像是密码或验证码时发送前提醒一句，三端共用一份正反例
+  - cfb04988 fix(core): 凭据隐去提醒只在主聊天和旁聊里加
+- **0.3.9.33**（11-11 23:05）共 6 条：
+  - 2e14d5ab feat: 去掉未读角标，站外通知只推卡在你身上的事、你要的提醒和要紧消息
+  - 5d24af06 fix: proactive judge grades each item once (urgent/useful/interesting/none) and the speak-up bar only cuts tha
+  - 0f48972d fix: 内置主动消息作业接进统一让路口，用户开口不再回「正在回复」
+  - ae1be5d6 feat: background uses friends' shared compute before paid keys; proactive 'what's worth telling you' threshold
+  - b33945b6 fix: 主动消息与后台不再按每天条数/调用次数限，克制靠判断与合并
+  - d9756ff8 fix(core): proactive messages leave goals a loop is working on alone
+- **0.3.9.34**（11-12 00:52）共 1 条：
+  - 5d0ec02b fix(core): proactive write-back of done tasks, urgent bank-risk SMS, SMS split by sender
+- **0.3.9.38**（11-12 12:56）共 3 条：
+  - 1ab81186 fix(core): 停着期间到点的提醒补一次、压缩失败照常回复、命令行不收拾在途状态
+  - 12378d69 feat: 主动卡确认后直接做并跟着写进度，一直没理的类只静 7 天
+  - 06235533 feat: 目标结束时一起停下挂着的事，一直做的持续推进到期前提醒续期
+- **0.3.9.41**（11-12 14:32）共 5 条：
+  - 01b6fdae feat(phone): App 巡视前先问 Core 主动开关和暂停后台，熄屏充电时也巡（T-228）
+  - ea00c5db feat: 主动卡在旁聊里办时卡上能跳到那条旁聊（web / Android），文档跟上
+  - 83a924a3 feat(core): 旁聊里自己办主动卡上的事挂到那张卡，办成了收成已经办好了（§7.6 断点 3）
+  - 350bb7ad fix(tasks): 重启补认领时还没到点的一次性任务按钉住的时刻排，不当场补跑；提醒直发和查完再发都接上换时区说明
+  - 67b73d6d feat: 答应的提醒建成提醒任务、提醒按任务字段推、「做完告诉我」记在派出去的事上
+- **0.3.9.43**（11-12 15:40）共 4 条：
+  - fbb34758 feat(ios): 原生能力——APNs 推送与通知按钮、日历/提醒事项/通讯录/位置/相册上传与写入命令、快捷指令「问 Familiar」「记一下」、权限文案与后台模式
+  - bbb7ddbc feat(ios): 原生能力的纯逻辑——推送载荷与跳转、上报队列、日历/提醒/通讯录/位置字段、相册挑图、快捷指令、后台连接（Mac 上单测）
+  - a4e7b276 fix(security): 发出带密码的消息后发送端立刻换成打码正文，打码关着时输入框改提醒别发密码（T-195）
+  - 9cb39bbd fix: 付款通知只提醒不带按钮，Core 拒收通知上来的付款批准（T-035）
+- **0.3.9.46**（11-12 16:39）共 1 条：
+  - e350135e feat(android): 危险命令确认卡、通知只提醒、权限页「危险命令的类」；契约与设计（T-041）
+- **0.3.9.47**（11-12 17:38）共 1 条：
+  - 47887cfd feat(modules): 助理在聊天里替你开关功能——打开实验项、关数据来源或主动消息先出确认卡，改完可撤销，只认用户本人的话（T-325）
+- **0.3.9.48**（11-12 18:15）共 4 条：
+  - b89ec7b0 feat(android): 目标页「等你定」与主动卡换皮（T-079）
+  - 5b971464 feat(web): 目标页「等你定」与主动卡换皮（T-079）
+  - 7788decf feat(core): sync long results and task/proactive outputs into the feed
+  - 062f2a68 fix(core): iOS 推送的危险命令卡只提醒、不带批准按钮（T-041）
+- **0.3.9.50**（11-12 18:34）共 5 条：
+  - f7c9d387 feat: 关掉的旧类别列进「暂时静音的类」能恢复，总开关改叫「允许主动消息」
+  - 56aa5b11 feat(android): 主动消息设置加「从哪些地方主动」和「你说过不要的事」
+  - edfbdc4b feat(web): 主动消息设置加「从哪些地方主动」和「你说过不要的事」
+  - 5fbadc38 feat(core): 你说过不要的事存到一处，👎 只冷却那张卡的细类，加从哪些地方主动的来源开关
+  - c75d3fd5 fix(core): 主动工作单被重启打断后接着做，跑太久的重新派出去，卡没出成的例行检查补出
+- **0.3.9.51**（11-12 19:05）共 4 条：
+  - d60fc1f6 fix: 恢复/重置后其他设备按 -next 的 data.replaced 重拉，去掉 4409 主动断开
+  - 0a9b547d feat(web): 通知同会话同类合并、别处已读或删除时撤掉、新设备登录提醒（T-217）
+  - e957cfe0 fix(time): 通知「10 分钟内才弹」和主动「新发生」按 Core 的钟判，握手下发 now_ms、手机上报带 device_now_ms（T-372）
+  - aea65d3b fix(time): 工具结果和给人看的时间按所在地带偏移，「暂停到」在别的时区标出所在地，USER.md 固定偏移时提醒改城市（T-371）
+- **0.3.9.52**（11-12 19:45）共 2 条：
+  - a80d7c6a fix(web): 主动消息成了设置一级项，左栏不再挂到「通知」下；桌面截图检查的深一层改用分享算力页
+  - d420eee7 fix: 用户的定时任务和提醒单独一组调度名额，内置长作业不再推后提醒（T-069）
+- **0.3.9.53**（11-12 20:19）共 7 条：
+  - 43d604d0 fix: 恢复 eb3519373 误带进的 proactive_triggers.py 和 styles.css（回到 c48b0312c 的内容）
+  - 2692dc66 feat(core): 主动消息带来路、给他看的一句和后台任务分开、对方在等回的事不被间隔压着
+  - 056e82c3 fix(core): 合 -next 后关模块的停止接上——主动产出两个 halt 同名（总暂停的留 halt，关模块的改 stop_for_module）；停止键不再连带后（T-021）关模块显式停这次运行和那一圈派出
+  - 71669868 refactor(proactive): 同一件事又来了的落法写在代码里，不进 policy 判定表
+  - 4635cc1b fix(proactive): 同一件事又来了按这次带来了什么判——新请求照常发起、又提起问一句、没新东西不出声
+  - 3baf2c93 feat: 主动产出的核实和动手回合在步间给前台让路、从断点接着做，让路时间不算超时（T-227）
+- **0.3.9.54**（11-12 20:46）共 1 条：
+  - 860c9c7d fix: handled proactive cards expand back to full content
+- **0.3.9.57**（11-12 21:51）共 1 条：
+  - bd6ca494 feat(core): 跟进结果和目标循环的结果用第一人称对他说，和主动消息同一口吻
+- **0.3.9.58**（11-12 22:37）共 3 条：
+  - c9e87527 fix(proactive): 巡检的「没东西可看」也看 USER.md / MEMORY.md 有没有他写的内容
+  - 028c1a72 fix(proactive): 模型不可用的提示卡不露内部状态词 unusable
+  - b3dd2610 fix(proactive): 首开按设备记的背景不触发主动判断；默认清单又没目标和背景时巡检不调模型
+- **0.3.9.59**（11-12 23:16）共 3 条：
+  - 2dc8d2b3 fix(proactive): 并进在办那一单的触发当场收尾；文档、接口约定、CHANGELOG 跟着改
+  - d2c2f5e1 fix(proactive): 删掉两条通知的最小间隔和按天数窗口的去重，三档只差给模型的一段说明
+  - afee8df0 fix(core): 后台位子空出来排着的主动工单马上接上，目标开下一圈前让等得更久的工单先用
+- **0.3.9.60**（11-12 23:39）共 2 条：
+  - ca6b43eb fix(proactive): 只有调用方给了靠前的档才不让路，用户点的主动推送照旧让
+  - 85507472 fix(proactive): 事件判断不给安静回合让路，用户回合结束就接着判
+- **0.3.9.65**（11-13 01:29）共 11 条：
+  - e4c5538e fix(core): 交回回合不再拼「不建定时任务」，卡片说明按开关列，另存 PDF 两条路在主动回合一样先问
+  - 9063d5e3 fix(proactive): P-16 不急的消息不再等他打开 App（最多 12 小时）才说
+  - 690261e3 fix(proactive): P-07 删「上一句问他的还没回，别的全等 48 小时」，那句话作为事实给 compose
+  - 38dcc8ad feat(ios): 标准版补提醒事项改删推迟、定位与地理围栏、电量网络剪贴板通知、首次同步按 Core 节奏分批
+  - f4c2dbbd fix(proactive): 安静时段只管往外的通知，消息和卡片照常进对话（SCHED-IDLE 规则 9）
+  - 0fce30b3 fix(background): 后台位子按 SCHED-IDLE 对齐：低档做完手上这一步给高档让路（他开的目标也给主动工单让）、闲时的活最多占总位数减一、不闲了在跑的也停
+- **0.3.9.66**（11-13 01:59）共 6 条：
+  - 8559c2ce fix(core): 给模型看的主动设置说明不再写「当天做完的并成一张卡」，改成每件事各发一条
+  - 4d90eb88 fix(core): 先存着的主动卡放开时各发一条，不再合成一张
+  - 789ee181 fix(core): 主动卡每件事各发一条到对话最新的位置，不再并进当天那张卡、不在原处悄悄改
+  - 87ea6aef feat(core): 主动卡有更新就挪到对话最新的位置，不在对话里的卡改好重新发
+  - 9bc0affb feat(core): 消息引出的主动工单和它的判断按事件档进模型门
+  - d743c1c0 fix(core): 已经不在对话里的主动卡不再当成还开着去并新消息
+- **0.3.9.67**（11-13 02:22）共 3 条：
+  - 799123b6 feat(android): 聊天里 Familiar 自己发起的消息顶上画标签（类别 · 哪一件 · 状态 · 来路，可点），主动卡的主题和「来自」并进这一行，通知标题用标签的文字
+  - 3b32a7d3 refactor(core): 画像输入不再按词表跳过含「提醒」的行（M-11）
+  - e54f6acc feat(web): 聊天里 Familiar 自己发起的消息顶上画标签（类别 · 哪一件 · 状态 · 来路，可点），主动卡的主题和「来自」并进这一行，通知标题用标签的文字
+- **0.3.9.68**（11-13 02:57）共 1 条：
+  - 135fead8 feat(ota): Mac/Windows check on connect, remind and auto-install; iPhone shows latest TestFlight version
+- **0.3.9.72**（11-13 12:51）共 12 条：
+  - d2bbd918 fix(core): 清空对话不再把主动卡/目标消息带回顶部；删主动卡一次连消息一起删
+  - 485fe850 feat(proactive): 建议也发进主聊天，看不到内容的材料不出卡
+  - 178cf6cf refactor(proactive): 同一件事又来了就再发，去掉按 news 不出声和问句卡
+  - 70ec9d3c fix(core): 「主动发现」不再把留在清空掉那段对话里的没处理卡列出来（删掉的已不列）
+  - e1e8f080 feat(android): 选项改成「这类事以后不用管」，不是卡的主动消息下面也有
+  - e4dabd82 feat(web): 选项改成「这类事以后不用管」，不是卡的主动消息下面也有
+- **0.3.9.73**（11-15 18:34）共 26 条：
+  - 15c77e78 fix(core): 撤销主动单撤闲时调用的改法；工作单时间上限不计模型门排队时间
+  - aec762b2 fix(core): 接管他处会话的卡片用项目名、让位给用户与主动工作单；主动卡显示应用名；模型恢复后收卡；模型超时的工作单留重试卡
+  - fa72f9e6 fix(proactive): 晨间汇总每件事也先交代来路（主会话留言）
+  - 7c4c9507 fix(proactive): P-13 事后关心不限 3 天内，过去几天了作为事实给 compose（小分享的「上一条要正向反馈」集成分支已删）
+  - 54cce5cb fix(proactive): P-18 巡检搜什么由模型判断，代码不再拿查询和「他在意的事」比字面
+  - 35ab53a4 fix(proactive): P-10 外面的新消息不再要字面命中 2 个背景词才判断
+- **0.3.9.74**（11-15 21:36）共 1 条：
+  - 343c239d fix(core): 回填的旧材料不再当新事提醒、别人要求他的事不记成助理承诺、问句型主动消息必带选项卡
+- **0.3.9.75**（11-16 00:24）共 1 条：
+  - 60527b3c fix(core): 定时任务失败后接着做而不是整件重跑，等算力的主动触发 24 小时转归档；docs: 任务体系规范
+- **0.3.9.76**（11-16 02:07）共 2 条：
+  - 06c088ec fix(proactive): 「新了解到的你」选项加肯定项「知道了」，开发工作细节不再当成用户背景推送
+  - 0c4742d7 feat(core): 选项体系统一——是非 / 选哪个 / 确认类问句没带选项卡时按正文兜底补卡，主聊天和主动消息同一套
+- **0.3.9.77**（11-16 05:05）共 5 条：
+  - 3204a604 fix(core): 主动投递补选项仍守投递回合的档，只有当面回复补的走当面档
+  - e7cf789a fix(proactive): 核实阶段手机只看一次且步数封顶、新背景不再开办事卡；记下手机换引擎原因
+  - b50f2179 fix(prompts): 主动投递提示词合并后收紧两句，回到字数预算内
+  - c86018af fix(android,web): 选项卡改成带描边的按钮，不再像普通灰气泡；主动卡补 ⋯ 静音、重试反馈、不截断、按钮换行
+  - e3eac08c fix(core): 主动消息投递提示词加用词约束，不照搬内部名词
+- **0.3.9.78**（11-16 08:05）共 1 条：
+  - f0fe9e3b fix(core): 手机任务进行中留下的截图录屏不当新材料，不触发主动卡、不读进记忆
+- **0.3.9.79**（11-16 09:25）共 1 条：
+  - bf6a257e fix(android): 开屏页读不到字时先等再返回重开，划不动的网页列表走手势通道并提醒换筛选
+- **0.3.9.80**（11-16 13:55）共 4 条：
+  - afac6b1d feat(core): proactive.card.inject 直接发一张带「打开」的主动卡，附 ops/inject_proactive_card.py（默认 dry-run，含回滚）
+  - 1e4e18b2 fix(android): 点主动卡按钮时线路断了，补发一次而不是弹「没成功」
+  - 56580b42 fix(core,android): 点主动卡不再把整句任务说明塞进用户气泡；收货地址用他自己的，选址弹窗不再空转
+  - cce6a4ed fix(web,android): 主动卡〔打开〕先进产物预览页，不再等「已处理」那一趟回话
+- **0.3.9.81**（11-16 15:39）共 2 条：
+  - eb0b9e70 feat(android): 一步式配对页改成带编号的自动打勾清单（Wi-Fi、我已经打开了、重做、卡在哪一步、3 图标、通用提示、无障碍可跳过、通知先问、配对通知再提醒与频道被关提示），文案不再提开发者模式，取消小米转
+  - e862e252 feat(core): 相册一批视频的主动卡要么剪好打开、要么问「要不要剪一个初版」点了真剪
+- **0.3.9.82**（11-16 18:03）共 1 条：
+  - f22712ad feat(web): 视频成果在主动卡 / 聊天里原地播放，成片突出、过程文件折叠
+- **0.3.9.84**（11-16 22:38）共 1 条：
+  - 60459532 fix(core): 相对日期不再被算错：新增 date 工具，主动链路各阶段带基础只读工具、统一「现在」、重放带消息时间
+- **0.3.9.85**（11-17 13:34）共 6 条：
+  - 6c900768 fix(prompts): 主动投递提示词收紧回字数预算（合并选项统一后超了 32 字）
+  - 3b1d5414 feat: 主动卡上的按钮文字只来自模型，卡上固定留一个结构化「不再提醒」
+  - 1396b058 fix(llm-kinds): engine.probe 说明去掉词表禁词；proactive 重试用例按实际次数断言
+  - 7ae73dcf feat(llm-kinds): researcher 子 agent 研究步骤接 kind；run_turn 工具白名单按组收窄；新增 test_llm_kinds_wire_proactive 与设计文档 §9
+  - b2afdd26 feat(llm-kinds): 主动/卡片/任务调用点接入 kind_cfg（proactive.* / task.schedule）
+  - 5a88a025 feat(llm-kinds): run_turn 支持 llm_kind；登记 proactive.research_batch / proactive.delivery
+
+## 卡片按钮文案
+
+- **0.3.6**（11-10 02:23）共 1 条：
+  - ee91e0f3 wip(inspiration): 灵感 tab 顶替点子、点子默认关、悬浮按钮一处开关、去推荐残留（Android + Core 注册表）
+- **0.3.8**（11-10 15:07）共 1 条：
+  - c0e6d38d fix(web): 权限页三档下拉与记忆页行菜单挂到 body，不再被 set-group 卡片裁掉（0.3.7 B5）
+- **0.3.9.1**（11-10 19:05）共 2 条：
+  - 6dba77e8 feat(android): 审批卡直接给放权按钮，发短信 / 拨电话 / 回复通知手机上默认不再问第二遍
+  - 50df4e5c feat(web): 审批卡直接给放权按钮（以后发给 X / 以后所有邮件…都直接发），权限页认得按渠道、连接器、工作流的授权
+- **0.3.9.2**（11-10 22:43）共 2 条：
+  - d73fae19 fix(web): 桌面结构适配——设置左右分栏且页头居左、聊天顶栏改成工具栏、卡片按钮靠左成组、告知页按钮按文字宽；截图校验覆盖这些版式
+  - 12cab030 fix(web): 审批卡桌面布局——卡宽同气泡、主按钮靠右并排、放权按钮缩成一行小按钮；卡片与菜单里的触屏尺寸按钮在鼠标设备上收小
+- **0.3.9.4**（11-11 05:37）共 3 条：
+  - b03e4be0 fix(web): ApprovalCard 的 channel 类型补 'app'（phone-t1t6 漏改 types.ts）
+  - 814c7979 fix(web): 设置行行首图标统一 24；「用我自己的机器」主按钮跟在说明下面；记忆页页头改用设置页的 cn-head；视觉检查跟上桌面分栏并覆盖从设置进记忆
+  - 7868d2aa fix(web,site): 落地页不显示的分支移出 DOM；连不上云端的横条按接手设备说、放到顶栏之上；深色次要文字、提示 chip、站点按钮对比度达 AA
+- **0.3.9.5**（11-11 07:59）共 2 条：
+  - 6d342c71 fix(mac): 没检测到推理引擎时主按钮走 API key / 共享算力口令，手填引擎地址和模型名收进「我有推理引擎地址」
+  - b609e346 fix(android): 无障碍快捷方式提示按实际落地页写（「“无障碍”按钮」或 Familiar 页的快捷方式）
+- **0.3.9.7**（11-11 08:24）共 4 条：
+  - ba1607c4 fix(web,android): 版本面板改成描边，浅色下版本行里的按钮看得出轮廓
+  - 81dc64f3 fix: photos 的 photo_ids 写成字符串时还原成数组；卡片文案不把带日期的文件名当内部 id 删掉
+  - 8b07c1bf fix(web,android): 项目行里的完整地址改成纯文字（触屏点击区不足，打开 / 复制已有按钮），左缘和页面正文对齐；展开状态读屏文案走资源
+  - 467b3b24 feat: T4 相册素材链路打通（相册新增触发动手做、大视频分块上传、成片存回手机、卡片背后产物进上下文）
+- **0.3.9.9**（11-11 10:16）共 1 条：
+  - f4eebc8f fix(core): observe 的 query 命中表格行时带回整行（含同一行的按钮和 ref）
+- **0.3.9.14**（11-11 14:05）共 1 条：
+  - 7a20c735 feat(inspiration): 列表卡片上「直接用」「看演示」并排，一步开旁聊开始
+- **0.3.9.26**（11-11 18:42）共 2 条：
+  - 58381e77 feat(phone): 手机任务照搬 Mika 任务中心：排队不回忙、三按钮、并行、reply 原地接着做、重启接回
+  - 611189b3 fix(phone): 点店名、商品名这类按钮字里没有花钱词的点按不当付款，整块区域文字不当按钮名
+- **0.3.9.29**（11-11 20:28）共 1 条：
+  - 63ad7461 feat: 复制给 AI 助手让它帮我装好：甲 / 乙两份安装文档、各端复制按钮、pam setup、Mac 认加入链接
+- **0.3.9.30**（11-11 21:13）共 1 条：
+  - f01ccd08 fix: 聊天凭据打码、指引句不算声称完成、工具枚举补全、widget.state 认卡片编号、定时任务旧状态标时间
+- **0.3.9.33**（11-11 23:05）共 3 条：
+  - 188f50d4 fix(phone): phone card says the page wasn't moved or the phone is locked instead of 'open it from the notifica
+  - 070011b0 feat(android): manual pairing code/port entry from Mika and auto-continue after developer options
+  - 8ee663ea fix(core): 系统授权框不认模型编的同意、只打开入口的「发布」不出卡——操作器要点权限框 / 关联启动框 / 始终允许一律改成交给用户，派活时替用户声称同意的句子不发给手机；App 知识 opens、底部标签栏、
+- **0.3.9.41**（11-12 14:32）共 1 条：
+  - e22f7ea1 feat(web): 首屏互装建议卡（电脑上没有手机时出「把 Familiar 装到手机上」，按钮打开添加手机二维码，可关、跨设备一致）
+- **0.3.9.43**（11-12 15:40）共 4 条：
+  - fbb34758 feat(ios): 原生能力——APNs 推送与通知按钮、日历/提醒事项/通讯录/位置/相册上传与写入命令、快捷指令「问 Familiar」「记一下」、权限文案与后台模式
+  - 074c0453 feat(login): 「我没有服务器」四端对齐：壳里不摆别的系统的按钮、浏览器按系统给下载、Linux 说清、加入版 AI 助手三端都有、Android 文案改准（T-326）
+  - b352c851 fix: 点手机通知上的按钮按 App 里点按钮同一套判断出卡，付款按钮不点（T-037）
+  - 9cb39bbd fix: 付款通知只提醒不带按钮，Core 拒收通知上来的付款批准（T-035）
+- **0.3.9.45**（11-12 16:20）共 1 条：
+  - ccebf9f9 feat: phone card thumbnail follows every step and says why when there is none
+- **0.3.9.46**（11-12 16:39）共 3 条：
+  - 8be8666c feat(web): letter card table, open full page, output preference setting
+  - a071a747 feat(core): default results to cards and web pages, add output preference
+  - 56f83464 feat: delete a single card from chat without deleting its artifact
+- **0.3.9.48**（11-12 18:15）共 7 条：
+  - 75fab57e fix(android): 识别方式分段按钮按作用域调用
+  - 42342117 feat(cards): results go through one routing table; old widget tools route internally
+  - 5dda320b feat(android): forget preview card and blocked topics section (T-097)
+  - 3ef2a0e5 feat(web): forget preview card and blocked topics section on memory page (T-097)
+  - 4c638ed5 feat(core): forget preview card with three categories, card decide, topic unblock/undo (T-097)
+  - a243b681 feat(cards): one card registry in Core with scan tests; model cannot change action card state
+- **0.3.9.50**（11-12 18:34）共 1 条：
+  - 0c917eaa refactor(android): 识别方式挪出管理页，做成独立的 VoiceRecognitionModeCard 给语音输入详情页用
+- **0.3.9.51**（11-12 19:05）共 9 条：
+  - beecdc56 feat(core): 讨论会话带上用户在卡片上读到的那层，审稿覆盖结论和要点
+  - ef13d8bd feat(core): 动态卡片文字分两层，长度上限进 policy、超了重写或按句子边界收短
+  - 3759a89b fix(web): feed card footer wraps instead of overflowing when result buttons are present; mock finished-result 
+  - a4ddf44b feat(android): shared FeedCard with one-line short tags and one-line conclusion, detail sheet, feed grouped by
+  - a47aec0d feat(web): feed card shows one-line conclusion and short tags, detail lists key points and sources; roomier ty
+  - aa69c288 feat(feed): write each card in two layers (short user-facing card, full text for Familiar), limits in policy
+- **0.3.9.52**（11-12 19:45）共 8 条：
+  - 35352799 fix(web): feed card keeps discuss and more together on the right; more menu mounts on body so the detail dialo
+  - 258976fc feat(core): 日记出口带 summary，列表卡片上的一句由 Core 按 policy 现算
+  - 100fb9b4 feat(web,android): delete a feed item from the card's more menu or the detail, with the same confirm as deleti
+  - eca05cd3 feat(diary): diary page in the same card layout as the feed, one card per day with date, title and one line, f
+  - adbd7790 fix(ui): memory page rows that end in a text button line up with cards, android cards share the list row inset
+  - 73ed2c33 feat(android): memory page in card layout, one card per theme with short text, grouped long-term list, reading
+- **0.3.9.53**（11-12 20:19）共 3 条：
+  - 8e836b2e fix(web): clamp FeedCard titles on the button so long titles stay at two lines
+  - aa0d1d00 refactor(ui): memory and diary cards use the shared FeedCard; rename the persona changes section
+  - c604dae6 feat(android): diary screen in the same card layout as the feed (not yet compiled on daheng)
+- **0.3.9.54**（11-12 20:46）共 2 条：
+  - 58c44ceb fix: phone task card keeps the approvals and answers it absorbed
+  - 860c9c7d fix: handled proactive cards expand back to full content
+- **0.3.9.57**（11-12 21:51）共 3 条：
+  - 2a6f7827 refactor(core): 卡片工具交结果只教 result 一种调法，六个旧入口照常能调但不再下发
+  - af66ea40 feat(phone): 节点树引擎点的按钮没有文字时，审批卡如实写「Familiar 认为它是…」，并告诉操作器这类按钮不按位置猜
+  - 531606a7 wip(android): 输入框里的正文不当按钮文字、被停时用人话、收尾办成了回 done
+- **0.3.9.58**（11-12 22:37）共 2 条：
+  - db9632cb fix(web): keep the first-screen card title readable on narrow screens
+  - 1c42d780 feat(web,android): first-person copy on the empty main chat, hide data-source stats, align cards with chat car
+- **0.3.9.65**（11-13 01:29）共 7 条：
+  - e4c5538e fix(core): 交回回合不再拼「不建定时任务」，卡片说明按开关列，另存 PDF 两条路在主动回合一样先问
+  - 4a92b082 feat(core): pam memory discard-stuck——「待整理」里某一类来源的条目整批丢弃，先留底、不留不再记的标记、不连带别的条目
+  - 855dad15 fix(web,android): a card you turned down says so in plain words instead of 'removed'
+  - f4c2dbbd fix(proactive): 安静时段只管往外的通知，消息和卡片照常进对话（SCHED-IDLE 规则 9）
+  - 505ad0a3 fix(web,android): memory page drops the reading-now card and its source counts
+  - 692b7fbe fix(web,android): feed card note and preferences hint drop internal words (U-21 U-27)
+- **0.3.9.67**（11-13 02:22）共 1 条：
+  - 57d30478 feat(ios): 标准版补健康、闹钟、审批实时活动、分享给 Familiar、锁屏小组件和控制中心按钮
+- **0.3.9.68**（11-13 02:57）共 1 条：
+  - 0fddd662 feat(core): pam memory discard-stuck --diary——当初为这些条目写进日记的行一起留底并删掉，默认不删，可重复跑
+- **0.3.9.73**（11-15 18:34）共 6 条：
+  - 816bc417 fix(web): 打断后重开自动续装并提示；本机设备页版本带 build；重试按钮提示
+  - aec762b2 fix(core): 接管他处会话的卡片用项目名、让位给用户与主动工作单；主动卡显示应用名；模型恢复后收卡；模型超时的工作单留重试卡
+  - 93f2cc6a fix(chat): clear completed phone cards and preserve tool timestamps
+  - bfb946ec fix: remove redundant own-model image status card
+  - 160dfee1 fix(phone): keep payment confirmation task incomplete without approval card
+  - 2c0de88b fix(proactive): count only visible pending cards in discovery window
+- **0.3.9.74**（11-15 21:36）共 1 条：
+  - 343c239d fix(core): 回填的旧材料不再当新事提醒、别人要求他的事不记成助理承诺、问句型主动消息必带选项卡
+- **0.3.9.76**（11-16 02:07）共 1 条：
+  - 0c4742d7 feat(core): 选项体系统一——是非 / 选哪个 / 确认类问句没带选项卡时按正文兜底补卡，主聊天和主动消息同一套
+- **0.3.9.77**（11-16 05:05）共 6 条：
+  - 68843447 feat(jobs): 运行中心读登记表出统一行，生成卡片汇总一行可展开（jobs.ui.rows，默认关）
+  - c86018af fix(android,web): 选项卡改成带描边的按钮，不再像普通灰气泡；主动卡补 ⋯ 静音、重试反馈、不截断、按钮换行
+  - 9d3c7820 feat(jobs): 统一等待规则切执行权、算力探针、等待中完全重复合并（jobs.wait.authoritative / jobs.card.compute_probe / jobs.card.merge_wait
+  - 182473f0 fix(browser): 做完后才关窗的云电脑卡片仍显示已完成/失败，不变成已停止
+  - c63aa9b7 feat(jobs): 共享队列与固定 worker（jobs.card.workers，默认关）
+  - 9f848db0 feat(jobs): 生成卡片一条触发一个 job（jobs.card.one_job，默认关）
+- **0.3.9.79**（11-16 09:25）共 1 条：
+  - 13c4902b fix(core): 付款卡不再被带范围的只读词误拦，点错付款方式拦回主按钮，留存最后两屏节点树
+- **0.3.9.80**（11-16 13:55）共 3 条：
+  - afac6b1d feat(core): proactive.card.inject 直接发一张带「打开」的主动卡，附 ops/inject_proactive_card.py（默认 dry-run，含回滚）
+  - 1e4e18b2 fix(android): 点主动卡按钮时线路断了，补发一次而不是弹「没成功」
+  - ff7a95b4 fix(site): 下载按钮不再因回源挂住停在「…」：dl.json 先填、manifest 带超时再刷新，镜像不抢主按钮
+- **0.3.9.81**（11-16 15:39）共 1 条：
+  - 375ce844 fix(inspiration): 自带目录带上卡片图（没有图标的条目用海报），离线时卡片不再断图
+- **0.3.9.85**（11-17 13:34）共 6 条：
+  - f5ab7cd3 feat(cards): 端上按钮只在模型写了字时才画，去掉旧产出/点子行和最后一步按钮的写死文字
+  - f319c439 feat(cards): 卡片按钮的字全部来自模型字段，没写的按钮不显示（知道了/不对/打开/撤销/就这么办/最后一步等兜底字删除）
+  - 3b1d5414 feat: 主动卡上的按钮文字只来自模型，卡上固定留一个结构化「不再提醒」
+  - b2afdd26 feat(llm-kinds): 主动/卡片/任务调用点接入 kind_cfg（proactive.* / task.schedule）
+  - 79d5358e feat(core): 点「就这么办」改走统一收话口：气泡显示按钮文字，执行说明走隐藏说明
+  - c8a88281 fix(core): 「是不是在等他回答」不再看问号结尾，改由选项卡 / 模型标 blocked 表态
+
+## 手机授权/权限
+
+- **0.3.6**（11-10 02:23）共 2 条：
+  - 600f94cd fix(macos): 配置生成出厂入口并修复授权回退
+  - ce2fae03 feat(android): 补齐 phone.dial 与电话权限组（替代 #492，已解决冲突）
+- **0.3.7**（11-10 12:20）共 2 条：
+  - 05b001e7 feat(permissions): 本机能力默认始终允许（Mac 全部能力；Android 除发短信/拨打电话/回复通知外各组）
+  - 2cf0b460 fix(macos): 已开完全磁盘访问仍被拒时如实说明，不再误报缺权限
+- **0.3.8**（11-10 15:07）共 5 条：
+  - b535348d C7：权限页能看能撤常设授权（来源审批卡、授予时间），审批卡「始终…」注明可在设置里撤销
+  - c0e6d38d fix(web): 权限页三档下拉与记忆页行菜单挂到 body，不再被 set-group 卡片裁掉（0.3.7 B5）
+  - 5cc4cb84 fix(macos): 中英文包钥匙串条目按 bundle id 分开，英文包启动不再弹授权框 (#563)
+  - 3f2885d9 feat(inspiration): scope-mika 放行用户授权的 Redmi Note 13 Pro（UserRedmiNote13Pro）
+  - 9b56222d C7：权限页能看能撤常设授权（来源审批卡、授予时间），审批卡「始终…」注明可在设置里撤销
+- **0.3.9.1**（11-10 19:05）共 7 条：
+  - 384d9c4f fix(core): 发版分支衔接对外发送同意——点「始终允许」的卡不算「刚批准过」，撤销授权后下一次重新问；权限页用例按渠道记授权
+  - 03756445 fix(core): 建了授权的批准不算会话内连续往来的批准，撤销授权后下一次重新问；权限页用例改认渠道名下的收件人授权
+  - 50df4e5c feat(web): 审批卡直接给放权按钮（以后发给 X / 以后所有邮件…都直接发），权限页认得按渠道、连接器、工作流的授权
+  - 0fb2179a feat(core): 对外发送发送前问、卡上一次点击放权（按收件人 / 渠道 / 站点 / 连接器），持续的事只问一次，聊天里说的直接建立授权
+  - 55c1fc74 fix(macos): 本机能力档位再迁一次清掉「每次询问」，缺系统授权的引导每种只做一次
+  - 913aaaaf fix(permissions): 权限页页头改成「默认不用先问，可改成每次询问或始终拒绝」（0.3.8 B3）
+- **0.3.9.2**（11-10 22:43）共 4 条：
+  - 719cd955 fix: 去掉与权限引导重复的无障碍字符串；手机优先只拦 browser.browse（旧工具名不进提示词）
+  - e05ddd45 fix: 合并 mika 与 perm-guide-fetch 后去掉重复的无障碍字符串；先用手机的退回名单去掉已不下发的旧浏览器工具名
+  - fc8d96e7 fix(android): 首启引导和权限页的无障碍改为 Familiar 自己的服务（始终显示、解锁打开 Familiar 应用信息），去掉对独立 Mika App 的查询
+  - 13e67ba0 fix: 首次打开一次要齐系统授权并一页式引导设置项；web_fetch 出网失败快速改走浏览器
+- **0.3.9.3**（11-11 00:38）共 5 条：
+  - 24b38d4a feat(android): 持有 WRITE_SECURE_SETTINGS 时 Familiar 自己打开无障碍、被吊销后启动补回；ops/android_grant_secure.sh 一次授权
+  - 380483b6 fix(android,core): 手机操作器补遗留：小米后台弹出界面引导、关联启动确认等用户点始终允许、桌面文件夹/搜索找图标、无障碍没开时 Core 不派 phone.use、无障碍详情页直达、scope-mika
+  - ed1b31d2 fix(macos): 通知授权首启只申请一次并区分状态，冷启动回到上次会话，管理页按端过滤
+  - f6eec17a fix(android): 打开 App 被 MIUI「后台弹出界面」拦住时回桌面点图标（Familiar 无障碍），仍不行就告诉模型和用户怎么办
+  - e6b77a89 fix(android,core): 通知分级与结果通知版式、升级下载进度、短信回填读不全不标完成、相册视频采集、权限变化不等回前台
+- **0.3.9.4**（11-11 05:37）共 3 条：
+  - f7eb8ee5 fix(android): 照片按图片+视频实际授予显示并补问视频、日历只读不再要写权限（写单列一行）、活动行显示 Core 的 doing
+  - 24431e1d fix(android): 桌面找图标只展开可见节点（小米桌面挂着全部分页，400 上限先被别页耗光进不了文件夹）；引导文案提示 HyperOS「其他权限」；契约补真机结论
+  - 857cf2d3 fix(android): 升级后首启补问还缺的系统授权、系统不再弹框时兜底去应用权限页、小米通知类短信/后台弹出界面/锁屏显示一步开齐并进权限页、权限页「需先开启」与可点的去开启、主动上报缺授权显示关、无障碍快捷方式悬
+- **0.3.9.5**（11-11 07:59）共 2 条：
+  - 97d68591 fix(core): 付款要点按真机美团无障碍文字解析（¥占、朗读词、规格行、结算(N)）
+  - b609e346 fix(android): 无障碍快捷方式提示按实际落地页写（「“无障碍”按钮」或 Familiar 页的快捷方式）
+- **0.3.9.7**（11-11 08:24）共 1 条：
+  - a655621f feat(android): 手机操作走 shell 身份 + 副屏（照 Mika），前台无障碍降为没有 shell 时的兜底
+- **0.3.9.9**（11-11 10:16）共 1 条：
+  - 8078f479 fix(core): 这台 Mac 没开读屏/截图权限且已经告知过，就不再每轮补「用 computer 看一眼」
+- **0.3.9.10**（11-11 10:33）共 3 条：
+  - 347174c9 fix(android): 微信不走副屏，整件任务直接走前台无障碍通道；去掉「做完一遍再重做」
+  - 32884e85 fix(android): 副屏上看不到的 App（微信）退回前台无障碍通道重做
+  - eec18d56 fix(device): 授权框立刻回话、漏写 device_id 落在那台 Mac、file.read 直接看设备上的图片
+- **0.3.9.12**（11-11 12:15）共 1 条：
+  - 71da0b1b feat(android): 拿到 shell 后一次开齐全部系统授权；权限页只按必需项算没开完；会话地址全不通时回落自选入口并可重新登录
+- **0.3.9.13**（11-11 12:43）共 1 条：
+  - 7764e575 feat(android): 首启引导改成「开启无线调试并配对」一步，被清理/强停后照 Mika 自己回来
+- **0.3.9.18**（11-11 15:27）共 3 条：
+  - 36ccabf5 feat(android): 首屏去掉保活三项屏，助手已在时直接显示开权限进度
+  - 2a5b95d4 fix(android): shell 授权回读轮询+按实际状态纠正账本，修通知使用权误判
+  - 66ed24cb fix(android): 权限引导每项只做一次，升级后不再因版本号重复要
+- **0.3.9.22**（11-11 16:14）共 1 条：
+  - b14b6898 fix(android): 小米锁屏/悬浮通知不进首次引导，只在权限页列一行
+- **0.3.9.24**（11-11 17:03）共 1 条：
+  - 7d195e7c fix(android): 通知使用权改问通知服务本身，不再读异步写回的设置，修已开却列为待开
+- **0.3.9.28**（11-11 19:42）共 1 条：
+  - 8a0bd89c feat(android): 手机操作只靠手机自己——替用户点到配对窗口、助手每分钟自查连回、无线调试自开止损、升级后补回被拨回的权限、屏上小点防小米冻结
+- **0.3.9.33**（11-11 23:05）共 1 条：
+  - 8ee663ea fix(core): 系统授权框不认模型编的同意、只打开入口的「发布」不出卡——操作器要点权限框 / 关联启动框 / 始终允许一律改成交给用户，派活时替用户声称同意的句子不发给手机；App 知识 opens、底部标签栏、
+- **0.3.9.36**（11-12 09:58）共 1 条：
+  - d7c655b6 fix(platform): 升级不再补开用户关掉的权限、握手不通的入口同网络一直降档
+- **0.3.9.38**（11-12 12:56）共 1 条：
+  - 9b4abd4c feat: 密钥遮盖补全——贴的、读到的、模型写的 key 都换代号，日志和报错遮掉；stdio MCP 只拿白名单环境变量
+- **0.3.9.41**（11-12 14:32）共 2 条：
+  - 0777fd37 fix(macos): 语音输入等权限框时取消真取消、停止后 2 秒收尾、切走 App 锁屏睡眠即停
+  - 6cb5d877 fix: 跟上你在做的事的目标只在没人在场的回合跳过长期授权（T-053）
+- **0.3.9.43**（11-12 15:40）共 4 条：
+  - fbb34758 feat(ios): 原生能力——APNs 推送与通知按钮、日历/提醒事项/通讯录/位置/相册上传与写入命令、快捷指令「问 Familiar」「记一下」、权限文案与后台模式
+  - c6a53938 feat(core): iPhone 端登记为 platform=ios（设备算手机，devices / 模块 / 摄取白名单都认）
+  - 27051eab fix: 几处同时决定同一张审批卡时只有先到的算数，后到的不留授权（T-038）
+  - bbf9efd8 fix(security): Core 自己收紧文件权限（目录 700、文件 600，配置 0600），服务器单元加 UMask=077（T-198）
+- **0.3.9.44**（11-12 15:56）共 1 条：
+  - 13b7f98c fix(mcp): MCP 客户端换成官方 SDK（握手、Streamable HTTP 头、回包配对、错误输出、长回包、在 serve 循环里起），工具名规范化、撞名报出来、授权与审批同名（T-126、T-127）
+- **0.3.9.46**（11-12 16:39）共 2 条：
+  - e350135e feat(android): 危险命令确认卡、通知只提醒、权限页「危险命令的类」；契约与设计（T-041）
+  - 9e288255 feat(web,macos): 危险命令确认卡与权限页「危险命令的类」（T-041）
+- **0.3.9.48**（11-12 18:15）共 2 条：
+  - 82671388 fix(android): report accessibility by the bound service, stop page bouncing, learn apps that go black on the b
+  - 88956b87 fix(core): phone tasks switch off a phone whose accessibility isn't running, stop-then-ask gets a reply, step 
+- **0.3.9.51**（11-12 19:05）共 5 条：
+  - 013ffe17 feat(android): 权限页「这件事里不再问」段，可撤销（T-188）
+  - 87557ca6 feat(web): 权限页「这件事里不再问」段，可撤销（T-188）
+  - 762b573d feat(core): 权限页列出「这件事里不再问」的临时授权（T-188）
+  - cd1bbce6 feat(android): 设置 › 权限列出还有效的付款确认，可撤销（T-188）
+  - 777622cc feat(web): 设置 › 权限列出还有效的付款确认，可撤销（T-188）
+- **0.3.9.72**（11-13 12:51）共 2 条：
+  - 9ea81972 fix: 保留待转录音并补齐录音文件授权入口
+  - cf1dd3a4 fix(android): English for the first-open page, my-own-machine page, trash and phone-call permission, plus a fu
+- **0.3.9.73**（11-15 18:34）共 2 条：
+  - 24dc3bf0 fix(android): 权限说明先于批量授权、卡头状态跟随本地、更新流程加提示、称呼/存储文案对齐
+  - c486cae7 fix(proactive): 补-4 要不要紧由模型按内容判断，不按来源白名单降级
+- **0.3.9.75**（11-16 00:24）共 2 条：
+  - 5260a7cc feat(android): 欢迎页排在权限引导前，添加设备出二维码，口令框认出加入链接
+  - baba0a46 fix(core): 混合模式会话快照只导白名单列，usage 新增的记账列不再让快照被判非法
+- **0.3.9.76**（11-16 02:07）共 2 条：
+  - 08cabdcf fix: 分享方默认登记官方通道、基础搜索去掉 duckduckgo 并可配 grok 脚本、新来源默认排序与局域网扫描白名单
+  - 158456eb fix: 删除能力告知三行和功能说明里夹带的数据去向短句，macOS 权限说明去掉隐私承诺措辞
+- **0.3.9.77**（11-16 05:05）共 1 条：
+  - 91cc3c6f fix(platform): 手机任务做到一半无障碍被关，照实说并给打开路径，不按内部错误结束（T-376）
+- **0.3.9.81**（11-16 15:39）共 5 条：
+  - eb0b9e70 feat(android): 一步式配对页改成带编号的自动打勾清单（Wi-Fi、我已经打开了、重做、卡在哪一步、3 图标、通用提示、无障碍可跳过、通知先问、配对通知再提醒与频道被关提示），文案不再提开发者模式，取消小米转
+  - f729f5f0 feat(android): 无线调试开关变化时助手不在就马上重连，断 Wi-Fi 提示不再提开发者选项
+  - ff88d8f9 feat(android): 手机授权引导按定稿收敛：去掉机型匹配，加无障碍可跳过、小米三开关、3 图标、通知先问、自动开无线调试开关
+  - 48ea0046 feat(android): 授权引导页补诊断日志；设计文档补与对齐稿 13 个决策点的对照
+  - d77aff8e feat(android): 手机授权引导补各家厂商自启动/后台运行页，配对一页每步自动打勾
+- **0.3.9.85**（11-17 13:34）共 7 条：
+  - 7b20a85e fix(android): 一键开齐清单对齐已合入的无线调试引导（去掉已删的 pg1_miui，补 Wi-Fi 一步）
+  - f86db8f0 feat(android): 退出登录时把 Familiar 自己打开的无线调试写回关着（U-13 前的 M-13 第四项）
+  - dcacc405 feat(android): 权限页「一键开齐」清单，逐项检测、直达系统页、回来自动打勾
+  - 9630829f feat(browser): 浏览器 agent 每步与收尾接 kind_cfg（browser.agent / browser.wrapup，工具白名单）
+  - 7ae73dcf feat(llm-kinds): researcher 子 agent 研究步骤接 kind；run_turn 工具白名单按组收窄；新增 test_llm_kinds_wire_proactive 与设计文档 §9
+  - 872719c5 feat(phone): 付款判断改走页面事实与模型字段，授权按商家+金额匹配
+
+## 连接/中继/重连
+
+- **0.3.7**（11-10 12:20）共 1 条：
+  - 4d49ca2e fix(android): hello_ok reset 时采用 Core 的 seq，换 Core 后重连能补推断线期间的事件
+- **0.3.8**（11-10 15:07）共 6 条：
+  - 1a2906de feat: 模块默认值按 MVP V0.1 改齐，共享中继做成可采用的配置项
+  - 1a8c5fac fix(compute_share): 共享算力防静默退出、重连窗口内新建口令可兑换
+  - 143b59ba feat: 模块默认值按 MVP V0.1 改齐，共享中继做成可采用的配置项
+  - 870b18b0 fix(ops): 打 tag 前要求 HEAD 等于 origin/main，部署后轮询 health
+  - f1b81dd7 feat(ops): 自有机器安装支持 --no-relay / --extra-host，加交互外壳 self_host.sh
+  - 43940a0c fix(compute_share): 共享算力防静默退出、重连窗口内新建口令可兑换
+- **0.3.9.1**（11-10 19:05）共 4 条：
+  - 9806a87e fix(core): 测试 / 冒烟对话不进长期记忆；巡检搜索加门槛（话题要对得上目标或他在意的事，每次最多联网 heartbeat.max_searches 次）
+  - be85e7d0 fix(web): 重连只重拉主聊天、打开着的和还在回复的会话；会话删除或 chat.history 回 not_found 时移出会话表
+  - 85290202 fix(android): 应用内升级下载断点续传，隧道下载不再被心跳误判打断
+  - c99979b6 fix(core): 导出包 manifest 的 app 版本取线上实际版本（与 /v1/health core_version 同源），不再是 pyproject 的 0.1.0（bugs-0.3.8 C3）
+- **0.3.9.2**（11-10 22:43）共 1 条：
+  - ff0705b4 fix(core): 旧版安卓经 Noise 隧道下大文件时按 ping 节拍让出发送，pong 不再被流数据堵到 3 s 外
+- **0.3.9.3**（11-11 00:38）共 3 条：
+  - be506226 fix(share): 共享算力并发排队、中继错误说明、离线判定提速与后台不用共享
+  - 3c0a1d35 fix(core): 新装 Core 默认不带开发者模型隧道，没有可用模型时 models.list 不报可用（K12）
+  - 8fed36b5 fix(share): 共享算力并发排队、中继错误说明、离线判定提速与后台不用共享
+- **0.3.9.4**（11-11 05:37）共 1 条：
+  - e362a14b fix(phone): T1/T6 真机问题——到页即收尾、瞬断不当离线、等审批跨断线、按 App 动作出卡、不替点系统确认（bugs-0.3.9.2 A4–A10、R-A17）
+- **0.3.9.5**（11-11 07:59）共 2 条：
+  - a63838cb refactor(core): 有 https 公网入口的 Core 不再连中继、名册不列中继
+  - aaa8bb6a feat(core): 本机核经用户确认自助开中继，手机扫码可经中继接入
+- **0.3.9.7**（11-11 08:24）共 1 条：
+  - 0aa815c6 fix(relay): 共享算力中继去掉中继侧 5s setInterval 心跳，DO 可休眠
+- **0.3.9.18**（11-11 15:27）共 3 条：
+  - 52fb4895 fix: 手机 / Mac 断线不再误判，Core 区分客户端睡眠，短断线界面不出提示
+  - eeae53ca feat(app-watch): 接入来源健康监控（巡视心跳、没有 shell 通道时标不可用、自愈走手机助手）
+  - f91f2a17 feat: 推过来的输入断线不丢、来源健康监控与自愈
+- **0.3.9.22**（11-11 16:14）共 1 条：
+  - 1dad2be7 feat(ops): edge 入口隧道只对对端启用 BBR（ops/edge_bbr.sh）
+- **0.3.9.29**（11-11 20:28）共 1 条：
+  - a2fccddb fix: Mac 加入链接经中继多等一会儿、不记服务器回环地址；文档与更新日志
+- **0.3.9.34**（11-12 00:52）共 1 条：
+  - 5d1caca0 fix(android,macos): route probes bypass the Noise tunnel
+- **0.3.9.38**（11-12 12:56）共 1 条：
+  - 8a35f996 feat(platform): Mac 上的命令当后台任务——超时转后台、进度、真停、断线补交、确认不计时
+- **0.3.9.41**（11-12 14:32）共 3 条：
+  - 8f52900c fix(phone): Core 重启后接回的手机任务挂回原卡、接不回的画成中断了，断线太久的记不确定（T-281）
+  - d8f4879f fix: 承诺扫描不设定时作业，改挂在聊完一轮和 Core 启动上（去掉 heartbeat-commitments）
+  - d967f306 feat(update): self-hosted Core checks the public site daily and updates on tap; relay app updates; ota_manifes
+- **0.3.9.43**（11-12 15:40）共 2 条：
+  - 90898c10 feat(login): 「不再使用这台机器」分两项：只在这台设备上断开 / 从服务器上卸载（machine.uninstall 删数据、解除中继认领、停服务），换机器前提示旧数据不跟过来（T-327）
+  - 44d6123e fix(core): 重置、导入保留本机核自助中继登记（T-368）
+- **0.3.9.45**（11-12 16:20）共 2 条：
+  - c575d2b2 fix(android): 重连提示用 Muse.text
+  - 5f02c956 feat: Android / Mac 一键安装改成轮询服务器后台安装，断线自动重连、重试接上同一次；Mac 装引擎可取消
+- **0.3.9.46**（11-12 16:39）共 1 条：
+  - d1c1b134 fix(ops): internal 登录的脚本只走 Core 本机回环或 ssh 隧道（跟上 T-364）
+- **0.3.9.52**（11-12 19:45）共 2 条：
+  - ef4c0b12 fix(macos): 心跳不受界面繁忙拖累——收帧不等主线程、连着 Core 时不进 App Nap
+  - ff2f22a6 feat(core): 设备没答心跳先试一次再说，问其他 AI 工具进度先查已采集的会话记录
+- **0.3.9.53**（11-12 20:19）共 1 条：
+  - a7ac0eb4 fix(share): 朋友那边的共享状态说准——已被移出、已过期、中继用不了、额度用完分开说，分享方满了排队给位次（T-267）
+- **0.3.9.57**（11-12 21:51）共 1 条：
+  - c9b644d1 fix(core): 合上 -next 后收图在磁盘 critical 时照实回 disk_full，配置校验认 relay.solo_first_token_timeout_s
+- **0.3.9.58**（11-12 22:37）共 3 条：
+  - dbfd9ca5 fix(share): 只剩共享时首字按普通时限等；接收方放弃时调中继 /share/v1/cancel，分享方跟着停
+  - a2e18b2c fix(share): 没有进行中的分享就不以分享方身份连共享中继；三端状态写「没有进行中的分享」
+  - 5bb86e1d fix(share): 接收方没设中继时兑换走推荐的官方中继，填口令那步不用先「采用」
+- **0.3.9.65**（11-13 01:29）共 3 条：
+  - bb3e749d feat(ios-control): 本机回环包隧道——FamiliarTunnel 只接管 10.7.0.1/32，源/目的对调后送回（改编自 Poki PokiLoopback）
+  - 1ca16859 fix(config): 旧键 schedule.heartbeat_hours 的提示不再指向已删的 heartbeat.during_quiet_hours（SCHED-IDLE 规则 9）
+  - 6f567a8d feat(ios): 操控版工程骨架——FamiliarControl target（dev.yoli.pam.ios.control）、包隧道扩展 FamiliarTunnel、App Group、后台模式；CI 两个 target 
+- **0.3.9.68**（11-13 02:57）共 1 条：
+  - 7761d936 fix(core): 设备刚断开几秒算在重连，用到时先等它连回来，不直接说电脑没连
+- **0.3.9.72**（11-13 12:51）共 6 条：
+  - fefcc10e fix(site): hosting and not-found pages no longer say Core, relay node or entry
+  - c55155b0 fix(macos): first-open, server install and fallback pages say address, Familiar relay and Familiar on this Mac instead
+  - 3b9afe37 fix(android): first-open, server install and connection pages say address, Familiar relay and Familiar on the server i
+  - 75ba277c fix(web): first-open, devices and settings say address, Familiar relay and Familiar on this computer instead of entry,
+  - da17af53 fix: 兑换口令连不上中继时说清卡在哪一步，不再转一圈恢复原样
+  - d242fc3f fix: 分享方「不分」（0）不再被中继和分享页当成不限
+- **0.3.9.73**（11-15 18:34）共 1 条：
+  - cea63860 fix(test): 共享放弃取消用例改用测试内备用来源，不依赖开发机模型隧道
+- **0.3.9.75**（11-16 00:24）共 7 条：
+  - cea88585 fix(core,relay): 算力共享三本账对账、分享中继按来源限流（去掉全局熔断）
+  - a46b6565 feat(web): 站点文案与首开页链接按注入站点换；文档 docs/self-host-relay.md；更新日志
+  - 2173afdc feat(macos): Endpoints（环境变量>设置>Info.plist>默认）、build_app 注入、本机服务中继地址与口令透传
+  - 9402aa2c feat(core): 共享算力通道认 PAM_SHARE_RELAY_URL、deploy_config 可写登记口令；新增官方地址守卫与来源测试
+  - cac7d96d feat(relay): /join 默认安全（必须配 PLATFORM_TOKEN）、register 返回请求主机、wrangler 不写账号域名、新增 deploy_relay.sh
+  - 5f1fef76 feat: 中继地址可替换——Core 地址来源优先级、自建连接地址设置项、web 出厂地址收口、安装脚本 --relay
+- **0.3.9.76**（11-16 02:07）共 1 条：
+  - fdaed86d fix(ios): 去掉界面里的「中继」说法，术语守卫开始扫 iOS 源码
+- **0.3.9.77**（11-16 05:05）共 3 条：
+  - bac795cd feat(ops): 国内入口加限额与断线回收（限速、月流量预算、连接数上限、sshd ClientAlive）
+  - c0b5829b fix(android): 断线重连后各页统一重拉（OnReconnect），首屏也补上
+  - 5890335b feat(runtime): 补第一阶段没做的项——L2 心跳判 lost、N3 像素程序超时小于窗口租约、L9 只读档暂停（开关 lease.* / vars.disk，默认关）
+- **0.3.9.80**（11-16 13:55）共 3 条：
+  - bba1c804 fix(macos): FirstOpenView 探测口令提示改调 CoreHTTP.health（CoreClient 上没有 health，Mac 包编译失败）
+  - 7828ec85 fix(core): 补登记口令按字节读文件以保持 Windows 换行；状态事件测试去掉重连后的误判
+  - e62d1097 fix: 中继连上或断开时通知端上重读，设备页状态字连上后显示已连上
+- **0.3.9.81**（11-16 15:39）共 1 条：
+  - f729f5f0 feat(android): 无线调试开关变化时助手不在就马上重连，断 Wi-Fi 提示不再提开发者选项
+- **0.3.9.83**（11-16 19:52）共 1 条：
+  - 07ada19c fix(android,web): 大上传不再饿死心跳，存活按入站字节判，断线日志分层
+- **0.3.9.85**（11-17 13:34）共 2 条：
+  - ba3775eb fix(core,docs): 中继重连抖动、PAM_RELAY_BACKUP_URLS 备用地址、连通性探针与稳定性文档（取自 relay-stability，不含 Android HappyDns）
+  - bc145522 feat: 公开 /v1/health 没登录时不给名册、配置警告、磁盘档位和依赖状态（U-08）
+
+## 共享额度/算力兑换
+
+- **0.3.6**（11-10 02:23）共 1 条：
+  - b5bc6e58 剪贴板分享口令暂存与 Core 就绪后自动兑换（三端）
+- **0.3.7**（11-10 12:20）共 2 条：
+  - f22768ef refactor(share): 下载页 / 口令页直接指向最新发版包，不另出公开包
+  - 60e6c891 feat(share): 口令链接直接进 App，口令页分已装/没装，发版同时出公开包
+- **0.3.8**（11-10 15:07）共 6 条：
+  - 1a8c5fac fix(compute_share): 共享算力防静默退出、重连窗口内新建口令可兑换
+  - 9bc91225 fix(android): 口令链接认不出口令时 Toast 提示，兑换失败提示去掉 JSON 引号
+  - c20824c5 fix(ops): 冒烟入口 SMOKE_ENTRIES 统一解析，e2e S2 无口令时用局域网入口拿令牌或跳过 (#566)
+  - b7e77add fix(ops): 发版部署完 Core 后自动部署下载页 / 口令页，dl.json 指向本轮发版包 (#565)
+  - 16e1b88b feat(model_sources): 就绪页没模型时直接填 key / 输口令、models.list.usable、install_engine.sh 与 Mac 装引擎
+  - 43940a0c fix(compute_share): 共享算力防静默退出、重连窗口内新建口令可兑换
+- **0.3.9**（11-10 16:29）共 1 条：
+  - 94b81c80 fix(macos): 口令链接认不出口令时弹框提示，不再静默只拉到前台（0.3.7 B6）
+- **0.3.9.1**（11-10 19:05）共 2 条：
+  - 19492e69 fix(android): 共享算力口令格式不对时在输入框下提示
+  - 70d441df fix: 「接受算力分享」确认框同一个口令只问一次（0.3.8 Q1）
+- **0.3.9.2**（11-10 22:43）共 4 条：
+  - 51e13cb8 feat: 官方免费算力本阶段不开放不展示——开关关着（默认）时 web / Android 不出这一行，开着才一点即用
+  - 22c932b0 feat(android): 回复标出实际来源、付费来源前问换不换、官方免费算力入口
+  - 6b27b9fa feat(web): 回复下显示实际来源、被拦在付费来源前给「换 / 不换」、设置 › 模型加官方免费算力入口和「主力不可用时」
+  - 3f1d84a2 feat(core): 回复标实际来源、付费来源前停下问一次并记住、官方免费算力入口走口令兑换同一条路
+- **0.3.9.3**（11-11 00:38）共 6 条：
+  - 847b4fb8 fix(share): 分享详情可改额度、移出留记录、粘贴兑换先确认、文案路径（S10/S15–S20、M14）
+  - 9ac16a81 fix(share): 接收方称呼进成员列表、额度估算校准、同名共享来源可区分（S12/S15/S21）
+  - de414512 fix: 口令页署名标题用 t() 传参；称呼页浅色下输入框可见；mock 加 naming.get/set 与截图脚本
+  - 3efcb625 feat: 首次引导加称呼（怎么称呼你 / 怎么称呼我），共享算力写分享人署名
+  - be506226 fix(share): 共享算力并发排队、中继错误说明、离线判定提速与后台不用共享
+  - 8fed36b5 fix(share): 共享算力并发排队、中继错误说明、离线判定提速与后台不用共享
+- **0.3.9.4**（11-11 05:37）共 3 条：
+  - e2d9234c fix(web): 回复来源行不露平台和共享算力背后的内部模型名（N14）
+  - c8199b11 fix(web): 两行设置行（分享我的算力 / 停止分享）补 dev-row 高度，Linux 字体下文字不贴边
+  - f7e29914 fix(web,site): 共享算力交互与 SV1–SV9 视觉问题，视觉检查加交互链路
+- **0.3.9.5**（11-11 07:59）共 2 条：
+  - dee05b53 fix(share): 已停止的分享可删除、额度说「约几次对话」、署名不截断、详情页可改有提示、接收方不显示设备尾号（MC8–MC10）
+  - 6d342c71 fix(mac): 没检测到推理引擎时主按钮走 API key / 共享算力口令，手填引擎地址和模型名收进「我有推理引擎地址」
+- **0.3.9.7**（11-11 08:24）共 1 条：
+  - 0aa815c6 fix(relay): 共享算力中继去掉中继侧 5s setInterval 心跳，DO 可休眠
+- **0.3.9.13**（11-11 12:43）共 1 条：
+  - e0b363f2 fix(core): 回填进来的相册素材算一次新素材；worth_it 额度用完时相册素材留着等额度，主聊天看得到
+- **0.3.9.18**（11-11 15:27）共 1 条：
+  - 5701efd0 feat(ingest): Summarizer 去抖触发、前台让路、连接池 1/4 并发与共享算力限额；摘要提示词与 policy
+- **0.3.9.26**（11-11 18:42）共 1 条：
+  - f6015a61 feat(portrait): 读图按三种用户定规则（自己的算力 / 云端 key 先问一次 / 朋友的算力不发图），设计与提示去掉环境特例
+- **0.3.9.33**（11-11 23:05）共 2 条：
+  - 40d20a52 fix(share): 分享的两种方式（按 token / 不限量）与共享算力复验缺陷
+  - 0b8cf50a feat(core): 目标的持续推进加每天用量上限，用完明天接着，界面写明额度用完
+- **0.3.9.35**（11-12 01:50）共 1 条：
+  - 145e51be fix(share): 分享卡、邀请语、兑换确认与成功、口令落地页改成送 token 的说法
+- **0.3.9.38**（11-12 12:56）共 3 条：
+  - 5dd65ba6 fix(core): 记忆复核不再删称呼，后台写回前核对用户改动，读图不走朋友算力
+  - 9b78b314 feat: 产物分享看得到撤得掉、转发只读链接、分享算力统一写 token 数
+  - 7eceb4b2 feat(core): 登录申请防冒用与按来源限流、口令连错等待、凭证作废立即断开 (T-120/T-121/T-122/T-123)
+- **0.3.9.41**（11-12 14:32）共 1 条：
+  - f2b51c87 feat(share-iso): 带分享口令首次打开时电脑直接在本机运行、手机先引导去电脑装 Familiar
+- **0.3.9.43**（11-12 15:40）共 2 条：
+  - a0d28ee8 feat(web): 下载备份先遮密钥，没设口令时恢复重置在另一台设备上允许或输字等 10 秒
+  - dd057b45 fix(core): 下载备份全面遮密钥、无口令时恢复重置要另一台设备允许或输字等 10 秒、混合模式同步表归本机
+- **0.3.9.47**（11-12 17:38）共 1 条：
+  - bd713f7b fix(core): 免口令登录只在 Core 本机或还没有主人时成立（T-111 热修）
+- **0.3.9.52**（11-12 19:45）共 1 条：
+  - a80d7c6a fix(web): 主动消息成了设置一级项，左栏不再挂到「通知」下；桌面截图检查的深一层改用分享算力页
+- **0.3.9.53**（11-12 20:19）共 4 条：
+  - d2687986 fix(share): 分享方页加回「口令别发到公开的地方」，兑换成功卡「用完之后」按实际来源写（T-279）
+  - 32b039d0 feat(android): 分享页和 Web 对齐——指定的人、备注名、我的共享 ID、口令打码、创建后能改名字名单、过期延期、默认值同 Web（T-266）
+  - a7ac0eb4 fix(share): 朋友那边的共享状态说准——已被移出、已过期、中继用不了、额度用完分开说，分享方满了排队给位次（T-267）
+  - 8307a924 wip(share): 兑换前确认不建成员、朋友退出放名额、排队取消不扣、没模型不建分享
+- **0.3.9.58**（11-12 22:37）共 1 条：
+  - 5bb86e1d fix(share): 接收方没设中继时兑换走推荐的官方中继，填口令那步不用先「采用」
+- **0.3.9.72**（11-13 12:51）共 2 条：
+  - 2f90ac51 fix: 只有朋友算力时闲时的活不花朋友额度，当面那句先走
+  - da17af53 fix: 兑换口令连不上中继时说清卡在哪一步，不再转一圈恢复原样
+- **0.3.9.73**（11-15 18:34）共 4 条：
+  - 1f8b4387 fix(windows): 口令预检被通道放行（404）时记下问的是哪个通道和状态码，不阻断
+  - 2182c54f fix(web): 口令预检状态名避开 engineSetup 源码断言
+  - 67e5b59c feat: 朋友口令一粘贴先验，失败按原因给下一步，去掉内部词
+  - ff025fd0 fix(web,macos,android,core): 冒烟 B1-B7 D1-D8 — 连接失败出口、口令页不跳转、连接中进度、用户可见词、清空确认文案
+- **0.3.9.74**（11-15 21:36）共 1 条：
+  - 9b4a4947 fix(web): 新用户首次打开与口令落地页不再有断点，登录页不再闪聊天壳
+- **0.3.9.75**（11-16 00:24）共 10 条：
+  - cea88585 fix(core,relay): 算力共享三本账对账、分享中继按来源限流（去掉全局熔断）
+  - 60527b3c fix(core): 定时任务失败后接着做而不是整件重跑，等算力的主动触发 24 小时转归档；docs: 任务体系规范
+  - 832d124a fix(web,android): 用量与分享额度文案去掉 token 统一叫额度（en 为 credits），运行状态「已中断」
+  - f22d5fdf feat(core): 用量对用户统一叫额度，已中断的照实计入总量并标注（/usage、usage.stats、usage.reconcile）
+  - 5260a7cc feat(android): 欢迎页排在权限引导前，添加设备出二维码，口令框认出加入链接
+  - fd734ffa fix(web): 界面文案统一术语（通道/额度/加入码/Familiar 版本/我来操作/发现）
+- **0.3.9.76**（11-16 02:07）共 1 条：
+  - 4f8f6c22 refactor: 官方地址与口令收成一张配置表加一个 familiar.env 文件，去掉优先级层
+- **0.3.9.77**（11-16 05:05）共 5 条：
+  - dd6ba458 fix(windows): 打包必须带 /join 登记口令，卸载向导加「同时删除我的数据」
+  - 3ac8a40d fix(auth): 登录成功后作废自己的待确认申请，安卓入门设口令后展示恢复码
+  - 514764a4 fix(share): 兑换后第一句话卡在路上时自动重发，只有共享来源时不按有备用截首字时限；兑换后预热通道连接
+  - 9a7fe77b feat(share): 网页先预检朋友口令——/share/peek 单独开 CORS（来源可配 PEEK_ORIGINS），网页用 WebCrypto 签名预检，错口令当场说原因
+  - 9d3c7820 feat(jobs): 统一等待规则切执行权、算力探针、等待中完全重复合并（jobs.wait.authoritative / jobs.card.compute_probe / jobs.card.merge_wait
+- **0.3.9.78**（11-16 08:05）共 1 条：
+  - e6e3b4b3 fix(ops/release): 口令文件经 /dev/shm 传给 daheng 构建并用完即删；run_win 门禁包加 --allow-no-join-token
+- **0.3.9.80**（11-16 13:55）共 5 条：
+  - bba1c804 fix(macos): FirstOpenView 探测口令提示改调 CoreHTTP.health（CoreClient 上没有 health，Mac 包编译失败）
+  - 7828ec85 fix(core): 补登记口令按字节读文件以保持 Windows 换行；状态事件测试去掉重连后的误判
+  - 526dd360 fix(core): 升级用户 familiar.env 里的 /join 登记口令为空时启动补一次，只补这一项
+  - 9759e693 fix: 加入链接失败文案按真实有效期写；地址需要登录口令的提示只在确实需要时出现
+  - d346503f feat(cli): npx familiar owner 加 set-passphrase，未设口令的提示改成三端都能照做的写法（M-17）
+- **0.3.9.85**（11-17 13:34）共 2 条：
+  - 1b43533f feat(auth): 限流 too_many 一律带 retry_after_s，三端口令登录只读它、删从 message 抠「N 分钟」的正则
+  - ca5bc91c feat(share): 共享来源行加 state_code（owner_quota_short），Android/web 按码映射、删「剩余额度不够」字符串匹配
+
+## 聊天流式/停止/截断
+
+- **0.3.8**（11-10 15:07）共 2 条：
+  - 42b1082a [MVP] feat(core): 停止后如实汇报在途动作，拒绝后同回合不再重试
+  - c20389aa fix(core): 朗读念裸链接为域名并去 emoji，PAM_MIN_DISK_GB 空值回落默认，加软截断工具函数
+- **0.3.9.1**（11-10 19:05）共 5 条：
+  - ec1b3a39 fix(core): 回合被停掉时 Sentinel.wait 恢复即时收卡，停止汇报的「审批卡已作废」改由 agent 侧补回（撤回 1357048a2 中 sentinel.py 的改动）
+  - a63e0a85 fix(core): 停止后写清做到哪了，被停止的请求不再被当成承诺或自己接着做
+  - 85290202 fix(android): 应用内升级下载断点续传，隧道下载不再被心跳误判打断
+  - 1357048a fix(core): 停止时的待批卡只由 agent._expire_turn_approvals 收，停止汇报恢复「审批卡已作废」；收件人规范化用例每个写法各用一个回合
+  - 8448f6d6 fix(core): 回写时对端已断不冒异常堆栈，chat.stream 正文加 6 万字上限（0.3.8 C2/C4）
+- **0.3.9.2**（11-10 22:43）共 1 条：
+  - a3f7b985 fix: 0.3.9.1 冒烟 A8/A5 关掉 App 期间做完的回合回来看得到、停止说明只管被停的那一轮
+- **0.3.9.3**（11-11 00:38）共 1 条：
+  - ab90f21d fix: 工具没跑完就点停止，工具卡标「已停止，没拿到结果」不再显示为成功（K9）
+- **0.3.9.4**（11-11 05:37）共 3 条：
+  - f7979a23 fix(web): 别的端发起正在跑的一轮，working 一到就显示进行中和停止键；回复中按回车说明没发、文字留在框里（N9）
+  - 541c2157 fix(web,core): 裸网址到全角括号/中文标点为止，截断的网址不当链接；停止汇报里的网址不加省略号（N5）
+  - c8199b11 fix(web): 两行设置行（分享我的算力 / 停止分享）补 dev-row 高度，Linux 字体下文字不贴边
+- **0.3.9.5**（11-11 07:59）共 7 条：
+  - d56c5d25 fix(web): 停止分享只发一次 share.revoke（share2 合并时多出一行，第二次报错、页面不刷新）
+  - dee05b53 fix(share): 已停止的分享可删除、额度说「约几次对话」、署名不截断、详情页可改有提示、接收方不显示设备尾号（MC8–MC10）
+  - 2bc24e26 fix(core): T8 停止汇报写实际网址、被拦的网页列为没打开，加 T8 驱动脚本
+  - 5ca256b8 fix(core): 续写只交回整行、默认最多 3 次；提前停止率按对话实际发的字段测
+  - 83a89364 fix(core): 回复报 stop 却停在半行时续写一次，引擎自检加提前停止率
+  - 3c479942 fix(core): 续写只交回整行并等短块再判重叠，提前停止率按对话实际的请求字段测
+- **0.3.9.7**（11-11 08:24）共 3 条：
+  - 19621cde fix(share): 停止分享不再连发两次 share.revoke；英文邀请语不再拼出「chats tokens」；Android 用量去掉 token、已停止的分享可删除（MC8 补）
+  - 81995861 fix(web): 时间补零、命名页保存与随机、停止搜索保留词、引导后聊天贴底
+  - 47fce136 fix(core): 正文内嵌工具调用改成流式状态机解析，残留标签不再漏到回复里（C3）
+- **0.3.9.11**（11-11 10:51）共 1 条：
+  - 6227a221 fix(core): 收到停止信号先关浏览器、定时任务不干等，整个关停 15 秒到点强退
+- **0.3.9.18**（11-11 15:27）共 1 条：
+  - 47b83d18 fix(core): 重启后续跑上次进程留下的在途子 agent，续不了的记被重启打断并交回父会话
+- **0.3.9.24**（11-11 17:03）共 2 条：
+  - c19e86ca fix(phone): 手机任务停得掉、不互相打断、重启后由 Core 收尾
+  - df54467f wip: 手机任务归属、停止、重启找回（Core 侧第 1 块，未测试）
+- **0.3.9.26**（11-11 18:42）共 1 条：
+  - f7cc87dd fix(core): 手机上付款只确认一次——看过这一单并明确说要付就不再出卡，「去结算」不算付款，内容变了只问差异；按停止后待批的卡立刻作废
+- **0.3.9.29**（11-11 20:28）共 1 条：
+  - bcfadde1 fix(core): 手机审批卡的实情带回模型——店铺/商品/数量/金额随 waiting_approval 交回，与任务点名的店明确不符时不出卡、退回操作器重找，用户停在卡上时停止说明写明停在哪张卡，付款卡商品只列这一
+- **0.3.9.33**（11-11 23:05）共 2 条：
+  - a6d74307 fix(phone): 换引擎带上用户中途的话，约束压过目标，截图模式没做到插话要的不报做完
+  - 7e8605d5 feat(web): 目标页显示持续推进——做到哪、上次/下次运行、用量、暂停/停止；Familiar 自己在做的事单独一组；后台总览与总暂停
+- **0.3.9.34**（11-12 00:52）共 1 条：
+  - 9eb9fe75 fix(core): steer chat messages into the running phone task
+- **0.3.9.38**（11-12 12:56）共 3 条：
+  - 61ea815c feat(phone): Familiar 和用户同时用手机，不抢前台 App，主屏上先问、一碰就让，常驻正在操作带停止
+  - 2e39ee21 feat(phone): 手机任务派出去这一轮就结束，停止键不停手机，定时运行与 loop 等结果回来接着做，App 按包名比
+  - d98ecf73 fix(security): 读网页拦内网和元数据、Mac 密码框交给用户、群发一律审批、停止作废的频道卡不复活
+- **0.3.9.41**（11-12 14:32）共 6 条：
+  - bfd5c291 fix(core): 停止时生成不留文件、同一产物的修改排队、目标进展带上改过的文件，补产物高风险路径测试（T-417）
+  - c7da4ae5 feat(phone): 按停止时手机上的批量写日历和照片上传也停，照片上传存盘、App 被杀后接着传（T-174）
+  - 28ce0d72 fix(android): 语音输入切后台、锁屏、来电或通话时停止，已识别的字留在框里
+  - 0777fd37 fix(macos): 语音输入等权限框时取消真取消、停止后 2 秒收尾、切走 App 锁屏睡眠即停
+  - d22bfe3b fix(web): 语音输入边听边发先停、启动中取消真取消、停止后 2 秒收尾、装语言包显示正在准备、单次 120 秒、切后台和切会话即停
+  - ac36b5fe feat: 审批卡批准后写结果，停止和归档收掉的卡写已作废（T-184）
+- **0.3.9.43**（11-12 15:40）共 1 条：
+  - a227e374 fix(core): 模型读文件按端上预览回落编码、大文件按行流式读、截断写明截在哪和还剩多少，旧版 Office 有转换程序时转换后读
+- **0.3.9.44**（11-12 15:56）共 1 条：
+  - 13b7f98c fix(mcp): MCP 客户端换成官方 SDK（握手、Streamable HTTP 头、回包配对、错误输出、长回包、在 serve 循环里起），工具名规范化、撞名报出来、授权与审批同名（T-126、T-127）
+- **0.3.9.48**（11-12 18:15）共 4 条：
+  - 77c5b69a feat(macos): 后台操作应用时的遮罩和「正在使用 · 停止」提示条（T-133）
+  - 44de4dff feat: computer 命令带上对话 id，供 Mac 提示条占窗口和停止（T-133）
+  - ea2b3490 feat(voice): Core 服务器流式识别（dist/asr 同一套模型，CPU，路数上限与总开关进 policy）
+  - 549e7176 feat(voice): 回复中也能用麦克风，安卓麦克风和发送/停止分开（T-390）
+- **0.3.9.50**（11-12 18:34）共 4 条：
+  - 2bdc2f28 fix(core): 理解条改理解改成打断这一轮，理解随这件事结束不再注入
+  - ba1449ef fix(core): 按停止时正在生成的 Office 文件一起停，不留半个文件和占名字的孤儿
+  - 7647a6c8 fix(core): 混合执行开着时按停止，本轮待批的卡也作废
+  - c75d3fd5 fix(core): 主动工作单被重启打断后接着做，跑太久的重新派出去，卡没出成的例行检查补出
+- **0.3.9.51**（11-12 19:05）共 1 条：
+  - caf1c3c6 fix(core): Windows 本机核启动即崩——原子写同一可写句柄 fsync、Windows 装 tzdata、停止信号走 signal.signal；新增 oscompat 统一分平台调用与 Windows 
+- **0.3.9.52**（11-12 19:45）共 4 条：
+  - 7dd8120b fix(core): 文件摘要分块算，file.read 不再为记「读过」把大文件整份读进内存（T-028 × redact 流式读）
+  - 47e0da08 feat: 停止键只停这一轮，本对话交出去的事逐件停（T-021）
+  - 03df453c fix(core): 合并后排队记录的附件地址、手机插话回执和灵感用例
+  - d03ab5e2 fix: 停机时没被读到的插话重启后退回排队（T-020）
+- **0.3.9.53**（11-12 20:19）共 2 条：
+  - 056e82c3 fix(core): 合 -next 后关模块的停止接上——主动产出两个 halt 同名（总暂停的留 halt，关模块的改 stop_for_module）；停止键不再连带后（T-021）关模块显式停这次运行和那一圈派出
+  - ff51d520 fix(core): 删会话停不稳时照样删（-next T-154 为准），forget 的级联停止保留；halt 回合没停稳就不再空等
+- **0.3.9.58**（11-12 22:37）共 1 条：
+  - dbfd9ca5 fix(share): 只剩共享时首字按普通时限等；接收方放弃时调中继 /share/v1/cancel，分享方跟着停
+- **0.3.9.73**（11-15 18:34）共 3 条：
+  - 816bc417 fix(web): 打断后重开自动续装并提示；本机设备页版本带 build；重试按钮提示
+  - 15e8f5cb fix(windows): 卸载清掉 familiar 链接注册；安装失败写明原因；装到一半被打断后可续装
+  - 2f2df6bd fix(web): 重置本机设置登记进壳消息表，补标题截断测试期望
+- **0.3.9.75**（11-16 00:24）共 1 条：
+  - 5b662fa5 fix(core): 手机任务做完或被停后清掉「在做」状态，停止后不再说等开始
+- **0.3.9.76**（11-16 02:07）共 1 条：
+  - 1ab97de1 fix(core): 读旧版 Office 时用户停止，转换程序不再留成孤儿进程
+- **0.3.9.77**（11-16 05:05）共 2 条：
+  - c86018af fix(android,web): 选项卡改成带描边的按钮，不再像普通灰气泡；主动卡补 ⋯ 静音、重试反馈、不截断、按钮换行
+  - 182473f0 fix(browser): 做完后才关窗的云电脑卡片仍显示已完成/失败，不变成已停止
+- **0.3.9.79**（11-16 09:25）共 1 条：
+  - 923d6786 fix(ops/release): 镜像预热不再被 mirror-check 打断（先等预热跑成）、site-deploy 重试 3 次、预热收尾 wait 吞 143
+- **0.3.9.85**（11-17 13:34）共 4 条：
+  - 40719d53 feat(goals): 一句话建目标的标题交模型起（goal.title），不可用时回落到原话截断
+  - 716ac90e feat(input): 浏览器窗口插话走统一收话口（via=browser_steer），主模型用 browse 接着做；input_text 保留为按键
+  - f4f682c0 feat(phone): 手机看屏 / 付款读页 / 插话分拣 / 核对 / 操作器接 kind_cfg（读图步骤保留能收图判断，不能收图的配置模型回落并记日志）
+  - 9d573b43 feat(workflows): 运行带 stop_reason 码（user_stop/user_cancel/approval_timeout/module_off/core_restart/other），web/A
+
+## 审批卡/审批流
+
+- **0.3.7**（11-10 12:20）共 2 条：
+  - 5d58d9e2 fix(android): 确认框到点没人回应回 no_answer，不再说成用户拒绝
+  - bf92c751 fix(macos): 确认框超时回 no_answer，不再说成用户拒绝 (#554)
+- **0.3.8**（11-10 15:07）共 4 条：
+  - b535348d C7：权限页能看能撤常设授权（来源审批卡、授予时间），审批卡「始终…」注明可在设置里撤销
+  - 6aa5e161 fix(core): 定时提醒不再被做成给 self 发短信，收件人是用户本人在工具层直接拒绝
+  - 42b1082a [MVP] feat(core): 停止后如实汇报在途动作，拒绝后同回合不再重试
+  - 9b56222d C7：权限页能看能撤常设授权（来源审批卡、授予时间），审批卡「始终…」注明可在设置里撤销
+- **0.3.9.1**（11-10 19:05）共 7 条：
+  - 384d9c4f fix(core): 发版分支衔接对外发送同意——点「始终允许」的卡不算「刚批准过」，撤销授权后下一次重新问；权限页用例按渠道记授权
+  - ec1b3a39 fix(core): 回合被停掉时 Sentinel.wait 恢复即时收卡，停止汇报的「审批卡已作废」改由 agent 侧补回（撤回 1357048a2 中 sentinel.py 的改动）
+  - 03756445 fix(core): 建了授权的批准不算会话内连续往来的批准，撤销授权后下一次重新问；权限页用例改认渠道名下的收件人授权
+  - 6dba77e8 feat(android): 审批卡直接给放权按钮，发短信 / 拨电话 / 回复通知手机上默认不再问第二遍
+  - 50df4e5c feat(web): 审批卡直接给放权按钮（以后发给 X / 以后所有邮件…都直接发），权限页认得按渠道、连接器、工作流的授权
+  - 1357048a fix(core): 停止时的待批卡只由 agent._expire_turn_approvals 收，停止汇报恢复「审批卡已作废」；收件人规范化用例每个写法各用一个回合
+- **0.3.9.2**（11-10 22:43）共 2 条：
+  - aa5e1fdd feat(core,android): 手机 App 里的数据先用 Familiar 内置手机操作器读（phone_app 路由、先 phone.use 后浏览器、审批边界与用例）
+  - 12cab030 fix(web): 审批卡桌面布局——卡宽同气泡、主按钮靠右并排、放权按钮缩成一行小按钮；卡片与菜单里的触屏尺寸按钮在鼠标设备上收小
+- **0.3.9.4**（11-11 05:37）共 2 条：
+  - b03e4be0 fix(web): ApprovalCard 的 channel 类型补 'app'（phone-t1t6 漏改 types.ts）
+  - e362a14b fix(phone): T1/T6 真机问题——到页即收尾、瞬断不当离线、等审批跨断线、按 App 动作出卡、不替点系统确认（bugs-0.3.9.2 A4–A10、R-A17）
+- **0.3.9.5**（11-11 07:59）共 2 条：
+  - 02b1e45c fix(android): 截图引擎的审批回调补 detail 参数（hands-vision 与 phone-hands 的 approve 签名对齐）
+  - bf67558b feat(core): 主动链路重构——事件触发判断、提议卡投递与拒绝记忆、安静时段单一来源
+- **0.3.9.12**（11-11 12:15）共 1 条：
+  - b49f95c7 fix(android): 连不上时回落自选入口并说清原因，Core 拒绝时回到登录；发版包带上首次连接种子
+- **0.3.9.29**（11-11 20:28）共 1 条：
+  - bcfadde1 fix(core): 手机审批卡的实情带回模型——店铺/商品/数量/金额随 waiting_approval 交回，与任务点名的店明确不符时不出卡、退回操作器重找，用户停在卡上时停止说明写明停在哪张卡，付款卡商品只列这一
+- **0.3.9.30**（11-11 21:13）共 3 条：
+  - 88e74a88 fix: 手机审批卡按这一下实际做的事起名（进结算页核对 / 下单 / 付款），商品只列当前店购物车里已选的，读不全标「只读到这些」
+  - c9605e7b feat(web,android): 付款审批卡逐样一行，可去掉、改数量，金额即时重算，批准带 keep
+  - 7512fee2 feat(core): 手机付款卡逐样一行可去掉、改数量，不是这次要买的默认不勾；批准带 keep 由 Core 重算金额，操作器改好购物车核对一致才点
+- **0.3.9.33**（11-11 23:05）共 3 条：
+  - e2138cd0 fix(core): drop leftover of old opener body after approval-facts merge
+  - 472d4bb5 fix: 审批记下是谁、从哪里批的（decided_by），卡上显示「在 Mac / 手机 / 网页上批准」
+  - 7f5e7c66 fix(phone): hand-over says where the page really is, wake turn can check the phone task and hears the approval
+- **0.3.9.38**（11-12 12:56）共 5 条：
+  - d98ecf73 fix(security): 读网页拦内网和元数据、Mac 密码框交给用户、群发一律审批、停止作废的频道卡不复活
+  - f90fbbfd fix: 审批卡写全实际收件人、打电话每次出卡、模型写的验收规则不再放行审批
+  - e37a2f3b fix(security): 凭证路径硬拒绝、外来内容一份清单、连接器详情不放行、剪贴板挡密码、批量审批只批列出的
+  - 021c1732 fix: 付款批准后点之前重读比对，读不到金额的付款卡不出、不能批
+  - 025e5cf0 fix(web): 手机任务卡里的付款卡把去掉的商品和改的数量随批准交给 Core
+- **0.3.9.41**（11-12 14:32）共 2 条：
+  - ac36b5fe feat: 审批卡批准后写结果，停止和归档收掉的卡写已作废（T-184）
+  - 1661d39c feat: 后台没人在场时不出审批卡，做到差一步交回（T-043、T-044）
+- **0.3.9.43**（11-12 15:40）共 6 条：
+  - c0624c99 fix(security): 内部令牌不能移除设备、批准登录、改联网方式；局域网免登录不能自带 internal 拿令牌（T-364）
+  - fa3da3a3 feat(android): 另一台设备要恢复或重置时在手机上允许或拒绝
+  - 127eab46 feat: 数据库加版本号，升级前先留副本、升到一半失败换回去，旧 Core 打开新库和导入新版本的包都拒绝并说明
+  - 27051eab fix: 几处同时决定同一张审批卡时只有先到的算数，后到的不留授权（T-038）
+  - 5d7fa640 fix: 审批卡和通知列全附件（含转发带出的原附件），通知列不全只给打开查看（T-036）
+  - 9cb39bbd fix: 付款通知只提醒不带按钮，Core 拒收通知上来的付款批准（T-035）
+- **0.3.9.44**（11-12 15:56）共 1 条：
+  - 13b7f98c fix(mcp): MCP 客户端换成官方 SDK（握手、Streamable HTTP 头、回包配对、错误输出、长回包、在 serve 循环里起），工具名规范化、撞名报出来、授权与审批同名（T-126、T-127）
+- **0.3.9.46**（11-12 16:39）共 1 条：
+  - 17f34802 fix(web): en.ts 去掉 ui-confirm 与 sec 重复的「已拒绝，没有执行」键（两包各加一条，build 报 TS1117）
+- **0.3.9.47**（11-12 17:38）共 2 条：
+  - 068c10ae feat: 新设备确认先选对数字、默认拒绝；公网网页不自动申请登录；下载站未知路径 404
+  - c8fe5ebc fix(web): 去掉 en.ts 里合并留下的重复键「已拒绝，没有执行」（-next tsc 报 TS1117）
+- **0.3.9.48**（11-12 18:15）共 2 条：
+  - 062f2a68 fix(core): iOS 推送的危险命令卡只提醒、不带批准按钮（T-041）
+  - b7b9e0ef fix(android): 付款守卫按规则停下时不写「用户没批准」，照 Core 说明写是哪条规则
+- **0.3.9.51**（11-12 19:05）共 1 条：
+  - 0d6f0f2a feat(pay): 用户喊停作废付款批准；pay.consents.list / revoke 列出并撤销还有效的付款批准（T-188）
+- **0.3.9.52**（11-12 19:45）共 2 条：
+  - 04bafdf9 refactor(core): 系统提示里的手机块只讲什么事去手机，怎么派、付款审批、结果怎么接只在 phone.use 工具说明里说一遍
+  - e62c7336 feat: 子任务和工作流步骤要批准的动作，卡出在发起它的对话里并亮「等你确认」，工作流详情页也能直接批（T-024）
+- **0.3.9.54**（11-12 20:46）共 2 条：
+  - 03448295 fix(web): sort decided phone approvals by numeric created_at
+  - 58c44ceb fix: phone task card keeps the approvals and answers it absorbed
+- **0.3.9.57**（11-12 21:51）共 2 条：
+  - af66ea40 feat(phone): 节点树引擎点的按钮没有文字时，审批卡如实写「Familiar 认为它是…」，并告诉操作器这类按钮不按位置猜
+  - 80619573 wip(phone): 办成了就停、批准的那一下点过后没确认到按不确定交回（Core 部分）
+- **0.3.9.65**（11-13 01:29）共 1 条：
+  - d3c205d8 refactor(core): A-01 连着批准几次作为事实交给模型，不再数到第 3 次固定提一次
+- **0.3.9.67**（11-13 02:22）共 1 条：
+  - 57d30478 feat(ios): 标准版补健康、闹钟、审批实时活动、分享给 Familiar、锁屏小组件和控制中心按钮
+- **0.3.9.73**（11-15 18:34）共 1 条：
+  - 160dfee1 fix(phone): keep payment confirmation task incomplete without approval card
+- **0.3.9.75**（11-16 00:24）共 2 条：
+  - e9157b02 feat(approvals): 定时任务到点没人批的卡留成待你批准，晚点批准接着做
+  - e0fbbb6d fix(android): 安装更新被系统拒绝或取消时给出反馈和退路
+- **0.3.9.76**（11-16 02:07）共 2 条：
+  - eb03b836 feat(runtime): 池与 effective 采样（只展示）、浏览器窗口全局上限满了排队不拒绝（步 4，默认关）
+  - 89c78894 fix: 去掉官方云入口与隐私/同意类文案，读图默认放行，待批准卡不按时间过期
+- **0.3.9.80**（11-16 13:55）共 2 条：
+  - 0c033b05 feat(web): 已结束的审批卡右上角「⋯ → 删除」，加真浏览器验证脚本
+  - ef1aa8a5 feat(core,web,android): 已结束的审批卡可从聊天删除（approvals.delete），进行中的卡不给删
+- **0.3.9.82**（11-16 18:03）共 1 条：
+  - 3be803e0 feat(ops): 临时隐藏的审批卡改真删除脚本；灵感库站点目录的生成、核对、部署（site/public/v1/app/inspiration）
+- **0.3.9.85**（11-17 13:34）共 1 条：
+  - 9d573b43 feat(workflows): 运行带 stop_reason 码（user_stop/user_cancel/approval_timeout/module_off/core_restart/other），web/A
+
+## 发版/构建/闸门
+
+- **0.3.7**（11-10 12:20）共 2 条：
+  - f22768ef refactor(share): 下载页 / 口令页直接指向最新发版包，不另出公开包
+  - 60e6c891 feat(share): 口令链接直接进 App，口令页分已装/没装，发版同时出公开包
+- **0.3.8**（11-10 15:07）共 4 条：
+  - 371ccf02 Android 安装包不预置服务器入口：PAM_BOOTSTRAP 构建注入，无入口时首开直接分流
+  - b7e77add fix(ops): 发版部署完 Core 后自动部署下载页 / 口令页，dl.json 指向本轮发版包 (#565)
+  - e8cef5b5 revert: main 退回 055932dc 之后 33 个未归批提交（分批发版）
+  - 13f5d3e6 Android 安装包不预置服务器入口：PAM_BOOTSTRAP 构建注入，无入口时首开直接分流
+- **0.3.9.1**（11-10 19:05）共 2 条：
+  - 384d9c4f fix(core): 发版分支衔接对外发送同意——点「始终允许」的卡不算「刚批准过」，撤销授权后下一次重新问；权限页用例按渠道记授权
+  - 2a98f14f fix(ops): release_seq 支持四段版本号 x.y.z.w（commit 接受四段，四段计数器 next 末位 +1），附自测 ops/test_release_seq.sh
+- **0.3.9.2**（11-10 22:43）共 3 条：
+  - ff4d532a fix(core): 出口代理闸门只拒解析到内网 / 回环的域名（国内 DNS 给被墙域名回 2001::1 等假地址）
+  - bd6dd331 fix(core): 出口代理闸门按 ASCII 解 SOCKS5 域名（idna 编解码不支持 replace）
+  - bbb97775 feat(core): 云浏览器可选经出口代理出网，宿主闸门照样挡内网
+- **0.3.9.3**（11-11 00:38）共 2 条：
+  - d3c544ee fix(install): 一键安装改下发版安装包、国内自动用镜像、失败说清原因、端口自动、探测到的引擎自动登记（K10 K11 K12）
+  - def8eb3a feat(ops): 发版产物加 Core 安装包 core-src.zip（K10）
+- **0.3.9.5**（11-11 07:59）共 2 条：
+  - c14ea624 fix(ops): 发版 manifest 列的包远端缺了就不换 manifest；安装包 404 不再说成网络问题；release.yml 加 core-src.zip 附件
+  - 1841b5c3 fix(android): 开发包 versionName 带 -dev（取 HEAD 上的发版 tag / .release_seq，拿不到写 dev）；OTA 遇到已装版本更新时说明不能直接升级，安装降级失败也说清楚
+- **0.3.9.12**（11-11 12:15）共 1 条：
+  - b49f95c7 fix(android): 连不上时回落自选入口并说清原因，Core 拒绝时回到登录；发版包带上首次连接种子
+- **0.3.9.18**（11-11 15:27）共 1 条：
+  - 6ab0d5fc feat(windows): Windows 客户端入库并接进每次发版
+- **0.3.9.33**（11-11 23:05）共 3 条：
+  - 67532a99 fix(macos): build_app.sh 缓存键按 LC_ALL=C 排源码，发版环境与预编译的语言环境不同也能命中
+  - 91bd1726 perf(release): Mac 二进制只编一次并可预编译；APK 可留在部署主机
+  - 0a9372ab feat(ops): Windows 安装包可在部署主机上打，release_ota.sh 读 PAM_WIN_REMOTE 的 windows.json 写 manifest
+- **0.3.9.38**（11-12 12:56）共 2 条：
+  - d9bb4eeb feat(ops): 公开分发的种子闸门（bootstrap_seed.sh --absent，publish_public.sh 上传前与站点部署前核对，--check-site 核对线上）
+  - f291db74 fix(core): 定时复查连接令牌的循环不进 gateway.tasks，收尾等任务时不再挂住
+- **0.3.9.41**（11-12 14:32）共 2 条：
+  - f1cb28c7 fix(ops): release packages never carry server entries; gate refuses any that do
+  - bd0b42b6 feat(core): config-error gatekeeping, low-disk tiers, model guard busy-not-broken
+- **0.3.9.46**（11-12 16:39）共 1 条：
+  - 17f34802 fix(web): en.ts 去掉 ui-confirm 与 sec 重复的「已拒绝，没有执行」键（两包各加一条，build 报 TS1117）
+- **0.3.9.47**（11-12 17:38）共 1 条：
+  - 19911d8a fix(web): drop duplicate en key that breaks tsc in build:zh/en
+- **0.3.9.53**（11-12 20:19）共 1 条：
+  - 51ca4ea1 feat: 后台命令到顶只拦转后台、前台新命令照起；首屏生成（runs.toml preempt_on_user）用户一开口就撤、说完再重做（gate 第 4 块）
+- **0.3.9.57**（11-12 21:51）共 1 条：
+  - 349e2a29 fix(ops): 发版链脚本里 $VAR 后紧跟全角字符的写法加花括号（bash 3.2 闸门）
+- **0.3.9.58**（11-12 22:37）共 1 条：
+  - 992cf13f perf(core): phone steps no longer queue behind aged background calls; log gate queue time; reindex syncs pendi
+- **0.3.9.65**（11-13 01:29）共 3 条：
+  - 27875301 feat(ios-control): 给 ios-ctl-node 的 nodeState（Core 认的状态名）、changes() 变化通知、hold()/release() 任务中后台保活（改编自 Poki Kee
+  - eadb423f perf(core): model gate orders calls by six tiers; idle work keeps one slot free and never ages ahead
+  - 473f0e6a feat(ios-control): automation pure logic in FamiliarKit (numbering, picture diff, humanize, ABI check, idle/gate p
+- **0.3.9.66**（11-13 01:59）共 1 条：
+  - 522481b9 feat(core): GET /v1/ddi/{build}/{file}——iPhone 操控版开发者磁盘镜像备用源，只读 dist/ddi/<build>/，拦路径穿越，Range 续传，不鉴权，长期缓存
+- **0.3.9.67**（11-13 02:22）共 1 条：
+  - fb6aae07 perf(core): one concurrency setting drives gate, background and friends' share; auto step-down
+- **0.3.9.68**（11-13 02:57）共 1 条：
+  - 3e031dec fix(macos): 更新后本机核换成新代码——run-core 记下起它的 build，壳启动/回前台时 renew-core 发现不一致就停掉、等端口放开、kickstart 起一次（同 Windows core-
+- **0.3.9.72**（11-13 12:51）共 4 条：
+  - f8718f55 fix(release): distinguish current attempt logs and bound retries
+  - 48a983ce fix(release): give acceptance app a separate connection identity
+  - 07c6a19b feat(android): release 包开 R8（只删无用代码和优化、不混淆），补 keep 规则
+  - f7f7cc8d feat(android): 发出去的安装包改为 release 构建（同一把签名），正式包也能导出日志
+- **0.3.9.73**（11-15 18:34）共 3 条：
+  - 816bc417 fix(web): 打断后重开自动续装并提示；本机设备页版本带 build；重试按钮提示
+  - 56b0f688 fix(android): fall back to ACTION_VIEW when the system rejects the install session, browser download link, lin
+  - 715867d5 fix(core): run the proactive message chain at gate tier 3 (scheduled)
+- **0.3.9.74**（11-15 21:36）共 1 条：
+  - cc6cb198 fix(ops): 发版写 mirror 前先探测，发版后核对国内下载口
+- **0.3.9.75**（11-16 00:24）共 7 条：
+  - 99fcb286 fix(core): 合并后 model_gate.__init__ 的 on_call 误落进 was_preempted 的 return 之后，挪回 __init__；官方地址守卫登记 CLI 与卸载清单副本并跳过
+  - ba2f58d6 feat(android): Endpoints（运行时设置>构建注入>默认），cn/global 构建变量与 App Links 主机随站点
+  - 706b794c feat(windows): 共享通道与站点地址可由环境变量/构建注入覆盖
+  - 2173afdc feat(macos): Endpoints（环境变量>设置>Info.plist>默认）、build_app 注入、本机服务中继地址与口令透传
+  - 0685753e feat(site): PAM_SITE_URL 构建变量（render_site.py 渲染、agent-prompt 文案生成、publish_public 接入）
+  - d8510c75 feat(web): 运行中心显示排队 / 等算力 / 没处理成，可取消；docs: 任务准入闸门设计与更新日志
+- **0.3.9.76**（11-16 02:07）共 1 条：
+  - fc84520b feat(ops/release): 发版闸门改轻（单测/VA 移到发版后后台）、镜像预热并行、rel-one 一律 screen 启动并自动清过期锁
+- **0.3.9.77**（11-16 05:05）共 4 条：
+  - 0ad9e2a8 feat(jobs): 整理管线调模型的步骤登记、录音转文字移出闸门、选项补充接上登记表（jobs.pipeline.register / jobs.option.register，默认关）
+  - 3fc4c69a feat(jobs): 「好，去办」登记成交办根 job、delegated_rows 读登记表（jobs.delegated.root，默认关）；统一「交办」说法
+  - 65fef8ba feat(jobs): 定时池只认真占着并发位的运行，并给「选项补充」留位（闸门永不排队）
+  - 7266e0bf feat(jobs): 闸门并入登记表，task_gate 变薄壳（jobs.gate_on_registry，默认关）
+- **0.3.9.78**（11-16 08:05）共 3 条：
+  - 5e98dae2 fix(ops/release): rel-one 的 plan/build 重试循环末尾 sleep 把失败吞成成功
+  - efc68b81 fix(ops/release): 构建配置文件规则从发版 worktree 读（主工作区可能没有 build_env.sh，set -e 下静默退出）
+  - e6e3b4b3 fix(ops/release): 口令文件经 /dev/shm 传给 daheng 构建并用完即删；run_win 门禁包加 --allow-no-join-token
+- **0.3.9.79**（11-16 09:25）共 2 条：
+  - e84b783a fix(ops/release): 镜像预热前移且不阻塞；mirror-check 改后台（窗口 40 分钟，不拦 RELEASED）；写镜像限速评估
+  - 923d6786 fix(ops/release): 镜像预热不再被 mirror-check 打断（先等预热跑成）、site-deploy 重试 3 次、预热收尾 wait 吞 143
+- **0.3.9.80**（11-16 13:55）共 2 条：
+  - 8d51cb6a fix(core): 付款闸门规格比对忽略送达提示，内容变了改为按现在页面重新出卡
+  - a701963e fix(ops/release): rel-one 只认行首 RELEASED、镜像后台任务用显示版本号（0.3.9.79 实战暴露）
+
+## 记忆/整理
+
+- **0.3.8**（11-10 15:07）共 7 条：
+  - 3c59401f fix(memory): 主动产出不再用已纠正/丢弃的记忆；明说记住的新说法取代旧条并在整理前每轮注入（C3、N5）
+  - c4ce57d2 名册选路：并发探测、局域网优先、公网同档按延迟、失败记忆、切网回合结束后换路（三端）
+  - 9ef58de2 名册选路：并发探测、局域网优先、公网同档按延迟、失败记忆、切网回合结束后换路（三端）
+  - c0e6d38d fix(web): 权限页三档下拉与记忆页行菜单挂到 body，不再被 set-group 卡片裁掉（0.3.7 B5）
+  - c03be279 fix(memory): 主动产出不再用已纠正/丢弃的记忆；明说记住的新说法取代旧条并在整理前每轮注入（C3、N5）
+  - a28514f3 名册选路：并发探测、局域网优先、公网同档按延迟、失败记忆、切网回合结束后换路（三端）
+- **0.3.9.1**（11-10 19:05）共 1 条：
+  - 9806a87e fix(core): 测试 / 冒烟对话不进长期记忆；巡检搜索加门槛（话题要对得上目标或他在意的事，每次最多联网 heartbeat.max_searches 次）
+- **0.3.9.4**（11-11 05:37）共 1 条：
+  - 814c7979 fix(web): 设置行行首图标统一 24；「用我自己的机器」主按钮跟在说明下面；记忆页页头改用设置页的 cn-head；视觉检查跟上桌面分栏并覆盖从设置进记忆
+- **0.3.9.5**（11-11 07:59）共 1 条：
+  - bf67558b feat(core): 主动链路重构——事件触发判断、提议卡投递与拒绝记忆、安静时段单一来源
+- **0.3.9.7**（11-11 08:24）共 1 条：
+  - 070b2f31 fix(memory): 记忆写入证据链——依据 / 出处 / 按来源撤回（bugs-0.3.9.3 MC1/MC2/MC17/MC18/MC25）
+- **0.3.9.11**（11-11 10:51）共 1 条：
+  - f66412c1 fix(core): memory.note 带着他的原话当 quote 时算依据（正文提到 Familiar 也一样）
+- **0.3.9.18**（11-11 15:27）共 11 条：
+  - 6cf0280c fix(memory): 材料里有手机定位、通话记录时先写这两类（常在的城市、常通话的人）
+  - 38e1567f feat(memory): 记忆页条目写出来自哪类数据（短信、浏览记录、文件…）
+  - d75af6c9 feat(memory): 材料抽取要对了解他有用的话，每轮限条数；多周反复出现的主题写成长期事实
+  - 28a8465f feat(memory): memory.forget 可带 correction:false（整源删除不算纠正）；材料来源前缀对齐 ingest-schema
+  - 914576f9 fix(memory): 多源加分只算不同来源；过期跳过只对材料
+  - 837beb17 feat(memory): 推断扩展——claim 带来源与事实时间、材料≠意图、置信度与冲突、纠正回写、多轮整理（wip）
+- **0.3.9.26**（11-11 18:42）共 2 条：
+  - ddb24a28 fix(web): 记忆页画像里能点的句子在触屏上点按区放大（visual_all tap-size）
+  - 208e1fee wip: 画像 B 第一分钟 / C 长期论证 / D 看得见管得住（交接，未整理成分块提交）
+- **0.3.9.28**（11-11 19:42）共 3 条：
+  - 81e19035 feat(memory): organized portrait by theme, folded memory page, digest-only injection
+  - f6c8a87e feat(core): memory.forget_topic 整主题遗忘（原始观察、派生条目、后台流水一并删）+ 主题屏蔽；forget 多说法拆开匹配、0 条照实说
+  - cf2c246c fix(memory): 核查结论按出处对回条目，编号写串时不再把别条的正文套到这条的出处上；成人词表补「禁漫」
+- **0.3.9.33**（11-11 23:05）共 4 条：
+  - b7e9b40f feat(memory): fold pay/checkup numbers until opened, hold chat-screenshot claims until a second source; align 
+  - 468e93f4 feat(memory): rewrite the portrait from the review round when missing, old or stale
+  - 6dbf8b99 feat(memory): forgotten topics stay out of consolidation, portrait and first screen
+  - 151a1328 feat(memory): boundaries hide details on the memory page; explain mute vs delete
+- **0.3.9.38**（11-12 12:56）共 1 条：
+  - 5dd65ba6 fix(core): 记忆复核不再删称呼，后台写回前核对用户改动，读图不走朋友算力
+- **0.3.9.41**（11-12 14:32）共 4 条：
+  - eda18d95 fix(core): 记忆超预算时分批并、最旧的先挪进日记腾地方，不再整批放弃、新记忆照常并入（T-105）
+  - 9cf8e97c fix(core): 记忆条目和文件双向核对：纠正后旧行由代码删，没写进去或被挤掉的不再标已并入，整份编辑后条目跟着文件走（T-104）
+  - d54c967b fix(core,web,android): 数据源删除后不再被重读回来、不算用户纠正；多来源记忆只降权，人物页、画像、目标跟着改（T-102、T-103）
+  - 2fd080d7 fix(ingest): 手机采集和落库看同一个开关、还没摘要的观察不过期、整理必然失败的那条隔离不再卡住来源
+- **0.3.9.43**（11-12 15:40）共 2 条：
+  - 1bf5d6de fix(core): 协程里记版本等提交做完再往下（产物第 1 版不被紧接着的编辑覆盖），同步的后台整理照旧等结果
+  - 07e14606 feat: 重置清云浏览器登录与截图、导出不带登录；恢复/重置后其他设备立刻重拉；导出带记忆引用的原图；手机任务凭证不进包、恢复记中断、结束 30 天删账
+- **0.3.9.48**（11-12 18:15）共 1 条：
+  - 3ef2a0e5 feat(web): forget preview card and blocked topics section on memory page (T-097)
+- **0.3.9.52**（11-12 19:45）共 4 条：
+  - 607813c2 feat(core): 记忆页一行只给短句、完整内容点开看，日记只读本人对话并登记提示词
+  - adbd7790 fix(ui): memory page rows that end in a text button line up with cards, android cards share the list row inset
+  - 73ed2c33 feat(android): memory page in card layout, one card per theme with short text, grouped long-term list, reading
+  - 07a8b3c4 feat(web): memory page in card layout, one card per theme with short text, grouped long-term list, reading and
+- **0.3.9.53**（11-12 20:19）共 2 条：
+  - aa0d1d00 refactor(ui): memory and diary cards use the shared FeedCard; rename the persona changes section
+  - 5c99090d feat: 删除连带清理附件、记忆、在跑任务与过程文件（T-093/094/095/096）
+- **0.3.9.54**（11-12 20:46）共 1 条：
+  - 67788048 perf(core): memory consolidation no longer stalls the event loop for seconds
+- **0.3.9.57**（11-12 21:51）共 1 条：
+  - 2b80d0b6 refactor(prompts): 记忆和采集的写手共用一份「记什么不记什么」，去掉编的例句和重复规则
+- **0.3.9.58**（11-12 22:37）共 2 条：
+  - de259224 feat(core): 进门一屏勾的两组和自己说的那句记成他自己说的记忆
+  - c9e87527 fix(proactive): 巡检的「没东西可看」也看 USER.md / MEMORY.md 有没有他写的内容
+- **0.3.9.65**（11-13 01:29）共 10 条：
+  - 4a92b082 feat(core): pam memory discard-stuck——「待整理」里某一类来源的条目整批丢弃，先留底、不留不再记的标记、不连带别的条目
+  - 37c2eb4b refactor(core): D-10 自动建动态指令不再按「2 个以上目标」「3 条以上记忆」另建目标、兴趣两条，只建默认那一条
+  - c10f4f40 refactor(core): 记忆的闲时判断直接用后台闸的 busy_ahead，摘要并发不再自己留名额（模型门的闲时档已经留）
+  - 0d99039a fix(prompts): 归并写进记忆页的是一句结论、几件事不串在一行，偏好一节不为腾地方删；抽取里长期的做事要求算偏好
+  - 648d85c2 fix(core): 记忆整理和来源摘要闲时才做，摘要后顺带的整理不再按交办排
+  - 2b96fe6c feat(core): 记忆分层第一步——核对过就算记住，不在常用页的照样查得到
+- **0.3.9.67**（11-13 02:22）共 4 条：
+  - 22b30ef6 feat(core): 「相关记忆」那句引导里说明行尾的「推断」是什么
+  - 721c55db fix(core): T-02 只查过、读过就回答的回合，「都在下面」「整理好了」不再被当成交了文件
+  - cd0850f4 feat(core): 已并入常用页的记忆也按条目进检索，同一件事不出两次
+  - 2ca2217e fix(core): 程序给新记忆腾地方时不挪偏好一节（M-18）
+- **0.3.9.68**（11-13 02:57）共 2 条：
+  - 75861064 feat(core): phone.use 的 goal 写明操作器只看得到这一段，要选的东西照他说的和记忆写明
+  - 0fddd662 feat(core): pam memory discard-stuck --diary——当初为这些条目写进日记的行一起留底并删掉，默认不删，可重复跑
+- **0.3.9.72**（11-13 12:51）共 7 条：
+  - 9f5418b8 fix(memory): finish people graph handoff and retain unfinished backfill
+  - e728c9e1 feat(android): 记忆页先看到圈子、人按圈子分组，两节和每个圈子都有「更多」和搜索
+  - dcb1586a fix(core): 「不再记的话题」他说一次是一条、写成一句话，不再一个关键词一行；清单交给写记忆的几步判断，按字面拦的那层留着兜底
+  - a5cb1366 feat(web,core): 记忆页先看到圈子、人按圈子分组，两节和每个圈子都有「更多」和搜索；描述每次整段重写
+  - 0f1b78f5 feat(android): 记忆页条目加「不用记着了」，cn / global 两渠道文案（N-2）
+  - 1d8dd0d6 feat(web): 记忆页条目加「不用记着了」，带英文（N-2）
+- **0.3.9.73**（11-15 18:34）共 1 条：
+  - aefaf2f3 feat(core): estimate best concurrency from GPU memory bandwidth, drop hard caps
+- **0.3.9.77**（11-16 05:05）共 1 条：
+  - 0ad9e2a8 feat(jobs): 整理管线调模型的步骤登记、录音转文字移出闸门、选项补充接上登记表（jobs.pipeline.register / jobs.option.register，默认关）
+- **0.3.9.78**（11-16 08:05）共 1 条：
+  - f0fe9e3b fix(core): 手机任务进行中留下的截图录屏不当新材料，不触发主动卡、不读进记忆
+- **0.3.9.85**（11-17 13:34）共 1 条：
+  - 9e07a5ce fix(core): 记忆删除、聊天遗忘工具、整理重建索引不再卡事件循环；goals.list 分页与精简
+
+## 配对/登录确认
+
+- **0.3.9.5**（11-11 07:59）共 2 条：
+  - c3e340a5 fix(core): 保留配对身份并提前校验 hello 参数
+  - d7933da7 feat(core): 恢复 J4 一次性扫码配对
+- **0.3.9.7**（11-11 08:24）共 1 条：
+  - efce91ec fix(test): 配对测试去掉 simplify-ha 已删除的 app.ha
+- **0.3.9.13**（11-11 12:43）共 1 条：
+  - 7764e575 feat(android): 首启引导改成「开启无线调试并配对」一步，被清理/强停后照 Mika 自己回来
+- **0.3.9.18**（11-11 15:27）共 1 条：
+  - 837beb17 feat(memory): 推断扩展——claim 带来源与事实时间、材料≠意图、置信度与冲突、纠正回写、多轮整理（wip）
+- **0.3.9.24**（11-11 17:03）共 1 条：
+  - ece0e439 fix(core): pam pair 的加入链接不带回环地址；走查说明跟上自动登记
+- **0.3.9.28**（11-11 19:42）共 1 条：
+  - 8a0bd89c feat(android): 手机操作只靠手机自己——替用户点到配对窗口、助手每分钟自查连回、无线调试自开止损、升级后补回被拨回的权限、屏上小点防小米冻结
+- **0.3.9.33**（11-11 23:05）共 3 条：
+  - b7e9b40f feat(memory): fold pay/checkup numbers until opened, hold chat-screenshot claims until a second source; align 
+  - 070011b0 feat(android): manual pairing code/port entry from Mika and auto-continue after developer options
+  - 4cafdf96 fix(android): repair fine-only location grant and report it as not granted
+- **0.3.9.36**（11-12 09:58）共 2 条：
+  - 3a82c302 Revert "merge: claude/t-login @ b9c29a38a"
+  - b9c29a38 fix(login): 网关校验 Host/Origin 防 DNS 重绑定，开关项认 "false"/no 为关，分享链接不能翻旧版
+- **0.3.9.38**（11-12 12:56）共 5 条：
+  - 331665fd fix(merge): 网页回分流页的 firstopen 消息登记进壳能力表（login × win 合并）
+  - 9176056b fix(merge): 每次都问的动作读过外来内容时卡上原因仍写外来内容（login × redact 合并）
+  - 4a708dc9 fix(login): 带回第 1 块（T-015/T-016/T-018，发布线曾退掉）
+  - 258d189b feat(login): 被移除/登录过的设备都能重新接上，登录失败按原因处置，重装服务器能重新登记，安装命令带一次性凭据不丢 (T-119/T-120/T-124/T-125)
+  - 7eceb4b2 feat(core): 登录申请防冒用与按来源限流、口令连错等待、凭证作废立即断开 (T-120/T-121/T-122/T-123)
+- **0.3.9.41**（11-12 14:32）共 1 条：
+  - 2582cf21 feat(core): devices.pairing.create 可带 ttl_s（60–1800 秒），给手机发到电脑的加入链接用 30 分钟
+- **0.3.9.43**（11-12 15:40）共 11 条：
+  - f2a024d8 feat(login): Android「不再使用这台机器」分两项、换机器前提示旧数据不跟过来（T-327）
+  - 90898c10 feat(login): 「不再使用这台机器」分两项：只在这台设备上断开 / 从服务器上卸载（machine.uninstall 删数据、解除中继认领、停服务），换机器前提示旧数据不跟过来（T-327）
+  - 172ac819 feat(login): Mac 代装没装成且 App 不在前台时发通知；中途关 App 后表单预填、提示接着装（T-324）
+  - 1f61f5de feat(login): Android 代装没装成且不在进度页时发通知；App 中途被关掉后表单预填、提示接着装（T-324）
+  - a1349be5 feat(login): Mac「在这台 Mac 上运行」分步进度和预计时间，装的时候能离开，没装成发通知并留原因（T-324）
+  - ee18b40b feat(login): Windows「在这台电脑上运行」分步进度和预计时间，可离开，失败发通知并在分流页留原因（T-324）
+- **0.3.9.44**（11-12 15:56）共 1 条：
+  - 13b7f98c fix(mcp): MCP 客户端换成官方 SDK（握手、Streamable HTTP 头、回包配对、错误输出、长回包、在 serve 循环里起），工具名规范化、撞名报出来、授权与审批同名（T-126、T-127）
+- **0.3.9.47**（11-12 17:38）共 1 条：
+  - 844aad95 fix: 验收/计时脚本允许新设备时带上确认码；公网说明页自己点申请
+- **0.3.9.53**（11-12 20:19）共 1 条：
+  - d3af9915 feat(core): 核心层五个工具主聊天每步只带短说明、完整用法由 tool_search 返回；没配对手机不带手机块和 phone.use；灵感库名单不再常驻
+- **0.3.9.65**（11-13 01:29）共 1 条：
+  - 30d6e9c4 feat(ios-control): 接通层状态机、配对文件保存、镜像下载（写死 SHA-384、续传换源）、引导页和给 node 的查询接口
+- **0.3.9.72**（11-13 12:51）共 2 条：
+  - 3eeefb34 feat(core): 记着的事能关掉——memory.claims.close 和 memory 工具的 close（N-2）
+  - 51b5698a fix(web): English for the backup restore, join-link and download lines that still showed Chinese, plus a test 
+- **0.3.9.73**（11-15 18:34）共 4 条：
+  - eef2fe00 fix(windows): 系统协议打开 familiar://join 无反应（Windows 把链接规范成 join/#，正则不认）
+  - baabf606 feat(desktop): keep a self-hosting computer awake and start Familiar at login on Mac
+  - 17a733bc fix(core): resumed turns and reclaimed phone runs keep their original tier
+  - f72521f2 fix(onboarding): restore existing-device login and share entry flows
+- **0.3.9.75**（11-16 00:24）共 1 条：
+  - cac7d96d feat(relay): /join 默认安全（必须配 PLATFORM_TOKEN）、register 返回请求主机、wrangler 不写账号域名、新增 deploy_relay.sh
+- **0.3.9.77**（11-16 05:05）共 2 条：
+  - dd6ba458 fix(windows): 打包必须带 /join 登记口令，卸载向导加「同时删除我的数据」
+  - 343033a6 fix(login): 分享并发上限、一键生成恢复码、退出登录弹窗、登录记录去重、分享默认名、目标页不露用户名
+- **0.3.9.78**（11-16 08:05）共 1 条：
+  - e6e3b4b3 fix(ops/release): 口令文件经 /dev/shm 传给 daheng 构建并用完即删；run_win 门禁包加 --allow-no-join-token
+- **0.3.9.80**（11-16 13:55）共 1 条：
+  - 526dd360 fix(core): 升级用户 familiar.env 里的 /join 登记口令为空时启动补一次，只补这一项
+- **0.3.9.81**（11-16 15:39）共 2 条：
+  - eb0b9e70 feat(android): 一步式配对页改成带编号的自动打勾清单（Wi-Fi、我已经打开了、重做、卡在哪一步、3 图标、通用提示、无障碍可跳过、通知先问、配对通知再提醒与频道被关提示），文案不再提开发者模式，取消小米转
+  - d77aff8e feat(android): 手机授权引导补各家厂商自启动/后台运行页，配对一页每步自动打勾
+- **0.3.9.85**（11-17 13:34）共 3 条：
+  - 3b737204 fix: 重生成自带灵感目录（skill 里旧工具名改新名后的指纹）；登录申请过期用例改到过期窗口内
+  - 12ee5f32 fix: 终端提示改 npx familiar、Mac 去解释句、被移除设备单独提示、登录申请定时过期、旧名清理（skill/测试，LEGACY 表保留）
+  - dc1b1cbc fix(phone): 删按正则改写模型工具参数的授权句子清洗（scrub_args / claims_consent）
+
+## 付款确认/支付审批
+
+- **0.3.9.5**（11-11 07:59）共 2 条：
+  - 97d68591 fix(core): 付款要点按真机美团无障碍文字解析（¥占、朗读词、规格行、结算(N)）
+  - 5fc24795 feat(core,android): 执行环境路由——订单 / 消费类走手机 App，调研走浏览器，本机文件走电脑（P-T2-4）
+- **0.3.9.7**（11-11 08:24）共 1 条：
+  - 6e41fb3a fix(prompts): 问快递时同一轮建跟单任务；订单列表遇推荐流即到底
+- **0.3.9.18**（11-11 15:27）共 3 条：
+  - 2755aa92 feat(phone): 补写淘宝、京东、12306 的使用知识，小红书 / 抖音 / 微信 / 飞书加场景路径
+  - a51b6ea7 fix(core): T3 买火车票——说了买就去 12306 走到提交订单前，没下单不说「定好了」，主动产出不重做
+  - 5f66be8c feat(app-watch): 后台副屏只读巡视订单与未读会话，接入事件入口与来源水位
+- **0.3.9.24**（11-11 17:03）共 1 条：
+  - fd5a1e9a fix(core): 差一步的提议不把别的订单硬扯进来、查不到只说半句
+- **0.3.9.26**（11-11 18:42）共 5 条：
+  - 7bf7a9d1 fix: 合并 pay-once 与 phone-tasks 的喊停：付款判定收尾不走 stop()，照 pay-once 原语义
+  - 611189b3 fix(phone): 点店名、商品名这类按钮字里没有花钱词的点按不当付款，整块区域文字不当按钮名
+  - f965104e feat(phone): 购物车/确认订单页要点由操作器模型照屏幕读，随结果交回，正则只复核金额
+  - f7cc87dd fix(core): 手机上付款只确认一次——看过这一单并明确说要付就不再出卡，「去结算」不算付款，内容变了只问差异；按停止后待批的卡立刻作废
+  - 890ba486 wip: 手机付款确认一次（phone_pay 草稿 + pay_orders/pay_consents 表，未接线未测试）
+- **0.3.9.28**（11-11 19:42）共 1 条：
+  - 72fe97c4 fix(phone): tap and type inside in-app web pages on the agent display (12306 station picker)
+- **0.3.9.29**（11-11 20:28）共 1 条：
+  - bcfadde1 fix(core): 手机审批卡的实情带回模型——店铺/商品/数量/金额随 waiting_approval 交回，与任务点名的店明确不符时不出卡、退回操作器重找，用户停在卡上时停止说明写明停在哪张卡，付款卡商品只列这一
+- **0.3.9.30**（11-11 21:13）共 5 条：
+  - 88e74a88 fix: 手机审批卡按这一下实际做的事起名（进结算页核对 / 下单 / 付款），商品只列当前店购物车里已选的，读不全标「只读到这些」
+  - 9a8cb478 feat(web,android): 手机发送 / 删除卡三档「不再问」与设置页说法，付款卡显示地址、时效等逐行信息
+  - 63ca4cee feat(core): 下单卡固定商品、金额、地址、时效四项，时效页面没写清就估并标估算；读不出要买的商品不出卡
+  - c9605e7b feat(web,android): 付款审批卡逐样一行，可去掉、改数量，金额即时重算，批准带 keep
+  - 7512fee2 feat(core): 手机付款卡逐样一行可去掉、改数量，不是这次要买的默认不勾；批准带 keep 由 Core 重算金额，操作器改好购物车核对一致才点
+- **0.3.9.33**（11-11 23:05）共 3 条：
+  - b7e9b40f feat(memory): fold pay/checkup numbers until opened, hold chat-screenshot claims until a second source; align 
+  - f3490aef fix: 合并后 en.ts 去掉重复的「下单」词条；页面一行的测试按 app-guide 新的拼多多页面表取样（合 phone-speed-2 与 app-guide）
+  - 263d8adb fix: 付款卡两端照 Core 拼好的同一份 rows 显示（商品/金额/地址/时效），加跨端契约样例
+- **0.3.9.38**（11-12 12:56）共 2 条：
+  - 021c1732 fix: 付款批准后点之前重读比对，读不到金额的付款卡不出、不能批
+  - 025e5cf0 fix(web): 手机任务卡里的付款卡把去掉的商品和改的数量随批准交给 Core
+- **0.3.9.43**（11-12 15:40）共 2 条：
+  - b352c851 fix: 点手机通知上的按钮按 App 里点按钮同一套判断出卡，付款按钮不点（T-037）
+  - 9cb39bbd fix: 付款通知只提醒不带按钮，Core 拒收通知上来的付款批准（T-035）
+- **0.3.9.48**（11-12 18:15）共 3 条：
+  - 941ae009 fix(core): deps_retry 登记为基础设施循环；T3 用例跟上 pay-flow 的「付款卡等他点头」说法
+  - b7b9e0ef fix(android): 付款守卫按规则停下时不写「用户没批准」，照 Core 说明写是哪条规则
+  - fc656226 fix(pay): 备到付款前走到提交/付款那一下出卡，只看不买才算只读，导航入口不拦，出行票读成卡
+- **0.3.9.51**（11-12 19:05）共 4 条：
+  - cd1bbce6 feat(android): 设置 › 权限列出还有效的付款确认，可撤销（T-188）
+  - 777622cc feat(web): 设置 › 权限列出还有效的付款确认，可撤销（T-188）
+  - 0d6f0f2a feat(pay): 用户喊停作废付款批准；pay.consents.list / revoke 列出并撤销还有效的付款批准（T-188）
+  - 1a892be3 feat(pay): 付款同意在同一件手机任务里一直有效，任务重做才按 30 分钟（R3-30）
+- **0.3.9.52**（11-12 19:45）共 2 条：
+  - 04bafdf9 refactor(core): 系统提示里的手机块只讲什么事去手机，怎么派、付款审批、结果怎么接只在 phone.use 工具说明里说一遍
+  - 74c2d8b4 fix(core): 对话主体提示词第 1 块：回复要求只讲一处、USER.md 写法不再自相矛盾、App 里下单不被当成只读查询
+- **0.3.9.65**（11-13 01:29）共 3 条：
+  - 14808a98 fix(core): 付款的说法只留一种：每一笔都在付款卡上确认，聊天里说过要付也出卡（冲突表 3）
+  - 119b143a feat: 付款一律出确认卡——文档、策略注释、CHANGELOG，卡上那行不写「用户」
+  - c8e7a54d wip: 付款一律出确认卡（程序）
+- **0.3.9.73**（11-15 18:34）共 3 条：
+  - 01e80b34 fix(core): F-08 手机任务和订单通知办没办成交给模型判断，不再按词认（付款确认卡照旧，只有点了付款才算程序确定办成）
+  - e9f5dddd fix(phone): catch plain-words payment confirmation requests and say stopped-before-pay honestly
+  - 160dfee1 fix(phone): keep payment confirmation task incomplete without approval card
+- **0.3.9.77**（11-16 05:05）共 2 条：
+  - 4e83b4c1 fix(phone): 付款卡顶回在屏幕核对之前判，并补真模型回放测试
+  - 414fcb70 fix(phone): 要买的手机任务到确认订单页必须出付款卡，卡上支付方式与页面一致
+- **0.3.9.78**（11-16 08:05）共 1 条：
+  - 98370191 fix(phone): 半加载确认订单页等加载、infeasible 收口退回、付款卡写清支付方式
+- **0.3.9.79**（11-16 09:25）共 1 条：
+  - 13c4902b fix(core): 付款卡不再被带范围的只读词误拦，点错付款方式拦回主按钮，留存最后两屏节点树
+- **0.3.9.80**（11-16 13:55）共 1 条：
+  - 8d51cb6a fix(core): 付款闸门规格比对忽略送达提示，内容变了改为按现在页面重新出卡
+- **0.3.9.85**（11-17 13:34）共 2 条：
+  - f4f682c0 feat(phone): 手机看屏 / 付款读页 / 插话分拣 / 核对 / 操作器接 kind_cfg（读图步骤保留能收图判断，不能收图的配置模型回落并记日志）
+  - 872719c5 feat(phone): 付款判断改走页面事实与模型字段，授权按商家+金额匹配
+
+## 版本号/升级/OTA
+
+- **0.3.7**（11-10 12:20）共 2 条：
+  - e9d7638e fix(android): 启动时 OTA 检查失败，连上 Core 后补查一次
+  - 92ae824e fix(android): 已登录设备升级后不再进首次打开分流页 (#551)
+- **0.3.9.1**（11-10 19:05）共 2 条：
+  - 2a98f14f fix(ops): release_seq 支持四段版本号 x.y.z.w（commit 接受四段，四段计数器 next 末位 +1），附自测 ops/test_release_seq.sh
+  - 85290202 fix(android): 应用内升级下载断点续传，隧道下载不再被心跳误判打断
+- **0.3.9.3**（11-11 00:38）共 2 条：
+  - 294d73bf fix(share): background turns never use shared quota; hard quota cap with in-flight reservation (S11)
+  - e6b77a89 fix(android,core): 通知分级与结果通知版式、升级下载进度、短信回填读不全不标完成、相册视频采集、权限变化不等回前台
+- **0.3.9.4**（11-11 05:37）共 1 条：
+  - 857cf2d3 fix(android): 升级后首启补问还缺的系统授权、系统不再弹框时兜底去应用权限页、小米通知类短信/后台弹出界面/锁屏显示一步开齐并进权限页、权限页「需先开启」与可点的去开启、主动上报缺授权显示关、无障碍快捷方式悬
+- **0.3.9.5**（11-11 07:59）共 2 条：
+  - 1841b5c3 fix(android): 开发包 versionName 带 -dev（取 HEAD 上的发版 tag / .release_seq，拿不到写 dev）；OTA 遇到已装版本更新时说明不能直接升级，安装降级失败也说清楚
+  - 5d59b27d fix(android): 引导版本号另存 guided_v.<项>，装回旧版不会读到类型不同的旧键
+- **0.3.9.18**（11-11 15:27）共 3 条：
+  - 66ed24cb fix(android): 权限引导每项只做一次，升级后不再因版本号重复要
+  - ac2b78d5 feat(ingest): data.imports.* 在 ingest 开着时走升级版（Claude/Gemini 自动识别、整批撤销）；summarizer 延后不记错误
+  - f686ac83 feat(ingest): 导入升级——粘贴/ChatGPT/Claude/Gemini 走 observations→Summarizer，整批撤销
+- **0.3.9.28**（11-11 19:42）共 1 条：
+  - 8a0bd89c feat(android): 手机操作只靠手机自己——替用户点到配对窗口、助手每分钟自查连回、无线调试自开止损、升级后补回被拨回的权限、屏上小点防小米冻结
+- **0.3.9.33**（11-11 23:05）共 1 条：
+  - 0a9372ab feat(ops): Windows 安装包可在部署主机上打，release_ota.sh 读 PAM_WIN_REMOTE 的 windows.json 写 manifest
+- **0.3.9.36**（11-12 09:58）共 1 条：
+  - d7c655b6 fix(platform): 升级不再补开用户关掉的权限、握手不通的入口同网络一直降档
+- **0.3.9.38**（11-12 12:56）共 1 条：
+  - a5c6dc05 feat: 加过的灵感随灵感库升级并标已修改/已下架、产物记得出处、目标页列出做出的文件
+- **0.3.9.41**（11-12 14:32）共 5 条：
+  - a8910c6d fix(goals): 接过来的事先进后台候选，同时最多 3 件才建成目标；只看停够一天的顶层会话、同项目合一、记设备；升级收回没开工的目标
+  - 67379542 feat(android): 技能页顶上「最近变化」，升级时另存的那份能找回
+  - 957a0b9c feat(web): 技能页顶上「最近变化」，升级时另存的那份能找回
+  - f2a9b6c4 fix: 用 shell 改学到的技能也转成「你的」、审计不覆盖；自带技能升级不挪走同名用户技能、另存的能找回、新版去掉的跟着下线、名字跟目录名；会话写技能查密钥和长度；skills.changes 记 7 天内的变化
+  - d967f306 feat(update): self-hosted Core checks the public site daily and updates on tap; relay app updates; ota_manifes
+- **0.3.9.42**（11-12 15:02）共 1 条：
+  - 24f0d12c feat(core): disk low-water tiers (pam.diskspace) + agent obs 30d ttl + core log rotation
+- **0.3.9.43**（11-12 15:40）共 2 条：
+  - 866cb2cb fix(core): 导出、备份、恢复先查空间，失败不留半截，升级副本不拦启动，自动备份留 2 份（资源审计 A4、B6）
+  - 127eab46 feat: 数据库加版本号，升级前先留副本、升到一半失败换回去，旧 Core 打开新库和导入新版本的包都拒绝并说明
+- **0.3.9.44**（11-12 15:56）共 1 条：
+  - 6609cefa feat(connectors): 连接器页在 MCP 服务下面用一句话说问题（没启动的原因、缺依赖叫升级、撞名没加载的工具个数），Core 下发结构化 issues（Web、Android）
+- **0.3.9.48**（11-12 18:15）共 1 条：
+  - 292b2ff3 feat: 本机核升级后离线也能起、依赖下载回落清华 / 阿里云，装不上用上一版环境并提示
+- **0.3.9.50**（11-12 18:34）共 1 条：
+  - 0133e3c8 feat: 计划内重启前先排空，各端提示服务即将重启、重启时显示正在升级
+- **0.3.9.51**（11-12 19:05）共 1 条：
+  - 7f020743 feat(platform): 连接协议 Android / Mac 两端——带纪元和协议版本、reset 整页重拉、版本不对说清升级哪端、bye 与 started_at 不记入口坏；CONTRACT
+- **0.3.9.68**（11-13 02:57）共 1 条：
+  - 135fead8 feat(ota): Mac/Windows check on connect, remind and auto-install; iPhone shows latest TestFlight version
+- **0.3.9.80**（11-16 13:55）共 2 条：
+  - 526dd360 fix(core): 升级用户 familiar.env 里的 /join 登记口令为空时启动补一次，只补这一项
+  - a701963e fix(ops/release): rel-one 只认行首 RELEASED、镜像后台任务用显示版本号（0.3.9.79 实战暴露）
+- **0.3.9.83**（11-16 19:52）共 1 条：
+  - 129d80cc fix(android): Familiar 自更新后旧助手自己再起新助手，不再要电脑跑 usb-start.sh
+- **0.3.9.85**（11-17 13:34）共 1 条：
+  - ca5bc91c feat(share): 共享来源行加 state_code（owner_quota_short），Android/web 按码映射、删「剩余额度不够」字符串匹配
+
+## 输入法/输入框
+
+- **0.3.8**（11-10 15:07）共 1 条：
+  - a59aff64 [MVP] feat(macos): C0-3 Mac 采集层（浏览器/PIM/Mail/iMessage/文件/屏幕 → ingest）
+- **0.3.9.1**（11-10 19:05）共 1 条：
+  - 19492e69 fix(android): 共享算力口令格式不对时在输入框下提示
+- **0.3.9.3**（11-11 00:38）共 2 条：
+  - de414512 fix: 口令页署名标题用 t() 传参；称呼页浅色下输入框可见；mock 加 naming.get/set 与截图脚本
+  - d18c12d3 fix(android,core): 后台聊天回复发通知、到点提醒标题与锁屏亮屏、通知版式去重复头像、小米锁屏悬浮引导、聊天与顶栏遮挡、分享预填不弹键盘
+- **0.3.9.5**（11-11 07:59）共 2 条：
+  - 3926b92e feat: 派子 agent 时带上任务理解；输入框「优化」改为后续计划
+  - a727b1aa feat: 任务理解条与输入框优化（intent）
+- **0.3.9.7**（11-11 08:24）共 1 条：
+  - dc8afec5 fix(macos): 原生统一工具栏、托盘/显示/帮助菜单补全，回到会话自动聚焦输入框（MC27/MC28）
+- **0.3.9.30**（11-11 21:13）共 1 条：
+  - b8f923f6 feat(android): 输入框像是密码或验证码时发送前提醒一句，三端共用一份正反例
+- **0.3.9.33**（11-11 23:05）共 1 条：
+  - e11d8214 fix(core): 「发布」不出卡只认 App 知识 opens 和底部标签栏，去掉「页面没有输入框」兜底——选好视频后一键发布的页面也没有输入框，照常出卡
+- **0.3.9.43**（11-12 15:40）共 2 条：
+  - 2a1a1a39 fix(web): 输入框读打码开关用 Composer 自己的连接状态（T-195）
+  - a4e7b276 fix(security): 发出带密码的消息后发送端立刻换成打码正文，打码关着时输入框改提醒别发密码（T-195）
+- **0.3.9.50**（11-12 18:34）共 2 条：
+  - 6e17b647 fix(android): import WindowInsets.ime / imeAnimationTarget extensions for ImeTimer
+  - ee79a65a perf(android,web): keyboard no longer waits on per-frame chat recomposition; log focus-to-keyboard time
+- **0.3.9.51**（11-12 19:05）共 3 条：
+  - 37b1160b fix(time): 「每隔」小时以下按真实时长、天按所在地墙上日期，定时任务与 loop 共用 schedule.step（W-B5-39）
+  - e957cfe0 fix(time): 通知「10 分钟内才弹」和主动「新发生」按 Core 的钟判，握手下发 now_ms、手机上报带 device_now_ms（T-372）
+  - aea65d3b fix(time): 工具结果和给人看的时间按所在地带偏移，「暂停到」在别的时区标出所在地，USER.md 固定偏移时提醒改城市（T-371）
+- **0.3.9.53**（11-12 20:19）共 1 条：
+  - 26ecc653 refactor(core): 运行时话术搬进 blocks/runtime 登记，回复末尾的核对标注改成对用户说的更正，云电脑不可用文案只说谁能修
+- **0.3.9.57**（11-12 21:51）共 2 条：
+  - 531606a7 wip(android): 输入框里的正文不当按钮文字、被停时用人话、收尾办成了回 done
+  - c9b644d1 fix(core): 合上 -next 后收图在磁盘 critical 时照实回 disk_full，配置校验认 relay.solo_first_token_timeout_s
+- **0.3.9.58**（11-12 22:37）共 1 条：
+  - 992cf13f perf(core): phone steps no longer queue behind aged background calls; log gate queue time; reindex syncs pendi
+- **0.3.9.67**（11-13 02:22）共 2 条：
+  - 3694268a feat(android): settings › models 'requests at the same time'
+  - 91d59a59 feat: settings › models 'requests at the same time' (web); contract
+- **0.3.9.73**（11-15 18:34）共 2 条：
+  - 17a733bc fix(core): resumed turns and reclaimed phone runs keep their original tier
+  - 93f2cc6a fix(chat): clear completed phone cards and preserve tool timestamps
+- **0.3.9.76**（11-16 02:07）共 7 条：
+  - 98ac6717 fix(core): runtime 里直接用 os.getuid 的两处改走 oscompat.current_uid（Windows 兼容扫描）
+  - e339c5ac fix(runtime): 注入的解析器也受超时约束；测试修掉与自己赛跑和自扫的两处
+  - 887280a0 feat(runtime): 嵌套校验（里层限额≤外层、限额探测、sandbox_off 统一上报，步 7，默认关）；测试开关环境变量改名 PAM_TEST_RUNTIME_FLAGS
+  - eb03b836 feat(runtime): 池与 effective 采样（只展示）、浏览器窗口全局上限满了排队不拒绝（步 4，默认关）
+  - 96db7922 feat(runtime): 重启对账先报告（步 3）：登记过且起来时间对得上才可收，残留只报告；runtime.status/reconcile
+  - a407d643 feat(runtime): 运行环境登记表（影子，步 2）：命令/浏览器/附属进程登记句柄与起来时间，只写不读
+- **0.3.9.77**（11-16 05:05）共 5 条：
+  - 7cf1c00f fix(android): 等你定的目标置顶到目标页；主聊天进入不自动弹键盘
+  - ba607ed7 fix(runtime): lease_watch 登记为基础设施循环、FAMILIAR_TEST_* 进配置表测试钩子附录（全量回归暴露）
+  - cb98a057 feat(runtime): 运行中心「占着的环境」栏（步 6，开关 runtime.ui 默认关）
+  - 5890335b feat(runtime): 补第一阶段没做的项——L2 心跳判 lost、N3 像素程序超时小于窗口租约、L9 只读档暂停（开关 lease.* / vars.disk，默认关）
+  - 846cdd92 feat(runtime): 变量归并（步 5）——磁盘三套线并成一套分档、资源上限进配置表、浏览器常量改读配置、旧入口读一次后迁移（开关 vars.*，默认关）
+- **0.3.9.82**（11-16 18:03）共 1 条：
+  - 9ab3a712 fix: subproc 导入放到函数里（runtime.py 会被 bwrap 外壳当脚本直接跑），_sh 先接超时再接 OSError（M-06）
+- **0.3.9.85**（11-17 13:34）共 2 条：
+  - c7de8eab fix(chat): 补回误删的 QUIET_ORIGINS / STOPPED_SQL / runtime_text，去掉不再用的 Path 导入
+  - 9d573b43 feat(workflows): 运行带 stop_reason 码（user_stop/user_cancel/approval_timeout/module_off/core_restart/other），web/A
+
+## 灵感库
+
+- **0.3.6**（11-10 02:23）共 5 条：
+  - 69e685b3 fix(inspiration): 修复b-066证据元数据及Mika冲突标记（PR 527）
+  - 704832ee fix(inspiration): 胶囊改跳 Inspiration tab，去掉旧弹层
+  - d9616a1f feat(inspiration): Android 与 Web/Mac（claude/insp-tab）对齐灵感 tab 图标和点子默认关
+  - ee91e0f3 wip(inspiration): 灵感 tab 顶替点子、点子默认关、悬浮按钮一处开关、去推荐残留（Android + Core 注册表）
+  - 2267558c feat(android/inspiration): 灵感入口和底部弹层照 Today 重做
+- **0.3.8**（11-10 15:07）共 1 条：
+  - 3f2885d9 feat(inspiration): scope-mika 放行用户授权的 Redmi Note 13 Pro（UserRedmiNote13Pro）
+- **0.3.9.1**（11-10 19:05）共 2 条：
+  - 98514358 feat: 可恢复的操作不再弹确认框（灵感运行、下载数据、关模块、进回收站的删除、断开频道/邮箱/设备通知、覆盖已填凭据）
+  - 6cbe43bf feat: 可恢复的操作不再弹确认框（灵感运行、下载数据、关模块、进回收站的删除、断开频道/邮箱）
+- **0.3.9.3**（11-11 00:38）共 1 条：
+  - ded04796 fix(core): 灵感列表按包指纹缓存校验结果并放线程池，不再卡事件循环（bugs-0.3.9.2 K2）
+- **0.3.9.7**（11-11 08:24）共 2 条：
+  - 8dfee9de feat(core): 常驻 skill 列表后面列出灵感库里还没装的（后台算、全进程缓存），第一轮就能看见可装的做法
+  - f08072b3 feat(core): Agent 能从灵感库发现、安装并调用 skill（B5/G1），灵感库模块默认开
+- **0.3.9.14**（11-11 14:05）共 1 条：
+  - 7a20c735 feat(inspiration): 列表卡片上「直接用」「看演示」并排，一步开旁聊开始
+- **0.3.9.26**（11-11 18:42）共 1 条：
+  - ddf3ed58 fix(inspiration): 剪片脚本逐段预裁再拼并限线程，失败不留空成片
+- **0.3.9.38**（11-12 12:56）共 1 条：
+  - a5c6dc05 feat: 加过的灵感随灵感库升级并标已修改/已下架、产物记得出处、目标页列出做出的文件
+- **0.3.9.41**（11-12 14:32）共 6 条：
+  - 197ecf9d fix(merge): 灵感页 import 按合并后的 lib/inspiration（misc × nav4）
+  - 9fea7c6d feat(web): 灵感页改成带返回键的二级页，返回回进来之前那一页（用户 11-12）
+  - 759120b6 feat(nav): 主入口去掉灵感，只留聊天、动态、目标、产物（用户 11-12）
+  - 6c6b7d01 feat(skills): 技能页逐个开关、删除，分四组并管理灵感库添加的技能（T-411）
+  - 86c337c8 feat(inspiration): 去掉灵感库「运行演示」，旧演示记录一次性清理（T-412）
+  - 72ad5e9e fix: 远端灵感目录过期后在后台重拉，取详情、添加、示例等不在事件循环里拉目录和下载包
+- **0.3.9.47**（11-12 17:38）共 2 条：
+  - 6a874711 feat(android): separate main-bar pinning from feature toggles; inspiration visibility subpage
+  - d99bad70 feat(web): 主栏和功能开关分开，每个有页面的功能能单独放主栏（最多 5 个），灵感显示哪些挪成灵感页的折叠子页
+- **0.3.9.52**（11-12 19:45）共 1 条：
+  - 03df453c fix(core): 合并后排队记录的附件地址、手机插话回执和灵感用例
+- **0.3.9.53**（11-12 20:19）共 1 条：
+  - d3af9915 feat(core): 核心层五个工具主聊天每步只带短说明、完整用法由 tool_search 返回；没配对手机不带手机块和 phone.use；灵感库名单不再常驻
+- **0.3.9.73**（11-15 18:34）共 1 条：
+  - 51d2ce83 fix(web): 引擎自检标记不再被跳链样式甩出屏外；test: 更新设置跳转与灵感详情、add-server 走查基线
+- **0.3.9.81**（11-16 15:39）共 3 条：
+  - 375ce844 fix(inspiration): 自带目录带上卡片图（没有图标的条目用海报），离线时卡片不再断图
+  - c7af7486 fix(inspiration): 启动时同步站点只拉一次，目录副本不再重复拉
+  - a4187517 feat(inspiration): 新装的灵感库不再是空的——自带目录兜底、启动即同步站点、失败重试
+- **0.3.9.82**（11-16 18:03）共 4 条：
+  - 2e463027 fix(ops): inspiration_public_scan 注释里的官方域名改成占位（官方地址守卫）
+  - 02dc68d2 fix: inspiration_site_check.py 经 stdin / 直接运行时 __doc__ 为 None 导致启动即崩
+  - 381ee6f6 feat: 灵感库站点和自带目录对外内容脱敏，并加零命中扫描接入 inspiration_site.sh verify
+  - 3be803e0 feat(ops): 临时隐藏的审批卡改真删除脚本；灵感库站点目录的生成、核对、部署（site/public/v1/app/inspiration）
+- **0.3.9.85**（11-17 13:34）共 3 条：
+  - 3b737204 fix: 重生成自带灵感目录（skill 里旧工具名改新名后的指纹）；登录申请过期用例改到过期窗口内
+  - 68bde9a3 fix(inspiration): 包 gzip 头 OS 字节钉死，Mac 与 Linux 生成的包哈希一致
+  - 3e1168e7 fix(inspiration): 站点/自带目录打包排除 __pycache__ 与 *.pyc
+
+## 返回手势/导航
+
+- **0.3.9.41**（11-12 14:32）共 1 条：
+  - 9fea7c6d feat(web): 灵感页改成带返回键的二级页，返回回进来之前那一页（用户 11-12）
+- **0.3.9.65**（11-13 01:29）共 1 条：
+  - 6c53a845 feat(ios): 操控版截图引擎的纯逻辑（照安卓 VisionLoop 移植：动作、护栏、返回手势、防打转、phone_control 状态）和单测
+- **0.3.9.73**（11-15 18:34）共 1 条：
+  - 0ba8ab3c fix(android): 首屏子页闪退、头部压在状态栏下、返回键退出 App，加入链接显示连接进度，深链未登录时可见

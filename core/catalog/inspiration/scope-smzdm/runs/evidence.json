@@ -1,0 +1,251 @@
+{
+  "schema_version": 2,
+  "run_id": "smzdm-demo-1",
+  "request_sha256": "ff1f675bb79ad121426cde8715969f189ab8eb6fbbd0e843667f5b4940947566",
+  "fetched_at": "2026-11-06T04:14:58+00:00",
+  "official": {
+    "store": "Apple Store 中国大陆官网",
+    "url": "https://www.apple.com.cn/shop/buy-airpods/airpods-pro-3",
+    "part_number": "MFHP4CH/A",
+    "price": "1899.00",
+    "shown": "RMB 1,899",
+    "currency": "CNY",
+    "observed_at": "2026-11-06T04:15:06.420983+00:00",
+    "response_sha256": "0f98b5c54f055fc9aebff29755b0eacc9f11e8a6842d1336b4f6f548b24d7874"
+  },
+  "posts": [
+    {
+      "article_id": "185508336",
+      "title": "苹果 AirPods Pro 3 主动降噪蓝牙耳机 不支持开发票",
+      "mall": "天猫精选",
+      "list_price_text": "1134元（需用券）",
+      "posted_at": "2026-11-05T14:43:54+00:00",
+      "url": "https://www.smzdm.com/p/185508336/",
+      "worthy": "0",
+      "unworthy": "0",
+      "post_text": "天猫精选此款目前活动售价1599元，下单领取满1000-125消费券优惠券，参与百亿补贴立减340元优惠活动，下单1件，实付低至1134元。 订单截图 1",
+      "page_status": "read"
+    },
+    {
+      "article_id": "185503697",
+      "title": "苹果 AirPods Pro 3 主动降噪蓝牙耳机",
+      "mall": "天猫精选",
+      "list_price_text": "1259元",
+      "posted_at": "2026-11-05T13:07:33+00:00",
+      "url": "https://www.smzdm.com/p/185503697/",
+      "worthy": "0",
+      "unworthy": "0",
+      "post_text": "天猫精选此款目前活动售价1599元，下单1件，实付低至1259元。",
+      "page_status": "read"
+    },
+    {
+      "article_id": "185476250",
+      "title": "苹果 AirPods Pro 3无线蓝牙耳机2025",
+      "mall": "拼多多",
+      "list_price_text": "1099元（需用券）",
+      "posted_at": "2026-11-05T07:03:14+00:00",
+      "url": "https://www.smzdm.com/p/185476250/",
+      "worthy": "2",
+      "unworthy": "0",
+      "post_text": "拼多多此款目前活动售价1249元，下单1件，实付低至1099元。",
+      "page_status": "read"
+    },
+    {
+      "article_id": "185469027",
+      "title": "国家补贴、今日必买：苹果 AirPods Pro 3 入耳式降噪蓝牙耳机",
+      "mall": "天猫精选",
+      "list_price_text": "1022元",
+      "posted_at": "2026-11-05T03:30:39+00:00",
+      "url": "https://www.smzdm.com/p/185469027/",
+      "worthy": "10",
+      "unworthy": "6",
+      "post_text": "天猫精选此款目前活动售价1549元，参与立减49，88vip领取180消费券，江苏地区国补立减15%，下单返100红包优惠活动，下单1件，实付低至1022元。 订单截图 2  商品介绍",
+      "page_status": "read"
+    },
+    {
+      "article_id": "184718761",
+      "title": "苹果 AirPods Pro 3 入耳式降噪蓝牙耳机 白色",
+      "mall": "天猫精选",
+      "list_price_text": "1121.32元（需用券）",
+      "posted_at": "2026-11-04T14:29:14+00:00",
+      "url": "https://www.smzdm.com/p/184718761/",
+      "worthy": "0",
+      "unworthy": "2",
+      "post_text": "天猫精选此款目前活动售价1899元，下单领取88VIP消费券 满1500减180元优惠券，参与部分地区国补立减15%，详情页领取50优惠券优惠活动，下单1件，凑单2件，主商品实付低至1121.32元。 订单截图 2  商品介绍",
+      "page_status": "read"
+    },
+    {
+      "article_id": "185406315",
+      "title": "国家补贴：苹果 AirPods Pro 3 入耳式降噪蓝牙耳机 白色",
+      "mall": "京东",
+      "list_price_text": "1121.06元（需用券）",
+      "posted_at": "2026-11-04T04:00:09+00:00",
+      "url": "https://www.smzdm.com/p/185406315/",
+      "worthy": "6",
+      "unworthy": "3",
+      "post_text": "京东此款目前活动售价1499元，下单领取满1400减120元优惠券，参与部分地区可享国家补贴15%减197.83元，PLUS专享立减60.11元优惠活动，下单1件，实付低至1121.06元。  商品介绍",
+      "page_status": "read"
+    }
+  ],
+  "skipped": [
+    {
+      "article_id": "185415177",
+      "title": "苹果 AirPods Pro3蓝牙耳机主动降噪",
+      "mall": "拼多多",
+      "list_price_text": "1099元（需用券）",
+      "posted_at": "2026-11-04T07:01:03+00:00",
+      "url": "https://www.smzdm.com/p/185415177/",
+      "worthy": "4",
+      "unworthy": "4",
+      "skip_reason": "title_not_this_product"
+    },
+    {
+      "article_id": "185350153",
+      "title": "AirPods蓝牙耳机3代新款",
+      "mall": "京东",
+      "list_price_text": "53.6元（需用券）",
+      "posted_at": "2026-11-03T14:09:28+00:00",
+      "url": "https://www.smzdm.com/p/185350153/",
+      "worthy": "0",
+      "unworthy": "0",
+      "skip_reason": "title_not_this_product"
+    },
+    {
+      "article_id": "185350817",
+      "title": "今日必买：苹果 AirPods Pro 3 入耳式降噪蓝牙耳机 白色 国补",
+      "mall": "京东",
+      "list_price_text": "过期 | 1121.06元（需用券）",
+      "posted_at": "2026-11-03T07:51:00+00:00",
+      "url": "https://www.smzdm.com/p/185350817/",
+      "worthy": "2",
+      "unworthy": "5",
+      "skip_reason": "expired_or_sold_out"
+    },
+    {
+      "article_id": "185343575",
+      "title": "苹果 AirPods Pro3蓝牙耳机主动降噪HP4",
+      "mall": "拼多多",
+      "list_price_text": "1099元（需用券）",
+      "posted_at": "2026-11-03T07:22:14+00:00",
+      "url": "https://www.smzdm.com/p/185343575/",
+      "worthy": "3",
+      "unworthy": "9",
+      "skip_reason": "title_not_this_product"
+    },
+    {
+      "article_id": "185015319",
+      "title": "苹果 AirPods Pro 3 入耳式降噪蓝牙耳机 白色",
+      "mall": "天猫精选",
+      "list_price_text": "过期 | 1121.26元（需用券）",
+      "posted_at": "2026-11-03T05:45:27+00:00",
+      "url": "https://www.smzdm.com/p/185015319/",
+      "worthy": "10",
+      "unworthy": "2",
+      "skip_reason": "expired_or_sold_out"
+    },
+    {
+      "article_id": "185012984",
+      "title": "苹果 AirPods Pro 3 入耳式降噪蓝牙耳机 白色",
+      "mall": "京东",
+      "list_price_text": "过期 | 1121.06元（需用券）",
+      "posted_at": "2026-11-03T00:02:03+00:00",
+      "url": "https://www.smzdm.com/p/185012984/",
+      "worthy": "20",
+      "unworthy": "8",
+      "skip_reason": "expired_or_sold_out"
+    },
+    {
+      "article_id": "185293246",
+      "title": "苹果 AirPods Pro3无线蓝牙耳机",
+      "mall": "拼多多",
+      "list_price_text": "过期 | 1099元（需用券）",
+      "posted_at": "2026-11-02T11:43:05+00:00",
+      "url": "https://www.smzdm.com/p/185293246/",
+      "worthy": "2",
+      "unworthy": "4",
+      "skip_reason": "title_not_this_product"
+    },
+    {
+      "article_id": "185280811",
+      "title": "苹果 AirPods Pro 3无线蓝牙耳机2025",
+      "mall": "拼多多",
+      "list_price_text": "过期 | 1099元（需用券）",
+      "posted_at": "2026-11-02T07:26:59+00:00",
+      "url": "https://www.smzdm.com/p/185280811/",
+      "worthy": "2",
+      "unworthy": "0",
+      "skip_reason": "expired_or_sold_out"
+    },
+    {
+      "article_id": "185120563",
+      "title": "苹果 AirPods Pro 3无线蓝牙耳机2025",
+      "mall": "拼多多",
+      "list_price_text": "售罄 | 1099元（需用券）",
+      "posted_at": "2026-10-31T01:16:12+00:00",
+      "url": "https://www.smzdm.com/p/185120563/",
+      "worthy": "1",
+      "unworthy": "0",
+      "skip_reason": "expired_or_sold_out"
+    },
+    {
+      "article_id": "185011812",
+      "title": "Apple 苹果 AirPods Pro 3 入耳式降噪蓝牙耳机 白色",
+      "mall": "天猫精选",
+      "list_price_text": "过期 | 1163.65元（需用券）",
+      "posted_at": "2026-10-29T18:13:51+00:00",
+      "url": "https://www.smzdm.com/p/185011812/",
+      "worthy": "0",
+      "unworthy": "0",
+      "skip_reason": "expired_or_sold_out"
+    },
+    {
+      "article_id": "184996860",
+      "title": "华强北 AirPro3代 主动降噪蓝牙耳机",
+      "mall": "京东",
+      "list_price_text": "53.6元（需用券）",
+      "posted_at": "2026-10-29T14:20:00+00:00",
+      "url": "https://www.smzdm.com/p/184996860/",
+      "worthy": "0",
+      "unworthy": "0",
+      "skip_reason": "title_not_this_product"
+    },
+    {
+      "article_id": "185349422",
+      "title": "苹果 AirPods Pro 3 入耳式降噪蓝牙耳机 白色",
+      "mall": "京东",
+      "list_price_text": "1379元（需用券）",
+      "posted_at": "2026-11-03T12:29:39+00:00",
+      "url": "https://www.smzdm.com/p/185349422/",
+      "worthy": "0",
+      "unworthy": "0",
+      "skip_reason": "over_max_posts"
+    },
+    {
+      "article_id": "185299376",
+      "title": "苹果 AirPods Pro 3 主动降噪蓝牙耳机",
+      "mall": "天猫精选",
+      "list_price_text": "1259元",
+      "posted_at": "2026-11-02T18:07:23+00:00",
+      "url": "https://www.smzdm.com/p/185299376/",
+      "worthy": "0",
+      "unworthy": "0",
+      "skip_reason": "over_max_posts"
+    },
+    {
+      "article_id": "184430806",
+      "title": "苹果 AirPods Pro 3 入耳式降噪蓝牙耳机",
+      "mall": "天猫精选",
+      "list_price_text": "1163.65元（需用券）",
+      "posted_at": "2026-11-01T15:32:49+00:00",
+      "url": "https://www.smzdm.com/p/184430806/",
+      "worthy": "2",
+      "unworthy": "6",
+      "skip_reason": "over_max_posts"
+    }
+  ],
+  "raw": {
+    "file": "raw.json",
+    "sha256": "2ab46a98a9acd413bc7173c9396e02591a436f0e844c881a0db9b1af18e436df"
+  },
+  "fetcher_version": "2.0.0"
+}

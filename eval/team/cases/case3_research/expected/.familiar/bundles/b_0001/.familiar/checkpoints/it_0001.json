@@ -1,0 +1,17 @@
+{
+  "checkpoint_id": "ck_0001",
+  "it_id": "it_0001",
+  "id": "ck_0001",
+  "prompt": "写一份 2026 低空经济行业研究报告，要 5000 字，带数据表",
+  "inputs": [],
+  "model": {
+    "id": "m_default",
+    "profile": "default"
+  },
+  "tools_allowed": [
+    "file.read",
+    "file.write"
+  ],
+  "external_actions": [],
+  "at": "2026-12-11T09:10:00+08:00"
+}

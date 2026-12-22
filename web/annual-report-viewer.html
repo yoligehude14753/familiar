@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src wss:; frame-src 'self'; base-uri 'none'; object-src 'none'; form-action 'none'; frame-ancestors 'none'" />
+    <meta name="color-scheme" content="only light" />
+    <meta name="theme-color" content="#fffaf2" />
+    <link rel="icon" type="image/png" sizes="256x256" href="/mili/icon.png" />
+    <title>Familiar · 年报</title>
+    <style>
+      :root { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; background: #fffaf2; color: #49250f; }
+      * { box-sizing: border-box; }
+      body { margin: 0; min-height: 100vh; }
+      header { min-height: 58px; display: flex; align-items: center; padding: 0 clamp(18px, 5vw, 64px); border-bottom: 1px solid #eddfcd; background: #fff; }
+      .brand img { display: block; }
+      main { width: min(100%, 1040px); min-height: calc(100vh - 58px); margin: 0 auto; padding: clamp(28px, 7vh, 76px) 20px 52px; }
+      .intro { margin: 0 auto 24px; max-width: 720px; }
+      .eyebrow { margin: 0 0 12px; color: #70513e; font-size: 12px; letter-spacing: .12em; text-transform: uppercase; }
+      h1 { margin: 0; font-family: Georgia, "Songti SC", "Noto Serif SC", serif; font-size: clamp(32px, 6vw, 48px); font-weight: 500; letter-spacing: -.035em; }
+      .status-card { display: flex; align-items: center; gap: 14px; max-width: 720px; min-height: 76px; margin: 24px auto; padding: 18px 20px; border: 1px solid #eddfcd; border-radius: 12px; background: #fff; }
+      .status-card[hidden] { display: none; }
+      .status-mark { flex: 0 0 9px; width: 9px; height: 9px; border-radius: 50%; background: #80624e; }
+      .status-mark[data-state="loading"] { background: #f49224; box-shadow: 0 0 0 4px #f4922422; }
+      .status-mark[data-state="ready"] { background: #1b7040; }
+      .status-mark[data-state="error"] { background: #b4233b; }
+      .status-copy { flex: 1; min-width: 0; }
+      .status-title { margin: 0; font-size: 15px; font-weight: 650; }
+      .status-detail { margin: 5px 0 0; color: #70513e; font-size: 13px; line-height: 1.5; }
+      button { flex: 0 0 auto; border: 1px solid #d89a4d; border-radius: 8px; padding: 9px 13px; color: inherit; background: transparent; font: inherit; cursor: pointer; }
+      button:hover { background: #ffe8bd; }
+      button:focus-visible { outline: 2px solid #98460b; outline-offset: 3px; }
+      #download-app { display: inline-flex; margin: 0 0 18px 8px; border: 1px solid #d89a4d; border-radius: 8px; padding: 10px 14px; color: inherit; background: #fff; font-size: 14px; font-weight: 600; text-decoration: none; }
+      #download-app[hidden] { display: none; }
+      #download-app:hover { background: #ffe8bd; }
+      #report-frame { display: block; width: 100%; min-height: 68vh; border: 1px solid #eddfcd; border-radius: 12px; background: #fff; }
+      #report-frame[hidden] { display: none; }
+      footer { max-width: 720px; margin: 18px auto 0; color: #80624e; font-size: 12px; line-height: 1.6; }
+      @media (max-width: 560px) {
+        header { min-height: 52px; }
+        main { min-height: calc(100vh - 52px); padding: 38px 16px 32px; }
+        .status-card { align-items: flex-start; padding: 16px; }
+        #report-frame { min-height: 72vh; border-radius: 8px; }
+      }
+    </style>
+  </head>
+  <body>
+    <header><a class="brand" href="/" aria-label="Familiar"><img src="/mili/logo.svg" width="111" height="24" alt="Familiar" /></a></header>
+    <main>
+      <section class="intro" aria-labelledby="page-title">
+        <p id="page-eyebrow" class="eyebrow">Familiar · 年度报告</p>
+        <h1 id="page-title">年度报告</h1>
+      </section>
+      <section id="status-card" class="status-card" role="status" aria-live="polite">
+        <span id="status-mark" class="status-mark" data-state="loading" aria-hidden="true"></span>
+        <div class="status-copy">
+          <p id="status-title" class="status-title">正在安全连接…</p>
+          <p id="status-detail" class="status-detail">报告通过加密连接读取，链接片段已从地址栏移除。</p>
+        </div>
+        <button id="retry" type="button" hidden>重试</button>
+      </section>
+      <a id="download-app" href="/download" hidden>下载 Familiar</a>
+      <iframe id="report-frame" title="年度报告内容" sandbox="allow-scripts" referrerpolicy="no-referrer" hidden></iframe>
+      <footer id="page-footer">此页面仅展示分享者选定的年度报告。撤销分享后，链接将无法再次读取报告。</footer>
+    </main>
+    <script type="module" src="./src/annual-report-viewer.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,3 @@
+urgent: Interrupt only when staying quiet would cost something: a date about to pass, someone waiting for a reply, money matters, a result explicitly awaited. Things that are merely useful or interesting stay unsaid.
+worth: Speak up about pressing things, and about things that are directly usable for what is going on right now, better said now than when asked, and usable at a glance. Things that are merely interesting stay unsaid.
+interesting: Besides pressing and useful things, new things directly tied to stated interests or current work that would likely be found interesting can be shared too. Unrelated things still stay unsaid.

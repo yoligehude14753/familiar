@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Payment card row labels (card.rows keys, ui/PayCardView.kt); same set as web lib/payCard.ts. Items reuses apr_f_items -->
+<resources>
+    <string name="apr_row_amount">Amount</string>
+    <string name="apr_row_address">Address</string>
+    <string name="apr_row_eta">Delivery</string>
+    <string name="apr_row_charge">Charge</string>
+    <string name="apr_row_page_total">Page total</string>
+    <string name="apr_row_shop">Store</string>
+    <string name="apr_row_count">Quantity</string>
+    <string name="apr_pay_note_phone">Before approving, check the items, amount and address of this order on your phone.</string>
+</resources>

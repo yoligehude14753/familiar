@@ -1,0 +1,63 @@
+{
+  "id": "scene-local-060",
+  "name": "模型服务稳定性检测器",
+  "package": "model_service_stability_checker",
+  "category": "Work and knowledge",
+  "one_job": "测量模型服务请求稳定性",
+  "package_state": "implemented_local_trace_analyzer",
+  "familiar_integration": "not_connected",
+  "shared_runner": "not_available_in_core",
+  "run_id": null,
+  "publish_state": "blocked",
+  "readiness": "needs_authorized_fixture_and_runner",
+  "method": {
+    "source": "~/Documents/model-frontier-v10-integration/experiments/2026-07-10_kimi-k27-heyi-stability/RESULTS.md",
+    "reuse_scope": "独立实现可参数化逐请求轨迹分类、分档分母、终止状态、停点和汇总统计；不复制历史执行器或结果数据。",
+    "permission": "unknown",
+    "redistribution": "prohibited_until_verified",
+    "historical_result_is_current_measurement": false
+  },
+  "assets": [
+    {"path": "skill.yaml", "kind": "skill_descriptor", "permission": "authored_here", "public": "pending_review"},
+    {"path": "SKILL.md", "kind": "workflow_skill", "permission": "authored_here_from_frozen_method_summary", "public": "pending_review"},
+    {"path": "references/work-contract.md", "kind": "input_output_contract", "permission": "authored_here", "public": "pending_review"},
+    {"path": "references/acceptance.md", "kind": "acceptance_contract", "permission": "authored_here", "public": "pending_review"},
+    {"path": "references/sources.json", "kind": "source_and_permission_record", "permission": "authored_here", "public": "pending_review"},
+    {"path": "scripts/analyze_stability.py", "kind": "parameterized_local_trace_analyzer", "permission": "authored_here", "public": "pending_review"},
+    {"path": "tests/test_analyze_stability.py", "kind": "synthetic_algorithm_boundary_tests", "permission": "authored_here", "public": "not_a_demo"},
+    {"path": "verification/local-check.json", "kind": "local_algorithm_check_receipt", "permission": "authored_here", "public": "not_a_demo"}
+  ],
+  "fixture": {
+    "state": "missing",
+    "public_input": null,
+    "expected_checklist": null,
+    "historical_response_fixture": null,
+    "reason": "历史报告、请求定义与运行数据的再分发许可未知；不复制历史材料，也不制造替代公开夹具。"
+  },
+  "media": {
+    "state": "missing",
+    "recording": null,
+    "gif": null,
+    "reason": "没有同版本真实 Familiar run 和连续实录，不生成占位或合成 GIF。"
+  },
+  "blockers": [
+    "历史报告、运行记录、提示词、截图和服务配置的再分发许可未知，客户/第三方数据清理未经证明。",
+    "没有获准公开、独立可核验且可重置的 fixture 和匹配 expected/check 文件。",
+    "Core 共用市场 runner、服务连接和结果读回尚未接入，不能创建 Familiar run。",
+    "流式终止判据已在本地分析器实现，仍须用经授权真实轨迹验收并人工复核边界例。",
+    "没有同版本真实 Familiar 运行录屏，Run 和 Show 禁用，GIF 缺失。"
+  ],
+  "test_command": "python3 -I -m unittest discover -s core/catalog/inspiration/scene-local-060/tests -v",
+  "local_verification": {
+    "kind": "local_algorithm_and_package_check",
+    "receipt": "verification/local-check.json",
+    "familiar_run_id": null,
+    "publishable": false
+  },
+  "demo": {
+    "run_enabled": false,
+    "show_enabled": false,
+    "gif": null,
+    "reason": "需要完成逐项许可/脱敏、固定 fixture、Core runner、同版本真实运行验收及连续录屏。"
+  }
+}

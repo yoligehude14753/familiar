@@ -1,0 +1,9 @@
+{
+  "tool": "PIL",
+  "config": {
+    "method": "global_contrast_plus_blur",
+    "factor": 1.4,
+    "blur_radius": 2
+  },
+  "status": "succeeded"
+}

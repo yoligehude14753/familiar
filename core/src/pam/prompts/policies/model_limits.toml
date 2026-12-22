@@ -1,0 +1,11 @@
+# 模型来源的每分钟请求数 / 字数限流（pam.model_gate Lane 上的 aiolimiter）。读法：pam.config_check.rate_limits("<来源 id>")，经 pam.design.policy("model_limits")。
+# 每个来源一段 [<来源 id>]（config.toml 里的来源用它的 name，设置 › 模型 里加的来源用来源 id），键：
+#   rpm   每分钟最多发几个请求（非负整数，0 或不写 = 不限）
+#   tpm   每分钟最多多少字数（token，发请求前按估算扣；非负整数，0 或不写 = 不限）
+# 不写任何段 = 没有限流，行为和没有这个文件时一样。用户当面说话的那一档不等速率；本机来源与朋友分享的来源不限，写了也忽略。
+# 写错的值（负数、非整数）报警告并按不限处理。改这个文件按 design.policy 现有的方式生效（来源下次重建时读到），不另做热更新。运行时覆盖：<数据目录>/design/policies/model_limits.toml。
+#
+# 例：
+# [user-ab12cd]
+# rpm = 60
+# tpm = 200000

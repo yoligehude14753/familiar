@@ -1,0 +1,26 @@
+{
+  "checked_at": "2026-11-03T20:37:59.015959+00:00",
+  "validator": "pam.skills.Skills.validate",
+  "errors": [],
+  "adapter_ast_parse": {
+    "scripts/run_timeline.py": "passed"
+  },
+  "scope": "local package verification only, no Familiar run",
+  "missing_prerequisite_check": {
+    "command": [
+      "/opt/homebrew/opt/python@3.14/bin/python3.14",
+      "-I",
+      "~/Documents/personal-ai-muse/.claude/worktrees/reverent-easley-3fcaac/core/catalog/inspiration/scope-xiaolin-video/scripts/run_timeline.py"
+    ],
+    "exit_code": 2,
+    "stdout": "",
+    "stderr": "blocked: set FINANCE_EXPLAINER_ROOT to the reviewed finance-explainer source directory\n",
+    "assertion": "rejected missing real prerequisites"
+  },
+  "package_tests": {
+    "command": "python3 -I -m unittest discover -s core/catalog/inspiration/scope-xiaolin-video/tests -v",
+    "tests_run": 2,
+    "result": "OK",
+    "exit_code": 0
+  }
+}

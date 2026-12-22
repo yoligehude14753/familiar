@@ -1,0 +1,64 @@
+{
+  "status": "local_input_checked",
+  "run_id": null,
+  "ticker": "ACME",
+  "as_of": "2024-03-20",
+  "input_sha256": "fbd78097f8d43a2fa0dfa0e39ded35447e3df6c454c3d82609a35334cac7c4f9",
+  "fact_count": 14,
+  "derived_metrics": [
+    {
+      "kind": "actual",
+      "period": "FY2022",
+      "metric": "net_margin",
+      "value": 0.06,
+      "unit": "ratio",
+      "formula": "net_income / revenue",
+      "sources": [
+        "https://example.com/sec/acme-10k-fy2022",
+        "https://example.com/sec/acme-10k-fy2022"
+      ],
+      "disclosed_at": "2023-02-20"
+    },
+    {
+      "kind": "actual",
+      "period": "FY2023",
+      "metric": "net_margin",
+      "value": 0.07,
+      "unit": "ratio",
+      "formula": "net_income / revenue",
+      "sources": [
+        "https://example.com/sec/acme-10k-fy2023",
+        "https://example.com/sec/acme-10k-fy2023"
+      ],
+      "disclosed_at": "2024-02-15"
+    },
+    {
+      "kind": "assumption",
+      "period": "FY2025",
+      "metric": "net_margin",
+      "value": 0.08881578947368421,
+      "unit": "ratio",
+      "formula": "net_income / revenue",
+      "sources": [
+        "https://example.com/internal/acme-model-assumptions",
+        "https://example.com/internal/acme-model-assumptions"
+      ],
+      "disclosed_at": "2024-03-15"
+    },
+    {
+      "kind": "estimate",
+      "period": "FY2024",
+      "metric": "net_margin",
+      "value": 0.07971014492753623,
+      "unit": "ratio",
+      "formula": "net_income / revenue",
+      "sources": [
+        "https://example.com/analyst/acme-consensus-2024q1",
+        "https://example.com/analyst/acme-consensus-2024q1"
+      ],
+      "disclosed_at": "2024-03-01"
+    }
+  ],
+  "network_fetch": false,
+  "investment_recommendation": false
+}

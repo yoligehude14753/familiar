@@ -1,0 +1,44 @@
+# 子 agent 领域参数（负责：B:tools-subagent-prompts）。说明见 docs/design/subagent.md。
+# 代码读法：pam.design.policy("subagent").get("max_depth", 2)。运行时覆盖：~/.pam/design/policies/subagent.toml 只写要改的键。
+
+# 最多几层：主会话 0 → 协调者 1 → 执行者 2。协调者派出的子 agent 不能再派
+max_depth = 2
+# 同时在跑的子 agent 最多几个（一个会话 / 整个 Core）：policies/runs.toml [runs] subagents_per_session / subagents
+# 一个子 agent / 工作流的一步真正在跑的时间最多多久（秒），超时取消并按失败交回「做太久」（OpenClaw runTimeoutSeconds 默认值）。
+# 在模型门排队等名额、等用户批卡、协调者等它派出的执行者，都不算在内（pam.run_clock）
+run_timeout_s = 900
+# 在模型门排队等名额累计超过这么久（秒）还没做完：停下，按失败交回「排队太久」；0 = 一直排
+queue_timeout_s = 3600
+# 子 agent 报告存库和交回时最多保留多少字
+result_max_chars = 20000
+# Core 重启打断了在跑的子 agent：启动后在原会话里自动接着跑，同一个最多自动续几次（再被打断就按失败交回，主 agent 可用 subagent.resume 续）；0 = 不自动续
+restart_resume_max = 1
+# 派出超过这么久（秒）的不自动续，也不为它单独起交回回合（只改状态，那个会话下一轮读到）。重启打断的事 2 小时内自动接着做（R3-17）
+restart_resume_max_age_s = 7200
+# ---------- 结果落盘（CORE-SUBAGENT-LAND）----------
+# 子 agent 成功交回（status=succeeded 且结果非空）的结果由代码写成文件并登记成产物，不再靠主会话哪一步碰巧去写：false = 不写文件（旧行为）
+persist_result = true
+# 结果文件放哪个目录（相对工作区）：文件名用子 agent 的标题做安全化；同一 spawn 重放（重启续跑 / resume）认文件第一行的归属标记，原地更新、不产生第二份
+persist_dir = "研究/整理"
+# 回合末自检：这一轮派过子 agent、或替它交回了结果，名下却一份落盘文件都没有 → 补一步让模型把结果写成文件（每轮最多一次，防死循环）；false = 不补
+nudge_missing_file = true
+
+# 子 agent 预设类型（subagent.spawn 的 agent_type）。allow 写组名（web_search、todo）放整组，写显示名（file.read）只放这个动作；不写 allow = 不限
+[types.researcher]
+description = "只读搜索：查网页、记忆、技能和连接器（灵感库里对口的 skill 可以装上再读），交回带来源的结论"
+allow = ["web_search", "web_fetch", "date", "file.read", "memory.search", "memory.get", "context.fetch", "skill_search", "skill_install", "connector_search", "todo"]
+
+[types.explorer]
+description = "只读摸底：读文件、跑只读命令、翻对话和记忆，交回现状"
+allow = ["date", "file.read", "exec.run", "memory.search", "memory.get", "chat.read", "chat.list", "context.fetch", "todo", "skill_search"]
+
+# 检视者（Group §2.2 抽象 4 / T-141）：只读审计，只读挂载项目目录，交回带引用（文件 + 行号）的结论。
+# 派生时另由代码套 ExecutionSandbox（mounts=[项目目录 ro]、deny=REVIEWER_DENY、depth=1、timeout=120s），工具与路径的统一判定在
+# tools/__init__.py:sandbox_why。这里的 allow 与 pam/tools/sandbox.py 的 REVIEWER_ALLOW 逐项一致（tests/group/test_sandbox_wiring.py 盯着），
+# 不含 file.write / file.delete / exec.run / comm.send / subagent.spawn。
+[types.reviewer]
+description = "只读审计：只读挂载的项目目录里核对交付物与底稿，交回带引用（文件 + 行号）的结论"
+allow = ["artifact.inspect", "artifact.list", "chat.list", "chat.read", "context.fetch", "date", "file.read", "memory.get", "memory.search", "review.write", "skill_search", "todo"]
+
+[types.general]
+description = "通用：不限工具（受众、深度和审批照常）"

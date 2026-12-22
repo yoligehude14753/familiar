@@ -1,0 +1,204 @@
+{
+  "catalog_id": "b-273",
+  "executions": [
+    {
+      "kind": "local_adapter_run",
+      "command": "python3 -I ~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration/b-273/scripts/compare_quotes.py --materials ~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration/b-273/fixtures --out ~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration/b-273/evidence/formula-run",
+      "exit_code": 0,
+      "stdout": "{\"annual_totals\": {\"A\": 143600.0, \"B\": 155000.0, \"C\": 131796.0}, \"recommended_lowest\": \"C\", \"sheets\": [\"总览推荐\", \"年总价换算\", \"隐藏费用\", \"合同坑条款\"], \"parameter_overrides\": {}, \"output\": \"~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration/b-273/evidence/formula-run/报价比较.xlsx\", \"run_id\": null}",
+      "outputs": [
+        "evidence/formula-run/报价比较.xlsx",
+        "evidence/formula-run/result.json"
+      ]
+    },
+    {
+      "kind": "generalization_run",
+      "command": "python3 -I ~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration/b-273/scripts/compare_quotes.py --materials ~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration/b-273/fixtures --out ~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration/b-273/evidence/formula-variation --working-days 260 --carpet-cleans 5 --monthly-supplies 2200",
+      "exit_code": 0,
+      "stdout": "{\"annual_totals\": {\"A\": 145100.0, \"B\": 158800.0, \"C\": 137424.0}, \"recommended_lowest\": \"C\", \"sheets\": [\"总览推荐\", \"年总价换算\", \"隐藏费用\", \"合同坑条款\"], \"parameter_overrides\": {\"working_days\": 260.0, \"carpet_cleans\": 5.0, \"monthly_supplies_estimate\": 2200.0}, \"output\": \"~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration/b-273/evidence/formula-variation/报价比较.xlsx\", \"run_id\": null}",
+      "outputs": [
+        "evidence/formula-variation/报价比较.xlsx",
+        "evidence/formula-variation/result.json"
+      ]
+    },
+    {
+      "kind": "core_test_suite",
+      "command": "~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/.venv/bin/python -I -m pytest -q ~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/tests/test_inspiration_productivity_a_017.py ~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/tests/test_inspiration_productivity_b_273.py ~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/tests/test_inspiration_productivity_scope_xianyu_listing.py ~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/tests/test_inspiration_productivity_scene_video_sales_solutions.py",
+      "exit_code": 0,
+      "stdout": "7 passed in 3.88s"
+    },
+    {
+      "kind": "familiar_core_demo_run",
+      "date": "2026-11-04",
+      "command": "cd core && PW_MODULE=~/.npm/_npx/e41f203b7505f1fb/node_modules/playwright .venv/bin/python scripts/inspiration_demo_run.py b-273 --port 18930 --timeout 1200",
+      "exit_code": 0,
+      "run_id": "insrun_51ccdd3b6b10",
+      "status": "succeeded",
+      "model": "qwen3.8-flash-next-gyro-gyro-s",
+      "seconds": 1190,
+      "acceptance_command": "python3 -I scripts/accept.py --outputs evidence/demo-run/outputs",
+      "acceptance_exit": 0,
+      "acceptance_output": "uts/比较说明.md\n[PASS] XLSX 四个工作表名称与顺序 :: ['总览推荐', '年总价换算', '隐藏费用', '合同坑条款']\n[PASS] 数量口径行齐全且等于需求说明（250工作日/24深度/4地毯/4加班/12月/月均2050耗材） :: {'working_days': 250, 'deep_cleans': 24, 'carpet_cleans': 4, 'overtime_visits': 4, 'months': 12, 'monthly_supplies_estimate': 2050}\n[PASS] A/B/C 各有一行带公式的年度可比总价 :: ['A', 'B', 'C']\n[PASS] A 单价回到报价A原文（年费134400、地毯1500、加班400/人） :: [134400, 0, 0, 0, 1500, 400]\n[PASS] B 单价回到报价B原文（年费120000、地毯2000、加班600/次） :: [120000, 0, 0, 0, 2000, 600]\n[PASS] C 单价回到报价C原文（380/工作日、900/次、管理费6%、地毯1600、加班450） :: [0, 380, 900, 0.06, 1600, 450]\n[PASS] B 耗材标记为另计（未报价不当零） :: True\n[PASS] 公式复算年度可比总价 A143600/B155000/C131796 :: {'A': 143600.0, 'B': 155000.0, 'C': 131796.0}\n[PASS] 原文单价独立算术与表内公式结果一致 :: {'A': 143600, 'B': 155000, 'C': 131796.0}\n[PASS] 改输入单元格后公式自动重算 A145100/B158800/C137424 :: {'A': 145100.0, 'B': 158800.0, 'C': 137424.0}\n[PASS] 总览推荐引用换算表总价并按15万预算判断（A/C 预算内，B 超预算） :: {'A': (143600.0, True), 'B': (155000.0, False), 'C': (131796.0, True)}\n[PASS] 总览推荐在C行标注最低可比报价 :: 供应商C ='年总价换算'!I11 ='年总价换算'!I11<=150000 最低可比报价，先谈判确认合同风险\n[PASS] 隐藏费用含B耗材按月均2050×12估算并注明出处\n[PASS] 隐藏费用含A地毯与加班另计并指向报价A第2页\n[PASS] 合同坑条款含B 第4条（60）及页码\n[PASS] 合同坑条款含C 第9条（8%）及页码\n[PASS] 合同坑条款含C 第11条（3个月）及页码\n[PASS] 说明写出A年度可比总价 143600\n[PASS] 说明写出B年度可比总价 155000\n[PASS] 说明写出C年度可比总价 131796\n[PASS] 说明给出15万预算口径\n[PASS] 说明标明B耗材是估算（2050元/月×12）\n[PASS] 说明推荐C为最低可比总价\n[PASS] 说明指出C年度参考价123596未含地毯与加班\n[PASS] 说明引用第9条原句（自动续期）\n[PASS] 说明引用第11条原句（3 个月服务费）\n[PASS] 说明引用第4条原句（60 日）\n[PASS] 说明写签约前要谈改的条款\n[PASS] 说明不把未报价项当0（写明B耗材另计/不含）\n31/31 checks passed",
+      "media": {
+        "duration_s": 685.2,
+        "gif_speed": 17.13
+      },
+      "attempts": [
+        "第1次：begin_run 前 package_invalid（SKILL.md 含体例禁用字符 ； “ ”），未调用模型；修正标点后重跑",
+        "第2次：真模型跑通，31/31 检查通过"
+      ],
+      "materials": "复用 fixtures 下原有四份虚构 DOCX/PDF，未重新生成或改写"
+    }
+  ],
+  "passed_checks": [
+    "DOCX demand and three PDFs were extracted from the four supplied inputs",
+    "annual totals independently computed from extracted input rates and explicit quantities: A 143600, B 155000, C 131796",
+    "workbook contains the four expected sheets and input-linked formulas",
+    "variation input changed totals to A 145100, B 158800, C 137424",
+    "historical output workbook and case-specific historical scripts were not reused"
+  ],
+  "blockers": [],
+  "unverified": [
+    "LibreOffice/Excel 重算未执行；accept.py 用自带求值器对公式独立求值并验证参数变更",
+    "其他报价版式的迁移"
+  ],
+  "run_id": "insrun_51ccdd3b6b10",
+  "media": {
+    "status": "actual_run",
+    "recording": "media/demo.gif"
+  },
+  "independent_review": {
+    "date": "2026-11-04",
+    "result": "local_fixture_adapter_verified_familiar_task_blocked",
+    "commands": [
+      {
+        "command": "python3 -I ~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration/b-273/scripts/compare_quotes.py --materials ~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration/b-273/fixtures --out ~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration/b-273/evidence/independent-review-formula",
+        "exit_code": 0,
+        "result": "A 143600, B 155000, C 131796; four workbook sheets and formulas emitted"
+      },
+      {
+        "command": "python3 -I ~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration/b-273/scripts/compare_quotes.py --materials ~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration/b-273/fixtures --out ~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration/b-273/evidence/independent-review-variation --working-days 260 --carpet-cleans 5 --monthly-supplies 2200",
+        "exit_code": 0,
+        "result": "changed inputs yielded A 145100, B 158800, C 137424"
+      },
+      {
+        "command": "soffice --headless --convert-to xlsx --outdir ~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration/b-273/evidence/independent-review-recalculated ~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration/b-273/evidence/independent-review-formula/报价比较.xlsx",
+        "exit_code": 0,
+        "result": "recalculated formula values A 143600, B 155000, C 131796"
+      },
+      {
+        "command": "soffice --headless --convert-to xlsx --outdir ~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration/b-273/evidence/independent-review-variation-recalculated ~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration/b-273/evidence/independent-review-variation/报价比较.xlsx",
+        "exit_code": 0,
+        "result": "recalculated formula values A 145100, B 158800, C 137424"
+      },
+      {
+        "command": "env PYTHONDONTWRITEBYTECODE=1 ~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/.venv/bin/python -I -m pytest -p no:cacheprovider -q ~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/tests/test_inspiration_productivity_a_017.py ~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/tests/test_inspiration_productivity_scope_xianyu_listing.py ~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/tests/test_inspiration_productivity_b_273.py ~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/tests/test_inspiration_productivity_scene_video_sales_solutions.py",
+        "exit_code": 0,
+        "result": "9 passed in 5.76s"
+      },
+      {
+        "command": "python3 -I -c 'import sys;sys.path.insert(0,\"~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/src\");from pathlib import Path;from pam.skills import Skills;from pam import yamlish;root=Path(\"~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration\");ids=(\"a-017\",\"scope-xianyu-listing\",\"b-273\",\"scene-video-sales-solutions\");results={i:Skills.validate(yamlish.loads((root/i/\"skill.yaml\").read_text()),(root/i/\"SKILL.md\").read_text()) for i in ids};print(results);assert not any(results.values())'",
+        "exit_code": 0,
+        "result": "all four returned []"
+      }
+    ],
+    "source_rights": "No historical builder/checker source code or old GIF was copied. Local provenance describes the four quote/requirement files as self-authored, fictional, and public-usable. Embedded Noto subsets have separate SIL OFL 1.1 terms; no font files were bundled.",
+    "limitations": [
+      "Parser is intentionally limited to this reviewed quote layout",
+      "Familiar model extraction, artifact registration, arbitrary layouts, and screen recording were not tested"
+    ],
+    "blockers": [
+      "No Familiar agent run_id or artifact publication",
+      "No current real-run recording; Show remains missing"
+    ],
+    "issues_fixed": []
+  },
+  "catalog_v1_migration": {
+    "contract": "proto/CONTRACT.md 内容包schema冻结v1（2026-11-04读取）",
+    "source_records": [
+      "references/source-review.json",
+      "references/work-contract.json",
+      "evidence/acceptance.json",
+      "fixtures/fixture.json"
+    ],
+    "previous_publish_state": "blocked",
+    "previous_skill_ref": "supplier_quote_comparator",
+    "result_publish_state": "blocked",
+    "inspiration_run_id": null,
+    "inspiration_verified": false,
+    "media": null,
+    "fixture_selection": "existing_files_only",
+    "public_policy": "仅REA上游MIT源码文件标public:true；可对外的本地素材未明确公开下载范围，保守标public:false。",
+    "duration_policy": "estimated_seconds=0为未估计标记，不声称实测零耗时。",
+    "acceptance_result": "本地提取与公式重算A143600/B155000/C131796；数量变体145100/158800/137424通过。仅该报价版式，未走 Familiar 产物和新录屏。",
+    "legacy_catalog_metadata": {
+      "prerequisites": [
+        {
+          "type": "connection",
+          "required": false,
+          "description": "本地文件权限；不需要外部账号"
+        },
+        {
+          "type": "material",
+          "required": true,
+          "description": "同一比较范围的需求说明与至少两份报价，包含币种、计价方式、期间与附加费用"
+        },
+        {
+          "type": "runtime",
+          "required": true,
+          "description": "Python 3.11、openpyxl、pypdf、python-docx；Familiar 模型运行需另外验证provider"
+        },
+        {
+          "type": "device",
+          "required": false,
+          "description": "本地执行主机可读输入和写入独立输出目录"
+        }
+      ],
+      "source_code_license": {
+        "status": "no upstream source code redistributed",
+        "upstream": "Historical scripts were case-hardcoded and not copied",
+        "adapter": "Package-authored script; project dependencies retain their own licenses"
+      },
+      "fixture": {
+        "prompt": "将三家虚构保洁报价按2027年250工作日、24次深度保洁、4次地毯清洗、4次加班统一换算并标注未报价费用。",
+        "files": [
+          "fixtures/保洁外包需求说明.docx",
+          "fixtures/报价-A-洁序物业.pdf",
+          "fixtures/报价-B-净朗清洁.pdf",
+          "fixtures/报价-C-安澜楼宇.pdf"
+        ],
+        "expected": "提取各报价输入后计算年总额；供应商A=143600元，B=155000元，C=131796元。B超15万元预算且耗材按月均2050元估算。",
+        "source_license": "本地 provenance.md 声明四份材料为作者自制、虚构并可对外使用。",
+        "asset_license": "源码许可与素材分开。Fixture获准公开可用不意味着旧输出GIF或代码获同一许可。"
+      },
+      "media": {
+        "status": "missing",
+        "blockers": [
+          "旧GIF由成品表格页面裁切生成，不是运行录屏",
+          "尚无本次 Familiar 真实agent运行录屏"
+        ]
+      }
+    },
+    "fixture_sha256": {
+      "fixtures/保洁外包需求说明.docx": "5a86b22129fac6db8659c8dabb41adf83d4582a66cdb64060e693859f61dd38a",
+      "fixtures/报价-A-洁序物业.pdf": "53e58c89598705651f666c8ad98bfb45455365642d64f7c42b390fb4c843d1fd",
+      "fixtures/报价-B-净朗清洁.pdf": "206596116cd5f2d1aab8647e3734b9ca723ec5de7ff8df55ed50cf0cfcad37ab",
+      "fixtures/报价-C-安澜楼宇.pdf": "5d959b9ecd7824ac2a0b5ea7e5ab752338dcfdcbae11659e7a88e1a8f9c6c825"
+    },
+    "validation": {
+      "frozen_core_catalog_validate": [],
+      "skills_validate": "included in frozen validator; passed",
+      "frozen_display_name_match": true,
+      "top_level_keys": [
+        "schema_version",
+        "entry",
+        "prerequisites",
+        "fixture",
+        "media",
+        "evidence"
+      ],
+      "checked_packages": 20
+    }
+  },
+  "pending_reason": null
+}

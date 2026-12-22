@@ -1,0 +1,9 @@
+name: standalone_html_brief
+title: 一页简报工作台
+description: 将已确认事实、论据和来源排成可离线打开的单页 HTML 简报，并检查数据回溯与窄屏布局。
+category: Work and knowledge
+include_in_prompt: false
+ui_title_zh: 一页简报工作台
+ui_title_en: One-page brief builder
+ui_summary_zh: 我会把已核实的信息整理成可独立打开的一页 HTML 简报。
+ui_summary_en: I turn verified information into a self-contained, independently openable HTML brief.

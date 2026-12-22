@@ -1,0 +1,170 @@
+{
+  "schema": "meeting-asr-evaluation-report.v1",
+  "evaluator_version": "meeting-asr-cer.v1",
+  "execution_kind": "local_reference_scoring",
+  "run_id": null,
+  "publish_state": "blocked",
+  "input_ref": {
+    "asr_model": "whisper.cpp ggml-large-v3-turbo-q5_0",
+    "runner": "whisper-cli 1.9.1（本机 /opt/homebrew/bin/whisper-cli，参数 -l en -nt）",
+    "run_time": "2026-11-04 13:05 CST（Asia/Shanghai）",
+    "audio_source": "uploads/inspiration（AMI 会议 EN2002a，ihm 分段录音，CC BY 4.0）",
+    "reference_source": "AMI Meeting Corpus, meeting EN2002a, individual headset mic (ihm) test split, via https://huggingface.co/datasets/edinburghcstr/ami"
+  },
+  "segments": [
+    {
+      "id": "AMI_EN2002a_H02_FEO072_0064139_0064653",
+      "audio_ref": "uploads/inspiration/upl_c070c753fed5-AMI_EN2002a_H02_FEO072_0064139_0064653.wav",
+      "reference_ref": "edinburghcstr/ami ihm test row 28",
+      "hypothesis_ref": "whisper-cli large-v3-turbo-q5_0",
+      "benchmark_ref": "ami-reference-transcripts.v1 (edinburghcstr/ami ihm test split, CC BY 4.0)",
+      "reference_characters": 78,
+      "hypothesis_characters": 64,
+      "counts": {
+        "substitutions": 0,
+        "deletions": 14,
+        "insertions": 0,
+        "edit_distance": 14
+      },
+      "cer": 0.179487,
+      "status": "recognized",
+      "coverage_notes": []
+    },
+    {
+      "id": "AMI_EN2002a_H01_FEO070_0069723_0070329",
+      "audio_ref": "uploads/inspiration/upl_79e6d848ebde-AMI_EN2002a_H01_FEO070_0069723_0070329.wav",
+      "reference_ref": "edinburghcstr/ami ihm test row 52",
+      "hypothesis_ref": "whisper-cli large-v3-turbo-q5_0",
+      "benchmark_ref": "ami-reference-transcripts.v1 (edinburghcstr/ami ihm test split, CC BY 4.0)",
+      "reference_characters": 68,
+      "hypothesis_characters": 66,
+      "counts": {
+        "substitutions": 0,
+        "deletions": 2,
+        "insertions": 0,
+        "edit_distance": 2
+      },
+      "cer": 0.029412,
+      "status": "recognized",
+      "coverage_notes": []
+    },
+    {
+      "id": "AMI_EN2002a_H00_MEE073_0077098_0077878",
+      "audio_ref": "uploads/inspiration/upl_a5631878b18b-AMI_EN2002a_H00_MEE073_0077098_0077878.wav",
+      "reference_ref": "edinburghcstr/ami ihm test row 94",
+      "hypothesis_ref": "whisper-cli large-v3-turbo-q5_0",
+      "benchmark_ref": "ami-reference-transcripts.v1 (edinburghcstr/ami ihm test split, CC BY 4.0)",
+      "reference_characters": 93,
+      "hypothesis_characters": 82,
+      "counts": {
+        "substitutions": 0,
+        "deletions": 11,
+        "insertions": 0,
+        "edit_distance": 11
+      },
+      "cer": 0.11828,
+      "status": "recognized",
+      "coverage_notes": []
+    },
+    {
+      "id": "AMI_EN2002a_H00_MEE073_0089197_0089641",
+      "audio_ref": "uploads/inspiration/upl_d2fc9254bd9c-AMI_EN2002a_H00_MEE073_0089197_0089641.wav",
+      "reference_ref": "edinburghcstr/ami ihm test row 41",
+      "hypothesis_ref": "whisper-cli large-v3-turbo-q5_0",
+      "benchmark_ref": "ami-reference-transcripts.v1 (edinburghcstr/ami ihm test split, CC BY 4.0)",
+      "reference_characters": 62,
+      "hypothesis_characters": 55,
+      "counts": {
+        "substitutions": 0,
+        "deletions": 7,
+        "insertions": 0,
+        "edit_distance": 7
+      },
+      "cer": 0.112903,
+      "status": "recognized",
+      "coverage_notes": []
+    },
+    {
+      "id": "AMI_EN2002a_H03_MEE071_0143627_0144045",
+      "audio_ref": "uploads/inspiration/upl_9f4860b48605-AMI_EN2002a_H03_MEE071_0143627_0144045.wav",
+      "reference_ref": "edinburghcstr/ami ihm test row 75",
+      "hypothesis_ref": "whisper-cli large-v3-turbo-q5_0",
+      "benchmark_ref": "ami-reference-transcripts.v1 (edinburghcstr/ami ihm test split, CC BY 4.0)",
+      "reference_characters": 60,
+      "hypothesis_characters": 58,
+      "counts": {
+        "substitutions": 0,
+        "deletions": 6,
+        "insertions": 4,
+        "edit_distance": 10
+      },
+      "cer": 0.166667,
+      "status": "recognized",
+      "coverage_notes": []
+    },
+    {
+      "id": "AMI_EN2002a_H02_FEO072_0178441_0178929",
+      "audio_ref": "uploads/inspiration/upl_b64d10ad3f7b-AMI_EN2002a_H02_FEO072_0178441_0178929.wav",
+      "reference_ref": "edinburghcstr/ami ihm test row 182",
+      "hypothesis_ref": "whisper-cli large-v3-turbo-q5_0",
+      "benchmark_ref": "ami-reference-transcripts.v1 (edinburghcstr/ami ihm test split, CC BY 4.0)",
+      "reference_characters": 70,
+      "hypothesis_characters": 70,
+      "counts": {
+        "substitutions": 3,
+        "deletions": 4,
+        "insertions": 4,
+        "edit_distance": 11
+      },
+      "cer": 0.157143,
+      "status": "recognized",
+      "coverage_notes": []
+    }
+  ],
+  "aggregate": {
+    "substitutions": 3,
+    "deletions": 44,
+    "insertions": 8,
+    "edit_distance": 55,
+    "reference_characters": 431,
+    "segment_count": 6,
+    "scored_segment_count": 6,
+    "cer": 0.12761,
+    "counts_are_aggregated_only_over_segments_with_nonempty_reference": true
+  },
+  "coverage": {
+    "missing_hypothesis": {
+      "count": 0,
+      "segment_ids": []
+    },
+    "recognition_failed": {
+      "count": 0,
+      "segment_ids": []
+    },
+    "empty_hypothesis": {
+      "count": 0,
+      "segment_ids": []
+    },
+    "no_reference": {
+      "count": 0,
+      "segment_ids": []
+    },
+    "empty_reference": {
+      "count": 0,
+      "segment_ids": []
+    },
+    "explicit_silence": {
+      "count": 0,
+      "segment_ids": []
+    },
+    "uncovered": {
+      "count": 0,
+      "segment_ids": []
+    }
+  },
+  "blockers": [
+    "Familiar shared runner and run_id are unavailable; this local score is not a Familiar run.",
+    "No authorized public fixed recording, independent expected transcript, or approved fixture is present.",
+    "No verified recording/capture exists; Run and Show demo remain disabled."
+  ]
+}

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Naming (ui/NamingSettings.kt: Settings › Naming, two fields) and the '<sharer> sent you tokens' line (English) -->
+<resources>
+    <string name="nm_you_q">What should I call you?</string>
+    <string name="nm_me_q">What would you like to call me?</string>
+    <string name="nm_preview_fmt">I’ll call you “%1$s”, and you can call me “%2$s”.</string>
+    <string name="nm_preview_noname_fmt">No name for you yet. You can call me “%1$s”.</string>
+    <string name="nm_save">Save</string>
+    <string name="nm_saved">Saved</string>
+    <string name="nm_loading">Loading…</string>
+    <string name="nm_settings">Names</string>
+    <string name="nm_summary_fmt">I call you “%1$s”, you call me “%2$s”</string>
+    <string name="nm_summary_noname_fmt">You call me “%1$s” · your name isn\'t set yet</string>
+    <string name="shr_accept_added_from_fmt">Added credits from %1$s</string>
+    <string name="mdl_share_from_fmt">Credits from %1$s</string>
+    <string name="mdl_share_friend">Credits from a friend</string>
+    <string name="set_rows_failed">Settings list didn\'t fully load; showing the usual items</string>
+</resources>

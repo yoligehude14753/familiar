@@ -1,0 +1,9 @@
+name: evaluation_result_validity_review
+title: 模型评测结果审查台
+description: 在评测任务、结果、夹具来源与撤回记录齐全时，核对每项证据有效性，保留原始结果和撤回理由并分列有效、无效及未验证项。
+category: Work and knowledge
+include_in_prompt: false
+ui_title_zh: 模型评测结果审查台
+ui_title_en: Evaluation result validity review
+ui_summary_zh: 我会逐项核验评测夹具、运行和判据来源，保留原结果与撤回理由，并区分无效和未验证。
+ui_summary_en: I check fixture, run, and oracle evidence while preserving original results, withdrawals, and unverified cases.

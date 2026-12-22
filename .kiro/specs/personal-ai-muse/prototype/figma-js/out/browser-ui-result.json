@@ -1,0 +1,209 @@
+{
+ "bar": true,
+ "nav": true,
+ "avatar": true,
+ "styles": 7,
+ "n": 50,
+ "frames": [
+  {
+   "id": "288:4169",
+   "name": "browser-ui/Android · 中文 · 聊天 · 任务卡 · 进行中"
+  },
+  {
+   "id": "288:4295",
+   "name": "browser-ui/Android · 中文 · 聊天 · 任务卡 · 等你处理"
+  },
+  {
+   "id": "288:4380",
+   "name": "browser-ui/Android · 中文 · 聊天 · 任务卡 · 你在控制"
+  },
+  {
+   "id": "288:4507",
+   "name": "browser-ui/Android · 中文 · 聊天 · 任务卡 · 停止后（本地补丁）"
+  },
+  {
+   "id": "288:4625",
+   "name": "browser-ui/Android · 中文 · 聊天 · 任务卡 · 已完成"
+  },
+  {
+   "id": "288:4744",
+   "name": "browser-ui/Android · 中文 · 聊天 · 卡片滚出可视区 · 运行中横幅"
+  },
+  {
+   "id": "288:4813",
+   "name": "browser-ui/Android · 中文 · 聊天 · 运行中横幅 · 需要你处理"
+  },
+  {
+   "id": "288:4882",
+   "name": "browser-ui/Android · 中文 · 聊天 · 运行中横幅 · 多个任务"
+  },
+  {
+   "id": "288:4951",
+   "name": "browser-ui/Android · 中文 · 查看器 · 只看"
+  },
+  {
+   "id": "288:5016",
+   "name": "browser-ui/Android · 中文 · 查看器 · 等你处理"
+  },
+  {
+   "id": "288:5043",
+   "name": "browser-ui/Android · 中文 · 查看器 · 你在控制"
+  },
+  {
+   "id": "288:5115",
+   "name": "browser-ui/Android · 中文 · 查看器 · 连接已断开"
+  },
+  {
+   "id": "288:5184",
+   "name": "browser-ui/Android · 中文 · 查看器 · 没有实时画面"
+  },
+  {
+   "id": "288:5249",
+   "name": "browser-ui/Android · 中文 · 查看器 · 任务已结束"
+  },
+  {
+   "id": "288:5314",
+   "name": "browser-ui/Android · 中文 · 浏览器列表 · 多窗口"
+  },
+  {
+   "id": "288:5502",
+   "name": "browser-ui/Android · 中文 · 浏览器列表 · 行尾菜单"
+  },
+  {
+   "id": "288:5693",
+   "name": "browser-ui/Android · 中文 · 浏览器列表 · 空态"
+  },
+  {
+   "id": "288:5710",
+   "name": "browser-ui/Android · English · 聊天 · 任务卡 · 进行中"
+  },
+  {
+   "id": "288:5836",
+   "name": "browser-ui/Android · English · 聊天 · 任务卡 · 等你处理"
+  },
+  {
+   "id": "288:5921",
+   "name": "browser-ui/Android · English · 聊天 · 任务卡 · 已完成"
+  },
+  {
+   "id": "288:6040",
+   "name": "browser-ui/Android · English · 聊天 · 运行中横幅 · 需要你处理"
+  },
+  {
+   "id": "288:6109",
+   "name": "browser-ui/Android · English · 查看器 · 只看"
+  },
+  {
+   "id": "288:6174",
+   "name": "browser-ui/Android · English · 查看器 · 你在控制"
+  },
+  {
+   "id": "288:6246",
+   "name": "browser-ui/Android · English · 浏览器列表 · 多窗口"
+  },
+  {
+   "id": "288:6434",
+   "name": "browser-ui/Android · English · 浏览器列表 · 空态"
+  },
+  {
+   "id": "288:6452",
+   "name": "browser-ui/桌面 · 中文 · 聊天 · 任务卡 · 进行中"
+  },
+  {
+   "id": "288:6586",
+   "name": "browser-ui/桌面 · 中文 · 聊天 · 任务卡 · 等你处理"
+  },
+  {
+   "id": "288:6679",
+   "name": "browser-ui/桌面 · 中文 · 聊天 · 任务卡 · 你在控制"
+  },
+  {
+   "id": "288:6814",
+   "name": "browser-ui/桌面 · 中文 · 聊天 · 任务卡 · 停止后（本地补丁）"
+  },
+  {
+   "id": "288:6943",
+   "name": "browser-ui/桌面 · 中文 · 聊天 · 任务卡 · 已完成"
+  },
+  {
+   "id": "288:7073",
+   "name": "browser-ui/桌面 · 中文 · 聊天 · 卡片滚出可视区 · 运行中横幅"
+  },
+  {
+   "id": "288:7161",
+   "name": "browser-ui/桌面 · 中文 · 聊天 · 运行中横幅 · 需要你处理"
+  },
+  {
+   "id": "288:7249",
+   "name": "browser-ui/桌面 · 中文 · 聊天 · 运行中横幅 · 多个任务"
+  },
+  {
+   "id": "288:7337",
+   "name": "browser-ui/桌面 · 中文 · 查看器 · 只看"
+  },
+  {
+   "id": "288:7460",
+   "name": "browser-ui/桌面 · 中文 · 查看器 · 等你处理"
+  },
+  {
+   "id": "288:7545",
+   "name": "browser-ui/桌面 · 中文 · 查看器 · 你在控制"
+  },
+  {
+   "id": "288:7672",
+   "name": "browser-ui/桌面 · 中文 · 查看器 · 连接已断开"
+  },
+  {
+   "id": "288:7799",
+   "name": "browser-ui/桌面 · 中文 · 查看器 · 没有实时画面"
+  },
+  {
+   "id": "288:7922",
+   "name": "browser-ui/桌面 · 中文 · 查看器 · 任务已结束"
+  },
+  {
+   "id": "288:8045",
+   "name": "browser-ui/桌面 · 中文 · 浏览器列表 · 多窗口"
+  },
+  {
+   "id": "288:8291",
+   "name": "browser-ui/桌面 · 中文 · 浏览器列表 · 行尾菜单"
+  },
+  {
+   "id": "288:8540",
+   "name": "browser-ui/桌面 · 中文 · 浏览器列表 · 空态"
+  },
+  {
+   "id": "288:8615",
+   "name": "browser-ui/桌面 · English · 聊天 · 任务卡 · 进行中"
+  },
+  {
+   "id": "288:8749",
+   "name": "browser-ui/桌面 · English · 聊天 · 任务卡 · 等你处理"
+  },
+  {
+   "id": "288:8842",
+   "name": "browser-ui/桌面 · English · 聊天 · 任务卡 · 已完成"
+  },
+  {
+   "id": "288:8972",
+   "name": "browser-ui/桌面 · English · 聊天 · 运行中横幅 · 需要你处理"
+  },
+  {
+   "id": "288:9060",
+   "name": "browser-ui/桌面 · English · 查看器 · 只看"
+  },
+  {
+   "id": "288:9183",
+   "name": "browser-ui/桌面 · English · 查看器 · 你在控制"
+  },
+  {
+   "id": "288:9310",
+   "name": "browser-ui/桌面 · English · 浏览器列表 · 多窗口"
+  },
+  {
+   "id": "288:9556",
+   "name": "browser-ui/桌面 · English · 浏览器列表 · 空态"
+  }
+ ]
+}

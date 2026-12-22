@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 手机节点：通知命令（node/NotificationCommands.kt）的文案 -->
+<resources>
+    <string name="nd_notif_access">通知使用权</string>
+    <string name="nd_notif_need_access">手机还没给 Familiar 开「通知使用权」，读不到也操作不了通知。请用户在 Familiar 的 设置 &gt; 权限 里打开「通知使用权」（会跳到系统设置），打开后再试。</string>
+</resources>

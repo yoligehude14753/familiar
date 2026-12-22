@@ -1,0 +1,20 @@
+{
+  "package": "scene-video-engineer-requirements",
+  "status": "blocked",
+  "required_before_execution": [
+    "An owner-approved, authorized architecture baseline, requirement change, and applicable performance thresholds with stable revisions or dates",
+    "The actual structured input/output format and the semantics used to distinguish candidate constraints from confirmed requirements",
+    "The owner-named architecture constraint checker, its supported command or API, and the approved execution location",
+    "A minimal real case with independently reviewable expected differences, explicit units and versions, and an unresolved conflict that must remain non-binding"
+  ],
+  "required_before_public_demo": [
+    "A redistributable, de-identified engineering fixture with verified license and expected results",
+    "A successful current-version Familiar run against that fixture and a matching actual-run recording",
+    "Independent review of source traceability, conflict handling, unit/version coverage, and output permissions"
+  ],
+  "not_requested_or_performed": [
+    "No fictional engineering inputs or expected results were created",
+    "No private narrative video or derived media was copied",
+    "No Familiar deployment, remote write, or external integration was attempted"
+  ]
+}

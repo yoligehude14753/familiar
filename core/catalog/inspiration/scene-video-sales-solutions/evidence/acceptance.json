@@ -1,0 +1,151 @@
+{
+  "catalog_id": "scene-video-sales-solutions",
+  "executions": [
+    {
+      "kind": "core_test_suite",
+      "command": "~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/.venv/bin/python -I -m pytest -q ~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/tests/test_inspiration_productivity_a_017.py ~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/tests/test_inspiration_productivity_b_273.py ~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/tests/test_inspiration_productivity_scope_xianyu_listing.py ~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/tests/test_inspiration_productivity_scene_video_sales_solutions.py",
+      "exit_code": 0,
+      "stdout": "7 passed in 3.88s. The scene-video tests checked the blocked research gate and CLI interface only."
+    },
+    {
+      "kind": "retrieval_entry_help",
+      "command": "~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/.venv/bin/python -I ~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration/scene-video-sales-solutions/scripts/match_solutions.py --help",
+      "exit_code": 0,
+      "stdout": "Verified by the package test that requirements and solution-root arguments are explicit. No business input was provided or matched."
+    }
+  ],
+  "passed_checks": [
+    "research gate remains blocked",
+    "no invented fixture or story-video input",
+    "no network client imports",
+    "retrieval output cannot assert a recommendation"
+  ],
+  "blockers": [
+    "No authorized customer requirements document",
+    "No approved read-only historical solution corpus",
+    "No Familiar document engine or verified connector",
+    "Synthetic fixture requires user confirmation",
+    "No matching run or real recording"
+  ],
+  "unverified": [
+    "PDF/DOCX extraction",
+    "page-stable citations",
+    "hard-constraint classification",
+    "no-match behavior against a reviewed fixture"
+  ],
+  "run_id": null,
+  "media": {
+    "status": "missing",
+    "recording": null
+  },
+  "independent_review": {
+    "date": "2026-11-04",
+    "result": "blocked",
+    "commands": [
+      {
+        "command": "python3 -I ~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration/scene-video-sales-solutions/scripts/match_solutions.py --help",
+        "exit_code": 0,
+        "result": "requirements/solutions/output interface shown; no customer requirement or corpus used"
+      },
+      {
+        "command": "env PYTHONDONTWRITEBYTECODE=1 ~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/.venv/bin/python -I -m pytest -p no:cacheprovider -q ~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/tests/test_inspiration_productivity_a_017.py ~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/tests/test_inspiration_productivity_scope_xianyu_listing.py ~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/tests/test_inspiration_productivity_b_273.py ~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/tests/test_inspiration_productivity_scene_video_sales_solutions.py",
+        "exit_code": 0,
+        "result": "9 passed in 5.76s"
+      },
+      {
+        "command": "python3 -I -c 'import sys;sys.path.insert(0,\"~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/src\");from pathlib import Path;from pam.skills import Skills;from pam import yamlish;root=Path(\"~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration\");ids=(\"a-017\",\"scope-xianyu-listing\",\"b-273\",\"scene-video-sales-solutions\");results={i:Skills.validate(yamlish.loads((root/i/\"skill.yaml\").read_text()),(root/i/\"SKILL.md\").read_text()) for i in ids};print(results);assert not any(results.values())'",
+        "exit_code": 0,
+        "result": "all four returned []"
+      }
+    ],
+    "finding_fixed": "The read-only retriever could write --out into the approved corpus or overwrite the requirements file. It now rejects both destinations before parsing or writing; regression test confirms no output is created and the requirements file remains unchanged.",
+    "blockers": [
+      "No authorized customer requirement document",
+      "No approved, readable, page-stable solution library",
+      "No verified read-only connector or Familiar document engine",
+      "No fixture-backed accuracy test, Familiar run, or real recording"
+    ],
+    "unverified": [
+      "Candidate retrieval behavior on approved business inputs",
+      "Satisfied/partial/unsatisfied/unknown classification",
+      "Page-level citations and hard-constraint no-match behavior"
+    ],
+    "license_review": "Only package-authored code is present; no local scenario source code was copied. Scenario video, generated screenplay frames, OCR, mockups, people and audio are not licensed workflow inputs and were not copied."
+  },
+  "catalog_v1_migration": {
+    "contract": "proto/CONTRACT.md 内容包schema冻结v1（2026-11-04读取）",
+    "source_records": [
+      "references/source-review.json",
+      "references/work-contract.json",
+      "evidence/acceptance.json"
+    ],
+    "previous_publish_state": "blocked",
+    "previous_skill_ref": "customer_solution_matcher",
+    "result_publish_state": "blocked",
+    "inspiration_run_id": null,
+    "inspiration_verified": false,
+    "media": null,
+    "fixture_selection": "null_no_trustworthy_frozen_task_fixture",
+    "public_policy": "仅REA上游MIT源码文件标public:true；可对外的本地素材未明确公开下载范围，保守标public:false。",
+    "duration_policy": "estimated_seconds=0为未估计标记，不声称实测零耗时。",
+    "acceptance_result": "仅只读边界、CLI和不覆盖输入的测试；无授权需求/方案库，短语候选不能当语义匹配验收。",
+    "legacy_catalog_metadata": {
+      "prerequisites": [
+        {
+          "type": "connection",
+          "required": true,
+          "description": "已核准的只读历史方案库访问连接，当前未确认"
+        },
+        {
+          "type": "material",
+          "required": true,
+          "description": "去标识且获准使用的客户需求原件及机器可读方案记录"
+        },
+        {
+          "type": "runtime",
+          "required": true,
+          "description": "文档解析、需求约束提取、只读检索及页/段证据引用，尚未在 Familiar 验证"
+        },
+        {
+          "type": "device",
+          "required": false,
+          "description": "获准方案库可访问的工作设备"
+        }
+      ],
+      "source_code_license": {
+        "status": "no upstream adapter source copied",
+        "scenario_source": "Local project source license not established; do not redistribute",
+        "scope": "The package-authored retrieval script has no external source dependency"
+      },
+      "fixture": {
+        "prompt": null,
+        "files": [],
+        "expected": "No fixture-backed matching claim is available until an authorized customer requirement and solution corpus are supplied.",
+        "source_license": "No business fixture authorized or present.",
+        "asset_license": "The private sales video and storyboard/mockup assets are separate from code; redistribution/person rights are unverified.",
+        "status": "blocked_missing_requirements_and_solution_library"
+      },
+      "media": {
+        "status": "missing",
+        "blockers": [
+          "The film is scenario reference only",
+          "No real Familiar matching run or corresponding recording"
+        ]
+      }
+    },
+    "validation": {
+      "frozen_core_catalog_validate": [],
+      "skills_validate": "included in frozen validator; passed",
+      "frozen_display_name_match": true,
+      "top_level_keys": [
+        "schema_version",
+        "entry",
+        "prerequisites",
+        "fixture",
+        "media",
+        "evidence"
+      ],
+      "checked_packages": 20
+    }
+  }
+}

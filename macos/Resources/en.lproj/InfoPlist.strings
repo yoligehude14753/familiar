@@ -1,0 +1,14 @@
+"NSAppleEventsUsageDescription" = "Familiar Global can use other apps to get things done for you.";
+"NSLocalNetworkUsageDescription" = "Familiar Global connects to your own Familiar server over your local network.";
+"NSDesktopFolderUsageDescription" = "Familiar Global needs to read and write files on your Desktop to carry out what you ask.";
+"NSDocumentsFolderUsageDescription" = "Familiar Global needs to read and write files in Documents to carry out what you ask.";
+"NSDownloadsFolderUsageDescription" = "Familiar Global needs to read and write files in Downloads to carry out what you ask.";
+"NSLocationUsageDescription" = "Familiar Global can use this Mac's location to answer questions about what's nearby.";
+"NSLocationWhenInUseUsageDescription" = "Familiar Global can use this Mac's location to answer questions about what's nearby.";
+"NSMicrophoneUsageDescription" = "For voice input, Familiar Global listens through the microphone.";
+"NSSpeechRecognitionUsageDescription" = "Voice input turns what you say into text.";
+"NSCalendarsUsageDescription" = "Familiar Global reads your calendar to understand what's coming up and help you prepare, and you can turn it off in Settings › Data sources.";
+"NSCalendarsFullAccessUsageDescription" = "Familiar Global reads your calendar to understand what's coming up and help you prepare, and you can turn it off in Settings › Data sources.";
+"NSRemindersUsageDescription" = "Familiar Global reads your reminders to understand your to-dos and help you follow up, and you can turn it off in Settings › Data sources.";
+"NSRemindersFullAccessUsageDescription" = "Familiar Global reads your reminders to understand your to-dos and help you follow up, and you can turn it off in Settings › Data sources.";
+"NSContactsUsageDescription" = "Familiar Global reads your contacts to recognize the people mentioned in your mail, messages and events, and you can turn it off in Settings › Data sources.";

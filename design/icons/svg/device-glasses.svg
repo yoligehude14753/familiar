@@ -1,0 +1,9 @@
+<!-- Familiar 自绘：设置「设备」（Muse 用手机加眼镜表示已连的设备）：左侧竖立手机，右下一副眼镜 -->
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+  <rect width="9" height="15" x="3" y="2" rx="1.5" />
+  <path d="M7.5 14h.01" />
+  <circle cx="11" cy="19" r="2.5" />
+  <circle cx="19" cy="19" r="2.5" />
+  <path d="M13.5 19c.5-.7 2.5-.7 3 0" />
+  <path d="M21.5 18.5 20.6 15" />
+</svg>

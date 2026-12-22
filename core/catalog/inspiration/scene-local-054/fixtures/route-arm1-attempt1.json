@@ -1,0 +1,7 @@
+{
+  "requestedModel": "runway-gen3-turbo",
+  "resolvedModel": "runway-gen3-turbo",
+  "reason": "Direct model match in catalog, no fallback required",
+  "recordedAt": "2024-11-04T10:30:00Z",
+  "catalogHash": "d1e9459b1cf0265ed4230f7cac74a7554699cd559181cc4676ea160302cdbd9d"
+}

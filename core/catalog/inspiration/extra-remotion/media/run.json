@@ -1,0 +1,150 @@
+{
+  "catalog_id": "extra-remotion",
+  "run_id": "insrun_f16172a3a162",
+  "session_id": "ses_5940959cfab6",
+  "status": "succeeded",
+  "error": "产物已生成，尚未按 fixture.acceptance 验收",
+  "outputs": [
+    {
+      "artifact_id": "art_85f3866e2e0c",
+      "title": "a 2",
+      "kind": "png",
+      "created_at": 1793818860480,
+      "file": {
+        "name": "a_2.png",
+        "ext": "png",
+        "mime": "image/png",
+        "size": 50915,
+        "mtime": 1793818849588,
+        "url": "/v1/artifacts/art_85f3866e2e0c/file",
+        "viewer": "image"
+      }
+    },
+    {
+      "artifact_id": "art_0a98cdaa0d58",
+      "title": "a 3",
+      "kind": "png",
+      "created_at": 1793818860491,
+      "file": {
+        "name": "a_3.png",
+        "ext": "png",
+        "mime": "image/png",
+        "size": 88932,
+        "mtime": 1793818849588,
+        "url": "/v1/artifacts/art_0a98cdaa0d58/file",
+        "viewer": "image"
+      }
+    },
+    {
+      "artifact_id": "art_0dc2f7ce616b",
+      "title": "a 4",
+      "kind": "png",
+      "created_at": 1793818860494,
+      "file": {
+        "name": "a_4.png",
+        "ext": "png",
+        "mime": "image/png",
+        "size": 175062,
+        "mtime": 1793818849606,
+        "url": "/v1/artifacts/art_0dc2f7ce616b/file",
+        "viewer": "image"
+      }
+    },
+    {
+      "artifact_id": "art_2b4fdf88dfb9",
+      "title": "b last",
+      "kind": "png",
+      "created_at": 1793818860497,
+      "file": {
+        "name": "b_last.png",
+        "ext": "png",
+        "mime": "image/png",
+        "size": 173757,
+        "mtime": 1793818849715,
+        "url": "/v1/artifacts/art_2b4fdf88dfb9/file",
+        "viewer": "image"
+      }
+    },
+    {
+      "artifact_id": "art_c31221d2f88a",
+      "title": "props running 2026",
+      "kind": "json",
+      "created_at": 1793819240991,
+      "file": {
+        "name": "props-running-2026.json",
+        "ext": "json",
+        "mime": "application/json",
+        "size": 1154,
+        "mtime": 1793818369940,
+        "url": "/v1/artifacts/art_c31221d2f88a/file",
+        "viewer": ""
+      }
+    },
+    {
+      "artifact_id": "art_54b971bbb7e1",
+      "title": "props running 2026 dec edit",
+      "kind": "json",
+      "created_at": 1793819240993,
+      "file": {
+        "name": "props-running-2026-dec-edit.json",
+        "ext": "json",
+        "mime": "application/json",
+        "size": 1154,
+        "mtime": 1793818370312,
+        "url": "/v1/artifacts/art_54b971bbb7e1/file",
+        "viewer": ""
+      }
+    },
+    {
+      "artifact_id": "art_1832e514f680",
+      "title": "running 2026",
+      "kind": "mp4",
+      "created_at": 1793819240995,
+      "file": {
+        "name": "running-2026.mp4",
+        "ext": "mp4",
+        "mime": "video/mp4",
+        "size": 505535,
+        "mtime": 1793818483909,
+        "url": "/v1/artifacts/art_1832e514f680/file",
+        "viewer": ""
+      }
+    },
+    {
+      "artifact_id": "art_af080cc43e33",
+      "title": "running 2026 dec edit",
+      "kind": "mp4",
+      "created_at": 1793819240999,
+      "file": {
+        "name": "running-2026-dec-edit.mp4",
+        "ext": "mp4",
+        "mime": "video/mp4",
+        "size": 541504,
+        "mtime": 1793818634805,
+        "url": "/v1/artifacts/art_af080cc43e33/file",
+        "viewer": ""
+      }
+    }
+  ],
+  "elapsed_seconds": 1194,
+  "recorded_at": "2026-11-05T03:07:26+0800",
+  "recording_kind": "actual_run",
+  "video": "demo.mp4",
+  "model": [
+    "qwen3.8-flash-next-gyro-gyro-s"
+  ],
+  "gif": "demo.gif",
+  "poster": "poster.png",
+  "edit": {
+    "segments_seconds": [
+      [
+        0.0,
+        1198.5
+      ]
+    ],
+    "kept_seconds": 1198.5,
+    "gif_speedup": 239.7,
+    "gif_bytes": 533986,
+    "edit": "只剪掉模型处理中的静止等待段，画面未改动"
+  }
+}

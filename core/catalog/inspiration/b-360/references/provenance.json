@@ -1,0 +1,31 @@
+{
+  "downloads": [
+    {
+      "url": "https://reprap.org/wiki/NEMA_17_Stepper_motor",
+      "retrieved": "2026-11-04",
+      "sha256": "ff3682d2a504bc3ccf4c8b63054931eb89189114c5b4a0886ff91699e9ce66a0",
+      "license": "GNU Free Documentation License (page footer)",
+      "used": "faceplate 1.7 inch = 43.18 mm fact",
+      "copied": false
+    },
+    {
+      "url": "https://raw.githubusercontent.com/nophead/NopSCADlib/00ec2898c0a2cdebd446f0175671b633d5ae7d5f/vitamins/stepper_motors.scad",
+      "commit": "00ec2898c0a2cdebd446f0175671b633d5ae7d5f",
+      "sha256": "372b116c9e423339aeb3f03c22be6bb24ad6eddb7bf32e8319e7cf651fd67197",
+      "license": "GPL-3.0 (gh api license spdx)",
+      "used": "NEMA17_40 row: side 42.3, boss radius 11, hole spacing 31, thread 3",
+      "copied": false
+    }
+  ],
+  "handling": "each file downloaded into a fresh empty temp dir, read as text with python3 -I, then deleted. Only numeric facts were transcribed into fixtures/nema17-mount-plate.json.",
+  "derived_choices": {
+    "pilot clearance 22.5": "boss diameter 22 + 0.5",
+    "screw clearance 3.4": "M3 normal clearance",
+    "frame holes 5.5 at +-24": "M5 normal clearance, chosen layout",
+    "plate 60x60x5": "chosen to exceed 42.3 face"
+  },
+  "ephemeral_envs": [
+    "uv run --no-project --python 3.12 --with build123d==0.10.0 --with ocp_gordon==0.1.17 --with ezdxf==1.4.2",
+    "uv run --no-project --python 3.12 --with ezdxf==1.4.2 --with matplotlib==3.9.2 (readback render)"
+  ]
+}

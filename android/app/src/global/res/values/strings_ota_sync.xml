@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Keeping the app up to date (docs/design/ota-sync.md): ready-to-install notification, waiting for Wi-Fi, out-of-date hints -->
+<resources>
+    <string name="ch_update">App updates</string>
+    <string name="ch_update_desc">Once, when a new version has downloaded and is waiting for you to install it</string>
+    <string name="ota_notif_title">The new version is ready</string>
+    <string name="ota_notif_body_fmt">I\'ve downloaded %1$s. Tap to install it.</string>
+    <string name="update_download_now">Download now</string>
+    <string name="update_behind_fmt">This phone isn\'t on the latest version yet. The latest is %1$s.</string>
+    <string name="update_wait_wifi_fmt">This phone isn\'t on the latest version yet. The latest is %1$s (about %2$s). I\'ll download it in the background on Wi-Fi, or you can download it now with mobile data.</string>
+    <string name="update_wait_wifi_nosize_fmt">This phone isn\'t on the latest version yet. The latest is %1$s. I\'ll download it in the background on Wi-Fi, or you can download it now with mobile data.</string>
+    <string name="dev_behind">Not the latest version</string>
+    <string name="dev_behind_latest_fmt">Not the latest version (latest is %1$s)</string>
+    <string name="ota_rejected_title">Not installed: the system refused</string>
+    <string name="ota_rejected_body">This phone refused the install. The new version has downloaded. You can try again, or download the installer in your browser and open it to install. Your chats and permissions are kept.</string>
+    <string name="ota_open_browser">Download in browser</string>
+    <string name="ota_view_hint">If tapping Install update doesn\'t bring up the install screen, download the installer in your browser and open it to install.</string>
+    <string name="ota_rejected_ok">OK</string>
+    <string name="ota_retry">Try again</string>
+    <string name="ota_cancelled">Not installed: you cancelled. Tap Install update whenever you want to install it.</string>
+    <string name="ota_link_copied">I couldn\'t open a browser. The download link is copied. Paste it into a browser to download.</string>
+</resources>

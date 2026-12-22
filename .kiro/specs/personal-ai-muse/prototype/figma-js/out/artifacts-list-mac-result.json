@@ -1,0 +1,74 @@
+{
+ "page": "1 macOS",
+ "nav": true,
+ "old": [
+  "M9 产物（已由 artifacts-list/ 取代） 35:2"
+ ],
+ "sortRemoved": [],
+ "frames": [
+  {
+   "id": "283:23596",
+   "name": "artifacts-list/桌面 · 中文 · 列表（默认）"
+  },
+  {
+   "id": "283:23814",
+   "name": "artifacts-list/桌面 · 中文 · 网格（缩略图 / 类型色块）"
+  },
+  {
+   "id": "283:24003",
+   "name": "artifacts-list/桌面 · 中文 · 搜索 + 筛选 + 计数"
+  },
+  {
+   "id": "283:24120",
+   "name": "artifacts-list/桌面 · 中文 · ⋯ 菜单展开"
+  },
+  {
+   "id": "283:24349",
+   "name": "artifacts-list/桌面 · 中文 · 删除确认"
+  },
+  {
+   "id": "283:24574",
+   "name": "artifacts-list/桌面 · 中文 · 空态"
+  },
+  {
+   "id": "283:24640",
+   "name": "artifacts-list/桌面 · 中文 · 无结果"
+  },
+  {
+   "id": "283:24739",
+   "name": "artifacts-list/桌面 · 中文 · 加载失败"
+  },
+  {
+   "id": "283:24811",
+   "name": "artifacts-list/桌面 · English · 列表（默认）"
+  },
+  {
+   "id": "283:25029",
+   "name": "artifacts-list/桌面 · English · 网格（缩略图 / 类型色块）"
+  },
+  {
+   "id": "283:25218",
+   "name": "artifacts-list/桌面 · English · 搜索 + 筛选 + 计数"
+  },
+  {
+   "id": "283:25335",
+   "name": "artifacts-list/桌面 · English · ⋯ 菜单展开"
+  },
+  {
+   "id": "283:25564",
+   "name": "artifacts-list/桌面 · English · 删除确认"
+  },
+  {
+   "id": "283:25789",
+   "name": "artifacts-list/桌面 · English · 空态"
+  },
+  {
+   "id": "283:25855",
+   "name": "artifacts-list/桌面 · English · 无结果"
+  },
+  {
+   "id": "283:25954",
+   "name": "artifacts-list/桌面 · English · 加载失败"
+  }
+ ]
+}

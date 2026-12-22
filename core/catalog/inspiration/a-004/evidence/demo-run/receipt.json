@@ -1,0 +1,20 @@
+{
+ "catalog_id": "a-004",
+ "run_id": "insrun_f2a7139b444c",
+ "session_id": "ses_d2f5831ad1fb",
+ "status": "succeeded",
+ "error": null,
+ "outputs": [
+  "商机诊断结果",
+  "商机诊断报告"
+ ],
+ "acceptance_exit": 0,
+ "acceptance": "[PASS] Output directory exists\n[PASS] At least one output file | Found 1 JSON, 1 MD\n[PASS] Found diagnostic JSON output | art_6f79e6a2c1f6-商机诊断结果.json\n[PASS] Contains risk/stagnant list | Found 10 items\n[PASS] Risks include opportunity ID or evidence references\n[PASS] Forecast field exists\n[PASS] Closed Lost opportunities excluded from forecast\n[PASS] Contains next actions/recommendations\n[PASS] References opportunity IDs from input | Found 10 references\n[PASS] Includes timestamp or follow-up references\n\n============================================================\nResults: 10/10 checks passed",
+ "seconds": 831,
+ "core_data_dir": "/tmp/pam-insp-a-004",
+ "model": "qwen3.8-flash-next-gyro-gyro-s",
+ "media": {
+  "duration_s": 584.4,
+  "gif_speed": 14.61
+ }
+}

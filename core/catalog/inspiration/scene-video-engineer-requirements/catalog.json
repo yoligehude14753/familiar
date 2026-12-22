@@ -1,0 +1,150 @@
+{
+ "schema_version": 1,
+ "entry": {
+  "id": "scene-video-engineer-requirements",
+  "version": "1.0.0",
+  "name": "芯片需求管理台",
+  "summary": "整理架构需求变更与可计算约束，保留原文依据并标出待确认项",
+  "market_category": "多模态",
+  "tags": [
+   "芯片架构",
+   "需求变更",
+   "约束追溯"
+  ],
+  "icon": "list-checks",
+  "skill_ref": "inspiration_scene_video_engineer_requirements",
+  "source": [
+   {
+    "url": "https://github.com/YosysHQ/picorv32/commit/31588b871e0258f28a6daa5a34a6ad53ab11f267",
+    "license": "ISC"
+   }
+  ],
+  "publish_state": "published"
+ },
+ "prerequisites": [
+  {
+   "id": "architecture_requirements",
+   "type": "material",
+   "required": true,
+   "description": "获准使用的现有架构基线与需求变更两个版本的原始材料",
+   "accepts": [
+    ".md",
+    ".txt"
+   ],
+   "setup": "提供具备稳定版本或提交号的两版原始文件，并确认适用范围与使用权限"
+  },
+  {
+   "id": "performance_thresholds",
+   "type": "material",
+   "required": true,
+   "description": "由负责人声明的性能阈值与单位",
+   "accepts": [
+    ".json"
+   ],
+   "setup": "提供带 revision 的阈值文件，每条写明指标、对象、方向、数值和单位"
+  },
+  {
+   "id": "design_configuration",
+   "type": "material",
+   "required": true,
+   "description": "与需求描述对照的综合配置源码",
+   "accepts": [
+    ".v",
+    ".txt"
+   ],
+   "setup": "提供综合脚本实际使用的顶层配置文件"
+  },
+  {
+   "id": "engineering_workspace",
+   "type": "runtime",
+   "required": true,
+   "description": "运行需求差异与约束检查脚本的 Python 3",
+   "command": "python3",
+   "setup": "安装 Python 3.10 或更新版本"
+  }
+ ],
+ "fixture": {
+  "id": "picorv32-readme-vivado-2017-3",
+  "version": "2026-11-04",
+  "prompt": "PicoRV32 上游提交 31588b87 把 README 的评估结果从 Vivado 2017.2 更新到 2017.3，逐项列出变化并保留原文行号，按阈值文件重新判断每条约束，标出需求描述与综合配置不一致的地方。",
+  "files": [
+   {
+    "path": "fixtures/picorv32-README-d9d52200.md",
+    "prerequisite_id": "architecture_requirements",
+    "source": "https://github.com/YosysHQ/picorv32/blob/d9d5220071ee290e588126b06ac2cb94ce59392c/README.md",
+    "license": "ISC License, Copyright (C) 2015-2021 Claire Xenia Wolf, see fixtures/PICORV32-LICENSE.txt",
+    "public": true
+   },
+   {
+    "path": "fixtures/picorv32-README-31588b87.md",
+    "prerequisite_id": "architecture_requirements",
+    "source": "https://github.com/YosysHQ/picorv32/blob/31588b871e0258f28a6daa5a34a6ad53ab11f267/README.md",
+    "license": "ISC License, Copyright (C) 2015-2021 Claire Xenia Wolf, see fixtures/PICORV32-LICENSE.txt",
+    "public": true
+   },
+   {
+    "path": "fixtures/thresholds.json",
+    "prerequisite_id": "performance_thresholds",
+    "source": "package author, demo thresholds 2026-11-04",
+    "license": "用户授权内部与公开demo使用 (2026-11-04), package-authored",
+    "public": true
+   },
+   {
+    "path": "fixtures/expected-result.json",
+    "prerequisite_id": "performance_thresholds",
+    "source": "package author, manual reading of the upstream patch",
+    "license": "用户授权内部与公开demo使用 (2026-11-04), package-authored",
+    "public": true
+   },
+   {
+    "path": "fixtures/synth_area_top.v",
+    "prerequisite_id": "design_configuration",
+    "source": "https://github.com/YosysHQ/picorv32/blob/ef203c2b0a3fb793280f5114941416c425c5b461/scripts/vivado/synth_area_top.v (last changed 2016-04-12, same content at 31588b87)",
+    "license": "ISC License, Copyright (C) 2015-2021 Claire Xenia Wolf, see fixtures/PICORV32-LICENSE.txt",
+    "public": true
+   },
+   {
+    "path": "fixtures/PICORV32-LICENSE.txt",
+    "prerequisite_id": "design_configuration",
+    "source": "https://github.com/YosysHQ/picorv32/blob/ef203c2b0a3fb793280f5114941416c425c5b461/COPYING",
+    "license": "ISC License, Copyright (C) 2015-2021 Claire Xenia Wolf, see fixtures/PICORV32-LICENSE.txt",
+    "public": true
+   }
+  ],
+  "expected": [
+   "共 16 处变化，含工具版本、6 行时序和 3 个 LUT 数",
+   "R1 与 R4 由不满足变为满足，R2 与 R3 由满足变为不满足，R5 不变",
+   "每个 MHz 值与 1000 除以周期取整一致",
+   "PicoRV32 (large) 的 DIV 列为未解决冲突，不升级为硬约束"
+  ],
+  "acceptance": "python3 -I scripts/diff_requirements.py 按 fixture 参数运行退出码 0，结果与 fixtures/expected-result.json 一致",
+  "restrictions": [
+   "阈值是演示用，不是上游要求",
+   "只解析 README 的评估章节",
+   "不替代综合工具，本地没有重新综合"
+  ],
+  "estimated_seconds": 2,
+  "cost_note": "本地 Python 文本解析，无网络与付费调用"
+ },
+ "media": {
+  "gif": "media/demo.gif",
+  "poster": "media/poster.png",
+  "source_video": "media/demo.mp4",
+  "run_id": "insrun_b322fcf349e8",
+  "recorded_at": "2026-11-04T20:08:29+08:00",
+  "recording_kind": "actual_run",
+  "public": true
+ },
+ "evidence": {
+  "run_id": "insrun_b322fcf349e8",
+  "verified": true,
+  "license_verified": true,
+  "acceptance_result": "逐项核对通过：Familiar 会话内运行 diff_requirements.py 生成 requirements-diff.json；独立比对 fixtures/expected-result.json：16 处变化一致（工具版本 1、时序 6 个器件各 2 项、面积 3 行），R1–R5 阈值转换为 fail->pass、pass->fail、pass->fail、fail->pass、pass->pass 完全一致，一致性问题 0 个，未解决冲突仅 PicoRV32 (large):DIV；每条变化都带 README 原文行号",
+  "run_record": "media/run.json",
+  "verified_at": "2026-11-04T20:13:10+08:00",
+  "model": [
+   "qwen3.8-flash-next-gyro-gyro-s"
+  ],
+  "execution": "隔离 Familiar Core（本分支源码，模型 qwen3.8-flash-next-gyro-gyro-s 经 heyi Qwen 直连隧道），inspiration.demo.run → agent 回合 → inspiration.demo.verify"
+ }
+}

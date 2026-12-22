@@ -1,0 +1,22 @@
+01	default-assistant/Android · 中文 · 设置 / 第二组 / 设为默认助手行	294:4169
+02	default-assistant/Android · 中文 · 设置 / 第二组 / 默认助手行（已是默认）	294:4208
+03	default-assistant/Android · 中文 · 默认助手 / 子页	294:4247
+04	default-assistant/Android · 中文 · 快速对话 / 空	294:4268
+05	default-assistant/Android · 中文 · 快速对话 / 输入中	294:4290
+06	default-assistant/Android · 中文 · 快速对话 / 回复中	294:4312
+07	default-assistant/Android · 中文 · 快速对话 / 回复含卡片	294:4341
+08	default-assistant/Android · 中文 · 快速对话 / 离线	294:4372
+09	default-assistant/Android · 中文 · 快速对话 / 主要聊天忙	294:4397
+10	default-assistant/Android · 中文 · 快速对话 / 旁聊中（开关开）	294:4421
+11	default-assistant/Android · English · 设置 / 第二组 / 设为默认助手行	294:4452
+12	default-assistant/Android · English · 设置 / 第二组 / 默认助手行（已是默认）	294:4491
+13	default-assistant/Android · English · 默认助手 / 子页	294:4530
+14	default-assistant/Android · English · 快速对话 / 空	294:4551
+15	default-assistant/Android · English · 快速对话 / 输入中	294:4573
+16	default-assistant/Android · English · 快速对话 / 回复中	294:4595
+17	default-assistant/Android · English · 快速对话 / 回复含卡片	294:4624
+18	default-assistant/Android · English · 快速对话 / 离线	294:4655
+19	default-assistant/Android · English · 快速对话 / 主要聊天忙	294:4680
+20	default-assistant/Android · English · 快速对话 / 旁聊中（开关开）	294:4704
+21	default-assistant/桌面 · 中文 · 设置 / 第二组（无默认助手行）	294:4736
+22	default-assistant/桌面 · English · 设置 / 第二组（无默认助手行）	294:4825

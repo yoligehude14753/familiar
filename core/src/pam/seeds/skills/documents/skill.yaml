@@ -1,0 +1,11 @@
+name: documents
+title: 文档
+description: 读、写、改文档、PDF、表格、演示文稿时用，讲怎么选格式、核对内容和版式、交付成文件卡。
+category: Work and knowledge
+include_in_prompt: true
+builtin: true
+# 技能页给用户看的文案（memory-ui；第一人称，agent 不读）
+ui_title_zh: 文档
+ui_title_en: Documents
+ui_summary_zh: 你要读、写、改文档、表格或演示文稿时，我会做好、自己核对一遍再交给你。
+ui_summary_en: When you need a document, spreadsheet or slide deck read, written or edited, I make it, check it and hand it over.

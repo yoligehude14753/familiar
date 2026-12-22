@@ -1,0 +1,10 @@
+{
+  "prompt": "根据买方发现brief制作透明、可编辑的11页销售提案，逐项核对来源、ROI和报价。",
+  "files": [],
+  "expected": ["买方问题与解决方案关联", "有来源的ROI公式", "明确报价范围", "有负责人和日期的下一步"],
+  "source_license": {
+    "code": {"license": "MIT", "url": "https://github.com/FluidForm-ai/fluiddocs-deck-builder/blob/main/LICENSE", "scope": "仅上游项目代码和文档"},
+    "materials": {"status": "unknown", "reason": "本机历史HTML含第三方产品、截图和品牌，未获再分发授权"}
+  },
+  "status": "blocked_no_customer_fixture"
+}

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="bf_working">Working from this understanding</string>
+    <string name="bf_working_yours">Working from your edit</string>
+    <string name="bf_adjust">Adjust</string>
+    <string name="bf_show">Show details</string>
+    <string name="bf_hide">Hide details</string>
+    <string name="bf_deliverables">Deliverables</string>
+    <string name="bf_acceptance">Done when</string>
+    <string name="bf_constraints">Constraints</string>
+    <string name="bf_assumptions">Not specified, so I\'m assuming</string>
+    <string name="bf_default">Default</string>
+    <string name="bf_question">Want to check</string>
+    <string name="bf_goal">Goal</string>
+    <string name="bf_note">Anything to add</string>
+    <string name="bf_note_hint">e.g. Don\'t change existing APIs</string>
+    <string name="bf_redo_hint">I\'ll stop the current work and redo it this way</string>
+    <string name="bf_cancel">Cancel</string>
+    <string name="bf_redo">Redo this way</string>
+    <string name="bf_sending">Sending…</string>
+    <string name="bf_redo_local_fmt">Redo with this understanding: %1$s</string>
+    <string name="bf_failed">Couldn\'t update it. Try again</string>
+</resources>

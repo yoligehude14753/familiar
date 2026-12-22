@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "product": "Apple AirPods Pro 3",
+  "part_number": "MFHP4CH/A",
+  "official_url": "https://www.apple.com.cn/shop/buy-airpods/airpods-pro-3",
+  "keyword": "AirPods Pro 3",
+  "must_include": ["AirPods Pro 3"],
+  "exclude": ["华强北", "二手", "官翻"],
+  "max_age_days": 7,
+  "max_posts": 6
+}

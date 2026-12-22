@@ -1,0 +1,7 @@
+{
+  "requestedModel": "luma-ray",
+  "resolvedModel": "luma-ray",
+  "reason": "Direct model match in catalog, no fallback required",
+  "recordedAt": "2024-11-04T10:31:00Z",
+  "catalogHash": "d282403cd5c16e5d92d97cd66bc5d2feacf1cda134a50e8bbc3ed081c1d03f66"
+}

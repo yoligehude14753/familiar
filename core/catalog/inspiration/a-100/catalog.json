@@ -1,0 +1,66 @@
+{
+ "schema_version": 1,
+ "entry": {
+  "id": "a-100",
+  "version": "1.0.0",
+  "name": "错题巩固教练",
+  "summary": "同类变式练习及答案解析",
+  "market_category": "知识工作",
+  "tags": [
+   "知识整理与学习"
+  ],
+  "icon": "book-open",
+  "skill_ref": "mistake_practice_coach",
+  "source": [
+   {
+    "url": "https://api.skillhub.cn/user_6d79eef2/k12-smart-teacher",
+    "license": "unknown"
+   },
+   {
+    "url": "https://api.skillhub.cn/showapi/showapi-error-question-intelligent-analysis",
+    "license": "unknown"
+   },
+   {
+    "url": "references/historical-sources.json",
+    "license": "unknown"
+   }
+  ],
+  "publish_state": "showcase"
+ },
+ "prerequisites": [
+  {
+   "id": "task_materials",
+   "type": "material",
+   "required": true,
+   "description": "错题、薄弱知识点和题目难度",
+   "accepts": [],
+   "setup": "提供本项工作需要的已授权原始材料；文件格式与最少内容见 references/work-contract.md"
+  },
+  {
+   "id": "familiar_agent",
+   "type": "runtime",
+   "required": true,
+   "description": "Familiar 现有Agent执行与文件读写能力；未在当前 Familiar 端验证。依赖说明：题目生成模型；答案验算；PDF/Word排版与渲染",
+   "command": "pam",
+   "setup": "使用集成本灵感库的Core版本；执行通过本包SKILL.md，不直接安装或执行包脚本。"
+  }
+ ],
+ "fixture": null,
+ "media": {
+  "gif": "media/demo.gif",
+  "poster": "media/poster.png",
+  "icon": "media/icon.gif",
+  "source_video": "media/demo.mp4",
+  "run_id": null,
+  "recorded_at": "2026-11-01T11:51:54+00:00",
+  "recording_kind": "illustrative",
+  "public": true
+ },
+ "evidence": {
+  "run_id": null,
+  "verified": false,
+  "license_verified": false,
+  "acceptance_result": "blocked：尚未完成本版本 Familiar 实际运行、第二套材料泛化、来源与资产公开许可核查及对应实录。逐项具体缺项及已执行轻量检查见 references/authoring-evidence.json 与独立复核记录。",
+  "authoring_record": "references/authoring-evidence.json"
+ }
+}

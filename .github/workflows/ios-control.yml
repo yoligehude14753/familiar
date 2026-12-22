@@ -1,0 +1,125 @@
+name: ios-control
+
+# iPhone 操控版（FamiliarControl，侧载）：Apple Distribution 签名 + Ad Hoc 描述文件，只有登记过的 iPhone 能装。
+# 和 ios.yml 一样跑在 GitHub 的 macOS runner 上（本机 Mac runner 没有 Xcode）。
+#   手动运行                 → 可选先登记一台 iPhone（UDID + 名字，会顺带重新生成描述文件），再出 ipa
+#   tag ios-<版本号>          → 仓库变量 IOS_CONTROL_ENABLED=1 时跟着标准版一起出（开发者后台建好 App ID 和描述文件之前别开）
+# 产物：artifact familiar-ios-control（FamiliarControl.ipa + ios-control.json）。
+# 传到下载站：本机 ops/ios_control_publish.sh --apply 下载这个 artifact 放进服务器的 ~/.pam/dist/，
+# 下载页「iPhone 操控版」的安装链接就有了（/v1/app/manifest?platform=ios&channel=control）。
+
+on:
+  push:
+    tags: ['ios-*']
+  workflow_dispatch:
+    inputs:
+      register_udid:
+        description: '先登记这台 iPhone 的 UDID（可空）'
+        required: false
+        default: ''
+      register_name:
+        description: '这台 iPhone 叫什么（可空）'
+        required: false
+        default: ''
+      refresh_profiles:
+        description: '重新生成 Ad Hoc 描述文件（新登记过设备时勾上）'
+        type: boolean
+        required: false
+        default: false
+
+concurrency:
+  group: ios-control-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  control:
+    name: archive · ad hoc
+    if: github.event_name == 'workflow_dispatch' || vars.IOS_CONTROL_ENABLED == '1'
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
+        with:
+          xcode-version: latest-stable
+
+      # 和 ios.yml 同一套：tag ios-<显示版本号> 的附注 build=N 是发版的 build 号，没有就按 HEAD 提交时间推导
+      - name: Version and build number
+        run: |
+          full="$(tr -d '[:space:]' < VERSION)"
+          build=$(( ($(git log -1 --format=%ct) - 1767225600) / 60 ))
+          if [[ "$GITHUB_REF" == refs/tags/ios-* ]]; then
+            v="${GITHUB_REF#refs/tags/ios-}"
+            [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] && full="$v"
+            git fetch -q --force origin "+$GITHUB_REF:$GITHUB_REF" || true
+            b="$(git for-each-ref --format='%(contents)' "$GITHUB_REF" | sed -n 's/^build=\([0-9][0-9]*\)$/\1/p' | head -1)"
+            [[ -n "$b" ]] && build="$b"
+          fi
+          echo "DISPLAY_VERSION=$full" >> "$GITHUB_ENV"
+          echo "VERSION_NAME=$(cut -d. -f1-3 <<<"$full")" >> "$GITHUB_ENV"
+          echo "BUILD_NUMBER=$build" >> "$GITHUB_ENV"
+          echo "iPhone 操控版 $full ($(cut -d. -f1-3 <<<"$full") / $build)"
+
+      - name: Generate the Xcode project
+        working-directory: ios
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      # 接通层的 Rust launcher 静态库，操控版链接它（ios/FamiliarControl/Link/README.md）
+      - name: Control link (Rust launcher)
+        run: bash ios/scripts/control_link.sh
+
+      - name: Archive (Ad Hoc)
+        working-directory: ios
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          IOS_DIST_P12_BASE64: ${{ secrets.IOS_DIST_P12_BASE64 }}
+          IOS_DIST_P12_PASSWORD: ${{ secrets.IOS_DIST_P12_PASSWORD }}
+          CONTROL_REGISTER_UDID: ${{ inputs.register_udid }}
+          CONTROL_REGISTER_NAME: ${{ inputs.register_name }}
+          CONTROL_REFRESH_PROFILES: ${{ inputs.refresh_profiles && '1' || '' }}
+          FASTLANE_SKIP_UPDATE_CHECK: "1"
+          FASTLANE_HIDE_CHANGELOG: "1"
+        run: fastlane control
+
+      # 包里要有内嵌的扩展和描述文件；清单格式同 core/src/pam/entry/gateway.py IOS_CONTROL_MANIFEST
+      - name: Check the ipa and write ios-control.json
+        working-directory: ios/build
+        run: |
+          set -euo pipefail
+          mv FamiliarControl.ipa ios-control.ipa
+          unzip -l ios-control.ipa | grep -q 'Payload/FamiliarControl.app/PlugIns/FamiliarTunnel.appex/' || { echo "::error::FamiliarTunnel.appex missing"; exit 1; }
+          unzip -l ios-control.ipa | grep -q 'Payload/FamiliarControl.app/embedded.mobileprovision' || { echo "::error::embedded.mobileprovision missing"; exit 1; }
+          python3 - <<'EOF'
+          import hashlib, json, os
+          f = "ios-control.ipa"
+          json.dump({"version": os.environ["DISPLAY_VERSION"], "build": int(os.environ["BUILD_NUMBER"]), "file": f,
+                     "sha256": hashlib.sha256(open(f, "rb").read()).hexdigest(), "size": os.path.getsize(f), "notes": ""},
+                    open("ios-control.json", "w"), ensure_ascii=False)
+          EOF
+          cat ios-control.json
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: familiar-ios-control
+          path: |
+            ios/build/ios-control.ipa
+            ios/build/ios-control.json
+          retention-days: 30
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: familiar-ios-control-logs
+          path: ~/Library/Logs/gym/*.log
+          retention-days: 14
+          if-no-files-found: ignore

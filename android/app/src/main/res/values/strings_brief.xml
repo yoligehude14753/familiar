@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 任务理解条（ui/BriefBar.kt，docs/design/intent.md）；英文在 global/res/values/strings_brief.xml -->
+<resources>
+    <string name="bf_working">正在按这个理解做</string>
+    <string name="bf_working_yours">正在按你改的做</string>
+    <string name="bf_adjust">改一下</string>
+    <string name="bf_show">展开详情</string>
+    <string name="bf_hide">收起详情</string>
+    <string name="bf_deliverables">要交付</string>
+    <string name="bf_acceptance">怎么算做完</string>
+    <string name="bf_constraints">约束</string>
+    <string name="bf_assumptions">没说的，我先这么定</string>
+    <string name="bf_default">默认</string>
+    <string name="bf_question">想跟你确认</string>
+    <string name="bf_goal">目的</string>
+    <string name="bf_note">还要补充</string>
+    <string name="bf_note_hint">比如：别动现有接口</string>
+    <string name="bf_redo_hint">会先停下手上的，再按这个重新来</string>
+    <string name="bf_cancel">取消</string>
+    <string name="bf_redo">按这个重新来</string>
+    <string name="bf_sending">正在发…</string>
+    <string name="bf_redo_local_fmt">按这个理解重新来：%1$s</string>
+    <string name="bf_failed">没改成，再试一次</string>
+</resources>

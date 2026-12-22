@@ -1,0 +1,37 @@
+[
+  {
+    "op": "add_task",
+    "task": {
+      "id": "t-rope",
+      "name": "跳绳",
+      "category": "运动",
+      "target": "300 下",
+      "createdOn": "2026-11-05"
+    }
+  },
+  {
+    "op": "check",
+    "taskId": "t-read",
+    "date": "2026-11-05"
+  },
+  {
+    "op": "check",
+    "taskId": "t-math",
+    "date": "2026-11-05"
+  },
+  {
+    "op": "check",
+    "taskId": "t-stretch",
+    "date": "2026-11-05"
+  },
+  {
+    "op": "check",
+    "taskId": "t-rope",
+    "date": "2026-11-05"
+  },
+  {
+    "op": "check",
+    "taskId": "t-math",
+    "date": "2026-11-03"
+  }
+]

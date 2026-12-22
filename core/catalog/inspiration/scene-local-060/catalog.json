@@ -1,0 +1,84 @@
+{
+  "schema_version": 1,
+  "entry": {
+    "id": "scene-local-060",
+    "version": "1.0.0",
+    "name": "模型服务稳定性检测器",
+    "summary": "稳定性测试结果与适用限制",
+    "market_category": "知识工作",
+    "tags": [
+      "模型服务",
+      "稳定性"
+    ],
+    "icon": "activity",
+    "skill_ref": "model_service_stability_checker",
+    "source": [
+      {
+        "url": "https://www.gutenberg.org/ebooks/1342",
+        "license": "Public domain in the USA (Project Gutenberg)"
+      }
+    ],
+    "publish_state": "published"
+  },
+  "prerequisites": [
+    {
+      "id": "passage",
+      "type": "material",
+      "required": true,
+      "description": "用于构造固定样本的公开文本（UTF-8 纯文本）",
+      "accepts": [
+        ".txt"
+      ],
+      "setup": "上传公开许可文本"
+    },
+    {
+      "id": "python",
+      "type": "runtime",
+      "required": true,
+      "description": "Python 3.10 或更新版本，且能访问获授权的 OpenAI 兼容端点（本演示为本机 heyi Qwen 隧道 http://127.0.0.1:18792/v1）",
+      "command": "python3",
+      "setup": "配置 Python 运行环境"
+    }
+  ],
+  "fixture": {
+    "id": "pp-ch1-12-tier512",
+    "version": "1",
+    "prompt": "用技能包脚本实测本机模型服务稳定性（只测 512 档）。附件 pride-and-prejudice-ch1-12.txt 是公开文本。步骤：1) 先 curl -s -m 30 http://127.0.0.1:18792/v1/models 确认服务在线；访问失败就原样记录错误并停止，不要编造结果。2) 后台运行（单个请求可能需几十秒，整批约 23 次串行请求）：python3 -I <技能包>/scripts/record_trace.py --url http://127.0.0.1:18792/v1 --model qwen3.8-flash-next-gyro-gyro-s --text-file <附件路径> --service-id heyi-qwen-tunnel-18792 --tier-id 512 --target-tokens 512 --output scene-local-060-trace.json （输出文件必须不存在；脚本自带最多 3 次校准和 5×4 串行正式请求、零重试、失败即停，不要自己重试或改参数）。等它结束。3) python3 -I <技能包>/scripts/analyze_stability.py --input scene-local-060-trace.json --output scene-local-060-report.json --markdown scene-local-060-report.md 。4) 用中文简述：档位 attempted/succeeded/failed、基础设施错误、校准次数与 prompt_tokens、正式 prompt/completion token 范围、延迟 median/p95/max、state，并说明校准不计入正式分母、稳定性不代表回答质量。5) 最后必须用 artifact 发布工具逐个显式保存这 3 个文件为产物，文件名保持 scene-local-060-trace.json、scene-local-060-report.json、scene-local-060-report.md，避免与其他会话同名覆盖。",
+    "files": [
+      {
+        "path": "fixtures/pride-and-prejudice-ch1-12.txt",
+        "prerequisite_id": "passage",
+        "source": "https://www.gutenberg.org/cache/epub/1342/pg1342.txt 第 I–XII 章（含来源说明首行）",
+        "license": "Public domain in the USA (Project Gutenberg)",
+        "public": true
+      }
+    ],
+    "expected": [
+      "scene-local-060-trace.json：1–3 条校准 + 最多 20 条正式请求的真实逐请求记录，零重试、串行",
+      "scene-local-060-report.json/.md：由 analyze_stability.py 生成，512 档 attempted/succeeded/failed、token 范围、延迟 median/p95/max 与 state"
+    ],
+    "acceptance": "trace 由 record_trace.py 对本次真实请求生成且 model_id/service_id 与本机隧道一致；用 analyze_stability.py 对产物 trace 独立重算的报告与产物报告一致；正式分母为真实 attempted（目标 20），校准次数单独计数；失败请求留在分母中；不得编造或补齐请求。",
+    "restrictions": [
+      "只请求 http://127.0.0.1:18792/v1，不访问其他服务",
+      "不重启或修改模型服务",
+      "不自动重试，不并发"
+    ],
+    "estimated_seconds": 900,
+    "cost_note": "本机模型服务最多 23 次非流式请求（每次最多 64 completion token），外加一次对话模型调用"
+  },
+  "media": {
+    "gif": "media/demo.gif",
+    "poster": "media/poster.png",
+    "source_video": "media/demo.mp4",
+    "run_id": "insrun_76e5a2c6a3a0",
+    "recorded_at": "2026-11-04T15:18:39+00:00",
+    "recording_kind": "actual_run",
+    "public": true
+  },
+  "evidence": {
+    "run_id": "insrun_76e5a2c6a3a0",
+    "verified": true,
+    "license_verified": true,
+    "acceptance_result": "独立复核通过：轨迹在本会话内由 record_trace.py 实测记录（recorded_at 2026-11-04T15:09:49Z 落在会话期间），样本为本次附件 upl_a299831a82d3（sha256 56140c16…与夹具一致）。共 22 次串行、零重试、全部 HTTP 200 且有最终内容：校准 2 次（prompt_tokens 588→516，进入 512±5%），正式 512 档 20/20/0，基础设施错误 0。延迟 median 2843.5 ms、p95 7901 ms、max 9578 ms，completion tokens 12–43。用 analyze_stability.py 独立重算，JSON 与 Markdown 报告都与产物完全一致，state=passed。模型 qwen3.8-flash-next-gyro-gyro-s，经 heyi Qwen 隧道 127.0.0.1:18792。"
+  }
+}

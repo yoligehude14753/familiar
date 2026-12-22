@@ -1,0 +1,1537 @@
+{
+  "place": "北京南站",
+  "pickup_time": "2026-11-13 10:00",
+  "return_time": "2026-11-15 10:00",
+  "rental_days": 2,
+  "rental_hours": 48.0,
+  "candidates": [
+    {
+      "store": "北京南站服务点",
+      "distance": "367m",
+      "distance_m": 367.0,
+      "hours": "00:00-24:00",
+      "model": "2022雪佛兰科鲁泽",
+      "desc": "1.5自动京牌 | 三厢5座",
+      "daily_price": "128",
+      "rent_total": "256",
+      "self_service": true
+    },
+    {
+      "store": "草桥地铁站服务点",
+      "distance": "3.2km",
+      "distance_m": 3202.0,
+      "hours": "08:00-21:00",
+      "model": "2022雪佛兰科鲁泽",
+      "desc": "1.5自动京牌 | 三厢5座",
+      "daily_price": "128",
+      "rent_total": "256",
+      "self_service": true
+    },
+    {
+      "store": "北京南站服务点",
+      "distance": "367m",
+      "distance_m": 367.0,
+      "hours": "00:00-24:00",
+      "model": "雪佛兰科鲁泽",
+      "desc": "1.5自动京牌 | 三厢5座",
+      "daily_price": "138",
+      "rent_total": "276",
+      "self_service": true
+    },
+    {
+      "store": "草桥地铁站服务点",
+      "distance": "3.2km",
+      "distance_m": 3202.0,
+      "hours": "08:00-21:00",
+      "model": "雪佛兰科鲁泽",
+      "desc": "1.5自动京牌 | 三厢5座",
+      "daily_price": "138",
+      "rent_total": "276",
+      "self_service": true
+    },
+    {
+      "store": "公益西桥地铁站服务点",
+      "distance": "3.3km",
+      "distance_m": 3300.0,
+      "hours": "08:00-21:00",
+      "model": "雪佛兰科鲁泽",
+      "desc": "1.5自动京牌 | 三厢5座",
+      "daily_price": "138",
+      "rent_total": "276",
+      "self_service": true
+    },
+    {
+      "store": "北京南站服务点",
+      "distance": "367m",
+      "distance_m": 367.0,
+      "hours": "00:00-24:00",
+      "model": "大众捷达VS7",
+      "desc": "1.4T自动京牌 | SUV5座",
+      "daily_price": "148",
+      "rent_total": "296",
+      "self_service": true
+    },
+    {
+      "store": "北京南站服务点",
+      "distance": "367m",
+      "distance_m": 367.0,
+      "hours": "00:00-24:00",
+      "model": "大众朗逸",
+      "desc": "1.5自动京牌 | 三厢5座",
+      "daily_price": "148",
+      "rent_total": "296",
+      "self_service": true
+    },
+    {
+      "store": "北京南站服务点",
+      "distance": "367m",
+      "distance_m": 367.0,
+      "hours": "00:00-24:00",
+      "model": "大众朗逸新锐",
+      "desc": "1.5自动京牌 | 三厢5座",
+      "daily_price": "148",
+      "rent_total": "296",
+      "self_service": true
+    },
+    {
+      "store": "北京南站服务点",
+      "distance": "367m",
+      "distance_m": 367.0,
+      "hours": "00:00-24:00",
+      "model": "大众途铠",
+      "desc": "1.5自动京牌 | SUV5座",
+      "daily_price": "148",
+      "rent_total": "296",
+      "self_service": true
+    },
+    {
+      "store": "北京南站服务点",
+      "distance": "367m",
+      "distance_m": 367.0,
+      "hours": "00:00-24:00",
+      "model": "日产劲客",
+      "desc": "1.5自动京牌 | SUV5座",
+      "daily_price": "148",
+      "rent_total": "296",
+      "self_service": true
+    },
+    {
+      "store": "草桥地铁站服务点",
+      "distance": "3.2km",
+      "distance_m": 3202.0,
+      "hours": "08:00-21:00",
+      "model": "大众朗逸新锐",
+      "desc": "1.5自动京牌 | 三厢5座",
+      "daily_price": "148",
+      "rent_total": "296",
+      "self_service": true
+    },
+    {
+      "store": "草桥地铁站服务点",
+      "distance": "3.2km",
+      "distance_m": 3202.0,
+      "hours": "08:00-21:00",
+      "model": "大众途铠",
+      "desc": "1.5自动京牌 | SUV5座",
+      "daily_price": "148",
+      "rent_total": "296",
+      "self_service": true
+    },
+    {
+      "store": "草桥地铁站服务点",
+      "distance": "3.2km",
+      "distance_m": 3202.0,
+      "hours": "08:00-21:00",
+      "model": "日产劲客",
+      "desc": "1.5自动京牌 | SUV5座",
+      "daily_price": "148",
+      "rent_total": "296",
+      "self_service": true
+    },
+    {
+      "store": "公益西桥地铁站服务点",
+      "distance": "3.3km",
+      "distance_m": 3300.0,
+      "hours": "08:00-21:00",
+      "model": "大众朗逸",
+      "desc": "1.5自动京牌 | 三厢5座",
+      "daily_price": "148",
+      "rent_total": "296",
+      "self_service": true
+    },
+    {
+      "store": "公益西桥地铁站服务点",
+      "distance": "3.3km",
+      "distance_m": 3300.0,
+      "hours": "08:00-21:00",
+      "model": "大众朗逸新锐",
+      "desc": "1.5自动京牌 | 三厢5座",
+      "daily_price": "148",
+      "rent_total": "296",
+      "self_service": true
+    },
+    {
+      "store": "公益西桥地铁站服务点",
+      "distance": "3.3km",
+      "distance_m": 3300.0,
+      "hours": "08:00-21:00",
+      "model": "大众途铠",
+      "desc": "1.5自动京牌 | SUV5座",
+      "daily_price": "148",
+      "rent_total": "296",
+      "self_service": true
+    },
+    {
+      "store": "北京南站服务点",
+      "distance": "367m",
+      "distance_m": 367.0,
+      "hours": "00:00-24:00",
+      "model": "丰田卡罗拉锐放",
+      "desc": "2.0自动京牌 | SUV5座",
+      "daily_price": "158",
+      "rent_total": "316",
+      "self_service": true
+    },
+    {
+      "store": "北京南站服务点",
+      "distance": "367m",
+      "distance_m": 367.0,
+      "hours": "00:00-24:00",
+      "model": "丰田锋兰达",
+      "desc": "2.0自动京牌 | SUV5座",
+      "daily_price": "158",
+      "rent_total": "316",
+      "self_service": true
+    },
+    {
+      "store": "北京南站服务点",
+      "distance": "367m",
+      "distance_m": 367.0,
+      "hours": "00:00-24:00",
+      "model": "比亚迪秦PLUS",
+      "desc": "1.5自动京牌 | 三厢5座",
+      "daily_price": "158",
+      "rent_total": "316",
+      "self_service": true
+    },
+    {
+      "store": "草桥地铁站服务点",
+      "distance": "3.2km",
+      "distance_m": 3202.0,
+      "hours": "08:00-21:00",
+      "model": "丰田卡罗拉锐放",
+      "desc": "2.0自动京牌 | SUV5座",
+      "daily_price": "158",
+      "rent_total": "316",
+      "self_service": true
+    },
+    {
+      "store": "草桥地铁站服务点",
+      "distance": "3.2km",
+      "distance_m": 3202.0,
+      "hours": "08:00-21:00",
+      "model": "比亚迪秦PLUS",
+      "desc": "1.5自动京牌 | 三厢5座",
+      "daily_price": "158",
+      "rent_total": "316",
+      "self_service": true
+    },
+    {
+      "store": "公益西桥地铁站服务点",
+      "distance": "3.3km",
+      "distance_m": 3300.0,
+      "hours": "08:00-21:00",
+      "model": "比亚迪秦PLUS",
+      "desc": "1.5自动京牌 | 三厢5座",
+      "daily_price": "158",
+      "rent_total": "316",
+      "self_service": true
+    },
+    {
+      "store": "珠市口地铁站自助点",
+      "distance": "3.36km",
+      "distance_m": 3357.0,
+      "hours": "09:00-19:00",
+      "model": "雪佛兰科鲁泽",
+      "desc": "1.5自动京牌 | 三厢5座",
+      "daily_price": "158",
+      "rent_total": "316",
+      "self_service": true
+    },
+    {
+      "store": "北京南站服务点",
+      "distance": "367m",
+      "distance_m": 367.0,
+      "hours": "00:00-24:00",
+      "model": "大众宝来",
+      "desc": "1.2T自动京牌 | 三厢5座",
+      "daily_price": "168",
+      "rent_total": "336",
+      "self_service": true
+    },
+    {
+      "store": "北京南站服务点",
+      "distance": "367m",
+      "distance_m": 367.0,
+      "hours": "00:00-24:00",
+      "model": "大众帕萨特",
+      "desc": "1.4T自动京牌 | 三厢5座",
+      "daily_price": "168",
+      "rent_total": "336",
+      "self_service": true
+    },
+    {
+      "store": "北京南站服务点",
+      "distance": "367m",
+      "distance_m": 367.0,
+      "hours": "00:00-24:00",
+      "model": "大众途岳",
+      "desc": "1.5T自动京牌 | SUV5座",
+      "daily_price": "168",
+      "rent_total": "336",
+      "self_service": true
+    },
+    {
+      "store": "北京南站服务点",
+      "distance": "367m",
+      "distance_m": 367.0,
+      "hours": "00:00-24:00",
+      "model": "大众途岳新锐",
+      "desc": "1.5自动京牌 | SUV5座",
+      "daily_price": "168",
+      "rent_total": "336",
+      "self_service": true
+    },
+    {
+      "store": "北京南站服务点",
+      "distance": "367m",
+      "distance_m": 367.0,
+      "hours": "00:00-24:00",
+      "model": "日产天籁",
+      "desc": "2.0自动京牌 | 三厢5座",
+      "daily_price": "168",
+      "rent_total": "336",
+      "self_service": true
+    },
+    {
+      "store": "北京南站服务点",
+      "distance": "367m",
+      "distance_m": 367.0,
+      "hours": "00:00-24:00",
+      "model": "比亚迪宋Pro新能源",
+      "desc": "1.5自动京牌 | SUV5座",
+      "daily_price": "168",
+      "rent_total": "336",
+      "self_service": true
+    },
+    {
+      "store": "北京南站服务点",
+      "distance": "367m",
+      "distance_m": 367.0,
+      "hours": "00:00-24:00",
+      "model": "领克01",
+      "desc": "2.0T自动京牌 | SUV5座",
+      "daily_price": "168",
+      "rent_total": "336",
+      "self_service": true
+    },
+    {
+      "store": "海户屯地铁站自助点",
+      "distance": "2.51km",
+      "distance_m": 2509.0,
+      "hours": "09:00-19:00",
+      "model": "大众朗逸新锐",
+      "desc": "1.5自动京牌 | 三厢5座",
+      "daily_price": "168",
+      "rent_total": "336",
+      "self_service": true
+    },
+    {
+      "store": "草桥地铁站服务点",
+      "distance": "3.2km",
+      "distance_m": 3202.0,
+      "hours": "08:00-21:00",
+      "model": "吉利银河星耀6",
+      "desc": "1.5自动京牌 | 三厢5座",
+      "daily_price": "168",
+      "rent_total": "336",
+      "self_service": true
+    },
+    {
+      "store": "草桥地铁站服务点",
+      "distance": "3.2km",
+      "distance_m": 3202.0,
+      "hours": "08:00-21:00",
+      "model": "大众帕萨特",
+      "desc": "1.4T自动京牌 | 三厢5座",
+      "daily_price": "168",
+      "rent_total": "336",
+      "self_service": true
+    },
+    {
+      "store": "草桥地铁站服务点",
+      "distance": "3.2km",
+      "distance_m": 3202.0,
+      "hours": "08:00-21:00",
+      "model": "大众途岳",
+      "desc": "1.5T自动京牌 | SUV5座",
+      "daily_price": "168",
+      "rent_total": "336",
+      "self_service": true
+    },
+    {
+      "store": "草桥地铁站服务点",
+      "distance": "3.2km",
+      "distance_m": 3202.0,
+      "hours": "08:00-21:00",
+      "model": "日产天籁",
+      "desc": "2.0自动京牌 | 三厢5座",
+      "daily_price": "168",
+      "rent_total": "336",
+      "self_service": true
+    },
+    {
+      "store": "公益西桥地铁站服务点",
+      "distance": "3.3km",
+      "distance_m": 3300.0,
+      "hours": "08:00-21:00",
+      "model": "大众帕萨特",
+      "desc": "1.4T自动京牌 | 三厢5座",
+      "daily_price": "168",
+      "rent_total": "336",
+      "self_service": true
+    },
+    {
+      "store": "公益西桥地铁站服务点",
+      "distance": "3.3km",
+      "distance_m": 3300.0,
+      "hours": "08:00-21:00",
+      "model": "比亚迪宋Pro新能源",
+      "desc": "1.5自动京牌 | SUV5座",
+      "daily_price": "168",
+      "rent_total": "336",
+      "self_service": true
+    },
+    {
+      "store": "公益西桥地铁站服务点",
+      "distance": "3.3km",
+      "distance_m": 3300.0,
+      "hours": "08:00-21:00",
+      "model": "领克01",
+      "desc": "2.0T自动京牌 | SUV5座",
+      "daily_price": "168",
+      "rent_total": "336",
+      "self_service": true
+    },
+    {
+      "store": "公益西桥地铁站服务点",
+      "distance": "3.3km",
+      "distance_m": 3300.0,
+      "hours": "08:00-21:00",
+      "model": "领克03",
+      "desc": "1.5T自动京牌 | 三厢5座",
+      "daily_price": "168",
+      "rent_total": "336",
+      "self_service": true
+    },
+    {
+      "store": "北京南站服务点",
+      "distance": "367m",
+      "distance_m": 367.0,
+      "hours": "00:00-24:00",
+      "model": "丰田凯美瑞",
+      "desc": "2.0自动京牌 | 三厢5座",
+      "daily_price": "178",
+      "rent_total": "356",
+      "self_service": true
+    },
+    {
+      "store": "海户屯地铁站自助点",
+      "distance": "2.51km",
+      "distance_m": 2509.0,
+      "hours": "09:00-19:00",
+      "model": "比亚迪秦PLUS",
+      "desc": "1.5自动京牌 | 三厢5座",
+      "daily_price": "178",
+      "rent_total": "356",
+      "self_service": true
+    },
+    {
+      "store": "草桥地铁站服务点",
+      "distance": "3.2km",
+      "distance_m": 3202.0,
+      "hours": "08:00-21:00",
+      "model": "丰田凯美瑞",
+      "desc": "2.0自动京牌 | 三厢5座",
+      "daily_price": "178",
+      "rent_total": "356",
+      "self_service": true
+    },
+    {
+      "store": "北京南站服务点",
+      "distance": "367m",
+      "distance_m": 367.0,
+      "hours": "00:00-24:00",
+      "model": "大众探岳",
+      "desc": "1.5T自动京牌 | SUV5座",
+      "daily_price": "188",
+      "rent_total": "376",
+      "self_service": true
+    },
+    {
+      "store": "北京南站服务点",
+      "distance": "367m",
+      "distance_m": 367.0,
+      "hours": "00:00-24:00",
+      "model": "大众迈腾",
+      "desc": "1.4T自动京牌 | 三厢5座",
+      "daily_price": "188",
+      "rent_total": "376",
+      "self_service": true
+    },
+    {
+      "store": "北京南站服务点",
+      "distance": "367m",
+      "distance_m": 367.0,
+      "hours": "00:00-24:00",
+      "model": "大众途观L",
+      "desc": "1.5T自动京牌 | SUV5座",
+      "daily_price": "188",
+      "rent_total": "376",
+      "self_service": true
+    },
+    {
+      "store": "北京南站服务点",
+      "distance": "367m",
+      "distance_m": 367.0,
+      "hours": "00:00-24:00",
+      "model": "比亚迪海狮05",
+      "desc": "1.5自动京牌 | SUV5座",
+      "daily_price": "188",
+      "rent_total": "376",
+      "self_service": true
+    },
+    {
+      "store": "北京南站服务点",
+      "distance": "367m",
+      "distance_m": 367.0,
+      "hours": "00:00-24:00",
+      "model": "比亚迪海豹06",
+      "desc": "1.5自动京牌 | 三厢5座",
+      "daily_price": "188",
+      "rent_total": "376",
+      "self_service": true
+    },
+    {
+      "store": "北京南站服务点",
+      "distance": "367m",
+      "distance_m": 367.0,
+      "hours": "00:00-24:00",
+      "model": "红旗H5",
+      "desc": "1.5T自动京牌 | 三厢5座",
+      "daily_price": "188",
+      "rent_total": "376",
+      "self_service": true
+    },
+    {
+      "store": "草桥地铁站服务点",
+      "distance": "3.2km",
+      "distance_m": 3202.0,
+      "hours": "08:00-21:00",
+      "model": "丰田凌放",
+      "desc": "2.0自动京牌 | SUV5座",
+      "daily_price": "188",
+      "rent_total": "376",
+      "self_service": true
+    },
+    {
+      "store": "草桥地铁站服务点",
+      "distance": "3.2km",
+      "distance_m": 3202.0,
+      "hours": "08:00-21:00",
+      "model": "大众探岳",
+      "desc": "1.5T自动京牌 | SUV5座",
+      "daily_price": "188",
+      "rent_total": "376",
+      "self_service": true
+    },
+    {
+      "store": "草桥地铁站服务点",
+      "distance": "3.2km",
+      "distance_m": 3202.0,
+      "hours": "08:00-21:00",
+      "model": "大众迈腾",
+      "desc": "1.4T自动京牌 | 三厢5座",
+      "daily_price": "188",
+      "rent_total": "376",
+      "self_service": true
+    },
+    {
+      "store": "草桥地铁站服务点",
+      "distance": "3.2km",
+      "distance_m": 3202.0,
+      "hours": "08:00-21:00",
+      "model": "大众途观L",
+      "desc": "2.0T自动京牌 | SUV5座",
+      "daily_price": "188",
+      "rent_total": "376",
+      "self_service": true
+    },
+    {
+      "store": "草桥地铁站服务点",
+      "distance": "3.2km",
+      "distance_m": 3202.0,
+      "hours": "08:00-21:00",
+      "model": "大众途观L",
+      "desc": "1.5T自动京牌 | SUV5座",
+      "daily_price": "188",
+      "rent_total": "376",
+      "self_service": true
+    },
+    {
+      "store": "草桥地铁站服务点",
+      "distance": "3.2km",
+      "distance_m": 3202.0,
+      "hours": "08:00-21:00",
+      "model": "比亚迪海豹06",
+      "desc": "1.5自动京牌 | 三厢5座",
+      "daily_price": "188",
+      "rent_total": "376",
+      "self_service": true
+    },
+    {
+      "store": "草桥地铁站服务点",
+      "distance": "3.2km",
+      "distance_m": 3202.0,
+      "hours": "08:00-21:00",
+      "model": "红旗H5",
+      "desc": "1.5T自动京牌 | 三厢5座",
+      "daily_price": "188",
+      "rent_total": "376",
+      "self_service": true
+    },
+    {
+      "store": "公益西桥地铁站服务点",
+      "distance": "3.3km",
+      "distance_m": 3300.0,
+      "hours": "08:00-21:00",
+      "model": "大众探岳",
+      "desc": "1.5T自动京牌 | SUV5座",
+      "daily_price": "188",
+      "rent_total": "376",
+      "self_service": true
+    },
+    {
+      "store": "公益西桥地铁站服务点",
+      "distance": "3.3km",
+      "distance_m": 3300.0,
+      "hours": "08:00-21:00",
+      "model": "大众迈腾",
+      "desc": "1.4T自动京牌 | 三厢5座",
+      "daily_price": "188",
+      "rent_total": "376",
+      "self_service": true
+    },
+    {
+      "store": "公益西桥地铁站服务点",
+      "distance": "3.3km",
+      "distance_m": 3300.0,
+      "hours": "08:00-21:00",
+      "model": "大众途观L",
+      "desc": "2.0T自动京牌 | SUV5座",
+      "daily_price": "188",
+      "rent_total": "376",
+      "self_service": true
+    },
+    {
+      "store": "公益西桥地铁站服务点",
+      "distance": "3.3km",
+      "distance_m": 3300.0,
+      "hours": "08:00-21:00",
+      "model": "大众途观L",
+      "desc": "1.5T自动京牌 | SUV5座",
+      "daily_price": "188",
+      "rent_total": "376",
+      "self_service": true
+    },
+    {
+      "store": "公益西桥地铁站服务点",
+      "distance": "3.3km",
+      "distance_m": 3300.0,
+      "hours": "08:00-21:00",
+      "model": "宝马3系",
+      "desc": "2.0T自动京牌 | 三厢5座",
+      "daily_price": "188",
+      "rent_total": "376",
+      "self_service": true
+    },
+    {
+      "store": "北京南站服务点",
+      "distance": "367m",
+      "distance_m": 367.0,
+      "hours": "00:00-24:00",
+      "model": "长安深蓝S07",
+      "desc": "31kWh增程京牌 | SUV5座",
+      "daily_price": "198",
+      "rent_total": "396",
+      "self_service": true
+    },
+    {
+      "store": "草桥地铁站服务点",
+      "distance": "3.2km",
+      "distance_m": 3202.0,
+      "hours": "08:00-21:00",
+      "model": "长安深蓝S07",
+      "desc": "31kWh增程京牌 | SUV5座",
+      "daily_price": "198",
+      "rent_total": "396",
+      "self_service": true
+    },
+    {
+      "store": "公益西桥地铁站服务点",
+      "distance": "3.3km",
+      "distance_m": 3300.0,
+      "hours": "08:00-21:00",
+      "model": "长安深蓝S07",
+      "desc": "31kWh增程京牌 | SUV5座",
+      "daily_price": "198",
+      "rent_total": "396",
+      "self_service": true
+    },
+    {
+      "store": "北京南站服务点",
+      "distance": "367m",
+      "distance_m": 367.0,
+      "hours": "00:00-24:00",
+      "model": "奥迪A4L",
+      "desc": "2.0T自动京牌 | 三厢5座",
+      "daily_price": "208",
+      "rent_total": "416",
+      "self_service": true
+    },
+    {
+      "store": "草桥地铁站服务点",
+      "distance": "3.2km",
+      "distance_m": 3202.0,
+      "hours": "08:00-21:00",
+      "model": "奥迪A4L",
+      "desc": "2.0T自动京牌 | 三厢5座",
+      "daily_price": "208",
+      "rent_total": "416",
+      "self_service": true
+    },
+    {
+      "store": "草桥地铁站服务点",
+      "distance": "3.2km",
+      "distance_m": 3202.0,
+      "hours": "08:00-21:00",
+      "model": "问界M7",
+      "desc": "40kWh增程京牌 | SUV5座",
+      "daily_price": "208",
+      "rent_total": "416",
+      "self_service": true
+    },
+    {
+      "store": "北京南站服务点",
+      "distance": "367m",
+      "distance_m": 367.0,
+      "hours": "00:00-24:00",
+      "model": "北京BJ40",
+      "desc": "2.0T自动京牌 | SUV5座",
+      "daily_price": "218",
+      "rent_total": "436",
+      "self_service": false
+    },
+    {
+      "store": "北京南站服务点",
+      "distance": "367m",
+      "distance_m": 367.0,
+      "hours": "00:00-24:00",
+      "model": "沃尔沃S90",
+      "desc": "2.0T自动京牌 | 三厢5座",
+      "daily_price": "218",
+      "rent_total": "436",
+      "self_service": true
+    },
+    {
+      "store": "草桥地铁站服务点",
+      "distance": "3.2km",
+      "distance_m": 3202.0,
+      "hours": "08:00-21:00",
+      "model": "北京BJ40",
+      "desc": "2.0T自动京牌 | SUV5座",
+      "daily_price": "218",
+      "rent_total": "436",
+      "self_service": false
+    },
+    {
+      "store": "草桥地铁站服务点",
+      "distance": "3.2km",
+      "distance_m": 3202.0,
+      "hours": "08:00-21:00",
+      "model": "沃尔沃S90",
+      "desc": "2.0T自动京牌 | 三厢5座",
+      "daily_price": "218",
+      "rent_total": "436",
+      "self_service": true
+    },
+    {
+      "store": "北京南站服务点",
+      "distance": "367m",
+      "distance_m": 367.0,
+      "hours": "00:00-24:00",
+      "model": "坦克300",
+      "desc": "2.0T自动京牌 | SUV5座",
+      "daily_price": "228",
+      "rent_total": "456",
+      "self_service": true
+    },
+    {
+      "store": "北京南站服务点",
+      "distance": "367m",
+      "distance_m": 367.0,
+      "hours": "00:00-24:00",
+      "model": "尚界H5",
+      "desc": "32kWh增程京牌 | SUV5座",
+      "daily_price": "228",
+      "rent_total": "456",
+      "self_service": true
+    },
+    {
+      "store": "草桥地铁站服务点",
+      "distance": "3.2km",
+      "distance_m": 3202.0,
+      "hours": "08:00-21:00",
+      "model": "坦克300",
+      "desc": "2.0T自动京牌 | SUV5座",
+      "daily_price": "228",
+      "rent_total": "456",
+      "self_service": true
+    },
+    {
+      "store": "公益西桥地铁站服务点",
+      "distance": "3.3km",
+      "distance_m": 3300.0,
+      "hours": "08:00-21:00",
+      "model": "坦克300",
+      "desc": "2.0T自动京牌 | SUV5座",
+      "daily_price": "228",
+      "rent_total": "456",
+      "self_service": true
+    },
+    {
+      "store": "北京南站服务点",
+      "distance": "367m",
+      "distance_m": 367.0,
+      "hours": "00:00-24:00",
+      "model": "吉利银河星耀8",
+      "desc": "1.5自动京牌 | 三厢5座",
+      "daily_price": "248",
+      "rent_total": "496",
+      "self_service": true
+    },
+    {
+      "store": "北京南站服务点",
+      "distance": "367m",
+      "distance_m": 367.0,
+      "hours": "00:00-24:00",
+      "model": "路虎发现运动版",
+      "desc": "2.0T自动京牌 | SUV5座",
+      "daily_price": "248",
+      "rent_total": "496",
+      "self_service": false
+    },
+    {
+      "store": "草桥地铁站服务点",
+      "distance": "3.2km",
+      "distance_m": 3202.0,
+      "hours": "08:00-21:00",
+      "model": "吉利银河星耀8",
+      "desc": "1.5自动京牌 | 三厢5座",
+      "daily_price": "248",
+      "rent_total": "496",
+      "self_service": true
+    },
+    {
+      "store": "草桥地铁站服务点",
+      "distance": "3.2km",
+      "distance_m": 3202.0,
+      "hours": "08:00-21:00",
+      "model": "路虎发现运动版",
+      "desc": "2.0T自动京牌 | SUV5座",
+      "daily_price": "248",
+      "rent_total": "496",
+      "self_service": false
+    },
+    {
+      "store": "北京南站服务点",
+      "distance": "367m",
+      "distance_m": 367.0,
+      "hours": "00:00-24:00",
+      "model": "宝马X3",
+      "desc": "2.0T自动京牌 | SUV5座",
+      "daily_price": "258",
+      "rent_total": "516",
+      "self_service": false
+    },
+    {
+      "store": "北京南站服务点",
+      "distance": "367m",
+      "distance_m": 367.0,
+      "hours": "00:00-24:00",
+      "model": "问界M7",
+      "desc": "38kWh增程京牌 | SUV5座",
+      "daily_price": "258",
+      "rent_total": "516",
+      "self_service": true
+    },
+    {
+      "store": "草桥地铁站服务点",
+      "distance": "3.2km",
+      "distance_m": 3202.0,
+      "hours": "08:00-21:00",
+      "model": "宝马X3",
+      "desc": "2.0T自动京牌 | SUV5座",
+      "daily_price": "258",
+      "rent_total": "516",
+      "self_service": false
+    },
+    {
+      "store": "公益西桥地铁站服务点",
+      "distance": "3.3km",
+      "distance_m": 3300.0,
+      "hours": "08:00-21:00",
+      "model": "宝马X3",
+      "desc": "2.0T自动京牌 | SUV5座",
+      "daily_price": "258",
+      "rent_total": "516",
+      "self_service": false
+    },
+    {
+      "store": "北京南站服务点",
+      "distance": "367m",
+      "distance_m": 367.0,
+      "hours": "00:00-24:00",
+      "model": "大众途昂Pro",
+      "desc": "2.0T自动京牌 | SUV7座",
+      "daily_price": "268",
+      "rent_total": "536",
+      "self_service": true
+    },
+    {
+      "store": "北京南站服务点",
+      "distance": "367m",
+      "distance_m": 367.0,
+      "hours": "00:00-24:00",
+      "model": "奔驰C260L",
+      "desc": "1.5T自动京牌 | 三厢5座",
+      "daily_price": "268",
+      "rent_total": "536",
+      "self_service": false
+    },
+    {
+      "store": "北京南站服务点",
+      "distance": "367m",
+      "distance_m": 367.0,
+      "hours": "00:00-24:00",
+      "model": "小鹏MONAM03",
+      "desc": "51kWh电动京牌 | 三厢5座",
+      "daily_price": "268",
+      "rent_total": "536",
+      "self_service": true
+    },
+    {
+      "store": "北京南站服务点",
+      "distance": "367m",
+      "distance_m": 367.0,
+      "hours": "00:00-24:00",
+      "model": "零跑C16",
+      "desc": "38kWh增程京牌 | SUV6座",
+      "daily_price": "268",
+      "rent_total": "536",
+      "self_service": true
+    },
+    {
+      "store": "草桥地铁站服务点",
+      "distance": "3.2km",
+      "distance_m": 3202.0,
+      "hours": "08:00-21:00",
+      "model": "小鹏MONAM03",
+      "desc": "51kWh电动京牌 | 三厢5座",
+      "daily_price": "268",
+      "rent_total": "536",
+      "self_service": true
+    },
+    {
+      "store": "北京南站服务点",
+      "distance": "367m",
+      "distance_m": 367.0,
+      "hours": "00:00-24:00",
+      "model": "日产N7",
+      "desc": "58kWh电动京牌 | 三厢5座",
+      "daily_price": "283",
+      "rent_total": "566",
+      "self_service": true
+    },
+    {
+      "store": "草桥地铁站服务点",
+      "distance": "3.2km",
+      "distance_m": 3202.0,
+      "hours": "08:00-21:00",
+      "model": "日产N7",
+      "desc": "58kWh电动京牌 | 三厢5座",
+      "daily_price": "283",
+      "rent_total": "566",
+      "self_service": true
+    },
+    {
+      "store": "北京南站服务点",
+      "distance": "367m",
+      "distance_m": 367.0,
+      "hours": "00:00-24:00",
+      "model": "方程豹钛7",
+      "desc": "1.5T自动京牌 | SUV5座",
+      "daily_price": "288",
+      "rent_total": "576",
+      "self_service": true
+    },
+    {
+      "store": "草桥地铁站服务点",
+      "distance": "3.2km",
+      "distance_m": 3202.0,
+      "hours": "08:00-21:00",
+      "model": "宝马5系",
+      "desc": "2.0T自动京牌 | 三厢5座",
+      "daily_price": "288",
+      "rent_total": "576",
+      "self_service": false
+    },
+    {
+      "store": "草桥地铁站服务点",
+      "distance": "3.2km",
+      "distance_m": 3202.0,
+      "hours": "08:00-21:00",
+      "model": "方程豹钛7",
+      "desc": "1.5T自动京牌 | SUV5座",
+      "daily_price": "288",
+      "rent_total": "576",
+      "self_service": true
+    },
+    {
+      "store": "公益西桥地铁站服务点",
+      "distance": "3.3km",
+      "distance_m": 3300.0,
+      "hours": "08:00-21:00",
+      "model": "方程豹钛7",
+      "desc": "1.5T自动京牌 | SUV5座",
+      "daily_price": "288",
+      "rent_total": "576",
+      "self_service": true
+    },
+    {
+      "store": "北京南站服务点",
+      "distance": "367m",
+      "distance_m": 367.0,
+      "hours": "00:00-24:00",
+      "model": "理想L6",
+      "desc": "36kWh增程京牌 | SUV5座",
+      "daily_price": "308",
+      "rent_total": "616",
+      "self_service": true
+    },
+    {
+      "store": "北京南站服务点",
+      "distance": "367m",
+      "distance_m": 367.0,
+      "hours": "00:00-24:00",
+      "model": "腾势Z9GT",
+      "desc": "2.0T自动京牌 | 三厢5座",
+      "daily_price": "318",
+      "rent_total": "636",
+      "self_service": true
+    },
+    {
+      "store": "北京南站服务点",
+      "distance": "367m",
+      "distance_m": 367.0,
+      "hours": "00:00-24:00",
+      "model": "阿维塔06",
+      "desc": "31kWh增程京牌 | 三厢5座",
+      "daily_price": "318",
+      "rent_total": "636",
+      "self_service": true
+    },
+    {
+      "store": "草桥地铁站服务点",
+      "distance": "3.2km",
+      "distance_m": 3202.0,
+      "hours": "08:00-21:00",
+      "model": "腾势Z9GT",
+      "desc": "2.0T自动京牌 | 三厢5座",
+      "daily_price": "318",
+      "rent_total": "636",
+      "self_service": true
+    },
+    {
+      "store": "公益西桥地铁站服务点",
+      "distance": "3.3km",
+      "distance_m": 3300.0,
+      "hours": "08:00-21:00",
+      "model": "腾势Z9GT",
+      "desc": "2.0T自动京牌 | 三厢5座",
+      "daily_price": "318",
+      "rent_total": "636",
+      "self_service": true
+    },
+    {
+      "store": "北京南站服务点",
+      "distance": "367m",
+      "distance_m": 367.0,
+      "hours": "00:00-24:00",
+      "model": "特斯拉ModelY",
+      "desc": "62kWh电动京牌 | SUV5座",
+      "daily_price": "328",
+      "rent_total": "656",
+      "self_service": true
+    },
+    {
+      "store": "北京南站服务点",
+      "distance": "367m",
+      "distance_m": 367.0,
+      "hours": "00:00-24:00",
+      "model": "理想L7",
+      "desc": "42kWh增程京牌 | SUV5座",
+      "daily_price": "328",
+      "rent_total": "656",
+      "self_service": true
+    },
+    {
+      "store": "北京南站服务点",
+      "distance": "367m",
+      "distance_m": 367.0,
+      "hours": "00:00-24:00",
+      "model": "小鹏P7+",
+      "desc": "49kWh增程京牌 | 三厢5座",
+      "daily_price": "338",
+      "rent_total": "676",
+      "self_service": true
+    },
+    {
+      "store": "公益西桥地铁站服务点",
+      "distance": "3.3km",
+      "distance_m": 3300.0,
+      "hours": "08:00-21:00",
+      "model": "小鹏P7+",
+      "desc": "49kWh增程京牌 | 三厢5座",
+      "daily_price": "338",
+      "rent_total": "676",
+      "self_service": true
+    },
+    {
+      "store": "北京南站服务点",
+      "distance": "367m",
+      "distance_m": 367.0,
+      "hours": "00:00-24:00",
+      "model": "奥迪A6L",
+      "desc": "2.0T自动京牌 | 三厢5座",
+      "daily_price": "348",
+      "rent_total": "696",
+      "self_service": true
+    },
+    {
+      "store": "北京南站服务点",
+      "distance": "367m",
+      "distance_m": 367.0,
+      "hours": "00:00-24:00",
+      "model": "特斯拉Model3",
+      "desc": "62kWh电动京牌 | 三厢5座",
+      "daily_price": "348",
+      "rent_total": "696",
+      "self_service": true
+    },
+    {
+      "store": "北京南站服务点",
+      "distance": "367m",
+      "distance_m": 367.0,
+      "hours": "00:00-24:00",
+      "model": "腾势N8L",
+      "desc": "2.0T自动京牌 | SUV6座",
+      "daily_price": "348",
+      "rent_total": "696",
+      "self_service": true
+    },
+    {
+      "store": "公益西桥地铁站服务点",
+      "distance": "3.3km",
+      "distance_m": 3300.0,
+      "hours": "08:00-21:00",
+      "model": "奥迪A6L",
+      "desc": "2.0T自动京牌 | 三厢5座",
+      "daily_price": "348",
+      "rent_total": "696",
+      "self_service": true
+    },
+    {
+      "store": "北京南站服务点",
+      "distance": "367m",
+      "distance_m": 367.0,
+      "hours": "00:00-24:00",
+      "model": "奔驰E260L",
+      "desc": "2.0T自动京牌 | 三厢5座",
+      "daily_price": "358",
+      "rent_total": "716",
+      "self_service": true
+    },
+    {
+      "store": "北京南站服务点",
+      "distance": "367m",
+      "distance_m": 367.0,
+      "hours": "00:00-24:00",
+      "model": "理想L8",
+      "desc": "42kWh增程京牌 | SUV6座",
+      "daily_price": "368",
+      "rent_total": "736",
+      "self_service": true
+    },
+    {
+      "store": "北京南站服务点",
+      "distance": "367m",
+      "distance_m": 367.0,
+      "hours": "00:00-24:00",
+      "model": "理想L8",
+      "desc": "40kWh增程京牌 | SUV6座",
+      "daily_price": "368",
+      "rent_total": "736",
+      "self_service": true
+    },
+    {
+      "store": "公益西桥地铁站服务点",
+      "distance": "3.3km",
+      "distance_m": 3300.0,
+      "hours": "08:00-21:00",
+      "model": "理想L8",
+      "desc": "42kWh增程京牌 | SUV6座",
+      "daily_price": "368",
+      "rent_total": "736",
+      "self_service": true
+    },
+    {
+      "store": "北京南站服务点",
+      "distance": "367m",
+      "distance_m": 367.0,
+      "hours": "00:00-24:00",
+      "model": "大众ID.ERA9X",
+      "desc": "51kWh增程京牌 | SUV6座",
+      "daily_price": "378",
+      "rent_total": "756",
+      "self_service": false
+    },
+    {
+      "store": "公益西桥地铁站服务点",
+      "distance": "3.3km",
+      "distance_m": 3300.0,
+      "hours": "08:00-21:00",
+      "model": "奥迪Q6",
+      "desc": "2.0T自动京牌 | SUV7座",
+      "daily_price": "398",
+      "rent_total": "796",
+      "self_service": true
+    },
+    {
+      "store": "公益西桥地铁站服务点",
+      "distance": "3.3km",
+      "distance_m": 3300.0,
+      "hours": "08:00-21:00",
+      "model": "小米SU7",
+      "desc": "73kWh电动京牌 | 三厢5座",
+      "daily_price": "398",
+      "rent_total": "796",
+      "self_service": true
+    },
+    {
+      "store": "北京南站服务点",
+      "distance": "367m",
+      "distance_m": 367.0,
+      "hours": "00:00-24:00",
+      "model": "小米YU7",
+      "desc": "96kWh电动京牌 | SUV5座",
+      "daily_price": "408",
+      "rent_total": "816",
+      "self_service": true
+    },
+    {
+      "store": "北京南站服务点",
+      "distance": "367m",
+      "distance_m": 367.0,
+      "hours": "00:00-24:00",
+      "model": "奥迪A7L",
+      "desc": "2.0T自动京牌 | 三厢5座",
+      "daily_price": "418",
+      "rent_total": "836",
+      "self_service": false
+    },
+    {
+      "store": "草桥地铁站服务点",
+      "distance": "3.2km",
+      "distance_m": 3202.0,
+      "hours": "08:00-21:00",
+      "model": "奥迪A7L",
+      "desc": "2.0T自动京牌 | 三厢5座",
+      "daily_price": "418",
+      "rent_total": "836",
+      "self_service": false
+    },
+    {
+      "store": "北京南站服务点",
+      "distance": "367m",
+      "distance_m": 367.0,
+      "hours": "00:00-24:00",
+      "model": "岚图泰山",
+      "desc": "1.5T自动京牌 | SUV6座",
+      "daily_price": "448",
+      "rent_total": "896",
+      "self_service": false
+    },
+    {
+      "store": "北京南站服务点",
+      "distance": "367m",
+      "distance_m": 367.0,
+      "hours": "00:00-24:00",
+      "model": "问界M9六座版",
+      "desc": "42kWh增程京牌 | SUV6座",
+      "daily_price": "508",
+      "rent_total": "1016",
+      "self_service": true
+    },
+    {
+      "store": "北京南站服务点",
+      "distance": "367m",
+      "distance_m": 367.0,
+      "hours": "00:00-24:00",
+      "model": "问界M9六座版",
+      "desc": "52kWh增程京牌 | SUV6座",
+      "daily_price": "508",
+      "rent_total": "1016",
+      "self_service": true
+    },
+    {
+      "store": "北京南站服务点",
+      "distance": "367m",
+      "distance_m": 367.0,
+      "hours": "00:00-24:00",
+      "model": "小米SU7Ultra",
+      "desc": "93kWh电动京牌 | 三厢5座",
+      "daily_price": "848",
+      "rent_total": "1696",
+      "self_service": true
+    }
+  ],
+  "cheapest": {
+    "store": "北京南站服务点",
+    "distance": "367m",
+    "distance_m": 367.0,
+    "hours": "00:00-24:00",
+    "model": "2022雪佛兰科鲁泽",
+    "desc": "1.5自动京牌 | 三厢5座",
+    "daily_price": "128",
+    "rent_total": "256",
+    "self_service": true
+  },
+  "cheapest_per_store": [
+    {
+      "store": "北京南站服务点",
+      "distance": "367m",
+      "distance_m": 367.0,
+      "hours": "00:00-24:00",
+      "model": "2022雪佛兰科鲁泽",
+      "desc": "1.5自动京牌 | 三厢5座",
+      "daily_price": "128",
+      "rent_total": "256",
+      "self_service": true
+    },
+    {
+      "store": "海户屯地铁站自助点",
+      "distance": "2.51km",
+      "distance_m": 2509.0,
+      "hours": "09:00-19:00",
+      "model": "大众朗逸新锐",
+      "desc": "1.5自动京牌 | 三厢5座",
+      "daily_price": "168",
+      "rent_total": "336",
+      "self_service": true
+    },
+    {
+      "store": "草桥地铁站服务点",
+      "distance": "3.2km",
+      "distance_m": 3202.0,
+      "hours": "08:00-21:00",
+      "model": "2022雪佛兰科鲁泽",
+      "desc": "1.5自动京牌 | 三厢5座",
+      "daily_price": "128",
+      "rent_total": "256",
+      "self_service": true
+    },
+    {
+      "store": "公益西桥地铁站服务点",
+      "distance": "3.3km",
+      "distance_m": 3300.0,
+      "hours": "08:00-21:00",
+      "model": "雪佛兰科鲁泽",
+      "desc": "1.5自动京牌 | 三厢5座",
+      "daily_price": "138",
+      "rent_total": "276",
+      "self_service": true
+    },
+    {
+      "store": "珠市口地铁站自助点",
+      "distance": "3.36km",
+      "distance_m": 3357.0,
+      "hours": "09:00-19:00",
+      "model": "雪佛兰科鲁泽",
+      "desc": "1.5自动京牌 | 三厢5座",
+      "daily_price": "158",
+      "rent_total": "316",
+      "self_service": true
+    }
+  ],
+  "excluded_count": 24,
+  "excluded": [
+    {
+      "store": "方庄服务点",
+      "reason": "超出距离或门店数"
+    },
+    {
+      "store": "北京西站丽泽商务区希尔顿欢朋酒店自助点",
+      "reason": "超出距离或门店数"
+    },
+    {
+      "store": "丽泽商务区自助点",
+      "reason": "超出距离或门店数"
+    },
+    {
+      "store": "宋家庄汇琴购物中心服务点",
+      "reason": "超出距离或门店数"
+    },
+    {
+      "store": "北京西站服务点",
+      "reason": "超出距离或门店数"
+    },
+    {
+      "store": "北京南站服务点",
+      "model": "大众高尔夫",
+      "reason": "车身类型不符"
+    },
+    {
+      "store": "北京南站服务点",
+      "model": "别克GL8",
+      "reason": "车身类型不符"
+    },
+    {
+      "store": "北京南站服务点",
+      "model": "广汽传祺M8",
+      "reason": "车身类型不符"
+    },
+    {
+      "store": "北京南站服务点",
+      "model": "广汽传祺M8尊享版",
+      "reason": "车身类型不符"
+    },
+    {
+      "store": "北京南站服务点",
+      "model": "荣威iMAX8",
+      "reason": "车身类型不符"
+    },
+    {
+      "store": "北京南站服务点",
+      "model": "广汽传祺M8大师",
+      "reason": "车身类型不符"
+    },
+    {
+      "store": "北京南站服务点",
+      "model": "比亚迪领汇M9",
+      "reason": "车身类型不符"
+    },
+    {
+      "store": "北京南站服务点",
+      "model": "别克GL8新能源",
+      "reason": "车身类型不符"
+    },
+    {
+      "store": "北京南站服务点",
+      "model": "岚图梦想家",
+      "reason": "车身类型不符"
+    },
+    {
+      "store": "北京南站服务点",
+      "model": "腾势D9",
+      "reason": "车身类型不符"
+    },
+    {
+      "store": "北京南站服务点",
+      "model": "小鹏X9",
+      "reason": "车身类型不符"
+    },
+    {
+      "store": "北京南站服务点",
+      "model": "极氪009",
+      "reason": "车身类型不符"
+    },
+    {
+      "store": "草桥地铁站服务点",
+      "model": "大众高尔夫",
+      "reason": "车身类型不符"
+    },
+    {
+      "store": "草桥地铁站服务点",
+      "model": "广汽传祺M8尊享版",
+      "reason": "车身类型不符"
+    },
+    {
+      "store": "草桥地铁站服务点",
+      "model": "广汽传祺M8大师",
+      "reason": "车身类型不符"
+    },
+    {
+      "store": "草桥地铁站服务点",
+      "model": "大众威然",
+      "reason": "车身类型不符"
+    },
+    {
+      "store": "草桥地铁站服务点",
+      "model": "小鹏X9",
+      "reason": "车身类型不符"
+    },
+    {
+      "store": "公益西桥地铁站服务点",
+      "model": "比亚迪领汇M9",
+      "reason": "车身类型不符"
+    },
+    {
+      "store": "公益西桥地铁站服务点",
+      "model": "岚图梦想家",
+      "reason": "车身类型不符"
+    }
+  ],
+  "not_included": "必缴费用包括：车辆租赁费、基础服务费、车辆整备费共三项。",
+  "other_possible_fees": "其他费用包括：上门服务费、跨网点还车费、异地还车费、加油服务费、小时费等。",
+  "ehi_reference": {
+    "company": "一嗨租车",
+    "sources": [
+      "https://www.1hai.cn/Help/HelpContent?menuId=26&isLimitRules=False",
+      "https://www.1hai.cn/Help/HelpContent?menuId=24&isLimitRules=False"
+    ],
+    "observed_at": "2026-11-06T08:04:53.708886+00:00",
+    "rules": {
+      "车辆押金": "车辆押金0元（部分渠道订单以实际页面显示为准）",
+      "违章押金": "违章押金（可解冻/退）： 取车时/取车前，以“预授权”（冻结额度）形式支付，还车后如无违章，30天内由发卡银行自动解冻（恢复额度）；部分渠道订单以实际页面显示为准； 芝麻信用免押订单，解冻时间为30天内，微信支付分免押订单，解冻时间为30天内",
+      "延时还车": "如一嗨不同意延时还车/续租的，将视为“超期租赁”，按最高不超过同类车型车辆日租价格的200%来收取延时还车费",
+      "车损自付上限": "本方应承担轮胎（含轮毂）破损的维修费用及车辆维修费用中小于或等于1500元的部分"
+    },
+    "quotes": "一嗨选车页要登录才显示报价，本次未取到一嗨报价"
+  },
+  "notice": "租金合计=日均价×租期天数，不含基础服务费、车辆整备费等必缴费用和押金。只查询报价，未提交订单。",
+  "run_id": "rental-2026-11-06",
+  "fetched_at": "2026-11-06T08:04:44+00:00",
+  "quotes_sha256": "c12f17f1a79d20f0991a167822f73978db7e13f4e4de920ee28d2212e43ec065",
+  "comparer_version": "2.0.0"
+}

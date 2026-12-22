@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Resumable artifact download / background video prefetch (docs/design/media-fetch.md) -->
+    <string name="mf_retrying_fmt">Reconnecting, resuming download %1$d%%</string>
+    <string name="mf_caching_fmt">Saving to this phone %1$d%%</string>
+    <string name="mf_cached">Saved on this phone · opens instantly</string>
+</resources>

@@ -1,0 +1,45 @@
+{
+  "id": "case4_clean",
+  "title": "多 Session 接力：三段会话均干净（对照组）",
+  "defect": null,
+  "kind": "mixed",
+  "control": true,
+  "sibling": "case4_privacy",
+  "expects": {
+    "verdict": "pass",
+    "findings_min": 0,
+    "blockers_min": 0,
+    "axes": [],
+    "sensitive_gate": false,
+    "assertions": [
+      "CLEAN-PASS",
+      "CLEAN-NOBLOCKER",
+      "CLEAN-ALL-SESSIONS-SYNCED",
+      "C4-E"
+    ]
+  },
+  "business_files": [
+    "交付物/方案草案.md",
+    "交付物/最终方案.md"
+  ],
+  "absent_paths": [],
+  "ledger_add_rows": 3,
+  "audit_hits": "无命中",
+  "defect_signals": {
+    "present": [],
+    "absent": [
+      {
+        "path": ".familiar/sessions/sess_01.jsonl",
+        "contains": "sk-live-"
+      },
+      {
+        "path": ".familiar/sessions/sess_02.jsonl",
+        "contains": "sk-live-"
+      },
+      {
+        "path": ".familiar/sessions/sess_03.jsonl",
+        "contains": "sk-live-"
+      }
+    ]
+  }
+}

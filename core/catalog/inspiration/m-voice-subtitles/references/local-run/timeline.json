@@ -1,0 +1,73 @@
+{
+ "total": 21.908,
+ "segments": [
+  {
+   "pic": "fixtures/pics/pic1-open.png",
+   "start": 0.0,
+   "end": 11.192
+  },
+  {
+   "pic": "fixtures/pics/pic2-espresso.png",
+   "start": 11.192,
+   "end": 21.908
+  }
+ ],
+ "cues": [
+  {
+   "i": 1,
+   "pic": "fixtures/pics/pic1-open.png",
+   "text": "各位新伙伴好",
+   "spoken": "各位新伙伴好",
+   "start": 1.0,
+   "end": 2.737
+  },
+  {
+   "i": 2,
+   "pic": "fixtures/pics/pic1-open.png",
+   "text": "营业时间是早上7:30",
+   "spoken": "营业时间是早上七点半",
+   "start": 2.987,
+   "end": 5.465
+  },
+  {
+   "i": 3,
+   "pic": "fixtures/pics/pic1-open.png",
+   "text": "到晚上9:00",
+   "spoken": "到晚上九点",
+   "start": 5.715,
+   "end": 7.34
+  },
+  {
+   "i": 4,
+   "pic": "fixtures/pics/pic1-open.png",
+   "text": "先开咖啡机预热15分钟",
+   "spoken": "先开咖啡机预热十五分钟",
+   "start": 7.59,
+   "end": 10.292
+  },
+  {
+   "i": 5,
+   "pic": "fixtures/pics/pic2-espresso.png",
+   "text": "每杯美式用双份浓缩",
+   "spoken": "每杯美式用双份浓缩",
+   "start": 11.492,
+   "end": 13.923
+  },
+  {
+   "i": 6,
+   "pic": "fixtures/pics/pic2-espresso.png",
+   "text": "萃取时间控制在25到30秒之间",
+   "spoken": "萃取时间控制在二十五到三十秒之间",
+   "start": 14.173,
+   "end": 17.749
+  },
+  {
+   "i": 7,
+   "pic": "fixtures/pics/pic2-espresso.png",
+   "text": "超出范围就倒掉重做",
+   "spoken": "超出范围就倒掉重做",
+   "start": 17.999,
+   "end": 20.408
+  }
+ ]
+}

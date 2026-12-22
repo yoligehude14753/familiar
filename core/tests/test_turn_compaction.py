@@ -1,0 +1,309 @@
+# 滚动压缩（docs/design/context-budget.md §7）：按 token 预算触发、pi findCutPoint 切点、步前同步压、无失败冷却、事件字段。
+# 回合开头只在超过 hard 时同步压；超 trigger 的在回合收尾后后台压；压缩中进来的消息不丢。
+import asyncio
+import time
+
+from compaction_fakes import install_fake_summary, make_fake_summary_module, set_budget
+from conftest import finish, step_of
+
+from pam.base.turn_context import PRIORITY
+from pam.jobs import origins
+from pam.turn.turn_compaction import find_cut_point
+
+
+def _fill(app, n=8, size=120, sid="main"):
+    st = app.session_store
+    t = 1000.0
+    for i in range(n):
+        st.add_message(sid, "user", f"问题{i} " + "q" * size, created_at=t + 2 * i)
+        st.add_message(sid, "assistant", "答" * size, created_at=t + 2 * i + 1)
+
+
+def _tokens(app, sid="main"):
+    compactor = app.agent.compaction
+    return compactor.measure(sid, compactor._compact_rows(sid))
+
+
+def _payloads(app, name):
+    return [e["payload"] for e in app.bus.since(0, limit=10000) if e["event"] == name]
+
+
+class Slow:
+    """慢的假压缩模型：flush / 摘要各睡 delay 秒；记下每次调用的档位。"""
+
+    def __init__(self, fake_llm, delay=0.5, fail=False):
+        self.delay, self.fail, self.prio, self.roles = delay, fail, [], []
+        fake_llm.hook = self.hook
+        fake_llm.responder = self.respond
+        self.fake = fake_llm
+
+    async def hook(self, msgs):
+        role = self.fake.calls[-1]["role"]
+        if role in ("flush", "compaction"):
+            self.roles.append(role)
+            self.prio.append(PRIORITY.get())
+            await asyncio.sleep(self.delay)
+            if self.fail and role == "compaction":
+                raise RuntimeError("压缩模型连不上")
+
+    def respond(self, m, role, t):
+        if step_of(m) == "memory_flush/flush":
+            return finish(entries=[])
+        if role == "compaction":
+            import json
+
+            summary_payload = {
+                "goal": ["前面聊了问题"], "constraints_preferences": [],
+                "progress": {"done": [], "in_progress": [], "blocked": []},
+                "key_decisions": [], "next_steps": [], "critical_context": [],
+            }
+            return json.dumps(summary_payload, ensure_ascii=False)
+        return "好的"
+
+    def count(self):
+        return sum(1 for r in self.roles if r == "compaction")
+
+
+async def wait_bg(app, timeout=10.0):
+    end = time.monotonic() + timeout
+    while app.agent.compaction._compacting:
+        assert time.monotonic() < end, "后台压缩没收尾"
+        await asyncio.sleep(0.02)
+
+
+# ---------- 切点（pi findCutPoint） ----------
+
+def _row(message_id, role, content="", hidden=False, tool_calls=None):
+    import json
+
+    return {"message_id": message_id, "role": role, "content": content, "tool_calls": json.dumps(tool_calls) if tool_calls else None,
+            "meta": json.dumps({"hidden": True}) if hidden else "{}", "name": None, "created_at": 0.0}
+
+
+def test_cut_point_lands_on_visible_user_and_keeps_tool_exchange():
+    rows = [
+        _row("u0", "user", "早前" * 200), _row("a0", "assistant", "回答" * 200),
+        _row("u1", "user", "查一下"), _row("a1", "assistant", "", tool_calls=[{"id": "c1", "type": "function", "function": {"name": "web.search", "arguments": "{}"}}]),
+        _row("t1", "tool", "结果" * 300), _row("a1b", "assistant", "查到了" * 50),
+        _row("h2", "user", "系统提醒", hidden=True), _row("u2", "user", "再问" * 20), _row("a2", "assistant", "好" * 20),
+    ]
+    # 从最新往前累加到 keep_recent 停在工具结果附近：往后找最近一条非隐藏用户发言（u2），不切在工具交互中间、不落在隐藏的 h2
+    cut = find_cut_point(rows, keep_recent_tokens=500, last_allowed_index=7)
+    assert cut == 7 and rows[cut]["message_id"] == "u2"
+    # 累加停在 u1 之前：切在 u1，工具调用和结果整组留在保留区
+    cut = find_cut_point(rows, keep_recent_tokens=1500, last_allowed_index=7)
+    assert rows[cut]["message_id"] == "u1"
+
+
+def test_cut_point_none_when_history_fits_or_only_one_long_turn():
+    short = [_row("u0", "user", "你好"), _row("a0", "assistant", "嗨")]
+    assert find_cut_point(short, keep_recent_tokens=10000, last_allowed_index=0) is None  # 全部都在保留量以内
+    one_turn = [_row("u0", "user", "开始"), _row("a0", "assistant", "", tool_calls=[{"id": "c", "type": "function", "function": {"name": "x", "arguments": "{}"}}]),
+                _row("t0", "tool", "很长" * 2000), _row("a1", "assistant", "完成")]
+    assert find_cut_point(one_turn, keep_recent_tokens=100, last_allowed_index=0) is None  # 只有一个超长回合：不切进本轮，不压
+
+
+async def test_no_compaction_without_legal_cut(app, fake_llm, monkeypatch):
+    """超过 trigger 但只有一个超长回合（没有合法切点）：不压，不调模型，交给请求前裁剪。"""
+    st = app.session_store
+    st.add_message("main", "user", "帮我整理", created_at=1000.0)
+    for i in range(6):
+        st.add_message("main", "assistant", "整理中" * 200, created_at=1001.0 + i)
+    set_budget(monkeypatch, trigger=_tokens(app) - 10, keep_recent=100)
+    n = len(fake_llm.calls)
+    assert await app.agent.maybe_compact("main") is None
+    assert len(fake_llm.calls) == n and app.db.one("SELECT COUNT(*) AS n FROM compactions")["n"] == 0
+
+
+# ---------- 触发 ----------
+
+async def test_trigger_by_tokens(app, fake_llm, monkeypatch):
+    """按 measure 的 token 数判：不超过 trigger 不压，超过就压，并且按 keep_recent 留下最近的原文。"""
+    _fill(app, 8, 120)
+    Slow(fake_llm, delay=0)
+    tokens = _tokens(app)
+    set_budget(monkeypatch, trigger=tokens, keep_recent=300)
+    assert await app.agent.maybe_compact("main") is None  # 等于 trigger：不压
+    set_budget(monkeypatch, trigger=tokens - 1, keep_recent=300)
+    info = await app.agent.maybe_compact("main", background=True)
+    assert info and info["compacted"] > 0
+    kept = [r for r in app.session_store.history("main", limit=100) if r["role"] != "user" or "[早前对话摘要]" not in r["content"]]
+    assert kept and kept[0]["role"] == "user" and kept[0]["content"].startswith("问题")  # 保留区从一条用户发言开始
+
+
+async def test_turn_does_not_wait_for_compaction(app, fake_llm, monkeypatch):
+    """超 trigger 但没到 hard：用户这一轮先入库、先调主模型，不等压缩；压缩在回合收尾后后台做。"""
+    _fill(app, 8, 120)
+    tokens = _tokens(app)
+    set_budget(monkeypatch, trigger=tokens - 100, hard=tokens * 10)
+    slow = Slow(fake_llm, delay=2.0)
+    t0 = time.monotonic()
+    first_chat = {}
+    orig = slow.hook
+
+    async def hook(msgs):
+        if fake_llm.calls[-1]["role"] == "chat" and "t" not in first_chat:
+            first_chat["t"] = time.monotonic() - t0
+        await orig(msgs)
+
+    fake_llm.hook = hook
+    r = await app.agent.run_turn("新问题", session_id="main")
+    assert r["status"] == "done"
+    assert first_chat["t"] < 1.5, f"主模型等了 {first_chat['t']:.2f}s：回合开头在等压缩"
+    await wait_bg(app, 15)
+    assert slow.count() == 1 and app.db.one("SELECT COUNT(*) AS n FROM compactions")["n"] == 1
+    done = [p for p in _payloads(app, "delta.compaction_done") if p.get("compacted")]
+    assert done[-1]["trigger"] == "turn_end"
+
+
+async def test_hard_limit_still_compacts_synchronously(app, fake_llm, monkeypatch):
+    """上下文超过 hard：回合开头照旧先压。"""
+    _fill(app, 10, 120)
+    tokens = _tokens(app)
+    set_budget(monkeypatch, trigger=tokens // 4, hard=tokens // 2)
+    slow = Slow(fake_llm, delay=0.05)
+    await app.agent.run_turn("新问题", session_id="main")
+    chat_i = [i for i, c in enumerate(fake_llm.calls) if c["role"] == "chat"][0]
+    assert any(c["role"] == "compaction" for c in fake_llm.calls[:chat_i])
+    # 只压一次：要压的历史放不下摘要模型的 input_max 时按设计分段逐段增量摘要，摘要模型调用次数 = 段数，不等于压缩次数
+    assert app.db.one("SELECT COUNT(*) AS n FROM compactions")["n"] == 1
+    assert any(p.get("trigger") == "turn_start" for p in _payloads(app, "delta.compaction_started"))
+
+
+async def test_failed_compaction_retries_next_time_without_cooldown(app, fake_llm, monkeypatch):
+    """失败后不冷却：下一次触发照样再试；不再写 compaction_failed_at kv；成功后照常写库。"""
+    _fill(app, 8, 120)
+    set_budget(monkeypatch, trigger=_tokens(app) - 100, keep_recent=300)
+    slow = Slow(fake_llm, delay=0.01, fail=True)
+    first = await app.agent.maybe_compact("main", background=True)
+    assert first["failed"] and first["compacted"] == 0
+    assert app.db.kv_get("compaction_failed_at:main") is None
+    second = await app.agent.maybe_compact("main", background=True)
+    assert second["failed"] and slow.count() == 2  # 紧接着再触发：照样调了摘要模型
+    slow.fail = False
+    info = await app.agent.maybe_compact("main", background=True)
+    assert info["compacted"] > 0 and app.db.one("SELECT COUNT(*) AS n FROM compactions")["n"] == 1
+
+
+async def test_compaction_runs_at_idle_tier_for_both_steps(app, fake_llm):
+    """flush 与摘要都按闲时档。"""
+    from pam.model import llm
+
+    _fill(app, 8, 120)
+    slow = Slow(fake_llm, delay=0.01)
+    await app.agent.maybe_compact("main", force=True)
+    assert slow.roles == ["flush", "compaction"] and slow.prio == [origins.IDLE, origins.IDLE]
+    assert "compaction" not in llm.SHARE_ROLES and "flush" not in llm.SHARE_ROLES
+
+
+async def test_summary_module_gets_serialized_rows_and_previous_summary(app, fake_llm, monkeypatch):
+    """摘要交给 compaction_summary：上一次的摘要单独传入（不当普通消息再喂一遍），其余按 serialize_rows 一条一项。"""
+    calls = []
+    install_fake_summary(monkeypatch, make_fake_summary_module(calls))
+    st = app.session_store
+    st.add_message("main", "user", "[早前对话摘要]\n旧摘要正文", meta={"hidden": True, "compaction": True}, created_at=999.0)
+    _fill(app, 4, 60)
+    Slow(fake_llm, delay=0)
+    info = await app.agent.maybe_compact("main", force=True)
+    assert info["compacted"] > 0
+    assert calls[-1]["previous_summary"] == "旧摘要正文"
+    assert all("旧摘要正文" not in item for item in calls[-1]["items"])
+    assert calls[-1]["items"][0].startswith("user: 问题0")
+
+
+async def test_event_fields(app, fake_llm, monkeypatch):
+    """STARTED / DONE 不再带 chars；带 tokens_before、tokens_after、trigger。"""
+    _fill(app, 8, 120)
+    Slow(fake_llm, delay=0)
+    info = await app.agent.maybe_compact("main", force=True)
+    started = _payloads(app, "delta.compaction_started")[-1]
+    done = _payloads(app, "delta.compaction_done")[-1]
+    assert "chars" not in started and started["trigger"] == "manual" and started["tokens_before"] > 0
+    assert done == info and done["trigger"] == "manual"
+    assert 0 < done["tokens_after"] < done["tokens_before"]
+    overflow = await app.agent.compaction.run("main", True, False, trigger="overflow")
+    assert overflow is None or overflow["trigger"] == "overflow"
+
+
+# ---------- 步前同步压 ----------
+
+def _turn_with_tools(app, sid="main"):
+    st = app.session_store
+    uid = st.add_message(sid, "user", "本轮：帮我查资料", created_at=2000.0)
+    st.add_message(sid, "assistant", "", tool_calls=[{"id": "c1", "type": "function", "function": {"name": "web.search", "arguments": "{}"}}], created_at=2001.0)
+    st.add_message(sid, "tool", "搜索结果" * 300, tool_call_id="c1", created_at=2002.0)
+    st.add_message(sid, "assistant", "", tool_calls=[{"id": "c2", "type": "function", "function": {"name": "web.search", "arguments": "{}"}}], created_at=2003.0)
+    st.add_message(sid, "tool", "更多结果" * 300, tool_call_id="c2", created_at=2004.0)
+    return uid
+
+
+async def test_before_step_compacts_only_history_before_turn_input(app, fake_llm, monkeypatch):
+    """长回合中途超 trigger：只压本轮输入之前的历史；本轮输入和它的工具交互一条不动。"""
+    _fill(app, 6, 120)
+    uid = _turn_with_tools(app)
+    set_budget(monkeypatch, trigger=_tokens(app) - 100, keep_recent=10 ** 6)  # keep_recent 很大：按它找不到切点时切在本轮输入处
+    Slow(fake_llm, delay=0)
+    info = await app.agent.compaction.before_step("main", uid)
+    assert info and info["trigger"] == "step" and info["compacted"] == 12
+    rows = app.db.all("SELECT message_id, role, content, compacted, created_at FROM messages WHERE session_id='main' ORDER BY created_at")
+    turn_rows = [r for r in rows if r["created_at"] >= 2000.0]
+    assert len(turn_rows) == 5 and all(not r["compacted"] for r in turn_rows)
+    still_visible_before_turn = [r for r in rows if r["created_at"] < 2000.0 and not r["compacted"]]
+    assert len(still_visible_before_turn) == 1 and still_visible_before_turn[0]["content"].startswith("[早前对话摘要]")
+
+
+async def test_before_step_noop_below_trigger_or_nothing_before_input(app, fake_llm, monkeypatch):
+    _fill(app, 4, 120)
+    uid = _turn_with_tools(app)
+    set_budget(monkeypatch, trigger=_tokens(app) + 1)
+    n = len(fake_llm.calls)
+    assert await app.agent.compaction.before_step("main", uid) is None  # 没超 trigger
+    other = app.session_store.add_message("side", "user", "第一句" * 500, created_at=3000.0)
+    set_budget(monkeypatch, trigger=1)
+    assert await app.agent.compaction.before_step("side", other) is None  # 本轮输入之前没有东西
+    assert len(fake_llm.calls) == n
+
+
+# ---------- 并发 ----------
+
+async def test_message_during_background_compaction_is_not_lost(app, fake_llm):
+    """压缩进行中又来的消息：不在要压的区间里，不被标成已压缩；摘要和原文不同时出现在历史里。"""
+    _fill(app, 8, 120)
+    Slow(fake_llm, delay=0.4)
+    t = asyncio.create_task(app.agent.maybe_compact("main", force=True, background=True))
+    await asyncio.sleep(0.1)
+    mid = app.session_store.add_message("main", "user", "压缩期间新来的话", created_at=time.time())
+    info = await t
+    assert info["compacted"] > 0
+    assert app.db.one("SELECT compacted FROM messages WHERE message_id=?", (mid,))["compacted"] in (0, None)
+    hist = [m["content"] for m in app.session_store.history("main", limit=1000)]
+    assert "压缩期间新来的话" in hist and any("[早前对话摘要]" in c for c in hist)
+    assert not any("问题0 " in c for c in hist)
+
+
+async def test_background_compaction_is_single_flight(app, fake_llm, monkeypatch):
+    """同一会话同时只有一次压缩；回合收尾发现还在压就不再起。"""
+    _fill(app, 8, 120)
+    set_budget(monkeypatch, trigger=_tokens(app) - 100, keep_recent=300)
+    slow = Slow(fake_llm, delay=0.4)
+    app.agent.compaction.after_turn("main")
+    app.agent.compaction.after_turn("main")
+    app.agent.compaction.after_turn("main")
+    await wait_bg(app)
+    assert slow.count() == 1
+
+
+# ---------- 旧配置项 ----------
+
+def test_retired_compaction_config_keys_warn_and_are_ignored(tmp_path):
+    """线上 config.toml 还写着 [agent] compaction_chars / compaction_keep_recent：告警一次并忽略，不报错、不拒启动。"""
+    from pam.conf.config import load_config
+
+    data_dir = tmp_path / "pam"
+    load_config(data_dir)
+    config_path = data_dir / "config.toml"
+    config_path.write_text(config_path.read_text().replace("[agent]\n", "[agent]\ncompaction_chars = 60000\ncompaction_keep_recent = 10\n", 1))
+    cfg = load_config(data_dir)
+    joined = "\n".join(cfg.config_warnings)
+    assert "compaction_chars" in joined and "compaction_keep_recent" in joined and "已移除" in joined
+    assert not hasattr(cfg, "compaction_keep_recent")

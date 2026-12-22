@@ -1,0 +1,7 @@
+name: chapter_learning_coach
+title: 章节学习教练
+description: 把一章讲义和学习者卡点整理成有依据的讲解、算例、自测、错题练习与记忆卡。
+category: Learning and customization
+include_in_prompt: false
+ui_title_zh: 章节学习教练
+ui_summary_zh: 我依据你提供的章节和卡点，制作讲解、可核验练习与复习材料。

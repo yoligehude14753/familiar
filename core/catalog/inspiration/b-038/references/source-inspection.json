@@ -1,0 +1,43 @@
+{
+  "inspected_at": "2026-11-04",
+  "source_project": "wb-3d-model",
+  "files_inspected": [
+    "entry.json",
+    "provenance.md",
+    "demo.design.md",
+    "requirements.txt",
+    "run.md",
+    "verify.md",
+    "quality.md",
+    "output/build_cabin.py",
+    "generalize/output/build_cart.py",
+    "output/_scripts/run_all.sh",
+    "output/_scripts/turntable.mjs",
+    "output/_scripts/make_gif.py",
+    "output/_scripts/index.html"
+  ],
+  "cabin_api": {
+    "cli": ["--materials", "--out"],
+    "python_dependencies": ["trimesh==5.2.0", "numpy==2.5.4"],
+    "browser_dependencies": ["Node.js", "Playwright", "Chromium headless shell", "three.js 0.180.0"],
+    "input_behavior": "The script reads local three.js viewer assets but builds its fixed cabin from module constants. It does not consume request.md or the sketch as structured parameters.",
+    "outputs": ["GLB with eight named cabin objects", "1:100 STL", "offline viewer", "36-frame turntable GIF", "geometry report"],
+    "rendering_engine": "trimesh geometry and browser-based viewer; the inspected cabin pipeline does not use Blender"
+  },
+  "cart_api": {
+    "cli": ["--out", "--three"],
+    "python_dependencies": ["trimesh", "numpy"],
+    "input_behavior": "Fixed flower-cart constants and geometry; no generic scene brief parser.",
+    "outputs": ["named GLB", "viewer", "turntable", "report"]
+  },
+  "blender_case": {
+    "source": "local blender-visual-coding-casepack / grok-75m2-soft-furnish",
+    "entrypoint": "Blender background process with --python runtime/apt_75m2_scene.py",
+    "input_behavior": "Fixed apartment layout and asset locations configured with GROK_* environment variables.",
+    "outputs": ["PNG renders", "Blender project file"],
+    "not_in_scope": ["generic part-list-to-scene interface", "STL export", "GLB viewer", "turntable GIF"]
+  },
+  "rights_observation": "The source provenance says the cabin request and sketch are self-created and public, and documents OFL/MIT for bundled font/three.js. It does not state a license for its authored scripts, request, sketch, or generated models. Historical research also explicitly says candidate source/material rights are not fully verified.",
+  "execution_performed": false,
+  "reason_not_executed": "Source adaptation and redistribution rights are not established, and this task does not authorize installs, model services, Familiar deployment, or rendering."
+}

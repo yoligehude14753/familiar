@@ -1,0 +1,101 @@
+{
+ "_doc": "选项卡跨端契约（自由输入 data.free_input，docs/design/options.md §3.1）：cases[].data 是 Core 存下的选项卡 data（presentations._with_options 兜底后的形状），端上只按它画。expect.buttons 是端上要画出的按钮文字（按原顺序），expect.free_input_box 是这张卡下面有没有那行输入框，expect.card 是整张卡画不画（没有可点选项也不收自由输入就不画）。Android OptionFreeInputContractTest、Core 与 web 的对接测试读同一份。",
+ "cases": [
+  {
+   "name": "free_input_with_fallback_buttons",
+   "desc": "模型一个选项都没给：Core 补「继续 / 取消」并开自由输入——两个按钮照画，下面多一行输入框",
+   "data": {
+    "prompt": "去哪儿吃",
+    "options": [
+     {
+      "text": "继续",
+      "option_id": "p_free:1"
+     },
+     {
+      "text": "取消",
+      "option_id": "p_free:2"
+     }
+    ],
+    "free_input": true
+   },
+   "expect": {
+    "buttons": [
+     "继续",
+     "取消"
+    ],
+    "free_input_box": true,
+    "card": true
+   }
+  },
+  {
+   "name": "plain_options",
+   "desc": "普通选项卡（模型自己给了选项）：只有按钮，没有输入框（那几句就是答案，别的说法走聊天框）",
+   "data": {
+    "prompt": "选一个",
+    "options": [
+     {
+      "text": "好",
+      "option_id": "p_plain:1"
+     },
+     {
+      "text": "先不用",
+      "option_id": "p_plain:2"
+     }
+    ]
+   },
+   "expect": {
+    "buttons": [
+     "好",
+     "先不用"
+    ],
+    "free_input_box": false,
+    "card": true
+   }
+  },
+  {
+   "name": "free_input_without_options",
+   "desc": "free_input 卡但 options 空（老 Core 存下的形状）：没有按钮，卡还留着，只有一个输入框——不再整张消失",
+   "data": {
+    "prompt": "想说什么都行",
+    "options": [],
+    "free_input": true
+   },
+   "expect": {
+    "buttons": [],
+    "free_input_box": true,
+    "card": true
+   }
+  },
+  {
+   "name": "phone_option_card",
+   "desc": "手机任务卡的按钮（带结构化 action）：Core 不带 free_input，只有按钮、没有输入框，自由回答照常走聊天框",
+   "data": {
+    "prompt": "要我继续吗",
+    "options": [
+     {
+      "text": "继续",
+      "option_id": "p_phone:1",
+      "action": "answer"
+     },
+     {
+      "text": "停止",
+      "option_id": "p_phone:2",
+      "action": "stop"
+     }
+    ],
+    "phone": {
+     "run_id": "prun_fixture1",
+     "kind": "choose"
+    }
+   },
+   "expect": {
+    "buttons": [
+     "继续",
+     "停止"
+    ],
+    "free_input_box": false,
+    "card": true
+   }
+  }
+ ]
+}

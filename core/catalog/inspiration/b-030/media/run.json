@@ -1,0 +1,180 @@
+{
+  "catalog_id": "b-030",
+  "run_id": "insrun_1d7b2ff0ce60",
+  "session_id": "ses_0d65c861ebfb",
+  "status": "succeeded",
+  "error": "产物已生成，尚未按 fixture.acceptance 验收",
+  "outputs": [
+    {
+      "artifact_id": "art_45047d1b475c",
+      "title": "seg1 mid",
+      "kind": "png",
+      "created_at": 1793823348265,
+      "file": {
+        "name": "seg1_mid.png",
+        "ext": "png",
+        "mime": "image/png",
+        "size": 244445,
+        "mtime": 1793823341084,
+        "url": "/v1/artifacts/art_45047d1b475c/file",
+        "viewer": "image"
+      }
+    },
+    {
+      "artifact_id": "art_1b95feafb299",
+      "title": "seg2 mid",
+      "kind": "png",
+      "created_at": 1793823348269,
+      "file": {
+        "name": "seg2_mid.png",
+        "ext": "png",
+        "mime": "image/png",
+        "size": 55793,
+        "mtime": 1793823341084,
+        "url": "/v1/artifacts/art_1b95feafb299/file",
+        "viewer": "image"
+      }
+    },
+    {
+      "artifact_id": "art_26db6ff654ed",
+      "title": "seg3 mid",
+      "kind": "png",
+      "created_at": 1793823348270,
+      "file": {
+        "name": "seg3_mid.png",
+        "ext": "png",
+        "mime": "image/png",
+        "size": 259079,
+        "mtime": 1793823341084,
+        "url": "/v1/artifacts/art_26db6ff654ed/file",
+        "viewer": "image"
+      }
+    },
+    {
+      "artifact_id": "art_b63b07514367",
+      "title": "seg4 mid",
+      "kind": "png",
+      "created_at": 1793823348270,
+      "file": {
+        "name": "seg4_mid.png",
+        "ext": "png",
+        "mime": "image/png",
+        "size": 111423,
+        "mtime": 1793823341085,
+        "url": "/v1/artifacts/art_b63b07514367/file",
+        "viewer": "image"
+      }
+    },
+    {
+      "artifact_id": "art_611dea500d55",
+      "title": "seg5 mid",
+      "kind": "png",
+      "created_at": 1793823353282,
+      "file": {
+        "name": "seg5_mid.png",
+        "ext": "png",
+        "mime": "image/png",
+        "size": 77086,
+        "mtime": 1793823341085,
+        "url": "/v1/artifacts/art_611dea500d55/file",
+        "viewer": "image"
+      }
+    },
+    {
+      "artifact_id": "art_8184b4bfeb41",
+      "title": "seg6 mid",
+      "kind": "png",
+      "created_at": 1793823353285,
+      "file": {
+        "name": "seg6_mid.png",
+        "ext": "png",
+        "mime": "image/png",
+        "size": 102779,
+        "mtime": 1793823341085,
+        "url": "/v1/artifacts/art_8184b4bfeb41/file",
+        "viewer": "image"
+      }
+    },
+    {
+      "artifact_id": "art_fcacd372d7e6",
+      "title": "seg7 mid",
+      "kind": "png",
+      "created_at": 1793823353287,
+      "file": {
+        "name": "seg7_mid.png",
+        "ext": "png",
+        "mime": "image/png",
+        "size": 40102,
+        "mtime": 1793823341086,
+        "url": "/v1/artifacts/art_fcacd372d7e6/file",
+        "viewer": "image"
+      }
+    },
+    {
+      "artifact_id": "art_bcf99262f6d0",
+      "title": "seg8 mid",
+      "kind": "png",
+      "created_at": 1793823353291,
+      "file": {
+        "name": "seg8_mid.png",
+        "ext": "png",
+        "mime": "image/png",
+        "size": 19337,
+        "mtime": 1793823341086,
+        "url": "/v1/artifacts/art_bcf99262f6d0/file",
+        "viewer": "image"
+      }
+    },
+    {
+      "artifact_id": "art_024f95ce61a7",
+      "title": "cut list",
+      "kind": "csv",
+      "created_at": 1793823388972,
+      "file": {
+        "name": "cut-list.csv",
+        "ext": "csv",
+        "mime": "text/csv",
+        "size": 1179,
+        "mtime": 1793823359990,
+        "url": "/v1/artifacts/art_024f95ce61a7/file",
+        "viewer": ""
+      }
+    },
+    {
+      "artifact_id": "art_5592cc811775",
+      "title": "qc report",
+      "kind": "markdown",
+      "created_at": 1793823388973,
+      "file": {
+        "name": "qc-report.md",
+        "ext": "md",
+        "mime": "text/markdown",
+        "size": 1834,
+        "mtime": 1793823380665,
+        "url": "/v1/artifacts/art_5592cc811775/file",
+        "viewer": ""
+      }
+    }
+  ],
+  "elapsed_seconds": 229,
+  "recorded_at": "2026-11-05T04:16:33+0800",
+  "recording_kind": "actual_run",
+  "video": "demo.mp4",
+  "model": [
+    "qwen3.8-flash-next-gyro-gyro-s"
+  ],
+  "gif": "demo.gif",
+  "poster": "poster.png",
+  "edit": {
+    "segments_seconds": [
+      [
+        0.0,
+        233.7
+      ]
+    ],
+    "kept_seconds": 233.7,
+    "gif_speedup": 46.74,
+    "gif_bytes": 262869,
+    "edit": "只剪掉模型处理中的静止等待段，画面未改动"
+  }
+}

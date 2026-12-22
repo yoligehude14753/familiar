@@ -1,0 +1,38 @@
+{
+  "package": {
+    "status": "ready",
+    "publish_state": "package_ready"
+  },
+  "execution": {
+    "status": "local_verify_passed",
+    "actual_output": "references/local-run/segments.json、cut-list.csv、clean.srt、crossing-report.json、chunks-stdout.json",
+    "blockers": [
+      "最终 H.264 成片未在本地编码，本 lane 禁止视频重编码；--render 使用与 verify 相同的帧对齐滤镜图，需在 Familiar 运行时执行"
+    ]
+  },
+  "historical_subtitle_crossings": {
+    "status": "resolved",
+    "detail": "原始 VTT 第 1-5、8-10 条被切开，crossing-report.json 逐条说明只切在删除块或停顿处，没有丢失保留语音；重建的 15 条字幕全部落在单个保留段内。历史剪辑残留的「第二个」尾音已修正"
+  },
+  "generalization": {
+    "status": "partial",
+    "evidence": "--chunks 与旧的 --audit-edl 两条路径都可用，后者对第 12 期 SRT 审计通过",
+    "blockers": [
+      "删留决定仍由技能对话依据转写给出，脚本只执行和核对"
+    ]
+  },
+  "familiar_run": {
+    "status": "blocked",
+    "run_id": null,
+    "blockers": [
+      "需要协调者在 Familiar 中实际运行 --render 并记录 run_id"
+    ]
+  },
+  "recording": {
+    "status": "blocked",
+    "media": null,
+    "blockers": [
+      "尚无 Familiar 实际运行可录制"
+    ]
+  }
+}

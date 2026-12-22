@@ -1,0 +1,4 @@
+artifacts-preview/桌面 · 中文 · 文档（markdown）	https://www.figma.com/api/mcp/asset/be6520d6-e96e-44b8-9046-66cf6c72002e.png
+artifacts-preview/桌面 · 中文 · ⋯ 菜单展开	https://www.figma.com/api/mcp/asset/fa52c8b6-de48-4b06-844c-803b4472f974.png
+artifacts-preview/桌面 · 中文 · 代码（高亮）	https://www.figma.com/api/mcp/asset/d0d3cfda-f39b-48fe-9f95-53e48d250f9b.png
+artifacts-preview/桌面 · 中文 · 删除确认	https://www.figma.com/api/mcp/asset/fb780c71-24ee-4c2d-8d71-2d15592c4076.png

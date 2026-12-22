@@ -1,0 +1,22 @@
+{
+  "id": "scene-video-sales-bom",
+  "review_date": "2026-11-04",
+  "initial_state": "references目录为空；先前sources:4超时未留下本项审查",
+  "frozen_records_read": ["phase1-skill-manifest.json skills[id=scene-video-sales-bom]", "phase1-skill-contracts.json skills[id=scene-video-sales-bom]", "phase1-prerequisites.json skills[id=scene-video-sales-bom]", "phase1-display-names.json names[id=scene-video-sales-bom]"],
+  "source": "~/Downloads/场景演示视频/销售总监.mp4",
+  "inspection": "确认原片路径存在；检索video-scenes.json中video-sales-bom，记录明确称所有百分比为剧情设定。不观看、不复制、不把10%或15%当验收值",
+  "business_input_search": {
+    "scope": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos 与本机用户文档检索BOM实例",
+    "candidate_1": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-bug-fix-from-error/output/_scripts/new_tests/bom_thousands.csv",
+    "candidate_1_inspection": "Read全文，表头交易日期/收支/金额/交易对方/备注；bom指BOM编码测试，内容为账单，不是物料表，明确排除",
+    "candidate_2": "~/Documents/Qoder/2026-10-28/3edb2e9e/strata-price/nv-bom-list.md",
+    "candidate_2_inspection": "GPU工作站选型BOM，含BOM-1至BOM-3三套方案、硬件报价台账prices.py、性能基准perf.py，公开市场报价与GitHub开源项目性能数据。SHA256 05b8aa67c7752f8d750994eaf9371b50cd2f7fa55709f596310edc88f893c0f1",
+    "result": "复用 nv-bom-list.md 作为真实BOM素材，转录BOM-1（RTX PRO 4500配置）为结构化候选清单",
+    "limit": "未遍历整个用户磁盘；nv-bom-list来自独立项目会话，非本包原始输入"
+  },
+  "licensing": "nv-bom-list.md 引用公开硬件报价（ZOL/京东/淘宝/博板堂）与开源性能基准（GitHub Strata项目），本仓库转录作MIT示例数据",
+  "implementation_basis": "复用nv-bom-list.md真实报价与性能数据，转录为compare_bom.py输入格式；依据冻结契约实现硬约束/兼容性/成本计算逻辑，不复制视频或供应商内部资料",
+  "blockers_resolved": "已复用本机真实BOM素材，转录候选规格与报价；硬约束与计算脚本已实现",
+  "fixture": "fixtures/demo/bom-candidates.json (转录自nv-bom-list.md BOM-1) + fixtures/demo/materials/nv-bom-list.md (复制原文)",
+  "reuse_provenance": "nv-bom-list.md来自 ~/Documents/Qoder/2026-10-28/3edb2e9e/strata-price/ 独立GPU选型项目，公开硬件报价与性能基准，非本包委托或授权输入"
+}

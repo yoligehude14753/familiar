@@ -1,0 +1,3 @@
+成功，Figma 返回的 JSON 和 4 张截图链接已写入指定文件：[结果 JSON](/Users/yoligehude/Documents/pam-wt-artifacts-preview/.kiro/specs/personal-ai-muse/prototype/figma-js/out/artifacts-preview-mac-result.json)、[截图链接](/Users/yoligehude/Documents/pam-wt-artifacts-preview/.kiro/specs/personal-ai-muse/prototype/figma-js/out/artifacts-preview-mac-shots.txt)。
+
+未发生错误，未修改脚本。截图仅返回了链接，未下载图片，因此无法确认画面中的裁切、重叠或文字对齐问题。

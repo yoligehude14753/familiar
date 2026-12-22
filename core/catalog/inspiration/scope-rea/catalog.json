@@ -1,0 +1,113 @@
+{
+  "schema_version": 1,
+  "entry": {
+    "id": "scope-rea",
+    "version": "1.0.0",
+    "name": "REA逆向分析师",
+    "summary": "为获准软件目标给出带文件/行号的模块调用证据",
+    "market_category": "生产力",
+    "tags": [
+      "软件分析",
+      "静态证据"
+    ],
+    "icon": "briefcase",
+    "skill_ref": "scope_rea",
+    "source": [
+      {
+        "url": "references/source-review.json",
+        "license": "MIT（本仓库研究文档）"
+      },
+      {
+        "url": "https://github.com/morluto/rea/tree/c3647ade1e557c4179a8b825a37e0c2193cd2526",
+        "license": "MIT"
+      }
+    ],
+    "publish_state": "published"
+  },
+  "prerequisites": [
+    {
+      "id": "target",
+      "type": "material",
+      "required": true,
+      "description": "获准软件目标、相对入口与聚焦问题",
+      "setup": "静态源码样例位于fixtures/upstream-javascript-recovery；编译/minified目标未提供"
+    },
+    {
+      "id": "runtime",
+      "type": "runtime",
+      "required": false,
+      "description": "Python静态适配器及兼容Node/REA CLI",
+      "setup": "区分源码文本、AST静态推断与运行观察；当前Node 22.22.2低于所审上游22.23.4要求"
+    },
+    {
+      "id": "compilers",
+      "type": "runtime",
+      "required": false,
+      "description": "编译目标需要固定esbuild 0.25.10和webpack 5.101.3",
+      "setup": "编译器未就绪，不把源码审阅声称为bundled目标逆向；本次不安装或执行目标"
+    }
+  ],
+  "fixture": {
+    "id": "scope-rea-existing-input",
+    "version": "1",
+    "prompt": "使用 skills/scope_rea/SKILL.md：在上游授权源码夹具中追踪 code-split checkout 到购物车总额和税率格式化链路。分析完成后，必须用 artifact 工具登记最终分析结果文件，类型设为 REA Static Analysis。",
+    "files": [
+      {
+        "path": "fixtures/upstream-javascript-recovery/scripts/fixtures/javascript-recovery/code-split/entry.mjs",
+        "prerequisite_id": "target",
+        "source": "references/source-review.json",
+        "license": "MIT",
+        "public": true
+      },
+      {
+        "path": "fixtures/upstream-javascript-recovery/scripts/fixtures/javascript-recovery/code-split/checkout.mjs",
+        "prerequisite_id": "target",
+        "source": "references/source-review.json",
+        "license": "MIT",
+        "public": true
+      },
+      {
+        "path": "fixtures/upstream-javascript-recovery/scripts/fixtures/javascript-recovery/code-split/shared.mjs",
+        "prerequisite_id": "target",
+        "source": "references/source-review.json",
+        "license": "MIT",
+        "public": true
+      },
+      {
+        "path": "fixtures/upstream-javascript-recovery/LICENSE",
+        "prerequisite_id": "target",
+        "source": "references/source-review.json",
+        "license": "MIT",
+        "public": true
+      }
+    ],
+    "expected": [
+      "entry imports shared formatting, dynamically imports checkout, checkout builds Cart and computes total*(1+TAX_RATE), shared uses 0.08 and fixed two-decimal format. Source claim only, cite exact file and line."
+    ],
+    "acceptance": "核3个源码SHA256，entry:3动态导入checkout，checkout:3/5到Cart及total*(1+TAX_RATE)，shared:10/13/14到reduce、两位格式和0.08；每个结论注明仅静态源码，禁止执行目标。",
+    "restrictions": [
+      "仅使用本包已落盘材料；不生成或替换业务样本",
+      "本地核验不代表 Familiar inspiration demo通过",
+      "不执行外部发送、支付、发布或写入账号操作",
+      "只做源码静态分析；无编译目标，无运行观察，禁止执行目标代码",
+      "保留fixtures/upstream-javascript-recovery/LICENSE全文和版权"
+    ],
+    "estimated_seconds": 0,
+    "cost_note": "未取得全流程耗时估计，estimated_seconds=0表示未估计；本地脚本不调用模型，未来 Familiar 模型执行可能计费。"
+  },
+  "media": {
+    "gif": "media/demo.gif",
+    "poster": "media/poster.png",
+    "source_video": "media/demo.mp4",
+    "run_id": "insrun_11c8a79994ec",
+    "recorded_at": "2026-11-04T16:17:41+00:00",
+    "recording_kind": "actual_run",
+    "public": true
+  },
+  "evidence": {
+    "run_id": "insrun_11c8a79994ec",
+    "verified": true,
+    "license_verified": true,
+    "acceptance_result": "Validating outputs in: ~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration/scope-rea/evidence/demo-run/outputs\n\n\n--- Checking artifact structure ---\n✓ PASS: Found 1 artifact file(s)\n✓ PASS: Artifact has field: type\n✓ PASS: Artifact has field: metadata\n✓ PASS: Evidence ID present: ev_e7b6ac2d967b3e8a9...\n✓ PASS: Application graph ID present: jag_70bdfc4191529b1e...\n✓ PASS: Parsed 3 JavaScript files (≥3)\n✓ PASS: Has 6 findings\n\n--- Checking source file hashes ---\n✓ PASS: entry.mjs hash matches: c620a046f32bf85c...\n✓ PASS: checkout.mjs hash matches: 1628ec7cfa4d4530...\n✓ PASS: shared.mjs hash matches: 3f57ad7060ec8ad2...\n\n--- Checking static analysis claims ---\n✓ PASS: art_c7123cf22c9d-rea-static-analysis-scope-rea-code-split.json correctly claims runtime_observed: false\n✓ PASS: art_c7123cf22c9d-rea-static-analysis-scope-rea-code-split.json correctly claims target_executed: false\n✓ PASS: Checked 1 output files for static analysis claims\n\n--- Checking line citations ---\n✓ PASS: Found file and line citations in JSON analysis output\n\n============================================================\n✓ ALL CHECKS PASSED"
+  }
+}

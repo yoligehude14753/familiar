@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Phone task card in chat (docs/design/phone-card.md, ui/PhoneCard.kt) -->
+<resources>
+    <string name="phc_working">In progress</string>
+    <string name="phc_choose">Your pick</string>
+    <string name="phc_approve">Needs approval</string>
+    <string name="phc_hands">Your turn</string>
+    <string name="phc_queued">Queued</string>
+    <string name="phc_queued_n">Queued · #%1$d</string>
+    <string name="phc_stopping">Stopping</string>
+    <string name="phc_done">Done</string>
+    <string name="phc_failed">Didn\'t finish</string>
+    <string name="phc_stopped">Stopped</string>
+    <string name="phc_interrupted">Interrupted</string>
+    <string name="phc_uncertain">Not sure it went through</string>
+    <string name="phc_sec">%1$ds</string>
+    <string name="phc_min_sec">%1$dm %2$02ds</string>
+    <string name="phc_hour_min">%1$dh %2$dm</string>
+    <string name="phc_stop">Stop</string>
+    <string name="phc_stop_failed">Couldn\'t stop. Try again later.</string>
+    <string name="phc_more">%1$d earlier steps</string>
+    <string name="phc_view">View steps</string>
+    <string name="phc_picked_fmt">You picked “%1$s”</string>
+    <string name="phc_collapse">Collapse</string>
+    <string name="phc_expand">Show more</string>
+    <string name="phc_phone">Phone</string>
+    <string name="phc_no_screen">Screen shows up soon</string>
+    <string name="phc_live">Live</string>
+    <string name="phc_behind">%1$d steps behind</string>
+    <string name="phc_stale">Updating</string>
+    <string name="phc_zoom">Enlarge phone screen</string>
+    <string name="phc_zoom_close">Tap to go back to chat</string>
+    <string name="phc_screen_desc">Phone background screen</string>
+    <string name="phc_opening">Opening the app on the phone…</string>
+    <string name="phc_wait_approve">Paused before \"%1$s\" for your approval</string>
+    <string name="phc_place_order">Place order</string>
+    <string name="phc_hands_fmt">Your turn: %1$s</string>
+    <string name="phc_hands_default">You need to do this step on the phone</string>
+    <string name="phc_hands_front">That page is now on the phone screen. Tap \"I\'ll do it\", then come back and tap \"好了\" (Done) so I can continue.</string>
+    <string name="phc_hands_notice">That page couldn\'t be moved to the phone screen. Open the app on the phone yourself to do this step, then tap \"好了\" (Done) and I\'ll continue.</string>
+    <string name="phc_hands_locked">\u0020The phone is locked; unlock it to see the page.</string>
+    <string name="phc_take_over">I\'ll do it</string>
+    <string name="phc_ahead_none">The phone is busy with something else. This starts when that finishes.</string>
+    <string name="phc_ahead_fmt">The phone is doing \"%2$s\" %1$s(%3$s). This one is next in line.</string>
+    <string name="phc_from_fmt">from %1$s </string>
+    <string name="phc_just_started">just started</string>
+    <string name="phc_did">Done</string>
+    <string name="phc_halted">Stopped</string>
+</resources>

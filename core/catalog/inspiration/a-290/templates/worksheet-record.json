@@ -1,0 +1,36 @@
+{
+  "input": {
+    "grade": "",
+    "knowledge_point": "",
+    "question_count": null,
+    "allowed_operators": [],
+    "operand_range": null,
+    "result_range": null,
+    "allow_negative": null,
+    "allow_remainder": null,
+    "required_questions": [],
+    "quotas": [],
+    "seed": null,
+    "algorithm_version": "",
+    "licensed_template_source": null
+  },
+  "generation": {
+    "candidate_predicate": "",
+    "unique_candidate_count": null,
+    "normalized_duplicate_rule": "",
+    "quota_feasibility": "not_checked",
+    "questions": []
+  },
+  "answer_check": {
+    "independent_method": "",
+    "results": [],
+    "student_and_answer_ids_match": null
+  },
+  "print_check": {
+    "paper": "A4",
+    "margins_mm": null,
+    "page_count": null,
+    "render_command": null,
+    "clipping_review": "not_checked"
+  }
+}

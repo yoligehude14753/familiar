@@ -1,0 +1,34 @@
+{
+  "commands": [
+    "python3 -I scripts/talking_head.py --chunks fixtures/decisions.json --out-dir references/local-run --verify",
+    "python3 -I scripts/talking_head.py --source-script <历史 cx-talking-head-cleanup/output/_scripts/cut.py> --srt <历史 materials/raw-transcript.srt> --fps 25 --audit-edl <历史 output/segments.json>"
+  ],
+  "exit_codes": [
+    0,
+    0
+  ],
+  "toolchain": {
+    "ffmpeg": "8.1.2",
+    "python": "3.14 标准库"
+  },
+  "result": "33 块删 11 留 22，9 个保留段共 44.6335 秒；ffmpeg null 输出视频 1339 帧、音频 44.633333 秒，剪后重新检测到 22 段人声与保留块逐一对上（终点最大偏差 0.0002 秒），15 条重建字幕没有一条跨剪点；原始 VTT 中 8 条被切开的字幕全部只在删除块或停顿处切开，见 crossing-report.json",
+  "historical_fix": "历史 lesson-07 剪辑在 27.8333 秒起保留了删除块「第二个」最后约 25ms；新规划给删除块留 1.5 帧保护距离，并把帧对齐 trim 改为按帧号，消除了每段 1 帧的音频累积漂移",
+  "not_run": "--render 未执行：本 lane 禁止视频重编码；verify 用同一滤镜图跑通 ffmpeg null 输出",
+  "outputs": {
+    "references/local-run/chunks-stdout.json": "8a1bcc5f6d3b911556f6c50cda5d5ae63804a67e5c201ffddbf23054d5a615cc",
+    "references/local-run/clean.srt": "9bcdd63c0e51f3e6cd7ae21b9943936a95e0a34dedba0241422ac2e90878093a",
+    "references/local-run/crossing-report.json": "68794ff642acbcbb0442f3378b1855c9ff4b7636ec1646f8ee9139a4fbe8e476",
+    "references/local-run/cut-list.csv": "33cc86fdac5c0fc3596983e09ca77e6f7791b30d601dfa38f93a3a17ee44501a",
+    "references/local-run/segments.json": "ef1c7e7ccc4ed8ae9eb720f3329d13c2d29a5be61a3197aea1912b9ed209eb32"
+  },
+  "inputs": {
+    "fixtures/brief.md": "871f3cce8bb79958949b0f2d3d6d808040531d6b085e0270b4c2a400010eb150",
+    "fixtures/decisions.json": "e8a7d6de5d2b35a639d99f1277c96f3bf7adf8913bb3ebc6d6247794db2dd174",
+    "fixtures/expected.json": "952d0965f3d020968e98ca59846fd7eb75a4f2cfcd80afae92554b55df61b83a",
+    "fixtures/historical-segments.json": "d6b54f7a3796a0eeb3ba7b5abbe4d137dfbf5e5463cbfdc3599f6c17cb9ac2a6",
+    "fixtures/lesson-07-autocaption.vtt": "1b902e0dac94ce0c5c71ce72144e522a45008edc506f6a4077e37600f5f1472c",
+    "fixtures/lesson-07-raw.mp4": "300b660c1e5bd3e81c02f7da52dccb4f0b9b01e64816cd1231e9e844186f676e",
+    "scripts/talking_head.py": "3359676b9e9aa50f11108680ccc8ad1205d5d02d6dfbbb755eafb454648099a4"
+  },
+  "familiar_run": false
+}

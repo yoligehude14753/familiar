@@ -1,0 +1,12 @@
+"NSAppleEventsUsageDescription" = "Familiar 可以操作其他 App 完成你交代的事。";
+"NSMicrophoneUsageDescription" = "语音输入时，Familiar 用麦克风听你说话。";
+"NSSpeechRecognitionUsageDescription" = "语音输入把你说的话转成文字。";
+"NSLocalNetworkUsageDescription" = "连接你自己运行的 Familiar 服务器。";
+"NSDesktopFolderUsageDescription" = "Familiar 需要读写桌面上的文件来完成你交代的事。";
+"NSDocumentsFolderUsageDescription" = "Familiar 需要读写文稿里的文件来完成你交代的事。";
+"NSDownloadsFolderUsageDescription" = "Familiar 需要读写下载文件夹里的文件来完成你交代的事。";
+"NSCalendarsUsageDescription" = "Familiar 读取你的日历，了解近期安排，帮你提前准备，可在设置 › 数据源里关闭。";
+"NSCalendarsFullAccessUsageDescription" = "Familiar 读取你的日历，了解近期安排，帮你提前准备，可在设置 › 数据源里关闭。";
+"NSRemindersUsageDescription" = "Familiar 读取你的提醒事项，了解你的待办，帮你跟进，可在设置 › 数据源里关闭。";
+"NSRemindersFullAccessUsageDescription" = "Familiar 读取你的提醒事项，了解你的待办，帮你跟进，可在设置 › 数据源里关闭。";
+"NSContactsUsageDescription" = "Familiar 读取你的通讯录，认出邮件、消息和日程里提到的人，可在设置 › 数据源里关闭。";

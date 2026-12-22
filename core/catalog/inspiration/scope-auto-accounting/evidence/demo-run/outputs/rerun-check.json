@@ -1,0 +1,65 @@
+{
+ "status": "verified",
+ "ledger": "test-ledger.sqlite",
+ "capture_serial": "emulator-5600",
+ "captured_at": "2026-11-05T12:07:45+08:00",
+ "inserted": [],
+ "duplicates_skipped": [
+  "led_a11e8082c1dc",
+  "led_0f6eb5577db3"
+ ],
+ "ignored": [
+  {
+   "source_key": "0|com.android.shell|0|0|com.android.shell|g:Aggregate_AlertingSection|2000|0|com.android.shell|g:Aggregate_AlertingSection",
+   "package": "com.android.shell",
+   "reason": "not an allowed payment source"
+  },
+  {
+   "source_key": "0|com.android.shell|2020|promo_demo_003|2000",
+   "package": "com.android.shell",
+   "reason": "not an allowed payment source"
+  },
+  {
+   "source_key": "0|android|2345|ChFBbmRyb2lkTG9ja1NjcmVlbhIRTm9TY3JlZW5Mb2NrSXNzdWUYAA==|1000",
+   "package": "android",
+   "reason": "not an allowed payment source"
+  },
+  {
+   "source_key": "0|android|2345|ChRBbmRyb2lkSWRlbnRpdHlDaGVjaxIbSWRlbnRpdHlDaGVja1Byb21vQ2FyZElzc3VlGAA=|1000",
+   "package": "android",
+   "reason": "not an allowed payment source"
+  }
+ ],
+ "needs_review": [],
+ "readback_mismatches": [],
+ "entries": [
+  {
+   "entry_id": "led_0f6eb5577db3",
+   "dedupe_key": "0f6eb5577db3df4c",
+   "occurred_at": "2026-11-05T12:07:01+08:00",
+   "direction": "expense",
+   "amount_cents": 2850,
+   "currency": "CNY",
+   "merchant": "瑞幸咖啡（望京SOHO店）",
+   "category": "餐饮",
+   "channel": "微信支付",
+   "source_key": "0|com.android.shell|2020|wxpay_demo_001|2000",
+   "source_text": "微信支付 微信支付凭证　已支付¥28.50　商户：瑞幸咖啡（望京SOHO店）　支付方式：零钱",
+   "recorded_at": "2026-11-05T12:07:47+08:00"
+  },
+  {
+   "entry_id": "led_a11e8082c1dc",
+   "dedupe_key": "a11e8082c1dccaab",
+   "occurred_at": "2026-11-05T12:07:04+08:00",
+   "direction": "expense",
+   "amount_cents": 400,
+   "currency": "CNY",
+   "merchant": "北京地铁",
+   "category": "交通",
+   "channel": "支付宝",
+   "source_key": "0|com.android.shell|2020|alipay_demo_002|2000",
+   "source_text": "支付宝 你已成功向　北京地铁　付款4.00元　交易时间以账单为准",
+   "recorded_at": "2026-11-05T12:07:47+08:00"
+  }
+ ]
+}

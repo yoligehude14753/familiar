@@ -1,0 +1,10 @@
+id: a-099
+name: homework_diagnosis
+title: 作业诊断师
+description: 对作业逐题批改并把错因定位到题目证据；需要按指定学段和标准核对作答并标出不确定题目时使用。
+category: Learning and customization
+include_in_prompt: false
+ui_title_zh: 作业诊断师
+ui_title_en: Homework Reviewer
+ui_summary_zh: 我会逐题核对作答、解释错因，并把判定对应到原题位置。
+ui_summary_en: I check each answer, explain the error, and tie every judgment to the original problem.

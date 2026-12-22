@@ -1,0 +1,23 @@
+{
+ "catalog_id": "b-318",
+ "run_id": "insrun_52158450a6e1",
+ "session_id": "ses_eadafcac0a8d",
+ "status": "succeeded",
+ "error": null,
+ "outputs": [
+  "澄川精密质检报告自动化销售提案",
+  "澄川精密 ROI与来源台账"
+ ],
+ "acceptance_exit": 0,
+ "acceptance": "0.00 got=121200\nPASS one_time_cost与素材复算一致 | expected=45000.00 got=45000\nPASS first_year_total_cost与素材复算一致 | expected=166200.00 got=166200\nPASS first_year_net_value与素材复算一致 | expected=599880.00 got=599880\nPASS payback_months与素材复算一致 | expected=2.60 got=2.6\nPASS 每个ROI结果写明公式\nPASS 报价行为P-01/P-02/P-03各一次 | ['P-01', 'P-02', 'P-03']\nPASS 报价行金额复算一致 | {\"P-01\": 91200, \"P-02\": 30000, \"P-03\": 45000}\nPASS excluded记录未选现场培训\nPASS excluded记录重复报价行\nPASS excluded记录未授权案例\nPASS excluded记录被更正账号数42\nPASS excluded记录未测量的5小时估计\nPASS 下一步日期与双方负责人 | {\"date\": \"2026-12-08\", \"buyer_owner\": \"周岚\", \"seller_owner\": \"许衡\", \"action\": \"技术安全评审，需提供本地部署架构说明和数据流图\"}\nPASS 下一步写明可执行动作 | 技术安全评审，需提供本地部署架构说明和数据流图\nPASS 主张台账至少8条 | 11条\nPASS 每条主张来源指向真实素材文件\nPASS 引用的访谈时间码在记录中存在\nPASS 主张覆盖至少8页 | [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]\nPASS HTML恰好11页section.slide | 11页\nPASS 每页有标题 | 11个标题\nPASS HTML展示annual_gross_value | 766080.00\nPASS HTML展示annual_recurring_price | 121200.00\nPASS HTML展示one_time_cost | 45000.00\nPASS HTML展示first_year_total_cost | 166200.00\nPASS HTML展示first_year_net_value | 599880.00\nPASS HTML展示payback_months | 2.60\nPASS HTML展示输入账号38\nPASS HTML展示输入工时3.5\nPASS HTML展示输入时薪120\nPASS HTML展示输入周数48\nPASS HTML展示输入单价2400\nPASS HTML展示输入平台年费30000\nPASS HTML标明假设\nPASS HTML不含错误数字(42账号年收益=846720)\nPASS HTML不含错误数字(5小时估计年收益=1094400)\nPASS HTML不含错误数字(42账号年费=130800)\nPASS HTML不含错误数字(P-02重复年费=151200)\nPASS HTML不含错误数字(含现场培训首年成本=174200)\nPASS HTML含下一步日期与负责人\nPASS HTML使用已授权案例C-01\nPASS HTML未使用未授权案例C-02\nPASS SAP直连未被承诺\nPASS 二厂扩展未被承诺\nPASS HTML不引用外部脚本\nSUMMARY 61/61 passed",
+ "seconds": 126,
+ "core_data_dir": "/tmp/pam-insp-b-318",
+ "model": "qwen3.8-flash-next-gyro-gyro-s",
+ "providers": [
+  "http://127.0.0.1:18898/v1"
+ ],
+ "media": {
+  "duration_s": 129.2,
+  "gif_speed": 3.23
+ }
+}

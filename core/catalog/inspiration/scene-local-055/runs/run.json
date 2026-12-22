@@ -1,0 +1,24 @@
+{
+  "catalog_id": "scene-local-055",
+  "request_id": "scene-local-055-19966b4ece7f",
+  "run_id": "insrun_996399c0193d",
+  "session_id": "ses_19254b61a21b",
+  "status": "running",
+  "error": null,
+  "outputs": [
+    "art_960b4e13c3d6",
+    "art_7f5129bfd8c3"
+  ],
+  "downloaded": [
+    {
+      "artifact_id": "art_960b4e13c3d6",
+      "path": "~/.pam-kb-demo/runs/scene-local-055/art_960b4e13c3d6-ami-会议转写评测输入-meeting-asr-evaluation-v1.json",
+      "bytes": 4628
+    },
+    {
+      "artifact_id": "art_7f5129bfd8c3",
+      "path": "~/.pam-kb-demo/runs/scene-local-055/art_7f5129bfd8c3-ami-会议转写评分报告-meeting-asr-evaluation-repo.json",
+      "bytes": 5489
+    }
+  ]
+}

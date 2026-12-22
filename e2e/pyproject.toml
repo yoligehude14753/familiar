@@ -1,0 +1,24 @@
+# R21 端到端验收（e2e/run.sh 调用）：独立 uv 项目，依赖锁版本，不依赖 core 的代码。
+[project]
+name = "pam-e2e"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "aiohttp==3.13.2",
+    "pytest==8.4.2",
+]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["."]
+cache_dir = "logs/.pytest_cache"
+# 环境类用例的显式分类（E-08）：缺环境时按 marker + skipif 跳，结果 json 把 excluded 与 fail 分列，
+# 不把「环境没配好」记成产品缺陷。跑批排除某一类：pytest -m "not browser"。
+markers = [
+    "model: 需要真实模型 provider（R21 的 11 条都要；起跑闸 run.sh 先验）",
+    "approval: 需要审批链路（模型 + 工具 + 审批卡）；300s 等不到审批属环境，不记产品缺陷",
+    "browser: 需要云端浏览器（Playwright Chromium + browser 模块）；缺环境时 skip，记 excluded",
+    "device: 需要真设备 / 假手机节点（devices.list / device.invoke）",
+]

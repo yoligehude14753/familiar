@@ -1,0 +1,45 @@
+{
+  "catalog_id": "scene-video-engineer-compare",
+  "run_id": "insrun_2abc623f3c5e",
+  "session_id": "ses_8da24893aa8e",
+  "status": "succeeded",
+  "error": "产物已生成，尚未按 fixture.acceptance 验收",
+  "outputs": [
+    {
+      "artifact_id": "art_24813e3b8589",
+      "title": "PicoRV32 三配置比较：small / regular / large",
+      "kind": "markdown",
+      "created_at": 1793795197854,
+      "file": {
+        "name": "picorv32-三配置比较-small-regular-large.md",
+        "ext": "md",
+        "mime": "text/markdown",
+        "size": 1530,
+        "mtime": 1793795196790,
+        "url": "/v1/artifacts/art_24813e3b8589/file",
+        "viewer": ""
+      }
+    }
+  ],
+  "elapsed_seconds": 229,
+  "recorded_at": "2026-11-04T20:28:56+0800",
+  "recording_kind": "actual_run",
+  "video": "demo.mp4",
+  "model": [
+    "qwen3.8-flash-next-gyro-gyro-s"
+  ],
+  "gif": "demo.gif",
+  "poster": "poster.png",
+  "edit": {
+    "segments_seconds": [
+      [
+        0.0,
+        81.7
+      ]
+    ],
+    "kept_seconds": 81.7,
+    "gif_speedup": 16.34,
+    "gif_bytes": 223124,
+    "edit": "只剪掉模型处理中的静止等待段，画面未改动"
+  }
+}

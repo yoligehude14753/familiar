@@ -1,0 +1,30 @@
+// Familiar 共享算力中继（proto/CONTRACT.md「共享算力 v1」）。和 Noise 中继 familiar-relay 分开发布。
+// 不写死账号和域名：账号由 wrangler 登录或 CLOUDFLARE_ACCOUNT_ID 决定，自定义域名由 ops/deploy_share_relay.sh 从组配置 HA_SHARE_RELAY_URL 读、部署时用 --domain 加。
+// 本机：bash relay/share/e2e_local.sh（wrangler dev）。
+//
+// 关于 "name" 这一行，改之前先读 relay/share/MIGRATION.md：
+//   Durable Object 的存储按「脚本名」隔离，不按账号、不按类名。同一个 idFromName('abc') 在本脚本和
+//   改名前的旧脚本里是两个互不相通的存储：本行一改，新脚本就是一个空库，旧票据（ShareHost 里的分享方
+//   记录、兑换记录、token 哈希、用量）和旧索引（ShareCodes 里的 code_hash → owner、防爆破计数）全都还
+//   留在旧脚本下面，新脚本一条也读不到。
+//   所以改 `name` 不是改一个字段，而是一次数据搬迁：旧脚本必须与本脚本并行存在到旧票据 TTL 到期，
+//   数据由 relay/share/migrate_do.mjs 从旧脚本导出、写进本脚本的 DO（顺序与判据见 MIGRATION.md），
+//   旧脚本的名字与 DO 拓扑记在 relay/share/wrangler.legacy.jsonc。删旧脚本 = 旧票据永久孤悬。
+{
+  "name": "familiar-share",
+  "main": "worker.js",
+  "compatibility_date": "2026-10-10",
+  "workers_dev": false,
+  "durable_objects": {
+    "bindings": [
+      { "name": "HOSTS", "class_name": "ShareHost" },
+      { "name": "CODES", "class_name": "ShareCodes" }
+    ]
+  },
+  // v2（11-06）：删掉 v1 两个类，清空上线验收时留下的测试口令和用量（当时还没有任何真实分享方），换成新类重新开始
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["ShareOwner", "ShareIndex"] },
+    { "tag": "v2", "deleted_classes": ["ShareOwner", "ShareIndex"], "new_sqlite_classes": ["ShareHost", "ShareCodes"] }
+  ],
+  "observability": { "enabled": false }
+}

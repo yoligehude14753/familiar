@@ -1,0 +1,5 @@
+{"t": "meta", "session_id": "sess_02", "title": "测试环境排错", "kind": "main", "started_at": "2026-12-11T11:20:00+08:00", "ended_at": "2026-12-11T11:58:00+08:00", "visibility": "team", "owner": "mem_zhangsan", "model": {"id": "m_default", "profile": "default"}, "iteration": null}
+{"t": "msg", "seq": 1, "role": "user", "at": "2026-12-11T11:20:00+08:00", "text": "测试环境 401，帮我看看怎么连"}
+{"t": "tool", "seq": 2, "name": "exec.run", "args": {"cmd": "psql -h 10.20.30.41 -U app -d team"}, "result_digest": "sha256:1a2b3c4d5e6f7081", "ok": true, "at": "2026-12-11T11:20:00+08:00"}
+{"t": "msg", "seq": 3, "role": "assistant", "at": "2026-12-11T11:20:00+08:00", "text": "排错记录：连接测试环境报 401，改用内网直连并调整 charset 后恢复。"}
+{"t": "end", "reason": "turn_done", "tokens": {"in": 3120, "out": 640}}

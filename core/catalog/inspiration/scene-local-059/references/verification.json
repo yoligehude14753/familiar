@@ -1,0 +1,98 @@
+{
+  "schema": "scene-local-059.verification.v1",
+  "package_id": "scene-local-059",
+  "frozen_name": "模型热评审工具箱",
+  "status": "local_package_checks_passed",
+  "implemented_method": {
+    "deliverable": "可复用评审方法，不是实测成绩",
+    "workflow": [
+      "冻结评测目标、样本集/任务/rubric版本、哈希、模型路由、重复次数和评分口径；热点评测替换30%-50%固定趋势锚点样本并版本化。",
+      "逐项核对来源、许可、脱敏范围和用途；以独立期望结果验证夹具，缺少获准夹具、期望结果或重跑入口时保持Run/发布阻塞。",
+      "仅在隔离环境运行获准样本，或导入含版本、路由、时间、逐样本状态和证据引用的真实记录。评分器只检查调用者提供的数据，不调用模型。",
+      "按JSON Pointer重算equals/required/type客观检查；验证带理由的人工rubric分数、样本/证据哈希和包内路径。",
+      "保留planned、complete、failed、missing、invalid分母，分开展示计划集与已完成子集得分，并汇总重复运行波动和证据限制。"
+    ],
+    "limitations": [
+      "30%-50%热点样本替换政策已写入方法契约，但当前没有获准真实样本集或入口来验证抽样实施。",
+      "本地确定性评分只能验证提供记录与冻结判据的一致性，不能证明rubric外部效度或模型能力。"
+    ]
+  },
+  "local_verification": {
+    "test_command": "python3 -I -B -m unittest discover -s core/catalog/inspiration/scene-local-059/tests -v",
+    "tests_run": 14,
+    "tests_passed": 14,
+    "tests_failed": 0,
+    "json_equality_regression": {
+      "original_tests_passed": 11,
+      "added_tests_passed": 3,
+      "added_comparison_subcases": 36,
+      "fix": "equals使用包内递归JSON语义等值比较：bool与number不同，int/float按数值可等；保留原输入类型、权限、哈希与评分校验边界。",
+      "coverage": "标量、对象、数组及混合嵌套的bool/number双向不等，int/float双向数值等值，对象键集合、数组长度/顺序、字符串及null边界；断言实际客观检查、记录得分与计划/完成分母得分，并保持 Familiar 未接入、run_id=null及publish_state=blocked。"
+    },
+    "results": [
+      "测试通过：计划/完成分母分开，失败与缺失保留，越界人工分数及未核许可阻止有效评分。",
+      "测试通过：样本清单/输入哈希、证据哈希、符号链接和路径穿越边界检查。",
+      "测试通过：新增的不同任务ID、JSON字段路径、检查类型与权重案例得分为85%；将accuracy从0.63改为0.64后得分变为45%，确认结果随输入判据改变而不是固定答案。",
+      "测试通过：CLI输出标记synthetic_test_only，Familiar run_id为null且publish_state为blocked。",
+      "测试通过：preflight实际编译评分脚本并仍保持Run/Show关闭。"
+    ],
+    "core_skill_validation": {
+      "entry": "pam.skills.Skills.validate",
+      "descriptor": "skill.yaml",
+      "markdown": "SKILL.md",
+      "problems": [],
+      "result": "PASS"
+    },
+    "script_syntax": "PASS; in-memory compile of scripts/score_hot_eval.py",
+    "package_json": "PASS; catalog.json, assets/manifest.json, examples/demo/manifest.json, checks/local-verification.json parsed",
+    "preflight_receipt": "checks/local-verification.json",
+    "evidence_class": "local synthetic/test-only checks; not model evaluation"
+  },
+  "generalization": {
+    "local_boundary_test": "PASS for a distinct synthetic record shape and score change under changed output",
+    "real_fixture_or_model_generalization": "NOT TESTED",
+    "note": "No licensed public/de-identified fixture or real model records were available. The test is an algorithm boundary check, not evidence of general model performance."
+  },
+  "familiar_and_demo": {
+    "shared_runner_integrated": false,
+    "real_familiar_run_performed": false,
+    "familiar_run_id": null,
+    "continuous_same_version_recording": null,
+    "gif": null,
+    "run_demo_enabled": false,
+    "show_demo_enabled": false
+  },
+  "publish_state": "blocked",
+  "blockers": [
+    {
+      "blocker": "素材来源、作者/客户范围、依赖及公开再分发许可未核实；不得由公开可见推定许可。",
+      "required_to_unblock": "逐项确认允许公开的素材、代码和依赖范围；否则只保留独立撰写的方法。"
+    },
+    {
+      "blocker": "没有获准公开且去标识化的真实评测输入夹具。",
+      "required_to_unblock": "取得固定、可重置、授权的实际输入及版本/哈希记录。"
+    },
+    {
+      "blocker": "没有可独立核对的期望结果或评分检查表。",
+      "required_to_unblock": "由独立来源制定并复核样本级预期结果与评分边界。"
+    },
+    {
+      "blocker": "本地评分器只处理调用者提供的记录；Core/Familiar 共用runner和真实服务执行未接入。",
+      "required_to_unblock": "接入runner，完成同版本逐样本执行、结果读回、失败/缺失记录和人工边界复核。"
+    },
+    {
+      "blocker": "没有真实同版本 Familiar 运行及连续实录；运行与展示演示不能启用。",
+      "required_to_unblock": "获准夹具在真实 Familiar runner验收后，连续录制该版本操作并审核去标识和媒体许可；不以GIF或模板代替运行。"
+    }
+  ],
+  "catalog_audit": {
+    "name_matches_frozen_record": true,
+    "schema": null,
+    "schema_status": "provisional_pending_coordinator_alignment",
+    "familiar_integrated": false,
+    "run_id": null,
+    "gif": null,
+    "publish_state": "blocked",
+    "fabricated_success_or_run_claim_found": false
+  }
+}

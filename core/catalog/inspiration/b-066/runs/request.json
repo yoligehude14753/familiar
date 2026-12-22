@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "place": "北京南站",
+  "zuche_city_id": 1,
+  "latitude": 39.865246,
+  "longitude": 116.378517,
+  "pickup_time": "2026-11-13 10:00",
+  "return_time": "2026-11-15 10:00",
+  "body_types": ["三厢", "SUV"],
+  "min_seats": 5,
+  "automatic_only": true,
+  "max_distance_km": 5,
+  "max_stores": 5
+}

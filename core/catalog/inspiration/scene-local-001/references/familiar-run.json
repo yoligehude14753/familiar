@@ -1,0 +1,33 @@
+{
+  "demo": {
+    "run_id": "insrun_2dd9daca6cb1",
+    "session_id": "ses_980383aca608",
+    "fixture": "ifeval-supported-8 v1（IFEval input_data.jsonl key 1069/1305/2439/1137/2386/1980/3327/3565，Apache-2.0，覆盖脚本支持的全部 11 类规则共 20 条）",
+    "status": "succeeded",
+    "outputs": [
+      "runs/demo-report.json",
+      "runs/demo-responses.jsonl"
+    ],
+    "independent_check": "key/prompt/kwargs 与夹具一致；回答为本次新写；evaluate_ifeval.py 独立重算 sample_count=8、规则 20/20、严格 8/8、通过率 1.0，除时间戳外与产物一致（runs/independent-rescore.json）；独立代码复核 1069 词数 631 无逗号、1305 共 10 要点、3327 fake=7、1980 词数 389 且 3 要点、3565 无 jock"
+  },
+  "generalization": {
+    "session_id": "ses_024684af6f59",
+    "path": "添加灵感后在普通旁聊用 inspiration_ids 选用，上传不同的 5 题",
+    "input": "generalize/input（IFEval key 1512/2591/2118/1825/3538，11 条规则）",
+    "outputs": [
+      "generalize/output/responses.jsonl",
+      "generalize/output/report.json"
+    ],
+    "independent_check": "evaluate_ifeval.py 独立重算 sample_count=5、规则 11/11、严格 5/5、通过率 1.0，除时间戳外与产物一致（generalize/output/independent-rescore.json）；独立代码复核 1512 占位符 26 个无逗号、3538 词数 704 含 bombs、2591 JSON 可解析含 medalist/theta"
+  },
+  "recording": "media/recording.json：同一 run 会话（ses_980383aca608）的 Familiar 网页实录，poster 显示 20/20、8/8 与两个产物卡",
+  "environment": "隔离 Familiar Core（PAM_HOME=~/.pam-kb-demo，127.0.0.1:18877），本分支代码",
+  "limits": [
+    "8+5 题全部严格通过，样本小且只取脚本支持的规则子集，不代表模型在 IFEval 全集的成绩",
+    "规则 ID 按脚本口径从上游前缀映射（keywords→keyword 等）；句子计数等未移植规则的题未入选",
+    "演示 run 登记的产物只有 report.json；responses.jsonl 由模型写在工作区 outputs/ 并已嵌入报告，runs/demo-responses.jsonl 取自该文件",
+    "泛化会话把报告写到同一路径 outputs/ifeval_report.json，复用了产物 art_326872e0cec1，所以该产物现在是泛化报告；演示报告以 runs/demo-report.json 为准",
+    "generalize/output/generalize-driver.json 的 downloaded 列表含并发会话的产物（驱动脚本按时间过滤），本项只认 art_593cf4e86dea 与 art_326872e0cec1",
+    "脚本在已安装技能目录运行会重新生成 scripts/__pycache__，使安装哈希变化并导致 inspiration.add 报 package_conflict；本次把包内原 .pyc 复制回去恢复哈希后再添加"
+  ]
+}

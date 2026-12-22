@@ -1,0 +1,50 @@
+{
+  "schema": "math-reasoning-score.v1",
+  "summary": {
+    "total": 5,
+    "scored": 5,
+    "correct": 5,
+    "incorrect": 0,
+    "failed": 0,
+    "missing": 0,
+    "invalid": 0,
+    "accuracy": 1.0
+  },
+  "samples": [
+    {
+      "id": "gsm8k-test-900",
+      "score_status": "scored",
+      "correct": true,
+      "gold_normalized": "15",
+      "prediction_normalized": "15"
+    },
+    {
+      "id": "gsm8k-test-1001",
+      "score_status": "scored",
+      "correct": true,
+      "gold_normalized": "2",
+      "prediction_normalized": "2"
+    },
+    {
+      "id": "gsm8k-test-1100",
+      "score_status": "scored",
+      "correct": true,
+      "gold_normalized": "5",
+      "prediction_normalized": "5"
+    },
+    {
+      "id": "gsm8k-test-1200",
+      "score_status": "scored",
+      "correct": true,
+      "gold_normalized": "8",
+      "prediction_normalized": "8"
+    },
+    {
+      "id": "gsm8k-test-1250",
+      "score_status": "scored",
+      "correct": true,
+      "gold_normalized": "22",
+      "prediction_normalized": "22"
+    }
+  ]
+}

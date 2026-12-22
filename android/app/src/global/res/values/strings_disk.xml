@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="disk_low">Disk space is low. Backups and bulk imports are paused.</string>
+    <string name="disk_critical">Disk space is very low. All imports and background tasks are paused.</string>
+    <string name="disk_upload_full">The machine running Familiar is out of space, so this file cannot be stored</string>
+    <string name="disk_readonly">The disk is almost full. You can still chat, but nothing new is being saved. Free up some space.</string>
+    <string name="deps_missing">Some components of this update could not be installed, so a few features are unavailable for now.</string>
+</resources>

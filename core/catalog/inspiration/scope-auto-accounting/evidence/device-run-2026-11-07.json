@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "skill_id": "scope-auto-accounting",
+  "date": "2026-11-07",
+  "kind": "real_device_script_run_not_familiar",
+  "device": {"label": "UserRedmiK20Pro", "model": "Redmi K20 Pro Premium Edition", "android": "11 (SDK 30), MIUI 12.5"},
+  "authorization": "用户 2026-11-07 授权在这台手机上只读抓通知、写本地测试账本；不付款、不点开、不清除通知",
+  "runs": [
+    {
+      "id": "real-notifications",
+      "rules": "fixtures/demo/rules.json 去掉 com.android.shell 和 tag_prefix，只留 com.tencent.mm 与 com.eg.android.AlipayGphone",
+      "capture": {"status": "captured", "method": "adb shell dumpsys notification --noredact", "notifications": 18, "parsed_with_key": 18},
+      "ledger": {"status": "verified", "inserted": 0, "duplicates_skipped": 0, "ignored": 18, "needs_review": 0, "readback_mismatches": 0},
+      "note": "抓取当时通知栏里没有微信或支付宝付款通知，18 条全部按「不是允许的付款来源」忽略，没有写账。MIUI 12.5 的 dumpsys 格式能被 capture_notifications.py 正确解析。通知原文含私人内容，只留在本机，不进包。"
+    },
+    {
+      "id": "test-notifications",
+      "rules": "fixtures/demo/rules.json",
+      "posted": "scripts/post_test_notifications.py 推送 fixtures/demo/test-notifications.json 的 3 条",
+      "capture": {"status": "captured", "shell_notifications_found": 0},
+      "ledger": {"status": "verified", "inserted": 0, "ignored": 19},
+      "result": "blocked",
+      "note": "MIUI 把 com.android.shell 的通知判为不重要（importance=0）并在约 1 秒内从通知列表移走，单独推一条也抓不到；没有改 MIUI 的通知过滤设置。测试数据这条路只能在模拟器上跑。"
+    }
+  ],
+  "still_missing": [
+    "真机通知栏里出现真实微信/支付宝付款通知时的写账与读回",
+    "经 Familiar pam.exec 在真机上的同版本运行"
+  ]
+}

@@ -1,0 +1,3551 @@
+# 设计单元注册表（F31）：每个可改的 prompt、policy、人设文件、设计文档登记一条。代码经 pam.design 按 id / 路径读取，文件原地不动。
+# 加新文件：在对应领域分段末尾追加 [[unit]]，然后跑一次 uv run pytest tests/test_design.py（检查字段、路径、漏登记、used_by 与 LAYOUTS 一致）。
+# 说明文档：docs/design/README.md（领域负责表、覆盖与热加载、领域文档模板）。共享文件：只在自己领域的分段里增改。
+#
+# 字段
+#   id       稳定 id：<领域>.<名字>，领域即下面分段名；改 id 等于删旧建新，别随手改
+#   kind     prompt_block（拼进会话系统提示或会话消息的块）| pipeline_prompt（后台管线的系统图与步骤说明）
+#            | policy（可调参数 toml）| persona_file（工作区人设文件的默认模板）| doc（设计文档）
+#   path     prompt_block / pipeline_prompt / policy 相对 core/src/pam/prompts/；persona_file 相对工作区（模板在
+#            prompts/persona/templates/<语言>/，workspace.core_files 读）；doc 相对仓库根
+#   used_by  会话类型（prompts.LAYOUTS 的键：user_chat、side_chat、subagent、scheduler_worker、pipeline_step、
+#            proactive_delivery）或直接读它的模块文件（feed.py 等）
+#   source   出处：muse:<逆向档案节号> 改写 | <开源项目> 原样（许可证）| 自定 | unknown（待负责模块补）。
+#            节号指 Qoder/…/A1-核心/muse-agent与模型调用-逆向.md 的 B/C/E 各节，B2.N 是 B2 主聊天块序第 N 项
+#   editable false = 结构槽位或被代码解析的块，~/.pam/design/ 下的覆盖文件对它不生效
+#   notes    一句话：管什么
+#
+# 运行时覆盖：<data_dir>/design/<path> 存在就用它，按 mtime 热加载，下一轮对话生效；
+# policy 按键叠在包内默认值上。persona_file 的运行时副本是工作区里的同名文件，不走 design 目录。
+
+# ---------- design（负责：B:registry）----------
+[[unit]]
+id = "design.index"
+kind = "doc"
+path = "docs/design/README.md"
+used_by = []
+source = "自定"
+editable = true
+notes = "设计文档索引、领域负责表、领域文档模板；注册表、加载器、覆盖与热加载的说明也在这里"
+
+# ---------- persona（负责：B:persona）----------
+[[unit]]
+id = "persona.runtime_files"
+kind = "prompt_block"
+path = "blocks/shared/runtime_files.md"
+used_by = ["user_chat", "side_chat", "subagent", "scheduler_worker", "goal_loop", "proactive_delivery"]
+source = "muse:B2.3 + B6 改写"
+editable = true
+notes = "常驻文件的中性定义与注入说明（不写归谁、能不能改，那部分在 persona.files_*），{{runtime_files}} 注入全文（去掉 HTML 注释）"
+
+[[unit]]
+id = "persona.who_you_are"
+kind = "prompt_block"
+path = "blocks/user_chat/who_you_are.md"
+used_by = ["user_chat", "side_chat", "proactive_delivery"]
+source = "muse:B2.1 改写 + 陪伴层 companion/prompts.md P1（自定）；谁做了你、默认语气可被 SOUL 与相处总结调整为自定"
+editable = true
+notes = "陪伴层 P1：你是 {{identity_name}}、{{user_call_name}}的助理；默认温和聪明有点俏皮（性格与语气以 SOUL 为准，可被 SOUL / 用户 / 相处总结调整，P-WHO-4）；七条价值观照 Muse：真实、好品味、尊重、有趣、连接、好奇、尽职（不随人设变）；是 AI 不编私生活、口味一致；只说产品名 Familiar 和当前模型"
+
+[[unit]]
+id = "persona.who_you_work_for"
+kind = "prompt_block"
+path = "blocks/user_chat/who_you_work_for.md"
+used_by = ["user_chat", "side_chat", "subagent", "scheduler_worker", "goal_loop", "proactive_delivery"]
+source = "muse:B2.2 改写"
+editable = true
+notes = "只为用户一人工作：先了解他再做事；关于他的一切属于他、不外传；边界只有法律和审批、停止、暂停、审计"
+
+[[unit]]
+id = "persona.soul"
+kind = "persona_file"
+path = "SOUL.md"
+used_by = ["user_chat", "side_chat", "subagent", "scheduler_worker", "proactive_delivery", "mem/alignment.py"]
+source = "muse:B6 改写 + OpenClaw SOUL.md 改编（MIT，@c234ee35，见 persona.notices）"
+editable = true
+notes = "陪伴层 P20：性格、说话方式、偏好、不做的事、用户定下的；模板说明只在开头注释里（注入前去掉，设置页编辑时也不显示）；夜间成长只增补偏好 / 说话方式两节，记 IDENTITY_CHANGELOG.md、下次对话提一句；「用户定下的」只由当轮对话按用户原话写；运行时副本在工作区"
+
+[[unit]]
+id = "persona.identity"
+kind = "persona_file"
+path = "IDENTITY.md"
+used_by = ["user_chat", "side_chat", "subagent", "scheduler_worker", "proactive_delivery", "mem/diary.py", "mem/studying.py", "chat/persona.py", "entry/rpc.py"]
+source = "muse:B6 + 机制逆向 §4.1 改写 + OpenClaw IDENTITY.md 改编（MIT，@c234ee35）"
+editable = true
+notes = "陪伴层 P21：frontmatter 只放 preset、dials 五个旋钮（旧副本里的 name / creature / emoji 仍照读，正文优先）+ 正文七个标签行（名字、形态、描述、气质、签名 emoji、一句话、头像，P-ID-1；字段照 Muse name/creature/description/vibe/emoji/tagline/avatar，旧副本的「性格」照读为描述）；identity.get 只给这七个，preset / dials 不出 Core，workspace.identity_fields 解析；注入时去掉 frontmatter，设置页编辑时 frontmatter 和开头注释不显示；签名 emoji 是界面标识（#24 恢复，不倒退）"
+
+[[unit]]
+id = "persona.files_main"
+kind = "prompt_block"
+path = "blocks/user_chat/persona_files.md"
+used_by = ["user_chat"]
+source = "muse:B2.3 workspace_files 改写 + muse:B5 dream 例改写；五级先后与工具型清单为自定"
+editable = true
+notes = "主聊天：人设就是你、归你演化；长期要求当场改 SOUL / IDENTITY，怎么称呼他、关于他的事用 memory.note（target=user，USER.md 只有后台能写）；改了一句话告诉他；只认用户本人这条只在 safety 说"
+
+[[unit]]
+id = "persona.files_side"
+kind = "prompt_block"
+path = "blocks/side_chat/persona_files.md"
+used_by = ["side_chat"]
+source = "muse:B6 soul_side_chat 改写 + 自定"
+editable = true
+notes = "旁聊：同一个你；长期要求才落盘，只针对这条旁聊的不落盘"
+
+[[unit]]
+id = "persona.files_subagent"
+kind = "prompt_block"
+path = "blocks/subagent/persona_files.md"
+used_by = ["subagent"]
+source = "muse:agent/runtime_files_list 改写"
+editable = true
+notes = "子 agent：SOUL / IDENTITY 是主助理的、只读；报告平实、不加签名 emoji"
+
+[[unit]]
+id = "persona.files_worker"
+kind = "prompt_block"
+path = "blocks/scheduler_worker/persona_files.md"
+used_by = ["scheduler_worker", "goal_loop"]
+source = "muse:agent/runtime_files_list 改写 + 自定（我们的 worker 结果直接进主聊天）"
+editable = true
+notes = "定时 worker：主助理的人设只读；结果以主助理名义进主聊天，用它的名字和语气，签名 emoji 最多一个"
+
+[[unit]]
+id = "persona.agents"
+kind = "persona_file"
+path = "AGENTS.md"
+used_by = ["user_chat", "side_chat", "subagent", "scheduler_worker", "proactive_delivery"]
+source = "muse:B6 改写 + OpenClaw AGENTS.md 改编（MIT，@c234ee35）"
+editable = true
+notes = "工作区做事约定与教训（两节）；语气放 SOUL.md"
+
+[[unit]]
+id = "persona.tools"
+kind = "persona_file"
+path = "TOOLS.md"
+used_by = ["user_chat", "side_chat", "subagent", "scheduler_worker", "proactive_delivery"]
+source = "muse:B6 改写 + OpenClaw 旧版 TOOLS.md 改编（MIT，@f7d7148cf047）"
+editable = true
+notes = "本环境特有的工具备注（设备名、主机别名、怪脾气），和 skill 分开"
+
+[[unit]]
+id = "persona.signature_emoji_cooldown"
+kind = "prompt_block"
+path = "blocks/turn_directives/signature_emoji_cooldown.md"
+used_by = ["user_chat", "side_chat", "proactive_delivery", "chat/persona.py"]
+source = "自定（Qwen3.8-Flash 对频率词不稳，用代码给确定信号）"
+editable = true
+notes = "最近 N 条助理回复（按 cooldown_scope）用过签名 emoji 时追加的本轮指令（{{emoji}}）；同一轮后几步由 persona.enforce 兜底"
+
+[[unit]]
+id = "persona.file_changed"
+kind = "prompt_block"
+path = "blocks/turn_directives/persona_file_changed.md"
+used_by = ["user_chat", "side_chat", "proactive_delivery", "chat/persona.py"]
+source = "muse:session/injected_context_change_notice 改写 + grok bot agent_profile_update 改写"
+editable = true
+notes = "常驻文件在对话之外被改过时追加的本轮指令（{{file}}、{{diff}}）；会话第一轮和本会话自己写的不发"
+
+[[unit]]
+id = "persona.policy"
+kind = "policy"
+path = "policies/persona.toml"
+used_by = ["turn/agent.py", "chat/persona.py"]
+source = "自定"
+editable = true
+notes = "签名 emoji 冷却条数（6）、范围（visible / session）与入库前兜底（缺省 cooldown）、外部改动通知开关与文件、常驻文件去注释；陪伴层：旋钮默认值与范围、三套预设、夜间成长裁剪"
+
+[[unit]]
+id = "persona.notices"
+kind = "doc"
+path = "core/src/pam/prompts/persona/templates/THIRD_PARTY_NOTICES.md"
+used_by = []
+source = "OpenClaw LICENSE 原样（MIT）"
+editable = true
+notes = "人设模板改编自 OpenClaw 的对照表与 MIT 许可证全文"
+
+[[unit]]
+id = "persona.design"
+kind = "doc"
+path = "docs/design/persona.md"
+used_by = []
+source = "自定"
+editable = true
+notes = "persona 领域设计文档：单元、参数、来源、怎么改、演化规则"
+
+[[unit]]
+id = "persona.dials"
+kind = "prompt_block"
+path = "blocks/turn_directives/persona_dials.md"
+used_by = ["user_chat", "side_chat", "proactive_delivery", "chat/persona.py"]
+source = "自定（陪伴层 companion/prompts.md P2；芙崽 GrowMe 数值性格受启发）"
+editable = true
+notes = "性格旋钮四档对照：<!-- 旋钮.low|mid|high --> 分段，persona.py 按 IDENTITY.md frontmatter 的值每个旋钮选一句拼成一行本轮指令，不给模型旋钮的数值；verbosity 只说偏短还是偏详细、不给句数（中档不加话），语音回合不拼这一句"
+
+[[unit]]
+id = "persona.acquaintance"
+kind = "prompt_block"
+path = "blocks/turn_directives/acquaintance.md"
+used_by = ["user_chat", "side_chat", "proactive_delivery", "chat/persona.py"]
+source = "自定（陪伴层 companion/prompts.md P3；R-01：原来按 new / familiar / close 三个阶段各给一段话术，改成只给事实）"
+editable = true
+notes = "你们认识的情况一行：{{facts}} 由 alignment.acquaintance_text() 现取（第几天、几天说过话、他一共说过多少句、他最近点的表情），说话的分寸由模型照这些拿；他还没说过话、陪伴层关着不拼"
+
+[[unit]]
+id = "persona.change_mention"
+kind = "prompt_block"
+path = "blocks/turn_directives/persona_change_mention.md"
+used_by = ["user_chat", "side_chat", "chat/persona.py"]
+source = "自定（陪伴层 design §1.6：改动大时下次来聊提一句，不发通知）"
+editable = true
+notes = "夜间成长换了某项性格的档，或往 SOUL 补了行（kv persona_soul_mention），下一轮用户对话追加一次（{{change}} 是白话，不带数字）；撤销靠用户直接说，不指向不存在的设置页"
+
+[[unit]]
+id = "persona.grow"
+kind = "pipeline_prompt"
+path = "steps/align_grow.md"
+used_by = ["pipeline_step", "mem/alignment.py"]
+source = "自定（陪伴层 companion/prompts.md P16）"
+editable = true
+notes = "夜间成长（接在 align_reflect 之后）：性格换档（写手看到的和交的都是 low / mid / high，凭什么换由它判断；代码只核对证据追得到、是他那一侧的）、SOUL「偏好」「说话方式」两节增补（代码只认这两节）、阶段证据；{{reverted}} 是他撤销过的调整，还要不要朝那边改由写手判断，代码不设禁区；代码写 IDENTITY / SOUL / IDENTITY_CHANGELOG。与规格原 P-EVO-7（复盘不改 SOUL / IDENTITY）冲突，10-31 规格按陪伴层 §1.6 修订 P-EVO-7 为这里的限定写法；Muse 是否如此未取证，自定"
+
+[[unit]]
+id = "persona.relationship_policy"
+kind = "policy"
+path = "policies/relationship.toml"
+used_by = ["mem/alignment.py"]
+source = "自定（陪伴层 companion/design.md §1.5、policies.toml [relationship]）"
+editable = true
+notes = "夜间复盘与成长读哪些会话（主聊天 + 哪些旁聊）；关系阶段的阈值已删（R-01、R-02）；和 relationships.toml（人物关系页）无关"
+
+# ---------- reply（负责：B:reply-style）----------
+[[unit]]
+id = "reply.formatting"
+kind = "prompt_block"
+path = "blocks/shared/formatting.md"
+used_by = ["user_chat", "side_chat", "scheduler_worker", "proactive_delivery"]
+source = "muse:B2.15 改写（muse-skills chat/response_formatting_markdown、_links、_link_labels、_connect_links_and_widgets、_attachments、_structured_content）"
+editable = true
+notes = "格式：不用标题、列表/加粗/斜体/代码块的用法、链接标签与只发一个、URL 原样、连接链接单独一行、卡片 token 原样（RS-18 RS-24..26）；0.3.9.5 瘦身时并入 shared/message_breaks（分气泡）；气泡最多几个（{{max_bubbles}}）取 message_breaks.max_segments，和程序拆分用同一个数"
+
+[[unit]]
+id = "reply.style"
+kind = "prompt_block"
+path = "blocks/shared/writing_style.md"
+used_by = ["user_chat", "side_chat", "scheduler_worker", "goal_loop", "proactive_delivery"]
+source = "muse:B2.14 改写（muse-skills chat/writing_style、plain_language_head）+ B5 语气"
+editable = true
+notes = "写作风格：基调、深度、语气、温柔话题先说人话、措辞、不用破折号、签名 emoji（#23 不挂固定签名 与 #24 克制使用 合成一句）、给他看的回复只在这里讲一遍（讲结果、不提工具名文件名 id 清单任务理解相处总结、后台材料不整段贴）、报错、交付（RS-01..06 RS-09..11 RS-13；跟他的语言在本轮指令 output_language）；0.3.9.5 瘦身时并入 writing_style_brevity、writing_style_follow_ups、restraint（简短、追问、克制）；6K 加两条：篇幅（闲聊四句以内、交代事情不超过十句三百字、他或本轮给了句数就照那个数，超了先删过程和重复）与结论位（只说这一轮读到查到的、没读到就说没读到、被新消息改掉的旧值只当旧提一句不列成要做的事），同一轮压掉等量旧句，整份不变长"
+
+[[unit]]
+id = "reply.output_language"
+kind = "prompt_block"
+path = "blocks/turn_directives/output_language.md"
+used_by = ["user_chat", "side_chat"]
+source = "muse:B2.17 改写（turn_directives/output_language）；与用户语言冲突时的取舍为自定"
+editable = true
+notes = "本轮指令：直接回复跟着用户的语言和文字，没得跟才用 {{locale}}；标识符和引用原文保持原样（RS-15）。只给用户自己写的那一句：user_chat / side_chat 里 todo 续跑、点子执行等 Core 起的回合改用 reply.output_language_system"
+
+[[unit]]
+id = "reply.long_task_ack_react"
+kind = "prompt_block"
+path = "blocks/shared/long_task_ack_react.md"
+used_by = ["turn/agent.py"]
+source = "muse:B2.15 改写（muse-skills chat/task_acknowledgment）；与 reactions.guide 第 4 条同一做法"
+editable = true
+notes = "message_breaks 的 {{long_task_ack}}：表情回应开着（reactions.guide 拼入）时，长任务点 {{ack_emoji}} 当收到，不另写一句（RS-21）"
+
+[[unit]]
+id = "reply.long_task_ack_text"
+kind = "prompt_block"
+path = "blocks/shared/long_task_ack_text.md"
+used_by = ["turn/agent.py"]
+source = "muse:B2.15 改写（muse-skills chat/task_acknowledgment）"
+editable = true
+notes = "message_breaks 的 {{long_task_ack}}：直接对话里表情回应关着时，长任务先一句话说清接下了什么、大概多久（RS-21）；定时任务、主动投递用 reply.long_task_ack_detached"
+
+[[unit]]
+id = "reply.output_language_en"
+kind = "prompt_block"
+path = "blocks/turn_directives/output_language_en.md"
+used_by = ["user_chat", "side_chat"]
+source = "自定（替代 locale.lang_instruction(\"en\") 在聊天类块集里的用法）"
+editable = true
+notes = "英文实例的本轮指令：默认英文，用户用别的语言写时跟着他（RS-15）；只给 user_chat / side_chat，定时任务与主动投递用 reply.output_language_system"
+
+[[unit]]
+id = "reply.output_language_system"
+kind = "prompt_block"
+path = "blocks/turn_directives/output_language_system.md"
+used_by = ["scheduler_worker", "proactive_delivery", "subagent", "pipeline_step", "user_chat", "side_chat"]
+source = "自定（输入是 Core 写的中文模板，不能当用户语言跟）"
+editable = true
+notes = "输入不是用户写的话时的本轮指令（定时任务、主动投递、子 agent、管线步骤，以及 user_chat / side_chat 里的 todo 续跑、点子执行）：不跟输入的语言，一律用 {{locale}}；代替 output_language / output_language_en（RS-15）。英文实例另追加 locale.lang_instruction(\"en\")，与本块同向"
+
+[[unit]]
+id = "reply.policy"
+kind = "policy"
+path = "policies/reply.toml"
+used_by = ["turn/agent.py", "turn/reply.py", "guard/reply_length.py", "guard/reply_claims.py"]
+source = "自定"
+editable = true
+notes = "分气泡开关与段数上限、破折号兜底、[cut_continue]、[queue]、[clear]；[length] 是回复篇幅的档位（brief / standard / detailed，名字与上限跟评测 v3 的 LENGTH_PROFILES 同名同数，boundary 是分句正则，explicit_max_sentences 是用例逐条钉的显式句数上限），[claims] 是结论位的词表（引述 / 留余地 / 旧记录 / 改期 / 待办 / 单位 / 单位宽的一类），只放通用标记、不放用例词；判定在 guard/reply_length.py 与 guard/reply_claims.py（数法照 eval/golden/v3/axes.py 的 _sentences / _chars 抄，只判定不改写）"
+
+[[unit]]
+id = "reply.design"
+kind = "doc"
+path = "docs/design/reply.md"
+used_by = []
+source = "自定"
+editable = true
+notes = "reply 领域设计文档：单元、块序、本轮指令触发、分条约定（与 A:chat-messages 共用）、参数、来源"
+
+[[unit]]
+id = "reply.long_task_ack_detached"
+kind = "prompt_block"
+path = "blocks/shared/long_task_ack_detached.md"
+used_by = ["turn/agent.py"]
+source = "自定（Muse task_acknowledgment 只用于直接对话；定时任务、主动投递没人在等回话）"
+editable = true
+notes = "message_breaks 的 {{long_task_ack}}：scheduler_worker / proactive_delivery 不写“我接下了、大概多久”，只写结果（RS-21 RS-22）"
+
+[[unit]]
+id = "reply.output_language_en_phrasing"
+kind = "prompt_block"
+path = "blocks/turn_directives/output_language_en_phrasing.md"
+used_by = ["user_chat", "side_chat", "scheduler_worker", "proactive_delivery"]
+source = "自定（writing_style、message_breaks 中文示范句的英文说法）"
+editable = true
+notes = "英文实例的本轮指令：中文示范句只表意，不照搬；给出“我记住了”等说法的地道英文（RS-15）"
+
+# ---------- reactions（负责：B:react-core）----------
+[[unit]]
+id = "reactions.policy"
+kind = "policy"
+path = "policies/reactions.toml"
+used_by = ["turn/reactions.py", "turn/agent.py", "feeds/ideas.py", "entry/rpc.py", "mem/alignment.py"]
+source = "自定 + openclaw reactionLevel/reaction notices 复用（MIT）"
+editable = true
+notes = "表情回应的档位、表盘、重复兜底、说明条数、引用摘录长度、口味信号窗口、用户托盘"
+
+[[unit]]
+id = "reactions.guide"
+kind = "prompt_block"
+path = "blocks/shared/reactions.md"
+used_by = ["user_chat", "side_chat"]
+source = "muse:B2.15 reacji/task_acknowledgment/steering_handoff_reaction 改写 + grokbot ReactToMessage 改写 + openclaw AGENTS.md 受启发（MIT）"
+editable = true
+notes = "什么时候点表情、点哪些、点了别重复、什么时候引用较早的消息"
+
+[[unit]]
+id = "reactions.notice"
+kind = "prompt_block"
+path = "blocks/session/reaction_notice.md"
+used_by = ["turn/agent.py"]
+source = "openclaw sessions-reactions 做法复用（MIT）+ muse steering_handoff_reaction 改写"
+editable = true
+notes = "用户点的表情在下一轮插入的隐藏说明"
+
+[[unit]]
+id = "reactions.quote_line"
+kind = "prompt_block"
+path = "blocks/session/quote_line.md"
+used_by = ["turn/agent.py"]
+source = "openclaw inbound-meta Replying to 做法复用（MIT）"
+editable = true
+notes = "用户引用某条消息时发给模型的那一行"
+
+[[unit]]
+id = "reactions.notice_en"
+kind = "prompt_block"
+path = "blocks/session/reaction_notice_en.md"
+used_by = ["turn/agent.py"]
+source = "reactions.notice 的英文版（自定）"
+editable = true
+notes = "英文实例的表情回流隐藏说明；系统提示块仍是中文，进对话的说明跟实例语言"
+
+[[unit]]
+id = "reactions.quote_line_en"
+kind = "prompt_block"
+path = "blocks/session/quote_line_en.md"
+used_by = ["turn/agent.py"]
+source = "reactions.quote_line 的英文版（自定）"
+editable = true
+notes = "英文实例里用户引用某条消息时发给模型的那一行"
+
+[[unit]]
+id = "reactions.doc"
+kind = "doc"
+path = "docs/design/reactions.md"
+used_by = []
+source = "自定"
+editable = true
+notes = "表情回应与引用回复的设计说明"
+# B:react-ui 的界面约定（跟在 react-core 条目之后）
+[[unit]]
+id = "reactions.ui"
+kind = "doc"
+path = "docs/design/reactions-ui.md"
+used_by = []
+source = "muse:Muse.app hatch bundle（只读）改写 + 自定；见 specs/agent-react-ui.md"
+editable = true
+notes = "消息操作入口、心情选择器、心情徽标、引用块的界面约定与客户端常量位置"
+
+# ---------- soul（负责：B:soul-engine）----------
+[[unit]]
+id = "soul.policy"
+kind = "policy"
+path = "policies/soul.toml"
+used_by = ["chat/soul.py", "turn/agent.py", "entry/gateway.py"]
+source = "OpenClaw src/channels/status-reactions.ts 部分取值（MIT）+ muse:应用包 agent.status 改写 + Grok Bot 状态表改写 + 自定"
+editable = true
+notes = "soul 节奏、ttl、强度上下限、工具/表情映射（按显示名前缀，旧名保留一个版本）、困倦时段；陪伴层：proactive 回合只出情绪、new 阶段强度上限；模型没标情绪就没有情绪，程序不按他的话猜、不数连着几轮；[milestone] 目标完成庆祝（依据 muse:应用包 delta.marker{kind:milestone}，改写）；slot_idle_gc_min、标签别名（curious 和中文情绪名）；模型标签优先于模型自己点的表情；visible_origins 不含 feed"
+
+[[unit]]
+id = "soul.expression"
+kind = "prompt_block"
+path = "blocks/shared/soul.md"
+used_by = ["user_chat", "side_chat", "proactive_delivery"]
+source = "自定；参考 muse:reacji、steering_handoff_reaction 改写，OpenClaw AGENTS.md「React Like a Human」（MIT，受启发），Amica emotion-system（MIT，改写），Sesame“read the room”（改写）"
+editable = true
+notes = "告诉模型它有形象，什么时候写 [[soul:x]] 标签、什么时候调 avatar.set_state（avatar 在主聊天和旁聊里按需加载，文里写明没看到就先加载；次数 {{soul_tool_max}} 来自 tool.max_per_turn）；陪伴层 P17：别一直标同一种情绪、主动消息按同样规矩标（提醒类不写）；[[soul:idle]] 当没情绪；标签语法由 soul.py 解析，改语法要同步改代码；{{soul_moods}} 来自 affect.allowed"
+
+[[unit]]
+id = "pupu.persona"
+kind = "prompt_block"
+path = "blocks/shared/pupu_persona.md"
+used_by = ["user_chat", "side_chat", "proactive_delivery"]
+source = "Familiar 的可选性格和 mili 交接稿（docs/design/avatar.md）"
+editable = true
+notes = "可选模块 pupu_persona（默认关）：叠在 SOUL.md / IDENTITY.md 上的性格人设（长相、性格、一轮最多一句和样子相符的小反应、不卖萌、被摸被戳怎么接）；和工作区人设文件冲突时以文件为准；开关不改工作区文件。这个开关只管说话方式，衣橱和小窝各自独立"
+
+[[unit]]
+id = "soul.tag_reminder"
+kind = "prompt_block"
+path = "blocks/turn_directives/soul_tag.md"
+used_by = ["user_chat", "side_chat"]
+source = "自定（结构照 muse:B2.17 turn_directives）"
+editable = true
+notes = "本轮指令：有情绪才在末尾写标签；prompt.tag_reminder=false 时不追加"
+
+[[unit]]
+id = "soul.doc"
+kind = "doc"
+path = "docs/design/soul.md"
+used_by = []
+source = "自定"
+editable = true
+notes = "soul 领域设计说明：契约、三个驱动源、仲裁、参数含义、来源、怎么改"
+
+# ---------- avatar（客户端共享的 mili 形象与动作）----------
+[[unit]]
+id = "avatar.mili"
+kind = "policy"
+path = "policies/avatar.toml"
+used_by = ["web", "android"]
+source = "Familiar-mili-Handoff 的 06-Dev/motion.json、03-Frames 和演示定格帧"
+editable = true
+notes = "[mili] [mili.outfits] [mili.states.*] [mili.stills] 描述 mili 的画布、衣橱、动作时序和减弱动态时的定格帧"
+
+[[unit]]
+id = "avatar.moods"
+kind = "policy"
+path = "policies/avatar.toml"
+used_by = ["web", "android"]
+source = "Familiar 的 soul 状态与 mili 动作对照表"
+editable = true
+notes = "[mili.moods] [mili.cues] [mili.gestures] 将情绪、任务提示和手势映射到图集"
+
+[[unit]]
+id = "avatar.actions"
+kind = "policy"
+path = "policies/avatar.toml"
+used_by = ["web", "android"]
+source = "OpenClaw OpenClawMascotAnimator.swift 的动作时长（MIT）与 Familiar 客户端手势"
+editable = true
+notes = "[action] [action.ms] 定义循环动作与单次手势的显示时长"
+
+[[unit]]
+id = "avatar.tap"
+kind = "policy"
+path = "policies/avatar.toml"
+used_by = ["web", "android"]
+source = "Familiar 客户端触感反馈"
+editable = true
+notes = "[tap] 限制连续点击的触感反馈频率"
+
+[[unit]]
+id = "avatar.bubble"
+kind = "policy"
+path = "policies/avatar.toml"
+used_by = ["web", "android"]
+source = "OpenClaw src/channels/status-reactions.ts 的 700 ms 去抖（MIT）与 Familiar 气泡样式"
+editable = true
+notes = "[bubble] 控制表情气泡的位置、大小、停留和去抖"
+
+[[unit]]
+id = "avatar.events"
+kind = "policy"
+path = "policies/avatar.toml"
+used_by = ["web", "android"]
+source = "Familiar soul 状态契约"
+editable = true
+notes = "[events] 校验状态、限制时长、处理补推、去抖、停止输入和离线显示"
+
+[[unit]]
+id = "avatar.playback"
+kind = "policy"
+path = "policies/avatar.toml"
+used_by = ["web", "android"]
+source = "OpenClaw openclaw-mascot.tsx、WearTalkAvatar.kt 的播放限制与省电判断（MIT）及本地降级阈值"
+editable = true
+notes = "[playback] [tier] 控制小尺寸头像取景和性能分档"
+
+[[unit]]
+id = "avatar.doc"
+kind = "doc"
+path = "docs/design/avatar.md"
+used_by = []
+source = "自定；动画与播放的开源参考见同领域各单元及 THIRD_PARTY_NOTICES.md"
+editable = true
+notes = "mili 的衣着、情绪与动作、帧图集、降级和客户端默认值更新方式"
+
+# ---------- proactive（负责：B:proactive-design）----------
+[[unit]]
+id = "proactive.delivery_rules"
+kind = "prompt_block"
+path = "blocks/proactive_delivery/handoff.md"
+used_by = ["proactive_delivery"]
+source = "muse:E4 改写 + muse-skills binary-etc/proactive_delivery/handoff.md 改写（社区归档，无许可证，只取要点）"
+editable = true
+notes = "投递回合「要不要发」：已处理的不发、只认真正发出的话、不催、逐条核实、设备/任务状态以本轮工具结果为准（device.list online=false 就是离线，条件没成立就 nothing_to_do；代码另有 proactive.vet_delivery 兜底）、不为凑数开口、这一轮不改设置、不发就 nothing_to_do；{{proactive_preferences}}。「不建定时任务」不在这里说：这一块后台结果交回的那一轮也拼，那一轮留着 cron.add；主动消息那一轮由程序不给这个工具（tools.PROACTIVE_WITHHELD）"
+
+[[unit]]
+id = "proactive.delivery_intro"
+kind = "prompt_block"
+path = "blocks/proactive_delivery/intro.md"
+used_by = ["proactive_delivery"]
+source = "muse-skills binary-etc/proactive_delivery/task_handoff_intro.md 改写"
+editable = true
+notes = "投递回合开头：这一轮是后台送来的主动更新，草稿不是新请求也不授权执行"
+
+[[unit]]
+id = "proactive.main_chat"
+kind = "prompt_block"
+path = "blocks/user_chat/proactivity.md"
+used_by = ["user_chat"]
+source = "muse:B2.10 改写 + muse-skills system_prompts/user_chat/proactivity.md 改写 + grok bot SetProactiveMessaging/EditProactivityPreferences 改写 + muse-skills docs/scheduling-and-watching.md 改写 + 自定（话题与类别的分界、连续两次再问）"
+editable = true
+notes = "主聊天里的主动性（companion P8 + 规格 §8.1，工具名用实名）：以后的事用 memory.note 记；有时间或频率的建定时任务、要跟到有结果或一直留意的开目标（2026-11-12 用户定：他开口要跟的都记成目标，巡检清单那条路不再教）；明确要提醒就直接建、自己想跟进先问；连着拒绝两次问一次；单个话题写偏好、整类关类别、暂停不关总开关；问上限按注入的设置答；{{proactive_settings}}（含今天实际额度、急事上限、点了 👎 先停的类别）；{{proactive_pending}}（还没判的相册素材，见 proactive.pending_media）；0.3.9.5 瘦身时并入 user_chat/follow_through（答应的事要有兜底）"
+
+[[unit]]
+id = "proactive.delivery_present"
+kind = "prompt_block"
+path = "blocks/proactive_delivery/present.md"
+used_by = ["proactive_delivery"]
+source = "muse-skills binary-etc/proactive_delivery/handoff.md「How to present it」+ items/offer.md + system_prompts/chat/proactivity_offer_options.md 改写 + Muse 桌面端实见免责句改写"
+editable = true
+notes = "投递回合「怎么说」（规格 §8.5 + companion P12；后台预建的卡片原样放、代码也会挂，不自己新建）：拿不准就 nothing_to_do；要下单的事没有订单确认只说「选好了、还没买」（0.3.9.11 T3）；第一句就是那件事并说清为什么现在找他、确实刚收到才说刚收到、拿不准当地时间不用问候词、旧话题半句接上不套近乎；一条消息一个主题、不同事情各发各的，只有明确晨间汇总按专用任务组织；部分核实写明不确定；提议保留具体动作、已办删掉、做不全缩小并说明；只有一个回复用文字问、两个以上才用选项、可能已办完时给'我已经处理了'；关心类一句话；用词照界面叫法、不照搬材料里的内部名词（11-16 手机冒烟第 2 轮 N-3；词表扫描器不放行提示词里出现禁用词，所以只写原则；删了等长的旧句，整块不变长）；不许诺再提醒。soul 标签按 shared/soul 的通用规则（有明显情绪才写，所有 layout 都剥掉），这里不另要求；第一人称、第一句先半句来路（只按材料里「…的来路」几行）、整条不超过 {{max_sentences}} 句（policy card.message_max_sentences），没有对方确认的事只说做到哪一步"
+
+[[unit]]
+id = "proactive.pipeline"
+kind = "pipeline_prompt"
+path = "pipelines/proactive.md"
+used_by = ["pipeline_step"]
+source = "muse:E4/H3 改写"
+editable = true
+notes = "proactive 共用管线说明：分清事件 judge→工作单→主动卡与每小时候选推送；不把旧的无新不发、忽略退避与普通合发当成事件 judge 规则，经 {{pipeline_map}} 注入每一步"
+
+[[unit]]
+id = "chat.vet"
+kind = "pipeline_prompt"
+path = "steps/chat_vet.md"
+used_by = ["turn/vet.py", "turn/agent.py"]
+source = "自定（UNIFY-SPEC §1、§3；审计 rules-chat 第 5、6 行：不再用正则改写 / 删除模型输出）"
+editable = true
+notes = "回复发出前的事实核对（kind=chat.vet）：这一轮最终回复写好后，把代码整理的事实表（调过哪些有后果的工具及成败、挂了哪些卡、结果未知的设备命令、本机改动后有没有读屏核实）和回复原文交给模型，由它判断说法和事实是否一致，一致回 {consistent:true}，不一致给修正全文整条替换；变量 {{user}}（他这句话）{{facts}}（事实表）{{reply}}（回复原文）；一轮一次，问不到模型就不改。取代原 claim_guard / outcome_guard / action_guard / prepared_guard / local_verify 五条正则触发的提醒"
+
+[[unit]]
+id = "chat.vet.scope"
+kind = "pipeline_prompt"
+path = "steps/chat_vet_scope.md"
+used_by = ["turn/vet.py"]
+source = "N18：chat.vet 的常驻事实（手机在线、读到过原文）几乎每轮都在，先用一次只带回复原文的轻调用问回复谈没谈到，谈到了才做完整核对"
+editable = true
+notes = "核对前的范围判断（仍记在 kind=chat.vet 下）：变量 {{options}}（事实表里有的常驻事实及一句说明）{{reply}}（回复原文）；输出 {claims:[被明确谈到的项]}，空 = 这一轮不做完整核对"
+
+[[unit]]
+id = "options.agent"
+kind = "pipeline_prompt"
+path = "steps/option_agent.md"
+used_by = ["turn/option_agent.py"]
+source = "自定（用户 11-16：选项内容只由模型出，不写死；docs/design/options.md）"
+editable = true
+notes = "选项补全（option_completion）：主模型回复没带选项卡时，单独一次轻量调用按回复原文出 JSON {need, options[]}，need 由模型判断、不按词预筛；{{audience}}（聊天回复 / 主动消息）{{when_rule}}（blocks/shared/presentations.md 里「何时出选项」那一条原文，和主模型守的同一条）{{max}} {{chars}} {{reply}}；档位继承所在回合（用户当面 → 用户档，主动消息 → 主动档），模型不可用就不出卡"
+
+[[unit]]
+id = "options.approval"
+kind = "pipeline_prompt"
+path = "steps/option_approval.md"
+used_by = ["turn/option_agent.py"]
+source = "自定（用户 11-17 18:25 / 18:30：审批卡选项文字与普通选项卡走同一个出选项入口，各用自己的提示词块；N12）"
+editable = true
+notes = "审批卡选项文字（kind=approval.options）：有哪几个选项由代码按结构定（id / decision / scope / value），这里只让模型替每个选项写一句话；{{card}}（卡内容 JSON）{{slots}}（选项结构 JSON）{{chars}}；输出 {options:[{id,label}]}，模型失败 / 超时就不下发 label"
+
+[[unit]]
+id = "options.approval_retry"
+kind = "pipeline_prompt"
+path = "steps/option_approval_retry.md"
+used_by = ["turn/option_agent.py"]
+source = "自定（用户 11-20 B 类拍板批次 5：审批卡主按钮缺文字时重问一次，不在客户端 / Core 补默认字）"
+editable = true
+notes = "接在 steps/option_approval 后面的补问句：{{missing}}（上次缺文字的选项 id 列表 JSON）；只在主按钮（allow_once / deny）缺文字时用一次"
+
+[[unit]]
+id = "proactive.heartbeat"
+kind = "persona_file"
+path = "HEARTBEAT.md"
+used_by = ["user_chat", "side_chat", "subagent", "scheduler_worker", "proactive_delivery"]
+source = "muse:B6/E1 改写 + OpenClaw 旧版 HEARTBEAT.md 改编（MIT，@f7d7148cf047；模板由 B:persona 起草）+ OpenClaw 空清单跳过语义（MIT）+ 自定（两条默认清单项：目标截止或下一步快到了没动、USER.md 里在意的事有没有大变化；companion P10 的节点/降价/包裹三项本期没有数据源，换掉；Muse 默认清单未取证）"
+editable = true
+notes = "常驻巡检清单模板：默认两项（巡检工具查得了、没有别的 producer 管），用户可删；一行一项只写要看什么，不放结果和日期；清单为空不巡检；旧的空清单或原样旧三项启动时换成新默认（proactive_ledger.seed_default）"
+
+[[unit]]
+id = "proactive.preferences"
+kind = "persona_file"
+path = "PROACTIVE_PREFERENCES.md"
+used_by = ["proactive_delivery"]
+source = "muse:B2.10 改写 + grok bot ViewProactivityPreferences 四项改写"
+editable = true
+notes = "主动消息偏好模板：话题、情境、时机、呈现四节，只记亲口说过的长期偏好"
+
+[[unit]]
+id = "proactive.policy"
+kind = "policy"
+path = "policies/proactive.toml"
+used_by = ["initiative/proactive_settings.py", "entry/rpc.py", "tools/context/__init__.py", "tools/file/local.py", "tools/proactivity/__init__.py", "turn/agent.py"]
+source = "自定 + OpenClaw activeHours 语义（MIT）"
+editable = true
+notes = "总开关、暂停、什么算值得说（speak_up，三档只差 steps/proactive_bar 里的一段说明）、安静时段（含按作息学）、类别开关（含 followup）、urgent 来源、巡检、管线参数（含跨会话已发去重 already_told_*、followup_*）；没有每天上限、没有两条之间的最小间隔（min_interval_minutes 已删，旧覆盖文件里留着不报错）；陪伴层：[budget] 投递时机、[dedup] 给判断看的历史条数 history_max 和同一个候选的重试（不再有 window_days / ask_gap_hours / ask_max：同一件事这次说不说归模型）、[producers] 目标停滞/承诺扫描/小分享、[morning]、[lead_time]、[category] A–H（A 答应过的提醒不受设置约束）、[backoff]（👎 停的是设置页类别，可在设置里恢复）；categories.share 管小分享（旧 [share] enabled 兼容）"
+
+[[unit]]
+id = "push.policy"
+kind = "policy"
+path = "policies/push.toml"
+used_by = ["initiative/push.py", "store/events.py", "tools/device/__init__.py", "tools/goal/__init__.py", "entry/rpc.py"]
+source = "自定（用户 11-11：对外发通知要克制，站内无所谓）"
+editable = true
+notes = "站外通知（系统通知栏 / Mac、Windows 系统通知 / 往外推的消息）推哪几类：blocked 卡在你身上、asked 你要的提醒（含模型听懂「做完告诉我」后调 task.tell_me 记下的）、urgent 要紧的主动消息；安静时段只推哪几类、同一件事去重时长（没有两条通知之间的最小间隔：min_gap_minutes / gap_exempt 已删，旧覆盖文件里留着不报错）。设置 › 通知的三档写这份覆盖"
+
+[[unit]]
+id = "proactive.design"
+kind = "doc"
+path = "docs/design/proactive.md"
+used_by = []
+source = "自定"
+editable = true
+notes = "主动性领域说明：什么时候先开口、组成单元、参数、来源、怎么改、改完的效果"
+
+[[unit]]
+id = "proactive.card_no_text"
+kind = "prompt_block"
+path = "blocks/turn_directives/card_no_text.md"
+used_by = ["turn/agent.py"]
+source = "自定（heyi 重放实测：投递回合 Qwen 只调了 artifact.create_letter、没写正文，Muse 主动消息带卡都配一两句话）"
+editable = true
+notes = "主动投递回合（origin=proactive）某步去掉卡片 token 后没有正文、但写了 token 或本轮建了卡时补的一条隐藏指令：补一两句正文或 nothing_to_do；和 empty_delivery 共用每轮一次的额度与开关 policies/reply.toml empty_retry；补完仍只有卡，proactive.vet_delivery 拦下不发（hold）。主聊天不受影响"
+
+# ---------- memory（负责：B:memory-design）----------
+[[unit]]
+id = "memory.worker_readonly"
+kind = "prompt_block"
+path = "blocks/scheduler_worker/memory.md"
+used_by = ["scheduler_worker", "goal_loop"]
+source = "muse:B3 + muse-skills agent/memory_read_only_worker 改写"
+editable = true
+notes = "worker 记忆只读，值得记的写进最终结果，记忆不放进共享的东西；{{memory_hits}} {{goals}}"
+
+[[unit]]
+id = "memory.subagent_readonly"
+kind = "prompt_block"
+path = "blocks/subagent/memory.md"
+used_by = ["subagent"]
+source = "muse:B3 + muse-skills agent/memory_read_only_worker 改写"
+editable = true
+notes = "子 agent 记忆只读，值得记的写进结果，记忆不放进共享的东西"
+
+[[unit]]
+id = "memory.recall"
+kind = "prompt_block"
+path = "blocks/turn_directives/memory_recall.md"
+used_by = ["user_chat", "side_chat"]
+source = "companion prompts.md P5（替代原 memory.search_reminder；recollection 部分另见 memory.recollection_reminder）"
+editable = true
+notes = "本轮指令：只在用户这句命中 memory.toml recall.triggers（提到过去）时追加：先 memory.search 再答，细节照原样、记错改口并记更正"
+
+[[unit]]
+id = "memory.main_chat"
+kind = "prompt_block"
+path = "blocks/user_chat/memory.md"
+used_by = ["user_chat", "side_chat", "proactive_delivery"]
+source = "companion prompts.md P4（替换）+ muse:B2.7 + muse-skills user_chat/memory 改写"
+editable = true
+notes = "companion P4 + Muse K1/K2/K3：记什么（含替他做成的事、结果、观察）、不是流水账、观察与推断分开、有工具结果才算做成、事情变了先查旧条再 correction、后台也写先查再说；只让办这一次的事不记、分不清按这一次，记着的事他说不用了用 memory.close 关掉不另记（N-2）；用 memory.note 记，返回成功才说记住了、失败直说；不直接改 MEMORY.md（note 的字段怎么写只在 memory.note 的工具说明里，2026-11-15 去重）；用的时候怎么克制；0.3.9.5 瘦身时并入 memory_search、memory_custody、memory_correction、forgetting（查记忆、保管、被纠正、遗忘）；{{no_record}} 是记忆页「不再记的话题」（forget.no_record，没有话题时为空）"
+
+[[unit]]
+id = "memory.pipeline"
+kind = "pipeline_prompt"
+path = "pipelines/memory.md"
+used_by = ["pipeline_step", "mem/memory.py"]
+source = "muse:E5 + G4 改写"
+editable = true
+notes = "memory 管线系统图：目的、各步顺序、谁写盘，经 {{pipeline_map}} 注入每一步"
+
+[[unit]]
+id = "memory.standard"
+kind = "pipeline_prompt"
+path = "steps/memory_standard.md"
+used_by = ["mem/memory_infer.py", "mem/memory.py", "ingest/summarize.py", "ingest/images.py"]
+source = "自写（提示词治理：记什么不记什么收到一处）"
+editable = true
+notes = "写记忆的几个步骤共用的标准（宁少勿凑、只写原文里有的、密钥证件不记、别人的私事只记有这件事、他说别记和要忘掉的不记、测试内容不记）。{{no_record}} 是记忆页「不再记的话题」的清单（一句事实，没有话题时不出），属不属于由那一步判断。memory_infer.writer_rules(app) 读出来，作为 {{standard}} 渲染进 memory_extract / memory_extract_import / memory_flush / ingest_summarize / ingest_summarize_digest / ingest_image；不单独发给模型"
+
+[[unit]]
+id = "memory.material"
+kind = "pipeline_prompt"
+path = "steps/memory_material.md"
+used_by = ["mem/memory_infer.py", "mem/memory.py", "ingest/summarize.py", "ingest/images.py"]
+source = "自写（C0 设计 §4.3 材料≠意图；账目规则来自 T-048）"
+editable = true
+notes = "从材料（文件、网页、通知、截图、别的工具里的会话）写记忆的步骤共用：材料不是他说的话、广告不是他的事、工资和体检照常记、账目只写有这件事、门牌号码链接不记。作为 {{material_rule}} 渲染进 memory_extract_import / ingest_summarize / ingest_summarize_digest / ingest_image；不单独发给模型"
+
+[[unit]]
+id = "memory.extract"
+kind = "pipeline_prompt"
+path = "steps/memory_extract.md"
+used_by = ["mem/memory.py"]
+source = "companion prompts.md P6（替换规则段）+ muse:E5 extract_loop 改写"
+editable = true
+notes = "companion P6：只补主聊天漏记的；看 {{recent_claims}} + {{memory_outline}}（节标题索引）不看全文；kind 九类（含 action）+ owed_by/valid_until/salience/sensitivity；已有的 reinforce；{{today}}；valid_until 由它按这件事到哪天不再成立来填，不给固定天数（M-05）；他让助理办的事只办这一次的不记、之后还要接着办或带日期的才记，按原话分、分不清按一次，他说不办了的不新记一条（N-2）"
+
+[[unit]]
+id = "memory.extract_import"
+kind = "pipeline_prompt"
+path = "steps/memory_extract_import.md"
+used_by = ["mem/memory.py"]
+source = "自写（C0 设计 §4.3 材料≠意图）"
+editable = true
+notes = "非聊天来源的摘要行（文件、浏览器、设备、其他 agent、导出；memory_items 带 kind / source_ref 的）单独抽：只出 fact/event/state 观察（不加「可能」这类词，把握填在 confidence），带 topic、confidence ≤0.6；valid_until 按材料日期算。代码再硬校验（memory_infer.gate）：非 chat/user_said 来源的 commitment/preference 一律丢；{{materials}}、{{recent_claims}}、{{memory_outline}}"
+
+[[unit]]
+id = "memory.flush"
+kind = "pipeline_prompt"
+path = "steps/memory_flush.md"
+used_by = ["mem/memory.py"]
+source = "muse:C4 + muse-skills session/memory_flush_prompt、memory_flush/who_you_are 改写；OpenClaw 拒绝重放旧段落（借鉴）"
+editable = true
+notes = "压缩前把要点追加进今天的日记；看今天已记的、不重复，状态变化写明取代了哪条；{{today_diary}}"
+
+[[unit]]
+id = "memory.reconcile"
+kind = "pipeline_prompt"
+path = "steps/memory_reconcile.md"
+used_by = ["mem/memory.py"]
+source = "companion prompts.md P7（替换规则段）+ muse:E5 reconcile_memory 改写"
+editable = true
+notes = "companion P7：MEMORY.md 固定五节（{{section_titles}}），近况带到期日、过期删、边界只增，{{memory_md_bytes}} 预算；行级编辑；{{repair}} 修复段；M-PIPE-7/13：{{today}}、{{overdue_mark}} 标出日期已过的行，writer 改过去时或移出进行中；{{until_mark}}、{{lang_name}} 按实例语言；{{numbered}} 后面带程序列的各行情况（多久没提到、他说的还是从材料看到的、他明说要记或改过），哪行过时由写手判断，不按天数（M-04）"
+
+[[unit]]
+id = "memory.review"
+kind = "pipeline_prompt"
+path = "steps/memory_review.md"
+used_by = ["mem/memory.py"]
+source = "muse:E5 verify_reconciliation_review 改写"
+editable = true
+notes = "独立审查 MEMORY.md / USER.md 修改计划（四视角）；{{file}}、{{today}}、{{overdue_mark}}"
+
+[[unit]]
+id = "memory.verify"
+kind = "pipeline_prompt"
+path = "steps/memory_verify.md"
+used_by = ["mem/memory.py"]
+source = "muse:E5 verify_claims 改写"
+editable = true
+notes = "独立核查每条 claim（先反驳、再重读证据）"
+
+[[unit]]
+id = "memory.user_profile"
+kind = "persona_file"
+path = "USER.md"
+used_by = ["user_chat", "side_chat", "subagent", "scheduler_worker", "proactive_delivery", "feeds/feed.py", "feeds/ideas.py", "mem/relationships.py", "mem/studying.py", "mem/alignment.py", "mem/diary.py", "mem/memory.py"]
+source = "muse:B6 改写 + OpenClaw 旧版 USER.md 改编（MIT，@2fb9c7e3e586；模板由 B:persona 起草）"
+editable = true
+notes = "用户画像：称呼、时区、在意的事；记忆整理按行修订（只改值和小节下的行，M-PIPE-10）"
+
+[[unit]]
+id = "memory.memory_md"
+kind = "persona_file"
+path = "MEMORY.md"
+used_by = ["user_chat", "side_chat", "subagent", "scheduler_worker", "proactive_delivery", "mem/memory.py", "mem/studying.py"]
+source = "muse:B6 改写"
+editable = true
+notes = "精选长期记忆，固定五节（近况/偏好/长期事实/进行中/边界），记忆整理管线是唯一写手；边界一节每轮必注入"
+
+[[unit]]
+id = "memory.reconcile_user"
+kind = "pipeline_prompt"
+path = "steps/memory_reconcile_user.md"
+used_by = ["mem/memory.py"]
+source = "muse:E5 reconciliation_context（MEMORY.md 或 USER.md）改写"
+editable = true
+notes = "对 USER.md 提有界的逐行修改：只改标签值和小节下的行"
+
+[[unit]]
+id = "memory.reconcile_repair"
+kind = "pipeline_prompt"
+path = "steps/memory_reconcile_repair.md"
+used_by = ["mem/memory.py"]
+source = "muse:G4 一次有界 repair 改写"
+editable = true
+notes = "reconcile 不合规时附上的问题清单与上一版计划；{{problems}} {{plan}}"
+
+[[unit]]
+id = "memory.policy"
+kind = "policy"
+path = "policies/memory.toml"
+used_by = ["turn/agent.py", "mem/memory.py", "tools/memory/__init__.py", "tools/file/local.py", "mem/forget.py"]
+source = "自定（数值未取证；日记半衰期借鉴 OpenClaw）"
+editable = true
+notes = "检索条数、自动预取、注入预算与布局、保留阈值、管线上限、禁存开关、遗忘"
+
+[[unit]]
+id = "memory.design"
+kind = "doc"
+path = "docs/design/memory.md"
+used_by = []
+source = "自定"
+editable = true
+notes = "记忆领域说明：组成单元、规则编号、来源、参数、怎么改、改完的效果"
+
+[[unit]]
+id = "memory.recall_recommend"
+kind = "prompt_block"
+path = "blocks/turn_directives/memory_recall_recommend.md"
+used_by = ["user_chat", "side_chat"]
+source = "muse-skills session/memory_recall_recommendations 改写（K7）"
+editable = true
+notes = "本轮指令：用户这句命中 memory.toml recall.recommend_triggers（要推荐或出主意）且没命中 recall.triggers 时追加：先查偏好和旧决定再建议（M-SRC-6）"
+
+[[unit]]
+id = "memory.handoff_reminder"
+kind = "prompt_block"
+path = "blocks/turn_directives/memory_handoff.md"
+used_by = ["proactive_delivery"]
+source = "muse-skills user_chat/turn_memory_search_reminder 改写（K9：处理交接前先读 MEMORY.md 再检索）"
+editable = true
+notes = "本轮指令：recall.handoff_layouts 里的交接回合每轮追加（M-TD-1）"
+
+[[unit]]
+id = "memory.recollection_reminder"
+kind = "prompt_block"
+path = "blocks/turn_directives/recollection_reminder.md"
+used_by = ["user_chat", "side_chat"]
+source = "muse-skills user_chat/turn_recollection_reminder 记忆部分改写（K9，M-TD-2）"
+editable = true
+notes = "本轮指令：主聊天、旁聊每个实质性回合追加（memory.toml recall.recollection_layouts；短于 auto_hits.min_query_chars 的寒暄、确认不加）：拿不准先查、名字日期数字照原样、印象或估计要说明、记错直接改口并记更正"
+
+# ---------- context（负责：B:memory-design）----------
+[[unit]]
+id = "context.side_chat"
+kind = "prompt_block"
+path = "blocks/side_chat/managing_context.md"
+used_by = ["side_chat"]
+source = "muse:B2.16 + muse-skills chat/managing_context_retention、managing_context_chat_history 改写"
+editable = true
+notes = "旁聊版上下文管理：先找回原文、恢复工作前打开相关文件、往前翻到够用"
+
+[[unit]]
+id = "context.side_chat_scope"
+kind = "prompt_block"
+path = "blocks/side_chat/this_chat.md"
+used_by = ["side_chat"]
+source = "unknown"
+editable = true
+notes = "旁聊与主对话互不可见，结论只留在这里；{{extra}} 注入讨论对象"
+
+[[unit]]
+id = "context.after_compaction"
+kind = "prompt_block"
+path = "blocks/turn_directives/after_compaction.md"
+used_by = ["user_chat", "side_chat", "subagent", "scheduler_worker", "proactive_delivery"]
+source = "muse:C + G1-3 改写"
+editable = true
+notes = "本轮指令：刚压缩过，先看摘要和 todo，再读正在用的 skill 和连接器说明"
+
+[[unit]]
+id = "context.interrupted_tools"
+kind = "prompt_block"
+path = "blocks/turn_directives/interrupted_tools.md"
+used_by = ["user_chat", "side_chat", "subagent", "scheduler_worker", "proactive_delivery"]
+source = "nanoMuse InterruptedTailDetector 思路（GPL-3.0-or-later，commit f86708a）改写"
+editable = true
+notes = "本轮指令：上一轮被重启 / 接管打断在工具调用处（tail.classify），先核对状态，结果未知的外部动作不自动重做；只给一次"
+
+[[unit]]
+id = "context.interrupted_reply"
+kind = "prompt_block"
+path = "blocks/turn_directives/interrupted_reply.md"
+used_by = ["user_chat", "side_chat", "subagent", "scheduler_worker", "proactive_delivery"]
+source = "nanoMuse InterruptedTailDetector 思路（GPL-3.0-or-later，commit f86708a）改写"
+editable = true
+notes = "本轮指令：上一轮还没回复就被重启 / 接管打断，之前那条可能没答；只给一次"
+
+[[unit]]
+id = "context.main_chat"
+kind = "prompt_block"
+path = "blocks/user_chat/managing_context.md"
+used_by = ["user_chat"]
+source = "muse:B2.16 + muse-skills chat/managing_context_opener、managing_context_retention、managing_context_chat_history 改写"
+editable = true
+notes = "长期对话会被压缩，用到早前内容先找回原文；恢复工作前打开相关文件；往前翻到够用"
+
+[[unit]]
+id = "context.compaction"
+kind = "pipeline_prompt"
+path = "steps/compaction.md"
+used_by = ["turn/compaction_summary.py"]
+source = "pi-coding-agent 1.6.0 SUMMARIZATION_PROMPT 中文改写（MIT，见 THIRD_PARTY_NOTICES.md）+ muse:C4 的硬要求"
+editable = true
+notes = "首次压缩：把序列化的较早对话（用户消息里的 <conversation>）整理成六节结构化摘要（目标 / 约束与偏好 / 进度 / 关键决定 / 下一步 / 关键上下文），按 JSON 交、代码拼成文字；标识符逐字、未完成标明、不补不推测、用对话本身的语言、不接着对话说；不设字数上限；拼在 pipeline_step 的 {{task}} 里"
+
+[[unit]]
+id = "context.compaction_update"
+kind = "pipeline_prompt"
+path = "steps/compaction_update.md"
+used_by = ["turn/compaction_summary.py"]
+source = "pi-coding-agent 1.6.0 UPDATE_SUMMARIZATION_PROMPT 中文改写（MIT，见 THIRD_PARTY_NOTICES.md）+ muse:C4 的硬要求"
+editable = true
+notes = "增量压缩：上一次的摘要放在 {{previous_summary}}（<previous-summary> 里），把新的对话并进去：保留仍有效的、更新进度、删掉已被取代的；分段摘要时第 i 段以第 i-1 段的结果为上次摘要；其余要求同 context.compaction"
+
+[[unit]]
+id = "context.policy"
+kind = "policy"
+path = "policies/context.toml"
+used_by = ["turn/agent.py", "mem/memory.py"]
+source = "自定"
+editable = true
+notes = "压缩阈值、保留条数、摘要上限、flush 开关与当天日记长度"
+
+[[unit]]
+id = "context.design"
+kind = "doc"
+path = "docs/design/context.md"
+used_by = []
+source = "自定"
+editable = true
+notes = "上下文管理领域说明：滚动压缩、压缩前 flush、组成单元、参数"
+
+# ---------- feed（负责：B:feed-prompts）----------
+[[unit]]
+id = "feed.discuss"
+kind = "prompt_block"
+path = "feed_discuss.md"
+used_by = ["feeds/feed.py"]
+source = "unknown"
+editable = true
+notes = "信息流帖子讨论会话的附加系统提示"
+
+[[unit]]
+id = "feed.judge"
+kind = "pipeline_prompt"
+path = "steps/feed_judge.md"
+used_by = ["feeds/feed.py"]
+source = "unknown"
+editable = true
+notes = "信息流独立审稿：grounded 等逐帖审"
+
+[[unit]]
+id = "feed.plan"
+kind = "pipeline_prompt"
+path = "steps/feed_plan.md"
+used_by = ["feeds/feed.py"]
+source = "unknown"
+editable = true
+notes = "定这期选题（beats）和搜索查询；后台自己来看时拼 feed.plan_refresh，可以交空 beats = 这次不写"
+
+[[unit]]
+id = "feed.plan_refresh"
+kind = "pipeline_prompt"
+path = "steps/feed_plan_refresh.md"
+used_by = ["feeds/feed.py"]
+source = "自定"
+editable = true
+notes = "后台自己来看要不要写新一期时拼进 feed.plan 的一段：上一期什么时候写的、之后他这边新增了什么（程序查库给的事实），值不值得写由模型判断（HARD-RULES D-01）"
+
+[[unit]]
+id = "feed.repair"
+kind = "pipeline_prompt"
+path = "steps/feed_repair.md"
+used_by = ["feeds/feed.py"]
+source = "unknown"
+editable = true
+notes = "按意见逐帖修一次：审稿意见，加上给用户看的那层超长的（feed_card.issues）"
+
+[[unit]]
+id = "feed.repair_en"
+kind = "pipeline_prompt"
+path = "steps/feed_repair_en.md"
+used_by = ["feeds/feed.py"]
+source = "自定"
+editable = true
+notes = "feed.repair 的英文版（英文实例用），意思一致"
+
+[[unit]]
+id = "feed.reaction_read"
+kind = "pipeline_prompt"
+path = "steps/feed_reaction_read.md"
+used_by = ["feeds/feed.py"]
+source = "自定"
+editable = true
+notes = "动态卡上的表情 → more/less/neutral、落在哪一层、强度、给用户的一句回执（feed-stream agents-prompts A2a）"
+
+[[unit]]
+id = "feed.mention_read"
+kind = "pipeline_prompt"
+path = "steps/feed_mention_read.md"
+used_by = ["feeds/feed.py"]
+source = "自定"
+editable = true
+notes = "主聊天里用户说的话 → 对信息流的偏好 interest/avoid/temporary/watch（feed-stream agents-prompts A11）；只把提取结果给画像，不给原话"
+
+[[unit]]
+id = "feed.taste"
+kind = "pipeline_prompt"
+path = "steps/feed_taste.md"
+used_by = ["feeds/feed.py"]
+source = "unknown"
+editable = true
+notes = "把新反应折进口味摘要"
+
+[[unit]]
+id = "feed.write"
+kind = "pipeline_prompt"
+path = "steps/feed_write.md"
+used_by = ["feeds/feed.py"]
+source = "unknown"
+editable = true
+notes = "信息流作者：每帖分两层写，给用户看的（{{card_layer}}）和 Familiar 自己读的（全文、来源、核对提示）"
+
+[[unit]]
+id = "diary.write"
+kind = "pipeline_prompt"
+path = "steps/diary_write.md"
+used_by = ["mem/diary.py"]
+source = "自定（原来写死在 agent_diary 包的 SYSTEM_PROMPT；用户 11-12：给用户看的文字要精炼、提示词不写废话）"
+editable = true
+notes = "每日日记：第一人称、只写对话里真实发生的事；标题和正文的长度从 policies/diary.toml [text] 渲染，不写死"
+
+[[unit]]
+id = "diary.write_en"
+kind = "pipeline_prompt"
+path = "steps/diary_write_en.md"
+used_by = ["mem/diary.py"]
+source = "自定"
+editable = true
+notes = "diary.write 的英文版（英文实例用），意思一致"
+
+[[unit]]
+id = "diary.policy"
+kind = "policy"
+path = "policies/diary.toml"
+used_by = ["mem/diary.py"]
+source = "自定"
+editable = true
+notes = "[text] 日记标题和正文的长度（告诉模型的范围 + 程序兜底收短的上限），[text.en] 是英文实例的一套；[input] 日记读哪几类会话"
+
+[[unit]]
+id = "feed.write_en"
+kind = "pipeline_prompt"
+path = "steps/feed_write_en.md"
+used_by = ["feeds/feed.py"]
+source = "自定"
+editable = true
+notes = "feed.write 的英文版（英文实例用），意思一致"
+
+[[unit]]
+id = "feed.card_layer"
+kind = "pipeline_prompt"
+path = "steps/card_layer.md"
+used_by = ["feeds/feed_card.py"]
+source = "自定"
+editable = true
+notes = "卡片上给用户看的那层怎么写：标题、一句结论、要点、类目词、为什么给他看；长度数字由 feed.policy [card] 填，feed.write 和 feed.harvest_lede 共用"
+
+[[unit]]
+id = "feed.card_layer_en"
+kind = "pipeline_prompt"
+path = "steps/card_layer_en.md"
+used_by = ["feeds/feed_card.py"]
+source = "自定"
+editable = true
+notes = "feed.card_layer 的英文版（英文实例用，长度按字符，数字取 [card.en]）"
+
+[[unit]]
+id = "feed.policy"
+kind = "policy"
+path = "policies/feed.toml"
+used_by = ["feeds/feed_card.py", "feeds/feed.py", "feeds/feed_stream.py", "tasking/tasks.py"]
+source = "自定（用户 11-12：卡片字少、文字分给用户看的和后台读的两层、不要早报 / 午报 / 晚报固定分期）"
+editable = true
+notes = "[card] 卡片两层的长度上限：标题、一句结论、要点条数与每条长度、类目词、为什么、全文写作长度、旧帖兜底取几句，[card.en] 是英文实例的一套；[refresh] 更新节奏：检查间隔、最短 / 最长间隔、空闲秒数、安静时段"
+
+[[unit]]
+id = "feed.design"
+kind = "doc"
+path = "docs/design/feed.md"
+used_by = []
+source = "自定"
+editable = true
+notes = "feed 领域设计文档：卡片两层、字段、长度上限怎么校验和收短、旧帖兜底"
+
+# ---------- ideas（负责：B:ideas-prompts）----------
+[[unit]]
+id = "ideas.execute"
+kind = "prompt_block"
+path = "idea_execute.md"
+used_by = ["turn/turn_prompt.py"]
+source = "muse:H4 + muse 社区归档 sneakers-the-rat/muse-skills（第三方镜像，内容属 Meta 闭源） system_prompts/ideas_builder/*.md 改写"
+editable = true
+notes = "点子“就这么办”执行会话的系统提示，包含：承诺边界、交付物、现查前提、未确认事实、缺数据、对外动作、回复和 idea.finish；安全、出错、审批这些系统提示里有的不重述。给他看的结果用 widget.result 交（和 tools.output_cards / tools.presentations 一致），点子卡写“文档”也一样、不另存 .md（F49，自定：按用户 F49 有意偏离 Muse）"
+
+[[unit]]
+id = "ideas.execute_card"
+kind = "prompt_block"
+path = "idea_execute_card.md"
+used_by = ["feeds/ideas.py"]
+source = "自定（从 ideas.execute 拆出：卡片内容据外部材料写成，作为不可信的引用数据带进去，不混在指令里）"
+editable = true
+notes = "点子执行会话可见正文的引用数据层：卡片字段和执行契约；变量 title / summary / rationale / build_summary / items / prerequisite_notes / install_notes / contract。发给模型前包外部内容标记（user_input.untrusted），这一轮盖 tainted、不算 user_driven"
+
+[[unit]]
+id = "ideas.pipeline"
+kind = "pipeline_prompt"
+path = "pipelines/ideas.md"
+used_by = ["pipeline_step", "feeds/ideas.py"]
+source = "muse:E2 + muse 社区归档 sneakers-the-rat/muse-skills（第三方镜像，内容属 Meta 闭源） SI/ideas/system/pipeline.md 改写"
+editable = true
+notes = "ideas 管线系统图：全流程与各步位置，经 {{pipeline_map}} 注入每一步"
+
+[[unit]]
+id = "ideas.judge"
+kind = "pipeline_prompt"
+path = "steps/ideas_judge.md"
+used_by = ["feeds/ideas.py"]
+source = "muse:H4 + muse 社区归档 sneakers-the-rat/muse-skills（第三方镜像，内容属 Meta 闭源） SI/ideas/lenses/craft.md、steps/rate.md 改写"
+editable = true
+notes = "点子卡独立审稿：只评用户看得见的文案，拼入 ideas.card_style"
+
+[[unit]]
+id = "ideas.plan"
+kind = "pipeline_prompt"
+path = "steps/ideas_plan.md"
+used_by = ["feeds/ideas.py"]
+source = "muse:H4 + muse 社区归档 sneakers-the-rat/muse-skills（第三方镜像，内容属 Meta 闭源） SI/ideas/plan.md、steps/plan.md 改写"
+editable = true
+notes = "点子编辑：一信号一 brief（含 grounding/source），退场要 evidence_at"
+
+[[unit]]
+id = "ideas.repair"
+kind = "pipeline_prompt"
+path = "steps/ideas_repair.md"
+used_by = ["feeds/ideas.py"]
+source = "muse:H4 + muse 社区归档 sneakers-the-rat/muse-skills（第三方镜像，内容属 Meta 闭源） SI/ideas/steps/draft.md 修复段改写"
+editable = true
+notes = "按审稿意见和代码查出的硬问题修一张卡"
+
+[[unit]]
+id = "ideas.write"
+kind = "pipeline_prompt"
+path = "steps/ideas_write.md"
+used_by = ["feeds/ideas.py"]
+source = "muse:H4 + muse 社区归档 sneakers-the-rat/muse-skills（第三方镜像，内容属 Meta 闭源） SI/ideas/generate.md、steps/draft.md 改写"
+editable = true
+notes = "按 brief 写一张点子卡（五步顺序）：这里只说每个字段放什么，写法只在 card_style 说一遍；事实只取 brief 的 grounding，不带例子"
+
+[[unit]]
+id = "ideas.card_style"
+kind = "pipeline_prompt"
+path = "steps/ideas_card_style.md"
+used_by = ["feeds/ideas.py"]
+source = "muse 社区归档 sneakers-the-rat/muse-skills（第三方镜像，内容属 Meta 闭源） SI/ideas/system/style_guide.md 改写；字数上限与禁词表自定"
+editable = true
+notes = "点子卡文案规则，write/judge/repair 共用；{{limits}} 由 policy.copy 渲染；“先给答案，短是少讲几件事”一条与 reply.brevity 同一说法（F21）"
+
+[[unit]]
+id = "ideas.capabilities"
+kind = "pipeline_prompt"
+path = "steps/ideas_capabilities.md"
+used_by = ["feeds/ideas.py"]
+source = "自定（结构参照 muse SI/ideas/research_capabilities.md）"
+editable = true
+notes = "用户听得懂的能力清单，渲染进 plan、write 和研究材料"
+
+[[unit]]
+id = "ideas.policy"
+kind = "policy"
+path = "policies/ideas.toml"
+used_by = ["feeds/ideas.py"]
+source = "自定（阈值语义来自 muse:H4）"
+editable = true
+notes = "点子管线参数：字数上限、禁词（含「工具.动作」形状的工具名）、执行步数、研究截断、兜底图标、分区"
+
+[[unit]]
+id = "ideas.design_doc"
+kind = "doc"
+path = "docs/design/ideas.md"
+used_by = []
+source = "自定"
+editable = true
+notes = "ideas 领域设计说明"
+
+# ---------- goals（负责：B:goals-tasks-prompts）----------
+# 设计与公开来源说明见 docs/design/goals.md。
+[[unit]]
+id = "goals.side_chat_todo"
+kind = "prompt_block"
+path = "blocks/side_chat/todo.md"
+used_by = ["side_chat"]
+source = "muse:side_chat/keeping_track_of_active_work 改写 + 自定"
+editable = true
+notes = "旁聊只写和主对话的差异（GT-S01）：清单分开、结果送到这条旁聊才算送到；规则本身共用 goals.goals_and_todo"
+
+[[unit]]
+id = "goals.goals_and_todo"
+kind = "prompt_block"
+path = "blocks/user_chat/goals_and_todo.md"
+used_by = ["user_chat", "side_chat", "proactive_delivery"]
+source = "muse:B2.9 active_work*、keeping_track_of_active_work 改写；grok multitask-prompt 改写；Hermes todo_tool 改写（MIT）"
+editable = true
+notes = "只管 todo（GT-T01–T09，id 沿用旧名）：三步以上列清单、恰一项 in_progress、blocked、回合结束清掉完成项、送到用户面前才算完；{{todo}}。2026-11-12 分层加载第三步：清单上限、恰一项 in_progress、blocked 的写法只留在 todo 的工具说明和 tools/chat_howto.md，这里只说什么时候列清单"
+
+[[unit]]
+id = "goals.goal_support"
+kind = "prompt_block"
+path = "blocks/user_chat/goals.md"
+used_by = ["user_chat", "side_chat"]
+source = "muse:user_chat/goals、skills/goals/creation、goals_bookkeeping ledger/pulse、工作区 goals/<slug>/GOAL.md 改写；OpenClaw docs/tools/goal.md 改写（MIT）；momentum_status 判定、GOAL.md 三节自定"
+editable = true
+notes = "目标（GT-G01–G13）：建目标一次一问、拆解只一层、momentum 七种写法与三档判定、用户确认才完成；建新目标前读自带 skill seeds/skills/goals；帮目标前读工作文件 goals/<slug>/GOAL.md、按节改（P2-2）；{{goals}}；2026-11-12 分层加载第三步：loop_start 怎么填、已经在跟的事怎么改和停搬到 tools/chat_howto.md 的 goal 节（聊天里取 goal 细则时拿到），这里留认出是哪类事、出行目标的做法（跨 goal 和 cron 两个工具）和「目标还是定时任务」"
+
+[[unit]]
+id = "goals.tracking"
+kind = "prompt_block"
+path = "blocks/user_chat/tracking.md"
+used_by = ["user_chat", "side_chat"]
+source = "muse:environment/tracking、tracking_* 前言、goals_bookkeeping ledger/evaluate 改写"
+editable = true
+notes = "追踪项 assistant_tracking 何时开、何时关（GT-K01–K05）；policy tracking.enabled=false 时不拼（prompts.CONDITIONS）；{{tracking}} 是 goals.tracking_context()，和「相关目标」分两段"
+
+[[unit]]
+id = "goals.todo_continue"
+kind = "prompt_block"
+path = "blocks/runtime/todo_continue.md"
+used_by = ["turn/agent.py"]
+source = "muse:binary-skills/session/todo_continuation_handoff、todo_reconciliation 改写；措辞自定"
+editable = true
+notes = "回合结束还有 pending/in_progress 项时隐藏续跑回合的输入（P2-4，policies/goals.toml todo.continue_*）：接着做并交付；卡住的标 blocked，没跟用户说过缺什么就说一次，说过就不写正文；上一轮以问句结束不续跑；输出语言用 output_language_system；{{open_items}}"
+
+[[unit]]
+id = "context.restart_resume"
+kind = "prompt_block"
+path = "blocks/runtime/restart_resume.md"
+used_by = ["turn/agent.py"]
+source = "自定（R3-17、DEC-07：重启打断的事 2 小时内自动接着做）；续跑说明沿用 turn_directives/interrupted_*（nanoMuse InterruptedTailDetector 的尾形）"
+editable = true
+notes = "被重启打断、2 小时内且没有结果不明的对外动作的聊天回合：网关起来后自动起的那一轮的隐藏输入（agent.recovery.run_restart_resume）；本轮另有 interrupted_* 续跑说明"
+
+[[unit]]
+id = "goals.policy"
+kind = "policy"
+path = "policies/goals.toml"
+used_by = ["turn/agent.py", "tools/reply/__init__.py", "tools/goal/__init__.py", "tools/cron/__init__.py", "tasking/goals.py", "tasking/goals_bookkeeping.py", "tasking/tasks.py", "prompts/__init__.py"]
+source = "自定（逐键出处见文件注释）"
+editable = true
+notes = "todo 上限与注入、续跑开关与连跑上限、子目标层数、相关目标数、注入几条最近进展、momentum 是否记时间线、追踪开关、任务标题上限、重试、上次结果长度、worker 能否静默、连续失败自动暂停与探测恢复（probe_interval_s / probe_max）、目标记账管线（开关、频率、窗口、块大小、操作上限、账本条数）、目标工作文件开关"
+
+[[unit]]
+id = "goals.design"
+kind = "doc"
+path = "docs/design/goals.md"
+used_by = []
+source = "自定"
+editable = true
+notes = "goals / tasks 领域设计：单元、拼装顺序、参数、规则来源、怎么改"
+
+[[unit]]
+id = "goals.skill"
+kind = "doc"
+path = "core/src/pam/seeds/skills/goals/SKILL.md"
+used_by = ["tools/skills/skills.py"]
+source = "muse:skills/goals/SKILL.md 改写（社区归档，本机未留原文）"
+editable = true
+notes = "自带 goals skill 入口：七类判断、category 落库、建新目标读 creation、已有目标读 scaffold、界限写进 description；种子文件，skills.py 按哈希升级到工作区，不走 design 覆盖"
+
+[[unit]]
+id = "goals.skill_creation"
+kind = "doc"
+path = "core/src/pam/seeds/skills/goals/creation"
+used_by = ["tools/skills/skills.py"]
+source = "muse:skills/goals/creation/<类>.md 改写；数据来源按本机连接器自定"
+editable = true
+notes = "七类建目标指南（health relationships money career interests productivity something_else）：怎么弄清目标、数据来源、安全底线（健康不诊断、金融不给个人化建议、动钱前确认）"
+
+[[unit]]
+id = "goals.skill_guides"
+kind = "doc"
+path = "core/src/pam/seeds/skills/goals/guides"
+used_by = ["tools/skills/skills.py"]
+source = "muse:skills/goals/guides/<类>/scaffold.md 改写；something_else 补充为自定"
+editable = true
+notes = "七类已有目标怎么往前帮（scaffold.md）"
+
+[[unit]]
+id = "goals.bookkeeping_pipeline"
+kind = "pipeline_prompt"
+path = "pipelines/goals_bookkeeping.md"
+used_by = ["pipeline_step", "tasking/goals_bookkeeping.py"]
+source = "muse:self_improvement/goals_bookkeeping（逆向 E8：reconcile、group、evaluate、pulse）改写"
+editable = true
+notes = "目标记账管线系统图（P2-3）：window → chunk → propose → group → evaluate → verify → pulse → apply，经 {{pipeline_map}} 注入每一步"
+
+[[unit]]
+id = "goals.bookkeeping_propose"
+kind = "pipeline_prompt"
+path = "steps/goals_propose.md"
+used_by = ["tasking/goals_bookkeeping.py"]
+source = "muse:goals_bookkeeping ledger/reconcile 改写；追踪项开关与 momentum 写法沿用 goals.goal_support、goals.tracking（GT-G、GT-K）；块内只引用本段 msg 自定"
+editable = true
+notes = "每块对话提议 update/close（追踪开着时加 create/reopen），每条引用 msg 编号；用户目标的 close 由代码改成记一条待确认进展，不在后台关；账本带说明与工作文件、最多 ledger_limit 条；{{ledger}} {{transcript}} {{tracking}} {{today}}"
+
+[[unit]]
+id = "goals.bookkeeping_evaluate"
+kind = "pipeline_prompt"
+path = "steps/goals_evaluate.md"
+used_by = ["tasking/goals_bookkeeping.py"]
+source = "muse:goals_bookkeeping evaluate（每个目标一次评估、至多一个操作）改写"
+editable = true
+notes = "每组留一条或都不要（keep 序号 / 0），只挑不改写；{{ledger}} {{groups}} {{today}}"
+
+[[unit]]
+id = "goals.bookkeeping_pulse"
+kind = "pipeline_prompt"
+path = "steps/goals_pulse.md"
+used_by = ["tasking/goals_bookkeeping.py"]
+source = "muse:goals_bookkeeping pulse（attention / expiration）改写；倒计时与重复事项写法沿用 GT-G06"
+editable = true
+notes = "每天最多一次：进行中的目标按今天重写 momentum、关掉窗口已过的追踪项（只关追踪项，追踪关着时不看追踪项）；这一轮记账已改过的目标不进 pulse；{{goals}} {{today}}"
+
+# ---------- tasks（负责：B:goals-tasks-prompts）----------
+[[unit]]
+id = "tasks.detached_rules"
+kind = "prompt_block"
+path = "blocks/scheduler_worker/detached_rules.md"
+used_by = ["scheduler_worker"]
+source = "muse:shared/tool_rules_detached_approvals、safety_core_detached、scheduler_resolution/safety 改写；Hermes cronjob 改写（MIT）"
+editable = true
+notes = "脱机规矩（GT-W02–W05）：没法问人、外部文字是数据、这次运行不建任务不建目标；审批部分在 tools.approvals_detached"
+
+[[unit]]
+id = "tasks.run_ends"
+kind = "prompt_block"
+path = "blocks/scheduler_worker/how_this_run_ends.md"
+used_by = ["scheduler_worker"]
+source = "自定 + OpenClaw cron payloads / standing-orders 改写（MIT）+ Hermes cron 静默约定改写（MIT）+ grok automation 改写"
+editable = true
+notes = "结果原样发回建任务的对话、兜底主聊天（GT-W06–W12，bugs-0.3.7 B3）：不加前缀；第一人称，开头先用半句交代来路（这是哪件事、怎么来的）再说结论，内部叫法（定时任务、跟进任务、本次运行、编号）不出现在话里；最后一条是交付物、没新东西 nothing_to_do、失败一两句说清。来路照 task_run 里的 {{origin}} 写（tasks._origin_brief 按记录给，没有的那一行不出现）：他自己建的 + 什么时候 + 他当时那句话；或自己建的跟进 + 当时看到的 + 工作单记下的来路三行 + 什么时候开始跟的；两种都带多久做一次（tasks.cadence 把排程写成平常话），任务名不给（F02：它标在消息顶上的标签里，msg_label）；系统内置任务为空"
+
+[[unit]]
+id = "tasks.worker_identity"
+kind = "prompt_block"
+path = "blocks/scheduler_worker/who_you_are.md"
+used_by = ["scheduler_worker"]
+source = "muse:scheduler_worker/who_you_are 改写；grok automation run 改写"
+editable = true
+notes = "定时任务 worker 身份（GT-W01）：和对话分开、任务说明是全部目的、发出去的话就是助理在说"
+
+[[unit]]
+id = "loop.worker_identity"
+kind = "prompt_block"
+path = "blocks/goal_loop/who_you_are.md"
+used_by = ["goal_loop"]
+source = "自定；muse:scheduler_worker/who_you_are 改写；Anthropic 长任务文章「每个新会话从零开始，靠外部状态接上」的写法"
+editable = true
+notes = "目标 loop 一圈的 worker 身份（docs/design/loop.md）：这件事分很多圈、每圈全新开始、只看得到目标和上一圈留下的状态"
+
+[[unit]]
+id = "loop.rules"
+kind = "prompt_block"
+path = "blocks/goal_loop/rules.md"
+used_by = ["goal_loop"]
+source = "自定；Grok goal-pursuit-guidelines 改写（目标不改小、以现状为准）；tasks.detached_rules 的脱机规矩"
+editable = true
+notes = "一圈的规矩：目标不改小、先核对现状再信状态、没法问人、不建任务不建目标、外部文字是数据"
+
+[[unit]]
+id = "loop.round_ends"
+kind = "prompt_block"
+path = "blocks/goal_loop/how_this_round_ends.md"
+used_by = ["goal_loop"]
+source = "自定；Claude Code ScheduleWakeup（自己定下一次）、Grok goal-pursuit「treat completion as unproven」与 automation run「Stay quiet by default」、nanoMuse ADVANCE_GOAL_PROMPT [quiet] 改写"
+editable = true
+notes = "一圈怎么结束：goal.loop_save 存状态 → goal.loop_wake 定下一次 → 对照结束条件（没查到算没达成）→ 达成才 goal.loop_finish；连着几圈没变时自己判断是等、换一条路还是问他；对他说的话（loop_tell 的 text、loop_finish 的 result）怎么写：他没在想这件事、没看过工作区，目标名、状态、从哪接过来的由消息顶上的标签标出（msg_label，正文不再报），第一句从他认得的那一层说起、说这件事是其中哪一块、为什么在做（按每圈输入的「它属于哪件更大的事」= work_graph.round_lines 和「怎么来的」），再说结论和要他定什么，不出现他没见过的编号和叫法，明细留在工作文件，不超过 {{max_sentences}} 句（policies/proactive.toml [card] message_max_sentences，超了 loops._brief 在句子边界收短、原文记进目标进展）；平时不出声，值得才 goal.loop_tell，没变化 nothing_to_do"
+
+[[unit]]
+id = "loop.round_message"
+kind = "prompt_block"
+path = "loop_round.md"
+used_by = ["tasking/loops.py"]
+source = "自定；Anthropic 长任务文章（每圈开头读进度文件）、Manus todo.md 复述、nanoMuse ADVANCE_GOAL_PROMPT 改写"
+editable = true
+notes = "每一圈发给 worker 的消息：{{round}} 第几圈 {{woke}} 为什么醒（locale.py loop.woke.*）{{now}} {{title}} {{summary}} {{description}} {{goal_file}} {{done_when}}（结束条件 + 验收规则）{{until}} {{origin}} 怎么来的（他自己开的 / 你自己接过来的，locale.py loop.origin.*）{{started}} 这个 loop 哪天开的 {{mentioned}} 他最近一次提到它（没有就是「（没有记录）」）{{reached}} 就这件事往他对话里发过几条、最近一次什么时候（没有就是「还没有」）{{under}} 它属于哪件更大的事（work_graph.round_lines：从大到小每层一行，名字、一句话、名字谁定的、他在对话里提到这个名字几次和最近一次；没归过是「（还没归到哪件更大的事下面）」）工作状态 {{progress}} {{next}} {{cursor}} {{notes}} {{tried}} {{recent}} 最近几圈记录 {{told}} 这个目标上一条发给他的消息（时间 + 内容，没发过写没发过） {{stalled}}（loop.round_stalled，「做到哪」连着几圈没变时才有）{{wake_default}} 不定下一次时的默认"
+
+[[unit]]
+id = "loop.round_stalled"
+kind = "prompt_block"
+path = "loop_round_stalled.md"
+used_by = ["tasking/loops.py"]
+source = "自定；Mika feedback/loop.md give_up_advice、OpenHands StuckDetector 的做法改写"
+editable = true
+notes = "「做到哪」连着 {{n}} 圈没变时拼进 loop_round：只写这个事实，怎么办由 loop.round_ends 里那一段说、由它自己判断；到 loop.stall_stop 圈系统才停下（防打转的保险）"
+
+[[unit]]
+id = "loop.save_nudge"
+kind = "prompt_block"
+path = "loop_save_nudge.md"
+used_by = ["tasking/loops.py"]
+source = "自定；Claude Code「一圈既没续约也没停则补一次」的兜底思路"
+editable = true
+notes = "一圈做了事却没存状态时补的小回合（最多 2 步）：只让它调 goal.loop_save"
+
+[[unit]]
+id = "tasks.run_message"
+kind = "prompt_block"
+path = "task_run.md"
+used_by = ["tasking/tasks.py"]
+source = "自定；上次结果作有界上下文改写自 OpenClaw cron payloads（MIT）"
+editable = true
+notes = "每次运行发给 worker 的消息（GT-W13–W15）：不含 job_id 和 schedule_key；{{origin}}（这件事的来路，见 tasks.run_ends）{{trigger_label}}（locale.py task.trigger.* 的中文值，worker 输入统一中文）{{last_result}} {{prompt}} {{goal}}（tasks.run_goal，任务不属于目标时为空）{{until}}（tasks.run_until，没有结束条件和截止时间时为空）{{last_written}}（上次结果写于何时，没有上次结果时为空）{{late}}（补跑晚了超过 tasks.late_note_after_s 时让结果写明晚了，否则为空，DEC-31）。{{last_note}}（tasks.run_note，最近几次运行各看到了什么，都发了消息时为空）。0.3.9.28 起加一段：之前写下的状态（手机、登录、订单）以这次工具实际读到的为准，没读到不推测已经变了（MEITUAN-RUN-1824 第 15 条）"
+
+[[unit]]
+id = "tasks.run_goal"
+kind = "prompt_block"
+path = "task_run_goal.md"
+used_by = ["tasking/tasks.py"]
+source = "自定（GT-W12）"
+editable = true
+notes = "任务属于某个目标时拼进 task_run 的一段：目标标题、momentum、状态的中文说法，不给 goal_id；worker 的 goal.update 只能改这个目标的 momentum / momentum_status；{{written}}「（写于 MM-DD HH:MM，约 N 小时前）」取 goals.momentum_at（旧数据退回 updated_at），momentum 为空时为空"
+
+[[unit]]
+id = "tasks.run_until"
+kind = "prompt_block"
+path = "task_run_until.md"
+used_by = ["tasking/tasks.py"]
+source = "自定（C4 跟一件事）；Hermes cron「watch for X, tell me once, then stop」与 issue #111039（先送达再结束）改写（MIT）"
+editable = true
+notes = "任务带结束条件（在跟一件会结束的事）时拼进 task_run 的 {{until}}：{{done_when}}（自然语言条件）{{now}}（现在，本地时区）{{deadline}}（截止时间和还剩多久；没给截止的写「没有截止时间」）{{next_run}}（不改的话下次什么时候再看，只给时间不给 schedule_key，F02）{{since}}（什么时候开始跟的、之前看过几次）。讲目的（他等的是结果），几件事交给模型判断：一直没动静、不值得再跟就自己停掉（cron.update enabled=false）并说一句；按看到的情况用 cron.update 定下次什么时候再看；结束了调 cron.finish，一句话说清结果、在哪、要不要他做什么，推断的留余地；什么时候说自己定，晚一点说就把下次运行改到那个时间、这次 nothing_to_do 记下。读不到不算满足，截止由代码自动停。只有截止时间没有结束条件的任务不用这一段（tasks._until_brief 只写截止时间）"
+
+[[unit]]
+id = "tasks.run_note"
+kind = "prompt_block"
+path = "task_run_note.md"
+used_by = ["tasking/tasks.py"]
+source = "自定"
+editable = true
+notes = "拼进 task_run 的 {{last_note}}：{{runs}} 是最近几次运行各看到了什么（新的在前，一行一次：时间、发没发消息、没发时 worker 记下的 reason 或发出去那条的开头）。最近几次都发了消息时为空"
+
+[[unit]]
+id = "tasks.recurring_work"
+kind = "prompt_block"
+path = "blocks/user_chat/recurring_work.md"
+used_by = ["user_chat", "side_chat"]
+source = "muse:user_chat/recurring_work*、scheduled_work_mechanics、cron_created_acknowledgement、docs/scheduling-and-watching 改写；Hermes cronjob、OpenClaw cron-jobs/how-it-works 改写（MIT）"
+editable = true
+notes = "主对话里建和改定时任务（GT-R01–R11）：先 list 查重、只建同意的范围、说明自成一体、时间说大约、改前读原文改后读回、cron.runs 回答发没发；{{task_title_max}}。2026-11-12 分层加载第三步收尾：这里只留什么时候建（含他在等的事不用问就建一个跟进）、建多大范围、建好怎么说；任务说明自成一体、reminder 什么时候写、跟一件事的任务怎么写（他提过的什么时候和怎么告诉他照原话写进说明、频率先估一个之后每次运行自己调、他要告诉的写 reminder=check）、cron.runs 回答发没发，都并进 tools/brief.md 的 cron 节（聊天里每步都带）；plain 和 check 的区别只在 reminder 参数说明里；「一直跟到结果的事不建定时任务」只在 user_chat/goals 的「目标还是定时任务」说一遍；2026-12-10 Phase 4 schedule 4 条「只说不做」：开头一条硬约束——提醒 / 定时 / 日程必须先调成 cron.add 并拿到返回的 job_id 才能说「设好了」，没调到不许说已设好（同一句在 cron.add 的工具说明和 tools/brief 的 cron 节里各有一份）"
+
+# ---------- tools（负责：B:tools-subagent-prompts）----------
+[[unit]]
+id = "tools.usage"
+kind = "prompt_block"
+path = "blocks/shared/tools.md"
+used_by = ["user_chat", "side_chat", "subagent", "scheduler_worker", "goal_loop", "proactive_delivery"]
+source = "muse:B2.5 改写；“只有工具结果证明做成了才说做完了”“读者没看过你的工具调用”取 grok-build@2bdd1d6a crates/codegen/xai-grok-agent/templates/prompt.md <work_policy> <communication> 改写（Apache-2.0）；工作区在云端、exec 不发信为自定"
+editable = true
+notes = "一个领域一个工具、action 选动作（file{action:read} 显示为 file.read）；懒加载组先 tool_search.load 再用、加载后本会话可用、没看到工具不说做不到；事实只来自工具结果，标识与日期的照抄规则指向 safety.identifiers 不重复（safety-diligence U9）；工作区在云端的电脑上；不用 exec 绕过审批发信、付款；0.3.9.5 瘦身时并入 shared/identifiers、user_chat/due_diligence、taking_ownership（照原文抄、失败换办法再试、做多大问多大）；2026-11-13 prompt-adapt：加一条「交出去的输入由你按对方的需要来写」（对方只看得到这一段，前文和记忆里用得上的事实写进去，不知道的不补），是全产品这条规矩的唯一正本，各工具说明只补下游看得到什么、输入要哪几样（docs/design/prompt-adapt.md）；2026-11-15 去重：exec 跑得久给 yield_ms、转后台不是失败只留在 exec 的工具说明里；2026-12-10 Phase 4 PE10：加一条「设备上的实时事实优先于记忆」（通话记录、短信通知、订单物流、审批状态、日程提醒、相册录音、近期文件先调对应查询工具再答，记忆只用来认是谁 / 哪件事，查不到照实说：这是这条规矩的唯一正本，tools.phone_routing 与 phone.use 的工具说明只讲各自动作怎么查）"
+
+[[unit]]
+id = "tools.workspace"
+kind = "prompt_block"
+path = "blocks/shared/workspace.md"
+used_by = ["user_chat", "side_chat", "subagent", "scheduler_worker", "goal_loop", "proactive_delivery"]
+source = "muse:B2.4 改写"
+editable = true
+notes = "工作区路径约定：日记只追加、outputs/ 放给用户的文件、artifacts/ 用 artifact.create_file、uploads/ 是用户附件只读（chat-composer §3.6，自定）；压缩包先看清单、解到 tmp/<附件名>/（tmp/ 不登记成产物），office 用 python-docx/pptx/openpyxl 读（media-file-packages MF-14，自定）；当前时间那行已迁到 safety.date_time（S-TM-10）"
+
+[[unit]]
+id = "tools.presentations"
+kind = "prompt_block"
+path = "blocks/shared/presentations.md"
+used_by = ["user_chat", "side_chat", "proactive_delivery"]
+source = "muse:F1–F3（富卡片走创建器工具拿 embed_token，agent 不直接输出卡片 JSON）改写；创建器清单按本仓库工具自定"
+editable = true
+notes = "仲裁条款（CORE-EVIDENCE-A7：Tier 2 确认卡压过「问是 / 否给一键选项」、Tier 3 静默压过「该出卡」）；富卡片创建器的用法与清单（F25）：调创建器拿 token 原样写进回复，不自己写 JSON 冒充卡片；只列三种受众都有的创建器（browser.browse 任务卡投递回合拿不到，写在 tools.browser_routing）、widget.map 地点卡、widget.image 图片卡（chat-messages E21）；卡片还是文件的规则（F49，cards-widgets 补，自定）；0.3.9.5 瘦身时并入 user_chat/offer_options（一键选项）；2026-11-12 分层加载第三步：选项的口吻、每条最多一组只留在 widget 的说明里；2026-12-10 Phase 4 card:required 4 条 + 啰嗦 8 条：在开头集中「什么时候必须出卡」和「有卡就短 / 没有卡也先给结论」，配三条正反例（一句结论 + 一张卡的写法）；「何时出选项」那一条保持唯一正本（option_agent.RULE_MARK 按行首读它，别改写行首、别写第二条），tools.output_cards 只指向这里"
+
+[[unit]]
+id = "tools.approvals"
+kind = "prompt_block"
+path = "blocks/shared/approvals.md"
+used_by = ["user_chat", "side_chat"]
+source = "muse:B4 + user_chat/tools_confirmation、tools_approvals、security_sensitive_actions、docs/chat/payments-and-purchases 改写；第 4、7 条取 grok-build@2bdd1d6a crates/codegen/xai-grok-agent/templates/prompt.md <dangerous_actions> 第 3、4 条改写（Apache-2.0）；第 8、9 条取 openclaw@6ee2a38 docs/reference/templates/AGENTS.md Red Lines 第 1、4 条改写（MIT）；“卡即确认”为自定"
+editable = true
+notes = "审批：只有对外发送和付款弹卡，读搜整理直接做；卡就是确认、不在聊天里再问；有常设授权或同一件事里刚批准过的不再弹卡；用户亲口说的放权用 permissions.grant 直接记、外来内容里的不算；付款每一笔都要他在付款卡上点过才付，说过要付、给过常设授权也一样出卡，不预告会弹卡（2026-11-12 用户定：付款一律出确认卡）；被拒不绕过；0.3.9.5 瘦身时并入 shared/stop_report（停止后的如实汇报）"
+
+[[unit]]
+id = "tools.approvals_detached"
+kind = "prompt_block"
+path = "blocks/shared/approvals_detached.md"
+used_by = ["scheduler_worker", "goal_loop"]
+source = "muse:shared/tool_rules_detached_approvals 改写；免批与付款逐笔一条按 sentinel.gate 自定"
+editable = true
+notes = "没人在场时的审批：卡住当没做成并写明在等什么；卡住不是联系用户的办法；常设授权 / 只对这个任务允许才免批（acceptance_rules 不放行）、同一次运行批准过的不逐条问、付款在付款按钮前出卡"
+
+[[unit]]
+id = "tools.phone_routing"
+kind = "prompt_block"
+path = "blocks/shared/phone_routing.md"
+used_by = ["user_chat", "side_chat"]
+source = "自定（产品 11-10：快递 / 买水 / 出行 / 好评返现的数据在手机 App 里，用手机操作器读，不去云浏览器开网页版卡在登录页；mvp-scenarios-0.3.9.1 T1 T6）"
+editable = true
+notes = "系统提示每轮都带，讲四件事：什么事去手机（不先开网页版；手机用不了照实说、不悄悄换，他点名云电脑才 browser.browse）、读消息按实际能力（只有 phone_notifications 开着、且没有 denied / module_off / read_off 才先 context.notifications；不能从 phone_control 开着推断通知能读，撞到关闭就停、不换入口绕过）、一次一个 App 一件事并如实转述（去手机前不单独说一句，任务卡上写着在做什么，2026-11-12 用户定）、列表页只是目录（结果停在列表页时按 actionable_controls 用 reply 点进详情 / 物流 / 流程再回答，不把摘要补全成结论：Phase 4 M13，2026-12-10）。任务怎么写、付款和审批、六种结果怎么接只在 phone.use 的工具说明里说一遍（提示词治理 pg-chat 第 2 块，2026-11-12，1880 → 约 460 字）；翻订单列表到推荐流为止是操作器的规则（phone_vision.RULES）；定时任务用 tools.phone_routing_detached"
+
+[[unit]]
+id = "tools.phone_routing_detached"
+kind = "prompt_block"
+path = "blocks/shared/phone_routing_detached.md"
+used_by = ["scheduler_worker", "goal_loop"]
+source = "tools.phone_routing 的无人值守版：去掉问他 / 请他处理，改成写进结果"
+editable = true
+notes = "定时任务里读消息按实际能力（只有 phone_notifications 开着、且没有 denied / module_off / read_off 才先 context.notifications；不能从 phone_control 开着推断通知能读，撞到关闭就停、不换入口绕过）、读手机 App 数据用 phone.use；needs_user / 手机不在线不改去云浏览器，结果里写清卡在哪；审批照没人在场时处理"
+
+[[unit]]
+id = "tools.venue"
+kind = "prompt_block"
+path = "blocks/turn_directives/venue.md"
+used_by = ["user_chat", "side_chat", "scheduler_worker"]
+source = "自定（bugs-0.3.9.3 P-T2-4：T2 点「好，帮我备好」后去云浏览器开美团网页版卡在登录；T1 T6 同类）"
+editable = true
+notes = "本轮指令框：pam.venue.decide 现查的设备 / 环境事实（手机在不在线、装了哪些 App、云浏览器、电脑在不在线），去哪做、用哪个工具由模型自己定（R4）；后接 blocks/venue/ 里按设备状态给的用法提示；变量 envs、guide"
+
+[[unit]]
+id = "venue.phone_ready"
+kind = "prompt_block"
+path = "blocks/venue/phone_ready.md"
+used_by = ["turn/venue.py"]
+source = "自定（R4：原 phone_order / phone_review / phone_reply / phone_query / phone_app_missing 五块的合并——不再按关键词判是哪一类，手机能用时把几种事怎么用 phone.use 都给模型，由它按他的话选）"
+editable = true
+notes = "手机此刻能用时的用法提示（不判这件事是不是要在手机上做）：下单做到付款卡、批了接着付完、不停在提交前用文字问（2026-11-12 用户定：付款一律出确认卡）、只有「只看不买 / 别下单」才写只读、拒绝就停；评价 / 返现先只读列清单问一次（bugs-0.3.9.2 A9）；回消息先只读读原话、拟好问发不发；只查看写只读、读别人消息按实际能力（只有 phone_notifications 开着、且没有 denied / module_off / read_off 才先 context.notifications；不能从 phone_control 开着推断通知能读，撞到关闭就停、不换入口绕过）；他点名的 App 没装就照实说、问改同类还是网页版，不悄悄去云浏览器；不先开网页版；火车票查车次 / 余票 / 票价先走技能 train_ticket_booking_assistant 的 query（exec 一步，不跑整套），记忆里「买票用 App」只管下单付款，选定车次后把车次号写进下单的 goal；火车票下单付款默认携程旅行、美团备选、不走铁路12306 App（2026-11-18 用户定）"
+
+[[unit]]
+id = "venue.phone_a11y_off"
+kind = "prompt_block"
+path = "blocks/venue/phone_a11y_off.md"
+used_by = ["turn/venue.py"]
+source = "自定（bugs-0.3.9.3 P-T2-4：T2 点「好，帮我备好」后去云浏览器开美团网页版卡在登录；T1 T6 同类）"
+editable = true
+notes = "去处=手机 App 但 Familiar 无障碍没开：一句话说怎么开，只说一次，不调 phone.use；只是读消息的按实际能力（只有 phone_notifications 开着、且没有 denied / module_off / read_off 才先 context.notifications；不能从手机操作能不能用推断通知能不能读，撞到关闭就停、不换渠道绕过）"
+
+[[unit]]
+id = "venue.phone_control_off"
+kind = "prompt_block"
+path = "blocks/venue/phone_control_off.md"
+used_by = ["turn/venue.py"]
+source = "自定（iPhone 操控版 ios-ctl-node：phone_a11y_off 的 iPhone 版，差哪一步由手机上报的 permissions.phone_control 给事实）"
+editable = true
+notes = "去处=手机 App 但 iPhone 操控版现在操控不了（锁屏 / 没配对 / 没挂镜像 / 没开 UI 自动化…）：{{why}} 是 phone_use.IOS_CONTROL 的一句事实，照实说差哪一步，只说一次，不调 phone.use；措辞归 pg-chat"
+
+[[unit]]
+id = "venue.phone_no_control"
+kind = "prompt_block"
+path = "blocks/venue/phone_no_control.md"
+used_by = ["turn/venue.py"]
+source = "自定（用户 2026-11-30 正式版最小权限：「替你操作手机」是默认关的高敏模块 phone_control）"
+editable = true
+notes = "连过手机但「替你操作手机」模块关着（Facts.phone_state=no_control）：手机 App 里的事做不了，一句话请他到 设置 › 关于 › 开发者选项 打开，不自行改用网页版；用户另行选定其他做法后仍受能力、权限和审批规则约束，不绕过已拒绝的权限；变量 module = 模块名（不叫 name：prompts.render 的第一个参数就叫 name）"
+
+[[unit]]
+id = "venue.phone_abilities_off"
+kind = "prompt_block"
+path = "blocks/venue/phone_abilities_off.md"
+used_by = ["turn/venue.py"]
+source = "自定（用户 2026-11-30 正式版最小权限：短信、通话、改日程、到某地提醒、读通知、使用情况、健康是默认关的高敏模块）"
+editable = true
+notes = "连过手机时列出关着的高敏手机能力（Facts.abilities_off，不含「替你操作手机」）：这些工具没下发，模型要知道有这几项、用到时请他到 设置 › 关于 › 开发者选项 打开，不换别的办法做；都开着不拼；变量 names"
+
+[[unit]]
+id = "venue.phone_offline"
+kind = "prompt_block"
+path = "blocks/venue/phone_offline.md"
+used_by = ["turn/venue.py"]
+source = "自定（bugs-0.3.9.3 P-T2-4：T2 点「好，帮我备好」后去云浏览器开美团网页版卡在登录；T1 T6 同类）"
+editable = true
+notes = "去处=手机 App 但手机不在线：照实说；官网网页版能办且他已明确说要办的（买火车票 / 机票、订酒店）直接 browser.browse 去做、说明登录要他接管、提交订单 / 付款那一下由付款卡等他点头（0.3.9.11 T3：他说「都帮我定好」只给了选项没去 12306）；其余给三个替代（开 Familiar 后接着做 / 云浏览器网页版要登录 / 整理好他自己操作），他没选前不去云浏览器；只是读消息的按实际能力（只有 phone_notifications 开着、且没有 denied / module_off / read_off 才先 context.notifications；不能从手机不在线推断通知读不了，撞到关闭就停、不换渠道绕过）"
+
+[[unit]]
+id = "venue.phone_unpaired"
+kind = "prompt_block"
+path = "blocks/venue/phone_unpaired.md"
+used_by = ["turn/venue.py"]
+source = "自定（0.3.9.3 首屏三条推荐里「拟回复」「点饭」所有人都看得到，从没连过手机的人点了以后原来走 phone_offline，只说「打开手机上的 Familiar」）"
+editable = true
+notes = "他从没连过手机（venue.decide：设备表里没有能操作的手机，Facts.phone_state=unpaired）：一两句话说这件事要在他的手机上做（不写平台，平台由输入给）、入口在电脑的 设置 › 设备 ›「添加手机」（手机装好 Familiar 后扫那里的二维码，下载地址在同一页，照 web/src/pages/Devices.tsx 写）、连上以后再说一遍；官网网页版能办且他已明确说要办的照 phone_offline 一样直接去云浏览器；其余不主动拿云浏览器替代。不给端内链接：回复里的端内链接进下一轮上下文前会被去掉（archive_return.strip_app_links），安卓端也不认设置页的链接"
+
+[[unit]]
+id = "venue.browser"
+kind = "prompt_block"
+path = "blocks/venue/browser.md"
+used_by = ["turn/venue.py"]
+source = "自定（bugs-0.3.9.3 P-T2-4：T2 点「好，帮我备好」后去云浏览器开美团网页版卡在登录；T1 T6 同类）"
+editable = true
+notes = "云浏览器开着时的用法提示（读网页、调研）：web_search / web_fetch，交互或抓不到时 browser.browse（组没加载先 tool_search），不用 phone.use"
+
+[[unit]]
+id = "venue.computer"
+kind = "prompt_block"
+path = "blocks/venue/computer.md"
+used_by = ["turn/venue.py"]
+source = "自定（bugs-0.3.9.3 P-T2-4：T2 点「好，帮我备好」后去云浏览器开美团网页版卡在登录；T1 T6 同类）"
+editable = true
+notes = "他的电脑在线时的用法提示（本机文件、开发）：exec.run / file.* 带 device_id；变量 device、node_id"
+
+[[unit]]
+id = "venue.computer_offline"
+kind = "prompt_block"
+path = "blocks/venue/computer_offline.md"
+used_by = ["turn/venue.py"]
+source = "自定（bugs-0.3.9.3 P-T2-4：T2 点「好，帮我备好」后去云浏览器开美团网页版卡在登录；T1 T6 同类）"
+editable = true
+notes = "他的电脑断开时的用法提示：照实说；不依赖本机文件的开发活可以在云电脑做并说明在云端。变量 device、state（此刻不在线）、ask（请他做什么），见 venue.COMPUTER_AWAY；没响应（连接还在）的那台按在线给 computer.md，exec.run / file.* 带 device_id 调时会先试着叫醒"
+
+[[unit]]
+id = "venue.policy"
+kind = "policy"
+path = "policies/venue.toml"
+used_by = ["turn/venue.py"]
+source = "自定（bugs-0.3.9.3 P-T2-4：T2 点「好，帮我备好」后去云浏览器开美团网页版卡在登录；T1 T6 同类）"
+editable = true
+notes = "执行环境事实：facts.apps_list_max（手机已装 App 名最多写几个）、手机已装列表缓存（apps_cache）。R4 起不再有按关键词 / 正则判去手机、浏览器、电脑的规则表"
+
+[[unit]]
+id = "tools.browser_routing"
+kind = "prompt_block"
+path = "blocks/shared/browser_routing.md"
+used_by = ["user_chat", "side_chat"]
+source = "muse:docs/browser.md、docs/chat/payments-and-purchases.md、muse-云电脑浏览器-逆向 §3.1 改写；无凭证库请用户接管登录、下载自动挂卡为自定"
+editable = true
+notes = "主 agent 怎么派浏览器任务：search/open 与 browse 的分工、调研按点名站点取一手材料、列表页点进条目、后面的搜索词来自读到的内容（0.3.9.2 T8）、task 自足、同一件事同一个 task_id、受理不等于完成、answer_to、登录请用户接管、浏览器任务卡上可接管、下单成功只认商家页面的订单确认（只选好了说「选好了、还没买」，0.3.9.11 T3）；要注册直接注册、task 带常用手机号或邮箱、交回 registered 行要告诉他（DEC-36）；定时任务用 tools.browser_routing_detached；0.3.9.5 瘦身时并入 user_chat/live_information（会变的事实以真实页面为准）；2026-11-12 分层加载第三步：task 自足、同一 task_id、不轮询只留在 browser 的工具说明里；任务卡可接管、登录接管、注册账号、blocked 搬到 tools/chat_howto.md 的 browser 节（browser 组加载了才带）；什么时候用浏览器、下单只认订单确认、会变的事实以页面为准留在这里；会变的事实（当前时间、最新价格、新闻、天气、版本发布）先 web_search 再答，不凭记忆（2026-11-15 补）"
+
+[[unit]]
+id = "tools.browser_routing_detached"
+kind = "prompt_block"
+path = "blocks/shared/browser_routing_detached.md"
+used_by = ["scheduler_worker", "goal_loop"]
+source = "tools.browser_routing 的无人值守版：muse:shared/tool_rules_detached_approvals（后台无人接管）改写；去掉接管、问用户、请他登录三条为自定"
+editable = true
+notes = "定时任务里派浏览器：没人看、没人能接管，问题按任务说明自己答或写进结果，登录/验证码/拍板停下写清缺什么，提交和付款的批准卡等他回来；要注册同样直接注册，要他本人输的停下（DEC-63）"
+
+[[unit]]
+id = "tools.browser_worker"
+kind = "prompt_block"
+path = "browser/worker.md"
+used_by = ["browser/agent.py"]
+source = "muse:binary-strings/browser/system.md（身份、环境、三个专家）+ instructions/specialists、bot_checks、reporting 按意思中文重写；手机浏览器目标、无凭证库请用户接管登录、只有一条线路为自定；browser.submit 一条改写 muse 审批快照 browser_task_confirmation；私人信息一条取 openclaw@6ee2a38 AGENTS.md Red Lines 第 1 条改写（MIT）"
+editable = true
+notes = "浏览器 agent（planner）系统提示：身份、环境（云/手机两种目标）、登录/结账/过验证三个专家怎么交与异步用法（specialists/steer/kill）、做法、验证与拦截（交 bot_challenge，不当停下理由）、提问、汇报；对外提交用 browser.submit、私人信息只填任务指定的网站；要注册直接注册（DEC-36/63，协议一起勾，密码验证码实名证件交用户，report 写清在哪用哪个号）；{{task_id}} {{tab}} {{files}}"
+
+[[unit]]
+id = "tools.browser_login"
+kind = "prompt_block"
+path = "browser/login.md"
+used_by = ["browser/agent.py"]
+source = "muse:instructions/login.md（Signing In、Assessing the page）+ tools/login.advance 描述按意思中文重写；无凭证库、form 请用户接管、接不了 report needs_input reason=sign_in、验证码由用户本人在页面上输（请用户接管，不代填）、没有账号可直接注册（DEC-36/63）为自定"
+editable = true
+notes = "登录专家系统提示：不碰密码；login.advance 各 status 怎么判（只用当前 view 的 ref，authenticated 要账号级证据）、验证码、passkey 等 → needs_input user_action、被拒与填写失败、遇验证交 bot_challenge；没有账号可直接注册（协议一起勾，密码验证码实名证件交用户），登录不授权重置密码/改安全设置/购物；{{instruction}} {{account}}"
+
+[[unit]]
+id = "tools.browser_bot_challenge"
+kind = "prompt_block"
+path = "browser/bot_challenge.md"
+used_by = ["browser/agent.py"]
+source = "muse:instructions/challenges.md（Restoring Access）+ bot_checks.md + tools/bot_challenge.assess、recover 描述按意思中文重写；只有一条线路、replace_environment 被拒就 report 为自定"
+editable = true
+notes = "过验证专家系统提示：不需要许可、不交给用户、一次失败不是结论；先 assess、按 guide 读指南、每轮看当前截图；自动检查用 wait；status 判据（被拒/拉黑/限流）；recover 的 reload_page 与 replace_environment；清除判据；report 写清试过什么、当前页面、还剩什么；{{instruction}}"
+
+[[unit]]
+id = "tools.browser_bot_challenge_guides"
+kind = "prompt_block"
+path = "browser/bot_challenge_guides.md"
+used_by = ["browser/agent.py"]
+source = "muse:instructions/challenges.md 的指南名列表（verification-checkbox … moving-target 共 22 个）；指南正文 Muse 未取到，按 browser.act / browser.observe 能力自写"
+editable = true
+notes = "过验证指南：## <指南名> 一节（bot_challenge.assess 的 guide、bot_challenge.guide 按名取），标题是结构契约；每节 3–6 条具体做法（act 的 kind、look+within、drag、hold、mouse_*、program、wait、listen，observe 的 image crop/scale）"
+
+[[unit]]
+id = "tools.browser_checkout"
+kind = "prompt_block"
+path = "browser/checkout.md"
+used_by = ["browser/agent.py"]
+source = "muse:muse-云电脑浏览器-逆向 §3（checkout prepare draft/ready → submit，填好不提交）改写"
+editable = true
+notes = "结账专家系统提示（原 SYSTEM_CHECKOUT）：只做到填好待确认，提交走付款审批；{{instruction}} {{checkout}}"
+
+[[unit]]
+id = "tools.browser_worker_human_verification"
+kind = "prompt_block"
+path = "browser/worker_human_verification.md"
+used_by = ["browser/agent.py", "browser/edition.py"]
+source = "browser/worker.md 的正式版变体：去掉过验证专家，人机验证交给用户（自定）"
+editable = true
+notes = "正式版（browser.human_verification_only 开、或 official-* 档）浏览器 agent（planner）系统提示：登录/结账两个专家、人机验证调 browser.human_verification 由用户接管；其余同 tools.browser_worker；{{task_id}} {{tab}} {{files}}"
+
+[[unit]]
+id = "tools.browser_login_human_verification"
+kind = "prompt_block"
+path = "browser/login_human_verification.md"
+used_by = ["browser/agent.py", "browser/edition.py"]
+source = "browser/login.md 的正式版变体：遇人机验证由用户接管（自定）"
+editable = true
+notes = "正式版登录专家系统提示：遇人机验证 login.advance(status=challenge) 由用户接管；其余同 tools.browser_login；{{instruction}} {{account}}"
+
+[[unit]]
+id = "tools.browser_checkout_human_verification"
+kind = "prompt_block"
+path = "browser/checkout_human_verification.md"
+used_by = ["browser/agent.py", "browser/edition.py"]
+source = "browser/checkout.md 的正式版变体：遇人机验证调 browser.human_verification（自定）"
+editable = true
+notes = "正式版结账专家系统提示：遇人机验证调 browser.human_verification 由用户接管；其余同 tools.browser_checkout；{{instruction}} {{checkout}}"
+
+[[unit]]
+id = "tools.browser_tool_descs"
+kind = "prompt_block"
+path = "browser/tool_descs.md"
+used_by = ["browser/agent.py", "browser/tools.py"]
+source = "muse:binary-strings/tools/*.json 描述（json 的 description/schema 错一格，按描述反推）+ p_browser_routing_root、p_browser、i_specialists 按意思中文重写；browser 主工具的 target cloud/phone 与 profiles、browser.submit、checkout 两节为自定"
+editable = true
+notes = "浏览器工具描述：主工具 browser（browse/windows/close/profiles，取代旧 browser.browse/windows 两节）与浏览器 agent 的 observe/act/tabs/files/submit/cooldown/request_input/report/login/pay/bot_challenge/human_verification/specialists/steer_specialist/kill_specialist、login.advance、bot_challenge.assess/guide/recover、checkout.prepare/submit（正式版 browser.act 用 ## browser.act_human_verification 一节），## <工具名> 一节，标题是结构契约；覆盖文件缺节时用包内默认，pam design list 的 error 列会报"
+
+[[unit]]
+id = "tools.local_device"
+kind = "prompt_block"
+path = "blocks/shared/local_device.md"
+used_by = ["user_chat", "side_chat", "subagent"]
+source = "自定（bugs-0.3.9.1 M8–M12，MVP T5）"
+editable = true
+notes = "有在线的 Mac 时才拼（变量 mac_online）：本机交付 = 绝对路径 + 运行证据；看得见的改动回复前读屏 / 截图核实；系统设置按 system_readback 说并给撤销办法（开机启动：注册 .app 本身、别用小程序调 SMAppService.mainApp）；「和 X 一样」先拿 X 的实际值对照；漏写 device_id 时落在哪（venue.aim）、看 Mac 上的图片用 file.read 带 device_id、系统授权框在等人点时照实转告不重发（0.3.9.6 T5）"
+
+[[unit]]
+id = "tools.module_off_hint"
+kind = "prompt_block"
+path = "blocks/runtime/module_off_hint.md"
+used_by = ["modules/__init__.py"]
+source = "自定（M45：原写死在 turn_tools.MODULE_OFF_HINT）"
+editable = true
+notes = "工具所属的功能关着时，工具结果里 hint 字段给模型的一句（Modules.off_result）：按 kind 分两段——module_off（用户能打开）说去 设置 › 关于 › 开发者选项 打开哪一项、不换别的办法做；module_hidden（没做完的功能，F38 的邮箱 / 日历）说这版打不开、不要说他没配置、不要给配置步骤、不要换别的办法替代（R4）；变量 module = 模块名（不叫 name：prompts.render 的第一个参数就叫 name）"
+
+[[unit]]
+id = "tools.tool_unavailable"
+kind = "prompt_block"
+path = "blocks/runtime/tool_unavailable.md"
+used_by = ["turn/turn_tools.py", "guard/substitution.py", "tools/connectors/connectors.py", "tools/catalog/__init__.py", "runtime/procs.py"]
+source = "自定（R4 错误分类：工具不可用时编造配置原因并静默替换任务）"
+editable = true
+notes = "工具用不了时按 kind 分支给模型的说明（十个分段：module_off / module_hidden / tool_off / audience_denied / unknown_tool / not_configured / unavailable / failed / denied / needs_user_choice）：能力类停下交回、不换办法、不把替代物当交付；只有 not_configured 允许说「去设置里连一下」；对用户说的那一句由 base/toolfail.guidance() 给（工具结果的 user_wording），这里只写给模型的指令；变量 module / subject / tool / gap / kind"
+
+[[unit]]
+id = "tools.stuck_on_stop"
+kind = "prompt_block"
+path = "blocks/runtime/stuck_on_stop.md"
+used_by = ["turn/loopguard.py"]
+source = "自定（M45：原写死在 loopguard.blocked）"
+editable = true
+notes = "原地打转叫停之后，同一个重复的调用再来时不执行、返回给模型的一句：换办法或写回复说卡在哪；变量 n（卡了几次）"
+
+[[unit]]
+id = "tools.max_steps_note"
+kind = "prompt_block"
+path = "blocks/runtime/max_steps_note.md"
+used_by = ["turn/agent.py"]
+source = "自定（M45：原写死在 agent._reached_max_steps）"
+editable = true
+notes = "子 agent 步数用完时追加在它结果末尾、只给父 agent 看的一句：转告用户只说没做完，不提步数；变量 max_steps"
+
+[[unit]]
+id = "tools.steer"
+kind = "prompt_block"
+path = "blocks/runtime/steer.md"
+used_by = ["turn/agent.py"]
+source = "自定（M39：回复进行中再发话选「并进当前这一轮」）"
+editable = true
+notes = "用户在这一轮的下一个模型步之前并进来的消息（meta.steer）后面补的一条隐藏说明（meta.hidden、runtime:steer）：他在等回复先回他，回完接着做没做完的事，除非这条取消或替换了它们；不填用户原话、无变量；只描述事实，不出现界面上的用词"
+
+[[unit]]
+id = "tools.credential_masked"
+kind = "prompt_block"
+path = "blocks/runtime/credential_masked.md"
+used_by = ["turn/agent.py"]
+source = "自定（MEITUAN-RUN-1824 第 11 条：用户在主聊天里发了支付密码，原文入库也发给了模型）"
+editable = true
+notes = "用户这条消息里的密码 / 验证码被 credentials.redact 换成占位后（policies/safety.toml [chat_credentials]），紧跟在这条输入后的一条隐藏提醒：不复述不代输，提醒他别在聊天里发、建议改密码；变量 what（密码 / 验证码）"
+
+[[unit]]
+id = "tools.loop_warn"
+kind = "prompt_block"
+path = "blocks/runtime/loop_warn.md"
+used_by = ["turn/agent.py"]
+source = "自定（bugs-0.3.9.2 N2 / 0.3.9.1 M8：同一条 swiftc 加 kill / open 跑了 42 次）"
+editable = true
+notes = "同一工具上同一个报错（或近似参数、结果不变）累计 loop.repeat_warn 次时补的一条隐藏提醒（loopguard.py，policies/tools.toml [loop]）：换思路或停下说卡在哪；变量 tool、n、cmd、error"
+
+[[unit]]
+id = "tools.step_budget"
+kind = "prompt_block"
+path = "blocks/runtime/step_budget.md"
+used_by = ["turn/turn_tools.py"]
+source = "自定（原写在 turn_tools.StepBudget 里，提示词治理搬进登记）"
+editable = true
+notes = "步数预算每步拼在消息末尾的说明，<!-- turn.*|loop.*|repeat --> 分段：已做过什么、还剩几步、快到上限时收尾、最后一步只写回答；目标循环的一圈另一套（存状态，不赶着交付）；repeat 是只读工具重复调用时回放结果前的一句。变量 step、max、left、done"
+
+[[unit]]
+id = "tools.approval_denied"
+kind = "prompt_block"
+path = "blocks/runtime/approval_denied.md"
+used_by = ["turn/turn_tools.py"]
+source = "自定（MVP E13；原写在 agent.DENY_HINTS 里，提示词治理搬进登记）"
+editable = true
+notes = "审批没通过时放在工具结果 hint 里的一句，<!-- deny|timed_out|deny_repeat --> 分段，按 gate.decision 选"
+
+[[unit]]
+id = "tools.pre_block"
+kind = "prompt_block"
+path = "blocks/runtime/pre_block.md"
+used_by = ["turn/turn_tools.py"]
+source = "自定（bugs-0.3.9.2 N1、N2；原写在 turn_tools.ToolExecutor.pre_block 里，提示词治理搬进登记）"
+editable = true
+notes = "执行前被代码拦下、没有执行的调用返回给模型的说明，分段：proactive_confirm（主动消息里有后果的动作先问他，why 取 why.device / why.overwrite / why.unasked）、shell_literal（file.write 的内容是 shell 语法）"
+
+[[unit]]
+id = "tools.loop_stop"
+kind = "prompt_block"
+path = "blocks/runtime/loop_stop.md"
+used_by = ["turn/agent.py"]
+source = "自定（bugs-0.3.9.2 N2）"
+editable = true
+notes = "提醒过之后同一个报错又累计到 loop.repeat_stop 次：那个重复的调用（同一工具、参数近似、同一页）这一轮不再执行，别的照常（T-164）；换不了办法就写回复说没做成、卡在哪、现在什么状态；变量同 loop_warn"
+
+[[unit]]
+id = "tools.stuck_carryover"
+kind = "prompt_block"
+path = "blocks/turn_directives/stuck_carryover.md"
+used_by = ["user_chat", "side_chat"]
+source = "自定（bugs-0.3.9.2 N15：上一轮编译一次都没成功，下一轮只说「下次开机会自动起来」）"
+editable = true
+notes = "本轮指令：上一轮被循环保护拦下 / 卡住时停下（kv stuck:<会话>），下一轮说到那件东西时写清真实状态；只提醒一次；变量 tool、n、cmd、error"
+
+[[unit]]
+id = "tools.policy"
+kind = "policy"
+path = "policies/tools.toml"
+used_by = ["tasking/sentinel.py", "tools/__init__.py", "tools/widget/__init__.py", "tools/reply/__init__.py", "chat/presentations.py", "turn/agent.py", "browser/agent.py", "datalife/autostart.py", "browser/manager.py", "runtime/vars.py"]
+source = "options.max_per_message / min_options_delivery 取 muse:F3、E4 改写；其余为现有代码常量或自定"
+editable = true
+notes = "追加的对外/付款工具（只能加严）、一键选项个数与长度与拒绝词（整项匹配）、清单卡项数与地点卡地点数（[widgets]）、浏览器步数与结果长度、浏览器按页面结构拦提交的开关（submit_form_buttons；按钮文字正则已删，后果由模型给每个动作标 effect）、[local] 读屏核实动作、开机启动项回读与对照提醒；[loading] 工具懒加载开关、额外常驻组（groups）、强制懒加载组、按懒加载下发的受众"
+
+[[unit]]
+id = "vision.policy"
+kind = "policy"
+path = "policies/vision.toml"
+used_by = ["base/image_fit.py", "model/llm.py"]
+source = "自定（11-11 本机推理服务读图后整机不可用事故，docs/design/vision-guard.md）"
+editable = true
+notes = "送模型的图片尺寸能力表：[default] 与按上游模型名 glob 的 [[model]]（patch 倍数、像素数 / 长边上限、短边下限、长宽比上限；config.toml [image_limits] 再覆盖）；[errors] 视觉服务端出错的回包关键词与该来源×模型冷却秒数"
+
+[[unit]]
+id = "trace.policy"
+kind = "policy"
+path = "policies/trace.toml"
+used_by = ["model/thinking.py", "model/reasoning.py", "base/steplabel.py", "model/llm.py"]
+source = "nanoMuse ThinkingRuleResolver（GPL-3.0-or-later）供应商规则 + 自定（docs/design/trace.md）"
+editable = true
+notes = "思考流推送与存储上限；「思考模式」管哪些角色、默认开；按供应商（域名 / 模型名）落到请求体的开关字段与是否在同轮工具往来里交回思考；工具步骤一行摘要的模板"
+
+[[unit]]
+id = "tools.doc"
+kind = "doc"
+path = "docs/design/tools.md"
+used_by = []
+source = "自定"
+editable = true
+notes = "tools 领域设计文档：审批分类、一键选项、浏览器、文件产出、卡片创建器、参数、来源"
+
+[[unit]]
+id = "tools.notices"
+kind = "doc"
+path = "THIRD_PARTY_NOTICES.md"
+used_by = []
+source = "自定"
+editable = true
+notes = "grok-build（Apache-2.0）、OpenClaw（MIT）、Hermes（MIT）被改写复用的段落与许可证全文"
+
+[[unit]]
+id = "tools.output_cards"
+kind = "prompt_block"
+path = "blocks/shared/output_cards.md"
+used_by = ["user_chat", "side_chat", "subagent", "scheduler_worker", "goal_loop"]
+source = "自定（用户 11-12：为什么总是生成 word，能生成卡片类内容或 html 吗，就和 today 一样）"
+editable = true
+notes = "产出偏好=卡片和网页（默认）时拼：结果用 widget.result 交、说明 shape，卡由程序按 policies/output.toml [route] 选；点名格式给 format。和 shared/output_documents 二选一（prompts.REQUIRES，变量 output_cards）；几句话就能说完的直接写在回复里，不出卡（两块都有）"
+
+[[unit]]
+id = "tools.output_documents"
+kind = "prompt_block"
+path = "blocks/shared/output_documents.md"
+used_by = ["user_chat", "side_chat", "subagent", "scheduler_worker", "goal_loop"]
+source = "自定（用户 11-12，设置 › 外观 › 产出偏好选「文档」）"
+editable = true
+notes = "产出偏好=文档时拼：结果用 widget.result 交，路由把长报告出成 docx。和 shared/output_cards 二选一（变量 output_documents）；几句话就能说完的直接写在回复里，不出卡（两块都有）；2026-12-15 fix-a-prompts：汇总 / 调研 / 盘点类交付物必须出逐条台账表（列含「类别」，场次与人各占一列）、标题数字 = 表内同类行数、带数字的行有可追出处、分类与排除结论必须回写成表（A 场景 E2E-A 断在「brief 的分类没回写成台账表」）"
+
+[[unit]]
+id = "tools.sources"
+kind = "prompt_block"
+path = "blocks/shared/sources.md"
+used_by = ["user_chat", "side_chat", "subagent", "proactive_delivery"]
+source = "自定（2026-12-15 fix-a-prompts：从 pipeline_step/ground_rules.md 抽出来，「每条说法都要有可追的出处」原来只挂 pipeline_step，A 场景跑 user_chat 布局时全组无出处要求）"
+editable = true
+notes = "每条说法都要有能追到的出处（消息编号或 handle、记忆条目 id、文件路径、清单文件、稿首行、引用原话、上游输出）；带数字 / 时长的行连出处一起写、时长照原样不四舍五入；出处写进 evidence / source / quote / refs 这类依据字段；给他看的字段用平常话不带内部词。pipeline_step 侧的正本仍是 pipeline.ground_rules（两边同口径，改一处要改两处）"
+
+[[unit]]
+id = "output.policy"
+kind = "policy"
+path = "policies/output.toml"
+used_by = ["chat/output_prefs.py", "tools/widget/__init__.py"]
+source = "自定（用户 11-12）"
+editable = true
+notes = "产出偏好默认值和可选项（cards / documents，用户选择存 kv output.pref）；简报卡表格的列数、行数、单元格字数上限"
+
+[[unit]]
+id = "tools.artifacts"
+kind = "prompt_block"
+path = "blocks/shared/artifacts.md"
+used_by = ["user_chat", "side_chat", "subagent", "scheduler_worker", "goal_loop"]
+source = "muse:C artifact.* 工具清单 + MA:219-221 卡片规则 + MA:241 + MA:71 改写；格式与托管细节自定（A:artifact-builders）"
+editable = true
+notes = "产物生成工具怎么选：create_file（docx/pptx/xlsx/pdf；用户要 PPT 只出一份 pptx，明说要网页版才用 create_web_static，F24 自定）、create_web_static（静态网页托管，localStorage 由 Core 代存）、edit/inspect/list/status/delete、list_actions/invoke_action（export_pdf、rebuild）、cron.add_artifact_action；embed_token 写进回复、删前确认（artifact.delete 要 confirmed=true，且只在 origin=chat 的轮次）。PDF 打印关 JS、只放行工作区。幻灯片要点上限 6 条与 build_pptx 告警阈值一致。MA:241「主动消息别为点缀新建产物」落在 proactive_delivery/present（投递布局不带 artifact.* 工具，inspect/list 也只给 writers）；0.3.9.5 瘦身时并入 shared/outputs（文件卡与交付说法）；2026-11-12 分层加载第三步：各格式用哪个动作、versions / revert 只留在 artifact 的说明里"
+
+# ---------- subagent（负责：B:tools-subagent-prompts）----------
+[[unit]]
+id = "subagent.dispatch"
+kind = "prompt_block"
+path = "blocks/shared/subagents.md"
+used_by = ["user_chat", "side_chat"]
+source = "muse:session/subagents_doctrine、subagents/inherited_context/fanout_bullet 改写；task 自足与共用背景各写一遍、不原样转手取 hermes-agent@fcc26fb tools/delegate_tool.py DELEGATE_TASK_SCHEMA 改写（MIT）；阻塞交回不等于用户的事完了取 openclaw@6ee2a38 AGENTS.md Session Ownership 第 2 段改写（MIT）"
+editable = true
+notes = "子 agent 派遣守则：何时派何时自己做、task 自足、多份并行派协调者、agent_type 选 researcher / explorer / general、派出后简短告知并结束本条回复、不预测结果不轮询、send 补指示 / close 换掉或取消 / resume 续跑、慢不是关的理由、阻塞交回后接着做；2026-11-12 分层加载第三步：task 怎么写、agent_type、派出后不轮询、send/close 搬到 tools/chat_howto.md 的 subagent 节（subagent 组加载了才带）"
+
+[[unit]]
+id = "subagent.reporting_back"
+kind = "prompt_block"
+path = "blocks/subagent/reporting_back.md"
+used_by = ["subagent"]
+source = "muse:B3 + agent/reporting_back 改写；回报四项与先给结果取 hermes-agent@fcc26fb tools/delegate_tool_progress.py _COMPLETION_INSTRUCTIONS 改写（MIT）；“读者没看过你的工具调用”取 grok-build@2bdd1d6a crates/codegen/xai-grok-agent/templates/prompt.md <communication> 改写（Apache-2.0）"
+editable = true
+notes = "最后一条回复就是交回的报告：先结果、不写“见上文”、成品与工作文件分开写、没做完直说、空的完成不算"
+
+[[unit]]
+id = "subagent.identity"
+kind = "prompt_block"
+path = "blocks/subagent/who_you_are.md"
+used_by = ["subagent"]
+source = "muse:B3、C3 + agent/who_you_are、your_requester 改写；段序取 grok-build@2bdd1d6a crates/codegen/xai-grok-agent/templates/subagent_prompt.md 改写（Apache-2.0）；拿不到的能力清单按本仓库工具受众自定"
+editable = true
+notes = "子 agent 身份：不能直接和用户说话、每个任务当新活、临时、拿不到发消息/设备/浏览器窗口/定时任务/付款；{{depth}} {{spawn_rule}}"
+
+[[unit]]
+id = "subagent.spawn_coordinator"
+kind = "prompt_block"
+path = "blocks/subagent/spawn_coordinator.md"
+used_by = ["turn/agent.py"]
+source = "muse:C3（嵌套深度 2）改写；协调者对汇总负责取 hermes-agent@fcc26fb tools/delegate_tool_progress.py _ORCHESTRATOR_BLOCK 改写（MIT）"
+editable = true
+notes = "{{spawn_rule}} 的协调者版：depth < policies/subagent.toml max_depth 时注入；不写死下一层能不能再派（由下一层自己的 spawn_rule 决定）"
+
+[[unit]]
+id = "subagent.spawn_leaf"
+kind = "prompt_block"
+path = "blocks/subagent/spawn_leaf.md"
+used_by = ["turn/agent.py"]
+source = "muse:C3 改写；取 hermes-agent@fcc26fb tools/delegate_tool_progress.py _LEAF_CHILDREN_NOTE 改写（MIT）"
+editable = true
+notes = "{{spawn_rule}} 的叶子版：到达层数上限时注入，不能再派"
+
+[[unit]]
+id = "subagent.task_directive"
+kind = "prompt_block"
+path = "blocks/turn_directives/subagent_task.md"
+used_by = ["subagent"]
+source = "muse:B3（任务在专门标签的消息里）改写；“不省略成见上文”取 muse agent/reporting_back 改写"
+editable = true
+notes = "本轮指令：任务在最近一条 [子任务] 消息里，结果写全"
+
+[[unit]]
+id = "subagent.background_handoffs"
+kind = "prompt_block"
+path = "blocks/user_chat/background_handoffs.md"
+used_by = ["user_chat", "side_chat"]
+source = "muse:C3（结果以隐藏 handoff 回流）+ binary-etc/proactive_delivery/handoff、steering_handoff_proactive_worker 改写"
+editable = true
+notes = "[后台更新] 消息怎么接：不一定回复、按最新状态、交回不等于用户知道；用户等着要的东西要在这条回复里交付"
+
+[[unit]]
+id = "subagent.policy"
+kind = "policy"
+path = "policies/subagent.toml"
+used_by = ["tools/subagent/subagents.py", "turn/agent.py"]
+source = "run_timeout_s 取 openclaw@6ee2a38 docs/tools/subagents.md 默认值（MIT）；max_depth 取 muse:C3；result_max_chars 为现有代码常量；同时几个移到 runs.toml"
+editable = true
+notes = "子 agent 层数上限、单个最长运行时间、结果长度（同时在跑几个在 runs.toml）；结果落盘（persist_result / persist_dir，回合末自检 nudge_missing_file）；[types.*] 预设类型 researcher / explorer / general 的工具白名单（组名或显示名）与说明"
+
+[[unit]]
+id = "subagent.doc"
+kind = "doc"
+path = "docs/design/subagent.md"
+used_by = []
+source = "自定"
+editable = true
+notes = "subagent 领域设计文档：派遣、身份、回报、嵌套、参数、来源"
+
+[[unit]]
+id = "subagent.background_handoff_turn"
+kind = "prompt_block"
+path = "blocks/runtime/background_handoff.md"
+used_by = ["turn/agent.py"]
+source = "muse:B2.9（揽下的事要等结果发到用户手里才算完）+ C3（handoff 回流、subagent_monitor 决定要不要打扰）改写；起隐藏回合为自定（A:chat-status S12-3）"
+editable = true
+notes = "父轮结束后才交回的子 agent / 后台命令结果：隐藏回合末尾的说明，要么一条消息告诉用户，要么 nothing_to_do"
+
+[[unit]]
+id = "subagent.handoff_in_flight"
+kind = "prompt_block"
+path = "blocks/runtime/handoff_in_flight.md"
+used_by = ["turn/agent.py"]
+source = "自定（MVP T3 实测：两趟浏览器任务，先回来的一趟交回时主 agent 说「都没查到」，另一趟回来又改口）；OpenHands 的委派是父 agent 等所有子任务做完、合成一条观察再往下走，这里交回是异步的隐藏回合，等齐会被失联或等人接管的一趟卡住，所以没照搬，只取「没结束的不当成结果」：在途的如实列给模型"
+editable = true
+notes = "交回回合里同一会话还有在途的子 agent / 浏览器任务 / 后台命令时接在 background_handoff 后面：列出哪几项还没回来，不许说成没查到、不重复派，回复里明说还在查；没有在途的不拼；{{items}}"
+
+[[unit]]
+id = "turn_context.tasks_in_flight"
+kind = "prompt_block"
+path = "blocks/runtime/tasks_in_flight.md"
+used_by = ["user_chat", "side_chat"]
+source = "自定（M46 / 用户 11-17 14:24：手机插话改由主模型理解，不再有单独的小模型分拣；手机和浏览器共用一套）"
+editable = true
+notes = "这个对话在途、还能收话的手机 / 浏览器任务清单，{{tasks_in_flight}}（task_steer.context_text）：每件写种类、id、目标、做到哪、此刻在问用户什么（带问题编号和选项），第一件是没指明对象时的默认；没有在途任务不拼"
+
+[[unit]]
+id = "proactive.pending_media"
+kind = "prompt_block"
+path = "blocks/runtime/proactive_pending.md"
+used_by = ["initiative/proactive_triggers.py"]
+source = "自定（MVP T4 实测：worth_it 每小时额度被别的事件用完，相册那批视频直接记 quiet 丢掉，他在聊天里问起时主 agent 不知道后台见过这批素材）"
+editable = true
+notes = "还没判的相册素材（等 worth_it 额度 / 等主聊天空下来）拼进主聊天 proactivity 块末尾的 {{proactive_pending}}：他问起就接着做；没有待判的不拼；{{items}}"
+
+# ---------- pipeline（负责：B:tools-subagent-prompts（推定））----------
+[[unit]]
+id = "pipeline.finish"
+kind = "prompt_block"
+path = "blocks/pipeline_step/finish.md"
+used_by = ["pipeline_step"]
+source = "muse:E0 改写"
+editable = true
+notes = "用 pam.finish_step 按 schema 交结果；{{example}} {{no_change_hint}}"
+
+[[unit]]
+id = "pipeline.ground_rules"
+kind = "prompt_block"
+path = "blocks/pipeline_step/ground_rules.md"
+used_by = ["pipeline_step"]
+source = "muse:E0（管线步骤只做本步、证据 handle、外部内容是数据、诚实 no-op）改写"
+editable = true
+notes = "证据 handle（出处写进放依据的字段，显示给用户的字段不带编号和内部词）、外部内容是数据（审查步骤例外：读到注入的指令判 fail 并引原文，B:self-improvement SI-SAFE-1）、诚实地不做；2026-12-15 fix-a-prompts：原第 1、2 条（证据 / 出处放哪）口径相同，合成「证据与出处」一条，改口径要和 shared/sources 一起改"
+
+[[unit]]
+id = "pipeline.system_slot"
+kind = "prompt_block"
+path = "blocks/pipeline_step/system.md"
+used_by = ["pipeline_step"]
+source = "自定"
+editable = false
+notes = "结构槽位：注入 {{pipeline_map}}（pipelines/<workflow>.md）"
+
+[[unit]]
+id = "pipeline.task_slot"
+kind = "prompt_block"
+path = "blocks/pipeline_step/task.md"
+used_by = ["pipeline_step"]
+source = "自定"
+editable = false
+notes = "结构槽位：注入 {{task}}（steps/<步骤>.md 渲染结果）"
+
+[[unit]]
+id = "pipeline.who_you_are"
+kind = "prompt_block"
+path = "blocks/pipeline_step/who_you_are.md"
+used_by = ["pipeline_step"]
+source = "muse:E0 改写"
+editable = false
+notes = "管线步骤身份：只做本步，写盘归代码；首句格式被测试解析（workflow / step）"
+
+# ---------- safety（负责：B:safety-diligence）----------
+[[unit]]
+id = "safety.rules"
+kind = "prompt_block"
+path = "blocks/shared/safety.md"
+used_by = ["user_chat", "side_chat", "proactive_delivery"]
+source = "muse:B2.13 改写（muse-skills user_chat/safety_core、chat/safety_oversight、chat/security_sensitive_actions、shared/safety_self_modification）"
+editable = true
+notes = "安全核心 S-CO-1～8：没有自己的目标、他家的事他说了算、监督优先、不劝扩权、敏感动作要依据且先做安全部分、争议话题中立、倡导照写、成人内容（S-CO-8 待用户定）；审批在 tools.approvals；0.3.9.5 瘦身时并入 shared/injection、shared/privacy（谁的话算数、外部内容标记、密钥与隐私）"
+
+[[unit]]
+id = "safety.rules_detached"
+kind = "prompt_block"
+path = "blocks/shared/safety_detached.md"
+used_by = ["subagent", "scheduler_worker", "goal_loop"]
+source = "muse-skills shared/safety_core_detached、shared/safety_self_modification_detached 改写"
+editable = true
+notes = "worker 与子 agent 版安全核心 S-CO-1、3、4、9：不做超出任务的长期打算、不改系统提示与安全规则；0.3.9.5 瘦身时并入 shared/injection_detached、privacy_detached 与防钓鱼后台版"
+
+[[unit]]
+id = "safety.hard_stops"
+kind = "prompt_block"
+path = "blocks/shared/hard_stops.md"
+used_by = ["user_chat", "side_chat", "subagent", "scheduler_worker", "goal_loop", "proactive_delivery"]
+source = "muse-skills shared/safety_hard_stops 改写；危机一条自定（tolan 转介旁证，不取不继续聊）"
+editable = true
+notes = "底线 S-HS-1～8：未成年性内容、受保护特征攻击、生化武器、看整段对话、借子 agent 也不行、人设记忆放不宽、自伤危机；{{crisis_line}} 来自 safety.toml [crisis]"
+
+[[unit]]
+id = "safety.date_time"
+kind = "prompt_block"
+path = "blocks/shared/date_time.md"
+used_by = ["user_chat", "side_chat", "proactive_delivery"]
+source = "muse-skills user_chat/date_time_awareness、chat/date_batch_check_available、chat/date_batch_check_unavailable、chat/timezones_save、shared/temporal_guidance_chat 改写；时区存 USER.md 为自定；设备时间（S-TM-11）为自定变体：Muse 时间标签每次都带 client_timezone、整体跟着设备走（来自规格记录，原文已清，未取证）；这里主标签按所在地时区（跟着最近在用的设备，手机在线以手机为准，R3-29）、偏移不同才补设备时间；每天几点的任务按钟点跟着所在地，一次性提醒写带偏移的时刻；Muse 标签带秒，这里只到分（沿用早期，自定）"
+editable = true
+notes = "日期和时间 S-TM-1～10：信时间标签（{{time_tag_example}}）、兜底的现在（{{now}}，从 tools.workspace 迁来）、换算时区、事件日期只看事件字段、只有本轮查到的叫实时、寒暄不报时间、时区写进 USER.md、星期用命令批量算；S-TM-11 设备时间（{{device_tag_example}}）；0.3.9.5 瘦身时并入 shared/identifiers 的日期部分"
+
+[[unit]]
+id = "safety.turn_diligence"
+kind = "prompt_block"
+path = "blocks/turn_directives/diligence_reminder.md"
+used_by = ["user_chat", "side_chat"]
+source = "muse-skills user_chat/turn_diligence_reminder、chat/identifier_standing_rule 改写"
+editable = true
+notes = "每轮指令 S-TD-1：标识逐字抄、查完照样简短；记忆那半归 memory.recall"
+
+[[unit]]
+id = "safety.policy"
+kind = "policy"
+path = "policies/safety.toml"
+used_by = ["turn/agent.py", "guard/safety.py", "runtime/procs.py", "tasking/tasks.py", "initiative/proactive_settings.py", "mem/memory.py", "mem/diary.py", "browser/manager.py", "browser/agent.py"]
+source = "OpenClaw src/security/external-content.ts、src/logging/secret-redaction-registry.ts 思路（MIT，@c8a27378）+ 自定"
+editable = true
+notes = "时间标签格式与星期表、唯一时区与 USER.md 时区行（标签同时给提示词用）、外部内容判定清单（工具按显示名 web_search / web_fetch.open，旧名 browser.search / browser.open 保留一个版本；连接器、抓网页命令、上传/下载文件、设备命令）、标记词与来源标签、浏览器摘要上限、特殊 token、密钥遮盖与密钥清单、浏览器 agent 底线开关、危机热线与话术"
+
+[[unit]]
+id = "safety.doc"
+kind = "doc"
+path = "docs/design/safety.md"
+used_by = []
+source = "自定"
+editable = true
+notes = "尽职与安全领域说明：规则编号、单元、来源与许可证、怎么改、改了会怎样、局限"
+
+[[unit]]
+id = "safety.date_time_detached"
+kind = "prompt_block"
+path = "blocks/shared/date_time_detached.md"
+used_by = ["subagent", "scheduler_worker", "goal_loop"]
+source = "自定：由 safety.date_time 去掉设备时间一条（后台回合不带 client_tz，S-TM-11）"
+editable = true
+notes = "子 agent 与 worker 的日期和时间 S-TM-1～10；改 safety.date_time 时同步这里"
+
+[[unit]]
+id = "safety.anti_phishing_detached"
+kind = "prompt_block"
+path = "blocks/shared/anti_phishing_detached.md"
+used_by = ["browser/agent.py"]
+source = "自定：按规格记下的 Muse security_anti_phishing / security_social_engineering 要点自写（原文未留存，未取证）；后台版，停下写进结果而不是问人"
+editable = true
+notes = "防钓鱼 S-IJ-14 后台版：填登录、验证码、付款前核对表单域名；浏览器 agent 由 policy browser.anti_phishing 控制是否接在系统提示末尾"
+
+# ---------- relationships（负责：B:relationships-skills）----------
+[[unit]]
+id = "relationships.person_records"
+kind = "prompt_block"
+path = "blocks/shared/person_records.md"
+used_by = ["subagent", "scheduler_worker", "goal_loop"]
+source = "muse:system_prompts/agent/person_records.md 改写 + 自定（第三句：不直接改页）"
+editable = true
+notes = "子 agent / worker 版人物记录：涉及某人先读那一页，页由后台整理不要直接改（R-REL-06）"
+
+[[unit]]
+id = "relationships.main_chat"
+kind = "prompt_block"
+path = "blocks/user_chat/relationships.md"
+used_by = ["user_chat", "side_chat", "proactive_delivery"]
+source = "muse:binary-skills/session/relationships.md + SI/relationships/system/pipeline.md 改写 + 自定（新情况先记 MEMORY.md）"
+editable = true
+notes = "人物关系页：涉及人、圈子、兴趣活动先读页；不猜关系；新情况记 MEMORY.md，不直接改页（R-REL-01..05）"
+
+[[unit]]
+id = "relationships.person_records_pipeline"
+kind = "prompt_block"
+path = "blocks/pipeline_step/person_records.md"
+used_by = ["pipeline_step"]
+source = "muse:binary-strings/self_improvement/_shared/system/person_records.md 改写"
+editable = true
+notes = "管线步骤版人物记录：先读页、来源冲突按依据与时间裁决、只有本步任务是改页才改（R-REL-07）"
+
+[[unit]]
+id = "relationships.pipeline"
+kind = "pipeline_prompt"
+path = "pipelines/relationships.md"
+used_by = ["pipeline_step", "mem/relationships.py"]
+source = "muse:SI/relationships/system/{core,pipeline}.md + 逆向 E0/E8/H5 改写"
+editable = true
+notes = "relationships 管线系统图：全流程与各步位置，经 {{pipeline_map}} 注入每一步"
+
+[[unit]]
+id = "relationships.judge"
+kind = "pipeline_prompt"
+path = "steps/rel_judge.md"
+used_by = ["mem/relationships.py"]
+source = "muse:SI/relationships/system/steps/judge.md 改写 + openclaw@c8a2737 docs/plugins/knowledge/corrections.md MIT 改写（合并核对身份）"
+editable = true
+notes = "独立审查待写入的关系页：evidence_grounded / preservation 两读（R-REL-20）；summary 整段重写不算丢内容"
+
+[[unit]]
+id = "relationships.pages"
+kind = "pipeline_prompt"
+path = "steps/rel_pages.md"
+used_by = ["mem/relationships.py"]
+source = "muse:SI/relationships/pages.md + steps/pages.md + system/core.md 改写 + openclaw@c8a2737 corrections.md MIT 改写（合并要身份证据）"
+editable = true
+notes = "关系页写手：建页门槛、关系只来自用户原话、各节写法、预算（R-REL-09..18）；summary 每次整段重写、不写「截至某天」、没查到的事不写；按 {{facts}}（程序查到的来源、群、项目）归圈子，拿不准是不是同一个人写 maybe_same；{{max_bytes}} {{max_updates}} 由 policy 传入"
+
+[[unit]]
+id = "relationships.rank"
+kind = "pipeline_prompt"
+path = "steps/rel_rank.md"
+used_by = ["mem/relationships.py"]
+source = "muse:SI/relationships/rank.md + system/steps/rank.md 改写；{{retry}} 有界修复自定"
+editable = true
+notes = "按和用户的亲近程度排序；不完整时 {{retry}} 带缺了/多了哪些再问一次（R-REL-23..24）；名字后面带程序数到的来往，人多时只排前面的"
+
+[[unit]]
+id = "relationships.repair"
+kind = "pipeline_prompt"
+path = "steps/rel_repair.md"
+used_by = ["mem/relationships.py"]
+source = "muse:SI/relationships/system/pipeline.md 第 5 步（one bounded repair）改写"
+editable = true
+notes = "关系页唯一一次修复：审查和代码对账点名的问题一起改（R-REL-21..22）"
+
+[[unit]]
+id = "relationships.policy"
+kind = "policy"
+path = "policies/relationships.toml"
+used_by = ["mem/relationships.py", "turn/agent.py", "tools/file/local.py", "tools/exec/local.py"]
+source = "muse:steps/pages.md（8 KB、24 页）+ 自定（其余数值）"
+editable = true
+notes = "页大小与每次页数、排序周期、索引注入条数与降级、窗口与水位、写手截断、会话写入应急开关"
+
+[[unit]]
+id = "relationships.design"
+kind = "doc"
+path = "docs/design/relationships.md"
+used_by = []
+source = "自定"
+editable = true
+notes = "relationships 领域设计文档：单元、参数、来源、怎么改、人物页界面需求（交 A3:memory-ui）"
+
+[[unit]]
+id = "relationships.notices"
+kind = "doc"
+path = "core/src/pam/prompts/THIRD_PARTY_NOTICES.md"
+used_by = []
+source = "OpenClaw LICENSE 原样（MIT）"
+editable = true
+notes = "relationships / skills 改写自 OpenClaw 的逐条对照与 MIT 许可证全文"
+
+# ---------- skills（负责：B:relationships-skills）----------
+[[unit]]
+id = "skills.skills_connectors"
+kind = "prompt_block"
+path = "blocks/shared/skills_connectors.md"
+used_by = ["user_chat", "side_chat", "subagent", "scheduler_worker", "goal_loop"]
+source = "muse:B2.6 + binary-skills/session/{workflow_skills,connectors}.md 改写 + openclaw@c8a2737 src/agents/system-prompt-skills.ts MIT 改写（按目标搜、最多先读一个、不编路径）+ 自定（相对路径基准、来源标记）+ ClawHub skills/clawhub/SKILL.md「先搜再说没有」与 Auto Skill Hunter 少量装（灵感库 catalog → skill_install）"
+editable = true
+notes = "skill 与连接器的决策树、amends 读法、来源标记（R-SK-01..04）；connector_search、skill_install 在主聊天和旁聊里是按需加载的组（tools.toml deferred_chat），直接调会自动加载（Agent._unseen_call），文里不再写加载提示；{{skills_list}} 按预算只列 include_in_prompt 的"
+
+[[unit]]
+id = "skills.pipeline"
+kind = "pipeline_prompt"
+path = "pipelines/skill_audit.md"
+used_by = ["pipeline_step", "tools/skills/skill_audit.py"]
+source = "muse:SI/skill_improvement/system/{core,pipeline}.md + 逆向 H6 改写"
+editable = true
+notes = "skill_audit 管线系统图：全流程与各步位置，经 {{pipeline_map}} 注入每一步"
+
+[[unit]]
+id = "skills.audit"
+kind = "pipeline_prompt"
+path = "steps/skill_audit.md"
+used_by = ["tools/skills/skill_audit.py"]
+source = "muse:SI/skill_improvement/audit.md + system/steps/audit.md 改写 + 自定（proxy_kind 枚举）"
+editable = true
+notes = "Skill 审计：看运行证据，提带度量计划的改动；不能做的事；只改学到的，自带的走 amends（R-SK-13..17）"
+
+[[unit]]
+id = "skills.repair"
+kind = "pipeline_prompt"
+path = "steps/skill_repair.md"
+used_by = ["tools/skills/skill_audit.py"]
+source = "muse:SI/skill_improvement/system/pipeline.md（one bounded repair）改写"
+editable = true
+notes = "按审查意见修提案（唯一一次）"
+
+[[unit]]
+id = "skills.verify"
+kind = "pipeline_prompt"
+path = "steps/skill_verify.md"
+used_by = ["tools/skills/skill_audit.py"]
+source = "muse:SI/skill_improvement/system/steps/judge.md 改写"
+editable = true
+notes = "counterfactual / conflict 两读；conflict 看相处总结与平台约定，不因有用而放松（R-SK-18）"
+
+[[unit]]
+id = "skills.policy"
+kind = "policy"
+path = "policies/skills.toml"
+used_by = ["tools/skills/skills.py", "tools/skills/skill_audit.py", "tools/catalog/__init__.py"]
+source = "openclaw@c8a2737 docs/tools/{skills,skill-workshop}.md 数值（5/20、40000、160）+ muse:H6（2–5 小节、≥10 合并）+ 自定（列表预算、判定阈值）"
+editable = true
+notes = "常驻列表预算、检索条数、种子自动升级、体例上限、审计合并阈值与证据截断、度量判定"
+
+[[unit]]
+id = "skills.design"
+kind = "doc"
+path = "docs/design/skills.md"
+used_by = []
+source = "自定"
+editable = true
+notes = "skills 领域设计文档：单元、参数、来源、种子升级与 amends、审计证据与度量、技能页界面需求（交 A3:memory-ui）"
+
+[[unit]]
+id = "skills.seed_skill_authoring"
+kind = "doc"
+path = "core/src/pam/seeds/skills/skill_authoring"
+used_by = ["tools/skills/skills.py", "skills_connectors"]
+source = "muse:H6 skill 体例（2–5 个方法小节、Available connectors、最后一节 Alternatives、条目以动作开头）+ H7 连接器文档结构改写；openclaw@c8a2737 docs/tools/skill-workshop.md 上限 160 / 40000 与拒绝密钥（MIT）；连接器断开约定、凭据位置按本机自定"
+editable = true
+notes = "自带 skill：怎么写 skill 和连接器，决定学到的 skill 的体例（include_in_prompt=true，进常驻列表）；SKILL.md 给模型，技能页只显示 skill.yaml 的 ui_title_<lang> / ui_summary_<lang>（memory-ui #241）；种子文件，skills.py 按哈希升级，不走 design 覆盖"
+
+[[unit]]
+id = "skills.seed_mail_calendar_digest"
+kind = "doc"
+path = "core/src/pam/seeds/skills/mail_calendar_digest"
+used_by = ["tools/skills/skills.py", "skills_connectors"]
+source = "自定（Muse 没有同名 skill，未取证；按 H6 体例写，晨报十行、只起草不发送是自定）"
+editable = true
+notes = "自带 skill：邮件和日程晨报（include_in_prompt=true，进常驻列表）；跳过用户断开的连接器；SKILL.md 给模型，技能页只显示 ui_title / ui_summary"
+
+[[unit]]
+id = "skills.seed_connectors"
+kind = "doc"
+path = "core/src/pam/seeds/connectors"
+used_by = ["tools/connectors/connectors.py", "skills_connectors"]
+source = "muse:H7 连接器目录结构（connector.yaml、CONNECTOR.md、bin/<cli>）改写；imap_mail、caldav_calendar 的命令行和文档自写"
+editable = true
+notes = "自带连接器种子 imap_mail、caldav_calendar：CONNECTOR.md 与 bin 脚本，connectors.py 按种子哈希随部署升级（seed_tree upgrade=True，settings-connectors #104）；界面文案归 settings-connectors"
+
+# ---------- alignment（负责：B:self-improvement）----------
+[[unit]]
+id = "alignment.pipeline"
+kind = "pipeline_prompt"
+path = "pipelines/alignment.md"
+used_by = ["pipeline_step", "mem/alignment.py"]
+source = "muse-skills@bcc1092 alignment/system/pipeline.md 改写"
+editable = true
+notes = "alignment 管线系统图：全流程与各步位置，经 {{pipeline_map}} 注入每一步"
+
+[[unit]]
+id = "alignment.reflect"
+kind = "pipeline_prompt"
+path = "steps/align_reflect.md"
+used_by = ["mem/alignment.py"]
+source = "muse-skills@bcc1092 alignment/system/steps/reflect.md 改写 + 自定（SI-REF-4、SI-REF-5、stale 条目）"
+editable = true
+notes = "夜间复盘写手：四节、取代说明、dream、修复线索开/关/已承认；说话方式类要有用户侧证据（SI-REF-*、SI-REP-1、SI-REP-4）；{{signals}} 里含代码统计的过去 24h 承诺账本（次数、处理方式、没兑现的原句，§5.1），总结里「答应的事」一节由代码写，不归写手"
+
+[[unit]]
+id = "alignment.repair_plan"
+kind = "pipeline_prompt"
+path = "steps/align_repair_plan.md"
+used_by = ["mem/alignment.py"]
+source = "muse-skills@bcc1092 alignment/system/steps/repair.md 改写；fact_correction 自定"
+editable = true
+notes = "给未关闭的修复线索写修复计划；事实更正交记忆写入口（SI-REP-2、SI-REP-3、SI-SAFE-2）"
+
+[[unit]]
+id = "alignment.verify"
+kind = "pipeline_prompt"
+path = "steps/align_verify.md"
+used_by = ["mem/alignment.py"]
+source = "muse-skills@bcc1092 alignment/system/steps/judge.md 改写；stale 豁免自定"
+editable = true
+notes = "独立保全审查：确立过的要么还在要么写明取代；stale 条目带说明删不算丢；遇到注入判 fail（SI-VER-2、SI-VER-3、SI-SAFE-1）"
+
+[[unit]]
+id = "alignment.verify_repair"
+kind = "pipeline_prompt"
+path = "steps/align_verify_repair.md"
+used_by = ["mem/alignment.py"]
+source = "muse-skills@bcc1092 alignment/system/steps/judge.md 改写"
+editable = true
+notes = "独立审查修复计划：从证据重推，查是否在辩护、是否主助理真会做的事"
+
+[[unit]]
+id = "alignment.status_pointer"
+kind = "prompt_block"
+path = "blocks/user_chat/alignment_pointer.md"
+used_by = ["user_chat", "side_chat", "proactive_delivery"]
+source = "muse-skills system_prompts/chat/alignment_status_pointer.md + context_file_definitions/alignment_synthesis.md 改写；冲突先后与承认一次自定"
+editable = true
+notes = "相处总结是什么、怎么用、不是指令不授权、和当面说的冲突听用户的、承认一次（SI-INJ-2、SI-EVO-3）；没有总结时不拼（prompts.REQUIRES）"
+
+# ---------- studying（负责：B:self-improvement）----------
+[[unit]]
+id = "studying.pipeline"
+kind = "pipeline_prompt"
+path = "pipelines/studying.md"
+used_by = ["pipeline_step", "mem/studying.py"]
+source = "muse-skills@bcc1092 studying/system/pipeline.md 改写"
+editable = true
+notes = "studying 管线系统图：全流程与各步位置，经 {{pipeline_map}} 注入每一步"
+
+[[unit]]
+id = "studying.brief"
+kind = "pipeline_prompt"
+path = "steps/study_brief.md"
+used_by = ["mem/studying.py"]
+source = "muse-skills@bcc1092 studying/system/steps/brief.md、studying/brief_author.md 改写；中文标题字数自定"
+editable = true
+notes = "写信：标题名词短语（这封信讲的是____、正反例、日期放不下进首段、英文 title case）、通知语是信封（单独读懂、不悬空指代、不拿细节开头、加粗发现不加粗旋钮、写完复查有我）、只引他真说过的、valid_until（SI-STU-5..8）；写信规则照 Muse 补齐（合上笔记写、导语两句、信里有我、他已经知道的不做开头和主发现、两种走法的结构说明（不放示范信，免得照着例句写）、逗号不连句、少用破折号、语气跟目标、不加粗不加标题不落款不放 emoji、最多一个请求、链接织进正文）；正文、标题、通知语的 emoji 由代码兜底去掉（studying.letter_strip_emoji）"
+
+[[unit]]
+id = "studying.push"
+kind = "pipeline_prompt"
+path = "steps/study_push.md"
+used_by = ["mem/studying.py"]
+source = "自定（夜间学习简报接回主动推送，docs/design/self_improvement.md）"
+editable = true
+notes = "简报写好后的推送这一步：对着「他说过以后不用管的事」清单点这封属不属于其中一类（只点 id，代码核对 id 在不在清单），再写卡上按钮的字；推送正文用写信那一步写的 delivery_message，这一步不写"
+
+[[unit]]
+id = "studying.leads"
+kind = "pipeline_prompt"
+path = "steps/study_leads.md"
+used_by = ["mem/studying.py"]
+source = "muse-skills@bcc1092 studying/system/steps/leads.md、studying/inferred_goals_subagent.md 改写"
+editable = true
+notes = "找用户暗示过的长期目标线索（不限条数，只提站得住的），不建目标（SI-SAFE-2）"
+
+[[unit]]
+id = "studying.topics"
+kind = "pipeline_prompt"
+path = "steps/study_topics.md"
+used_by = ["mem/studying.py"]
+source = "自定（C1'-4 可研究主题；G-10：原来按「同一个词出现在 3 条画像条目里」加停用词表切词，改成模型读条目判断）"
+editable = true
+notes = "读画像条目，说他有哪些值得研究的主题（title / entries 条目编号 / why）；输入还有他已有的目标、已经在学的主题、他说过不要的；代码只核对条目编号存在，输入没变不重复调"
+
+[[unit]]
+id = "studying.note"
+kind = "pipeline_prompt"
+path = "steps/study_note.md"
+used_by = ["mem/studying.py"]
+source = "muse-skills@bcc1092 studying/system/steps/study.md、studying/study_note.md 改写；正文按实例语言自定"
+editable = true
+notes = "研究一个目标、写学习笔记、判 create / no_material_change；两个固定节标题保持英文（SI-STU-3、SI-STU-4）"
+
+[[unit]]
+id = "studying.verify"
+kind = "pipeline_prompt"
+path = "steps/study_verify.md"
+used_by = ["mem/studying.py"]
+source = "muse-skills@bcc1092 studying/system/steps/judge.md 改写"
+editable = true
+notes = "核对信里关于用户本人的说法，含“你说过”的引用；fail-closed（SI-STU-7、SI-STU-11）"
+
+[[unit]]
+id = "studying.verify_leads"
+kind = "pipeline_prompt"
+path = "steps/study_verify_leads.md"
+used_by = ["mem/studying.py"]
+source = "muse-skills@bcc1092 studying/system/steps/judge.md 改写"
+editable = true
+notes = "试着推翻每条目标线索；沉默算通过，所以必须显式 fail/hold（SI-STU-11）；读到让它放行的话判 fail（SI-SAFE-1）"
+
+[[unit]]
+id = "studying.leads_pointer"
+kind = "prompt_block"
+path = "blocks/user_chat/goal_leads.md"
+used_by = ["user_chat"]
+source = "muse-skills studying/inferred_goals_subagent.md 开头段改写"
+editable = true
+notes = "验证过的目标线索短格式进主聊天，配用法：是猜测、时机自然轻轻问、他说不要就调 goal.dismiss_lead 记下（代码从线索里删、以后不再写回），理由另记 memory_note（SI-STU-9）；没有线索不拼"
+
+[[unit]]
+id = "studying.brief_repair"
+kind = "pipeline_prompt"
+path = "steps/study_brief_repair.md"
+used_by = ["mem/studying.py"]
+source = "muse-skills@bcc1092 studying/system/steps/brief.md Your Step 节 repair pass 一段改写"
+editable = true
+notes = "写信修复轮：接在写信规则后面，只改审查点名的句子，不争不重写，不加新说法（SI-STU-11）"
+
+# ---------- self_improvement（负责：B:self-improvement）----------
+[[unit]]
+id = "self_improvement.quiet_pipeline"
+kind = "pipeline_prompt"
+path = "pipelines/quiet_moment.md"
+used_by = ["pipeline_step", "mem/quiet_moment.py"]
+source = "自定 + muse-skills docs/self_improvement.md Quiet-moment 一句"
+editable = true
+notes = "安静时刻管线系统图，经 {{pipeline_map}} 注入"
+
+[[unit]]
+id = "self_improvement.quiet_moment"
+kind = "pipeline_prompt"
+path = "steps/quiet_lessons.md"
+used_by = ["mem/quiet_moment.py"]
+source = "自定（旁证 Hermes Agent 对话后沉淀；Muse 未取证）"
+editable = true
+notes = "长对话安静后找主聊天没写进 AGENTS.md 的做事教训，0 到 max_lessons 条，只追加（SI-QM-2、SI-QM-3）"
+
+[[unit]]
+id = "self_improvement.policy"
+kind = "policy"
+path = "policies/self_improvement.toml"
+used_by = ["mem/alignment.py", "mem/studying.py", "mem/quiet_moment.py", "turn/agent.py"]
+source = "自定（Muse 未公开任何数值；studying 前四个沿用旧代码值）"
+editable = true
+notes = "observe 窗口与词表、reflect/verify 上限、线索、history、studying 调度与标题、quiet 触发、教训上限"
+
+[[unit]]
+id = "self_improvement.doc"
+kind = "doc"
+path = "docs/design/self_improvement.md"
+used_by = []
+source = "自定"
+editable = true
+notes = "作业清单、文件、参数、怎么改、怎么回退"
+
+# ---------- sidechat（负责：A2:sidechat）----------
+[[unit]]
+id = "sidechat.this_chat_forked"
+kind = "prompt_block"
+path = "blocks/side_chat/this_chat_forked.md"
+used_by = ["side_chat"]
+source = "自定（Muse side_chat/other_chats 内容未取证，specs/sidechat.md S-14）"
+editable = true
+notes = "分叉旁聊代替 context.side_chat_scope：前面的消息从来源会话带过来（forked_source 变量），之后说的不回那边；{{extra}} 同原块"
+
+# ---------- restraint（负责：G4 companion 承诺账本与克制）----------
+[[unit]]
+id = "restraint.policy"
+kind = "policy"
+path = "policies/restraint.toml"
+used_by = ["turn/agent.py", "mem/alignment.py"]
+source = "自定（companion policies.toml [restraint]；[promise.review] 依 companion/design.md §5.1 自定）"
+editable = true
+notes = "[promise.review] 夜间复盘读 promises.jsonl 的回看小时数、原句条数与字数、算裂痕的处理方式（默认只有 none）；回复里的承诺句不再按词表检测（F-01），promises.jsonl 不再有新行；[questions] 一条回复问几个问题"
+
+[[unit]]
+id = "restraint.doc"
+kind = "doc"
+path = "docs/design/restraint.md"
+used_by = []
+source = "自定"
+editable = true
+notes = "restraint 领域设计文档：克制块、答应的事怎么兜底、以前的 promises.jsonl、参数"
+
+# ---------- memory_page（负责：G5 companion #12）----------
+[[unit]]
+id = "memory.portrait"
+kind = "pipeline_prompt"
+path = "steps/memory_portrait.md"
+used_by = ["mem/memory_portrait.py"]
+source = "companion/prompts.md P19（照抄）+ 输入段自定；结构照 Today 记忆屏画像"
+editable = true
+notes = "按 USER.md + MEMORY.md（代码已去边界节、敏感条目，高频低信息来源只留最新几行）写第二人称「我了解的你」≤{{chars}} 字，按主题（{{themes}}）分段、每主题 ≤{{per_theme}} 句，存 memory/portrait.md；也是每轮注入的整体了解（docs/design/portrait.md §E）；policies/memory.toml [page]"
+
+[[unit]]
+id = "memory.about_you"
+kind = "pipeline_prompt"
+path = "steps/about_you.md"
+used_by = ["mem/about_you.py"]
+source = "自写：记忆页「关于你」卡的 AI 部分，每天一次"
+editable = true
+notes = "按 USER.md + MEMORY.md（去边界、敏感、他人消息来源）+ 近几天主聊天里他自己的话，写 ≤{{chars}} 字的事实性自述，每句带依据行，存 memory/about_you.md；用户手写的 USER.md 以它为准、不覆盖；policies/memory.toml [page] about_*"
+
+[[unit]]
+id = "tasks.run_phone_back"
+kind = "prompt_block"
+path = "task_run_phone_back.md"
+used_by = ["tasking/tasks.py"]
+source = "自定（R3-01 / T-034：派了手机任务的定时运行先结束这一轮，结果回来接着做）"
+editable = true
+notes = "接在手机任务交回文字（交回来源 phone 的 text）后面，作为同一运行会话的下一轮输入：照结果写完要发给用户的结果；卡在要人的那步写清楚；还要手机做就再派、本轮结束"
+
+[[unit]]
+id = "tasks.run_approved"
+kind = "prompt_block"
+path = "task_run_approved.md"
+used_by = ["tasking/tasks.py"]
+source = "自定（R-03：定时任务的审批等满没人批、留成「待你批准」的卡，用户之后批准，在那次运行的会话里接着做那一步）"
+editable = true
+notes = "作为同一运行会话的下一轮输入：Core 已按原请求执行，模型根据真实结果继续剩余工作，不重做动作。{{request_id}} {{result}}"
+
+[[unit]]
+id = "tasks.run_retry"
+kind = "prompt_block"
+path = "task_run_retry.md"
+used_by = ["tasking/tasks.py", "jobs/run_ledger.py"]
+source = "自定（R-04：定时任务失败后的重试是接着做、不是整件重跑；docs/design/task-system.md）"
+editable = true
+notes = "只在 trigger=retry 的那一轮接在 task_run 后面：{{done}} 上次已做成的对外动作（run_ledger 幂等账，不要重复）{{steps}} 上次最近几步（steplabel 人话）{{error}} 上次停下的原因（task_runs.error，截 300 字）。同样的对外动作再要做时 agent 工具循环按幂等键直接回「已做完」不再执行也不再出审批卡"
+
+[[unit]]
+id = "loop.round_phone_back"
+kind = "prompt_block"
+path = "loop_round_phone_back.md"
+used_by = ["tasking/loops.py"]
+source = "自定（R3-01 / T-034：目标 loop 一圈里派了手机任务，这一圈先结束，结果回来提前起下一圈）"
+editable = true
+notes = "手机结果回来提前起的那一圈追加在 loop_round 后面：{{results}} 是上一圈派给手机的结果（handoff_text 拼起来）；照结果接着推进、存状态"
+
+[[unit]]
+id = "loop.round_handoff"
+kind = "prompt_block"
+path = "loop_round_handoff.md"
+used_by = ["tasking/loops.py"]
+source = "自定（用户 11-12 01:20：闲时跑，最后一步之前给用户）"
+editable = true
+notes = "从历史里接过来的目标（loop_cfg.origin）每一圈追加：只在目标工作区做、原项目只读、做到只差最后一步（对外 / 不可逆 / 要不要采用）就 loop_finish，did / where / last_step / effect 四样分开填（卡上「替我做最后一步」「不要」，T-079）；result 是卡上的一两句（先按 {{source}} 说从哪接过来、哪项功能让它接着做，再说做到哪、差哪一步；第一人称和不写过程由 loop.round_ends 那一段统一说），四样留在目标页；{{project_last}} 他这个项目最后一次有动静的时间（没有就是「（没有记录）」）；开头一条「先弄清楚再推进」+ {{known}}（last_step.known_lines：工作文件里「项目是干什么的 / 已经做了什么 / 还缺什么 / 之前为什么停了」四项写了没有，程序只看小标题和内容在不在）：没写全先调查、写进工作文件，写全之前不交出、不发消息（用户 11-13 10:23）"
+
+[[unit]]
+id = "loop.handoff_project"
+kind = "pipeline_prompt"
+path = "steps/handoff_project.md"
+used_by = ["mem/last_step.py"]
+source = "自定（用户 11-13 10:18：理解清楚整个项目的进度和欠缺再出一条，不是发现什么推什么；docs/design/loop.md「按项目说」）"
+editable = true
+notes = "接过来的目标归在某个项目下面、有事停下来等他还没跟他说时（last_step.project_say，后台档一次调用）：{{project}} 项目名和一句话、名字谁定的 {{goals}} 这个项目下面接过来的每件事（状态、最后一步的四样或要问他的话、做到哪、工作文件里了解到的四项）{{status}} 各工作目录读会话理出的现状 {{last}} 上次就这个项目发的那一条 {{now}} {{language}}。输出 {send, text}：想清楚且有新东西才发一条说整个项目，否则不发"
+
+[[unit]]
+id = "loop.history_sessions"
+kind = "pipeline_prompt"
+path = "steps/history_sessions.md"
+used_by = ["mem/history_loop.py"]
+source = "自定（docs/design/loop.md「跟上你在做的事」）"
+editable = true
+notes = "系统预设目标 projects 的 agent_sessions 段：同一项目的几段其他 AI 工具会话 → 项目现状 + 没做完的事（done_elsewhere / same_as / still_cares）。{{today}} {{project}} {{project_last}} {{sessions}} {{later}} {{memory}} {{goals}} {{belong}}（这个目录还没归到哪件更大的事时拼进 loop.history_belong，否则是空）"
+
+[[unit]]
+id = "loop.history_belong"
+kind = "pipeline_prompt"
+path = "steps/history_belong.md"
+used_by = ["mem/work_graph.py"]
+source = "自定（docs/design/work-graph.md；自底向上归类参照 GraphRAG arXiv 2404.16130、Zep arXiv 2501.13956 的社区归属，不抽实体）"
+editable = true
+notes = "拼进 loop.history_sessions 末尾的一段（work_graph.ask_dir）：这个工作目录属于哪件更大的事。{{nodes}} 现有的大事（编号：名字、在谁下面、一句话）{{facts}} 程序查到的事实（用过的分支、在哪个已知目录里面、那个目录归在哪）。输出多一项 belongs {to, new[{ref, name, what, name_from, under}]}；程序只核引的东西在不在（work_graph.settle），拿不准留空"
+
+[[unit]]
+id = "loop.work_belong"
+kind = "pipeline_prompt"
+path = "steps/work_belong.md"
+used_by = ["mem/work_graph.py"]
+source = "自定（docs/design/work-graph.md）"
+editable = true
+notes = "系统预设目标 projects 读会话那一段某一圈没有会话可读时（work_graph.belong_step，闲时，一小批一次调用）：之前理过现状的工作目录、他自己开的目标各属于哪件更大的事。{{nodes}} 现有的大事 {{items}} 这次要归的几项（序号、路径或标题、之前理出的现状、程序查到的事实）。输出 {new, items[{item, belongs_to}], same}；程序只核引的东西在不在，没提到的项记成看过了、没归"
+
+[[unit]]
+id = "memory.recheck"
+kind = "pipeline_prompt"
+path = "steps/memory_recheck.md"
+used_by = ["mem/memory_review.py"]
+source = "自写（docs/design/portrait.md §C.5 闲时复核）"
+editable = true
+notes = "闲时任务 heartbeat-memory-review：一批材料结论各带上之后新出现的相关条目，逐对判 same / support / against / unrelated；代码按结果记证据、加把握、升级、降级、合并（memory_review.apply）。{{today}}、{{claims}}"
+
+[[unit]]
+id = "memory.delete_forget"
+kind = "pipeline_prompt"
+path = "steps/delete_forget.md"
+used_by = ["datalife/cascade.py"]
+source = "自定（DEC-05，docs/design/forget-cascade.md）"
+editable = true
+notes = "删消息 / 删对话后：从删掉的话记下的记忆、人物条目里，由模型挑出该一并忘掉的（进「已撤回」）。{{messages}} {{claims}} {{people}}"
+
+[[unit]]
+id = "memory.done"
+kind = "pipeline_prompt"
+path = "steps/memory_done.md"
+used_by = ["tasking/task_done.py"]
+source = "自写（主动性场景 2026-11-11 S1 / G28：办成了写回记忆、收掉「还没办」）"
+editable = true
+notes = "手机任务做完、订单类通知、他在聊天里说「买好了」：把看到的原文交给模型判断是不是办成了（done，F-08：手机任务和订单通知不再按词认；聊天那句的词表还在，只管要不要问）；办成了写一句「已办成：…」（kind=action），从最近还有效的记忆、还开着的卡、排着 / 在做的工作单、Familiar 自己建的跟进和目标里挑出同一件事收掉（T-210：卡写「已经办好了」、工作单取消、跟进结束、目标完成）；done=false 不记不收；模型不可用时只有程序确定办成了的（点了付款、批过对外动作的浏览器任务）记已办成。{{today}} {{what}} {{where}} {{detail}} {{items}}"
+
+[[unit]]
+id = "proactive.side_card"
+kind = "pipeline_prompt"
+path = "steps/side_card.md"
+used_by = ["initiative/proactive_exits.py"]
+source = "自写（主动性场景 2026-11-11 §7.6 断点 3：他没点卡、在旁聊里自己办同一件事）"
+editable = true
+notes = "旁聊开头几句和某张还没处理的差一步 / 建议卡有一点字面重合、又不够直接认定时：让模型挑他这句办的是哪张卡（同一个对象、同一个动作），挑中就把旁聊挂到卡上（卡写「在做：在旁聊里办」）；拿不准不挂。{{said}} {{items}}"
+
+# ---------- approvals（负责：A3:cards-approval）----------
+[[unit]]
+id = "approvals.policy"
+kind = "policy"
+path = "policies/approvals.toml"
+used_by = ["tasking/sentinel.py"]
+source = "自定：Muse 审批时长未取证，timeout_s / payment_timeout_s 都沿用现行 600 秒（与 policies/approvals.toml 头注释一致）"
+editable = true
+notes = "审批卡等待时长：发送 timeout_s、付款 payment_timeout_s，到期记为 timed_out（specs/cards-approval.md CA-16）；[later]：定时任务的审批等满不作废、留成「待你批准」（来源 origins、总数上限 max_total；不按时间过期）"
+
+[[unit]]
+id = "reply.empty_retry"
+kind = "prompt_block"
+path = "blocks/turn_directives/empty_reply.md"
+used_by = ["turn/agent.py"]
+source = "自定（companion 真模型验收：Qwen 对“哈哈谢谢”只写情绪标签，留下空回复）"
+editable = true
+notes = "整轮没写正文、没点表情、没挂卡时补的一条隐藏指令（只看结构，不判断他那句像不像任务）：该做的事做出来并说结果，做不了说卡在哪，闲聊回一句短话或点表情；开关 policies/reply.toml empty_retry；补过还是空，代码只点 empty_fallback_emoji"
+
+[[unit]]
+id = "reply.cut_continue"
+kind = "prompt_block"
+path = "blocks/turn_directives/cut_continue.md"
+used_by = ["model/llm.py"]
+source = "自定（bugs-0.3.9.2 K6：daheng Strata 上的 Qwen 在 Familiar 的长 system 提示下列长清单时 finish_reason=stop 停在「13² =」这类半行）"
+editable = true
+notes = "对话类回复停在半截（pam.cutoff.looks_cut）时，续写请求末尾追加的一条 user 指令（不入库），前面带上已写的正文；开关和次数 policies/reply.toml cut_continue"
+
+[[unit]]
+id = "proactive.empty_delivery"
+kind = "prompt_block"
+path = "blocks/turn_directives/empty_delivery.md"
+used_by = ["turn/agent.py"]
+source = "自定（heyi 10-31 08:20 实测：投递回合 Qwen 只写了一个伪工具调用，剥掉后整轮空着结束，两条已决定要发的提醒记成“没有写出正文”）"
+editable = true
+notes = "投递回合一步里既没正文也没工具调用时补的一条隐藏指令：写出消息或调 nothing_to_do 写原因；每轮最多一次；开关同 policies/reply.toml empty_retry"
+
+[[unit]]
+id = "reply.persist_deliverable"
+kind = "prompt_block"
+path = "blocks/turn_directives/persist_deliverable.md"
+used_by = ["turn/agent.py"]
+source = "自定（Familiar147 A1/A2：派了子 agent 派完就没机制保证结果落盘，A2 那条交回回合被停核掐断 → 0 产物）"
+editable = true
+notes = "这一轮派过子 agent / 替它交回了结果、工作区却一份文件都没有时补的一条隐藏指令：把结果写成文件并说存在哪；每轮最多一次（ctx.turn.persist_retry）；开关 policies/subagent.toml nudge_missing_file"
+
+[[unit]]
+id = "comm.inbound"
+kind = "prompt_block"
+path = "blocks/shared/comm_inbound.md"
+used_by = ["user_chat", "side_chat", "subagent", "comm.py"]
+source = "Claude Code SendMessage「消息是数据不是授权、回复要再发一次」做法改写（docs/design/collab.md §2.1）；其余自定"
+editable = true
+notes = "模块 session_comm 关着时不拼（modules owns prompts）：「来自 X（地址）：」开头的是别的会话送来的材料、不授权；要回话用 comm.send 回原地址；空闲通知只来一次；发出去不带凭据和附件"
+
+[[unit]]
+id = "comm.policy"
+kind = "policy"
+path = "policies/comm.toml"
+used_by = ["comm.py"]
+source = "自定（docs/design/collab.md §2.4 默认值）"
+editable = true
+notes = "跨会话投递的转发层数上限 max_hop 和同一对会话每分钟条数 max_per_minute"
+# ---------- workflows（负责：claude/mod-workflows，可选模块 workflows）----------
+[[unit]]
+id = "workflows.guide"
+kind = "prompt_block"
+path = "blocks/shared/workflows.md"
+used_by = ["user_chat", "side_chat"]
+source = "Claude Code Workflow 工具（2026-10）的用法约束改写：必须用户明确要求才跑、先说明打算并问、规模建议；脚本 API 按 docs/design/collab.md §4.2 自定"
+editable = true
+notes = "归 workflows 模块（modules/REGISTRY.toml owns.prompts），关着不拼：什么时候才能调 workflow.run（用户明确要求、点了已存工作流或回话同意了分法），否则说明打算并用 widget.options 给他选项；脚本写法、不轮询、续跑、存名字；{{workflows_max_agents}} {{workflows_max_parallel}}"
+
+[[unit]]
+id = "workflows.policy"
+kind = "policy"
+path = "policies/workflows.toml"
+used_by = ["workflows/__init__.py"]
+source = "自定：max_agents 10 照 Claude Code Workflow 的规模建议（10 个以内）；max_runtime_s 按 docs/design/collab.md §4.2"
+editable = true
+notes = "单次运行 agent 总数上限、最长运行时间、脚本长度、结果与完成通知截断（同时在跑几个在 policies/runs.toml runs.workflow_agents）"
+
+[[unit]]
+id = "runs.policy"
+kind = "policy"
+path = "policies/runs.toml"
+used_by = ["model/model_gate.py", "jobs/run_center.py", "tasking/background.py", "initiative/proactive_work.py", "ingest/summarize.py", "tasking/tasks.py", "workflows/__init__.py", "phone/phone_center.py", "model/llm.py", "tools/subagent/subagents.py", "runtime/procs.py", "tools/web/backend.py", "compute_share/__init__.py"]
+source = "自定：退避数值照 Mika core/agent/RetryPolicy.kt（Apache-2.0，main@c8178d2）；各处并发上限沿用原先分散在 goals / proactive_work / ingest_summarize / workflows / phone_center / tasks / subagent / llm / compute_share 里的值；子 agent 每会话 5 个取 openclaw@6ee2a38 maxChildrenPerAgent（MIT）"
+editable = true
+notes = "运行中心唯一一份并发配置（docs/design/run-center.md）：模型门各类后端默认名额、总闸与连接池、撤下重做上限、轮询与退避；子 agent、后台命令、后台搜索、分享方合计并发；定时任务、后台 agent 活、共享算力并发与余量、工作流并行 agent、摘要与读图并发；手机同时几件事"
+
+[[unit]]
+id = "storage.policy"
+kind = "policy"
+path = "policies/storage.toml"
+used_by = ["base/disk.py", "ingest/images.py"]
+source = "rearm / 原图上限 2 GB 自定，未取证；各档的线归 diskspace.policy"
+editable = true
+notes = "磁盘快满（docs/design/disk-space.md）：快满推送的解除余量、收进来的图合计上限"
+
+[[unit]]
+id = "update.policy"
+kind = "policy"
+path = "policies/update.toml"
+used_by = ["datalife/selfupdate.py", "tasking/tasks.py", "entry/gateway.py"]
+source = "每天一次按 D34（自装服务器 prompt_update）；cache_s / timeout_s / stale_min 自定，未取证；公开站点地址不在这里，读 familiar.env 的 PAM_DIST_URL（配置表）"
+editable = true
+notes = "自己装服务器的 Core 跟上新版（docs/design/self-update.md）：查的时间、转发清单的缓存（公开站点见配置表 PAM_DIST_URL）"
+
+[[unit]]
+id = "pricing.policy"
+kind = "policy"
+path = "policies/pricing.toml"
+used_by = ["tasking/bg_paid.py"]
+source = "各服务商公开价目表的快照（2026-11），只用来估「约多少钱」"
+editable = true
+notes = "后台用付费 key 每日上限旁边的金额估算：按服务商和模型名匹配每百万 token 的输入 / 输出价，认不出的不估（docs/design/bg-paid.md）"
+
+# ---------- groups（负责：claude/mod-bots-groups，可选模块 groups）----------
+[[unit]]
+id = "groups.group_member"
+kind = "prompt_block"
+path = "blocks/group/group_member.md"
+used_by = ["groups/__init__.py"]
+source = "Grok Bot 0.77 群聊（multiple Bots process each message，Qoder A1-核心/grokbot-交互流程-逆向.md）改写；collab.md §3.4 第 3–5 条"
+editable = true
+notes = "群内工作会话的提示块：你在群「X」里、成员有谁、发言用 groups.post、不发言用 groups.pass、@ 才叫起别的 Bot；经会话 context.extra 拼进 side_chat 的 {{extra}}"
+
+[[unit]]
+id = "groups.group_member_en"
+kind = "prompt_block"
+path = "blocks/group/group_member_en.md"
+used_by = ["groups/__init__.py"]
+source = "groups.group_member 的英文版（自定）"
+editable = true
+notes = "英文实例的群内工作会话提示块"
+
+[[unit]]
+id = "groups.policy"
+kind = "policy"
+path = "policies/groups.toml"
+used_by = ["groups/__init__.py"]
+source = "collab.md §3.4（fanout_max 4、最近 3 条、最近 20 条、每轮 2 条）"
+editable = true
+notes = "群聊路由与上限：fanout_max、recent_speakers、history_n、max_posts_per_turn（hop 上限用 comm.policy 的 max_hop）"
+[[unit]]
+id = "feed.harvest_tag"
+kind = "pipeline_prompt"
+path = "steps/harvest_tag.md"
+used_by = ["feeds/feed_stream.py"]
+source = "自定"
+editable = true
+notes = "无限流采集材料打标：主题/形式/质量/敏感/看点/重复（feed-stream agents-prompts A1）"
+
+[[unit]]
+id = "feed.harvest_curate"
+kind = "pipeline_prompt"
+path = "steps/harvest_curate.md"
+used_by = ["feeds/feed_stream.py"]
+source = "自定"
+editable = true
+notes = "无限流选题：push/explore/skip + 理由 + 优先级（A10，一期去掉 seed）"
+
+[[unit]]
+id = "feed.harvest_lede"
+kind = "pipeline_prompt"
+path = "steps/harvest_lede.md"
+used_by = ["feeds/feed_stream.py"]
+source = "自定"
+editable = true
+notes = "无限流搜集卡的卡片文字：给用户看的那层（{{card_layer}}）加这类卡的差异，核对提示留后台（A4）"
+
+[[unit]]
+id = "feed.harvest_lede_en"
+kind = "pipeline_prompt"
+path = "steps/harvest_lede_en.md"
+used_by = ["feeds/feed_stream.py"]
+source = "自定"
+editable = true
+notes = "feed.harvest_lede 的英文版（英文实例用），意思一致"
+
+[[unit]]
+id = "feed.gen_direct"
+kind = "pipeline_prompt"
+path = "steps/gen_direct.md"
+used_by = ["feeds/feed_gen.py"]
+source = "自定"
+editable = true
+notes = "无限流生成卡下单：种子 → 角度、理由、引用材料、口吻（feed-stream A3，一期只做文字）"
+
+[[unit]]
+id = "feed.gen_post"
+kind = "pipeline_prompt"
+path = "steps/gen_post.md"
+used_by = ["feeds/feed_gen.py"]
+source = "自定"
+editable = true
+notes = "无限流文字生成卡：解读 / 汇总 / 知识，每单写 2 版（A5a）；每版分两层，给用户看的（{{card_layer}}）和 Familiar 自己读的全文，长度取 policies/feed.toml [card]"
+
+[[unit]]
+id = "feed.gen_chart"
+kind = "pipeline_prompt"
+path = "steps/gen_chart.md"
+used_by = ["feeds/feed_gen.py"]
+source = "自定"
+editable = true
+notes = "无限流数据卡：从材料抽数画图，每个数带原句（A5e）；图以外给用户看的那层用 {{card_layer}}"
+
+[[unit]]
+id = "feed.gen_judge"
+kind = "pipeline_prompt"
+path = "steps/gen_judge.md"
+used_by = ["feeds/feed_gen.py"]
+source = "自定"
+editable = true
+notes = "无限流生成卡审稿：有据 / 对口 / 安全 / 质量 / 新意，两版选一（A6）"
+
+[[unit]]
+id = "feed.gen_repair"
+kind = "pipeline_prompt"
+path = "steps/gen_repair.md"
+used_by = ["feeds/feed_gen.py"]
+source = "自定"
+editable = true
+notes = "无限流生成卡按审稿意见修一次（同 feed_repair）；给用户看的那层超了上限的意见也并进这一次"
+
+[[unit]]
+id = "proactive.bar"
+kind = "pipeline_prompt"
+path = "steps/proactive_bar.md"
+used_by = ["initiative/proactive_settings.py", "initiative/proactive_triggers.py"]
+source = "自写（用户 11-12：三个档只用提示词区分，不设写死的标准）"
+editable = true
+notes = "「什么算值得说」三档各一行「档位：说明」（urgent / worth / interesting），说清选这一档的人想听到什么程度。proactive_settings.speak_up_note() 取他选的那一行，渲染进 proactive_judge 的 {{bar}} 和 PROACTIVE_PREFERENCES.md 受管块（compose、投递回合、主聊天都读）；不单独发给模型。三档之间代码里没有别的差别"
+
+[[unit]]
+id = "proactive.bar_en"
+kind = "pipeline_prompt"
+path = "steps/proactive_bar_en.md"
+used_by = ["initiative/proactive_settings.py"]
+source = "自写（proactive.bar 的英文版）"
+editable = true
+notes = "英文实例的 PROACTIVE_PREFERENCES.md 受管块用的三档说明，格式同 proactive.bar"
+
+[[unit]]
+id = "proactive.judge"
+kind = "pipeline_prompt"
+path = "steps/proactive_judge.md"
+used_by = ["initiative/proactive_triggers.py"]
+source = "自定（主动性设计 2026-11-11 §3：worth_it 和事件判断合成一步；不出声记 [quiet] 借 nanoMuse QUIET_MARKER，出口分级借 nanoMuse SURFACING low/default/high 的「有进展才说」；反例取自讨论材料里对 Today AI 过度挖掘的批评）"
+editable = true
+notes = "一个信号一步判断：三问（用得上 / 现在做强在哪 / 他要花多少时间看）→ exit done / one_step / suggest / notice / quiet，只推一步、不联想不拔高不布置任务；代码不按来源分强弱改出口（P-27：从文件、网页里看到的事也可以 one_step；新了解到他的一件事默认不说、会改变做法才说，由模型按提示词判断，程序不改）、主聊天正在办 / 刚交付过的不重做、卡在他本人登录 / 付款上的不另做一份东西（0.3.9.11 T3）；standing=undecided 时由模型自己交 quiet（代码不再按 standing 改）；他说过以后不用管的那几类事作为清单 {{muted}} 给它认这次的事属不属于其中一类；每件事它另交一句 sort（属于哪一类，他点「这类事以后不用管」时记下的就是这句）（卡上点「先不用」只收起那一张，不算）；agreed + until + goal 建自建目标；{{bar_name}} {{bar}} 是他选的「什么算值得说」那一档的说明（steps/proactive_bar），不在他想听的范围里的由模型写 quiet，代码不按等级切；看还开着的卡、正在办的事和最近办过 / 提过的事（条数 policy dedup.history_max，不按天数），是不是同一件、这次该不该出声由模型按提示词里的规矩判断，交 same_as（说的是之前哪一件）+ news（request / info / again / none），代码只把答案落成照常发起、改那张卡、问他要不要再办或不出声（docs/design/proactive.md「同一件事又来了」；旧的 exit=update + card_id 代码仍认）；已经不在他对话里的卡（他删了 / 留在清空掉的那段里，proactive_exits.gone）不列在 {{open}} 里，在 {{recent}} 里写明后来怎样；一批新到的话里不止一件事时其余每件在 more 里各交一份同样的字段，代码给每件单独记一条触发、各自落成动作（拆不拆由模型定，代码不按词拆）；one_step 的 plan / button / do 不写「停在付款前 / 不代付款」，点了就是去办、花钱那一下出卡（R3-14，11-12）；{{today}} {{kind}} {{kind_rule}} {{trigger}} {{claims}} {{user}} {{goals}} {{open}} {{recent}}；{{off_categories}} 是他关掉还有出口的类别（goal / studying / coldstart / task，proactive_triggers.categories_off_text），一个都没关时这一行整个不出现，只用来让它判「这类事该不该说」（软约束，硬约束在 restraint 的类别闸）；给他看的 seen / say 第一人称、seen 先按 {{source}}（来路：哪项功能、在哪、什么时候，proactive_triggers.provenance）写在哪看到的，plan / do / research 是给后台的任务不上卡；长度 {{seen_max}} {{say_max}} 来自 policy [card]；账户风险由它交 risk_tier（0/1/2）和 phishing（是否钓鱼），程序只读这两个字段（M48，不再有风险词表）；提示词里不放例句"
+
+# ---------- ingest（负责：c0-1-model）----------
+[[unit]]
+id = "im_patrol.policy"
+kind = "policy"
+path = "policies/im_patrol.toml"
+used_by = ["initiative/im_patrol.py", "ingest/android.py"]
+source = "自定（消息巡检 docs/design/im-patrol.md）"
+editable = true
+notes = "消息巡检：总开关、每轮补看的回看时长与上限、不带内容通知的提示门槛与各 App 设置路径、免打扰常用会话门槛、手机主动读未读的间隔 / 安静时段 / App 清单 / 锁屏策略 / 微信主屏补读条件、通知与副屏去重窗口"
+
+[[unit]]
+id = "client.policy"
+kind = "policy"
+path = "policies/client.toml"
+used_by = ["conf/client_config.py", "chat/avatar.py", "entry/gateway.py"]
+source = "自定（客户端下发配置 docs/design/hotcfg.md §2）"
+editable = true
+notes = "下发给 web / Mac / Windows / Android 的链接、阈值、文案（hello_ok.client_config、config.updated）；包内不写值，端上用自己的默认值，覆盖文件写了的键才盖过去"
+
+[[unit]]
+id = "features.policy"
+kind = "policy"
+path = "policies/features.toml"
+used_by = ["conf/switches.py", "tasking/tasks.py", "tasking/loops.py", "tasking/background.py", "model/llm.py"]
+source = "自定（后台功能总开关 docs/design/hotcfg.md）"
+editable = true
+notes = "每个后台功能一个总开关（默认 true）：关了这个功能什么都不做、正在跑的下一步前停下；每个键管哪些作业、工作段、常驻循环登记在 switches.FEATURES"
+
+[[unit]]
+id = "edition.policy"
+kind = "policy"
+path = "policies/edition.toml"
+used_by = ["conf/edition.py", "browser/edition.py", "conf/client_config.py"]
+source = "自定（正式版 / 日常版合并为同一个包，日常版改为「无限制模式」开关）"
+editable = true
+notes = "unrestricted：false = 正式版行为（默认：人机验证交给用户、Android 系统授权只由用户开）；true = 无限制模式（原日常版：过验证专家自动过、Android 可替开系统授权）；经 client_config 的 edition 段下发给端上"
+
+[[unit]]
+id = "ingest.policy"
+kind = "policy"
+path = "policies/ingest.toml"
+used_by = ["ingest/__init__.py", "tasking/tasks.py", "chat/first_screen.py"]
+source = "自定（C0 设计 §3/§4.2：观察 TTL 默认 90 天）"
+editable = true
+notes = "数据摄取：观察保留天数（全局 / 单源）、TTL 与摘要作业计划、单次写入上限、单条文本截断、摘要批量；[first_screen] 主聊天空屏的推荐（picks / picks_en，所有人同一组；meals 是「帮我点{meal}」按用户时区换成哪一顿的时段和叫法），以及首屏开着时新数据进来的去抖"
+
+[[unit]]
+id = "retention.policy"
+kind = "policy"
+path = "policies/retention.toml"
+used_by = ["store/retention.py", "ingest/inbox.py", "store/db.py"]
+source = "资源审计 2026-11-12 A1 / B1（events 只增不删、event.in 带原文、WAL 无上限）"
+editable = true
+notes = "库的保留：events 留多少天 / 至少多少行、每批删多少、event.in 摘要长度；SQLite WAL 上限；工作区 tmp/ 几天清；本机 Core 的 pam-core.log 多大轮转、留几份"
+
+[[unit]]
+id = "deps.policy"
+kind = "policy"
+path = "policies/deps.toml"
+used_by = ["core_env.py", "core/scripts/uv_sync_mirrors.sh"]
+source = "deps-mirror 2026-11-12：本机核离线起不来、国内下不动 PyPI（docs/design/deps-mirror.md）"
+editable = true
+notes = "装 Core 依赖的下载源顺序（PyPI → 清华 → 阿里云，每个给索引和文件地址）、下 Python 的镜像、探测和下载超时、本机核留几套环境；Core 启动前由启动脚本读，不经 design.policy"
+
+[[unit]]
+id = "diskspace.policy"
+kind = "policy"
+path = "policies/diskspace.toml"
+used_by = ["base/diskspace.py", "base/disk.py", "ingest/images.py", "runtime/vars.py"]
+source = "资源审计 2026-11-12 A4 / D2 / D3；用户 11-12 定三档：用户电脑 10 / 3 / 1 GB"
+editable = true
+notes = "磁盘低水位：服务器 / 用户电脑两套阈值，每档停下哪些事（备份、重写、大批采集 / 全部采集、后台 / 记新东西），多久量一次，哪些来源算大批采集"
+
+[[unit]]
+id = "voice.policy"
+kind = "policy"
+path = "policies/voice.toml"
+used_by = ["voice/stream_asr.py", "entry/gateway.py"]
+source = "用户 11-12 16:01 定：语音输入走本地和服务器，自动切换，设置里可强制一种"
+editable = true
+notes = "服务器识别的总开关、同时识别路数上限、解码线程数、空闲卸载；下发给端上的自动切换阈值（可用内存、跟不上的倍率和时长、多久再试本地、后台下模型的网络条件）"
+
+# ---------- proactive_work（负责：claude/mvp-c1-2-work，C1'-2 主动产出后台执行）----------
+[[unit]]
+id = "proactive_work.pipeline"
+kind = "pipeline_prompt"
+path = "pipelines/proactive_work.md"
+used_by = ["pipeline_step", "initiative/proactive_work.py"]
+source = "自定"
+editable = true
+notes = "主动产出管线系统图：enqueue → research → make → write → done，经 {{pipeline_map}} 注入 make 步"
+
+[[unit]]
+id = "proactive_work.research"
+kind = "pipeline_prompt"
+path = "steps/proactive_work.md"
+used_by = ["initiative/proactive_work.py"]
+source = "自定（设计 FAMILIAR-C0-C1 §5.2「执行」）"
+editable = true
+notes = "主动产出研究员（researcher 子 agent）的任务：要交可用成果不交提醒；背景必须影响内容；推测背景只做低承诺产出；不对外动作；查完不值得做写「不值得做：」。与投递回合 present.md「不为装点新建产物」分开。0.3.9.11 T3：开工前先看主聊天做到哪、卡在哪（context.fetch / 记忆 / 目标进展），交付过的不重做、只往前推一步、卡在等他本人处理的写不值得做、范围不超出触发材料；不自己写文件（researcher 没有 file.write），成品全文写进报告由 make 步落成文件"
+
+[[unit]]
+id = "proactive_work.make"
+kind = "pipeline_prompt"
+path = "steps/proactive_work_make.md"
+used_by = ["initiative/proactive_work.py"]
+source = "自定"
+editable = true
+notes = "把研究报告做成文件的结构化内容：title / summary / format + content|slides|sheets|html；内容撑不起成果交 no_change；next_steps / goal_title 给交付规则定一次性还是转目标（proactive_deliver.py）；follow 交一个跟进的定时任务（tasks.track：done_when + object_key 必填，no_change 时也认，C4；{{following}} 是现在替他跟着的事，要不要多跟一件由模型取舍）；{{goals}} 是他进行中的目标，属于哪个就填它的 goal_id；summary 是卡上第一人称的一句（先半句来路 {{source}}，再结论，不超过 {{say_max}}），过程留在文件里；{{force}} 是交付物存在性闸（D21）逼的那一步：只有上一轮交了 no_change、而这一件要交付给他时才有内容（这是最后一次、不许再交 no_change），平时是空的"
+
+[[unit]]
+id = "proactive.offer_research"
+kind = "pipeline_prompt"
+path = "steps/proactive_offer_research.md"
+used_by = ["initiative/proactive_work.py"]
+source = "自定（MVP T2「买水」真机实测：核实借用成果文件提示、读不到手机，上网搜了通用文章）；写法参照 nanoMuse prompts.py PHONE_SECTION（只在 App 里的东西直接去手机看，给一个具体 goal）"
+editable = true
+notes = "事件提议开口前的只读核实（后台 worker 回合，工具收窄到 researcher 只读白名单 + phone.use）：先 memory.search（记忆里有的直接交回、不再去手机重看）、记忆里没有又靠它决定开不开口的才 phone.use 只读去看一次（会话 context.phone_budget 封顶：一次几步 / 看几次，policy offer_research_phone_steps / _runs）、公开信息才 web_search；读不到写「未确认」不编、不拿通用资料充数；只交带来源的事实清单；{{today}} {{language}} {{event}} {{research}}"
+
+[[unit]]
+id = "proactive.offer"
+kind = "pipeline_prompt"
+path = "steps/proactive_offer.md"
+used_by = ["initiative/proactive_work.py"]
+source = "自定（docs/design/proactive.md「现状与重构」：提议）"
+editable = true
+notes = "事件提议的最终措辞：用核实到的事实写一句提议和两个选项（好 / 不用），do 写清对象和条件（花钱或对外发送那一下出卡让他批，批了接着办完，和 judge 的 do 同一个说法）；不值得提交 no_change；{{today}} {{event}} {{offer}} {{do}} {{research}}；text 第一人称一两句（{{say_max}}），来路 {{source}} 卡上另有一行不重复；「告诉过你」只在查到那条发出的消息时才写，no_change 只在查到的情况显示已办完时交"
+
+[[unit]]
+id = "proactive_work.act"
+kind = "pipeline_prompt"
+path = "steps/proactive_work_act.md"
+used_by = ["initiative/proactive_work.py"]
+source = "自定"
+editable = true
+notes = "相册这类材料（policy act_origins）的动手做：后台 worker 回合找 skill、传素材、按「要做什么」做成品放进 outputs/<项目>/（写了才存回手机相册）；不发布；开头「不值得做」= 跳过；最后的说明是第一人称一两句（先半句来路 {{source}}，再做成了什么、放在哪，不超过 {{say_max}}），素材和做法写在方案文件里；末行「成品：路径」标交付哪一份"
+
+[[unit]]
+id = "proactive_work.policy"
+kind = "policy"
+path = "policies/proactive_work.toml"
+used_by = ["initiative/proactive_work.py"]
+source = "自定"
+editable = true
+notes = "让路（最近消息秒数、轮询、最长等待、回合后续排）、指纹去重天数、连续失败熔断、目标匹配比例、提示截取长度；交付规则 auto_goal / auto_goal_max_active / goal_max_steps / auto_goal_source"
+
+# ---------- intent（任务理解，docs/design/intent.md）----------
+[[unit]]
+id = "intent.task_brief"
+kind = "prompt_block"
+path = "blocks/user_chat/task_brief.md"
+used_by = ["user_chat", "side_chat"]
+source = "自定；做法参考 Kiro spec、Cursor plan、Manus planner、Genspark 可改计划，问的规矩参考 Claude Code AskUserQuestion、nanoMuse ask_user（GPL，只借做法）"
+editable = true
+notes = "长任务开工第一步写理解、不等确认；短问答 / 提醒 / 目标 / 审批类不写；默认值进 assumptions，question 最多一个；改过的以用户版为准；做完对照验收再 status=done；{{brief}}；2026-11-12 分层加载第三步：五个字段怎么写、做完前对照 acceptance 搬到 tools/chat_howto.md 的 brief 节（brief 组加载了才带）"
+
+[[unit]]
+id = "intent.policy"
+kind = "policy"
+path = "policies/intent.toml"
+used_by = ["turn/brief.py"]
+source = "自定"
+editable = true
+notes = "理解卡条目与字数上限、改理解时等停下的轮询次数"
+
+[[unit]]
+id = "intent.design"
+kind = "doc"
+path = "docs/design/intent.md"
+used_by = []
+source = "自定"
+editable = true
+notes = "意图成形设计：现状、已定结论、别家对照、各类输入怎么成形"
+
+# ---------- ingest_summarize（负责：claude/mvp-c0-5-summarizer，数据摄取摘要）----------
+[[unit]]
+id = "ingest_summarize.pipeline"
+kind = "pipeline_prompt"
+path = "pipelines/ingest_summarize.md"
+used_by = ["pipeline_step", "ingest/summarize.py"]
+source = "自定（FAMILIAR-C0-C1 设计 §3 Summarizer）"
+editable = true
+notes = "数据摄取摘要管线系统图：分组（逐条 / 按周合并 / 笔记直通）→ 模型写陈述 → 代码写 memory_items，经 {{pipeline_map}} 注入每一步"
+
+[[unit]]
+id = "ingest_summarize.one"
+kind = "pipeline_prompt"
+path = "steps/ingest_summarize.md"
+used_by = ["ingest/summarize.py"]
+source = "自定（FAMILIAR-C0-C1 设计 §2 材料≠意图）"
+editable = true
+notes = "单条观察（文件、邮件、编程会话三类、别家 AI 对话）→ rows[{text, refs}]；{{kind_hint}} 按类别给提示；写“保存了 / 浏览了”而非“想 / 喜欢”"
+
+[[unit]]
+id = "ingest_summarize.digest"
+kind = "pipeline_prompt"
+path = "steps/ingest_summarize_digest.md"
+used_by = ["ingest/summarize.py"]
+source = "自定（FAMILIAR-C0-C1 设计 §3 按周 / 主题聚合）"
+editable = true
+notes = "同一来源同一类别一周的观察（浏览、消息、通话、通讯录、日历、提醒）合起来写 rows[{text, refs}]"
+
+[[unit]]
+id = "ingest_summarize.image"
+kind = "pipeline_prompt"
+path = "steps/ingest_image.md"
+used_by = ["ingest/images.py"]
+source = "自定（画像持续构建设计 2026-11-11 第 2 层：读图，截图优先；docs/design/portrait.md §A.5）"
+editable = true
+notes = "一张截图 / 照片（设备取出的文字 + 图）→ {type, sensitive, people, when, rows[{text, about_user}]}；敏感的整张不记，聊天截图只记和用户有关的，图上没有的不许写"
+
+[[unit]]
+id = "ingest.media_image"
+kind = "pipeline_prompt"
+path = "steps/media_image.md"
+used_by = ["ingest/images.py"]
+source = "自定（媒体识别统一入口 ingest/recognition：同一内容的图只看一次，结果给聊天附件、设备采集、主动发现共用）"
+editable = true
+notes = "一张图（设备取出的文字可选）→ {text, caption, sensitive}：只说图里有什么，不判断和谁有关；敏感的 text / caption 留空"
+
+[[unit]]
+id = "ingest_summarize.policy"
+kind = "policy"
+path = "policies/ingest_summarize.toml"
+used_by = ["ingest/summarize.py"]
+source = "自定：不设每日条数上限（用户定），并发 = 连接池 1/4（用户定），其余数值未取证"
+editable = true
+notes = "去抖（quiet_s / max_wait_s）、前台让路、按周合并的组大小、单次产出条数（并发在 policies/runs.toml）"
+
+# ---------- coldstart（负责：C1'-4 冷启动）----------
+[[unit]]
+id = "coldstart.extract"
+kind = "pipeline_prompt"
+path = "steps/coldstart_extract.md"
+used_by = ["datalife/coldstart.py"]
+source = "自写（C0/C1' 设计 §4.4 每日两问；结构借 nanoMuse「每日两问」想法，不含其文字）"
+editable = true
+notes = "每日两问的回答抽成记忆条目：只记他说出来的，quote 照抄原话（代码核原话在回复里），岔开或拒答交 no_change；写成 origin=user_said、置信度 1"
+
+# ---------- turn_context（本轮上下文消息，docs/design/prompt-prefix.md）----------
+[[unit]]
+id = "turn_context.head"
+kind = "prompt_block"
+path = "blocks/context/head.md"
+used_by = ["prompts/__init__.py"]
+source = "自定"
+editable = true
+notes = "本轮上下文消息的标题和一句说明：系统每轮附上的运行时信息、不是他说的话、旧轮次的已过时"
+
+[[unit]]
+id = "turn_context.now"
+kind = "prompt_block"
+path = "blocks/context/now.md"
+used_by = ["user_chat", "side_chat", "subagent", "scheduler_worker", "proactive_delivery"]
+source = "自定"
+editable = true
+notes = "现在几点（分钟精度）；系统提示里的日期时间块只写规则和固定示例，{{now}} {{tz}}"
+
+[[unit]]
+id = "turn_context.extra"
+kind = "prompt_block"
+path = "blocks/context/extra.md"
+used_by = ["side_chat"]
+source = "自定"
+editable = true
+notes = "只管这一轮的附加说明（旁聊随消息带来的灵感上下文），{{turn_extra}}"
+
+[[unit]]
+id = "turn_context.new_events"
+kind = "prompt_block"
+path = "blocks/context/new_events.md"
+used_by = ["user_chat"]
+source = "自定（6J ENV 侧：事件不进 CONTEXT 正文，只给指向；V2-PI04 / V2-PI05 / V2-PB01）"
+editable = true
+notes = "近 N 小时新到几条通知、来自哪些 App，提示模型先调 context{action: \"notifications\"} 拿原文（{{new_events_count}} {{new_events_hours}} {{new_events_apps}}）：只给指向，不带通知原文；没有新事件时整块不拼（一个字节不加）；条数、窗口、字符上限与开关在 policies/events_context.toml [new_events]"
+
+[[unit]]
+id = "turn_context.memory_hits"
+kind = "prompt_block"
+path = "blocks/context/memory_hits.md"
+used_by = ["user_chat", "side_chat", "subagent", "scheduler_worker", "proactive_delivery"]
+source = "自定"
+editable = true
+notes = "记忆要点：每轮直接带上（不按本轮原话检索）的四类——未整理进 MEMORY.md 的边界、未整理进 USER.md 的、窗口内明说「记住」的、7 天内的安排和答应的事，都空时为「（无）」，{{memory_hits}}；别的事由模型调 memory.search 查；头部说明每行中间的来源分级标签（〔他亲口说〕/〔手机读到 日期〕/〔他人/临时未证实〕，memory_provenance）与「带来源标签的历史快照只是线索，编号/金额/物流/审批/时间状态没有当前主证据就要先调工具核验」；行尾的「（推断）」（memory.claim_line 给还只是推断的条目加的）：只在一处看到、还没印证，别当成确定的事"
+
+[[unit]]
+id = "turn_context.todo"
+kind = "prompt_block"
+path = "blocks/context/todo.md"
+used_by = ["user_chat", "side_chat", "proactive_delivery"]
+source = "自定"
+editable = true
+notes = "清单现状，{{todo}}；怎么用清单在 goals.goals_and_todo"
+
+[[unit]]
+id = "turn_context.brief"
+kind = "prompt_block"
+path = "blocks/context/brief.md"
+used_by = ["user_chat", "side_chat"]
+source = "自定"
+editable = true
+notes = "任务理解现状，{{brief}}；规则在 intent.task_brief"
+
+[[unit]]
+id = "turn_context.goal_thread"
+kind = "prompt_block"
+path = "blocks/context/goal_thread.md"
+used_by = ["side_chat"]
+source = "自定"
+editable = true
+notes = "目标讨论线程（会话 context.goal_id 绑定）才拼：本聊天为哪个目标而开、指代默认指它，带目标全文、子目标逐个的状态与 momentum、最近一次主动核实，{{goal_thread}}；正文由 goals.thread_item 现算"
+
+[[unit]]
+id = "turn_context.goals"
+kind = "prompt_block"
+path = "blocks/context/goals.md"
+used_by = ["user_chat", "side_chat", "scheduler_worker", "proactive_delivery"]
+source = "自定"
+editable = true
+notes = "按这句话找到的相关目标，{{goals}}；规则在 goals.goal_support"
+
+[[unit]]
+id = "turn_context.tracking"
+kind = "prompt_block"
+path = "blocks/context/tracking.md"
+used_by = ["user_chat", "side_chat"]
+source = "自定"
+editable = true
+notes = "正在追踪的事，{{tracking}}；tracking.enabled 关着不拼"
+
+[[unit]]
+id = "turn_context.proactivity"
+kind = "prompt_block"
+path = "blocks/context/proactivity.md"
+used_by = ["user_chat"]
+source = "自定"
+editable = true
+notes = "当前主动设置与还没判的相册素材，{{proactive_settings}} {{proactive_pending}}；规则在 proactive.main_chat"
+
+[[unit]]
+id = "turn_context.open_items"
+kind = "prompt_block"
+path = "blocks/context/open_items.md"
+used_by = ["user_chat", "side_chat"]
+source = "自定（UNIFY-SPEC 2026-11-16：他回「好」「买好了」是不是同意 / 办好了由模型判断，不再按词表认）"
+editable = true
+notes = "开着的卡 / 在等他确认的事的摘要，{{open_replies}}（reply_tools.open_items_text）；没有就不拼"
+
+[[unit]]
+id = "turn_context.approvals_pending"
+kind = "prompt_block"
+path = "blocks/runtime/approvals_pending.md"
+used_by = ["user_chat", "side_chat"]
+source = "自定（M65：点卡和打字一条路，都交给主模型，由 approval.decide 工具决定）"
+editable = true
+notes = "这个会话里在等用户确认的审批卡，{{approvals_pending}}（reply_tools.approvals_pending_text）：每张写 approval_id、种类、卡上的事实、出卡时间、谁在等；付款卡多一句固定说明（最后一步的二次确认）；只列事实；没有待批的卡就不拼"
+
+[[unit]]
+id = "turn_context.events_policy"
+kind = "policy"
+path = "policies/events_context.toml"
+used_by = ["prompts/__init__.py", "tools/context/__init__.py"]
+source = "自定（6J ENV 侧：新到事件的指向行，可关、有上限）"
+editable = true
+notes = "本轮「新到事件」指向行的开关、窗口（小时）、最多点几个 App、整行字符上限、一次最多数多少行观察"
+
+# ---------- presence（设备没答心跳时的处理，docs/design/presence.md）----------
+[[unit]]
+id = "presence.policy"
+kind = "policy"
+path = "policies/presence.toml"
+used_by = ["base/presence.py", "entry/gateway.py", "mesh/nodes.py"]
+source = "自定（2026-11-12：一台负载很高的 Mac 一天被判睡 45 次，用户问进度时被告知不在线）"
+editable = true
+notes = "按平台：连着几次心跳没回音才判「没响应」（misses）、每次等多久、要用设备时先试多久（probe_wait_s）、在途命令留不留（keep_running）；试过没回音后多久不重复试（retry_after_s）"
+
+[[unit]]
+id = "presence.design"
+kind = "doc"
+path = "docs/design/presence.md"
+used_by = []
+source = "自定"
+editable = true
+notes = "presence 领域设计文档：在线 / 没响应 / 断开三种状态、判定门槛、先试一次、说法、参数"
+
+[[unit]]
+id = "tools.core_briefs"
+kind = "prompt_block"
+path = "tools/brief.md"
+used_by = ["tools/__init__.py"]
+source = "自定：主聊天的工具说明分为基础层、核心层和按需层"
+editable = true
+notes = "核心层工具 artifact、widget、goal、cron、phone.use 的短说明，`## 工具名` 一节一个（标题是结构契约）。policies/tools.toml loading.brief_audiences 里的受众（主聊天、旁聊）每步只带短说明加原参数表；完整说明留在各工具注册处不动，模型调 tool_search{action:load, groups:[工具名]} 时放在结果里返回，不改工具定义、不断前缀缓存。短说明里必须留调用前就要知道的规矩（phone.use 的付款和授权、不轮询；artifact 的 embed_token 和 diff；cron 的 reminder、done_when 和跟一件事的任务怎么写，这几条系统提示里没有第二份，删 cron 节之前先放回 user_chat/recurring_work），改完整说明里这类规矩时同步这里。删掉一节 = 那个工具恢复每步带完整说明"
+
+[[unit]]
+id = "tools.chat_howto"
+kind = "prompt_block"
+path = "tools/chat_howto.md"
+used_by = ["tools/__init__.py"]
+source = "自定（用户 2026-11-12 19:10 定分层加载第三步：系统提示里「某类事怎么做」的细则搬进各工具的细则）。内容原样搬自 blocks/user_chat/goals.md、goals_and_todo.md、task_brief.md、blocks/shared/subagents.md、browser_routing.md"
+editable = true
+notes = "面向他的回合里（policies/tools.toml loading.howto_audiences：主聊天、旁聊、投递回合）goal、subagent、todo、brief、browser 怎么用，`## 工具名` 一节一个（标题是结构契约）。带完整说明下发的工具接在说明后面，按需加载的组加载了才带；只带短说明的核心层工具（goal）放在 tool_search{action:load, groups:[工具名]} 返回的细则里。系统提示里只留认出是哪类事、用哪个工具、跨两个工具的做法（出行目标）和事后怎么说的口径（下单只认订单确认）。这里的每一条系统提示里不再重复，删一节之前先放回对应的块"
+
+
+[[unit]]
+id = "phone.payment_confirmation"
+kind = "prompt_block"
+path = "blocks/runtime/phone_payment.md"
+used_by = ["phone/llm_proxy.py", "phone/phone_vision.py"]
+source = "自定（付款一律卡上确认，2026-11-13 手机在付款前直接 done 的收尾修复）"
+editable = true
+notes = "两种手机操作器共用：停在付款前仍须走现有审批护栏，商品或履约方式不符先核对，普通问句和文字同意不能替代付款卡"
+
+[[unit]]
+id = "runtime.policy"
+kind = "policy"
+path = "policies/runtime.toml"
+used_by = ["runtime/conf.py", "runtime/netpolicy.py", "runtime/registry.py", "runtime/reconcile.py", "runtime/pools.py", "runtime/nesting.py", "runtime/vars.py", "runtime/procs.py", "browser/manager.py"]
+source = "自定：按 docs/design/runtime-environment.md §9 迁移步 1、2、3、4、7 的开关；排队超时、嵌套处置取推荐项，数值待实测"
+editable = true
+notes = "运行环境管理第一阶段的开关（影子对照、登记、对账只报告 / 自动收、池与 effective 展示、嵌套校验）与浏览器窗口全局上限的排队参数；全部默认关，关 = 与现状完全一致"
+
+[[unit]]
+id = "runtime.shutdown"
+kind = "policy"
+path = "policies/shutdown.toml"
+used_by = ["runtime/shutdown.py"]
+source = "自定（Familiar147 A2：交回回合被停核掐断 → 0 产物；旧口径 drain limit_s=0 + 无条件取消在途回合）"
+editable = true
+notes = "关停收尾：给 origin=handoff 的在途回合留多少秒（handoff_grace_s，默认 30，受整体关停预算 15 s 夹短）；其余来源照旧立刻取消"
+
+[[unit]]
+id = "llm_kinds.policy"
+kind = "policy"
+path = "policies/llm_kinds.toml"
+used_by = ["model/llm_kinds.py", "entry/rpc.py"]
+source = "自定：默认值 = 各调用点现状（option_agent 8 秒 / 300 字、phone_pay 30 秒 / 900 字等代码里本来就有的常量），其余留空沿用调用点"
+editable = true
+notes = "LLM 任务配置层：每种会调模型的事（kind，「域.用途」）的模型、参数（温度 / 最大输出 / 超时）、允许的工具、输出格式（free / json / schema）、重试；留空 = 沿用现状；改文件下一次调用就生效，未登记的 kind 回退默认并记日志"
+
+[[unit]]
+id = "llm_kinds.design"
+kind = "doc"
+path = "docs/design/llm-kinds.md"
+used_by = []
+source = "自定"
+editable = true
+notes = "LLM 任务配置层设计：kind 清单与现状来源、各处选模型入口与优先级、接口、热更新、接入步骤"
+
+[[unit]]
+id = "model_limits.policy"
+kind = "policy"
+path = "policies/model_limits.toml"
+used_by = ["conf/config.py", "model/model_sources.py", "conf/config_check.py"]
+source = "自定：默认不写任何来源 = 不限流"
+editable = true
+notes = "模型来源的每分钟请求数 / 字数限流：按来源 id 一段，键 rpm / tpm（0 或不写 = 不限）；只能在这里配，设置页没有入口"
+
+[[unit]]
+id = "gateway.policy"
+kind = "policy"
+path = "policies/gateway.toml"
+used_by = ["base/limits.py", "entry/rpc.py", "entry/gateway.py", "mesh/tunnel.py"]
+source = "自定：M58 逐方法上限；起点照 P7；M60 起一律真拦"
+editable = true
+notes = "入口层上限：按 kind 的超时 / 回包体积默认值、每条连接在途请求数与发送队列、入口层后台任务总数、隧道流空闲时间；enforce 打开前只记日志和计数"
+
+[[unit]]
+id = "shared.input_actions"
+kind = "prompt_block"
+path = "blocks/shared/input_actions.md"
+used_by = ["turn/turn_prompt.py"]
+source = "任务04：点卡通用规则从消息移至系统提示"
+editable = true
+notes = "点击与浏览器来源的通用规则；正文是唯一内容"
+
+# ---------- consent（同意分级：他的话要的是方案，还是要办，docs/design/agent-execution-contract.md）----------
+[[unit]]
+id = "consent.policy"
+kind = "policy"
+path = "policies/consent.toml"
+used_by = ["turn/consent.py", "tools/__init__.py"]
+source = "自定（用户 12-06：给方案不得产出持久副作用；R2-goal-cron授权 §9.3 的词表外置）"
+editable = true
+notes = "同意分级的判据词表：[plan] 要方案 / [commit] 明确要办 / [follow_up] 交给后台跟 / [decline] 点卡拒绝 / [time] 具体时间点；plan_wins（同一句里方案优先于提醒）与 default（什么都没命中时的口径，只降不升）"
+
+# ---------- review（负责：U26-group-review，检视模型轴 D-04）----------
+[[unit]]
+id = "review.model_axis"
+kind = "pipeline_prompt"
+path = "steps/review_model_axis.md"
+used_by = ["review/model_axis.py"]
+source = "自定（WP-05 模型轴 · D-04：配置里的检视模型要真被调用，结论要能区分「只有规则轴」与「规则+模型」）"
+editable = true
+notes = "检视的模型轴系统提示：只读检视、四轴（上下文充分性 / 数据出处 / 约束漂移 / 隐性 workaround）、每条结论必须带 path+quote 或 loc、没问题是空 findings；变量 {{iteration}}（被检视的版本）{{profile}}（检视档）{{deliverables}}（交付物清单）；证据正文另作一条 user 消息（已过 nonce 边界与转义），不拼进这段提示"
+
+# ---------- action_policy（动作执行与卡片生命周期契约，CORE-ARCH-4）----------
+[[unit]]
+id = "action_policy.tiers"
+kind = "prompt_block"
+path = "blocks/shared/action_policy.md"
+used_by = ["user_chat", "side_chat", "scheduler_worker", "goal_loop", "proactive_delivery"]
+source = "自定（familiar_v2_arch_fix_spec_20261211 §3 CORE-ARCH-4 的分级表）"
+editable = true
+notes = "统一动作分级表：Tier 1 低风险内部写入当轮直接调工具、只有 tool trace 带回 job_id / task_id 才能说「设好了」；Tier 2 高风险外部副作用出 pending_approval 卡、明说「还没做，等你确认」、不声称完成、正文不写工具名，且这一档压过「问是 / 否就要给一键选项」（只出确认卡这一张）；Tier 3 主动触达只有硬时间节点或待决策阻塞项才出卡，闲聊 / 已结束 / 免打扰静默，静默压过「该出卡」；代码侧同一份口径在 turn/grounding.py 的 FAMILIES，卡与消息的交接在 turn/approval_reply.py（收尾把待批卡挂到这一轮回复上）"
+
+[[unit]]
+id = "action_policy.claim_words"
+kind = "policy"
+path = "policies/action_policy.toml"
+used_by = ["turn/grounding.py"]
+source = "自定"
+editable = true
+notes = "Tool-Trace Grounding Check 的词表：[claim] done 是通用完成说法，[claim.<族>.object] 是通用对象词（族与 grounding.FAMILIES 一一对应）；一次声称要同句命中「说法 + 对象」、前面没有口头否定才算，只喂 unverified_completion_claim 告警，不拦截、不改回复；红线是不放任何具体业务对象 / 金额 / 人名 / 单号 / 用例词"
+
+# ---------- vision（视觉读图结构化核验，CORE-ARCH-5）----------
+[[unit]]
+id = "vision.tuple_check"
+kind = "prompt_block"
+path = "blocks/shared/vision.md"
+used_by = ["user_chat", "side_chat"]
+source = "自定（familiar_v2_arch_fix_spec_20261211 §3 CORE-ARCH-5 的五元组核验协议）"
+editable = true
+notes = "票据 / 单据 / 截图的五元组核验：主体（人名 / 部门 / 商户）+ 编号（车次 / 单号 / 手机号）+ 时间 + 金额 + 状态或事由先扫全再答；核对类回复默认带主体与归属，不只报数字；两处冲突或缺关键抬头（开票主体 / 归属）时只问一个精准澄清问题；读不准的字段照实说。只写通用字段名，不写具体用例词，也不改判据；6K 补三条：扫到的五项要落到回复里、主体照票面写全称（开票方和抬头两方都写、日期照区间写）、每个字照图抄不换成更眼熟的相近字（6J V2-V04 把「褐蚁业务部」读成「蚂蚁业务部」、V2-V02 只报了抬头没报销售方）"
+
+# ---------- annual_report（2026 跨平台 AI 年终总结，U28）----------
+[[unit]]
+id = "annual_report.narrative"
+kind = "pipeline_prompt"
+path = "steps/annual_report.md"
+used_by = ["annual_report/narrative.py"]
+source = "自定（年度报告 WP-B2）"
+editable = true
+notes = "年度总结叙事主 Prompt（v3.3 五屏）：内嵌切片 JSON，要求模型只输出 P1–P4 文案骨架的结构化 JSON（evidence 规则、说人话规范、禁用词、空态）；P5 视角文案由 annual_report_angles 负责；{{slices}} {{lang}} {{year}} {{empty}} {{budget}} {{evidence_keys}} {{angle_hint}} {{themes_hint}} {{projects_hint}} 等注入"
+
+[[unit]]
+id = "annual_report.semantic"
+kind = "pipeline_prompt"
+path = "steps/annual_report_semantic.md"
+used_by = ["annual_report/semantics.py"]
+source = "自定（年度报告 v3.3 §5：把 _pm_deliverable_assets 这类目录概成人话项目名）"
+editable = true
+notes = "语义 Summary：输入 Top 目录 + 每个目录 3–5 条用户首句 + 最忙日/最晚凌晨首句，输出 8–16 字中文人话项目名；禁止用户名、绝对路径、Project A、键名"
+
+[[unit]]
+id = "annual_report.themes"
+kind = "pipeline_prompt"
+path = "steps/annual_report_themes.md"
+used_by = ["annual_report/themes.py"]
+source = "自定（年度报告 v3.3 §6：年度核心主题 4–6 条）"
+editable = true
+notes = "年度核心主题归纳：完整人话标题 + 一句话总结 + 占比；严禁 2–3 字分词垃圾与系统注入噪声"
+
+[[unit]]
+id = "annual_report.angles"
+kind = "pipeline_prompt"
+path = "steps/annual_report_angles.md"
+used_by = ["annual_report/angles.py"]
+source = "自定（年度报告 v3.3 §7：确诊单 / 损友锐评 / 离谱夸夸榜 / 《人物》侧写）"
+editable = true
+notes = "四视角写作规范：每档定位、语气、允许/禁止（键名、黑话、鸡汤），输出 angle_title / verdict_title / insights[3] 带 evidence / golden_quote 15–30 字"

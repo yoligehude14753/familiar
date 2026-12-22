@@ -1,0 +1,41 @@
+{
+  "id": "scene-local-014",
+  "checked_at": "2026-11-04T01:52:08.855429+00:00",
+  "schema_validation": {
+    "status": "passed",
+    "errors": [],
+    "validator": "pam.inspiration_catalog.Catalog.validate",
+    "validator_sha256": "2254b7df91cbe9deb2c6a1c70b2e72d9642000ec9a703757413edba2cd99c181"
+  },
+  "local_tests": {
+    "command": [
+      "/opt/homebrew/opt/python@3.14/bin/python3.14",
+      "-I",
+      "-B",
+      "-m",
+      "unittest",
+      "discover",
+      "-s",
+      "core/catalog/inspiration/scene-local-014/tests",
+      "-q"
+    ],
+    "passed": true,
+    "count": 21,
+    "exit_code": 0,
+    "output": "~/Documents/personal-ai-muse/.claude/worktrees/goofy-jennings-1e4937/core/catalog/inspiration/scene-local-014/scripts/compare_media.py:115: DeprecationWarning: Image.Image.getdata is deprecated and will be removed in Pillow 14 (2027-10-15). Use get_flattened_data instead.\n  base = list(original.getdata())\n~/Documents/personal-ai-muse/.claude/worktrees/goofy-jennings-1e4937/core/catalog/inspiration/scene-local-014/scripts/compare_media.py:116: DeprecationWarning: Image.Image.getdata is deprecated and will be removed in Pillow 14 (2027-10-15). Use get_flattened_data instead.\n  out = list(candidate.getdata())\n~/Documents/personal-ai-muse/.claude/worktrees/goofy-jennings-1e4937/core/catalog/inspiration/scene-local-014/scripts/compare_media.py:121: DeprecationWarning: Image.Image.getdata is deprecated and will be removed in Pillow 14 (2027-10-15). Use get_flattened_data instead.\n  values = list(mask.convert(\"L\").getdata())\n----------------------------------------------------------------------\nRan 21 tests in 0.235s\n\nOK\n"
+  },
+  "execution": {
+    "status": "blocked",
+    "run_id": null,
+    "fixture": null,
+    "media": null,
+    "reason": "尚无可公开固定输入、独立预期结果和编辑掩码标准；技术完整性检查不能替代内容质量审看，人工视听审看未被脚本自动验证。 材料的正式许可及公开再分发范围尚未核实，缺获准公开的固定 fixture 与独立预期结果；本包尚未完成共享运行接入、同版本真实 Familiar run 验收及连续实录，因此无可发布 GIF。旧 catalog 仅保存在 references/catalog-development.json 供查阅开发来源与方法细节，不作为运行契约或运行证据。"
+  },
+  "publish_state": "blocked",
+  "file_sha256": {
+    "catalog.json": "b7636d762a1924e6fc7ddbfe9bbd0e5e3d3ebd8483620c89bd75cee4ff7af9c7",
+    "scripts/compare_media.py": "6e5c84b23ef95fc2f5dc8f859dc500ae924818e768645b64bbacfc4e81fa1f80",
+    "skill.yaml": "001d12745813b4a43439c577552a54ceb14f8ff842410b436ff6a2b676e52b7e",
+    "tests/test_compare_media.py": "94fa89049c73203838b5166a39a76de3419799851c2b31d0363ee2c09ed3388a"
+  }
+}

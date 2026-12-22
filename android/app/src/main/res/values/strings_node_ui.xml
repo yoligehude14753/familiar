@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 应用内界面遥控（node/UiCommands.kt）和手机本地浏览器（node/LocalBrowserCommands.kt、node/BrowserActivity.kt）的文案 -->
+<resources>
+    <string name="nd_ui_bg_title">Familiar 想帮你打开一个页面</string>
+    <string name="nd_ui_bg_body">打开 Familiar 后助手会再试一次</string>
+    <string name="nd_browser_title">手机浏览器</string>
+    <string name="nd_browser_close">关闭浏览器</string>
+    <string name="nd_browser_blank">空白页</string>
+    <string name="nd_browser_reload">刷新</string>
+    <string name="nd_browser_bg_title">助手想用手机浏览器</string>
+    <string name="nd_browser_bg_body">手机浏览器要在 Familiar 打开时才能用，打开 Familiar 后助手会再试一次</string>
+</resources>

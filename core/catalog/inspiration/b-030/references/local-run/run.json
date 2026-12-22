@@ -1,0 +1,43 @@
+{
+  "commands": [
+    "python3 -I scripts/rough_cut.py plan fixtures/edit-plan.json --out-dir references/local-run",
+    "python3 -I scripts/rough_cut.py verify fixtures/edit-plan.json --out-dir references/local-run"
+  ],
+  "exit_codes": [
+    0,
+    0
+  ],
+  "verify_seconds": 28,
+  "toolchain": {
+    "ffmpeg": "8.1.2",
+    "pillow": "12.2.0",
+    "font": "/System/Library/Fonts/STHeiti Medium.ttc（只用于渲染字幕图层，不随包分发）"
+  },
+  "result": "8 段、39.2 秒，起点与裁切与 fixtures/expected.json 一致；两句原话在成片 12.313-16.027 与 20.909-24.383 秒完整保留，BGM 压低 -14.0 dB（期望 -14.0）；8 个中点帧与源帧平均灰度差 0.0 到 1.77；黑帧 [[38.566667, 39.166667]] 只在结尾淡出；字幕都在安全区",
+  "not_run": "render 子命令未执行：本 lane 规定不做超出 stream-copy 的视频重编码；verify 已用 ffmpeg null muxer 跑通同一完整滤镜图",
+  "outputs": {
+    "references/local-run/cut-list.csv": "fe2db958689b7409dc1e454263bd55a900998dacfd80125794da7f545539ea30",
+    "references/local-run/edit.edl": "543429b2d2cf71df718011b79b8c8c2c6229e087bee73cae6ca03d4c0a1eb22e",
+    "references/local-run/plan-stdout.json": "11b224552766f9a886455461dc3c0459f161ce1250c345b5a7714b6121015554",
+    "references/local-run/still-first.png": "7fe24a030c468b8945cc6ad2befb916a873e3105860c0c6df9046751e2b98e55",
+    "references/local-run/still-last.png": "3b2a5a3efba6cba419e39e4ae9dad48b3bae8818392f9b86f15afbc9dc6a4875",
+    "references/local-run/timeline.json": "a49bfb1149924023b5d28bdf8252df2aa0a84c70ba3776efb2314a4d4a71d1f0",
+    "references/local-run/verify-stdout.json": "8d30902f68401ec3d9a4b42525c830529c0d1b0f162073e508dac08ab8734376"
+  },
+  "inputs": {
+    "fixtures/edit-plan.json": "ef2540b5e41566e353c0cd664ca7d1c0aff4e1ed97dfb497527d1f1e884c88e4",
+    "fixtures/expected.json": "e0ec79c1af3e950877805deb4a5c21c6f48726fe0b50e99e7b5356c7c5e84adf",
+    "fixtures/media/bgm.m4a": "ecfae654eb4290c6fc1d2916e9185f343ad83d827e2fa40cb5d4ce581ad6a8da",
+    "fixtures/media/c1.mp4": "f0b626c592faa8e46322de680b1072c94b5cd94eaef21e34792c1df4c61ba97b",
+    "fixtures/media/c3.mp4": "873ea1c659b3413e79b104b5920741d549f63273022bb00bb8a974d5aee6eb47",
+    "fixtures/media/c4.mp4": "344c8394142ddd9745e1a2e4db81aebc5c555f10af4f1e71046ed4f475f87d2d",
+    "fixtures/media/c6.mp4": "f4315633130559e4e2165425a254ab83e982a8f077fa933a63b5297189e1f0e6",
+    "fixtures/media/c7.mp4": "dfd0ec011b4913d4756a8d4ad8512cca1b970489b69979de3ce77148cca89f0f",
+    "fixtures/media/c8.mp4": "afd7228126f7f76f695b16f6dc9f593f080eca9e97c15ea2101568698090af2f",
+    "fixtures/media/img2041.mov": "63a72a80c929364b61b6e16555a59b3906b5b530708f5db5978aaa93394cf33f",
+    "fixtures/media/img2057.mov": "db6fc78fd1e3ed322e43e008bac1f4abd5a913ea16e0a53c07c6ac32092e83ea",
+    "fixtures/request.txt": "70995925d86e822366213467105ac58a110e4f43290f310cf83918b26eed73af",
+    "scripts/rough_cut.py": "df013ae8220f5da8be86f064d080a30bd0a7f44e387696fae4e88a453b15ef78"
+  },
+  "familiar_run": false
+}

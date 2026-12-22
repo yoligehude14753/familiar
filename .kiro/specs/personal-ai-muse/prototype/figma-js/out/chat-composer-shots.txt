@@ -1,0 +1,21 @@
+chat-composer/Android · 中文 · 空 · 占位「消息」+ 麦克风	/tmp/pam-figma-shots/chat-composer/Android_·_中文_·_空_·_占位_消息_麦克风.png
+chat-composer/Android · 中文 · 多行输入 · 发送键	/tmp/pam-figma-shots/chat-composer/Android_·_中文_·_多行输入_·_发送键.png
+chat-composer/Android · 中文 · 点 + · 照片 / 文件	/tmp/pam-figma-shots/chat-composer/Android_·_中文_·_点_·_照片_文件.png
+chat-composer/Android · 中文 · 附件上传中 · 传完前不能发送	/tmp/pam-figma-shots/chat-composer/Android_·_中文_·_附件上传中_·_传完前不能发送.png
+chat-composer/Android · 中文 · 附件没传上去 · 点一下重传	/tmp/pam-figma-shots/chat-composer/Android_·_中文_·_附件没传上去_·_点一下重传.png
+chat-composer/Android · 中文 · 单个超过 4 GB · 当场拒收	/tmp/pam-figma-shots/chat-composer/Android_·_中文_·_单个超过_4_GB_·_当场拒收.png
+chat-composer/Android · 中文 · 超过 10 个附件 · 当场拒收	/tmp/pam-figma-shots/chat-composer/Android_·_中文_·_超过_10_个附件_·_当场拒收.png
+chat-composer/Android · 中文 · 输入 / · 命令菜单（点选补全，不直接发）	/tmp/pam-figma-shots/chat-composer/Android_·_中文_·_输入_·_命令菜单_点选补全_不直接发_.png
+chat-composer/Android · 中文 · 点麦克风 · 提示语音输入还没开通	/tmp/pam-figma-shots/chat-composer/Android_·_中文_·_点麦克风_·_提示语音输入还没开通.png
+chat-composer/Android · 中文 · 回复中 · 停止键（新写的字留在框里）	/tmp/pam-figma-shots/chat-composer/Android_·_中文_·_回复中_·_停止键_新写的字留在框里_.png
+chat-composer/Android · 中文 · 已发出 · 用户气泡里的图片与文件	/tmp/pam-figma-shots/chat-composer/Android_·_中文_·_已发出_·_用户气泡里的图片与文件.png
+chat-composer/Android · 中文 · 发送失败 · 重发	/tmp/pam-figma-shots/chat-composer/Android_·_中文_·_发送失败_·_重发.png
+chat-composer/Android · 中文 · 没连上 · 发送灰掉、附件等待上传	/tmp/pam-figma-shots/chat-composer/Android_·_中文_·_没连上_·_发送灰掉_附件等待上传.png
+chat-composer/Android · 中文 · 从其他 App 分享进来 · 预填不自动发	/tmp/pam-figma-shots/chat-composer/Android_·_中文_·_从其他_App_分享进来_·_预填不自动发.png
+chat-composer/Android · English · 空 · 占位「消息」+ 麦克风	/tmp/pam-figma-shots/chat-composer/Android_·_English_·_空_·_占位_消息_麦克风.png
+chat-composer/Android · English · 点 + · 照片 / 文件	/tmp/pam-figma-shots/chat-composer/Android_·_English_·_点_·_照片_文件.png
+chat-composer/Android · English · 附件上传中 · 传完前不能发送	/tmp/pam-figma-shots/chat-composer/Android_·_English_·_附件上传中_·_传完前不能发送.png
+chat-composer/Android · English · 输入 / · 命令菜单（点选补全，不直接发）	/tmp/pam-figma-shots/chat-composer/Android_·_English_·_输入_·_命令菜单_点选补全_不直接发_.png
+chat-composer/Android · English · 回复中 · 停止键（新写的字留在框里）	/tmp/pam-figma-shots/chat-composer/Android_·_English_·_回复中_·_停止键_新写的字留在框里_.png
+chat-composer/Android · English · 已发出 · 用户气泡里的图片与文件	/tmp/pam-figma-shots/chat-composer/Android_·_English_·_已发出_·_用户气泡里的图片与文件.png
+chat-composer/Android · English · 发送失败 · 重发	/tmp/pam-figma-shots/chat-composer/Android_·_English_·_发送失败_·_重发.png

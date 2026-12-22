@@ -1,0 +1,27 @@
+{
+  "run_id": "b125-boundary-5056c8673ee247de9d7a954c02a1015f",
+  "created_at": "2026-11-03T22:02:23.163094+00:00",
+  "command": [
+    "python3",
+    "-I",
+    "core/tests/test_inspiration_b_125.py"
+  ],
+  "exit_code": 0,
+  "status": "passed",
+  "input_sha256": null,
+  "validation_code_sha256": {
+    "core/catalog/inspiration/b-125/scripts/triage.py": "2bc314c5d1f22d4f511fa754c2e9d4ad11c64c9bde37d032355a3f5d426c23c2",
+    "core/tests/test_inspiration_b_125.py": "f713e65cee8bb2f624c591cc1322f4fd4a6eb5f946c6a9a933614602ed0690c1"
+  },
+  "durable_appliance_artifacts": [],
+  "test_output": ".........\n----------------------------------------------------------------------\nRan 9 tests in 0.139s\n\nOK",
+  "validation_scope": "Nine isolated software boundary tests using ephemeral placeholder structures; covers safety-stop precedence and suppresses diagnostic details until hazard review, one-question progression, unknown answers, non-diagnostic status, source and ID validation, input hash immutability, output overwrite refusal, and answer ID validation.",
+  "fixture_status": "blocked_pending_material_permission",
+  "authorized_materials_used": [],
+  "familiar_verified": false,
+  "limitations": [
+    "No source appliance materials or real user data were read by the test suite.",
+    "No appliance troubleshooting run, physical operation, Familiar integration, screenshot, or recording was performed.",
+    "Tests establish adapter behavior only and do not establish manual accuracy, repair safety, or publication readiness."
+  ]
+}

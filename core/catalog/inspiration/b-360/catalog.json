@@ -1,0 +1,98 @@
+{
+  "schema_version": 1,
+  "entry": {
+    "id": "b-360",
+    "version": "1.0.0",
+    "name": "CAD工程制图师",
+    "summary": "按明确尺寸约束形成可检查的CAD工程图交付",
+    "market_category": "多模态",
+    "tags": [
+      "CAD",
+      "工程制图"
+    ],
+    "icon": "ruler",
+    "skill_ref": "inspiration_b_360",
+    "source": [
+      {
+        "url": "https://api.skillhub.cn/org-qu1qhx78/cad-design-and-drafting",
+        "license": "unknown; method reference only, not copied"
+      },
+      {
+        "url": "https://reprap.org/wiki/NEMA_17_Stepper_motor",
+        "license": "GNU FDL; faceplate size fact cited, text not copied"
+      },
+      {
+        "url": "https://github.com/nophead/NopSCADlib/blob/00ec2898c0a2cdebd446f0175671b633d5ae7d5f/vitamins/stepper_motors.scad",
+        "license": "GPL-3.0; NEMA17_40 numeric dimensions cited, file not copied"
+      }
+    ],
+    "publish_state": "package_ready"
+  },
+  "prerequisites": [
+    {
+      "id": "engineering_requirements",
+      "type": "material",
+      "required": true,
+      "description": "带单位的尺寸、结构、基准、公差及制图要求",
+      "accepts": [
+        ".pdf",
+        ".png",
+        ".jpg",
+        ".yaml",
+        ".json"
+      ],
+      "setup": "提供用户有权使用的图纸或完整尺寸说明，并标明单位和版本"
+    },
+    {
+      "id": "cad_engine",
+      "type": "runtime",
+      "required": true,
+      "description": "uv 临时环境运行 build123d 0.10.0 (OpenCascade) 与 ezdxf 1.4.2，导出 STEP 与带尺寸 DXF",
+      "command": "uv",
+      "setup": "uv run --no-project --python 3.12 --with build123d==0.10.0 --with ocp_gordon==0.1.17 --with ezdxf==1.4.2 python -I scripts/build_drawing.py --spec <规格.json> --out-dir <输出目录>。ocp_gordon 需固定 0.1.17，新版依赖本内核没有的 OCP.collections"
+    },
+    {
+      "id": "reviewer",
+      "type": "connection",
+      "required": false,
+      "description": "工程尺寸和公差复核",
+      "connector_id": "engineering_review",
+      "setup": "由具备工程判断能力的复核者检查模型与图纸，不作为制造签核替代。演示只做文件与尺寸自检"
+    }
+  ],
+  "fixture": {
+    "id": "b-360-nema17-mount-plate",
+    "version": "1.0.0",
+    "prompt": "按 fixtures/nema17-mount-plate.json 的公开 NEMA 17 安装尺寸，建出 60x60x5mm 电机安装板实体并导出 STEP，再出带尺寸标注的俯视 DXF 图，重开两者逐项核对孔位、孔径和体积。",
+    "files": [
+      {
+        "path": "fixtures/nema17-mount-plate.json",
+        "prerequisite_id": "engineering_requirements",
+        "source": "written 2026-11-04 from public NEMA 17 dimensions (RepRap wiki, NopSCADlib NEMA17_40 at commit 00ec289), cited facts only",
+        "license": "用户授权内部与公开demo使用 (2026-11-04); cited dimension facts from GNU FDL and GPL-3.0 sources, no text or code copied",
+        "public": true
+      }
+    ],
+    "expected": [
+      "STEP 重开为 1 个有效实体，包围盒 60 x 60 x 5mm",
+      "体积 15592.794 mm3，按 60*60*5 减去 1 个 22.5、4 个 3.4、2 个 5.5 通孔独立算出",
+      "7 个圆柱孔轴心与直径和规格一致，螺孔方阵 31mm，安装孔间距 48mm",
+      "DXF R2013 单位 mm，含 7 个孔圆与 8 项尺寸标注：60、60、31、31、48、直径 22.5、3.4、5.5"
+    ],
+    "acceptance": "STEP 与 DXF 都由脚本重新读回核对，孔位、孔径、体积与独立计算一致才通过。不构成工程签核或制造许可。",
+    "restrictions": [
+      "只支持矩形板加圆通孔的特征集",
+      "公差只作为图纸注记，未做公差分析",
+      "无独立工程复核"
+    ],
+    "estimated_seconds": 60,
+    "cost_note": "首次需 uv 下载约 44 个包，之后本机 CPU 数秒。"
+  },
+  "media": null,
+  "evidence": {
+    "run_id": null,
+    "verified": false,
+    "license_verified": false,
+    "acceptance_result": "本机 2026-11-04 预跑 build_drawing.py 退出码 0，STEP 与 DXF 自检全部通过，记录在 references/local-run/nema17-plate/check.json。不是 Familiar 运行，无工程复核。"
+  }
+}

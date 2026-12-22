@@ -1,0 +1,11 @@
+opportunity_id,stage,status,amount,currency,last_update,company,owner
+OPP-2024-001,Prospecting,Open,45000,CNY,2024-01-15,北辰科技,张明
+OPP-2024-002,Qualification,Open,120000,CNY,2024-02-20,华远集团,李娜
+OPP-2024-003,Proposal,Open,89000,CNY,2024-03-10,智达软件,王强
+OPP-2024-004,Negotiation,Open,200000,CNY,2024-03-25,泰和实业,赵丽
+OPP-2024-005,Proposal,Open,67000,CNY,2024-02-28,明德咨询,孙伟
+OPP-2024-006,Qualification,Closed Lost,0,CNY,2024-03-01,天启网络,周静
+OPP-2024-007,Prospecting,Open,38000,CNY,2023-11-20,博雅教育,吴涛
+OPP-2024-008,Negotiation,Open,150000,CNY,2024-03-28,锦程物流,郑敏
+OPP-2024-009,Proposal,Open,95000,CNY,2024-03-15,远景能源,陈杰
+OPP-2024-010,Qualification,Open,72000,CNY,2024-01-10,盛世传媒,林芳

@@ -1,0 +1,4 @@
+<!-- Familiar 自绘：动态 tab 选中态（实心报纸，标题框与两行字镂空；evenodd） -->
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v5H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2Z M10.25 5.25h7.5v5.5h-7.5Z M9.5 12.75h9v2.5h-9Z M9.5 16.75h6v2.5h-6Z" />
+</svg>

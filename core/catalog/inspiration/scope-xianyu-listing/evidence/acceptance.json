@@ -1,0 +1,149 @@
+{
+  "catalog_id": "scope-xianyu-listing",
+  "executions": [
+    {
+      "kind": "core_test_suite",
+      "command": "~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/.venv/bin/python -I -m pytest -q ~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/tests/test_inspiration_productivity_a_017.py ~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/tests/test_inspiration_productivity_b_273.py ~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/tests/test_inspiration_productivity_scope_xianyu_listing.py ~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/tests/test_inspiration_productivity_scene_video_sales_solutions.py",
+      "exit_code": 0,
+      "stdout": "7 passed in 3.88s. The scope-xianyu tests checked the blocked fixture state and CLI interface only."
+    },
+    {
+      "kind": "preflight_entry_help",
+      "command": "~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/.venv/bin/python -I ~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration/scope-xianyu-listing/scripts/prepare_listing.py --help",
+      "exit_code": 0,
+      "stdout": "Verified by the package test that the invocation exposes --manifest and --images. No listing file or external API was invoked."
+    }
+  ],
+  "passed_checks": [
+    "blocked catalog state matches missing materials",
+    "no fake fixture or substitute data",
+    "preflight code has no HTTP or network client imports",
+    "CLI parameters are available"
+  ],
+  "blockers": [
+    "Authorized product facts and images absent",
+    "No approved test account or operation scope",
+    "No Goofish CLI/MCP adapter installed or connected",
+    "No Familiar agent run, external state readback, or real recording"
+  ],
+  "unverified": [
+    "real title/description/category behavior",
+    "publish or delist transaction",
+    "post-action item_get status"
+  ],
+  "run_id": null,
+  "media": {
+    "status": "missing",
+    "recording": null
+  },
+  "independent_review": {
+    "date": "2026-11-04",
+    "result": "blocked",
+    "commands": [
+      {
+        "command": "python3 -I ~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration/scope-xianyu-listing/scripts/prepare_listing.py --help",
+        "exit_code": 0,
+        "result": "manifest/images/output interface shown; no product data or account used"
+      },
+      {
+        "command": "env PYTHONDONTWRITEBYTECODE=1 ~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/.venv/bin/python -I -m pytest -p no:cacheprovider -q ~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/tests/test_inspiration_productivity_a_017.py ~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/tests/test_inspiration_productivity_scope_xianyu_listing.py ~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/tests/test_inspiration_productivity_b_273.py ~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/tests/test_inspiration_productivity_scene_video_sales_solutions.py",
+        "exit_code": 0,
+        "result": "9 passed in 5.76s"
+      },
+      {
+        "command": "python3 -I -c 'import sys;sys.path.insert(0,\"~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/src\");from pathlib import Path;from pam.skills import Skills;from pam import yamlish;root=Path(\"~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration\");ids=(\"a-017\",\"scope-xianyu-listing\",\"b-273\",\"scene-video-sales-solutions\");results={i:Skills.validate(yamlish.loads((root/i/\"skill.yaml\").read_text()),(root/i/\"SKILL.md\").read_text()) for i in ids};print(results);assert not any(results.values())'",
+        "exit_code": 0,
+        "result": "all four returned []"
+      }
+    ],
+    "finding_fixed": "Preflight could overwrite its manifest or a product image when --out named the same file. It now rejects resolved-path and same-file collisions before writing; regression test verifies the manifest remains unchanged.",
+    "blockers": [
+      "No authorized item facts or user-owned photos",
+      "No approved test account or per-item publishing scope",
+      "No compatible Goofish CLI/MCP installed or connected",
+      "No Familiar agent run, item_get readback, or real recording"
+    ],
+    "unverified": [
+      "Listing behavior with real authorized material",
+      "Publish/delist transaction and readback"
+    ],
+    "license_review": "Upstream source was not copied. The pinned GitHub NOTICE was retrieved and its limits are recorded; the LICENSE API request failed to connect, so Apache-2.0 was not independently re-fetched in this review. This does not grant media, account, or platform rights."
+  },
+  "catalog_v1_migration": {
+    "contract": "proto/CONTRACT.md 内容包schema冻结v1（2026-11-04读取）",
+    "source_records": [
+      "references/source-review.json",
+      "references/work-contract.json",
+      "evidence/acceptance.json"
+    ],
+    "previous_publish_state": "blocked",
+    "previous_skill_ref": "xianyu_listing_assistant",
+    "result_publish_state": "blocked",
+    "inspiration_run_id": null,
+    "inspiration_verified": false,
+    "media": null,
+    "fixture_selection": "null_no_trustworthy_frozen_task_fixture",
+    "public_policy": "仅REA上游MIT源码文件标public:true；可对外的本地素材未明确公开下载范围，保守标public:false。",
+    "duration_policy": "estimated_seconds=0为未估计标记，不声称实测零耗时。",
+    "acceptance_result": "仅本地CLI和覆盖输入拒绝测试；没有商品、图片、账号、发布/下架及item_get业务回执。",
+    "legacy_catalog_metadata": {
+      "prerequisites": [
+        {
+          "type": "connection",
+          "required": true,
+          "description": "本人授权的闲鱼账号及用户确认的发布权限"
+        },
+        {
+          "type": "material",
+          "required": true,
+          "description": "真实商品资料、自有1到9张图片、所选类目位置、价格及动作范围"
+        },
+        {
+          "type": "runtime",
+          "required": true,
+          "description": "固定兼容版本 goofish-cli/MCP、字段预览、逐项确认及 item_get 回读"
+        },
+        {
+          "type": "device",
+          "required": false,
+          "description": "能访问已连接账号并安全选择用户商品图片的运行设备"
+        }
+      ],
+      "source_code_license": {
+        "upstream": "Apache-2.0 at 5b6b64ca72c54038874d57d61384765ee4e9b2be",
+        "notice": "NOTICE attribution and restrictions must accompany any future source redistribution",
+        "adaptation": "No upstream source was downloaded or copied into this package"
+      },
+      "fixture": {
+        "prompt": null,
+        "files": [],
+        "expected": "Only after an explicitly confirmed external action: returned item_id and item_get readback status.",
+        "source_license": "No authorized listing data or images found.",
+        "asset_license": "Promotional media and sample account output are not licensed by Apache-2.0.",
+        "status": "blocked_missing_user_owned_materials"
+      },
+      "media": {
+        "status": "missing",
+        "blockers": [
+          "No authorized listing fixture",
+          "No approved test account",
+          "No real operation or recording"
+        ]
+      }
+    },
+    "validation": {
+      "frozen_core_catalog_validate": [],
+      "skills_validate": "included in frozen validator; passed",
+      "frozen_display_name_match": true,
+      "top_level_keys": [
+        "schema_version",
+        "entry",
+        "prerequisites",
+        "fixture",
+        "media",
+        "evidence"
+      ],
+      "checked_packages": 20
+    }
+  }
+}

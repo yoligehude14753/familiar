@@ -1,0 +1,77 @@
+{
+  "schema": "rtl-package-verification.v1",
+  "id": "scene-local-012",
+  "checked_at": "2026-11-03T21:45:02.687394+00:00",
+  "method": {
+    "implemented": "Validate caller-supplied versioned JSON fixtures and observations, verify declared reset coverage and contiguous cycles, compare exact outputs against caller-declared independent expectations, and report the first difference.",
+    "limits": [
+      "Does not compile or execute RTL.",
+      "Does not parse waveform content or validate timing properties.",
+      "Does not call a model, Core shared runner, or Familiar execution service.",
+      "Permission fields are caller declarations and do not establish redistribution rights."
+    ]
+  },
+  "local_verification": {
+    "command": "/opt/homebrew/opt/python@3.14/bin/python3.14 -I ~/Documents/personal-ai-muse/.claude/worktrees/goofy-jennings-1e4937/core/catalog/inspiration/scene-local-012/scripts/verify_local.py --receipt ~/Documents/personal-ai-muse/.claude/worktrees/goofy-jennings-1e4937/core/catalog/inspiration/scene-local-012/verification/review-check-rerun.json",
+    "receipt": "verification/review-check-rerun.json",
+    "scope": "Synthetic checker-boundary tests only; not a public demo, RTL simulation, model evaluation, or Familiar run.",
+    "tests_run": 13,
+    "failures": 0,
+    "errors": 0,
+    "process_exit_code": 0,
+    "core_skill_validation": "passed",
+    "package_json_parse": "passed"
+  },
+  "checks": [
+    {
+      "case": "Malformed reset signal is an unhashable value",
+      "result": "passed",
+      "finding": "Reported as an invalid fixture without raising an exception; DUT remains not_evaluated."
+    },
+    {
+      "case": "Observation cycle number is a float equal to its integer index",
+      "result": "passed",
+      "finding": "Rejected as invalid_observation and located at the affected cycle."
+    },
+    {
+      "case": "Synthetic non-counter fixture with string-valued reset, two reset cycles, multiple outputs, and a changed DUT value",
+      "result": "passed",
+      "finding": "A matching record passes; a changed credit output fails at cycle 2 with the expected signal and values. This probes checker input generality only."
+    }
+  ],
+  "generalization": {
+    "checker_boundary_probe": "passed for the synthetic case above",
+    "model_or_rtl_task_generalization": "not tested",
+    "interpretation": "No model-quality, cross-task, cross-toolchain, or real RTL generalization claim is supported by these tests."
+  },
+  "execution_evidence": {
+    "run_id": null,
+    "familiar_run_id": null,
+    "real_model_run": false,
+    "rtl_simulation": false,
+    "waveform": "not supplied or analyzed",
+    "recording": null,
+    "gif": null,
+    "run_demo_enabled": false,
+    "show_demo_enabled": false
+  },
+  "publish_state": "blocked",
+  "blockers": [
+    "No exact, authorized RTL task fixture and independently reviewable expected checklist have been selected; the frozen specific_material_files and material_reuse_records are empty.",
+    "Historical benchmark material, generated RTL, datasets, waveforms, and dependencies do not have individually verified redistribution rights; public visibility is not treated as permission.",
+    "No isolated RTL simulator runner or Core shared execution/results integration is available for this package.",
+    "No Familiar integration or real Familiar run exists; neither a run_id nor familiar_run_id can be reported.",
+    "No waveform was supplied, and this checker has no waveform parser, so timing properties remain unverified.",
+    "No real accepted same-version run recording exists; no GIF was created, and Run/Show remain disabled.",
+    "Model/RTL-task generalization and comparison against a baseline have not been tested."
+  ],
+  "relevant_files": [
+    "scripts/rtl_check.py",
+    "scripts/verify_local.py",
+    "tests/test_rtl_check.py",
+    "verification/review-check-rerun.json",
+    "catalog.json",
+    "examples/demo/manifest.json",
+    "assets/manifest.json"
+  ]
+}

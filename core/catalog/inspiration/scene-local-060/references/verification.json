@@ -1,0 +1,93 @@
+{
+  "id": "scene-local-060",
+  "kind": "local_trace_analyzer_verification",
+  "checked_at_utc": "2026-11-04T01:47:10Z",
+  "python_version": "3.14.7",
+  "state": "blocked",
+  "local_algorithm_result": "passed",
+  "formal_acceptance_result": "blocked",
+  "baseline": {
+    "command": "python3 -I -B -m unittest discover -s core/catalog/inspiration/scene-local-060/tests -q",
+    "tests": 13,
+    "errors": 12,
+    "first_error": "ValueError: tier short calibration_attempts must be 1 to 3",
+    "cause": "Test fixtures lacked calibration_attempts. The script also only validated that declaration, without reading calibration phases or excluding calibration/preparation from formal denominators. Adding the missing field alone would not satisfy the source method or frozen contract."
+  },
+  "checks": [
+    {
+      "command": "python3 -I -B -m unittest discover -s core/catalog/inspiration/scene-local-060/tests -q",
+      "exit_code": 0,
+      "tests": 35,
+      "failures": 0,
+      "errors": 0,
+      "elapsed_seconds": 0.012,
+      "result": "passed"
+    },
+    {
+      "command": "python3 -I -B -m unittest discover -s core/catalog/inspiration/scene-local-060/tests -v",
+      "exit_code": 0,
+      "tests": 35,
+      "elapsed_seconds": 0.014,
+      "result": "passed"
+    },
+    {
+      "method": "Built-in compile(source, path, 'exec') under python3 -I -B; no bytecode written",
+      "files": ["scripts/analyze_stability.py", "tests/test_analyze_stability.py"],
+      "result": "passed"
+    },
+    {
+      "method": "json.loads of references/sources.json",
+      "result": "passed"
+    },
+    {
+      "method": "CLI main() invoked with fresh temporary synthetic traces, producing and reading JSON/Markdown reports",
+      "cases": {"passed": 0, "blocked": 2, "failed": 2, "non_finite_json": 1, "aliased_input_output": 1},
+      "result": "passed",
+      "scope": "Local CLI logic only; not a model service invocation."
+    }
+  ],
+  "verified_boundaries": [
+    "Actual 1-3 calibration records with consecutive attempt indices; declarations alone cannot establish calibration.",
+    "Three successful calibration adjustments may approach the token target; final usage must be within tolerance. Zero/missing calibration usage, calibration after formal, extra calibration after reaching target, count mismatch and missing calibration block passing.",
+    "Calibration, formal and excluded health/readiness/preparation denominators are separate. The complete synthetic input has 42 recorded attempts, 2 calibration attempts and 40 formal attempts; each tier retains exactly 20 formal attempts.",
+    "Each formal tier still requires five cases repeated four times; insufficient, excess and duplicate case/repeat records cannot pass.",
+    "Failed calibration and formal requests remain visible, including later stop-rule violations; no recorded attempts are silently discarded.",
+    "Retry rows remain in the actual denominator, with retry_count, without/with-retries row counts and declared retry totals. Hidden attempts are not fabricated from retry_count. Nonzero retries also block preparation compliance.",
+    "Boolean/float retry and concurrency values cannot impersonate integer zero/one.",
+    "Streaming requires literal stream_done=true, a complete terminal state, HTTP 2xx and nonempty final content. Usage/id, empty or truncated states cannot establish success.",
+    "Required-tier results and extension-tier failures remain separate.",
+    "Missing timing yields a protocol issue while retaining the failure; nested overlaps use the maximum prior finish time.",
+    "Missing sample/model/trace metadata blocks passing rather than being inferred from historical reports."
+  ],
+  "source_review": {
+    "frozen_contract": "~/Documents/familiar-capability-research/additional-review/phase1-skill-contracts.json#scene-local-060",
+    "prerequisites": "~/Documents/familiar-capability-research/additional-review/phase1-prerequisites.json#scene-local-060",
+    "historical_method": "~/Documents/model-frontier-v10-integration/experiments/2026-07-10_kimi-k27-heyi-stability/RESULTS.md",
+    "historical_runner": "~/Documents/model-frontier-v10-integration/experiments/2026-07-10_kimi-k27-heyi-stability/setup/run.py",
+    "source_runner_executed": false,
+    "historical_results_imported": false,
+    "confirmed_absent_paths": [
+      "~/Documents/model-frontier-v10-integration/LICENSE",
+      "~/Documents/model-frontier-v10-integration/eval_registry",
+      "~/Documents/model-frontier-v10-integration/experiments/2026-07-10_kimi-k27-heyi-stability/runs"
+    ]
+  },
+  "formal_gaps": {
+    "familiar": {"state": "blocked", "run_id": null, "reason": "No real Core market runner execution or same-version Familiar result evidence was provided or created."},
+    "formal_model": {"state": "blocked", "service_id": null, "model_id": null, "reason": "No authorized current service trace and frozen real sample set were measured. Test identifiers and hashes are synthetic boundary-test data."},
+    "authorized_materials": {"state": "blocked", "public_fixture": null, "expected_checks": null, "reason": "Historical material ownership, redistribution terms and personal/customer/third-party data clearance remain unverified. No public-approved resettable fixture and expected/check package are available in this scene."},
+    "gif": {"state": "blocked", "path": null, "reason": "No matching same-version continuous real Familiar run recording/GIF with cleared rights exists in this scene. No video was produced."}
+  },
+  "service_requests_sent": 0,
+  "familiar_run_id": null,
+  "shared_environment_changed": false,
+  "publishable": false,
+  "run_enabled": false,
+  "show_enabled": false,
+  "supersedes_for_current_local_test_status": "verification/local-check.json is a historical record. Its previous 13-test passed claim does not describe the reproduced baseline; that file is outside this task's writable scope and was left untouched.",
+  "limitations": [
+    "Only scripts, tests and references were edited. catalog.json was left to the separate schema task.",
+    "Local algorithm passing is not formal model stability acceptance, Familiar integration evidence, public material authorization or GIF acceptance.",
+    "No commits, push, delegation, model calls or shared environment changes were performed."
+  ]
+}

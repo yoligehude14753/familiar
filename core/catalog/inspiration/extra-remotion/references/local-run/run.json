@@ -1,0 +1,84 @@
+{
+  "commands": [
+    "python3 -I scripts/prepare_chart_data.py fixtures/data/<v>.csv --name-column 月份 --value-column 跑量(km) --source 数据：个人跑表记录（虚构） --unit km --title 我的 2026 跑步年报 --subtitle 12 个月跑量排行 --props-out references/local-run/<v>.props.json",
+    "cd <tmp copy of fixtures/remotion-project> && npm install --no-audit --no-fund --ignore-scripts  (244 packages, 41 s, 生成 package-lock.json 并复制回 fixture)",
+    "npx --no-install remotion render src/index.ts RunningRanking references/local-run/<v>.mp4 --props=references/local-run/<v>.props.json --browser-executable=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome --scale=0.5 --codec=h264 --pixel-format=yuv420p --concurrency=4 --log=error",
+    "ffprobe -show_entries stream=codec_name,width,height,pix_fmt,r_frame_rate,nb_frames:format=duration references/local-run/<v>.mp4",
+    "python3 -I scripts/render_project.py --project fixtures/remotion-project --props references/local-run/running-2026-dec-edit.props.json --output <tmp>/check.mp4 --expected fixtures/expected.json --key running-2026-dec-edit  (npm ci 干净安装后渲染，82 s)"
+  ],
+  "exit_codes": {
+    "prepare": [
+      0,
+      0
+    ],
+    "npm_install": 0,
+    "render": [
+      0,
+      0
+    ],
+    "render_seconds": [
+      128,
+      82
+    ],
+    "wrapper_check": 0,
+    "inspect_project": 0
+  },
+  "toolchain": {
+    "node": "v24.15.0",
+    "npm": "11.12.1",
+    "remotion": "4.0.540",
+    "@remotion/cli": "4.0.540",
+    "react": "19.2.0",
+    "chrome": "Google Chrome 156.0.8078.80"
+  },
+  "data_checks_vs_expected": {
+    "running-2026": {
+      "total": true,
+      "leader": true,
+      "ranking": true,
+      "summary": true
+    },
+    "running-2026-dec-edit": {
+      "total": true,
+      "leader": true,
+      "ranking": true,
+      "summary": true
+    }
+  },
+  "video_checks": "两条视频都是 h264、540x960（scale 0.5）、30fps、450 帧、15.000 s；wrapper-check.json 7 项全部通过；末帧截图已人工查看，排行、强调色与总结句与 expected.json 一致",
+  "deviations": [
+    "按轻量计算要求用 --scale=0.5 渲染，得到 540x960；--scale=1 即为 brief 要求的 1080x1920",
+    "Remotion 输出 pix_fmt 为 yuvj420p（全范围），brief 写的是 yuv420p"
+  ],
+  "outputs": {
+    "references/local-run/inspect-project.json": "58db416e83b692018fb2c6f2f2a145e264bc45822bf2378fcf89dcd9e6f4d2f5",
+    "references/local-run/running-2026-dec-edit.ffprobe.json": "0df33226419db1a3f363a9d87a6a8f6bdbe5be06f57d834a4cc9181e641e52c3",
+    "references/local-run/running-2026-dec-edit.final.png": "8123b8dea682a450733886c9b6a161cb552300bba138ed9646923111a1bd7506",
+    "references/local-run/running-2026-dec-edit.mp4": "a83916007163e4fea08e3a08f1bb2b5b25331f627bce52aa7c23329fd8960e3c",
+    "references/local-run/running-2026-dec-edit.prepare.json": "92d26a0be08a501fde277b54e686229da834621567f9dc826df776e815ad9986",
+    "references/local-run/running-2026-dec-edit.props.json": "d954ec48f02c37d897aaf3d1b196491628231c52377f10d6a609a3ed69e086f7",
+    "references/local-run/running-2026-dec-edit.t1s.png": "62e26069fa4aa8ef38d6cca335c51696668b4f0f764d3d64117286a243362ac6",
+    "references/local-run/running-2026.ffprobe.json": "0df33226419db1a3f363a9d87a6a8f6bdbe5be06f57d834a4cc9181e641e52c3",
+    "references/local-run/running-2026.final.png": "89fd5908d52001eaa2223919a881f390c088453c55f62f2866e7ba3aad011779",
+    "references/local-run/running-2026.mp4": "804e249d3d58d71e4c17b18381e9fcab56c27c8d9b89ec34e31ad8d4eee413c9",
+    "references/local-run/running-2026.prepare.json": "09c9c74da035454a8cbc779b61629886177684a418b5f3398c7cca373cf3243a",
+    "references/local-run/running-2026.props.json": "9f8ddd07e9b8c9117202415b03a00741073b219cba9ed8178ccd048a9ce5862e",
+    "references/local-run/running-2026.t1s.png": "62e26069fa4aa8ef38d6cca335c51696668b4f0f764d3d64117286a243362ac6",
+    "references/local-run/wrapper-check.json": "f83077ba426576c07a2849e79188e3293d92e8fd258f7e86bd99cd38684e292a"
+  },
+  "inputs": {
+    "fixtures/data/brief.md": "25a00c2d0c24ecd6a6bd316990714b64ecb21e704b067ddace3c5ddb917bfb5e",
+    "fixtures/data/running-2026-dec-edit.csv": "b16e45f141fb3086e1dab8fc7e3e41b17ae022eb3139b1564827ae8bbd3b8949",
+    "fixtures/data/running-2026.csv": "73c5a3c410605e1c541ff4493173e0f2dd85cb53007c02b735d2571d9b43086b",
+    "fixtures/expected.json": "650157fee08679e531990de44cac550f5057cac02ef023fc664d3dba0e25a0fb",
+    "fixtures/remotion-project/package-lock.json": "a80657d0b5da2fad5c936618549380090cbba1f1034d249d7fb28fa881ca1dc5",
+    "fixtures/remotion-project/package.json": "bfc39057065f620c09c4549de0f8d30c7d548a9908f0ebe522d72e416a4b0f50",
+    "fixtures/remotion-project/src/Root.tsx": "da57b097861e1f7341fa59616f7a3f5b8b0c50d22898a97d2e6e738607bbaa16",
+    "fixtures/remotion-project/src/RunningRanking.tsx": "6dfa3ee15ec9f69f087d50d02e388efc27ff0d562ad37966eb35bc8f848b8eb5",
+    "fixtures/remotion-project/src/index.ts": "dc0593de1694d76276013c58a9287da9c9ef2676ce7cc4c18c16416063a593b0",
+    "fixtures/remotion-project/src/ranking.ts": "375b512f402d16b580b8dddfef80e6f562402c125b48a7fa3a35fa5d22d802c4",
+    "fixtures/remotion-project/tsconfig.json": "8e0f98932171fd923f3523f221c086229865a5e5fbea25df932b62d6f08683da"
+  },
+  "familiar_run": false,
+  "render_logs": "--log=error 下 stdout 与 stderr 均为空"
+}

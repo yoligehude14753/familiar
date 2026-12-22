@@ -1,0 +1,57 @@
+{
+  "id": "scene-local-055",
+  "name": "会议转写评测台",
+  "package": "meeting_asr_evaluator",
+  "category": "Work and knowledge",
+  "one_job": "按参考转写评测会议 ASR",
+  "description": "对调用者提供的逐段会议 ASR 假设文本按独立参考转写计算字符错误率，分别计数替换、删除和插入，并列出失败、无参考与未覆盖项。",
+  "package_state": "implemented_local_reference_scorer",
+  "familiar_integration": "not_connected",
+  "shared_runner": "not_available_in_core",
+  "entry": "SKILL.md",
+  "checks_entry": "scripts/evaluate_asr.py",
+  "test_entry": "tests/test_evaluate_asr.py",
+  "run_id": null,
+  "publish_state": "blocked",
+  "dependencies": {
+    "runtime": "Python 3.11+ standard library",
+    "asr_service": "caller-supplied hypothesis text; no ASR invocation in this package",
+    "familiar_runner": "missing"
+  },
+  "fixture": {
+    "manifest": "examples/demo/manifest.json",
+    "state": "blocked",
+    "path": null,
+    "expected_output": null
+  },
+  "media": {
+    "manifest": "assets/manifest.json",
+    "state": "missing",
+    "recording": null,
+    "gif": null
+  },
+  "method": {
+    "source_record": "references/sources.json",
+    "contract": "references/work-contract.md",
+    "acceptance": "references/acceptance.md",
+    "permission": "method summary adapted; source media and historical records are private or redistribution unknown"
+  },
+  "local_verification": {
+    "receipt": "verification/local-check.json",
+    "kind": "algorithm boundary tests and local scorer invocation",
+    "is_public_fixture": false,
+    "is_familiar_run": false
+  },
+  "demo": {
+    "run_enabled": false,
+    "show_enabled": false,
+    "reason": "Requires an approved meeting recording, independent expected transcript, shared Familiar runner, real Familiar run and same-version continuous recording."
+  },
+  "blockers": [
+    "No approved, de-identified meeting audio and independent expected transcript are available; the private historical JSONL has status/latency/hash evidence but no reusable per-segment recognition text.",
+    "Historical project/author/customer confidentiality and third-party audio/voice redistribution rights are not fully verified; public visibility is not permission.",
+    "No fixed public fixture, version-bound expected checks or shared Core/Familiar market runner and run_id.",
+    "Mac in-app web, external login page and Android task launch/result readback are not integrated or verified.",
+    "No corresponding real Familiar execution recording or GIF exists; Run and Show demo are disabled."
+  ]
+}

@@ -1,0 +1,328 @@
+# 思考过程与步骤（core/src/pam/model/thinking.py、reasoning.py、steplabel.py；设计 docs/design/trace.md）。
+# 三件事：模型思考流推给端并存进消息；每个模型的「思考模式」开关怎么落到请求上；工具步骤的一行人话摘要。
+
+[reasoning]
+# 模型流式返回的 reasoning_content / reasoning（以及正文里的 <think>…</think>）推给端（delta.reasoning）、存进这一步的助手消息
+enabled = true
+# 每段思考最多存这么多字（推给端不截）；超出的只留开头和结尾
+max_chars = 20000
+
+[thinking]
+# 「思考模式」开关管哪些角色的调用：用户在等的对话、子 agent、定时任务。其余（记忆整理、动态、结构化输出…）照模型原来的设置
+roles = ["chat", "subagent", "tasks"]
+# 开关的默认值（用户没动过时）
+default_on = true
+# 打开时没有更具体的档位就用这一档（reasoning_effort 一类）
+effort = "medium"
+# 手机操作器的调用（每一步出动作、核对结果、读付款页）跟不跟这个开关。false = 不跟，照模型原来的设置：
+# 一件手机任务可能多次调用模型；逐步开启思考可能累加等待时间，具体开销取决于模型和任务。
+phone_steps = false
+# 浏览器 agent 和登录 / 结账 / 过验证专家的每一步跟不跟这个开关。false = 不跟：同样是一步一个动作、一件事二十来步
+browser_steps = false
+
+# 供应商目录：按顺序第一条命中的生效（照 nanoMuse ThinkingRuleResolver 的优先级，GPL-3.0-or-later）。
+#   host：API 地址里的域名（正则，不分大小写）；model：上游模型名（glob，不分大小写）；两个都写就要都命中，都不写不会命中
+#   on：打开时深合并进请求体的字段；off：关掉时的字段。没有 off = 这家关不掉（开关显示为不可用）；off = {} = 关掉时什么都不发
+#   echo：同一轮工具往来里要把这一步的思考以 reasoning_content 交回（不交回会报错的服务商）；下一轮不带
+# 来源测试时探到的关法（model_options 里有 chat_template_kwargs.enable_thinking / enable_thinking）优先于这张表。
+
+[[thinking.rule]]
+label = "openrouter"
+host = "openrouter\\.ai"
+on = { reasoning = { effort = "medium" } }
+off = {}  # 强制推理的模型不收 effort=none：关掉时不发（照 nanoMuse）
+
+[[thinking.rule]]
+label = "anthropic-budget"
+host = "anthropic\\.com"
+model = ["claude-3*", "claude-*-4-[0-5]*", "claude-*-4"]
+on = { thinking = { type = "enabled", budget_tokens = 4096 } }
+off = { thinking = { type = "disabled" } }
+
+[[thinking.rule]]
+label = "anthropic"
+host = "anthropic\\.com"
+on = { thinking = { type = "adaptive" } }
+off = { thinking = { type = "disabled" } }
+
+[[thinking.rule]]
+label = "openai-o"
+model = ["o1*", "o3*", "o4*"]
+on = { reasoning_effort = "medium" }  # o 系列一直在推理，关不掉
+
+[[thinking.rule]]
+label = "openai-gpt5"
+model = ["gpt-5", "gpt-5-*"]
+on = { reasoning_effort = "medium" }
+off = { reasoning_effort = "minimal" }
+
+[[thinking.rule]]
+label = "openai-gpt5x"
+model = ["gpt-5.*"]
+on = { reasoning_effort = "medium" }
+off = { reasoning_effort = "none" }
+
+[[thinking.rule]]
+label = "dashscope"
+host = "dashscope"
+on = { enable_thinking = true }
+off = { enable_thinking = false }
+
+[[thinking.rule]]
+label = "deepseek-reasoner"
+host = "deepseek\\.com"
+model = ["deepseek-reasoner*"]
+on = {}
+echo = true
+
+[[thinking.rule]]
+label = "deepseek"
+host = "deepseek\\.com"
+on = { thinking = { type = "enabled" }, reasoning_effort = "high" }
+off = { thinking = { type = "disabled" } }
+echo = true
+
+# 经网关 / 中转用的 deepseek-v4 系（上游名 deepseek-v4*，host 不是 deepseek.com 官方站，那条在上面先命中）：默认就在深度思考，
+# reasoning_effort = none 才关（thinking.type / enable_thinking / chat_template_kwargs 实测都关不掉）。手机 / 浏览器一步一调（think=False）也发这个 off，
+# 否则一步的 max_tokens 被思考吃光、正文空（付款读页、手机任务解析失败的根因之一）
+[[thinking.rule]]
+label = "deepseek-v4-gateway"
+model = ["deepseek-v4*"]
+on = { reasoning_effort = "medium" }
+off = { reasoning_effort = "none" }
+
+[[thinking.rule]]
+label = "kimi-thinking"
+host = "moonshot"
+model = ["*thinking*"]
+on = {}
+
+[[thinking.rule]]
+label = "chat-template"
+model = ["*qwen3*", "*qwq*", "*glm-4.[5-9]*", "*glm-5*"]
+on = { chat_template_kwargs = { enable_thinking = true } }
+off = { chat_template_kwargs = { enable_thinking = false } }
+
+# 自建内网网关 / 本地代理上跑的 deepseek*（那不绑公网域名，上面两条按 host = deepseek.com 的规则命中不到）：
+# 只按上游模型名认人，关思考发 thinking.type = disabled。on 留空 = 不主动开思考，照模型原来的设置。
+# 注意顺序（第一条命中生效）：deepseek-v4* 更具体，v4 系仍走上面那条 deepseek-v4-gateway（实测该族只认 reasoning_effort）。
+[[thinking.rule]]
+label = "deepseek-by-model"
+model = ["deepseek*"]
+on = {}
+off = { thinking = { type = "disabled" } }
+
+# 工具步骤的一行摘要：按「显示名.动作参数」（message.use.send）、显示名、组名的顺序取模板，{x} 换成从参数里取的第一个非空字段（脱敏后截到 max_chars）。
+# running 是执行中，done 是做完，failed 是没做成（后面由代码接「 · 原因」，原因截到 reason_chars）；
+# 没有对应条目的工具用 [steps.default]，{x} 是工具的人话名（names 表）；names 里也没有就不带 {x}——屏幕上不出现工具的内部名。
+[steps]
+max_chars = 48
+reason_chars = 40
+
+[steps.default]
+running = ["正在处理：{x}", "Working on: {x}"]
+done = ["处理了：{x}", "Worked on: {x}"]
+
+# 没做成的通用说法：没有 failed 模板的工具出错用 error；没批准、被停下的一律用 denied / cancelled
+[steps.status]
+error = ["没做成：{x}", "Didn't work: {x}"]
+denied = ["没批准，没做：{x}", "Not approved: {x}"]
+cancelled = ["停下了：{x}", "Stopped: {x}"]
+
+[steps.tool.web_search]
+args = ["query", "q"]
+running = ["正在搜索：{x}", "Searching: {x}"]
+done = ["搜索了：{x}", "Searched: {x}"]
+failed = ["没搜成：{x}", "Search failed: {x}"]
+
+[steps.tool."web_fetch.open"]
+args = ["@title", "@url", "url", "ref"]
+running = ["正在读：{x}", "Reading: {x}"]
+done = ["读了：{x}", "Read: {x}"]
+failed = ["没打开：{x}", "Couldn't open: {x}"]
+
+[steps.tool."web_fetch.find"]
+args = ["pattern", "query"]
+running = ["正在页面里找：{x}", "Finding on page: {x}"]
+done = ["在页面里找了：{x}", "Found on page: {x}"]
+failed = ["页面里没找成：{x}", "Couldn't search the page: {x}"]
+
+[steps.tool."file.read"]
+args = ["@name"]
+running = ["正在读：{x}", "Reading: {x}"]
+done = ["读了：{x}", "Read: {x}"]
+failed = ["没读成：{x}", "Couldn't read: {x}"]
+
+[steps.tool."file.write"]
+args = ["@name"]
+running = ["正在写：{x}", "Writing: {x}"]
+done = ["写了：{x}", "Wrote: {x}"]
+failed = ["没写成：{x}", "Couldn't write: {x}"]
+
+[steps.tool."file.edit"]
+args = ["@name"]
+running = ["正在改：{x}", "Editing: {x}"]
+done = ["改了：{x}", "Edited: {x}"]
+failed = ["没改成：{x}", "Couldn't edit: {x}"]
+
+[steps.tool."exec.run"]
+args = ["command"]
+running = ["正在跑命令：{x}", "Running: {x}"]
+done = ["跑了命令：{x}", "Ran: {x}"]
+failed = ["命令没跑成：{x}", "Command failed: {x}"]
+
+[steps.tool."phone.use"]
+args = ["task", "goal", "reply"]
+running = ["正在操作手机：{x}", "Using the phone: {x}"]
+done = ["操作了手机：{x}", "Used the phone: {x}"]
+failed = ["手机上没做成：{x}", "Phone task didn't work: {x}"]
+
+[steps.tool.browser]
+args = ["task", "url"]
+running = ["正在用云电脑：{x}", "Using the cloud computer: {x}"]
+done = ["用了云电脑：{x}", "Used the cloud computer: {x}"]
+failed = ["云电脑上没做成：{x}", "Cloud computer task didn't work: {x}"]
+
+[steps.tool.memory]
+args = ["query", "key"]
+running = ["正在翻记忆：{x}", "Checking memory: {x}"]
+done = ["翻了记忆：{x}", "Checked memory: {x}"]
+failed = ["没翻成记忆：{x}", "Couldn't check memory: {x}"]
+
+[steps.tool.date]
+args = ["text"]
+running = ["正在核对日期：{x}", "Checking the date: {x}"]
+done = ["核对了日期：{x}", "Checked the date: {x}"]
+failed = ["没核对成日期：{x}", "Couldn't check the date: {x}"]
+
+[steps.tool.subagent]
+args = ["task", "title"]
+running = ["正在派人去做：{x}", "Handing off: {x}"]
+done = ["派人去做了：{x}", "Handed off: {x}"]
+failed = ["没派出去：{x}", "Couldn't hand off: {x}"]
+
+[steps.tool.artifact]
+args = ["title", "@name"]
+running = ["正在做文件：{x}", "Making a file: {x}"]
+done = ["做了文件：{x}", "Made a file: {x}"]
+failed = ["文件没做成：{x}", "Couldn't make the file: {x}"]
+
+[steps.tool."device.invoke"]
+args = ["@device", "command"]
+running = ["正在操作设备：{x}", "Using a device: {x}"]
+done = ["操作了设备：{x}", "Used a device: {x}"]
+failed = ["设备上没做成：{x}", "Device action didn't work: {x}"]
+
+[steps.tool.computer]
+args = ["text"]
+running = ["正在操作电脑：{x}", "Using the computer: {x}"]
+done = ["操作了电脑：{x}", "Used the computer: {x}"]
+failed = ["电脑上没做成：{x}", "Computer action didn't work: {x}"]
+
+# 定时任务的各动作分开说（D27）：列表 / 状态 / 运行记录 / 删 / 结束都不是「安排了定时任务」，
+# 更不能把内部动作名当成人话（`action` 不进 args：动作名是 list / runs 这种内部写法，屏幕上不能出现）。
+[steps.tool.cron]
+args = ["title"]
+running = ["正在安排定时任务：{x}", "Scheduling: {x}"]
+done = ["安排了定时任务：{x}", "Scheduled: {x}"]
+failed = ["定时任务没安排上：{x}", "Couldn't schedule: {x}"]
+
+[steps.tool."cron.list"]
+running = ["正在看你的定时任务", "Checking your scheduled tasks"]
+done = ["看了你的定时任务", "Checked your scheduled tasks"]
+failed = ["定时任务没看到", "Couldn't read your scheduled tasks"]
+
+[steps.tool."cron.update"]
+args = ["title"]
+running = ["正在调整定时任务：{x}", "Updating the schedule: {x}"]
+done = ["调整了定时任务：{x}", "Updated the schedule: {x}"]
+failed = ["定时任务没调成：{x}", "Couldn't update the schedule: {x}"]
+
+[steps.tool."cron.view"]
+running = ["正在看这个定时任务", "Checking a scheduled task"]
+done = ["看了这个定时任务", "Checked a scheduled task"]
+failed = ["这个定时任务没看到", "Couldn't read that scheduled task"]
+
+[steps.tool."cron.runs"]
+running = ["正在看运行记录", "Checking the run history"]
+done = ["看了运行记录", "Checked the run history"]
+failed = ["运行记录没看到", "Couldn't read the run history"]
+
+[steps.tool."cron.status"]
+running = ["正在看调度状态", "Checking the scheduler"]
+done = ["看了调度状态", "Checked the scheduler"]
+failed = ["调度状态没看到", "Couldn't read the scheduler"]
+
+[steps.tool."cron.run"]
+running = ["正在让它现在跑一次", "Running it now"]
+done = ["让它现在跑了一次", "Ran it now"]
+failed = ["没能让它跑", "Couldn't run it now"]
+
+[steps.tool."cron.remove"]
+running = ["正在删定时任务", "Deleting the scheduled task"]
+done = ["删了定时任务", "Deleted the scheduled task"]
+failed = ["定时任务没删掉", "Couldn't delete the scheduled task"]
+
+[steps.tool."cron.finish"]
+running = ["正在收尾这次跟踪", "Finishing this follow-up"]
+done = ["结束了这次跟踪", "Ended this follow-up"]
+failed = ["这次跟踪没能收尾", "Couldn't finish this follow-up"]
+
+# 发消息、发邮件：按 action 分开说；{x} 是收件人
+[steps.tool."message.use.send"]
+args = ["to", "recipient_display"]
+running = ["正在发消息给：{x}", "Sending a message to: {x}"]
+done = ["发了消息给：{x}", "Sent a message to: {x}"]
+failed = ["没发出去：{x}", "Message not sent: {x}"]
+
+[steps.tool."message.use.draft"]
+args = ["to", "recipient_display"]
+running = ["正在起草消息：{x}", "Drafting a message: {x}"]
+done = ["起草了消息：{x}", "Drafted a message: {x}"]
+failed = ["消息没起草成：{x}", "Couldn't draft the message: {x}"]
+
+[steps.tool."mail.use.send"]
+args = ["to", "subject"]
+running = ["正在发邮件给：{x}", "Emailing: {x}"]
+done = ["发了邮件给：{x}", "Emailed: {x}"]
+failed = ["邮件没发出去：{x}", "Email not sent: {x}"]
+
+# 没有专门模板的工具，按组给个人话名
+[steps.names]
+skill_search = ["找技能", "skills"]
+connector_search = ["找连接器", "connectors"]
+tool_search = ["加载工具", "tools"]
+chat = ["翻聊天记录", "chat history"]
+goal = ["目标", "goals"]
+idea = ["点子", "ideas"]
+feed = ["动态", "feed"]
+widget = ["卡片", "cards"]
+comm = ["会话间消息", "cross-chat messages"]
+setup = ["配置", "setup"]
+workflow = ["工作流", "workflows"]
+context = ["查看上下文", "context"]
+device = ["设备", "devices"]
+permissions = ["权限", "permissions"]
+tracking = ["跟踪", "tracking"]
+message = ["消息", "messages"]
+mail = ["邮件", "email"]
+calendar = ["日历", "calendar"]
+contacts = ["联系人", "contacts"]
+groups = ["群", "groups"]
+clipboard = ["剪贴板", "clipboard"]
+date = ["日期", "dates"]
+avatar = ["头像", "avatar"]
+brief = ["简报", "brief"]
+feedback = ["反馈", "feedback"]
+forget = ["忘掉记忆", "forgetting memory"]
+hooks = ["自动规则", "automation rules"]
+proactivity = ["主动提醒", "proactive reminders"]
+todo = ["待办", "to-dos"]
+trash = ["回收站", "trash"]
+skill_install = ["装技能", "installing a skill"]
+nothing_to_do = ["确认没别的要做", "checking nothing else is needed"]
+mcp = ["外部工具", "an external tool"]
+phone = ["手机", "the phone"]
+exec = ["命令", "commands"]
+file = ["文件", "files"]
+web_fetch = ["网页", "web pages"]

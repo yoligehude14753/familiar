@@ -1,0 +1,405 @@
+{
+  "catalog_id": "scope-xiaolin-video",
+  "run_id": "insrun_11ab7d6de120",
+  "session_id": "ses_30dae03630d7",
+  "status": "succeeded",
+  "error": "产物已生成，尚未按 fixture.acceptance 验收",
+  "outputs": [
+    {
+      "artifact_id": "art_0bb4b96bf4b9",
+      "title": "f 1.5",
+      "kind": "png",
+      "created_at": 1793803161598,
+      "file": {
+        "name": "f_1.5.png",
+        "ext": "png",
+        "mime": "image/png",
+        "size": 252169,
+        "mtime": 1793803117119,
+        "url": "/v1/artifacts/art_0bb4b96bf4b9/file",
+        "viewer": "image"
+      }
+    },
+    {
+      "artifact_id": "art_25189ce3a109",
+      "title": "f 6",
+      "kind": "png",
+      "created_at": 1793803161604,
+      "file": {
+        "name": "f_6.png",
+        "ext": "png",
+        "mime": "image/png",
+        "size": 201040,
+        "mtime": 1793803117246,
+        "url": "/v1/artifacts/art_25189ce3a109/file",
+        "viewer": "image"
+      }
+    },
+    {
+      "artifact_id": "art_0286e0031920",
+      "title": "f 9",
+      "kind": "png",
+      "created_at": 1793803161604,
+      "file": {
+        "name": "f_9.png",
+        "ext": "png",
+        "mime": "image/png",
+        "size": 204232,
+        "mtime": 1793803117326,
+        "url": "/v1/artifacts/art_0286e0031920/file",
+        "viewer": "image"
+      }
+    },
+    {
+      "artifact_id": "art_a59c1e6010a3",
+      "title": "f 12",
+      "kind": "png",
+      "created_at": 1793803161605,
+      "file": {
+        "name": "f_12.png",
+        "ext": "png",
+        "mime": "image/png",
+        "size": 504825,
+        "mtime": 1793803117482,
+        "url": "/v1/artifacts/art_a59c1e6010a3/file",
+        "viewer": "image"
+      }
+    },
+    {
+      "artifact_id": "art_cad864036043",
+      "title": "f 17",
+      "kind": "png",
+      "created_at": 1793803161606,
+      "file": {
+        "name": "f_17.png",
+        "ext": "png",
+        "mime": "image/png",
+        "size": 478225,
+        "mtime": 1793803117601,
+        "url": "/v1/artifacts/art_cad864036043/file",
+        "viewer": "image"
+      }
+    },
+    {
+      "artifact_id": "art_0c991d1c8f3b",
+      "title": "f 22",
+      "kind": "png",
+      "created_at": 1793803161606,
+      "file": {
+        "name": "f_22.png",
+        "ext": "png",
+        "mime": "image/png",
+        "size": 478256,
+        "mtime": 1793803117774,
+        "url": "/v1/artifacts/art_0c991d1c8f3b/file",
+        "viewer": "image"
+      }
+    },
+    {
+      "artifact_id": "art_c450d18f7cf5",
+      "title": "fact check",
+      "kind": "json",
+      "created_at": 1793803215489,
+      "file": {
+        "name": "fact-check.json",
+        "ext": "json",
+        "mime": "application/json",
+        "size": 70,
+        "mtime": 1793802111696,
+        "url": "/v1/artifacts/art_c450d18f7cf5/file",
+        "viewer": ""
+      }
+    },
+    {
+      "artifact_id": "art_09e4982e830e",
+      "title": "b02",
+      "kind": "wav",
+      "created_at": 1793803215492,
+      "file": {
+        "name": "b02.wav",
+        "ext": "wav",
+        "mime": "audio/wav",
+        "size": 606258,
+        "mtime": 1793802113702,
+        "url": "/v1/artifacts/art_09e4982e830e/file",
+        "viewer": ""
+      }
+    },
+    {
+      "artifact_id": "art_364c20c8c4e3",
+      "title": "b03",
+      "kind": "wav",
+      "created_at": 1793803215495,
+      "file": {
+        "name": "b03.wav",
+        "ext": "wav",
+        "mime": "audio/wav",
+        "size": 711398,
+        "mtime": 1793802116255,
+        "url": "/v1/artifacts/art_364c20c8c4e3/file",
+        "viewer": ""
+      }
+    },
+    {
+      "artifact_id": "art_7dac8076d88f",
+      "title": "b04",
+      "kind": "wav",
+      "created_at": 1793803215497,
+      "file": {
+        "name": "b04.wav",
+        "ext": "wav",
+        "mime": "audio/wav",
+        "size": 673230,
+        "mtime": 1793802118182,
+        "url": "/v1/artifacts/art_7dac8076d88f/file",
+        "viewer": ""
+      }
+    },
+    {
+      "artifact_id": "art_aaeb16ad82b2",
+      "title": "b05",
+      "kind": "wav",
+      "created_at": 1793803215500,
+      "file": {
+        "name": "b05.wav",
+        "ext": "wav",
+        "mime": "audio/wav",
+        "size": 312130,
+        "mtime": 1793802119499,
+        "url": "/v1/artifacts/art_aaeb16ad82b2/file",
+        "viewer": ""
+      }
+    },
+    {
+      "artifact_id": "art_ba92638a5820",
+      "title": "timings",
+      "kind": "json",
+      "created_at": 1793803215503,
+      "file": {
+        "name": "timings.json",
+        "ext": "json",
+        "mime": "application/json",
+        "size": 15503,
+        "mtime": 1793802119532,
+        "url": "/v1/artifacts/art_ba92638a5820/file",
+        "viewer": ""
+      }
+    },
+    {
+      "artifact_id": "art_3bcfe3fcd0f0",
+      "title": "title card",
+      "kind": "png",
+      "created_at": 1793803215507,
+      "file": {
+        "name": "title_card.png",
+        "ext": "png",
+        "mime": "image/png",
+        "size": 48285,
+        "mtime": 1793802119538,
+        "url": "/v1/artifacts/art_3bcfe3fcd0f0/file",
+        "viewer": "image"
+      }
+    },
+    {
+      "artifact_id": "art_5273e1774e8c",
+      "title": "anchor",
+      "kind": "png",
+      "created_at": 1793803215509,
+      "file": {
+        "name": "anchor.png",
+        "ext": "png",
+        "mime": "image/png",
+        "size": 9537,
+        "mtime": 1793802119539,
+        "url": "/v1/artifacts/art_5273e1774e8c/file",
+        "viewer": "image"
+      }
+    },
+    {
+      "artifact_id": "art_2562d6f9dbdf",
+      "title": "b02",
+      "kind": "wav",
+      "created_at": 1793803215509,
+      "file": {
+        "name": "b02.wav",
+        "ext": "wav",
+        "mime": "audio/wav",
+        "size": 606258,
+        "mtime": 1793802119566,
+        "url": "/v1/artifacts/art_2562d6f9dbdf/file",
+        "viewer": ""
+      }
+    },
+    {
+      "artifact_id": "art_a63671041362",
+      "title": "b03",
+      "kind": "wav",
+      "created_at": 1793803215510,
+      "file": {
+        "name": "b03.wav",
+        "ext": "wav",
+        "mime": "audio/wav",
+        "size": 711398,
+        "mtime": 1793802119597,
+        "url": "/v1/artifacts/art_a63671041362/file",
+        "viewer": ""
+      }
+    },
+    {
+      "artifact_id": "art_9405dd4fa24a",
+      "title": "b04",
+      "kind": "wav",
+      "created_at": 1793803215517,
+      "file": {
+        "name": "b04.wav",
+        "ext": "wav",
+        "mime": "audio/wav",
+        "size": 673230,
+        "mtime": 1793802119628,
+        "url": "/v1/artifacts/art_9405dd4fa24a/file",
+        "viewer": ""
+      }
+    },
+    {
+      "artifact_id": "art_f811fd81422a",
+      "title": "b05",
+      "kind": "wav",
+      "created_at": 1793803215517,
+      "file": {
+        "name": "b05.wav",
+        "ext": "wav",
+        "mime": "audio/wav",
+        "size": 312130,
+        "mtime": 1793802119657,
+        "url": "/v1/artifacts/art_f811fd81422a/file",
+        "viewer": ""
+      }
+    },
+    {
+      "artifact_id": "art_3826f6647c80",
+      "title": "build timeline",
+      "kind": "log",
+      "created_at": 1793803215518,
+      "file": {
+        "name": "build_timeline.log",
+        "ext": "log",
+        "mime": "text/plain",
+        "size": 75,
+        "mtime": 1793802119691,
+        "url": "/v1/artifacts/art_3826f6647c80/file",
+        "viewer": ""
+      }
+    },
+    {
+      "artifact_id": "art_9d35e138270e",
+      "title": "timeline",
+      "kind": "json",
+      "created_at": 1793803215518,
+      "file": {
+        "name": "timeline.json",
+        "ext": "json",
+        "mime": "application/json",
+        "size": 4722,
+        "mtime": 1793802119691,
+        "url": "/v1/artifacts/art_9d35e138270e/file",
+        "viewer": ""
+      }
+    },
+    {
+      "artifact_id": "art_c5f33b0572e3",
+      "title": "package lock",
+      "kind": "json",
+      "created_at": 1793803215518,
+      "file": {
+        "name": "package-lock.json",
+        "ext": "json",
+        "mime": "application/json",
+        "size": 105055,
+        "mtime": 1793802986136,
+        "url": "/v1/artifacts/art_c5f33b0572e3/file",
+        "viewer": ""
+      }
+    },
+    {
+      "artifact_id": "art_c15a61e5eb72",
+      "title": "npm install",
+      "kind": "log",
+      "created_at": 1793803215518,
+      "file": {
+        "name": "npm-install.log",
+        "ext": "log",
+        "mime": "text/plain",
+        "size": 236,
+        "mtime": 1793802986243,
+        "url": "/v1/artifacts/art_c15a61e5eb72/file",
+        "viewer": ""
+      }
+    },
+    {
+      "artifact_id": "art_fc1cd3786583",
+      "title": "episode",
+      "kind": "mp4",
+      "created_at": 1793803215519,
+      "file": {
+        "name": "episode.mp4",
+        "ext": "mp4",
+        "mime": "video/mp4",
+        "size": 6386371,
+        "mtime": 1793803047004,
+        "url": "/v1/artifacts/art_fc1cd3786583/file",
+        "viewer": ""
+      }
+    },
+    {
+      "artifact_id": "art_4873111799af",
+      "title": "render",
+      "kind": "log",
+      "created_at": 1793803215519,
+      "file": {
+        "name": "render.log",
+        "ext": "log",
+        "mime": "text/plain",
+        "size": 34566,
+        "mtime": 1793803047279,
+        "url": "/v1/artifacts/art_4873111799af/file",
+        "viewer": ""
+      }
+    },
+    {
+      "artifact_id": "art_b56c0d9b414e",
+      "title": "report",
+      "kind": "json",
+      "created_at": 1793803215519,
+      "file": {
+        "name": "report.json",
+        "ext": "json",
+        "mime": "application/json",
+        "size": 898,
+        "mtime": 1793803047480,
+        "url": "/v1/artifacts/art_b56c0d9b414e/file",
+        "viewer": ""
+      }
+    }
+  ],
+  "elapsed_seconds": 1332,
+  "recorded_at": "2026-11-04T22:40:18+0800",
+  "recording_kind": "actual_run",
+  "video": "demo.mp4",
+  "model": [
+    "qwen3.8-flash-next-gyro-gyro-s"
+  ],
+  "gif": "demo.gif",
+  "poster": "poster.png",
+  "edit": {
+    "segments_seconds": [
+      [
+        0.0,
+        1336.0
+      ]
+    ],
+    "kept_seconds": 1336.0,
+    "gif_speedup": 267.2,
+    "gif_bytes": 597511,
+    "edit": "只剪掉模型处理中的静止等待段，画面未改动"
+  }
+}

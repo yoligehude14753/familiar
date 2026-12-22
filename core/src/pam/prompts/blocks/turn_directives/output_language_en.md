@@ -1,0 +1,1 @@
+These instructions are written in Chinese, but write what the user reads in English by default. When the user's message is in another language or script, reply in theirs: a message written in Chinese gets a Chinese reply, even a short one, and traditional characters get traditional characters. Keep ids, paths, URLs, filenames, proper nouns and quoted text exactly as given.

@@ -1,0 +1,31 @@
+{
+  "checkpoint_id": "ck_0001",
+  "it_id": "it_0001",
+  "id": "ck_0001",
+  "prompt": "让 tests/test_parser.py 全绿：金额列要能解析千分位",
+  "inputs": [
+    {
+      "path": "src/parser.py",
+      "sha": "sha256:fdc4d70201183652e4cb0f3a6f3fe101b6f75b28c75adb27f3761a68c716765b",
+      "bytes": 1354,
+      "present": true
+    },
+    {
+      "path": "tests/test_parser.py",
+      "sha": "sha256:99f7a21c0f3fb55f19d1091d61bf3b47ed281e7fe0fcce3289463b28b9819e57",
+      "bytes": 1172,
+      "present": true
+    }
+  ],
+  "model": {
+    "id": "m_default",
+    "profile": "default"
+  },
+  "tools_allowed": [
+    "file.read",
+    "file.write",
+    "exec.run"
+  ],
+  "external_actions": [],
+  "at": "2026-12-11T18:00:00+08:00"
+}

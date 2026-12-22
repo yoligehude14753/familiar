@@ -1,0 +1,37 @@
+{
+  "id": "scene-local-015",
+  "public_approved_assets": [],
+  "copied_source_assets": [],
+  "historical_media": [
+    {
+      "source_ref": "matrix_smoke_private",
+      "kind": "mp4",
+      "source_sha256_from_research": "35ce88abe693a3382d176633c40ddd6efc9ed5634d6fb610f712e724af34a795",
+      "purpose": "historical deployment clue only",
+      "permission": "private",
+      "redistribution_license": "unknown",
+      "redaction": "not_performed",
+      "public_status": "prohibited_until_permission_review",
+      "copied": false,
+      "benchmark_evidence": false
+    },
+    {
+      "source_ref": "matrix_contact_sheet_private",
+      "kind": "png",
+      "purpose": "historical research clue only",
+      "permission": "private",
+      "redistribution_license": "unknown",
+      "redaction": "not_performed",
+      "public_status": "prohibited_until_permission_review",
+      "copied": false,
+      "benchmark_evidence": false
+    }
+  ],
+  "authored_package_material": {
+    "purpose": "method implementation, documentation and synthetic unit boundary tests",
+    "third_party_material_embedded": false,
+    "public_status": "pending_review",
+    "demo_fixture": false
+  },
+  "gif": {"status": "missing", "path": null, "reason": "No accepted Familiar run to record."}
+}

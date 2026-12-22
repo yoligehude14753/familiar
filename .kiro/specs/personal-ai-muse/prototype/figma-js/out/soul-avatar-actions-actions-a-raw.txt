@@ -1,0 +1,2 @@
+{"isError":false,"saved":[],"structured":null}
+{"ok":true,"frame":"270:2099","name":"soul-avatar/avatar/actions 1/2","actions":["nod","wave","bounce","tilt","look_away","sparkle","type","sleep","hop","wink"],"shots":[{"id":"270:2099","name":"soul-avatar/avatar/actions 1/2","children":101,"texts":62}]}

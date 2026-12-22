@@ -1,0 +1,7 @@
+react-ui/Android · 中文 · 长按 Puse 的消息	/tmp/pam-figma-shots/react-ui/Android_·_中文_·_长按_Puse_的消息.png
+react-ui/Android · 中文 · 长按自己的消息	/tmp/pam-figma-shots/react-ui/Android_·_中文_·_长按自己的消息.png
+react-ui/Android · 中文 · 长按长消息（上方放不下）	/tmp/pam-figma-shots/react-ui/Android_·_中文_·_长按长消息_上方放不下_.png
+react-ui/Android · 中文 · 完整心情选择器	/tmp/pam-figma-shots/react-ui/Android_·_中文_·_完整心情选择器.png
+react-ui/Android · 中文 · 心情徽标与引用回复	/tmp/pam-figma-shots/react-ui/Android_·_中文_·_心情徽标与引用回复.png
+react-ui/Android · English · 长按 Puse 的消息	/tmp/pam-figma-shots/react-ui/Android_·_English_·_长按_Puse_的消息.png
+react-ui/Android · English · 心情徽标与引用回复	/tmp/pam-figma-shots/react-ui/Android_·_English_·_心情徽标与引用回复.png

@@ -1,0 +1,27 @@
+{
+  "catalog_id": "b-066",
+  "run_id": "insrun_e83173b4146e",
+  "session_id": "ses_d3586aba4289",
+  "recorded_at": "2026-11-06T08:20:37+00:00",
+  "recording_kind": "actual_run",
+  "source": "Familiar web chat page of this run's session, recorded after the run finished",
+  "edit": "完整会话页从任务说明滚到产物卡片，未剪辑内容；GIF 等比加速到 6 秒，首帧为结果画面",
+  "bytes": {
+    "demo.mp4": 1307394,
+    "demo.gif": 1269050,
+    "poster.png": 362754,
+    "icon.gif": 88368
+  },
+  "sha256": {
+    "demo.mp4": "dec9416c2dcd1b6d4bf5b871c80f3efa1e77c86f3b040e4922409a84dc3edefe",
+    "demo.gif": "2785bdc5ffa8854e26c31d4a0123b21b05ea6711d00a0feb55e57c96cd68371d",
+    "poster.png": "e805515cafb4543b6495f7c138f7a3447c6cd85bfa6d79661fd5d9eb03e3b657",
+    "icon.gif": "9b6caf31d406ca31214fa09d1b8e8472f08270ae184b8829913c7423645c2ac2"
+  },
+  "poster_derivation": {
+    "source": "demo.mp4",
+    "timestamp_s": 5,
+    "command": "ffmpeg -y -loglevel error -ss 5 -i demo.mp4 -frames:v 1 poster.png",
+    "note": "2026-11-09 原海报与清单哈希不符，从已校验视频第 5 秒重新提取；未重新录制。"
+  }
+}

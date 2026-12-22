@@ -1,0 +1,92 @@
+{
+  "schema": "pam-independent-review/v1",
+  "id": "a-292",
+  "reviewed_at": "2026-11-04",
+  "status": "blocked",
+  "identity": {
+    "frozen_name": "章节学习教练",
+    "package_name": "章节学习教练",
+    "frozen_one_job": "将一章内容做成讲解、自测和反馈材料",
+    "assessment": "ID、中文名称及单一工作与 phase1-skill-contracts.json 相符。SKILL.md 的索引、可追溯讲解、练习验算和反馈方法对任意用户所给章节表述，没有发现固定题目答案或案例专用代码。"
+  },
+  "confirmed_correction": {
+    "file": "references/work-contract.md",
+    "change": "将自测页、错题练习及记忆卡改为完整任务的交付要求；加入难度输入，并注明缺失且会改变教学内容时先询问。",
+    "reason": "原文把自测页和记忆卡限制为用户要求时才提供，与冻结交付清单不一致。"
+  },
+  "contract_gaps": [
+    {
+      "item": "冻结 package_contents 所列 adapters/或scripts/执行入口",
+      "result": "未提供；包内无业务代码。",
+      "impact": "通用执行入口、路径/模型配置和样例解耦没有实现或验证；Familiar 路由未接入。",
+      "status": "blocked"
+    },
+    {
+      "item": "固定 demo 的任务输出与对应 expected/check",
+      "result": "只有预期交付类别和验收说明，无本版运行产物或可执行检查。",
+      "impact": "不能据此认定业务任务或验收完成。",
+      "status": "blocked"
+    }
+  ],
+  "source_and_fixture_review": {
+    "primary_inputs": [
+      {
+        "path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-chapter-tutor-quiz/materials/inventory-costing-notes.md",
+        "sha256": "9bc12b9c9d1a0123a96cfbf73289a82b1998d6819aee5caee0c8609c78b08f7f",
+        "sha256_match": true,
+        "provenance": "provenance.md:5 声明自制、虚构且可对外。"
+      },
+      {
+        "path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-chapter-tutor-quiz/materials/learner-note.md",
+        "sha256": "2f1d0b75c2b05d5bddbbd8923364267b5bb615fb5159d45f040819ad19779c48",
+        "sha256_match": true,
+        "provenance": "provenance.md:6 声明人物及企业虚构、自制且可对外。"
+      },
+      {
+        "path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-chapter-tutor-quiz/materials/store-water-ledger.xlsx",
+        "sha256": "fdb6e8b29d2e0e26d699188bd547671a736a99db58177a17d190a870b93cd5b7",
+        "sha256_match": true,
+        "provenance": "provenance.md:7 声明自制且可对外。轻量读取确认 XLSX 可打开且有 1 张表；未检查教学计算正确性。"
+      }
+    ],
+    "license_boundary": "对外可用依据是来源项目 provenance.md 的自我声明及冻结契约记录；本审查核对了路径、声明和哈希，不构成独立法律鉴定或对文件全部内容的隐私审计。答案键和生成脚本在来源记录中标为内部；包未复制这些文件。",
+    "generalization": {
+      "status": "blocked_not_run",
+      "permission": "unknown",
+      "files_identified_by_hash": true,
+      "files": ["learner-info.md", "motion-notes.md", "prompt.md"],
+      "result": "仅核对登记哈希；未读取执行、复制或传给模型。没有许可，不作泛化通过结论。"
+    }
+  },
+  "media": {
+    "gif": null,
+    "run_id": null,
+    "run_enabled": false,
+    "show_enabled": false,
+    "assessment": "历史 GIF 未确认连续真实运行来源、当前版本对应关系及公开授权；没有可展示媒体。"
+  },
+  "checks": [
+    {
+      "command": "python3 -I -c 'import sys,json,hashlib; from pathlib import Path; r=Path(\"~/Documents/personal-ai-muse/.claude/worktrees/charming-rosalind-b02b2c/core\"); sys.path.insert(0,str(r/\"src\")); from pam.skills import Skills; from pam import yamlish; sid=\"a-292\"; p=r/\"catalog/inspiration\"/sid; probs=Skills.validate(yamlish.loads((p/\"skill.yaml\").read_text()),(p/\"SKILL.md\").read_text()); docs=[json.loads(f.read_text()) for f in p.rglob(\"*.json\")]; inputs=json.loads((p/\"catalog.json\").read_text())[\"fixture\"][\"inputs\"]; hashes=[hashlib.sha256(Path(x[\"path\"]).read_bytes()).hexdigest()==x[\"sha256\"] for x in inputs]; print(json.dumps({\"id\":sid,\"problems\":probs,\"json_parsed\":len(docs),\"input_hashes_match\":hashes})); assert not probs and all(hashes)'",
+      "result": "pass",
+      "output": "problems=[]; json_parsed=4; input_hashes_match=[true,true,true]"
+    },
+    {
+      "command": "python3 -I -c 'import openpyxl,json; p=\"~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-chapter-tutor-quiz/materials/store-water-ledger.xlsx\"; w=openpyxl.load_workbook(p,read_only=True,data_only=False); print(json.dumps({\"sheets\":w.sheetnames,\"rows\":[s.max_row for s in w.worksheets]},ensure_ascii=False)); w.close()'",
+      "result": "pass",
+      "output": "sheet 10月收发记录; 12 rows. Structure check only; no lesson output or calculation verification."
+    },
+    {
+      "command": "python3 -I -c 'import json,hashlib; from pathlib import Path; root=Path(\"~/Documents/pam-wt-inspiration/inspiration/catalog/demos\"); ids={\"a-292\":root/\"b2-chapter-tutor-quiz/generalize/input\",\"a-222\":root/\"sc-idea-to-spec/generalize/input\",\"a-225\":root/\"sc-weekly-report/generalize/input\"}; base=Path(\"~/Documents/personal-ai-muse/.claude/worktrees/charming-rosalind-b02b2c/core/catalog/inspiration\");\nfor sid,d in ids.items():\n g=json.loads((base/sid/\"references/generalization.json\").read_text()); rows=[]\n for item in g[\"files\"]:\n  p=d/item[\"name\"]; digest=hashlib.sha256(p.read_bytes()).hexdigest() if p.is_file() else None; rows.append({\"file\":str(p),\"exists\":p.is_file(),\"sha256_matches\":digest==item[\"sha256\"],\"sha256\":digest})\n print(json.dumps({\"id\":sid,\"permission\":g[\"permission\"],\"candidate_files\":rows},ensure_ascii=False)); assert all(x[\"exists\"] and x[\"sha256_matches\"] for x in rows)'",
+      "result": "pass",
+      "output": "All 3 registered generalization files exist and match their recorded SHA-256; permission remains unknown; files were not executed."
+    }
+  ],
+  "not_verified": [
+    "Current-version chapter lesson, examples, quiz, feedback and memory-card task execution.",
+    "Answer correctness against a complete independent key and any claimed learning effect.",
+    "Familiar agent routing, cross-platform integration, or a Familiar run_id.",
+    "Generalization on the second input set; permission is unknown.",
+    "Historical recording continuity, version match, public license, or any current GIF."
+  ]
+}

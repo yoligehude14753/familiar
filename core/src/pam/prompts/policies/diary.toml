@@ -1,0 +1,22 @@
+# 日记（docs/design/diary.md）：Familiar 每天写给用户看的一篇短日记。数字都从这里读，提示词里的由它渲染；改覆盖文件，下一篇就生效。
+[text]                    # 中文实例；长度按显示宽度算（汉字 1、字母数字 0.5）
+title_max_chars = 12      # 告诉模型的标题上限
+body_min_chars = 100      # 告诉模型的正文范围
+body_max_chars = 200
+body_max_sentences = 4
+title_cut_chars = 18      # 程序兜底：模型数不准字数，留一点余量；超过这个才在句子、分句、词的边界收短
+body_cut_chars = 300
+summary_chars = 40        # 列表卡片上的一句（diaries.* 的 summary）：取正文开头放得下的整句，出口现算；0 = 不给，由界面自己取
+
+[text.en]                 # 英文实例；按字符算
+title_max_chars = 40
+body_min_chars = 300
+body_max_chars = 600
+body_max_sentences = 4
+title_cut_chars = 60
+body_cut_chars = 900
+summary_chars = 120
+
+[input]
+# 日记只读这些会话里他本人和 Familiar 说的话。定时任务、目标推进、子 agent、工作流的会话里「用户」一栏是程序给的任务说明，不算他说的
+session_kinds = ["main", "side"]

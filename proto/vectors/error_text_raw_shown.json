@@ -1,0 +1,16 @@
+{
+  "rule": "error_text_raw_shown",
+  "contract": "WebSocket 帧（JSON，一帧一个对象）· 错误码",
+  "cases": [
+    {"name": "backup_failed 带原话：照显示原话", "input": {"code": "backup_failed", "raw": "备份没做成，什么都没动。"}, "expect": "raw"},
+    {"name": "rolled_back 带原话：照显示原话", "input": {"code": "rolled_back", "raw": "已回到恢复之前的样子。"}, "expect": "raw"},
+    {"name": "text_too_long 带原话：照显示原话", "input": {"code": "text_too_long", "raw": "这条消息太长了（200018 字，最多 60000 字）"}, "expect": "raw"},
+    {"name": "disk_full 带原话：照显示原话", "input": {"code": "disk_full", "raw": "磁盘空间不够导出"}, "expect": "raw"},
+    {"name": "internal 带原话：照显示原话", "input": {"code": "internal", "raw": "出了点问题，请稍后再试"}, "expect": "raw"},
+    {"name": "backup_failed 没给原话：用页面文案", "input": {"code": "backup_failed", "raw": ""}, "expect": "page"},
+    {"name": "not_deletable：不显示原话", "input": {"code": "not_deletable", "raw": "Traceback ..."}, "expect": "page"},
+    {"name": "confirm_mismatch：不显示原话", "input": {"code": "confirm_mismatch", "raw": "输入的名称和这台服务器的名称不一致"}, "expect": "page"},
+    {"name": "busy：不显示原话", "input": {"code": "busy", "raw": "session sess_1 locked"}, "expect": "page"},
+    {"name": "不认识的码：不显示原话", "input": {"code": "weird_new_code", "raw": "{\"x\":1}"}, "expect": "page"}
+  ]
+}

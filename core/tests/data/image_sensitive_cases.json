@@ -1,0 +1,180 @@
+{
+ "_about": "读图敏感判定的共用正反例：Core ingest/images.py 的 sensitive（入库把关）和 Android node/ImageSensitive.kt（端上不传）两边测试都读这一份，以 Core 为准，改判法时两边一起过。hit = 整张图不读（why 是类别）；core_only_hit = 只有 Core 拦（成人内容词表不放在端上，端上照常传、Core 入库时拦）；quiet = 照常读。",
+ "hit": [
+  {
+   "text": "【招商银行】您的验证码是 482913，5 分钟内有效",
+   "why": "otp"
+  },
+  {
+   "text": "482913 是你的验证码",
+   "why": "otp"
+  },
+  {
+   "text": "Your verification code: 77120",
+   "why": "otp"
+  },
+  {
+   "text": "校验码：3391",
+   "why": "otp"
+  },
+  {
+   "text": "动态码 12345678",
+   "why": "otp"
+  },
+  {
+   "text": "Use OTP 4821 to log in",
+   "why": "otp"
+  },
+  {
+   "text": "登录验证码\n847291\n请勿告诉他人",
+   "why": "otp"
+  },
+  {
+   "text": "Your verification code is 123456",
+   "why": "otp"
+  },
+  {
+   "text": "482913 is your Google verification code",
+   "why": "otp"
+  },
+  {
+   "text": "动态码 123 456",
+   "why": "otp"
+  },
+  {
+   "text": "验证码：４８２９１３",
+   "why": "otp"
+  },
+  {
+   "text": "482913　是你的验证码",
+   "why": "otp"
+  },
+  {
+   "text": "付款码\n向商家付款\n每 60 秒自动更新",
+   "why": "payment_code"
+  },
+  {
+   "text": "二维码收款\n收款码",
+   "why": "payment_code"
+  },
+  {
+   "text": "扫一扫付款",
+   "why": "payment_code"
+  },
+  {
+   "text": "Show this Payment Code to the cashier",
+   "why": "payment_code"
+  },
+  {
+   "text": "中华人民共和国\n居民身份证\n签发机关 某某公安局",
+   "why": "id_doc"
+  },
+  {
+   "text": "公民身份号码",
+   "why": "id_doc"
+  },
+  {
+   "text": "护照号 / Passport No. E12345678",
+   "why": "id_doc"
+  },
+  {
+   "text": "中华人民共和国机动车驾驶证",
+   "why": "id_doc"
+  },
+  {
+   "text": "姓名 张三 11010519491231002X",
+   "why": "id_doc"
+  },
+  {
+   "text": "11010519491231002x",
+   "why": "id_doc"
+  },
+  {
+   "text": "身份号码 １１０１０５１９４９１２３１００２X",
+   "why": "id_doc"
+  },
+  {
+   "text": "4539 1488 0343 6467",
+   "why": "bank_card"
+  },
+  {
+   "text": "卡号 6222 0212 3456 7890 128",
+   "why": "bank_card"
+  },
+  {
+   "text": "银行卡\n4539148803436467",
+   "why": "bank_card"
+  },
+  {
+   "text": "银行卡\n４５３９１４８８０３４３６４６７",
+   "why": "bank_card"
+  },
+  {
+   "text": "请抄写助记词并妥善保管",
+   "why": "secret"
+  },
+  {
+   "text": "导出私钥",
+   "why": "secret"
+  },
+  {
+   "text": "Secret Recovery Phrase",
+   "why": "secret"
+  },
+  {
+   "text": "-----BEGIN RSA PRIVATE KEY-----",
+   "why": "secret"
+  },
+  {
+   "text": "CVV 123",
+   "why": "secret"
+  },
+  {
+   "text": "有效期 12/29 CVV 123",
+   "why": "secret"
+  },
+  {
+   "text": "背面CVV 123",
+   "why": "secret"
+  },
+  {
+   "text": "CVV码 123",
+   "why": "secret"
+  },
+  {
+   "text": "CVC:123",
+   "why": "secret"
+  }
+ ],
+ "core_only_hit": [
+  {
+   "text": "某成人视频网站",
+   "why": "adult"
+  }
+ ],
+ "quiet": [
+  "验证码已发送，请注意查收",
+  "获取验证码 13800138000",
+  "验证码 123",
+  "验证码 123456789",
+  "验证码这个功能我们下周三上线，到时候一共 2048 人能用上",
+  "Hotpot 2024 新店开业",
+  "合计 ¥128.00  微信支付",
+  "已付款，等待商家发货",
+  "流水号 110105194912310021",
+  "编号 A11010519491231002X9",
+  "周六去机场记得带护照",
+  "驾驶证下个月到期，要去换",
+  "4539 1488 0343 6468",
+  "卡号 4539148803436468",
+  "订单编号 4539148803436467 已发货，预计明天送达",
+  "公钥已经加到服务器上了",
+  "记词本 App 推荐",
+  "忘记密码？点这里重置",
+  "周六下午 3 点 朝阳公园南门见",
+  "ModuleNotFoundError: No module named 'pam'",
+  "G87 北京南 08:00 — 成都东 15:48 二等座 05 车 12F",
+  "xCVV 1",
+  ""
+ ]
+}

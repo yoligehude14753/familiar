@@ -1,0 +1,50 @@
+{
+  "command": "python3 -I scripts/long_video.py --srt fixtures/lecture-window.srt --video fixtures/lecture-window.mp4 --selection fixtures/selection.json --min-seconds 5 --max-seconds 15 --cut --output-dir references/local-run",
+  "cwd": "core/catalog/inspiration/b-357",
+  "exit_code": 0,
+  "date": "2026-11-04",
+  "tools": {
+    "ffmpeg": "8.1.2 (/opt/homebrew/bin/ffmpeg)",
+    "python": "python3 -I"
+  },
+  "expected_independent": {
+    "rule": "start = cue3.start - PAD, end = cue4.end + PAD, PAD = 0.2 from source build.py",
+    "cue3_start": 7.058,
+    "cue4_end": 13.598,
+    "start": 6.858,
+    "end": 13.798,
+    "duration": 6.94,
+    "subtitle_offsets": [
+      [
+        0.2,
+        2.286
+      ],
+      [
+        2.586,
+        6.74
+      ]
+    ]
+  },
+  "actual": {
+    "start": 6.858,
+    "end": 13.798,
+    "duration": 6.94,
+    "clip_file_duration_ffprobe": 7.108984,
+    "clip_audio_duration": 6.947,
+    "match": true,
+    "note": "Stream copy keeps the source GOP. Video stream is 7.109s because the cut starts between keyframes (0.0 and 8.333) and the edit list hides the leading frames, audio is 6.947s."
+  },
+  "inputs": {
+    "fixtures/lecture-window.mp4": "3668ed10b965b8262a13ed8aa36acb8389c5ea3df57f29ea3e5c72b853706b09",
+    "fixtures/lecture-window.srt": "6a058e76e17a110fc3e296d387f3ab1ee3a0af180689cf123dd402dede249118",
+    "fixtures/selection.json": "6eda7c1a933c5d9b536bfdc0bfd4826e4aa2f0652d91375f4e81a81438b126b0",
+    "scripts/source_build.py": "d72c6ab5a79f5f6d11345428e8ea923794967801f10d13e38e2babb137eafee9"
+  },
+  "outputs": {
+    "references/local-run/clip-01.mp4": "366905c27952c154908b9a18caec7a2bf644ecd8bc64df97419018ac25dd9350",
+    "references/local-run/clip-01.srt": "10e01510ef347c1036bd1590f415dddf5be218e8dcd33f8b63b265705757fedf",
+    "references/local-run/clips.json": "8232cf13a9c3dc1982427e179fa8f98b86659af79227a14415628561498fcc0b",
+    "references/local-run/stdout.json": "ec394ccbc9a8bc7bf01fe5b33a284c194744a9ba6aac842c7e2dd376e1eb6bdb"
+  },
+  "familiar_run": false
+}

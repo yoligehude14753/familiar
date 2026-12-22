@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="join_incomplete">无效的加入链接。请在电脑上的 Familiar 里打开「设置 › 设备 › 添加手机或电脑」，重新扫码或复制完整链接。</string>
+    <string name="join_replace_link">换一条加入链接</string>
+    <string name="team_invite_incomplete">团队邀请链接不完整。请让邀请人重新发送完整链接。</string>
+    <string name="team_invite_pair_first">请先用邀请人所在的 Familiar 配对这台设备，再重新打开团队邀请链接。</string>
+</resources>

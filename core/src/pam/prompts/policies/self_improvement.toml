@@ -1,0 +1,101 @@
+# 后台自我改进（B:self-improvement）：夜间复盘 alignment、夜间学习 studying、安静时刻 quiet_moment 的可调参数。
+# 说明、改了会怎样、怎么回退：docs/design/self_improvement.md。规则编号 SI-* 见规格 specs/agent-self-improvement.md。
+# 代码在用处现取：design.policy("self_improvement").get("<键>", 默认值)；各作业的时刻在 config.toml [schedule]，不在这里。
+
+[observe]
+max_lookback_h = 168          # 水位线太旧时最多回看多少小时（SI-OBS-4）
+max_messages = 300            # 每次最多给写手多少条消息，超了取最新的
+msg_chars = 800               # 每条消息给写手的字数
+user_md_chars = 1500          # 给写手看的 USER.md 长度
+soul_md_chars = 800           # 给写手看的 SOUL.md 长度（只作参考）
+reaction_positive = ["👍", "❤️", "😂", "🎉", "🙏", "👏", "😍"]   # 用户给助理消息点的“认可”表情（SI-OBS-3）
+reaction_negative = ["👎", "😕", "🙄", "😒", "😡"]              # “不满”表情，进纠正候选
+reliance_patterns = ["谢谢", "太好了", "正是", "就是这个", "好用", "帮大忙", "perfect", "exactly", "thanks"]  # 依赖/认可（字面匹配）
+# SI-REF-4：写手没标 about_style 时，代码按这些正则片段判“说话方式类”条目（英文按整词）。只收说话方式本身，不收“表格格式”“地址列表”这类做事的内容
+style_words_zh = ["emoji", "表情符号", "语气", "口吻", "回复(太)?长", "说得?(太)?长", "简短", "篇幅", "啰嗦", "(用|加|放|发)(个)?(emoji|表情)", "称呼", "叫他", "热情", "客套", "寒暄", "说话方式"]
+style_words_en = ["tone", "emojis?", "concise", "verbose", "wordy", "terse", "enthusias\\w*", "pleasantries", "(reply|response|answer)s? length", "keep (it|replies|answers) short", "call (him|her|them|the user)", "address (him|her|them|the user) as"]
+
+[observe.correction_patterns]  # 正则片段，命中只是给写手的提示（SI-OBS-2）
+fact_zh = ["不对", "错了", "搞错", "理解错", "不是这样", "不是这个"]
+method_zh = ["别再", "不要再", "说过了", "你又", "没用"]
+style_zh = ["别用 ?emoji", "别加表情", "别那么热情", "别客套", "直接说结果", "直接说重点", "太腻了", "不用安慰我", "太长", "啰嗦", "说人话"]
+fact_en = ["wrong", "that's not", "not what I"]
+method_en = ["stop doing", "I said", "again\\?", "I already told you"]
+style_en = ["no emoji", "less emoji", "too long", "get to the point", "just the answer", "stop being so", "don't comfort me"]
+
+[reflect]
+durable_min_mentions = 2      # 同类要求窗口内出现几次才写成长期姿态（用户说了“以后”不受此限，SI-REF-5）
+max_items_per_section = 8     # 每节条数上限（SI-REF-7、SI-VER-1）
+item_chars = 120              # 单条字数上限
+dream_chars = 600             # dream 字数上限（SI-REF-8）
+tool_rounds = 3
+grow_tool_rounds = 2          # 成长步骤（旋钮、SOUL 增补）的工具轮
+grow_soul_chars = 2400        # 成长步骤看的 SOUL.md 长度
+grow_dup_sim = 0.6           # SOUL 增补和已有条目相似到这个程度就不加（算已经有了）
+superseded_sim = 0.8          # 取代说明的 previous 和 stale 条目相似到这个程度，算“证据失效删掉”（SI-VER-3）
+
+[verify]
+max_loss_fraction = 0.34      # 旧条目消失且取代说明没覆盖的比例上限，超了代码直接判 fail（SI-VER-2）
+max_chars = 6000              # 相处总结写入侧总长上限（形状检查用；注入侧上限在 memory.toml）
+tool_rounds = 2
+repair_tool_rounds = 2        # 唯一一次修复的工具轮
+repair_prev_chars = 6000      # 修复时给写手看的上一版长度
+kept_sim = 0.5                # 旧条目和新稿某条相似到这个程度算“还在”（SI-VER-2）
+
+[threads]
+evidence_keep = 10            # 每条修复线索最多留几条证据
+plan_tool_rounds = 2          # 修复计划和它的审查的工具轮
+
+[history]
+keep = 200                    # PROGRESSION_HISTORY 保留最近多少条（SI-PER-3）
+
+[studying]
+topics_enabled = true         # 可研究主题（C1'-4）：他有哪些值得研究的兴趣由模型读画像条目判断（steps/study_topics），不要求先建目标
+topic_dup_sim = 0.6           # 文件行和 claim 重合到这个程度算同一条（只给模型一次；和 hypothesis 重合的行不给）
+topic_units_shown = 8         # 研究员看到的主题相关画像条目条数
+topic_claims_max = 8          # 主题交 C1'-2 工作单时最多引用几条 claim（模型点到的条目和文本含主题名的，非 hypothesis、非 sensitive）
+leads_inject = true           # 验证过的线索进主聊天常驻上下文（SI-STU-9）
+leads_inject_chars = 800      # 线索注入长度上限
+title_max_chars_zh = 12       # 信标题中文字数上限（SI-STU-6）
+title_max_words_en = 5        # 信标题英文词数建议上限
+title_hard_words_en = 7       # 英文标题词数硬上限：超了进修复，修完还超就截
+letter_strip_emoji = true     # 信正文、标题、通知语里的 emoji 由代码去掉（Muse：信里任何地方都不放 emoji；提示已写，这里兜底）；默认按文字显示的符号（✓ ★ ♪）不动
+note_chars = 12000            # 写信时给写手的笔记长度
+push_letter_chars = 600         # 推送那一步看信的开头多少字
+push_button_chars = 8           # 卡上按钮的字数上限（写进提示）
+study_tool_rounds = 5
+leads_tool_rounds = 3         # 推断线索的工具轮
+verify_tool_rounds = 2        # 信和线索审查的工具轮
+chat_hours = 72               # 研究员看多少小时的主聊天
+chat_limit = 20
+chat_msg_chars = 300          # 给研究员、线索写手、线索审查的每条消息字数
+leads_chat_hours = 168
+leads_chat_limit = 40
+user_md_chars = 1200          # 研究员、写信看的 USER.md 长度
+memory_hits = 6               # 研究员拿到的相关记忆条数
+memory_hit_chars = 300        # 每条相关记忆的字数
+goal_updates = 8              # 研究员看的目标最近进展条数
+prior_files = 8               # 重复检查列出的旧笔记、旧简报（每类）个数
+prior_chars = 300             # 每个旧文件取开头多少字
+evidence_delta_chars = 300    # 写进目标时间线的“今天多知道了什么”长度
+audit_user_md_chars = 2000    # 审查信时给的 USER.md 长度
+audit_memory_md_chars = 4000  # 审查信时给的 MEMORY.md 长度
+audit_note_chars = 6000       # 审查信时给的学习笔记长度
+dismissed_keep = 50           # 被拒线索清单最多记几条
+leads_prev_chars = 3000       # 推断线索时给的上次线索长度
+
+[quiet]
+enabled = true                # 安静时刻（SI-QM-1..3）
+idle_min = 45                 # 主聊天最后一条消息后安静多少分钟
+min_user_turns = 8            # 自上次 quiet_moment 以来用户至少发了几条
+max_lessons = 2               # 每次最多追加几条教训
+dup_overlap = 0.6             # 和已有教训三元组重叠超过这个比例就算重复
+window_messages = 120         # 给模型看的这段对话最多几条
+msg_chars = 600
+agents_md_chars = 4000        # 给模型看的 AGENTS.md 长度
+tool_rounds = 2
+retry_s = 1800                # 模型没交出结果：这段对话不跳过（水位不动），隔这么久再重来
+# 安静时段：和主动推送用同一个（设置页「主动消息」的安静时段，学到作息时用学到的），见 proactive_settings.in_quiet；这里不另设
+
+[lessons]
+max_items = 30                # AGENTS.md「教训」超过这么多条，quiet_moment 不再追加，留给主聊天整理（SI-QM-4）

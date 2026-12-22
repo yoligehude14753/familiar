@@ -1,0 +1,8 @@
+name: rental_quote_comparator
+title: 租车比价助手
+description: 按已确认的城市、取还时间与车型筛选租车车辆并比较供应商报价；费用明细不完整时标出缺项，不预订、不支付。
+category: Travel and local plans
+include_in_prompt: false
+builtin: false
+ui_title_zh: 租车比价助手
+ui_summary_zh: 我按已确认的租还条件核对车辆与供应商报价，并标明费用缺项。

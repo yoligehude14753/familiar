@@ -1,0 +1,14 @@
+{
+  "id": "a-292",
+  "status": "blocked_not_run",
+  "candidate_root": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-chapter-tutor-quiz/generalize/input",
+  "files": [
+    {"name": "learner-info.md", "sha256": "7671af4b81dbcc81374638a1033635cba08328ef4fbc5e6ce755a76960420135"},
+    {"name": "motion-notes.md", "sha256": "773fe3cacd20d86ba14e11ffa169a7a36383554097a4af27fa2df89706b5403e"},
+    {"name": "prompt.md", "sha256": "c2a7e8bdc7ace3d67b9e3d819be4fc1a5bcea07aada09d528d9a931187755731"}
+  ],
+  "permission": "unknown",
+  "permission_basis": "No provenance or license file found directly under generalize. The primary provenance document identifies materials inputs but does not explicitly authorize this second set.",
+  "usage": "Hashed for identification only. Contents not copied, executed, or passed to a model.",
+  "missing": ["Explicit permission and public scope for second-set files", "Actual independent task execution and observable acceptance on both sets", "Familiar integration run"]
+}

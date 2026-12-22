@@ -1,0 +1,11 @@
+{
+  "id": "v-match-ledgers",
+  "one_job": "按可解释规则逐笔匹配两份账簿流水",
+  "inputs": ["invoices.csv", "bank-2026.csv", "terms.md"],
+  "parameters": {"date_days": 7, "amount_tolerance": "0.00", "review_ratio": "0.05", "currency": "CNY"},
+  "rules": ["memo invoice ID only when unique and amount compatible", "otherwise require unique payer + due date + exact amount for allocation", "a unique same-payer near-amount candidate within 5% and date window is pending review with zero allocation", "ambiguity is never force matched", "only bank income is considered in this fixture", "every output references 1-based source CSV row"],
+  "outputs": ["reconciliation.json", "matches.csv"],
+  "acceptance": ["allocation does not exceed bank income", "allocated plus unallocated income equals bank income", "per-invoice allocations plus outstanding balances equal invoice total", "ambiguous candidates remain unresolved"],
+  "scope_limit": "Fictional receivables fixture, not a general two-sided GL reconciliation or accounts payable workflow",
+  "licenses": {"materials": "Input provenance declares self-authored fictional material and public use allowed. It does not license the original scripts or media.", "adapter_source_code": "This package adapter is independently authored and copies no third-party source. No SPDX license has been assigned; release licensing remains unresolved.", "historical_method_source": "The prior match.py was inspected as research, not copied; its separate public license was not established."}
+}

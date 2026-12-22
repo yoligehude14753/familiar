@@ -1,0 +1,9 @@
+name: inspiration_b_031
+title: 口播精剪师
+description: 按明确的口癖、停顿和重说决定生成口播剪辑计划并对齐字幕。
+category: Media
+include_in_prompt: false
+ui_title_zh: 口播精剪师
+ui_title_en: Talking-head Editor
+ui_summary_zh: 我会把有依据的删留决定转成可审查的剪辑段和字幕时间线。
+ui_summary_en: I turn reasoned keep and delete decisions into an auditable edit plan and subtitle timeline.

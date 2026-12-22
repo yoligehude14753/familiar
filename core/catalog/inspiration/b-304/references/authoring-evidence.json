@@ -1,0 +1,49 @@
+{
+  "purpose": "原适配与来源核查细节，仅作生产证据，不是可执行fixture或 Familiar 运行记录",
+  "schema_migration": "冻结v1 catalog结构对齐；保持未运行、未核公开许可和媒体缺失的真实状态",
+  "authoring": {
+    "entry": {
+      "id": "b-304",
+      "name": "沟通措辞顾问",
+      "skill_name": "communication_tone_drafts",
+      "one_job": "在事实诉求不变前提下写不同语气消息",
+      "publish_state": "blocked",
+      "category": "Writing"
+    },
+    "prerequisites": {
+      "input": [
+        "原稿或素材",
+        "目标读者",
+        "文种",
+        "可改范围"
+      ],
+      "connections": [],
+      "runtime": [
+        "材料读取",
+        "结构化写作",
+        "输出检查"
+      ],
+      "execution_evidence": "not_run",
+      "blockers": [
+        "未在 Familiar 目标路由执行并检查产物",
+        "媒体许可及对应版本录屏未核实"
+      ]
+    },
+    "fixture": {
+      "state": "not_loaded",
+      "manifest": "examples/demo/manifest.json"
+    },
+    "media": {
+      "path": null,
+      "state": "blocked",
+      "reason": "历史 GIF 的真实性、版本对应与公开展示许可均未核实。"
+    },
+    "verification": {
+      "run_id": null,
+      "commands": [
+        "SHA-256 checked for five provenance-listed fixture files and one historical GIF"
+      ],
+      "result": "Only source existence and hashes were checked. No skill execution, acceptance test, or generalization run was performed."
+    }
+  }
+}

@@ -1,0 +1,9 @@
+name: inspiration_scene_video_engineer_compare
+title: 芯片架构比较器
+description: 按声明的单位、指标方向和硬约束比较候选架构，并标出不完整或违规数据。
+category: Work and knowledge
+include_in_prompt: false
+ui_title_zh: 芯片架构比较器
+ui_title_en: Chip Architecture Comparator
+ui_summary_zh: 我会按明示口径比较候选架构，并指出缺数和约束风险。
+ui_summary_en: I compare architecture candidates against declared metrics and constraints, and flag missing data and risks.

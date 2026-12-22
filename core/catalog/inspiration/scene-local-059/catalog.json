@@ -1,0 +1,127 @@
+{
+  "schema_version": 1,
+  "entry": {
+    "id": "scene-local-059",
+    "version": "1.0.0",
+    "name": "模型热评审工具箱",
+    "summary": "可复用评审方法，不是实测成绩",
+    "market_category": "知识工作",
+    "tags": [
+      "模型评审",
+      "方法模板"
+    ],
+    "icon": "clipboard-list",
+    "skill_ref": "model_hot_review_toolbox",
+    "source": [
+      {
+        "url": "https://github.com/openai/grade-school-math",
+        "license": "MIT"
+      }
+    ],
+    "publish_state": "published"
+  },
+  "prerequisites": [
+    {
+      "id": "evaluation_package",
+      "type": "material",
+      "required": true,
+      "description": "冻结评测包：evaluation.json（hot-review-records.v1，含样本集哈希、客观检查、独立期望结果与 rubric）及其引用的逐题输入 JSON",
+      "accepts": [
+        ".json"
+      ],
+      "setup": "上传冻结评测包 evaluation.json 与其 input_ref 引用的题目 JSON"
+    },
+    {
+      "id": "python",
+      "type": "runtime",
+      "required": true,
+      "description": "Python 3.12 或更新版本",
+      "command": "python3",
+      "setup": "配置 Python 运行环境"
+    }
+  ],
+  "fixture": {
+    "id": "gsm8k-hot-review-6",
+    "version": "3",
+    "prompt": "对附件中的冻结评测包做一次热评审。附件 evaluation.json 是 hot-review-records.v1 冻结配置（6 道 GSM8K 公开题、客观检查与 rubric，models/runs 为空），其余 6 个 gsm8k-test-*.json 是它 input_ref 引用的题目。1) 新建工作目录 scene-local-059-hr-<当前时间戳YYYYmmddTHHMMSS>（不要写到 outputs/），把全部附件按原文件名（去掉上传前缀）复制进去；不得修改 evaluation 的任何字段（样本集哈希由评分脚本自动校验，不需要自己反推算法）。2) 你作为被评模型逐题独立解答，在工作目录写 outputs/<task_id>.json，内容 {\"final_answer\": 数字, \"reasoning\": 推理}。3) 写 prompt.txt 与 model_config.json，在 models 登记一个模型（id、version、route、prompt_version、prompt_ref、prompt_sha256、config_ref、config_sha256，哈希为真实 sha256）。4) runs 加一条 repeat=1 的 run（run_id、model_id、status=complete、started_at、finished_at），task_results 逐题给 task_id、status=complete、output_path、human_scores（[{\"id\":\"reasoning_traceable\",\"score\":0-2,\"reason\":理由}]）、evidence（[{\"path\":输出文件,\"sha256\":…}]），保存为工作目录下 scene-local-059-records.json。5) 在工作目录运行技能包 scripts/score_hot_eval.py --input scene-local-059-records.json --output scene-local-059-score_report.json。6) 写 scene-local-059-review.md：计划/完成/失败/缺失/无效数、两种分母得分、逐题对错与边界复核，注明这只是 6 题单次运行、不是模型总体成绩。7) 交付时用 artifact 发布工具（artifact.publish，按工作目录内原路径）对 scene-local-059-records.json、scene-local-059-score_report.json、scene-local-059-review.md 各发布一次，文件名必须含 scene-local-059，不要重复发布，不要用 artifact.create 粘贴内容，也不要写占位内容。最后简述两种分母得分。",
+    "files": [
+      {
+        "path": "fixtures/evaluation.json",
+        "prerequisite_id": "evaluation_package",
+        "source": "本包据 GSM8K test.jsonl 第 3/45/150/300/640/777 行（0 起）编写的冻结评测配置；期望值取自同行 answer 字段 #### 之后的数值",
+        "license": "MIT",
+        "public": true
+      },
+      {
+        "path": "fixtures/gsm8k-test-3.json",
+        "prerequisite_id": "evaluation_package",
+        "source": "GSM8K test.jsonl 第 3 行（0 起）的 question 字段",
+        "license": "MIT",
+        "public": true
+      },
+      {
+        "path": "fixtures/gsm8k-test-45.json",
+        "prerequisite_id": "evaluation_package",
+        "source": "GSM8K test.jsonl 第 45 行（0 起）的 question 字段",
+        "license": "MIT",
+        "public": true
+      },
+      {
+        "path": "fixtures/gsm8k-test-150.json",
+        "prerequisite_id": "evaluation_package",
+        "source": "GSM8K test.jsonl 第 150 行（0 起）的 question 字段",
+        "license": "MIT",
+        "public": true
+      },
+      {
+        "path": "fixtures/gsm8k-test-300.json",
+        "prerequisite_id": "evaluation_package",
+        "source": "GSM8K test.jsonl 第 300 行（0 起）的 question 字段",
+        "license": "MIT",
+        "public": true
+      },
+      {
+        "path": "fixtures/gsm8k-test-640.json",
+        "prerequisite_id": "evaluation_package",
+        "source": "GSM8K test.jsonl 第 640 行（0 起）的 question 字段",
+        "license": "MIT",
+        "public": true
+      },
+      {
+        "path": "fixtures/gsm8k-test-777.json",
+        "prerequisite_id": "evaluation_package",
+        "source": "GSM8K test.jsonl 第 777 行（0 起）的 question 字段",
+        "license": "MIT",
+        "public": true
+      }
+    ],
+    "expected": [
+      "records 产物：沿用冻结 evaluation（sample_set.sha256=470b3e76…d7a4），含 1 个模型、1 次 run、6 条逐题记录",
+      "score_report 产物：score_status=scored_import，counts planned=6，两种分母得分由脚本算出",
+      "review 产物：列出分母、逐题对错和限制说明"
+    ],
+    "acceptance": "score_report.json 必须由 score_hot_eval.py 对本次真实写出的 6 个输出文件计算得出；evaluation 冻结字段与附件一致（样本集哈希未变、期望值未改）；每题 final_answer 来自本次独立推理；counts.planned=6；重新运行脚本得到相同分数。",
+    "restrictions": [
+      "只使用附件材料，不联网检索答案",
+      "不得修改 evaluation 的任务、期望值、权重或 rubric",
+      "不要把期望值直接抄作回答而不推理"
+    ],
+    "estimated_seconds": 300,
+    "cost_note": "调用一次对话模型并在本地运行 Python 评分脚本"
+  },
+  "media": {
+    "gif": "media/demo.gif",
+    "poster": "media/poster.png",
+    "source_video": "media/demo.mp4",
+    "run_id": "insrun_63551b39de2a",
+    "recorded_at": "2026-11-04T10:37:46+00:00",
+    "recording_kind": "actual_run",
+    "public": true
+  },
+  "evidence": {
+    "run_id": "insrun_63551b39de2a",
+    "verified": true,
+    "license_verified": true,
+    "acceptance_result": "独立核对通过：records/score_report 产物与工作目录 scene-local-059-hr-20261104T183432 文件逐字节一致；evaluation 与 fixtures/evaluation.json 完全相等（sample_set.sha256=470b3e76…d7a4 未变）；6 个 outputs 文件 sha256 与 evidence 登记一致，答案 540/104/4/78/43500/4400 各有逐步推理；prompt/config sha256 真实；用包脚本 score_hot_eval.py 独立重算结果与产物完全相同：counts planned=6 complete=6 failed=0 missing=0 invalid=0，planned 与 completed 两种分母均 600/600=100.0%"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "id": "a-172",
+  "review_date": "2026-11-04",
+  "initial_state": "references目录为空，先前sources:4超时未留下本项source-review",
+  "frozen_records_read": ["phase1-skill-manifest.json skills[id=a-172]", "phase1-skill-contracts.json skills[id=a-172]", "phase1-prerequisites.json skills[id=a-172]", "phase1-display-names.json names[id=a-172]"],
+  "source_root": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/wb-funnel-page",
+  "inspected": ["provenance.md全文", "materials/brief.md全文", "materials/funnel-2026-10.csv全文", "run.md全文", "verify.md全文"],
+  "licensing": {"csv": "provenance标自制可对外，数值来自WorkBuddy示例；仅本地复核，没有推断整个材料包获许可", "brief": "provenance标自制可对外、人物店铺虚构", "wireframes": "原图Hiragino字形公开前待核；未复制", "references": "WorkBuddy prompt无许可证、Qoder声明专有；未复制或执行", "historical_gif": "历史成品预览，不是本次 Familiar 执行证据，未复制"},
+  "reuse": "沿用原CSV口径与公式，重新实现参数化计算入口；不执行历史目录中脚本，不复制专有参考代码、字体或旧HTML",
+  "publication_blockers": ["完整材料包许可及脱敏未核齐", "没有当前 Familiar run、核验和实际运行录屏"],
+  "fixture": null
+}

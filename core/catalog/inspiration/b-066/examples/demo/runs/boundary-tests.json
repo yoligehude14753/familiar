@@ -1,0 +1,58 @@
+{
+  "run_id": "b066-boundary-suite-20261103T205944Z",
+  "recorded_at": "2026-11-03T20:59:44Z",
+  "command": [
+    "/opt/homebrew/opt/python@3.14/bin/python3.14",
+    "-I",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "core/tests",
+    "-p",
+    "test_inspiration_b_066.py",
+    "-v"
+  ],
+  "exit_code": 0,
+  "result": "10 boundary tests passed",
+  "runtime": "Python 3.14.7, standard library only",
+  "input_sha256": {
+    "core/catalog/inspiration/b-066/scripts/rental.py": "a4c944c646c12906acf7d90f4e1c6d5a04d9f8bdd9562bb815d64786da9307e3",
+    "core/tests/test_inspiration_b_066.py": "0f61c6baa6781e0baf2767a333edc720a37698898fcce8b1d3ff730208ee7b7a",
+    "core/catalog/inspiration/b-066/skill.yaml": "c429b3d445fd3a8a25ac5abfed88550d83abd1325a8919e7330700e103016a73",
+    "core/catalog/inspiration/b-066/SKILL.md": "3f1664f9e8a918e270064886375a65f7c9f49a229aed705dfca7676abc050fce",
+    "core/catalog/inspiration/b-066/references/work-contract.md": "ce89e953808c17820f63dfd711ed65ae7538145cc3fdfe6be0fed9f5fec865b4",
+    "core/catalog/inspiration/b-066/references/source-and-run-contract.md": "3eca4eb7b45b897078739c9f607b281d9d1076b7c908fedb13fb3e6bd9ade5f0",
+    "core/catalog/inspiration/b-066/references/acceptance.md": "604250e2b649859ee99719dcd2f09b27b9c0b1b0a66c52e56583f81eea7aa4e7",
+    "core/catalog/inspiration/b-066/catalog.json": "bcc46bf5f5007cf5437fd166b63a2630aa703176bad64c934e186053584d9132",
+    "core/catalog/inspiration/b-066/examples/demo/manifest.json": "ffd5b85ec474c3981b8186d5a886e3b0a1d0c76a348056410a7b59d13d91c4e6",
+    "core/catalog/inspiration/b-066/assets/manifest.json": "94e58de29f11dce998c683e9e32d03a6b45232227dfbacc0593340e595625d52"
+  },
+  "rental_material_inputs": [],
+  "temporary_boundary_values": "Only ephemeral in-test request and malformed/empty boundary structures. Not preserved as fixtures, sample offers, or rental-service evidence.",
+  "artifacts": [
+    "core/catalog/inspiration/b-066/scripts/rental.py",
+    "core/tests/test_inspiration_b_066.py"
+  ],
+  "verification_scope": [
+    "Request date, time zone, coordinate, and city-code validation",
+    "Authorization sidecar hash matching",
+    "Capture envelope invocation binding",
+    "Vehicle identity and QR domain rejection boundaries",
+    "Empty supplier behavior and no-data request planning",
+    "Core Skills.validate accepted skill.yaml and SKILL.md",
+    "Catalog/demo/assets JSON metadata parsed"
+  ],
+  "not_verified": [
+    "No real authorized rental input or supplier response was available",
+    "No upstream MCP package was installed or executed",
+    "No rental API, geocoding service, or QR service was called",
+    "No same-version Familiar execution or screen recording exists",
+    "No second authorized dataset/generalization run exists",
+    "Public redistribution license and upstream service/output terms remain unresolved"
+  ],
+  "familiar_run_id": null,
+  "recording": null,
+  "publish_state": "blocked"
+}

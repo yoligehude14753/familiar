@@ -1,0 +1,6 @@
+{
+  "id": "gsm8k-test-150",
+  "source": "openai/grade-school-math test.jsonl line 150 (0-based)",
+  "question": "Steve and Tim decide to see who can get home from school the fastest. Steve lives further away than Tim, so he is allowed to ride his bike. Steve lives 3 miles from the school and can bike at 440 feet per minute. Tim lives 2 miles away from the school. If Tim can ride his skateboard at 264 feet per minute, how long will the winner be waiting at their house before the loser finishes the race?",
+  "answer_format": "JSON object {\"final_answer\": <number>, \"reasoning\": <string>}"
+}

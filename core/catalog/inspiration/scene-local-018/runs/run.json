@@ -1,0 +1,65 @@
+{
+  "catalog_id": "scene-local-018",
+  "run_id": "insrun_d2a632951730",
+  "session_id": "ses_f58cc3e32a86",
+  "status": "needs_user",
+  "error": "产物已生成，尚未按 fixture.acceptance 验收",
+  "outputs": [
+    "art_879fc3db110e",
+    "art_1aaacd38bd73",
+    "art_372bfd4cbebe",
+    "art_2285ca1ad721",
+    "art_9c5792ab022a",
+    "art_6cb177384670",
+    "art_df3d9042448c",
+    "art_f5f733c3f1df",
+    "art_94c70582d6ac"
+  ],
+  "downloaded": [
+    {
+      "artifact_id": "art_879fc3db110e",
+      "path": "~/.pam-kb-demo/runs/scene-local-018/art_879fc3db110e-review.md",
+      "bytes": 2837
+    },
+    {
+      "artifact_id": "art_1aaacd38bd73",
+      "path": "~/.pam-kb-demo/runs/scene-local-018/art_1aaacd38bd73-gsm8k-test-150.json",
+      "bytes": 300
+    },
+    {
+      "artifact_id": "art_372bfd4cbebe",
+      "path": "~/.pam-kb-demo/runs/scene-local-018/art_372bfd4cbebe-gsm8k-test-3.json",
+      "bytes": 175
+    },
+    {
+      "artifact_id": "art_2285ca1ad721",
+      "path": "~/.pam-kb-demo/runs/scene-local-018/art_2285ca1ad721-gsm8k-test-300.json",
+      "bytes": 151
+    },
+    {
+      "artifact_id": "art_9c5792ab022a",
+      "path": "~/.pam-kb-demo/runs/scene-local-018/art_9c5792ab022a-gsm8k-test-45.json",
+      "bytes": 254
+    },
+    {
+      "artifact_id": "art_6cb177384670",
+      "path": "~/.pam-kb-demo/runs/scene-local-018/art_6cb177384670-gsm8k-test-640.json",
+      "bytes": 298
+    },
+    {
+      "artifact_id": "art_df3d9042448c",
+      "path": "~/.pam-kb-demo/runs/scene-local-018/art_df3d9042448c-gsm8k-test-777.json",
+      "bytes": 309
+    },
+    {
+      "artifact_id": "art_f5f733c3f1df",
+      "path": "~/.pam-kb-demo/runs/scene-local-018/art_f5f733c3f1df-records.json",
+      "bytes": 12316
+    },
+    {
+      "artifact_id": "art_94c70582d6ac",
+      "path": "~/.pam-kb-demo/runs/scene-local-018/art_94c70582d6ac-score_report.json",
+      "bytes": 12746
+    }
+  ]
+}

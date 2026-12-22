@@ -1,0 +1,129 @@
+{
+  "status": "extracted",
+  "top": "ring_tb",
+  "block_instances": {
+    "axis_arb_mux": 4,
+    "axis_fifo": 4
+  },
+  "nested_instances": {
+    "arbiter": 4,
+    "priority_encoder": 8
+  },
+  "edge_count": 40,
+  "direct_wire_edges": 12,
+  "block_cycles": [
+    [
+      "r[0].arb",
+      "r[0].buffer"
+    ],
+    [
+      "r[0].arb",
+      "r[0].buffer",
+      "r[3].arb",
+      "r[3].buffer",
+      "r[2].arb",
+      "r[2].buffer",
+      "r[1].arb",
+      "r[1].buffer"
+    ],
+    [
+      "r[0].arb",
+      "r[1].buffer"
+    ],
+    [
+      "r[0].arb",
+      "r[1].buffer",
+      "r[1].arb",
+      "r[2].buffer",
+      "r[2].arb",
+      "r[3].buffer",
+      "r[3].arb",
+      "r[0].buffer"
+    ],
+    [
+      "r[0].buffer",
+      "r[3].arb"
+    ],
+    [
+      "r[1].arb",
+      "r[1].buffer"
+    ],
+    [
+      "r[1].arb",
+      "r[2].buffer"
+    ],
+    [
+      "r[2].arb",
+      "r[2].buffer"
+    ],
+    [
+      "r[2].arb",
+      "r[3].buffer"
+    ],
+    [
+      "r[3].arb",
+      "r[3].buffer"
+    ]
+  ],
+  "vcd_check": {
+    "checked": 12,
+    "shared_identifier": 8,
+    "mismatched": 0
+  },
+  "steps": [
+    {
+      "command": [
+        "iverilog",
+        "-g2012",
+        "-DDUMP_ALL",
+        "-s",
+        "ring_tb",
+        "-o",
+        "design.vvp",
+        "ring_tb.v",
+        "axis_fifo.v",
+        "axis_arb_mux.v",
+        "arbiter.v",
+        "priority_encoder.v"
+      ],
+      "returncode": 0,
+      "stdout_tail": [],
+      "stderr_tail": []
+    },
+    {
+      "command": [
+        "vvp",
+        "-n",
+        "design.vvp",
+        "+bubble=0",
+        "+vcd=full.vcd"
+      ],
+      "returncode": 0,
+      "stdout_tail": [
+        "VCD info: dumpfile full.vcd opened for output.",
+        "SUMMARY bubble=0 injected=40 delivered=0 last_progress_cycle=12 depth=4,4,4,4",
+        "ring_tb.v:118: $finish called at 6005000 (1ps)"
+      ],
+      "stderr_tail": []
+    }
+  ],
+  "acceptance": {
+    "passed": true,
+    "checks": {
+      "top": true,
+      "block_instances": true,
+      "nested_instances": true,
+      "edge_count": true,
+      "edges": true,
+      "block_cycles": true,
+      "direct_wire_edges_confirmed_in_vcd": true
+    },
+    "missing_edges": [],
+    "extra_edges": []
+  },
+  "outputs_sha256": {
+    "dataflow-graph.json": "a84aed30e6e484092cdf61a3bf6c14b1d6b216cb83b4510c4554875e476dafdf",
+    "microarchitecture.svg": "55e0be4a6c0248a5a8f34b892c5b4ecdfded4162d7d34fb199a578c1b2b6b145",
+    "simulation.log": "3b2ccd0f3c537a557568efb4da34f50ca44e564b88e58e293ecb5dfeccbe7ff4"
+  }
+}

@@ -1,0 +1,61 @@
+{
+  "schema_version": 1,
+  "entry": {
+    "id": "scene-video-sales-solutions",
+    "version": "1.0.0",
+    "name": "客户方案匹配师",
+    "summary": "逐需求对应的候选方案",
+    "market_category": "生产力",
+    "tags": [
+      "客户",
+      "方案"
+    ],
+    "icon": "briefcase",
+    "skill_ref": "customer_solution_matcher",
+    "source": [
+      {
+        "url": "references/source-review.json",
+        "license": "unknown"
+      }
+    ],
+    "publish_state": "retired"
+  },
+  "prerequisites": [
+    {
+      "id": "requirements",
+      "type": "material",
+      "required": true,
+      "description": "客户明确授权的需求原件和硬约束",
+      "setup": "提供去标识需求与逐项独立预期；剧情视频、OCR和mockup不是输入"
+    },
+    {
+      "id": "solutions",
+      "type": "material",
+      "required": true,
+      "description": "有稳定页码/段落引用的只读历史方案库",
+      "setup": "提供获准方案记录及访问范围，不创建替代虚构方案库"
+    },
+    {
+      "id": "library",
+      "type": "connection",
+      "required": true,
+      "description": "已核准的只读方案库访问权限",
+      "setup": "确认只读连接及目录边界；当前没有可验证库连接"
+    },
+    {
+      "id": "runtime",
+      "type": "runtime",
+      "required": true,
+      "description": "文档解析、约束提取与证据检索能力",
+      "setup": "配置 Familiar 文档引擎并用授权材料验硬条件；当前脚本只做短语候选检索"
+    }
+  ],
+  "fixture": null,
+  "media": null,
+  "evidence": {
+    "run_id": null,
+    "verified": false,
+    "license_verified": false,
+    "acceptance_result": "仅只读边界、CLI和不覆盖输入的测试；无授权需求/方案库，短语候选不能当语义匹配验收。 完整记录见evidence/acceptance.json。"
+  }
+}

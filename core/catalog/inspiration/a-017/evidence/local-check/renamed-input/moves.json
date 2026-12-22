@@ -1,0 +1,42 @@
+[
+  {
+    "source": "item-01.docx",
+    "destination": "合同资料/item-01.docx",
+    "sha256": "c26ba8ff6881393eec521fa346fefc61cf4d6fab565d91ee39afa75426270526"
+  },
+  {
+    "source": "item-02.txt",
+    "destination": "账号说明/item-02.txt",
+    "sha256": "f379ee680d7fdec7454cab1dbab29859064389b4d538a6db8ba79f949c46310e"
+  },
+  {
+    "source": "item-03.docx",
+    "destination": "合同资料/item-03.docx",
+    "sha256": "4856ae68ec93391e66e489078b5cafdc9b85167f0d88a3329bb6ea8675bb768b"
+  },
+  {
+    "source": "item-04.docx",
+    "destination": "合同资料/item-04.docx",
+    "sha256": "cc9d2c8e2580d019110963e9e6f6d3c8a3e4b6970ed9e0ea2aba6597073befa2"
+  },
+  {
+    "source": "item-07.docx",
+    "destination": "项目资料/item-07.docx",
+    "sha256": "cefd14aa208a8a7b4eaaeaf7ebb88b9287e51d532d29836610563a76b6e707cd"
+  },
+  {
+    "source": "item-08.xlsx",
+    "destination": "项目资料/item-08.xlsx",
+    "sha256": "998f4dea2bebae70795eb1bdc01fa4d787e8c7d2e35de476c7a12df3137bf520"
+  },
+  {
+    "source": "item-09.docx",
+    "destination": "合同资料/item-09.docx",
+    "sha256": "a6021076442fbdf5af8dcc9067f34c6e96bf0058cb9f13b9257453d1f0fe8925"
+  },
+  {
+    "source": "item-10.docx",
+    "destination": "项目资料/item-10.docx",
+    "sha256": "38dc8859d7d600a39018eaa9a88cef690643f9f1d98c0afd6e42792bff079dcd"
+  }
+]

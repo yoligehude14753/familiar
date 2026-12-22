@@ -1,0 +1,27 @@
+/* 灵感卡片。标题进入详情，底部操作可独立启动旁聊或查看录屏。 */
+.insp-card { display: flex; align-items: stretch; gap: 12px; min-width: 0; padding: var(--card-pad); background: var(--fill-primary); border: 1px solid var(--fill-divider); border-radius: var(--card-radius); cursor: pointer; text-align: left; transition: border-color var(--dur-fast) ease-out, background-color var(--dur-fast) ease-out; }
+@media (hover: hover) { .insp-card:hover { border-color: var(--card-hover-border, var(--accent-border)); } }
+.insp-card:active { background: var(--fill-pressed); }
+.insp-card-icon { position: relative; flex: none; width: 48px; height: 48px; border-radius: var(--r-12); overflow: hidden; object-fit: cover; background: var(--fill-secondary); }
+.insp-card-icon > canvas, .insp-card-icon > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.insp-card-icon > canvas.pending { opacity: 0; }
+.insp-card-icon-fallback { display: grid; place-items: center; color: var(--file-line); background: var(--file-surface); }
+.insp-card-text { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; flex: 1; }
+.insp-card-title { max-width: 100%; padding: 0; font: var(--type-card-title); color: var(--text-primary); text-align: left; overflow-wrap: anywhere; border-radius: var(--r-8); }
+/* 已添加的状态标（「已下架」「已修改」）：标题下一行的小胶囊 */
+.insp-card-mark { align-self: flex-start; }
+.insp-card-intro { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; margin: 0; font: var(--type-list); font-weight: 400; color: var(--text-secondary); overflow-wrap: anywhere; }
+/* 窄屏允许整颗按钮换行。加载指示器绝对定位，不改变按钮宽度。 */
+.insp-card-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: auto; padding-top: 8px; max-width: 100%; }
+.insp-card-actions .btn { min-height: 40px; padding: 0 12px; white-space: nowrap; }
+.insp-card-actions .btn.primary { background: var(--fill-secondary); color: var(--text-primary); border-color: transparent; }
+.insp-card-actions .btn:not(.primary) { background: transparent; color: var(--text-secondary); border-color: transparent; }
+@media (hover: hover) { .insp-card-actions .btn:enabled:hover { color: var(--text-link); background: var(--fill-hover); } }
+.insp-card-actions .btn:enabled:active { color: var(--text-primary); background: var(--fill-pressed); }
+:is(.insp-card-actions, .insp-detail-actions) .btn.primary { position: relative; padding-inline: 22px; }
+:is(.insp-card-actions, .insp-detail-actions) .btn.primary .spin { position: absolute; left: 6px; width: 12px; height: 12px; }
+@media (max-width: 760px), (pointer: coarse) { .insp-card-actions .btn { min-height: 44px; } }
+@media (max-width: 380px) {
+  .insp-card { flex-direction: column; }
+  .insp-card-actions .btn { flex-grow: 1; }
+}

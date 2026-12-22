@@ -1,0 +1,32 @@
+{
+  "status": "verified",
+  "systemc_version": "3.0.1",
+  "compiler": "Apple clang version 16.0.0 (clang-1600.0.26.6)",
+  "platform": "Darwin arm64",
+  "bottleneck_answers": {
+    "question_a_min_fifo_for_110ns": 18,
+    "question_b_min_fifo_for_105ns": 32
+  },
+  "outputs_sha256": {
+    "simple_fifo.log": "54afdd2208b764b4d878e6dda990ac8512bc137a46c8a1c4e35ddd15a62661e1",
+    "simple_perf_1.log": "369a8b17ad2e336525864cced1456b271600b8b19c54b6c799f3691f2099e2a1",
+    "simple_perf_10.log": "dbf603e0013cd3a63e555380955517cb648167aff8d0a6a6a7fd7854ad266c91",
+    "simple_perf_17.log": "81db0557dceedf30c76df3bc3e45ed49ab1de32dc4b377ac9e67eccf8408c682",
+    "simple_perf_18.log": "460403c7fcdbee3a084d5156e5f1d1c2bd5ef7ee3f8c1ff977834dc0d4fc009b",
+    "simple_perf_20.log": "bea2241a4267600d4ecf50c64759e9c55b1d20625b291dd7dbe5edbe976379dc",
+    "simple_perf_31.log": "491d537f3299d89a3af78ccf191a0e3a6895692c315eb87f1363f7dd403ecd52",
+    "simple_perf_32.log": "d79fa7f4e9dbc5a7e381ab706ccc5c2bbbec9d95e9bedc3302d7fa7dab3a498d",
+    "simple_perf_50.log": "ac89bf3a7a273e2345a6d31e9494bfee2c2cf35c712e7057d2ce8efcdc01768d",
+    "systemc-report.json": "dbc9023cda71c56c1e0e8cf8c4a595faeb22f896afc1677e2fb5a3a4d9f5386b"
+  },
+  "acceptance": {
+    "systemc_version": true,
+    "simple_fifo_matches_upstream_golden_log": true,
+    "rand_is_park_miller": true,
+    "simple_perf_metrics_match_replica": true,
+    "question_a": true,
+    "question_b": true
+  },
+  "operation": "systemc_model_run",
+  "familiar_run": false
+}

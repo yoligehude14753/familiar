@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 服务页 MCP 服务的问题（ui/ConnectorIssue.kt；和 web lib/connectorIssue.ts 同一套说法） -->
+<resources>
+    <string name="cn_issue_sdk_missing">没启动：缺少依赖，请升级 Familiar</string>
+    <string name="cn_issue_config">没启动：配置里缺少启动命令或地址</string>
+    <string name="cn_issue_secret_file">没启动：读不到配置里的密钥文件</string>
+    <string name="cn_issue_command_not_found">没启动：找不到启动命令</string>
+    <string name="cn_issue_timeout">没启动：启动超时</string>
+    <string name="cn_issue_unreachable">没启动：连不上服务地址</string>
+    <string name="cn_issue_handshake">没启动：服务没有正常响应</string>
+    <string name="cn_issue_start_other">没启动：服务出错，详情见日志</string>
+    <string name="cn_issue_needs_login">需要登录一次才能用</string>
+    <string name="cn_issue_disconnected">已断开：服务退出了或连接中断了</string>
+    <string name="cn_issue_dup_server">没加载：和「%1$s」的名字重复</string>
+    <string name="cn_issue_no_tools">没加载：这个服务没有提供任何工具</string>
+    <string name="cn_issue_dup_and_failed">有 %1$d 个工具因为名字重复没加载，另有 %2$d 个没能加载</string>
+    <string name="cn_issue_dup_tools">有 %1$d 个工具因为名字重复没加载</string>
+    <string name="cn_issue_failed_tools">有 %1$d 个工具没能加载</string>
+    <string name="cn_issue_other">有问题，详情见日志</string>
+</resources>

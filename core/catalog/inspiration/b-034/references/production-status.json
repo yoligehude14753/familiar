@@ -1,0 +1,7 @@
+{
+  "package": {"status": "validated", "validator": "pam.inspiration_catalog.Catalog.validate"},
+  "execution": {"status": "local_scripts_verified", "scripts": ["scripts/previs.py", "scripts/check_playback.py", "scripts/accept.py"],
+                "fault_injection": ["声轨整体延后 80 ms：every_sound_at_its_time 与 picture_and_sound_in_sync 失败", "删掉第 50 帧：帧号、机位切点、声画对齐失败", "交接期间两只手相距 0.06 m：previs.py 拒绝渲染"]},
+  "familiar_run": {"status": "see catalog.json evidence.run_id and evidence/demo-run/receipt.json"},
+  "not_verified": ["手指接触细节", "面部表演", "真实对白与口型", "三维遮挡与镜头焦段"]
+}

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 403（AuthZ）就地提示的一句话（规范 §2.2 契约 A）：认得出你是谁，只是这件事不归你做。
+     与 web/src/lib/http.ts 的 authzText() 一一对应；不出现错误码本身、不出现后端原文。
+     AuthN（401）不在这里：它走既有「这台手机还没有加入」/ 重新配对流程，文案在 strings_join / strings_recovery。 -->
+<resources>
+    <string name="authz_fence_denied">这个项目不在你的共享范围内</string>
+    <string name="authz_role_insufficient">你没有写权限</string>
+    <string name="authz_os_permission_denied">这台电脑的系统权限不允许动这个文件</string>
+    <string name="authz_cloud_review_disabled">云端检视已被关闭</string>
+    <string name="authz_policy_locked">这项设置被公司策略锁定</string>
+    <string name="authz_project_frozen">这个项目已冻结，不能再改</string>
+    <string name="authz_readonly_admin_violation">管理员模式只能看，不能改别人的东西</string>
+    <string name="authz_other">这件事现在不允许做</string>
+</resources>

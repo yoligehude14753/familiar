@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Phone capability modules (node/PhoneModules.kt): message when a command hits a module that is off, and fallback names when Core has not sent the module table -->
+<resources>
+    <string name="pm_module_off_fmt">This feature isn\'t turned on in Settings › Admin › Features: %1$s</string>
+    <string name="pm_name_sms">Text messages</string>
+    <string name="pm_name_calls">Calls and call history</string>
+    <string name="pm_name_calendar_write">Edit calendar</string>
+    <string name="pm_name_geofence">Arrive / leave reminders</string>
+    <string name="pm_name_notifications">Read notifications</string>
+    <string name="pm_name_usage">App usage</string>
+    <string name="pm_name_health">Health data</string>
+    <string name="pm_name_control">Operate the phone</string>
+    <!-- Asked when the module is turned on on this phone (ui/PhoneModuleAsk.kt) -->
+    <string name="pm_ask_title_fmt">%1$s needs one more permission</string>
+    <string name="pm_ask_body_fmt">To use this feature, allow this on your phone: %1$s. You can skip it and turn it on later in Settings › Permissions.</string>
+    <string name="pm_ask_skip">Not now</string>
+</resources>

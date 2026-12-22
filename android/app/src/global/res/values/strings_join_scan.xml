@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Scan to join: live viewfinder with continuous recognition (JoinScan.kt / QrCamera.kt) -->
+    <string name="join_scan_auto">Put the QR code inside the frame and it is recognized automatically. Tap the picture to focus</string>
+    <string name="join_scan_slow">Not recognized yet? Move closer so the code fills the frame, or turn on the torch. You can also tap “Paste link”</string>
+    <string name="join_scan_compute">That is a compute link. Open it on your computer; this phone does not redeem it.</string>
+    <string name="join_compute_on_computer">That is a compute link. Open it on your computer; this phone does not redeem or keep it.</string>
+    <string name="join_scan_foreign">This QR code is not a Familiar join code. Scan the one on the computer’s “Add phone or computer” page</string>
+    <string name="join_torch_on">Torch on</string>
+    <string name="join_torch_off">Torch off</string>
+    <string name="join_cam_denied">Camera permission is off, so the QR code can’t be recognized automatically. Turn it on in system settings, or just paste the link.</string>
+    <string name="join_open_settings">Open settings</string>
+    <string name="join_rescan">Scan again</string>
+    <string name="join_cam_failed">The camera couldn’t start. Try scanning again, photograph the code, or paste the link.</string>
+</resources>

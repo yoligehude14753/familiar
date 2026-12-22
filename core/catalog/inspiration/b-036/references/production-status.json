@@ -1,0 +1,20 @@
+{
+  "package": "complete",
+  "execution": "local_run_verified",
+  "generalization": "partial_one_brief",
+  "familiar_run": "blocked_no_coordinator_run",
+  "recording": "blocked_no_actual_run_recording",
+  "checks": {
+    "historic_project_inspection": "references/project-inspection.json (private project, read only, unchanged)",
+    "local_run": "references/local-run/run.json: hyperframes check ok (0 errors), render 10.0s 1920x1080 300 frames",
+    "public_fixture": true,
+    "unit_tests": "passed",
+    "skills_validator": "passed"
+  },
+  "blockers": [
+    "familiar_run_pending",
+    "audio is not part of this fixture: no licensed voice-over or music was supplied, so the promo is silent",
+    "render needs network for npx hyperframes@0.9.10 and the GSAP CDN script",
+    "lint warns nested_structure_needs_subcomposition; splitting each shot into a sub-composition is optional polish"
+  ]
+}

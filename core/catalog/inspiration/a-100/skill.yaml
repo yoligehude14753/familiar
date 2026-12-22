@@ -1,0 +1,9 @@
+name: mistake_practice_coach
+title: 错题巩固教练
+description: 根据已经确认的错题和错因，按基础、巩固、迁移生成分层变式练习，独立求解检查歧义后分离交付题目和答案。
+category: Work and knowledge
+include_in_prompt: false
+ui_title_zh: 错题巩固教练
+ui_title_en: Targeted practice coach
+ui_summary_zh: 我会围绕已确认的错因设计分层练习，并分别交付题目和验过的答案。
+ui_summary_en: I build layered exercises from confirmed mistakes and provide separately checked answers.

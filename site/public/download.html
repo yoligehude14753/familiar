@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title data-t="title">下载 Familiar</title>
+<meta name="description" content="Familiar 是一个认识你的 AI：装在这台电脑上，或者装在一台常开主机上 24 小时在线。Mac / Windows / Linux / Android 离线安装包，国内高速下载。">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Familiar">
+<meta property="og:title" content="下载 Familiar">
+<meta property="og:description" content="装在这台电脑上，或装在一台常开主机上 24 小时在线。">
+<meta property="og:image" content="https://familiar.yoliyoli.uk/_site/og.png?v=mili">
+<meta property="og:url" content="https://familiar.yoliyoli.uk/download">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#fffaf2">
+<link rel="icon" href="/_site/icon.png?v=mili">
+<link rel="apple-touch-icon" href="/_site/icon.png?v=mili">
+<link rel="stylesheet" href="/_site/site.css?v=mili">
+<script>
+window.FAMILIAR_T = {
+  zh: {
+    title: '下载 Familiar',
+    h1: 'Familiar 是一个认识你的 AI，住在你的一台电脑上。',
+    lead: '它替你办网页上的事、按你定的目标和计划接着做，用你自己的算力（这台电脑上的本机模型，或你填的 API）。两条路都能装：装在自己手上这台电脑，或者装在一台一直开着的主机上。',
+    sec_entry: '先选一条路',
+    entryA_ttl: '个人电脑安装（离线开箱，1–2 分钟就绪）',
+    entryA_sub: '装在你自己的 Mac / Windows / Linux 上。离线包解压就能用，装好立刻能聊，不用先找服务器。',
+    entryA_note: '适合：一台自己的主力电脑；电脑合盖休息时它也跟着停。',
+    entryB_ttl: '常开主机 / Agent Computer 自托管（24 小时在线）',
+    entryB_sub: '装在一台一直开着的机器上（VPS、NAS、Mac mini 都行）：手机随时连过去，你不在线它也按计划把事做完。',
+    entryB_cmd: '在终端里运行下面这一行，装完会给一个加入链接：',
+    entryB_note: '也有 Docker 镜像和 Mac mini 的装法，见下面「常开主机」一节。',
+    sec_dl: '个人电脑安装包',
+    dl_hint: '中文网络优先点「国内高速下载（魔搭）」；下不动就用「备用下载（全球 443）」，还不行去 GitHub Releases。',
+    mac_ttl: 'Mac（Apple 芯片）', mac_sub: 'macOS 14 或更新',
+    macintel_ttl: 'Mac（Intel）', macintel_sub: 'Intel 芯片的 Mac：还在准备，进度看 GitHub Releases',
+    win_ttl: 'Windows', win_sub: 'Windows 10 / 11（64 位）',
+    linuxdeb_ttl: 'Linux（.deb）', linuxdeb_sub: 'Debian / Ubuntu 系，双击装或 sudo apt install ./下载的文件.deb',
+    linuxappimage_ttl: 'Linux（.AppImage）', linuxappimage_sub: '任何发行版：chmod +x 之后直接双击运行',
+    and_ttl: 'Android', and_sub: 'Android 10 或更新，直接安装 APK',
+    dl_btn: '下载', dl_soon: '即将开放', dl_wait: '获取中…',
+    dl_cn: '国内高速下载（魔搭）', dl_backup: '备用下载（全球 443）', dl_github: 'GitHub Releases',
+    dl_copy: '复制国内备用链接', dl_copied: '已复制，粘贴到新标签页的地址栏打开', dl_copy_fail: '复制失败，请手动选中这个地址',
+    copy: '复制', copied: '已复制', copy_fail: '复制失败，请手动选中这段文字',
+    wechat_note: '你正在微信里打开。微信不让直接下载安装包：点右上角 ··· › 「在浏览器打开」。',
+    sec_install: '第一次打开',
+    mac_install_html: '<b>Mac</b>：解压后把 <b>Familiar</b> 拖进「应用程序」。第一次打开如果提示「无法验证开发者」：macOS 15 去 系统设置 › 隐私与安全性，底部点「仍要打开」；macOS 14 在 Familiar 上<b>右键 › 打开</b>，再在弹窗里点「打开」。',
+    win_install_html: '<b>Windows</b>：双击安装包，装好会自己打开。安装包还没有代码签名，弹「Windows 已保护你的电脑」时点「更多信息」›「<b>仍要运行</b>」。',
+    linux_install_html: '<b>Linux</b>：<code>.deb</code> 双击装，或者在下载目录里 <code>sudo apt install ./下载的文件.deb</code>；<code>.AppImage</code> 先 <code>chmod +x</code> 再双击运行。两种都只装这一份，不额外拉依赖包。',
+    and_install_html: '<b>Android</b>：下载后点开 APK 安装；系统问「允许安装未知应用」时选允许。',
+    sec_host: '常开主机 / Agent Computer',
+    host_curl_html: '<b>一行命令</b>（Linux / macOS 服务器都行）：<code>curl -fsSL https://familiar.yoliyoli.uk/install | bash</code>。装完终端里会打印一个加入链接，30 分钟内有效、只能用一次，把它填进 App 或手机的 Familiar 里。',
+    host_docker_html: '<b>Docker</b>：把 <code>familiar</code> 镜像拉下来，映射一个数据目录和一个端口就跑起来；升级只是换镜像，数据都在那个目录里。',
+    host_macmini_html: '<b>Mac mini / 家里那台常开的 Mac</b>：装 Mac 版，打开后选「将这台电脑设为我的 Agent Computer」，手机在同一网络里扫码就能连上。',
+    sec_cli: '用一句话装上、删掉',
+    cli_install_html: '<b>装上</b>：在终端里运行 <code>npx @yoliyoli/familiar install</code>。服务器、Mac、Windows 都一样。',
+    cli_uninstall_html: '<b>删掉</b>：运行 <code>npx @yoliyoli/familiar uninstall</code>。默认删干净，只问你一次。加 <code>--keep-data</code> 留下你的数据，加 <code>--dry-run</code> 只看会删什么。',
+    sec_start: '打开之后',
+    start_html: 'Familiar 会问你用哪台机器干活：这台电脑，或一台你已经装好的常开主机。模型用那台机器上的本机模型、你填的 API，或朋友分享给你的算力链接。这个站点只做两件事：给你算力链接，和把 Familiar 装到你的设备上。',
+    sec_ai: '让电脑上的 AI 助手帮你装',
+    ai_server_ttl: '我有自己的服务器或电脑', ai_server_sub: '它会把 Familiar 装到你的 Linux 服务器（或这台电脑）上，找到那台机器上的模型并登记好，再教你把手机和电脑连上去。',
+    ai_join_ttl: '我拿到了朋友的算力链接或加入链接', ai_join_sub: '它会在这台电脑上装好 Familiar，用你手里的算力链接或加入链接连上。',
+    foot_html: 'Familiar · <a href="/s">收到算力链接？</a> · <a href="/hosting">自己托管</a> · <a href="/privacy">隐私</a>'
+  },
+  en: {
+    title: 'Download Familiar',
+    h1: 'Familiar is an AI that knows you, living on a computer of yours.',
+    lead: 'It gets things done for you on the web and keeps working on your goals and schedules, running on your own compute (a local model on that machine, or an API you add). Two ways to install: on the computer in front of you, or on a machine that stays on.',
+    sec_entry: 'Pick a way in',
+    entryA_ttl: 'Install on your own computer (offline, ready in 1–2 minutes)',
+    entryA_sub: 'For your own Mac / Windows / Linux. The offline package unpacks and runs — no server to find first.',
+    entryA_note: 'Best for: your everyday computer. When it sleeps, Familiar sleeps too.',
+    entryB_ttl: 'Self-host on an always-on host / Agent Computer (online 24h)',
+    entryB_sub: 'Install on a machine that never sleeps (VPS, NAS, Mac mini): your phone connects from anywhere, and scheduled work keeps running while you are away.',
+    entryB_cmd: 'Run this one line in a terminal; the installer prints a join link when it is done:',
+    entryB_note: 'Docker and Mac mini instructions are in the “always-on host” section below.',
+    sec_dl: 'Installers for your computer',
+    dl_hint: 'In mainland China start with “Fast download (ModelScope)”; if that stalls use “Backup download (global 443)”, then GitHub Releases.',
+    mac_ttl: 'Mac (Apple silicon)', mac_sub: 'macOS 14 or later',
+    macintel_ttl: 'Mac (Intel)', macintel_sub: 'Intel Macs: still being prepared — watch GitHub Releases',
+    win_ttl: 'Windows', win_sub: 'Windows 10 / 11 (64-bit)',
+    linuxdeb_ttl: 'Linux (.deb)', linuxdeb_sub: 'Debian / Ubuntu: double-click, or sudo apt install ./the-file-you-downloaded.deb',
+    linuxappimage_ttl: 'Linux (.AppImage)', linuxappimage_sub: 'Any distro: chmod +x, then run it',
+    and_ttl: 'Android', and_sub: 'Android 10 or later, direct APK install',
+    dl_btn: 'Download', dl_soon: 'Coming soon', dl_wait: 'Loading…',
+    dl_cn: 'Fast download (ModelScope)', dl_backup: 'Backup download (global 443)', dl_github: 'GitHub Releases',
+    dl_copy: 'Copy backup link', dl_copied: 'Copied. Paste it in a new tab.', dl_copy_fail: 'Copy failed. Select the address by hand.',
+    copy: 'Copy', copied: 'Copied', copy_fail: 'Copy failed. Select the text by hand.',
+    wechat_note: 'You are inside WeChat, which blocks package downloads. Tap ··· in the top right › “Open in browser”.',
+    sec_install: 'First launch',
+    mac_install_html: '<b>Mac</b>: unzip and drag <b>Familiar</b> into Applications. If macOS says it cannot verify the developer: on macOS 15 open System Settings › Privacy & Security and click “Open Anyway” at the bottom; on macOS 14 <b>right-click Familiar › Open</b>, then “Open” in the dialog.',
+    win_install_html: '<b>Windows</b>: double-click the installer; Familiar opens when it is done. The installer is not code-signed yet — when Windows says it protected your PC, click “More info” › “<b>Run anyway</b>”.',
+    linux_install_html: '<b>Linux</b>: double-click the <code>.deb</code>, or run <code>sudo apt install ./the-file-you-downloaded.deb</code> in your downloads folder; for the <code>.AppImage</code> run <code>chmod +x</code> first, then launch it. Neither pulls extra dependencies.',
+    and_install_html: '<b>Android</b>: open the APK after downloading; allow “install unknown apps” if asked.',
+    sec_host: 'Always-on host / Agent Computer',
+    host_curl_html: '<b>One line</b> (any Linux or macOS server): <code>curl -fsSL https://familiar.yoliyoli.uk/install | bash</code>. It prints a join link that works once for 30 minutes — paste it into Familiar on your phone or computer.',
+    host_docker_html: '<b>Docker</b>: pull the <code>familiar</code> image, map one data directory and one port, and it runs. Upgrading is just a new image; your data stays in that directory.',
+    host_macmini_html: '<b>Mac mini / a Mac at home that stays on</b>: install the Mac build, then choose “Make this computer my Agent Computer”; pair your phone on the same network with a QR code.',
+    sec_cli: 'Install and remove with one line',
+    cli_install_html: '<b>Install</b>: run <code>npx @yoliyoli/familiar install</code> in a terminal. Same on a server, a Mac and Windows.',
+    cli_uninstall_html: '<b>Remove</b>: run <code>npx @yoliyoli/familiar uninstall</code>. It removes everything by default and asks once. Add <code>--keep-data</code> to keep your data, or <code>--dry-run</code> to see what would go.',
+    sec_start: 'After it opens',
+    start_html: 'Familiar asks which machine does the work: this computer, or an always-on host you already set up. For models, use a local model on that machine, an API you add, or a compute link a friend shared. This site does two things: it hands you a compute link, and it gets Familiar onto your device.',
+    sec_ai: 'Let an AI assistant on your computer set it up',
+    ai_server_ttl: 'I have my own server or computer', ai_server_sub: 'It installs Familiar on your Linux server (or this computer), finds the models on that machine and registers them, then shows you how to connect your phone and computer.',
+    ai_join_ttl: 'A friend gave me a compute link or a join link', ai_join_sub: 'It installs Familiar on this computer and connects it with the compute link or join link you have.',
+    foot_html: 'Familiar · <a href="/s">Got a compute link?</a> · <a href="/hosting">Self-host</a> · <a href="/privacy">Privacy</a>'
+  }
+}
+</script>
+</head>
+<body>
+<div class="wrap">
+  <div class="brand"><img class="brand-icon" src="/_site/icon.png?v=mili" alt="mili" width="40" height="40"><img class="brand-logo" src="/_site/logo.svg" alt="Familiar" width="102" height="22"><a class="lang" id="langToggle" href="?lang=en">English</a></div>
+  <h1 data-t="h1"></h1>
+  <p class="lead" data-t="lead"></p>
+
+  <h2 data-t="sec_entry"></h2>
+  <div class="note hide" id="wechat" data-t="wechat_note"></div>
+  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px">
+    <div class="card">
+      <div class="ttl" data-t="entryA_ttl"></div>
+      <div class="sub" data-t="entryA_sub"></div>
+      <div class="sub" data-t="entryA_note"></div>
+    </div>
+    <div class="card">
+      <div class="ttl" data-t="entryB_ttl"></div>
+      <div class="sub" data-t="entryB_sub"></div>
+      <div class="sub" data-t="entryB_cmd"></div>
+      <div class="row code-row"><div class="code grow" style="font-size:14px;line-height:20px">curl -fsSL https://familiar.yoliyoli.uk/install | bash</div><button class="btn soft" type="button" data-copy="curl -fsSL https://familiar.yoliyoli.uk/install | bash" data-t="copy"></button></div>
+      <div class="sub" data-t="entryB_note"></div>
+    </div>
+  </div>
+
+  <h2 data-t="sec_dl"></h2>
+  <div class="card"><p class="sub muted" data-t="dl_hint"></p></div>
+  <div id="dl-list">
+    <div class="card row" id="card-mac">
+      <div class="grow"><div class="ttl" data-t="mac_ttl"></div><div class="sub" data-t="mac_sub"></div><div class="sub dl-meta"></div></div>
+      <a class="btn dl-btn" data-kind="mac" aria-disabled="true" data-t="dl_wait"></a>
+    </div>
+    <div class="card row" id="card-intel">
+      <div class="grow"><div class="ttl" data-t="macintel_ttl"></div><div class="sub" data-t="macintel_sub"></div><div class="sub dl-meta"></div></div>
+      <a class="btn dl-btn" data-kind="mac-intel" aria-disabled="true" data-t="dl_wait"></a>
+    </div>
+    <div class="card row" id="card-windows">
+      <div class="grow"><div class="ttl" data-t="win_ttl"></div><div class="sub" data-t="win_sub"></div><div class="sub dl-meta"></div></div>
+      <a class="btn dl-btn" data-kind="windows" aria-disabled="true" data-t="dl_wait"></a>
+    </div>
+    <div class="card row" id="card-linux-deb">
+      <div class="grow"><div class="ttl" data-t="linuxdeb_ttl"></div><div class="sub" data-t="linuxdeb_sub"></div><div class="sub dl-meta"></div></div>
+      <a class="btn dl-btn" data-kind="linux-deb" aria-disabled="true" data-t="dl_wait"></a>
+    </div>
+    <div class="card row" id="card-linux-appimage">
+      <div class="grow"><div class="ttl" data-t="linuxappimage_ttl"></div><div class="sub" data-t="linuxappimage_sub"></div><div class="sub dl-meta"></div></div>
+      <a class="btn dl-btn" data-kind="linux-appimage" aria-disabled="true" data-t="dl_wait"></a>
+    </div>
+    <div class="card row" id="card-android">
+      <div class="grow"><div class="ttl" data-t="and_ttl"></div><div class="sub" data-t="and_sub"></div><div class="sub dl-meta"></div></div>
+      <a class="btn dl-btn" data-kind="android" aria-disabled="true" data-t="dl_wait"></a>
+    </div>
+  </div>
+
+  <h2 data-t="sec_install"></h2>
+  <div class="card"><p class="sub" data-t-html="mac_install_html"></p></div>
+  <div class="card"><p class="sub" data-t-html="win_install_html"></p></div>
+  <div class="card"><p class="sub" data-t-html="linux_install_html"></p></div>
+  <div class="card"><p class="sub" data-t-html="and_install_html"></p></div>
+
+  <h2 data-t="sec_host"></h2>
+  <div class="card"><p class="sub" data-t-html="host_curl_html"></p></div>
+  <div class="card"><p class="sub" data-t-html="host_docker_html"></p></div>
+  <div class="card"><p class="sub" data-t-html="host_macmini_html"></p></div>
+
+  <h2 data-t="sec_cli"></h2>
+  <div class="card"><p class="sub" data-t-html="cli_install_html"></p></div>
+  <div class="card"><p class="sub" data-t-html="cli_uninstall_html"></p></div>
+
+  <h2 data-t="sec_start"></h2>
+  <p class="body" data-t-html="start_html"></p>
+
+  <h2 data-t="sec_ai"></h2>
+  <div class="card"><div class="ttl" data-t="ai_server_ttl"></div><p class="sub" data-t="ai_server_sub"></p><div class="ai-slot" id="ai-server"></div></div>
+  <div class="card"><div class="ttl" data-t="ai_join_ttl"></div><p class="sub" data-t="ai_join_sub"></p><div class="ai-slot" id="ai-join"></div></div>
+
+  <div class="foot" data-t-html="foot_html"></div>
+</div>
+<script src="/_site/agent-prompt.js"></script>
+<script src="/_site/identity.js"></script>
+<script src="/_site/site.js"></script>
+<script>
+(async () => {
+  const P = window.FAMILIAR
+  P.applyText()
+  P.mountCopy()
+  const tg = document.getElementById('langToggle')
+  tg.textContent = P.lang === 'zh' ? 'English' : '中文'; tg.href = P.langHref(P.lang === 'zh' ? 'en' : 'zh')
+  if (P.inWeChat) document.getElementById('wechat').classList.remove('hide'); else document.getElementById('wechat').remove()
+  // 当前设备那几张卡放前面（Linux 两种包都算自己）：下载按钮原地不动，只挪卡片
+  const list = document.getElementById('dl-list')
+  const own = ['card-' + P.platform].concat(P.platform === 'linux' ? ['card-linux-deb', 'card-linux-appimage'] : [])
+  own.map((id) => document.getElementById(id)).filter(Boolean).reverse().forEach((card) => list.insertBefore(card, list.firstChild))
+  P.showDownloads() // 先于 mountAgent：后面哪怕出错，按钮也不会停在「获取中…」
+  P.mountAgent(document.getElementById('ai-server'), 'server')
+  P.mountAgent(document.getElementById('ai-join'), 'join')
+})()
+</script>
+</body>
+</html>

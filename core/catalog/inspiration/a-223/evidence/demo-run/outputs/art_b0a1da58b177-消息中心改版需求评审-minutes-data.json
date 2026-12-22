@@ -1,0 +1,123 @@
+{
+  "meeting": {
+    "title": "消息中心改版需求评审会",
+    "date": "2026-11-04",
+    "timezone": "未明确",
+    "attendees": ["林舟", "许晴", "周一帆", "陈默", "何苗", "苏蔓", "唐果"]
+  },
+  "decisions": [
+    {
+      "text": "消息中心结构定为三个 tab：通知、互动、活动，客服回复并入通知",
+      "source": "transcript.txt [04:10]",
+      "quote": "那就这么定，三个 tab，通知、互动、活动，客服回复并进通知"
+    },
+    {
+      "text": "营销推送一天最多 2 条，系统通知和互动消息不限；大促期间苏蔓提前一天单独申请放开",
+      "source": "transcript.txt [10:45]",
+      "quote": "营销推送一天最多 2 条，系统通知和互动消息不限，大促期间苏蔓提前一天单独申请放开。这个我拍板了"
+    },
+    {
+      "text": "提测定为 12 月 2 号；上线日期等测完再看，先不对外说",
+      "source": "transcript.txt [27:05]",
+      "quote": "就按 12 月 2 号提测，定了。上线日期等测完再看，先不对外说"
+    }
+  ],
+  "open_items": [
+    {
+      "text": "营销推送 AB 测试（一组 1 条一组 2 条，看点击和卸载）暂不做",
+      "status": "先不急，等苏蔓的基线出来再说",
+      "source": "transcript.txt [12:20]",
+      "quote": "AB 先不急，等苏蔓的基线出来再说"
+    },
+    {
+      "text": "红点方案（只有互动 tab 显示数字，其他 tab 只显示小圆点）待定",
+      "status": "倾向许晴这版，先等周一帆的工作量评估出来再定，下次例会再过",
+      "source": "transcript.txt [19:40]",
+      "quote": "红点方案我倾向许晴这版，但先等一帆的评估出来再定，下次例会再过"
+    },
+    {
+      "text": "历史消息归档（太老的折叠起来）",
+      "status": "先放着，这期不讨论",
+      "source": "transcript.txt [20:50]",
+      "quote": "那归档先放着，这期不讨论"
+    }
+  ],
+  "actions": [
+    {
+      "task": "出高保真设计稿，含活动 tab 空状态",
+      "owner": "许晴",
+      "due": "下周三",
+      "source": "transcript.txt [04:28]",
+      "quote": "下周三吧，空状态我也一起画"
+    },
+    {
+      "task": "拉过去 30 天营销推送点击率，做基线",
+      "owner": "苏蔓",
+      "due": "未明确",
+      "source": "transcript.txt [11:30]",
+      "quote": "好，我来拉"
+    },
+    {
+      "task": "对接法务审核退订文案",
+      "owner": "待认领",
+      "due": "下周例会前",
+      "source": "transcript.txt [14:50]",
+      "quote": "对，这个得在下周例会前弄完。谁去对一下法务？"
+    },
+    {
+      "task": "评估红点统一重构的工作量",
+      "owner": "周一帆",
+      "due": "周五",
+      "source": "transcript.txt [17:50]",
+      "quote": "这个工作量我来评估，周五给你"
+    },
+    {
+      "task": "出接口文档和消息表分表方案",
+      "owner": "陈默",
+      "due": "13 号",
+      "source": "transcript.txt [25:05]",
+      "quote": "接口文档和消息表的分表方案 13 号给，开发大概两周"
+    },
+    {
+      "task": "写完测试用例，提测前给大家过一遍",
+      "owner": "何苗",
+      "due": "27 号前",
+      "source": "transcript.txt [26:20]",
+      "quote": "测试用例我 27 号前写完，赶在提测前给大家过一遍"
+    },
+    {
+      "task": "按今天的结论改完 PRD，排期同步给各方",
+      "owner": "林舟",
+      "due": "明天",
+      "source": "transcript.txt [27:30]",
+      "quote": "我明天把 PRD 按今天的结论改完，排期同步给各方"
+    }
+  ],
+  "discrepancies": [
+    {
+      "text": "红点工作量评估的负责人：速记记为「工作量评估 → 陈默 周五」，转写里是周一帆认领「这个工作量我来评估，周五给你」，以转写为准",
+      "source": "transcript.txt [17:50] / notes.txt"
+    },
+    {
+      "text": "高保真：速记写「许 高保真+空状态，下周三」，与转写一致；退订文案两边都记为没人认领、下周例会前，与转写一致",
+      "source": "transcript.txt [14:50] / notes.txt"
+    }
+  ],
+  "transcript_corrections": [
+    {
+      "source": "transcript.txt [13:15]",
+      "original": "平控",
+      "corrected": "频控"
+    },
+    {
+      "source": "transcript.txt [17:50]",
+      "original": "洪点",
+      "corrected": "红点"
+    },
+    {
+      "source": "transcript.txt [26:20]",
+      "original": "提策",
+      "corrected": "提测"
+    }
+  ]
+}

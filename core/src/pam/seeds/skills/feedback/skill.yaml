@@ -1,0 +1,11 @@
+name: feedback
+title: 反馈给开发者
+description: 用户想给开发者提意见、报问题、要新功能，或你做不到他要的事、某个功能反复失败时用，先给他看要发的内容，同意后再发。
+category: Learning and customization
+include_in_prompt: true
+builtin: true
+# 技能页给用户看的文案（memory-ui；第一人称，agent 不读）
+ui_title_zh: 反馈问题
+ui_title_en: Sending feedback
+ui_summary_zh: 你想给开发者提意见，或我做不到你要的事时，我帮你写一条反馈，你看过同意了再发。
+ui_summary_en: When you want to tell the developers something, or I can't do what you need, I draft feedback and send it once you approve.

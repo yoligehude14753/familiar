@@ -1,0 +1,26 @@
+{
+  "skill_id": "a-054",
+  "status": "blocked_pending_authorized_taobao_materials_and_platform_adapter",
+  "reason": "No permission-cleared product request or Taobao listing snapshot exists. A framework note and a local mock are not eligible fixtures.",
+  "fixtures": [],
+  "expected_checks": [],
+  "run_evidence": null,
+  "generalization": {
+    "status": "blocked",
+    "reason": "No second authorized Taobao input set is available.",
+    "records_created": 0
+  },
+  "show_demo": null,
+  "recording": null,
+  "required_before_run_demo": [
+    "A permission-cleared Taobao request and exact listing/SKU snapshots",
+    "A supported, authorized Taobao adapter and isolated test account",
+    "Read-back checks for SKU, quantity, price, and delivery conditions",
+    "A user-visible stop before cart mutation, order submission, and payment"
+  ],
+  "required_before_show_demo": [
+    "Same-version Familiar execution using approved input",
+    "Authentic continuous recording of that execution",
+    "Rights and redaction review for each visible source and asset"
+  ]
+}

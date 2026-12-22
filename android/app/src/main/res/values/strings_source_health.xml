@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 输入来源断了的主聊天提示下的修复入口（ui/SourceFix.kt、ChatMessage.SourceFixRow） -->
+<resources>
+    <string name="src_fix_notif">去打开通知使用权</string>
+    <string name="src_fix_perm">去打开权限</string>
+</resources>

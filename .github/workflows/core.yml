@@ -1,0 +1,58 @@
+# Agent Core 单元测试：Python 3.12 + uv，跑 core/tests（全部用本地 mock，不调真模型；smoke_live.sh 等真模型冒烟不在 CI）。
+# 触发：改动 core/、diary/（core 依赖它）、CHANGELOG.md / ops/release/tools（更新说明检查在 check_ratchets.sh 里）或本文件时 push main 触发；PR 始终触发，由 changes 判断路径，无关改动时 job 为 skipped（满足必需检查）
+# 需要：无密钥。test_browser 的本地 Playwright 用例需要 Chromium，这里安装；真联网用例标 @pytest.mark.live，默认跳过（PAM_LIVE=1 才跑）。
+name: core
+
+on:
+  push:
+    branches: [main]
+    paths: ["core/**", "diary/**", "CHANGELOG.md", "ops/release/tools/**", ".github/workflows/core.yml"]
+  pull_request:
+
+concurrency:
+  group: core-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    runs-on: [self-hosted, macOS, pam]
+    outputs:
+      hit: ${{ steps.f.outputs.hit }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # 本地 git diff 判断改动路径（不调 GitHub API，网络抖动也不受影响）；出错一律当作命中，宁可多跑
+      - id: f
+        shell: bash
+        run: |
+          base="${{ github.event.pull_request.base.sha || github.event.before }}"
+          if [[ -z "$base" || "$base" =~ ^0+$ ]] || ! files=$(git diff --name-only "$base" HEAD 2>/dev/null); then echo "hit=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          hit=false
+          for f in $files; do for g in 'core/**' 'diary/**' 'CHANGELOG.md' 'ops/release/tools/**' '.github/workflows/core.yml'; do [[ "$f" == $g ]] && hit=true; done; done
+          echo "hit=$hit" >> "$GITHUB_OUTPUT"; echo "hit=$hit"
+
+  core:
+    needs: changes
+    if: needs.changes.outputs.hit == 'true'
+    runs-on: [self-hosted, macOS, pam]
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: core
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash ../ops/ci/check_lock_registry.sh uv.lock ../diary/uv.lock
+      - run: uv sync
+      - name: 只减不增的检查（早失败；同样的检查 pytest 里也有）
+        run: bash ../ops/ci/check_ratchets.sh
+      - name: Install Chromium for Playwright tests
+        run: uv run --locked playwright install --with-deps chromium
+      # 与 verify_build.sh / daheng 同一组参数：xdist 按文件分给 worker。串行 `pytest -q` 在 9000+ 用例的分支上 30 分钟只跑到 50%（PR #591 core 检查超时被取消），
+      # 且旧串行跑法下同文件夹具共享状态的用例会偶发 F；-rfE 让失败用例名进日志（原先 -q 取消后只剩 F 点，查不到名字）
+      - run: uv run --locked pytest -q -rfE -p no:cacheprovider -n 4 --dist loadfile
+        env:
+          PAM_TEST_LAT_SCALE: "3"   # runner 同机并行跑 Gradle，时延断言放宽

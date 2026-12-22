@@ -1,0 +1,128 @@
+[
+  {
+    "idx": 1,
+    "source": [
+      1.194,
+      4.961
+    ],
+    "status": "bisected",
+    "deleted_chunks_inside": [],
+    "kept_speech_lost": [],
+    "explained": true
+  },
+  {
+    "idx": 2,
+    "source": [
+      6.244,
+      14.109
+    ],
+    "status": "bisected",
+    "deleted_chunks_inside": [
+      "呃",
+      "那个"
+    ],
+    "kept_speech_lost": [],
+    "explained": true
+  },
+  {
+    "idx": 3,
+    "source": [
+      16.17,
+      24.541
+    ],
+    "status": "bisected",
+    "deleted_chunks_inside": [
+      "就是就是"
+    ],
+    "kept_speech_lost": [],
+    "explained": true
+  },
+  {
+    "idx": 4,
+    "source": [
+      25.127,
+      28.217
+    ],
+    "status": "bisected",
+    "deleted_chunks_inside": [
+      "嗯",
+      "第二个错误是",
+      "第二个"
+    ],
+    "kept_speech_lost": [],
+    "explained": true
+  },
+  {
+    "idx": 5,
+    "source": [
+      28.129,
+      34.696
+    ],
+    "status": "bisected",
+    "deleted_chunks_inside": [],
+    "kept_speech_lost": [],
+    "explained": true
+  },
+  {
+    "idx": 6,
+    "source": [
+      37.309,
+      43.74
+    ],
+    "status": "removed",
+    "deleted_chunks_inside": [
+      "第三个错误是区域没锁",
+      "往下拖的时候",
+      "额",
+      "这个我换个说法"
+    ],
+    "kept_speech_lost": [],
+    "explained": true
+  },
+  {
+    "idx": 7,
+    "source": [
+      44.6,
+      52.187
+    ],
+    "status": "kept_whole",
+    "deleted_chunks_inside": [],
+    "kept_speech_lost": [],
+    "explained": true
+  },
+  {
+    "idx": 8,
+    "source": [
+      52.067,
+      57.703
+    ],
+    "status": "bisected",
+    "deleted_chunks_inside": [],
+    "kept_speech_lost": [],
+    "explained": true
+  },
+  {
+    "idx": 9,
+    "source": [
+      59.048,
+      64.754
+    ],
+    "status": "bisected",
+    "deleted_chunks_inside": [
+      "嗯"
+    ],
+    "kept_speech_lost": [],
+    "explained": true
+  },
+  {
+    "idx": 10,
+    "source": [
+      64.583,
+      66.086
+    ],
+    "status": "bisected",
+    "deleted_chunks_inside": [],
+    "kept_speech_lost": [],
+    "explained": true
+  }
+]

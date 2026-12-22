@@ -1,0 +1,9 @@
+name: model_service_stability_checker
+title: 模型服务稳定性检测器
+description: 测量模型服务请求稳定性，按分档核对请求终态、真实分母、基础设施错误、token 范围与延迟，并说明适用限制。
+category: Work and knowledge
+include_in_prompt: false
+builtin: false
+status: active
+ui_title_zh: 模型服务稳定性检测器
+ui_summary_zh: 我会按真实请求分母核对服务是否完整响应，并保留失败与适用边界。

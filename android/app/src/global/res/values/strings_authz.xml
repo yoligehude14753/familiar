@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 403 (AuthZ) one-liners, in-place notices only (spec §2.2 contract A). Mirrors authzText() in web/src/lib/http.ts.
+     AuthN (401) is not here: it keeps the existing "this phone hasn't joined yet" / re-pair flow. -->
+<resources>
+    <string name="authz_fence_denied">This project is outside what\'s shared with you</string>
+    <string name="authz_role_insufficient">You don\'t have write access</string>
+    <string name="authz_os_permission_denied">This computer\'s system permissions won\'t allow touching that file</string>
+    <string name="authz_cloud_review_disabled">Cloud review is turned off</string>
+    <string name="authz_policy_locked">This setting is locked by company policy</string>
+    <string name="authz_project_frozen">This project is frozen and can\'t be changed</string>
+    <string name="authz_readonly_admin_violation">Admin mode is read-only; you can\'t change other people\'s things</string>
+    <string name="authz_other">That isn\'t allowed right now</string>
+</resources>

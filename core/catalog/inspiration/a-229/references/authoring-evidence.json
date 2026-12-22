@@ -1,0 +1,50 @@
+{
+  "purpose": "原适配与来源核查细节，仅作生产证据，不是可执行fixture或 Familiar 运行记录",
+  "schema_migration": "冻结v1 catalog结构对齐；保持未运行、未核公开许可和媒体缺失的真实状态",
+  "authoring": {
+    "entry": {
+      "id": "a-229",
+      "name": "一页简报工作台",
+      "skill_name": "standalone_html_brief",
+      "one_job": "把已确认事实排成可独立打开的 HTML 简报",
+      "publish_state": "blocked",
+      "category": "Work and knowledge"
+    },
+    "prerequisites": {
+      "input": [
+        "简报事实",
+        "论据与来源",
+        "读者",
+        "页面风格"
+      ],
+      "connections": [],
+      "runtime": [
+        "读取材料",
+        "HTML 单页生成",
+        "离线打开与窄屏检查"
+      ],
+      "execution_evidence": "not_run",
+      "blockers": [
+        "未获得来源许可确认且去标识的真实材料",
+        "未通过 Familiar 目标 agent 路由运行和渲染检查"
+      ]
+    },
+    "fixture": {
+      "state": "not_available",
+      "manifest": "examples/demo/manifest.json"
+    },
+    "media": {
+      "path": null,
+      "state": "blocked",
+      "reason": "没有与实际运行版本匹配且授权核实的 GIF。"
+    },
+    "verification": {
+      "run_id": null,
+      "commands": [
+        "Read the listed html_one_pager SKILL.md",
+        "SHA-256 checked for that file"
+      ],
+      "result": "Source hash and existence only. No generated HTML or runtime acceptance was checked."
+    }
+  }
+}

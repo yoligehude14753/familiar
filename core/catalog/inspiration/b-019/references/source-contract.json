@@ -1,0 +1,33 @@
+{
+  "assigned_id": "b-019",
+  "research_record": "~/Documents/familiar-capability-research/additional-review/phase1-skill-contracts.json#skills[id=b-019]",
+  "frozen_contract": "~/Documents/personal-ai-muse/.claude/worktrees/elastic-wu-d7d22b/proto/CONTRACT.md#L9-L45",
+  "schema_handoff": "~/Library/Application Support/Claude-3p/side-session-notes/local_00787610-a589-45de-84cb-8d605d847e83/multimodal-schema-handoff.md",
+  "candidate_local_method_source": {
+    "url": "file://~/.agents/skills/mermaid/SKILL.md",
+    "declared_license": "unknown",
+    "inspection": "Read workflow for identifying diagram type, extracting entities and relationships, creating Mermaid source, validating with mmdc, and rendering only on request.",
+    "reuse_limit": "Method reference only. No text, examples, code, assets, or dependencies copied into this package. The source assumes mmdc is installed; that assumption is not valid for the Familiar runtime here."
+  },
+  "candidate_archify_source": {
+    "url": "file://~/.codex/skills/archify/SKILL.md",
+    "declared_license": "MIT (source metadata)",
+    "inspection": "Source describes JSON-to-HTML/SVG generation through its own CLI and schemas.",
+    "reuse_limit": "Not used as an implementation or runtime. The user task restricts this item to an existing Mermaid path only if available in-app, and this app contains no Mermaid/Archify adapter or renderer."
+  },
+  "research_source_families": [
+    {"url": "https://api.skillhub.cn/user_bddf3fe6/contextweave-interactive-architecture", "license": "unknown", "use": "reference only; no content copied"},
+    {"url": "https://api.skillhub.cn/user_04c33885/diagram-builder", "license": "unknown", "use": "reference only; no content copied"},
+    {"url": "https://api.skillhub.cn/zcwl/mermaid-diagram", "license": "unknown", "use": "reference only; no content copied"},
+    {"url": "https://api.skillhub.cn/user_697d94c5/processon-diagram-generator", "license": "unknown", "use": "reference only; no content copied"},
+    {"url": "https://api.skillhub.cn/showapi/software-architecture-diagram-generator-showapi", "license": "unknown", "use": "reference only; no content copied"},
+    {"url": "file://~/Documents/pam-wt-inspiration/inspiration/catalog/_backlog/cx-b.json", "license": "unknown", "use": "provenance reference only"},
+    {"url": "file://~/Documents/pam-wt-inspiration/inspiration/catalog/demos/cx-mermaid-flowchart", "license": "unknown", "use": "historical input/output/GIF not copied or treated as fixture or current evidence"}
+  ],
+  "app_capability_check": {
+    "search_scope": "core/src, web, core/catalog/inspiration excluding references",
+    "result": "No Mermaid, mmdc, or Archify runtime/renderer integration found.",
+    "local_command_check": "See references/local-checks.json; local CLI availability does not establish Familiar integration."
+  },
+  "reuse_decision": "Implement only deterministic serialization for explicitly reviewed graph JSON. Keep natural-language extraction, parsing validation, diagram rendering, and publishing blocked until their real runtime, licensed fixture, and Familiar run are available."
+}

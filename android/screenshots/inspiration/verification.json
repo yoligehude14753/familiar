@@ -1,0 +1,20 @@
+{
+  "fixture": "UI-only fake model; not publication evidence",
+  "port": 18866,
+  "log_dir": "/tmp/pam-android-inspiration-0mwvac0b",
+  "screenshots": [
+    "00-first-screen",
+    "01-catalog",
+    "02-runtime-missing",
+    "03-detail-materials",
+    "04-added",
+    "05-confirm",
+    "06-run-needs-user",
+    "07-run-verified",
+    "08-my-inspirations",
+    "09-disabled"
+  ],
+  "completed": true,
+  "serial": "emulator-5582",
+  "failure_screen": null
+}

@@ -1,0 +1,3 @@
+成功，脚本生成了 25 个 frame；返回 JSON 已保存至 [artifacts-preview-android-result.json](/Users/yoligehude/Documents/pam-wt-artifacts-preview/.kiro/specs/personal-ai-muse/prototype/figma-js/out/artifacts-preview-android-result.json)，7 张截图链接已保存至 [artifacts-preview-android-shots.txt](/Users/yoligehude/Documents/pam-wt-artifacts-preview/.kiro/specs/personal-ai-muse/prototype/figma-js/out/artifacts-preview-android-shots.txt)。
+
+首个错误是工具调用参数缺少 `description`：`Input validation error: Invalid arguments for tool use_figma: description: Invalid input: expected string, received undefined`。补上参数后脚本执行成功；脚本未修改。浏览器阻止打开截图链接，因此无法确认截图中的裁切、重叠、越框或文字对齐问题。

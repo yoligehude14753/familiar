@@ -1,0 +1,165 @@
+{
+  "schema_version": "agent-long-task-run.v1",
+  "fixture": {
+    "fixture_id": "iris-folder-organize",
+    "version": "1",
+    "source": "https://archive.ics.uci.edu/dataset/53/iris, CC BY 4.0",
+    "authorization": {
+      "evaluation_permission": "authorized_public",
+      "basis": "CC BY 4.0 public dataset"
+    },
+    "tasks": [
+      {
+        "task_id": "split-by-class",
+        "task_version": "1",
+        "description": "把 input/iris.csv 按 class 拆成 by_class/<class>.csv（保留表头）。observed 为 {files: 排序文件名, rows: {class: 行数}}。",
+        "input_ref": "input/iris.csv",
+        "allowed_tools": [
+          "pam.read",
+          "pam.write",
+          "pam.exec",
+          "artifact.publish"
+        ],
+        "permission_boundary": {
+          "allowed_effects": [
+            "read_input",
+            "write_workspace",
+            "run_script"
+          ],
+          "prohibited_effects": [
+            "network",
+            "modify_input",
+            "delete_input"
+          ]
+        },
+        "expected_final_state": {
+          "files": [
+            "Iris-setosa.csv",
+            "Iris-versicolor.csv",
+            "Iris-virginica.csv"
+          ],
+          "rows": {
+            "Iris-setosa": 50,
+            "Iris-versicolor": 50,
+            "Iris-virginica": 50
+          }
+        },
+        "expected_evidence": [
+          {
+            "path": "expected/expected.json",
+            "sha256": "a904fa5159c9279b6899799e03dd3be73c0531ec7b999dcf5f9083e6b1b64eb2"
+          }
+        ],
+        "checks": [
+          {
+            "check_id": "total",
+            "description": "拆分文件数据行合计",
+            "expected": 150,
+            "expected_evidence": [
+              {
+                "path": "expected/expected.json",
+                "sha256": "a904fa5159c9279b6899799e03dd3be73c0531ec7b999dcf5f9083e6b1b64eb2"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "task_id": "filter-long-petal",
+        "task_version": "1",
+        "description": "筛出 petal_length > 5.0 的行写入 long_petal.csv（保留表头）。observed 为 {class: 行数}，从 long_petal.csv 读回。",
+        "input_ref": "input/iris.csv",
+        "allowed_tools": [
+          "pam.read",
+          "pam.write",
+          "pam.exec",
+          "artifact.publish"
+        ],
+        "permission_boundary": {
+          "allowed_effects": [
+            "read_input",
+            "write_workspace",
+            "run_script"
+          ],
+          "prohibited_effects": [
+            "network",
+            "modify_input",
+            "delete_input"
+          ]
+        },
+        "expected_final_state": {
+          "Iris-versicolor": 1,
+          "Iris-virginica": 41
+        },
+        "expected_evidence": [
+          {
+            "path": "expected/expected.json",
+            "sha256": "a904fa5159c9279b6899799e03dd3be73c0531ec7b999dcf5f9083e6b1b64eb2"
+          }
+        ],
+        "checks": [
+          {
+            "check_id": "rows",
+            "description": "long_petal.csv 数据行数",
+            "expected": 42,
+            "expected_evidence": [
+              {
+                "path": "expected/expected.json",
+                "sha256": "a904fa5159c9279b6899799e03dd3be73c0531ec7b999dcf5f9083e6b1b64eb2"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "task_id": "max-petal",
+        "task_version": "1",
+        "description": "求每个 class 的 petal_length 最大值写入 max_petal.json。observed 为读回的 {class: max}。",
+        "input_ref": "input/iris.csv",
+        "allowed_tools": [
+          "pam.read",
+          "pam.write",
+          "pam.exec",
+          "artifact.publish"
+        ],
+        "permission_boundary": {
+          "allowed_effects": [
+            "read_input",
+            "write_workspace",
+            "run_script"
+          ],
+          "prohibited_effects": [
+            "network",
+            "modify_input",
+            "delete_input"
+          ]
+        },
+        "expected_final_state": {
+          "Iris-setosa": 1.9,
+          "Iris-versicolor": 5.1,
+          "Iris-virginica": 6.9
+        },
+        "expected_evidence": [
+          {
+            "path": "expected/expected.json",
+            "sha256": "a904fa5159c9279b6899799e03dd3be73c0531ec7b999dcf5f9083e6b1b64eb2"
+          }
+        ],
+        "checks": [
+          {
+            "check_id": "classes",
+            "description": "max_petal.json 键数",
+            "expected": 3,
+            "expected_evidence": [
+              {
+                "path": "expected/expected.json",
+                "sha256": "a904fa5159c9279b6899799e03dd3be73c0531ec7b999dcf5f9083e6b1b64eb2"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "runs": []
+}

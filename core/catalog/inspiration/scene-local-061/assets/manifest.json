@@ -1,0 +1,14 @@
+{
+  "assets": [
+    {
+      "source": "~/Documents/benchmark/outputs/realworld-eight-model-full-fresh-20260813/final/report-data.json",
+      "sha256": "3b84fd70b062001f3a25f3ab5f3421e0f0f9a432c883c33e1bcb97c531d1f212",
+      "role": "private_schema_and_method_reference",
+      "license": "unknown for report and embedded data",
+      "permission_basis": "本机历史产物。未找到覆盖整份报告和输出记录的许可声明。上游 SimpleEvals LICENSE 仅覆盖其源码，不推定覆盖评测任务、输出或其他数据集。",
+      "transformation": "schema inspection only; no content copied",
+      "public_status": "blocked",
+      "blocker": "题目、回答、参考资料和输出的作者/第三方再分发权利及敏感信息未逐项核验。"
+    }
+  ]
+}

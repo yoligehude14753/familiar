@@ -1,0 +1,41 @@
+{
+  "id": "scene-local-004",
+  "checked_at": "2026-11-04T01:52:08.337390+00:00",
+  "schema_validation": {
+    "status": "passed",
+    "errors": [],
+    "validator": "pam.inspiration_catalog.Catalog.validate",
+    "validator_sha256": "2254b7df91cbe9deb2c6a1c70b2e72d9642000ec9a703757413edba2cd99c181"
+  },
+  "local_tests": {
+    "command": [
+      "/opt/homebrew/opt/python@3.14/bin/python3.14",
+      "-I",
+      "-B",
+      "-m",
+      "unittest",
+      "discover",
+      "-s",
+      "core/catalog/inspiration/scene-local-004/tests",
+      "-q"
+    ],
+    "passed": true,
+    "count": 30,
+    "exit_code": 0,
+    "output": "----------------------------------------------------------------------\nRan 30 tests in 0.072s\n\nOK\n"
+  },
+  "execution": {
+    "status": "blocked",
+    "run_id": null,
+    "fixture": null,
+    "media": null,
+    "reason": "30项本机边界测试通过，仅验证评分算法和CLI。缺授权公开夹具、字段级真实业务验收、Familiar 运行及同版本实录，发布验收未完成。"
+  },
+  "publish_state": "blocked",
+  "file_sha256": {
+    "catalog.json": "97a3e894c90356165c71cabac11ccce04926f3dae7c1d8b009fc0136e16ccee4",
+    "scripts/evaluate_extraction.py": "212767decdf8e44397f8c284ceacaaa4bbcc40c2018d219aadb8bbec3efcc05f",
+    "skill.yaml": "fa689df0cc9d5a06aff90730fb576a7fe122510fe093de31e66ac3ae182a9075",
+    "tests/test_evaluate_extraction.py": "665145b04ca2f8466e244b92a73486c6911c844dab3b492063ae97690942c068"
+  }
+}

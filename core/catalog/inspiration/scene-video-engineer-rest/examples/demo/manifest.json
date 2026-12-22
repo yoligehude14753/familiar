@@ -1,0 +1,36 @@
+{
+  "fixture_id": "fictional-chip-engineer-overtime",
+  "skill_id": "scene-video-engineer-rest",
+  "skill_version": "1.0.0",
+  "status": "package_ready",
+  "real_inputs": [
+    "fixtures/demo-input.json"
+  ],
+  "expected_result": "examples/demo/outputs/demo-report.json",
+  "second_generalization_input": {
+    "input": "fixtures/generalize/input.json",
+    "result": "examples/demo/outputs/generalize-report.json"
+  },
+  "run_evidence": [
+    "examples/demo/runs/demo-local-20261104.json",
+    "examples/demo/runs/generalize-local-20261104.json"
+  ],
+  "recorded_materials": [
+    {
+      "path": "assets/manifest.json",
+      "role": "method_reference_provenance_only",
+      "runtime_input": false,
+      "permission": "unknown"
+    }
+  ],
+  "material_kind": "fictional, de-identified, self-made; public",
+  "provenance": "references/provenance.md",
+  "public_demo": false,
+  "show_demo": {
+    "gif": "media/demo.gif",
+    "run_id": "insrun_96df30d3584c",
+    "recording_kind": "actual_run"
+  },
+  "run_demo_enabled": true,
+  "publish_state": "published"
+}

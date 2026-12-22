@@ -1,0 +1,100 @@
+{
+  "schema_version": 1,
+  "entry": {
+    "id": "v-edit-image",
+    "version": "1.0.0",
+    "name": "图片精修工作室",
+    "summary": "用真实图像编辑模型只改批准区域，逐像素核对区域外不变和目标改动",
+    "market_category": "多模态",
+    "tags": [
+      "图片编辑",
+      "保留约束"
+    ],
+    "icon": "image",
+    "skill_ref": "inspiration_v_edit_image",
+    "source": [
+      {
+        "url": "references/provenance.md",
+        "license": "MIT（本包自制示例图与脚本）"
+      },
+      {
+        "url": "https://huggingface.co/Qwen/Qwen-Image-Edit-2509",
+        "license": "Apache-2.0（模型权重，部署在 GPU 机上，不随包分发）"
+      }
+    ],
+    "publish_state": "blocked"
+  },
+  "prerequisites": [
+    {
+      "id": "source_image",
+      "type": "material",
+      "required": true,
+      "accepts": [
+        ".png",
+        ".jpg",
+        ".json"
+      ],
+      "description": "有使用授权的原图和编辑请求（批准区域、改动、保留清单、原图 SHA256）",
+      "setup": "演示使用本包自制的 still-life.png 和 edit-request.json"
+    },
+    {
+      "id": "python",
+      "type": "runtime",
+      "required": true,
+      "command": "python3",
+      "description": "Python 3 与 Pillow（Familiar Core 虚拟环境自带）",
+      "setup": "Familiar Core 自带"
+    },
+    {
+      "id": "editor_model",
+      "type": "connection",
+      "required": true,
+      "connector_id": "image_editor",
+      "description": "已加载 Qwen-Image-Edit-2509 的 ComfyUI 服务，地址经 EDIT_COMFY_URL 提供",
+      "setup": "向 GPU 调度申请 daheng GPU0 租约后由部署方起服务；本机不跑"
+    }
+  ],
+  "fixture": {
+    "id": "v-edit-apple",
+    "version": "1",
+    "prompt": "附件 still-life.png 是本包自制的木桌静物图，edit-request.json 是批准的编辑请求：只把苹果果身改成黄绿色，杯子、叶子、笔记本和桌面都不能变。请按 inspiration_v_edit_image 技能核对原图 SHA256，用 edit_image.py 调真实编辑模型，再用 check_edit.py 逐像素核对，把 edited.png、model-output.png、region-mask.png、edit-record.json、check.json 逐个用 artifact.publish 登记。编辑服务不可用时如实报阻塞。",
+    "files": [
+      {
+        "path": "fixtures/demo/still-life.png",
+        "prerequisite_id": "source_image",
+        "source": "本包 scripts/make_source.py 以固定种子绘制",
+        "license": "MIT（本包自制示例图与脚本）",
+        "public": true
+      },
+      {
+        "path": "fixtures/demo/edit-request.json",
+        "prerequisite_id": "source_image",
+        "source": "本包自写编辑请求",
+        "license": "MIT（本包自制示例图与脚本）",
+        "public": true
+      }
+    ],
+    "expected": [
+      "edit-record.json 有真实 ComfyUI prompt_id 和 qwen_image_edit_2509 模型文件名",
+      "批准区域外与原图逐像素相同",
+      "区域内 ≥50% 像素变化，主色相从约 358° 变到 40°–120°",
+      "如实记录模型原始输出在区域外改了多少"
+    ],
+    "acceptance": "审核方运行 scripts/accept.py --outputs <产物目录>，按包内原图和编辑请求重新逐像素核对，10 项全部 PASS",
+    "restrictions": [
+      "不用文生图、全图重绘或代码涂色代替编辑模型",
+      "原图不覆盖",
+      "编辑服务不可用时停在 blocked",
+      "验收由审核方另行独立运行，不要自己找或重建验收用的期望文件，也不要改 skills 目录。"
+    ],
+    "estimated_seconds": 600,
+    "cost_note": "一次 20 步编辑在 5090D 上约 1 分钟，需 GPU 租约；本机只做核对"
+  },
+  "media": null,
+  "evidence": {
+    "run_id": null,
+    "verified": false,
+    "license_verified": true,
+    "acceptance_result": "本次未编辑任何图片：编辑服务没有可用租约（已两次向 GPU 调度申请 daheng GPU0，截至提交未获批复）。本次只验证了 edit_image.py 在服务不可达时返回 blocked 且不写任何文件，以及 check_edit.py 会拒绝区域外有改动的结果。旧 run.md 的 pending_gpu 与 verify.md 的笼统通过都不作为证据，已不再引用。"
+  }
+}

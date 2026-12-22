@@ -1,0 +1,60 @@
+{
+  "catalog_id": "b-066",
+  "run_id": "insrun_e83173b4146e",
+  "session_id": "ses_d3586aba4289",
+  "catalog_version": "1.0.0",
+  "fixture_version": "1",
+  "status": "succeeded",
+  "acceptance_result": "独立核对通过（模型 qwen3.8-flash-next-gyro-gyro-s，经本会话自起隧道 127.0.0.1:18902）。神州移动站公开选车接口与费用说明、一嗨帮助中心公开费用规则。\nPASS all five outputs exist | []\nPASS pickup at 北京南站 in Beijing (city 1)\nPASS coordinates are 北京南站\nPASS pickup is query day + 7 at 10:00 | 2026-11-13 10:00\nPASS return is two days later at the same time | 2026-11-15 10:00\nPASS 三厢 or SUV, 5 seats, automatic only\nPASS within 5 km, at most 5 stores\nPASS quotes bound to the exact request bytes\nPASS quotes.raw.sha256 matches raw.json\nPASS only 神州 and 一嗨 public pages were read | {'www.1hai.cn', 'www.zuche.com', 'cars.zuchecdn.com', 'm.zuche.com'}\nPASS the only 神州 API call is the public car list | ['/resource/carrctapi/order/chooseCar/v3']\nPASS no login, order or payment endpoint was called\nPASS the list query used the requested times\nPASS 神州 list returned SUCCESS | SUCCESS\nPASS candidates equal an independent filter and sort of the raw list | (120, 120)\nPASS rent_total is daily price times 2 days\nPASS at least one candidate\nPASS cheapest candidate identified | ('2022雪佛兰科鲁泽', '北京南站服务点')\nPASS 神州 required fees come from its own published text\nPASS 一嗨 rules are quoted verbatim from its help pages\nPASS report leads with the cheapest model, store and daily price | (Decimal('128'), 367.0, '2022雪佛兰科鲁泽', '北京南站服务点')\nPASS report shows its rent total | 256\nPASS report lists the cheapest model of every compared store | ['北京南站服务点', '草桥地铁站服务点', '公益西桥地铁站服务点', '珠市口地铁站自助点', '海户屯地铁站自助点']\nPASS report shows the rental period\nPASS report shows the query time | 16:04\nPASS report says base service fee and deposit are not included\nPASS report says 一嗨 quotes need login and were not fetched\nPASS report states it stopped before ordering\nPASS report never claims a booking\nSUMMARY 29/29 passed",
+  "verified_at": 1793953237.193927,
+  "receipt": {
+    "model": "qwen3.8-flash-next-gyro-gyro-s",
+    "provider_path": "本会话自起 heyi 隧道 127.0.0.1:18902 → heyi 127.0.0.1:18099",
+    "elapsed_seconds": 115,
+    "core": "isolated PAM_HOME, single provider pinned to the session's own tunnel"
+  },
+  "outputs": [
+    {
+      "artifact_id": "art_6cd52c53b65f",
+      "title": "租车比价请求（北京南站）",
+      "kind": "json",
+      "file": "request.json",
+      "sha256": "ae64083ef1ccfa3b211a4395a8389b8e019cbd0bc80b3f835f06c86aa81a3fc6"
+    },
+    {
+      "artifact_id": "art_96bc1aed18e9",
+      "title": "租车报价（神州公开选车，北京南站）",
+      "kind": "json",
+      "file": "quotes.json",
+      "sha256": "c12f17f1a79d20f0991a167822f73978db7e13f4e4de920ee28d2212e43ec065"
+    },
+    {
+      "artifact_id": "art_df6881b639ad",
+      "title": "租车原始响应（神州选车与费用规则）",
+      "kind": "json",
+      "file": "raw.json",
+      "sha256": "18af106ccbf94020f3c7b7722d4a4f03861305d3d9ea8a7fb2124c15ad3e2b7e"
+    },
+    {
+      "artifact_id": "art_658a208645cc",
+      "title": "租车比价结果（北京南站）",
+      "kind": "json",
+      "file": "comparison.json",
+      "sha256": "6ae56808a6977d6e7a9cb8c5691c04682ac9279d6ca3e82cd8e2695aac42a88c"
+    },
+    {
+      "artifact_id": "art_1581be476f20",
+      "title": "report",
+      "kind": "markdown",
+      "file": "report.md",
+      "sha256": "b9f9d4f7f47951eb039751b5b88169e4086f0b9377cc72cb2b5dfa3b43641e80"
+    },
+    {
+      "artifact_id": "art_e79085226cac",
+      "title": "租车比价",
+      "kind": "markdown",
+      "file": "租车比价.md",
+      "sha256": "87ad873f506aed0c571b778470d33bbd8afe382889064244f174b19356c38721"
+    }
+  ]
+}

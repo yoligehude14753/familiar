@@ -1,0 +1,24 @@
+{
+  "catalog_id": "scene-local-014",
+  "session_id": "ses_b7744da99e87",
+  "inputs": [
+    "task.json",
+    "reviews.json",
+    "original.jpg",
+    "protected_mask.png",
+    "edit_mask.png",
+    "cand_contrast_bottom.jpg",
+    "cand_global_blur.jpg",
+    "log_a.json",
+    "log_b.json",
+    "review_evidence.json"
+  ],
+  "downloaded": [
+    {
+      "artifact_id": "art_eb900a8a08c7",
+      "path": "~/.pam-kb-demo/gen/scene-local-014/out2/art_eb900a8a08c7-scene-local-014-gen-audit-report.json",
+      "bytes": 8760
+    }
+  ],
+  "final_reply": "审计跑完了，附件原样没动（都复制到 tmp 目录后按相对路径运行）。\n\n结果：\n\n- summary：预期 2 个候选，通过 1，失败 1，待审 0；整体效果判定 not_passed。\n- cand_contrast_bottom：保护区（上半部分）119000 像素中 13 个变化，比例 0.0109%，远低于 5% 上限，保护检查通过；人工审看两项维度都 pass，最终判定 passed。\n- cand_global_blur：保护区 119000 像素中 59517 个变化，比例 50.01%，远超 5% 上限，保护检查失败；审看判定对比度提升 pass 但锐度 fail（整图被高斯模糊），最终判定 failed。\n\n最终判定：只有 cand_contrast_bottom 符合\"下半提对比、上半不动\"的标准。报告本身 run_id 为 null、publish_state 为 blocked（缺少 Familiar runner 接入和同版本录屏），这是发布边界，不影响审计结论。\n\n报告已保存为产物：\n\n[[widget:wgt_f83362c003d2]]"
+}

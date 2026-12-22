@@ -1,0 +1,135 @@
+{
+  "catalog_id": "scene-video-engineer-deadlock",
+  "run_id": "insrun_7e7286dddca0",
+  "session_id": "ses_4cc446dca38b",
+  "status": "succeeded",
+  "error": "产物已生成，尚未按 fixture.acceptance 验收",
+  "outputs": [
+    {
+      "artifact_id": "art_b0d3714bc1fb",
+      "title": "no flow control.sim",
+      "kind": "log",
+      "created_at": 1793799167308,
+      "file": {
+        "name": "no_flow_control.sim.log",
+        "ext": "log",
+        "mime": "text/plain",
+        "size": 183,
+        "mtime": 1793799090053,
+        "url": "/v1/artifacts/art_b0d3714bc1fb/file",
+        "viewer": ""
+      }
+    },
+    {
+      "artifact_id": "art_0b8d83421f96",
+      "title": "no flow control",
+      "kind": "vcd",
+      "created_at": 1793799167326,
+      "file": {
+        "name": "no_flow_control.vcd",
+        "ext": "vcd",
+        "mime": "application/x-cdlink",
+        "size": 105005,
+        "mtime": 1793799090083,
+        "url": "/v1/artifacts/art_0b8d83421f96/file",
+        "viewer": ""
+      }
+    },
+    {
+      "artifact_id": "art_20595bf78cca",
+      "title": "bubble free2.sim",
+      "kind": "log",
+      "created_at": 1793799167327,
+      "file": {
+        "name": "bubble_free2.sim.log",
+        "ext": "log",
+        "mime": "text/plain",
+        "size": 180,
+        "mtime": 1793799090169,
+        "url": "/v1/artifacts/art_20595bf78cca/file",
+        "viewer": ""
+      }
+    },
+    {
+      "artifact_id": "art_ca3e0d47a937",
+      "title": "bubble free2",
+      "kind": "vcd",
+      "created_at": 1793799167327,
+      "file": {
+        "name": "bubble_free2.vcd",
+        "ext": "vcd",
+        "mime": "application/x-cdlink",
+        "size": 105237,
+        "mtime": 1793799090197,
+        "url": "/v1/artifacts/art_ca3e0d47a937/file",
+        "viewer": ""
+      }
+    },
+    {
+      "artifact_id": "art_c3d0b455eaad",
+      "title": "bubble free3.sim",
+      "kind": "log",
+      "created_at": 1793799167328,
+      "file": {
+        "name": "bubble_free3.sim.log",
+        "ext": "log",
+        "mime": "text/plain",
+        "size": 2101,
+        "mtime": 1793799090281,
+        "url": "/v1/artifacts/art_c3d0b455eaad/file",
+        "viewer": ""
+      }
+    },
+    {
+      "artifact_id": "art_810845cf2ec1",
+      "title": "bubble free3",
+      "kind": "vcd",
+      "created_at": 1793799167329,
+      "file": {
+        "name": "bubble_free3.vcd",
+        "ext": "vcd",
+        "mime": "application/x-cdlink",
+        "size": 182550,
+        "mtime": 1793799090301,
+        "url": "/v1/artifacts/art_810845cf2ec1/file",
+        "viewer": ""
+      }
+    },
+    {
+      "artifact_id": "art_78740e8c5080",
+      "title": "deadlock report",
+      "kind": "json",
+      "created_at": 1793799167330,
+      "file": {
+        "name": "deadlock-report.json",
+        "ext": "json",
+        "mime": "application/json",
+        "size": 7846,
+        "mtime": 1793799090302,
+        "url": "/v1/artifacts/art_78740e8c5080/file",
+        "viewer": ""
+      }
+    }
+  ],
+  "elapsed_seconds": 223,
+  "recorded_at": "2026-11-04T21:32:51+0800",
+  "recording_kind": "actual_run",
+  "video": "demo.mp4",
+  "model": [
+    "qwen3.8-flash-next-gyro-gyro-s"
+  ],
+  "gif": "demo.gif",
+  "poster": "poster.png",
+  "edit": {
+    "segments_seconds": [
+      [
+        0.0,
+        227.7
+      ]
+    ],
+    "kept_seconds": 227.7,
+    "gif_speedup": 45.54,
+    "gif_bytes": 297727,
+    "edit": "只剪掉模型处理中的静止等待段，画面未改动"
+  }
+}

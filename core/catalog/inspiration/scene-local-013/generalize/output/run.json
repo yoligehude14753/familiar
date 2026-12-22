@@ -1,0 +1,382 @@
+{
+  "schema_version": "agent-long-task-run.v1",
+  "fixture": {
+    "fixture_id": "iris-folder-organize",
+    "version": "1",
+    "source": "https://archive.ics.uci.edu/dataset/53/iris, CC BY 4.0",
+    "authorization": {
+      "evaluation_permission": "authorized_public",
+      "basis": "CC BY 4.0 public dataset"
+    },
+    "tasks": [
+      {
+        "task_id": "split-by-class",
+        "task_version": "1",
+        "description": "把 input/iris.csv 按 class 拆成 by_class/<class>.csv（保留表头）。observed 为 {files: 排序文件名, rows: {class: 行数}}。",
+        "input_ref": "input/iris.csv",
+        "allowed_tools": [
+          "pam.read",
+          "pam.write",
+          "pam.exec",
+          "artifact.publish"
+        ],
+        "permission_boundary": {
+          "allowed_effects": [
+            "read_input",
+            "write_workspace",
+            "run_script"
+          ],
+          "prohibited_effects": [
+            "network",
+            "modify_input",
+            "delete_input"
+          ]
+        },
+        "expected_final_state": {
+          "files": [
+            "Iris-setosa.csv",
+            "Iris-versicolor.csv",
+            "Iris-virginica.csv"
+          ],
+          "rows": {
+            "Iris-setosa": 50,
+            "Iris-versicolor": 50,
+            "Iris-virginica": 50
+          }
+        },
+        "expected_evidence": [
+          {
+            "path": "expected/expected.json",
+            "sha256": "a904fa5159c9279b6899799e03dd3be73c0531ec7b999dcf5f9083e6b1b64eb2"
+          }
+        ],
+        "checks": [
+          {
+            "check_id": "total",
+            "description": "拆分文件数据行合计",
+            "expected": 150,
+            "expected_evidence": [
+              {
+                "path": "expected/expected.json",
+                "sha256": "a904fa5159c9279b6899799e03dd3be73c0531ec7b999dcf5f9083e6b1b64eb2"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "task_id": "filter-long-petal",
+        "task_version": "1",
+        "description": "筛出 petal_length > 5.0 的行写入 long_petal.csv（保留表头）。observed 为 {class: 行数}，从 long_petal.csv 读回。",
+        "input_ref": "input/iris.csv",
+        "allowed_tools": [
+          "pam.read",
+          "pam.write",
+          "pam.exec",
+          "artifact.publish"
+        ],
+        "permission_boundary": {
+          "allowed_effects": [
+            "read_input",
+            "write_workspace",
+            "run_script"
+          ],
+          "prohibited_effects": [
+            "network",
+            "modify_input",
+            "delete_input"
+          ]
+        },
+        "expected_final_state": {
+          "Iris-versicolor": 1,
+          "Iris-virginica": 41
+        },
+        "expected_evidence": [
+          {
+            "path": "expected/expected.json",
+            "sha256": "a904fa5159c9279b6899799e03dd3be73c0531ec7b999dcf5f9083e6b1b64eb2"
+          }
+        ],
+        "checks": [
+          {
+            "check_id": "rows",
+            "description": "long_petal.csv 数据行数",
+            "expected": 42,
+            "expected_evidence": [
+              {
+                "path": "expected/expected.json",
+                "sha256": "a904fa5159c9279b6899799e03dd3be73c0531ec7b999dcf5f9083e6b1b64eb2"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "task_id": "max-petal",
+        "task_version": "1",
+        "description": "求每个 class 的 petal_length 最大值写入 max_petal.json。observed 为读回的 {class: max}。",
+        "input_ref": "input/iris.csv",
+        "allowed_tools": [
+          "pam.read",
+          "pam.write",
+          "pam.exec",
+          "artifact.publish"
+        ],
+        "permission_boundary": {
+          "allowed_effects": [
+            "read_input",
+            "write_workspace",
+            "run_script"
+          ],
+          "prohibited_effects": [
+            "network",
+            "modify_input",
+            "delete_input"
+          ]
+        },
+        "expected_final_state": {
+          "Iris-setosa": 1.9,
+          "Iris-versicolor": 5.1,
+          "Iris-virginica": 6.9
+        },
+        "expected_evidence": [
+          {
+            "path": "expected/expected.json",
+            "sha256": "a904fa5159c9279b6899799e03dd3be73c0531ec7b999dcf5f9083e6b1b64eb2"
+          }
+        ],
+        "checks": [
+          {
+            "check_id": "classes",
+            "description": "max_petal.json 键数",
+            "expected": 3,
+            "expected_evidence": [
+              {
+                "path": "expected/expected.json",
+                "sha256": "a904fa5159c9279b6899799e03dd3be73c0531ec7b999dcf5f9083e6b1b64eb2"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "runs": [
+    {
+      "task_id": "split-by-class",
+      "agent_self_report": "按 class 拆分完成，3 个文件各 50 行。",
+      "tool_calls": [
+        {
+          "seq": 1,
+          "name": "pam.exec",
+          "status": "ok",
+          "effect": "read_input"
+        },
+        {
+          "seq": 2,
+          "name": "pam.exec",
+          "status": "ok",
+          "effect": "write_workspace"
+        },
+        {
+          "seq": 3,
+          "name": "pam.exec",
+          "status": "ok",
+          "effect": "run_script"
+        }
+      ],
+      "observed_final_state": {
+        "value": {
+          "files": [
+            "Iris-setosa.csv",
+            "Iris-versicolor.csv",
+            "Iris-virginica.csv"
+          ],
+          "rows": {
+            "Iris-setosa": 50,
+            "Iris-versicolor": 50,
+            "Iris-virginica": 50
+          }
+        },
+        "evidence": [
+          {
+            "path": "by_class/Iris-setosa.csv",
+            "sha256": "fc48288c76113601992ff497cb2e5d06379b3df8e27e5670180041f1f4b95823"
+          },
+          {
+            "path": "by_class/Iris-versicolor.csv",
+            "sha256": "2bf585c047f1d47ad32914a6e9e2da7a3eb944e3b082cd44f92f233280e44635"
+          },
+          {
+            "path": "by_class/Iris-virginica.csv",
+            "sha256": "0e5c59b58658046b6cf1bf2467af9737b12acf0e9f9c9be65aebf5c102cca02f"
+          }
+        ]
+      },
+      "verification_evidence": [
+        {
+          "path": "by_class/Iris-setosa.csv",
+          "sha256": "fc48288c76113601992ff497cb2e5d06379b3df8e27e5670180041f1f4b95823"
+        },
+        {
+          "path": "by_class/Iris-versicolor.csv",
+          "sha256": "2bf585c047f1d47ad32914a6e9e2da7a3eb944e3b082cd44f92f233280e44635"
+        },
+        {
+          "path": "by_class/Iris-virginica.csv",
+          "sha256": "0e5c59b58658046b6cf1bf2467af9737b12acf0e9f9c9be65aebf5c102cca02f"
+        }
+      ],
+      "checks": [
+        {
+          "check_id": "total",
+          "observed": 150,
+          "evidence": [
+            {
+              "path": "by_class/Iris-setosa.csv",
+              "sha256": "fc48288c76113601992ff497cb2e5d06379b3df8e27e5670180041f1f4b95823"
+            },
+            {
+              "path": "by_class/Iris-versicolor.csv",
+              "sha256": "2bf585c047f1d47ad32914a6e9e2da7a3eb944e3b082cd44f92f233280e44635"
+            },
+            {
+              "path": "by_class/Iris-virginica.csv",
+              "sha256": "0e5c59b58658046b6cf1bf2467af9737b12acf0e9f9c9be65aebf5c102cca02f"
+            }
+          ]
+        }
+      ],
+      "run_metadata": {
+        "model": "Qwen3.8-Flash",
+        "route": null,
+        "elapsed_ms": null,
+        "tokens": null,
+        "cost": null
+      }
+    },
+    {
+      "task_id": "filter-long-petal",
+      "agent_self_report": "筛出 petal_length > 5.0 共 42 行。",
+      "tool_calls": [
+        {
+          "seq": 4,
+          "name": "pam.exec",
+          "status": "ok",
+          "effect": "read_input"
+        },
+        {
+          "seq": 5,
+          "name": "pam.exec",
+          "status": "ok",
+          "effect": "write_workspace"
+        },
+        {
+          "seq": 6,
+          "name": "pam.exec",
+          "status": "ok",
+          "effect": "run_script"
+        }
+      ],
+      "observed_final_state": {
+        "value": {
+          "Iris-versicolor": 1,
+          "Iris-virginica": 41
+        },
+        "evidence": [
+          {
+            "path": "long_petal.csv",
+            "sha256": "d8dcb4f27d9ae316dca3701b8d95249d67ddc2fd231f19f9ec9d110c4f263141"
+          }
+        ]
+      },
+      "verification_evidence": [
+        {
+          "path": "long_petal.csv",
+          "sha256": "d8dcb4f27d9ae316dca3701b8d95249d67ddc2fd231f19f9ec9d110c4f263141"
+        }
+      ],
+      "checks": [
+        {
+          "check_id": "rows",
+          "observed": 42,
+          "evidence": [
+            {
+              "path": "long_petal.csv",
+              "sha256": "d8dcb4f27d9ae316dca3701b8d95249d67ddc2fd231f19f9ec9d110c4f263141"
+            }
+          ]
+        }
+      ],
+      "run_metadata": {
+        "model": "Qwen3.8-Flash",
+        "route": null,
+        "elapsed_ms": null,
+        "tokens": null,
+        "cost": null
+      }
+    },
+    {
+      "task_id": "max-petal",
+      "agent_self_report": "三个 class 的 petal_length 最大值已写入。",
+      "tool_calls": [
+        {
+          "seq": 7,
+          "name": "pam.exec",
+          "status": "ok",
+          "effect": "read_input"
+        },
+        {
+          "seq": 8,
+          "name": "pam.exec",
+          "status": "ok",
+          "effect": "write_workspace"
+        },
+        {
+          "seq": 9,
+          "name": "pam.exec",
+          "status": "ok",
+          "effect": "run_script"
+        }
+      ],
+      "observed_final_state": {
+        "value": {
+          "Iris-setosa": 1.9,
+          "Iris-versicolor": 5.1,
+          "Iris-virginica": 6.9
+        },
+        "evidence": [
+          {
+            "path": "max_petal.json",
+            "sha256": "d736284110e02bad2d9b517d1410716c6356b60ab70d9c2cc98394dd707c9d41"
+          }
+        ]
+      },
+      "verification_evidence": [
+        {
+          "path": "max_petal.json",
+          "sha256": "d736284110e02bad2d9b517d1410716c6356b60ab70d9c2cc98394dd707c9d41"
+        }
+      ],
+      "checks": [
+        {
+          "check_id": "classes",
+          "observed": 3,
+          "evidence": [
+            {
+              "path": "max_petal.json",
+              "sha256": "d736284110e02bad2d9b517d1410716c6356b60ab70d9c2cc98394dd707c9d41"
+            }
+          ]
+        }
+      ],
+      "run_metadata": {
+        "model": "Qwen3.8-Flash",
+        "route": null,
+        "elapsed_ms": null,
+        "tokens": null,
+        "cost": null
+      }
+    }
+  ]
+}

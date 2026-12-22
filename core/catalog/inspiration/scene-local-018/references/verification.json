@@ -1,0 +1,10 @@
+{
+  "id": "scene-local-018",
+  "method": "按模型与基准原生记录逐项导入，绑定选择集、指标分子分母、计量单位、版本、哈希和失败状态，不混算跨基准总分",
+  "tests": {"command": "python3 -I -B -m unittest discover -s core/catalog/inspiration/scene-local-018/tests -q", "passed": 8, "failed": 0, "kind": "local_algorithm_boundary_only"},
+  "schema_validation": {"status": "passed", "validator": "inspiration-core/core/src/pam/inspiration_catalog.py:Catalog.validate", "errors": []},
+  "historical_import": {"receipt": "checks/local-verification.json", "kind": "historical_native_JSON_only", "benchmark_count": 18, "blocked_count": 18, "is_new_evaluation": false},
+  "execution": {"status": "blocked", "run_id": null, "model_called": false, "generalization": "只完成导入算法边界测试，未运行新模型评测", "gif": null},
+  "blockers": ["缺获准公开且固定版本的选择集、原生结果及独立指标映射", "历史18项记录均存在版本、许可或来源证据缺口，不能包装成新成绩", "缺同版本真实 Familiar 运行及验收、连续录屏和GIF"],
+  "publish_state": "blocked"
+}

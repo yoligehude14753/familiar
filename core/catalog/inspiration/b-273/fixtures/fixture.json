@@ -1,0 +1,8 @@
+{
+  "prompt": "将虚构需求与三份供应商报价按统一2027年度数量换算，标出额外费用、合同风险和最低可比总价。",
+  "files": ["保洁外包需求说明.docx", "报价-A-洁序物业.pdf", "报价-B-净朗清洁.pdf", "报价-C-安澜楼宇.pdf"],
+  "expected": {"annual_totals_cny": {"A": 143600, "B": 155000, "C": 131796}, "budget_cny": 150000, "supplies_estimate": "B: 2050元/月 x 12月", "recommendation_basis": "lowest comparable total only, contract risks remain subject to review"},
+  "source": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/cl-quote-compare/materials",
+  "source_permission": "provenance.md identifies all four source documents as self-made, fictional and public-usable. Existing historic workbook/output is not included as this run output.",
+  "redistribution": "Inputs are separately authorized. Historical build scripts and preview GIF are not redistributed."
+}

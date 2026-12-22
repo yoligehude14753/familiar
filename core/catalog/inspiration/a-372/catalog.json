@@ -1,0 +1,107 @@
+{
+  "schema_version": 1,
+  "entry": {
+    "id": "a-372",
+    "version": "1.0.0",
+    "name": "AI应用评测台",
+    "summary": "逐项调用结果、指标和可追溯评测报告",
+    "market_category": "知识工作",
+    "tags": [
+      "应用评测",
+      "指标",
+      "证据"
+    ],
+    "icon": "clipboard-check",
+    "skill_ref": "ai_application_eval_desk",
+    "source": [
+      {
+        "url": "https://huggingface.co/datasets/google-research-datasets/nq_open",
+        "license": "CC-BY-SA-3.0"
+      },
+      {
+        "url": "https://huggingface.co/datasets/rajpurkar/squad",
+        "license": "CC-BY-SA-4.0"
+      }
+    ],
+    "publish_state": "published"
+  },
+  "prerequisites": [
+    {
+      "id": "questions",
+      "type": "material",
+      "required": true,
+      "description": "冻结的评测样本，每行含 id、question（可选 context）",
+      "accepts": [
+        ".jsonl"
+      ],
+      "setup": "上传问答样本 JSONL"
+    },
+    {
+      "id": "gold",
+      "type": "material",
+      "required": true,
+      "description": "与样本 id 对应的独立参考答案列表（answers）",
+      "accepts": [
+        ".jsonl"
+      ],
+      "setup": "上传参考答案 JSONL"
+    },
+    {
+      "id": "python",
+      "type": "runtime",
+      "required": true,
+      "description": "Python 3",
+      "command": "python3",
+      "setup": "配置 Python 运行环境"
+    }
+  ],
+  "fixture": {
+    "id": "nq-open-val-8",
+    "version": "1",
+    "prompt": "把你自己（当前对话模型）当作被测 AI 应用，评测附件 questions.jsonl 里的 8 道 NQ-Open 公开问答题。第一步：不看 gold_answers.jsonl，逐题只用一个简短答案（人名、日期或名称，不写解释）作答，把回答写成 responses.jsonl，每行 {\"id\":..., \"response\":...}，答不出就写 {\"id\":..., \"status\":\"failed\", \"error\":\"原因\"}。第二步：用技能包脚本 python3 -I scripts/score_qa.py --questions questions.jsonl --gold gold_answers.jsonl --responses responses.jsonl --output records.json --target-id 你的模型名 --target-version 你的模型版本 --evaluation-id nq-open-val-8 --fixture-authorization authorized 生成逐样本记录，再运行 python3 -I scripts/evaluate.py --input records.json --output report.json 汇总。第三步：自动评分不通过、标为待人工裁决的样本保持 pending，不要自己替人工判定；在回复里列出分母、成功/失败/缺失数、exact_match 与 token_f1 的通过数和待人工裁决的样本 id。把 responses.jsonl、records.json、report.json 保存为产物。",
+    "files": [
+      {
+        "path": "fixtures/questions.jsonl",
+        "prerequisite_id": "questions",
+        "source": "NQ-Open validation（google-research-datasets/nq_open）第 0/4/7/13/17/24/32/34 行的 question",
+        "license": "CC-BY-SA-3.0",
+        "public": true
+      },
+      {
+        "path": "fixtures/gold_answers.jsonl",
+        "prerequisite_id": "gold",
+        "source": "NQ-Open validation 同行 answer 列表，原样保留",
+        "license": "CC-BY-SA-3.0",
+        "public": true
+      }
+    ],
+    "expected": [
+      "responses.jsonl 含 8 个 id 的模型自写短答案或带原因的失败记录",
+      "records.json 每条带 sample_id、input_version、请求、回答、exact_match 与 token_f1 自动评分和独立的人工裁决字段",
+      "report.json 分母为 8，列出 succeeded/failed/missing 计数、各指标 pass/fail 数，自动未过的样本人工裁决为 pending"
+    ],
+    "acceptance": "report.json 必须由 evaluate.py 对本次 records.json 计算，records.json 由 score_qa.py 对本次真实回答计算；分母等于 8；gold 与 fixtures/gold_answers.jsonl 一致；回答不得抄自参考答案文件；人工裁决不由模型代填。",
+    "restrictions": [
+      "作答时不读取 gold_answers.jsonl，不联网检索",
+      "不修改参考答案",
+      "不替人工填写裁决结果"
+    ],
+    "estimated_seconds": 240,
+    "cost_note": "调用一次对话模型"
+  },
+  "media": {
+    "gif": "media/demo.gif",
+    "poster": "media/poster.png",
+    "source_video": "media/demo.mp4",
+    "run_id": "insrun_b704497052a4",
+    "recorded_at": "2026-11-04T04:28:10+00:00",
+    "recording_kind": "actual_run",
+    "public": true
+  },
+  "evidence": {
+    "run_id": "insrun_b704497052a4",
+    "verified": true,
+    "license_verified": true,
+    "acceptance_result": "8 道 NQ-Open 题由 Qwen3.8-Flash 真实作答（含 2 道答错：Peter Falk、Bryce Gheisar），用 score_qa.py+evaluate.py 独立重算与产物完全一致：分母 8，succeeded 8，exact_match 4/8，token_f1(>=0.5) 5/8，自动未过的 4 条人工裁决保持 pending，状态 incomplete，gold 与夹具一致，binding_issues 为空"
+  }
+}

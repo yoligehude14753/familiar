@@ -1,0 +1,29 @@
+{
+  "id": "scene-local-028",
+  "name": "讲解视频路线对比台",
+  "skill_name": "explainer_route_comparison",
+  "market_category": "知识工作",
+  "category": "Work and knowledge",
+  "entry": "SKILL.md",
+  "descriptor": "skill.yaml",
+  "checks_entry": "scripts/compare_explainers.py",
+  "history_import_entry": "scripts/import_history.py",
+  "input_schema": "references/work-contract.md",
+  "dependencies": {"required": ["Python >=3.11"], "optional": ["ffprobe"]},
+  "fixture": {"manifest": "examples/demo/manifest.json", "state": "blocked", "path": null},
+  "media": {"manifest": "assets/manifest.json", "gif": null, "state": "missing"},
+  "local_verification": "verification/local-check.json",
+  "run_id": null,
+  "publish_state": "blocked",
+  "integration_state": "not_connected",
+  "shared_runner": null,
+  "catalog_schema_state": "provisional_coordinator_alignment_required",
+  "blockers": [
+    "逐素材公开再分发许可与去标识审核缺失",
+    "可公开固定输入及独立预期检查缺失",
+    "当前事实语义、实际画面及音画同步的独立复核缺失",
+    "完整阶段计时和调用证据仍有缺口",
+    "共用评测 runner 与三端入口未接入",
+    "同版本实际 Familiar Run 及连续录屏 GIF 缺失"
+  ]
+}

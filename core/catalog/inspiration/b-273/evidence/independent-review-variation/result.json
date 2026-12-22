@@ -1,0 +1,45 @@
+{
+  "quantities": {
+    "working_days": 260.0,
+    "deep_cleans": 24.0,
+    "carpet_cleans": 5.0,
+    "overtime_visits": 4.0,
+    "months": 12.0,
+    "monthly_supplies_estimate": 2200.0
+  },
+  "vendor_inputs": {
+    "A": {
+      "base": 134400.0,
+      "carpet": 1500.0,
+      "overtime": 400.0
+    },
+    "B": {
+      "base": 120000.0,
+      "carpet": 2000.0,
+      "overtime": 600.0,
+      "supplies": true
+    },
+    "C": {
+      "daily": 380.0,
+      "deep": 900.0,
+      "management_rate": 0.06,
+      "carpet": 1600.0,
+      "overtime": 450.0
+    }
+  },
+  "annual_totals": {
+    "A": 145100.0,
+    "B": 158800.0,
+    "C": 137424.0
+  },
+  "recommended_lowest": "C",
+  "source_files": [
+    "fixture.json",
+    "保洁外包需求说明.docx",
+    "报价-A-洁序物业.pdf",
+    "报价-B-净朗清洁.pdf",
+    "报价-C-安澜楼宇.pdf"
+  ],
+  "run_id": null,
+  "mode": "local_adapter_not_familiar_agent"
+}

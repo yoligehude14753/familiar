@@ -1,0 +1,19 @@
+{
+  "rule": "install-output",
+  "contract": "安装步骤与进度协议 · 输出行规范",
+  "note": "install_core.sh 输出的解析规范：只按 \\n 切行；先去掉行尾 \\r 和首尾空白；STEP:fail:<id>:<说明> 的说明去首尾空白；DETECT_RESULT 是标准 base64（不是 base64url）。poll 一节给 --poll2 用：log 原文、期望逐行输出和下次起点。",
+  "lines": [
+    {"name": "普通开始", "input": "STEP:start:preflight", "expect": {"kind": "step", "verb": "start", "id": "preflight"}},
+    {"name": "行尾 \\r", "input": "STEP:done:download\r", "expect": {"kind": "step", "verb": "done", "id": "download"}},
+    {"name": "失败说明带首尾空白", "input": "STEP:fail:start:  端口被占  ", "expect": {"kind": "step", "verb": "fail", "id": "start", "message": "端口被占"}},
+    {"name": "失败说明里有冒号", "input": "STEP:fail:install:下依赖失败：pypi: timeout", "expect": {"kind": "step", "verb": "fail", "id": "install", "message": "下依赖失败：pypi: timeout"}},
+    {"name": "标准 base64 的检测结果（含 /，base64url 解不出来）", "input": "DETECT_RESULT:eyJtIjoiPz4/In0=", "expect": {"kind": "detect", "json": "{\"m\":\"?>?\"}"}},
+    {"name": "检测结果", "input": "DETECT_RESULT:eyJlbmdpbmVzIjpbXX0=", "expect": {"kind": "detect", "json": "{\"engines\":[]}"}},
+    {"name": "普通日志", "input": "==> [preflight] 预检", "expect": {"kind": "log"}}
+  ],
+  "poll": {
+    "log": "STEP:start:preflight\r\nprogress 10%\rprogress 90%\nSTEP:done:preflight\n",
+    "expect_lines": ["STEP:start:preflight", "progress 10%progress 90%", "STEP:done:preflight"],
+    "expect_next": 3
+  }
+}

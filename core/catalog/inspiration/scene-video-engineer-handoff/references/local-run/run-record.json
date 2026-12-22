@@ -1,0 +1,21 @@
+{
+  "command": "python3 -I scripts/run_regression.py --cases fixtures/regression-cases.json --out-dir references/local-run",
+  "exit_code": 0,
+  "tools": {
+    "iverilog": "Icarus Verilog version 13.0 (stable) (v13_0)"
+  },
+  "ran_at": "2026-11-04",
+  "matches_expected": true,
+  "tracker_written": false,
+  "outputs": {
+    "handoff-index.json": "6d9cf6389b17372364df3d679c1192744549888b9f2e4969489297ee9b6ed090",
+    "regression-report.json": "f857b8184ec881925c2147ef7df5756e8957ab4cf02f9f6946031de1763f7be7",
+    "tc-golden.log": "fa4a4818e6f93aef9a1e331f2886ca681bddffbde38f0e0aab5772502623d996",
+    "tc-golden.vcd": "ae30588c8d75464c4a2e1f6b1156729dd51428185cc64c8e6eb3472002d45fc2",
+    "tc-testbug-001.log": "ea56ae9da892f6fac1bf98716739f65d34497a3b6d7540da35e944c57e751127",
+    "tc-testbug-001.vcd": "936a35c4748c93c4258a9a4c1ffe50bbccaf25eac76c1cd53977879bd49c56ef",
+    "tc-testbug-002.log": "6c5ff58c689300c1cfb3c90cf6758ba6b0c17061fddabc1c40d537ad62d3e8d0",
+    "tc-testbug-002.vcd": "ee80c9dc827f82555ee5ff8c8a07bad082d7a17d86e0f262eb71e838c0a4d5da"
+  },
+  "vcd_date_header": "normalized by run_regression.normalize_vcd_date so reruns give identical sha256"
+}

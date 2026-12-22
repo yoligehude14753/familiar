@@ -1,0 +1,13 @@
+# U08 运行环境与执行 → pam/runtime/（X15）。键 = 旧模块（相对 pam），值 = 新模块。
+[map]
+core_lock = "runtime.core_lock"
+drain = "runtime.drain"
+freeze = "runtime.freeze"
+loop_monitor = "runtime.loop_monitor"
+procs = "runtime.procs"
+shutdown = "runtime.shutdown"
+
+[[patch]]
+file = "core/tests/test_runtime_lease.py"
+old = 'assert writers <= {"registry.py", "vars.py", "reconcile.py"}, writers'
+new = 'assert writers <= {"registry.py", "vars.py", "reconcile.py", "core_lock.py", "freeze.py", "procs.py"}, writers'

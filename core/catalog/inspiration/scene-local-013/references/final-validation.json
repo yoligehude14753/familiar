@@ -1,0 +1,42 @@
+{
+  "id": "scene-local-013",
+  "checked_at": "2026-11-04T01:52:08.563652+00:00",
+  "schema_validation": {
+    "status": "passed",
+    "errors": [],
+    "validator": "pam.inspiration_catalog.Catalog.validate",
+    "validator_sha256": "2254b7df91cbe9deb2c6a1c70b2e72d9642000ec9a703757413edba2cd99c181"
+  },
+  "local_tests": {
+    "command": [
+      "/opt/homebrew/opt/python@3.14/bin/python3.14",
+      "-I",
+      "-B",
+      "-m",
+      "unittest",
+      "discover",
+      "-s",
+      "core/catalog/inspiration/scene-local-013/tests",
+      "-q"
+    ],
+    "passed": true,
+    "count": 17,
+    "exit_code": 0,
+    "output": "----------------------------------------------------------------------\nRan 17 tests in 0.082s\n\nOK\n"
+  },
+  "execution": {
+    "status": "blocked",
+    "run_id": null,
+    "fixture": null,
+    "media": null,
+    "reason": "当前仅导入评测记录；可重复的 Agent 执行入口及共享 runner 未接入，历史 SmartBI 质量分不能充当独立预期答案。 材料的正式许可及公开再分发范围尚未核实，缺获准公开的固定 fixture 与独立预期结果；本包尚未完成共享运行接入、同版本真实 Familiar run 验收及连续实录，因此无可发布 GIF。旧 catalog 仅保存在 references/catalog-development.json 供查阅开发来源与方法细节，不作为运行契约或运行证据。"
+  },
+  "publish_state": "blocked",
+  "file_sha256": {
+    "catalog.json": "352d36c2ab9c862fc3cb506c0c1a31c32f63dcee1316f576a40f40c23d751612",
+    "scripts/evaluate_agent_runs.py": "74256468544ef20e9da5da66581b06d3ba5a8162b790e4cddf568602da10b2a6",
+    "skill.yaml": "1fbbd1d094a64472afd2ca02e0b675afd88c5c02ba95e0ac6d8c9849e17e012f",
+    "tests/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "tests/test_evaluate_agent_runs.py": "b6a2225ce640ce555eb1fe1d3947598d9bcfbeff649e85d71d278a21b0b673a9"
+  }
+}

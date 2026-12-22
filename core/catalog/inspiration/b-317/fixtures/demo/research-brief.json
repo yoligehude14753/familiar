@@ -1,0 +1,27 @@
+{
+  "task": "把旧草稿改成一份可追溯口径的14页研究演示稿（演示用途，不构成投资建议）",
+  "company": "NVIDIA Corp（NVDA）",
+  "audience": "内部研究例会",
+  "as_of": "2026-11-15",
+  "deliverables": [
+    "outputs/research-deck.pptx：沿用附件母版的14页研究页序，可编辑",
+    "outputs/research-deck.pdf：同一份演示稿的逐页渲染",
+    "outputs/metrics.csv：本次用到的全部财务指标，列为 metric,fiscal_year,value,unit,formula,source_accn；metric 只用 revenue, gross_profit, operating_income, net_income, rd_expense（unit=USD B）和 gross_margin, operating_margin, net_margin, revenue_yoy, revenue_cagr_5y（unit=%）；至少包含 FY2021–FY2026 的 revenue、FY2026 的 gross_margin、revenue_yoy、net_income 和 revenue_cagr_5y",
+    "outputs/review.md：逐页检查记录（第1页到第14页各一行）以及旧草稿问题清单"
+  ],
+  "data_rules": [
+    "唯一事实来源是 nvda-sec-financials.csv（SEC EDGAR XBRL 10-K 年度数据，单位为美元原值）",
+    "同一指标同一财年在多份10-K里重复出现时，取 filed 最新的一行，source_accn 记那一行的 accn",
+    "金额统一换算为十亿美元（USD B），保留1位小数；比率保留1位小数的百分数",
+    "毛利率=gross_profit/revenue，营业利润率=operating_income/revenue，净利率=net_income/revenue，同比=本年/上年-1，5年CAGR=(FY2026/FY2021)^(1/5)-1",
+    "演示稿里每个带 $ 或 % 的数字都必须能在 metrics.csv 里找到；CSV里没有的数（市场规模、竞品收入、数据中心占比、估值、目标价）一律不写数字，改为“未提供”或定性描述"
+  ],
+  "deck_rules": [
+    "第6页四个KPI依次为：FY2026 营收、FY2026 营收同比、FY2026 毛利率、FY2026 净利润；KPI标签与说明文字同步改写",
+    "第9页放一张原生柱状图：FY2022–FY2026 年度营收，单位十亿美元",
+    "本次没有估值输入，不给评级、目标价和上行空间：rec_action 写“未评级”，rec_target 与 rec_upside 写“不适用”",
+    "去掉任何机构署名（旧草稿冒用的投行名称）",
+    "每一页底部写来源说明：数据出处、口径单位（有金额时）和数据日期（10-K filed 日期 2026-02-25 或 as_of）"
+  ],
+  "legacy_draft": "legacy-draft.json 是旧版27字段草稿，数据停在FY2025、没有逐值来源；其中 kpi4 “$3,500B” 与正文“$3500 亿”相差10倍，评级/目标价/上行空间是母版固定值，不可沿用"
+}

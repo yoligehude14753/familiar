@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 审批卡字段标签列宽（cards-approval）：中文 56dp；英文渠道包 88dp，Attachments / Merchant 不折行 -->
+<resources>
+    <dimen name="apr_label_w">56dp</dimen>
+</resources>

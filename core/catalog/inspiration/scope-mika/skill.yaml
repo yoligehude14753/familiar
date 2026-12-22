@@ -1,0 +1,8 @@
+name: mika_android_task_delegate
+title: Mika手机助理
+description: 在用户授权的 Android 隔离测试设备上委派一个 Mika 手机任务，并核对同一任务 ID 的终态与验证字段；未确认设备和目标范围时停止。
+category: Home
+include_in_prompt: false
+builtin: false
+ui_title_zh: Mika手机助理
+ui_summary_zh: 委派一项获准的手机任务，并按同一任务 ID 核验实际终态。

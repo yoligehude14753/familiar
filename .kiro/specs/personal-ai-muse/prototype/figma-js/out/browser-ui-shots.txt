@@ -1,0 +1,25 @@
+browser-ui/Android · 中文 · 聊天 · 任务卡 · 进行中	/tmp/pam-figma-shots/browser-ui/Android_·_中文_·_聊天_·_任务卡_·_进行中.png
+browser-ui/Android · 中文 · 聊天 · 任务卡 · 等你处理	/tmp/pam-figma-shots/browser-ui/Android_·_中文_·_聊天_·_任务卡_·_等你处理.png
+browser-ui/Android · 中文 · 聊天 · 任务卡 · 你在控制	/tmp/pam-figma-shots/browser-ui/Android_·_中文_·_聊天_·_任务卡_·_你在控制.png
+browser-ui/Android · 中文 · 聊天 · 任务卡 · 停止后（本地补丁）	/tmp/pam-figma-shots/browser-ui/Android_·_中文_·_聊天_·_任务卡_·_停止后_本地补丁_.png
+browser-ui/Android · 中文 · 聊天 · 任务卡 · 已完成	/tmp/pam-figma-shots/browser-ui/Android_·_中文_·_聊天_·_任务卡_·_已完成.png
+browser-ui/Android · 中文 · 聊天 · 卡片滚出可视区 · 运行中横幅	/tmp/pam-figma-shots/browser-ui/Android_·_中文_·_聊天_·_卡片滚出可视区_·_运行中横幅.png
+browser-ui/Android · 中文 · 聊天 · 运行中横幅 · 需要你处理	/tmp/pam-figma-shots/browser-ui/Android_·_中文_·_聊天_·_运行中横幅_·_需要你处理.png
+browser-ui/Android · 中文 · 聊天 · 运行中横幅 · 多个任务	/tmp/pam-figma-shots/browser-ui/Android_·_中文_·_聊天_·_运行中横幅_·_多个任务.png
+browser-ui/Android · 中文 · 查看器 · 只看	/tmp/pam-figma-shots/browser-ui/Android_·_中文_·_查看器_·_只看.png
+browser-ui/Android · 中文 · 查看器 · 等你处理	/tmp/pam-figma-shots/browser-ui/Android_·_中文_·_查看器_·_等你处理.png
+browser-ui/Android · 中文 · 查看器 · 你在控制	/tmp/pam-figma-shots/browser-ui/Android_·_中文_·_查看器_·_你在控制.png
+browser-ui/Android · 中文 · 查看器 · 连接已断开	/tmp/pam-figma-shots/browser-ui/Android_·_中文_·_查看器_·_连接已断开.png
+browser-ui/Android · 中文 · 查看器 · 没有实时画面	/tmp/pam-figma-shots/browser-ui/Android_·_中文_·_查看器_·_没有实时画面.png
+browser-ui/Android · 中文 · 查看器 · 任务已结束	/tmp/pam-figma-shots/browser-ui/Android_·_中文_·_查看器_·_任务已结束.png
+browser-ui/Android · 中文 · 浏览器列表 · 多窗口	/tmp/pam-figma-shots/browser-ui/Android_·_中文_·_浏览器列表_·_多窗口.png
+browser-ui/Android · 中文 · 浏览器列表 · 行尾菜单	/tmp/pam-figma-shots/browser-ui/Android_·_中文_·_浏览器列表_·_行尾菜单.png
+browser-ui/Android · 中文 · 浏览器列表 · 空态	/tmp/pam-figma-shots/browser-ui/Android_·_中文_·_浏览器列表_·_空态.png
+browser-ui/Android · English · 聊天 · 任务卡 · 进行中	/tmp/pam-figma-shots/browser-ui/Android_·_English_·_聊天_·_任务卡_·_进行中.png
+browser-ui/Android · English · 聊天 · 任务卡 · 等你处理	/tmp/pam-figma-shots/browser-ui/Android_·_English_·_聊天_·_任务卡_·_等你处理.png
+browser-ui/Android · English · 聊天 · 任务卡 · 已完成	/tmp/pam-figma-shots/browser-ui/Android_·_English_·_聊天_·_任务卡_·_已完成.png
+browser-ui/Android · English · 聊天 · 运行中横幅 · 需要你处理	/tmp/pam-figma-shots/browser-ui/Android_·_English_·_聊天_·_运行中横幅_·_需要你处理.png
+browser-ui/Android · English · 查看器 · 只看	/tmp/pam-figma-shots/browser-ui/Android_·_English_·_查看器_·_只看.png
+browser-ui/Android · English · 查看器 · 你在控制	/tmp/pam-figma-shots/browser-ui/Android_·_English_·_查看器_·_你在控制.png
+browser-ui/Android · English · 浏览器列表 · 多窗口	/tmp/pam-figma-shots/browser-ui/Android_·_English_·_浏览器列表_·_多窗口.png
+browser-ui/Android · English · 浏览器列表 · 空态	/tmp/pam-figma-shots/browser-ui/Android_·_English_·_浏览器列表_·_空态.png

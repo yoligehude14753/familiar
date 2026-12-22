@@ -1,0 +1,94 @@
+{
+  "catalog_id": "a-004",
+  "status": "package_ready",
+  "executions": [
+    {
+      "run_id": "insrun_65961cac3276",
+      "timestamp": "2024-11-04T13:46-13:52",
+      "command": "PW_MODULE=~/.npm/_npx/e41f203b7505f1fb/node_modules/playwright .venv/bin/python scripts/inspiration_demo_run.py a-004 --port 18936 --timeout 1200",
+      "status": "acceptance_passed_but_run_failed",
+      "acceptance_exit": 0,
+      "acceptance_checks": "10/10 passed",
+      "acceptance_detail": [
+        "Output directory exists",
+        "At least one output file (1 JSON, 0 MD)",
+        "Found diagnostic JSON output (art_d91746ad7708-商机诊断结果.json)",
+        "Contains risk/stagnant list (12 items)",
+        "Risks include opportunity ID or evidence references",
+        "Forecast field exists",
+        "Closed Lost opportunities excluded from forecast",
+        "Contains next actions/recommendations",
+        "References opportunity IDs from input (10 references)",
+        "Includes timestamp or follow-up references"
+      ],
+      "outputs": [
+        "art d91746ad7708 商机诊断结果"
+      ],
+      "error": "LLMError: 所有模型/provider 均失败：ReadError",
+      "seconds": 378,
+      "note": "验收脚本全部通过，模型生成了符合要求的诊断结果JSON（12个风险项、forecast、next_actions），但在后续步骤遇到上游模型连接错误，未完成录屏"
+    },
+    {
+      "run_id": "insrun_d264ec79c70b",
+      "timestamp": "2024-11-04T13:54",
+      "status": "failed",
+      "acceptance_exit": 1,
+      "error": "LLMError: 所有模型/provider 均失败：HTTP 502 upstream_error ConnectionRefusedError",
+      "note": "重试失败，上游模型服务连接被拒绝"
+    },
+    {
+      "run_id": "insrun_c320ad699387",
+      "timestamp": "2024-11-04T14:00",
+      "status": "failed",
+      "acceptance_exit": 1,
+      "error": "LLMError: 所有模型/provider 均失败：RemoteProtocolError: Server disconnected",
+      "note": "第三次重试失败，模型服务器断开连接"
+    },
+    {
+      "run_id": "insrun_b19e9e03764b",
+      "timestamp": "2026-11-04T09:35Z",
+      "command": "cd core && PW_MODULE=~/.npm/_npx/e41f203b7505f1fb/node_modules/playwright .venv/bin/python scripts/inspiration_demo_run.py a-004 --port 18960 --timeout 1500",
+      "status": "succeeded",
+      "acceptance_exit": 0,
+      "acceptance_checks": "10/10 passed",
+      "acceptance_output": "[PASS] Output directory exists\n[PASS] At least one output file | Found 1 JSON, 1 MD\n[PASS] Found diagnostic JSON output | art_fd521b0949ae-商机诊断结果.json\n[PASS] Contains risk/stagnant list | Found 13 items\n[PASS] Risks include opportunity ID or evidence references\n[PASS] Forecast field exists\n[PASS] Closed Lost opportunities excluded from forecast\n[PASS] Contains next actions/recommendations\n[PASS] References opportunity IDs from input | Found 10 references\n[PASS] Includes timestamp or follow-up references\n\n============================================================\nResults: 10/10 checks passed",
+      "outputs": [
+        "商机诊断结果",
+        "商机诊断报告"
+      ],
+      "seconds": 230,
+      "note": "上次失败仅因 provider 断连（RemoteProtocolError），素材/SKILL/accept.py 未改，直接重跑一次通过并完成录屏"
+    }
+  ],
+  "passed_checks": [
+    "Fixture files created (opportunities.csv, followups.json, rules.json)",
+    "Accept script written and validated with correct/incorrect test data",
+    "Catalog.json updated with fixture definition",
+    "Runtime prerequisite command added (python3)",
+    "First run generated valid diagnostic output that passed all 10 acceptance checks",
+    "Output contained 12 risk items with opportunity_id and evidence references",
+    "Forecast correctly excluded Closed Lost opportunities",
+    "Next actions present in output"
+  ],
+  "blockers": [],
+  "materials": {
+    "fixture_source": "本仓库自造去标识示例",
+    "opportunities": "10条虚构CRM商机（虚构公司名、人名、金额），包含停滞、失单、缺失跟进等真实场景",
+    "followups": "11条虚构跟进记录，时间戳真实反映停滞计算需求",
+    "rules": "明确的阶段退出标准、停滞阈值（Prospecting:30天、Qualification:21天、Proposal:14天、Negotiation:7天）和预测纳入规则",
+    "license": "MIT（本仓库示例数据）",
+    "public": true
+  },
+  "verification": {
+    "accept_script_tested": true,
+    "correct_output_passes": true,
+    "incorrect_output_fails": true,
+    "skills_validate": "待运行",
+    "test_file": "core/tests/test_inspiration_productivity_a_004.py"
+  },
+  "next_steps": [
+    "等待上游模型服务恢复稳定",
+    "重新运行以完成录屏和自动状态更新",
+    "或：接受当前验收通过状态，手动标记 publish_state 为 package_ready（需确认这符合流程要求）"
+  ]
+}

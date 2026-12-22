@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Added inspirations follow catalog upgrades (T-145) -->
+<resources>
+    <string name="insp_delisted">Delisted</string>
+    <string name="insp_modified">Modified</string>
+    <string name="insp_delisted_note">This inspiration was removed from the library. Your copy still works. Remove it if you no longer need it.</string>
+    <string name="insp_modified_note">This inspiration\'s skill files were edited, so it won\'t update automatically when the library has a new version. Your edited copy is used.</string>
+    <string name="insp_remove">Remove</string>
+    <string name="insp_removed">Removed</string>
+    <string name="insp_removed_kept">Removed. The skill files you edited stay in Skills</string>
+</resources>

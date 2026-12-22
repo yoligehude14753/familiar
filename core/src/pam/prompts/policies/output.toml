@@ -1,0 +1,43 @@
+# 产出偏好（用户 11-12「为什么总是生成 word……能生成卡片类内容，或者 html 吗」）：做出来的结果默认长什么样。
+# 用户在设置 › 外观 › 产出偏好里选，选择存在主机上（kv output.pref），所有设备一致；没选过用 default。说明：docs/design/output-format.md。
+# 覆盖：~/.pam/design/policies/output.toml，只写要改的键。
+#   cards     = 卡片和网页：短结果直接在聊天里出简报卡（要点、表格、来源），长报告的全文做成网页，点卡打开
+#   documents = 文档：长报告默认做成 Word；短结果照样出卡片
+# 两种偏好下，他点名要 Word / PDF / PPT / 表格 / Markdown 文件，或者要发给别人改、要打印，都照他说的出文件。
+
+default = "cards"
+choices = ["cards", "documents"]
+
+[letter]
+table_max_columns = 6      # 简报卡里的表格最多几列、几行，单元格最多几个字；超了报错让模型精简，不静默截断
+table_max_rows = 12
+table_cell_chars = 80
+
+[feed]
+# 做好的结果同步到动态（pam.feed_output）：在动态里出一条（标题、一两句要点、从哪来），点开看全文、能跳回那段对话。
+# 设置 › 外观 › 产出偏好下面的「做好的结果同步到动态」开关存 kv output.feed_sync，没动过用 sync。动态模块关着时一律不出。
+sync = true
+summary_chars = 120        # 动态里那一两句要点最多几个字
+# 从哪来 → 哪些卡进动态：report = 长报告网页，letter = 短简报卡，file = 文件卡（Word、PDF、表格、网页文件等）。
+# chat = 聊天里他让做的；task = 定时任务、事件触发；goal_loop = 持续推进的目标；proactive = 主动产出。不在这里的来源不进。
+chat = ["report"]
+task = ["report", "letter", "file"]
+goal_loop = ["report", "file"]
+proactive = ["report", "letter", "file"]
+
+[route]
+# 结果路由（pam.result_route，docs/design/cards.md）：模型用 widget.result 交结果并说明 shape，程序按这张表出卡；
+# 每行左边是产出偏好 cards（卡片和网页）出的卡，右边是 documents（文档）。卡种必须是 pam/chat/cards.py 里登记的结果卡。
+# 他点名格式（format：docx / pdf / pptx / xlsx / markdown …）时按 deliverable 出文件卡。旧卡片工具按内容认 shape 后走同一张表。
+# 是不是长报告由模型交结果时说的 shape 定（report），动态同步也按它分；程序不数字数。
+file_format = "docx"       # 出文件卡又没点名格式时用什么
+points      = { label = "结论、要点、摘要",           cards = "letter",       documents = "letter" }
+compare     = { label = "对比、评估，带一张小表",     cards = "letter",       documents = "letter" }
+checklist   = { label = "一组可逐条处理的事",         cards = "generic_list", documents = "generic_list" }
+links       = { label = "一组网页",                   cards = "generic_list", documents = "generic_list" }
+link        = { label = "一个网页",                   cards = "external_link", documents = "external_link" }
+report      = { label = "长报告、调研、方案全文",     cards = "letter",       documents = "file" }
+deliverable = { label = "要下载、转发、打印、继续改的文件", cards = "file",   documents = "file" }
+places      = { label = "几个地点",                   cards = "local_map",    documents = "local_map" }
+images      = { label = "工作区里的图片",             cards = "image",        documents = "image" }
+interactive = { label = "小工具、图表、可视化",       cards = "html_widget",  documents = "html_widget" }

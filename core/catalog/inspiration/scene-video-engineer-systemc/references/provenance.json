@@ -1,0 +1,74 @@
+{
+  "upstream": {
+    "project": "Accellera SystemC",
+    "version": "3.0.1",
+    "tag_object": "e598d4afbef12e7e7002719ce3c7a77c4a227a47",
+    "archive": "https://github.com/accellera-official/systemc/archive/refs/tags/3.0.1.tar.gz",
+    "archive_sha256": "d07765d0d2ffd6c01767880d0c6aaf53cd9487975f898c593ffffd713258fcbb",
+    "license": "Apache-2.0",
+    "files": [
+      {
+        "path": "fixtures/model/simple_fifo.cpp",
+        "from": "examples/sysc/simple_fifo/simple_fifo.cpp",
+        "url": "https://raw.githubusercontent.com/accellera-official/systemc/3.0.1/examples/sysc/simple_fifo/simple_fifo.cpp",
+        "sha256": "59b77876d2b50b2debf1f4191179d307f0a1b245b1f48b299faaf64b04df5c08",
+        "modified": false
+      },
+      {
+        "path": "fixtures/model/golden.log",
+        "from": "examples/sysc/simple_fifo/golden.log",
+        "url": "https://raw.githubusercontent.com/accellera-official/systemc/3.0.1/examples/sysc/simple_fifo/golden.log",
+        "sha256": "54afdd2208b764b4d878e6dda990ac8512bc137a46c8a1c4e35ddd15a62661e1",
+        "modified": false
+      },
+      {
+        "path": "fixtures/model/simple_perf.cpp",
+        "from": "examples/sysc/simple_perf/simple_perf.cpp",
+        "url": "https://raw.githubusercontent.com/accellera-official/systemc/3.0.1/examples/sysc/simple_perf/simple_perf.cpp",
+        "sha256": "0041542f1a24e1fb51c7b81b3bf954c4e399d76ae266d20fe197690662a108d5",
+        "modified": false
+      },
+      {
+        "path": "fixtures/model/LICENSE.txt",
+        "from": "LICENSE",
+        "url": "https://raw.githubusercontent.com/accellera-official/systemc/3.0.1/LICENSE",
+        "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+        "modified": false
+      },
+      {
+        "path": "fixtures/model/NOTICE.txt",
+        "from": "NOTICE",
+        "url": "https://raw.githubusercontent.com/accellera-official/systemc/3.0.1/NOTICE",
+        "sha256": "65f4baf4b72004c7984afdb798e4b506d2c9f82d0c6cb68e07feb0464a111ab1",
+        "modified": false
+      }
+    ],
+    "download": "archive fetched into a fresh mktemp -d directory, sha256 recorded, extracted and inspected before copying"
+  },
+  "self_made": [
+    {
+      "path": "fixtures/independent_replica.py",
+      "sha256": "2d8a7771260b75aad1c79c069140fb206fb8021dfcaa4fb4cc867f83e7164076",
+      "license": "用户授权内部与公开demo使用 (2026-11-04)",
+      "author": "written for this package on 2026-11-04"
+    },
+    {
+      "path": "fixtures/expected.json",
+      "sha256": "66c701f2326234848a28a6d6aa099479d6dacfc3d4b4275d7b2849f78760044c",
+      "license": "用户授权内部与公开demo使用 (2026-11-04)",
+      "author": "written for this package on 2026-11-04"
+    },
+    {
+      "path": "fixtures/systemc-case.json",
+      "sha256": "5d00f5756eca192997a60a7af9996ebd16c34919bed3b077e655a3c50096e980",
+      "license": "用户授权内部与公开demo使用 (2026-11-04)",
+      "author": "written for this package on 2026-11-04"
+    }
+  ],
+  "build_environment": {
+    "systemc": "3.0.1 built with CMake, CMAKE_BUILD_TYPE=Release, CMAKE_CXX_STANDARD=17, BUILD_SHARED_LIBS=ON, into a /tmp prefix, about 18 s on this Mac",
+    "compiler": "Apple clang 16.0.0",
+    "note": "SystemC CMake install ships no systemc.pc, so the runner locates SystemC through SYSTEMC_HOME or builds it into a temporary prefix"
+  },
+  "expected_result_independence": "fixtures/expected.json comes from fixtures/independent_replica.py, which re-implements the model semantics in pure Python without SystemC. simple_fifo is checked against the golden.log shipped by Accellera."
+}

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Phone node: system permission names for SMS and call log commands (node/MessageCommands.kt, CallLogCommands.kt) -->
+<resources>
+    <string name="nd_message_perm_sms">SMS</string>
+    <string name="nd_message_perm_sms_send">Send SMS</string>
+    <string name="nd_message_perm_call_log">Call log</string>
+</resources>

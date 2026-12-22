@@ -1,0 +1,16 @@
+01	artifacts-list/Android · 中文 · 列表（默认）	285:4169
+02	artifacts-list/Android · 中文 · 网格（缩略图 / 类型色块）	285:4331
+03	artifacts-list/Android · 中文 · 搜索 + 筛选 + 计数	285:4464
+04	artifacts-list/Android · 中文 · ⋯ 菜单展开	285:4525
+05	artifacts-list/Android · 中文 · 删除确认	285:4698
+06	artifacts-list/Android · 中文 · 空态	285:4867
+07	artifacts-list/Android · 中文 · 无结果	285:4877
+08	artifacts-list/Android · 中文 · 加载失败	285:4920
+09	artifacts-list/Android · English · 列表（默认）	285:4936
+10	artifacts-list/Android · English · 网格（缩略图 / 类型色块）	285:5098
+11	artifacts-list/Android · English · 搜索 + 筛选 + 计数	285:5231
+12	artifacts-list/Android · English · ⋯ 菜单展开	285:5292
+13	artifacts-list/Android · English · 删除确认	285:5465
+14	artifacts-list/Android · English · 空态	285:5634
+15	artifacts-list/Android · English · 无结果	285:5644
+16	artifacts-list/Android · English · 加载失败	285:5687

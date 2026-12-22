@@ -1,0 +1,11 @@
+{
+  "id": "a-099",
+  "status": "blocked",
+  "public_assets": [],
+  "input_records": [
+    {"source":"~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-homework-mistake-book/materials/家长留言.md","sha256":"dcdf92e6b606ee5c313154bb4e85ffa73df80ce0c661b1ad3147c8744e3e16df","purpose":"原始需求候选，仅引用路径","permission":"provenance 第 6 行自制虚构可对外声明","copied":false,"transformations":[],"public_approved":false},
+    {"source":"~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-homework-mistake-book/materials/作业照片_第12练.jpg","sha256":"94da6630562c95ccc433cc8d530e618e405467dcef6038202835c74d1d852823","purpose":"原始作业图，仅引用路径和内部识别观察，不生成批改结果","permission":"provenance 第 5 行仅内部 demo。系统字体栅格化后的对外许可未核","copied":false,"transformations":[],"public_approved":false}
+  ],
+  "other_contract_assets": {"definition":"~/Documents/familiar-capability-research/additional-review/phase1-skill-contracts.json#skills[id=a-099].materials.reuse_assets","selection":"未选入本包。市场服务、旧答案/批改图/脚本/GIF 不复制","license":"unknown 或仅内部核验，不能推断可公开","sha256":null,"purpose":"方法范围和历史验收线索"},
+  "public_release_blockers": ["照片字体许可未解决，不能随公开页下载", "第二套材料许可未核", "未接入并验证作业识图/标注能力", "当前版本未录制"]
+}

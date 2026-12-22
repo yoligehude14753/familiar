@@ -1,0 +1,25 @@
+{
+ "catalog_id": "scene-video-engineer-microarchitecture",
+ "run_id": "insrun_f68fb7a4686a",
+ "session_id": "ses_d3829edeeee2",
+ "status": "succeeded",
+ "error": null,
+ "outputs": [
+  "fsm",
+  "fsm diagram",
+  "pipeline trace",
+  "microarch"
+ ],
+ "acceptance_exit": 0,
+ "acceptance": "PASS 产物含 fsm.json、结构图、动画、说明 | 4/4\nPASS 验收自己重抽状态机并重新仿真成功\nPASS fsm.json 记录的源文件哈希就是包内 PicoRV32 RTL 与 testbench\nPASS 8 个状态及 one-hot 编码与 RTL localparam 一致 | ['exec', 'fetch', 'ld_rs1', 'ld_rs2', 'ldmem', 'shift', 'stmem', 'trap']\nPASS 状态转移 17 条，每条都带 RTL 赋值行号 | 17 条\nPASS 仿真走过的转移和次数与重新仿真一致 | {\"exec->fetch\": 9, \"fetch->ld_rs1\": 28, \"ld_rs1->exec\": 9, \"ld_rs1->ldmem\": 9, \"ld_rs1->stmem\": 9, \"ldmem->fetch\": 9, \"stmem->fetch\": 9}\nPASS 仿真里出现的每条转移都能在 RTL 找到对应赋值\nPASS 每类指令的状态序列一致（j 只走 fetch）\nPASS 逐拍 trace 与验收重新仿真完全一致 | 200 拍\nPASS 动画 60 帧，逐帧高亮的状态与仿真 trace 对上 | 60 帧，首个不符 无\nPASS 结构图是有效 PNG\nPASS 说明列出全部状态和每条转移的 RTL 行号\nPASS 说明写出 testbench 与 CPU 之间的内存接口连线\nPASS 说明写明未覆盖的范围\nSUMMARY 14/14 passed",
+ "seconds": 81,
+ "core_data_dir": "/tmp/pam-insp-scene-video-engineer-microarchitecture",
+ "model": "qwen3.8-flash-next-gyro-gyro-s",
+ "providers": [
+  "http://127.0.0.1:18901/v1"
+ ],
+ "media": {
+  "duration_s": 82.2,
+  "gif_speed": 2.06
+ }
+}

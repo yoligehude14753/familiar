@@ -1,0 +1,35 @@
+# 库里只增不删的东西留多久（资源审计 2026-11-12 A1 / B1，docs/design/storage.md）。代码读法：pam.design.policy("retention").get("events.keep_days", 14)。
+# 运行时覆盖：<数据目录>/design/policies/retention.toml 只写要改的键。
+
+[events]
+# 补推表 events：keep_days 天内的都留，并且至少留最新的 keep_rows 行（两条都满足才删）。断线重连只补最近 replay_max（默认 5000）条，keep_rows 要比它大。
+keep_days = 14
+keep_rows = 50000
+batch = 5000                # 每批删多少行（经主库 db.write() 一个短写事务），批间释放库锁、停 pause_ms
+pause_ms = 50
+migrate_batch = 500         # 升级时给旧 event.in 去原文，每批改多少行
+in_summary_chars = 200      # event.in 不带原文，只带这么长的摘要（原文按 obs_id 去 observations 查）
+
+[auth_tokens]
+# 登录令牌表 auth_tokens：过期（expires_at）超过 keep_days_after_expiry 天的行每天清一次（不管有没有被吊销）。不按「吊销了就删」：
+# 刷新时旧的刷新令牌会被吊销、但仍要留到过期，端拿着旧副本来时日志才能分清是「已被轮换」还是「库里没有」；设备被移除后它的旧令牌也一样要留到过期，
+# 回的才是 403 device_removed 而不是 401。过期后再留 7 天只为排查「设备卡在连不上」（刷新被拒的日志按这些行分类）。0 = 不清。
+keep_days_after_expiry = 7
+
+[tables]
+# 登记表里写了保留期的表（store/tables.py 的 Keep）：每小时一轮，每批 batch 行一个短写事务、批间停 pause_ms（同 [events]），一轮最多 max_batches 批，没清完的留到下一轮。
+# 各表留几天不在这里：默认值在登记表里，用户可在 familiar.env 里改 PAM_KEEP_*。
+batch = 1000
+max_batches = 100
+
+[sqlite]
+journal_size_limit_mb = 64  # WAL 文件上限：checkpoint 后截回这么大；每小时 checkpoint 一次（没有回合在跑时 TRUNCATE）
+
+[workspace]
+tmp_days = 7                # 工作区 tmp/ 里这么多天没动过的文件每天清一次（删之前不提交）；0 = 不清
+shots_days = 3              # 电脑操作截图 computer/shots/（Core 自己写的，C09-05）这么多天没动过的每天清一次；只清这个目录；0 = 不清
+
+[core_log]
+# 本机 Core（Mac、Windows）的 stdout / stderr 日志 <数据目录>/pam-core.log：超过 max_mb 就挪成 .1 … .keep、原文件截空。启动时和每小时查一次（Windows 上文件被启动它的 cmd 占着、Core 截不断，改由 Windows 壳在起核前按同样的大小改名轮转）
+max_mb = 20
+keep = 3

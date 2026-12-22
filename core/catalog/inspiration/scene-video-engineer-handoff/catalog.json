@@ -1,0 +1,164 @@
+{
+  "schema_version": 1,
+  "entry": {
+    "id": "scene-video-engineer-handoff",
+    "version": "1.0.0",
+    "name": "设计验证协作台",
+    "summary": "将设计验证报告、测试失败与证据按稳定问题编号建立可核对交接索引",
+    "market_category": "多模态",
+    "tags": [
+      "设计验证",
+      "缺陷交接",
+      "证据追踪"
+    ],
+    "icon": "clipboard-check",
+    "skill_ref": "inspiration_scene_video_engineer_handoff",
+    "source": [
+      {
+        "url": "https://github.com/YosysHQ/picorv32/tree/ef203c2b0a3fb793280f5114941416c425c5b461",
+        "license": "ISC"
+      },
+      {
+        "url": "file://~/Documents/familiar-capability-research/additional-review/phase1-skill-contracts.json#scene-video-engineer-handoff",
+        "license": "unknown"
+      },
+      {
+        "url": "file://~/Downloads/场景演示视频/工程师.mp4",
+        "license": "private, rights and engineering evidence unverified"
+      }
+    ],
+    "publish_state": "package_ready"
+  },
+  "prerequisites": [
+    {
+      "id": "validation_report",
+      "type": "material",
+      "required": true,
+      "description": "有版本号的回归用例清单或设计验证报告",
+      "accepts": [
+        ".json",
+        ".xml",
+        ".txt"
+      ],
+      "setup": "提供带 report_revision 的用例清单，或导出真实工具报告并保留报告版本与原始路径"
+    },
+    {
+      "id": "failure_evidence",
+      "type": "material",
+      "required": true,
+      "description": "与问题编号关联的失败证据，或可重新生成波形的 RTL 与测试平台",
+      "accepts": [
+        ".vcd",
+        ".wlf",
+        ".fsdb",
+        ".log",
+        ".json",
+        ".v",
+        ".txt"
+      ],
+      "setup": "提供工具原生波形或日志，并确认访问权限"
+    },
+    {
+      "id": "python",
+      "type": "runtime",
+      "required": true,
+      "description": "运行回归与索引脚本的 Python 3",
+      "command": "python3",
+      "setup": "安装 Python 3.10 或更新版本"
+    },
+    {
+      "id": "iverilog",
+      "type": "runtime",
+      "required": true,
+      "description": "Icarus Verilog 编译器",
+      "command": "iverilog",
+      "setup": "安装 Icarus Verilog 12 或更新版本，例如 brew install icarus-verilog"
+    },
+    {
+      "id": "vvp",
+      "type": "runtime",
+      "required": true,
+      "description": "Icarus Verilog 仿真运行器",
+      "command": "vvp",
+      "setup": "随 Icarus Verilog 一起安装"
+    },
+    {
+      "id": "issue_tracker",
+      "type": "connection",
+      "required": false,
+      "description": "可读回的工程问题交接系统",
+      "connector_id": "engineering_issue_tracker",
+      "setup": "真实项目中配置获批的项目连接和问题状态接口，演示只生成本地交接索引"
+    }
+  ],
+  "fixture": {
+    "id": "picorv32-testbug-regression",
+    "version": "2026-11-04",
+    "prompt": "用 PicoRV32 上游的 testbench_ez 跑黄金用例和两个上游注入缺陷宏 TESTBUG_001、TESTBUG_002，重新生成波形，按问题编号整理交接索引。",
+    "files": [
+      {
+        "path": "fixtures/regression-cases.json",
+        "prerequisite_id": "validation_report",
+        "source": "package author, case list built on upstream bug macros",
+        "license": "用户授权内部与公开demo使用 (2026-11-04), package-authored",
+        "public": true
+      },
+      {
+        "path": "fixtures/expected-result.json",
+        "prerequisite_id": "validation_report",
+        "source": "package author, hand execution of the testbench program",
+        "license": "用户授权内部与公开demo使用 (2026-11-04), package-authored",
+        "public": true
+      },
+      {
+        "path": "fixtures/upstream-commit-d046cbfa.json",
+        "prerequisite_id": "failure_evidence",
+        "source": "https://github.com/YosysHQ/picorv32/commit/d046cbfa4986acb50ef6b6e5ff58e9cab543980b",
+        "license": "ISC License, Copyright (C) 2015-2021 Claire Xenia Wolf, see fixtures/PICORV32-LICENSE.txt",
+        "public": true
+      },
+      {
+        "path": "fixtures/picorv32.v",
+        "prerequisite_id": "failure_evidence",
+        "source": "https://github.com/YosysHQ/picorv32/tree/ef203c2b0a3fb793280f5114941416c425c5b461/picorv32.v",
+        "license": "ISC License, Copyright (C) 2015-2021 Claire Xenia Wolf, see fixtures/PICORV32-LICENSE.txt",
+        "public": true
+      },
+      {
+        "path": "fixtures/testbench_ez.v",
+        "prerequisite_id": "failure_evidence",
+        "source": "https://github.com/YosysHQ/picorv32/tree/ef203c2b0a3fb793280f5114941416c425c5b461/testbench_ez.v",
+        "license": "public domain (upstream file header)",
+        "public": true
+      },
+      {
+        "path": "fixtures/PICORV32-LICENSE.txt",
+        "prerequisite_id": "failure_evidence",
+        "source": "https://github.com/YosysHQ/picorv32/tree/ef203c2b0a3fb793280f5114941416c425c5b461/COPYING",
+        "license": "ISC License, Copyright (C) 2015-2021 Claire Xenia Wolf, see fixtures/PICORV32-LICENSE.txt",
+        "public": true
+      }
+    ],
+    "expected": [
+      "tc-golden 通过，无 trap",
+      "tc-testbug-001 失败，0 次数据写，第 4 条总线记录起偏离",
+      "tc-testbug-002 失败，trap 拉高，1 次数据写，第 5 条总线记录起偏离",
+      "交接索引含 PV32-TB-001 与 PV32-TB-002，每条指向带 sha256 的 VCD",
+      "tracker_written 为 false"
+    ],
+    "acceptance": "python3 -I scripts/run_regression.py --cases fixtures/regression-cases.json --out-dir <临时目录> 退出码 0，用例结论与 fixtures/expected-result.json 一致",
+    "restrictions": [
+      "缺陷来自上游为测试而加的宏，不是现场缺陷",
+      "不写入任何问题跟踪系统，回执状态保持 not_sent"
+    ],
+    "estimated_seconds": 10,
+    "cost_note": "本地 Icarus Verilog 仿真 3 次，无网络与付费调用"
+  },
+  "media": null,
+  "evidence": {
+    "run_id": null,
+    "verified": false,
+    "license_verified": false,
+    "acceptance_result": "本地已用 PicoRV32 上游缺陷宏跑通 3 个回归用例并重新生成波形与交接索引，结论与独立推导一致；未写入跟踪系统，尚无 Familiar 运行与录屏。"
+  }
+}

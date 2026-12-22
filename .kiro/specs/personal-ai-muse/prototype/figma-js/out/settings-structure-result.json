@@ -1,0 +1,134 @@
+{
+ "nav": true,
+ "styles": 7,
+ "old": [
+  "M10 设置 · 记忆（旧，见 settings-structure/） 37:2",
+  "M10b 设置 · Core 状态（旧，见 settings-structure/） 38:2",
+  "settings/android/R1 设置根页（旧，见 settings-structure/） 243:3222",
+  "settings/mac/MS1 设置 · 账号（根页）（旧，见 settings-structure/） 233:10409",
+  "settings/android/D5 关于（旧，见 settings-structure/） 233:11151"
+ ],
+ "n": 30,
+ "frames": [
+  [
+   "311:4169",
+   "settings-structure/Android · 中文 · 设置根页"
+  ],
+  [
+   "311:4292",
+   "settings-structure/Android · 中文 · 设置根页 · 新版本已就绪"
+  ],
+  [
+   "311:4418",
+   "settings-structure/Android · 中文 · 设置根页 · 未设置称呼"
+  ],
+  [
+   "311:4544",
+   "settings-structure/Android · 中文 · 关于 · 空闲"
+  ],
+  [
+   "311:4558",
+   "settings-structure/Android · 中文 · 关于 · 正在检查"
+  ],
+  [
+   "311:4572",
+   "settings-structure/Android · 中文 · 关于 · 已是最新"
+  ],
+  [
+   "311:4586",
+   "settings-structure/Android · 中文 · 关于 · 正在下载"
+  ],
+  [
+   "311:4600",
+   "settings-structure/Android · 中文 · 关于 · 新版本已就绪"
+  ],
+  [
+   "311:4614",
+   "settings-structure/Android · 中文 · 关于 · 检查失败"
+  ],
+  [
+   "311:4628",
+   "settings-structure/Android · 中文 · 关于 · 开发者选项已打开"
+  ],
+  [
+   "311:4649",
+   "settings-structure/Android · English · 设置根页"
+  ],
+  [
+   "311:4772",
+   "settings-structure/Android · English · 设置根页 · 新版本已就绪"
+  ],
+  [
+   "311:4898",
+   "settings-structure/Android · English · 关于 · 空闲"
+  ],
+  [
+   "311:4912",
+   "settings-structure/Android · English · 关于 · 已是最新"
+  ],
+  [
+   "311:4926",
+   "settings-structure/Android · English · 关于 · 新版本已就绪"
+  ],
+  [
+   "311:4941",
+   "settings-structure/桌面 · 中文 · 设置根页"
+  ],
+  [
+   "311:5108",
+   "settings-structure/桌面 · 中文 · 设置根页 · 新版本已就绪"
+  ],
+  [
+   "311:5278",
+   "settings-structure/桌面 · 中文 · 设置根页 · 未设置称呼"
+  ],
+  [
+   "311:5448",
+   "settings-structure/桌面 · 中文 · 关于 · 空闲"
+  ],
+  [
+   "311:5519",
+   "settings-structure/桌面 · 中文 · 关于 · 正在检查"
+  ],
+  [
+   "311:5590",
+   "settings-structure/桌面 · 中文 · 关于 · 已是最新"
+  ],
+  [
+   "311:5661",
+   "settings-structure/桌面 · 中文 · 关于 · 正在下载"
+  ],
+  [
+   "311:5732",
+   "settings-structure/桌面 · 中文 · 关于 · 新版本已就绪"
+  ],
+  [
+   "311:5803",
+   "settings-structure/桌面 · 中文 · 关于 · 检查失败"
+  ],
+  [
+   "311:5874",
+   "settings-structure/桌面 · 中文 · 关于 · 开发者选项已打开"
+  ],
+  [
+   "311:5952",
+   "settings-structure/桌面 · English · 设置根页"
+  ],
+  [
+   "311:6119",
+   "settings-structure/桌面 · English · 设置根页 · 新版本已就绪"
+  ],
+  [
+   "311:6289",
+   "settings-structure/桌面 · English · 关于 · 空闲"
+  ],
+  [
+   "311:6360",
+   "settings-structure/桌面 · English · 关于 · 已是最新"
+  ],
+  [
+   "311:6431",
+   "settings-structure/桌面 · English · 关于 · 新版本已就绪"
+  ]
+ ]
+}

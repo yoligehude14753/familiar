@@ -1,0 +1,101 @@
+# ideas 领域参数（负责：B:ideas-prompts；含义见 docs/design/ideas.md）
+# 代码用 design.policy("ideas").get("<键>", 默认值) 现取。[ideas] max_ideas、[schedule] ideas 是部署配置，留在 config.toml。
+
+[copy]                  # 字符数上限（汉字、字母、数字、标点各算 1，空白不算）
+title_max_zh = 20
+title_max_en = 60
+summary_max_zh = 40
+summary_max_en = 120
+summary_max_sentences = 1
+category_max_zh = 8
+category_max_en = 24
+date_max_zh = 10
+date_max_en = 16
+rationale_max_zh = 80
+rationale_max_en = 200
+build_summary_max_zh = 60
+build_summary_max_en = 160
+item_title_max_zh = 16
+item_title_max_en = 40
+item_summary_max_zh = 20
+item_summary_max_en = 60
+install_notes_max_zh = 150
+install_notes_max_en = 400
+items_min = 1
+items_max = 3
+prereq_max = 3          # prerequisite_notes 最多几行（copy_problems 硬查）
+source_max_zh = 8       # data_connections[].source
+source_max_en = 24
+why_max_zh = 20
+why_max_en = 60
+
+[banned]                # 可见字段里出现即为硬问题（不区分大小写；纯英文词按整词匹配）。"探索"是内部分道名（F22），硬查。explore、stretch、active、session、智能 这类英文卡里有正常用法的词（stay active、explore Kyoto）只写进提示词，不硬查（自定）；icon 以外的可见字段不允许 emoji
+emoji = true
+words = ["lane", "exploit", "契合度", "综合分", "composite", "自评", "self_ratings",
+         "设备节点", "子 agent", "子agent", "subagent", "outbox", "cron", "runonce", "job_id", "MEMORY.md",
+         "USER.md", "探索", "pam.", "ps aux", "grep", "一键搞定", "量身定制", "你点了以后", "点击后我"]
+# 研究材料里的 handle、内部 id、英文枚举、工具名的形状（正则，可见字段命中即硬问题，I01 的 handle 只给 grounding 用，不上卡）。
+# snake_case 词（web_search、goal_id、at_risk、on_track）一律当内部写法；工具名都是 snake_case、pam.xxx（旧名）或「工具.动作」（file.read、memory.note），所以“任何工具名”由这两条兜底
+patterns = ['(?<![A-Za-z])(?:msg|goal|unit|idea|run|task|session):[A-Za-z0-9_-]{3,}', '#L\d+', '\[USER\]',
+            '(?<![A-Za-z0-9.])(?:file|exec|memory|goal|tracking|cron|widget|artifact|subagent|context|todo|tool_search|web_fetch|browser|device|chat|idea|feed)\.[a-z_]+(?![A-Za-z0-9.])',
+            '(?<![A-Za-z0-9])[a-z]+(?:_[a-z0-9]+)+(?![A-Za-z0-9])']
+# 渠道语言专用的禁词：中文卡里出现分道名的英文写法就是照抄了内部枚举（F22）；英文卡里 active / explore / stretch 有正常用法，只靠审稿（自定）
+words_zh = ["active", "explore", "stretch"]
+words_en = []
+# date_label：出现这些相对说法是硬问题；另外必须匹配 absolute_date_<lang>（带具体月日），裸写“周五”“月底”“By Friday”也算相对
+relative_dates = ["今天", "明天", "后天", "大后天", "今晚", "明晚", "本周", "这周", "下周", "周末", "这个月", "本月", "下个月", "下月", "近期", "最近",
+                  "周一前", "周二前", "周三前", "周四前", "周五前", "周六前", "周日前",
+                  "today", "tomorrow", "tonight", "this week", "next week", "this weekend", "next weekend", "this month", "next month",
+                  "end of month", "soon"]
+absolute_date_zh = '\d{1,2}\s*月\s*(?:\d{1,2}\s*[日号]|[上中下]旬|底|初)|\d{4}\s*年'
+absolute_date_en = '\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+\d{1,2}\b|\b\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\b|\b(?:end|start|mid|early|late)[- ]?(?:of\s+)?(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\b|\b\d{1,2}/\d{1,2}\b|\b\d{4}\b'
+
+[quality]                          # 做不做得成由写手写之前判断（做不成交 no_change），要不要退回去修由审稿判断（fix），这里不设分数线
+drop_on_hard_issue = true          # 修完仍有长度/单句/禁词等硬问题就丢卡，不发布
+
+[plan]
+max_retirements = 3
+evidence_future_slack_s = 300   # 退场证据时间晚于现在超过这么多秒就不认（P05，防编出未来时间）
+extra_briefs = 3        # plan 可以比 max_ideas 多给几份，代码截到 max_ideas
+
+[write]
+full_research = false   # true = 写手拿完整研究材料（旧做法）；false = 只拿 brief、同批角度、现有标题、能力清单
+min_poll_hours = 24     # 反复查外站的最低间隔
+
+[research]
+memory_chars = 4000
+user_chars = 1500
+chat_hours = 72
+chat_limit = 30
+chat_chars = 300
+feed_limit = 10
+web_results = 5
+web_query_zh = "{title} 最新 {year}"     # ideas_web_discovery 的搜索词；{year} 取当前年份
+web_query_en = "{title} latest {year}"
+
+[icons]                 # icon 不是单个 emoji 时按 domain 兜底（与 specs/ideas-cards.md K2 一致）
+shopping = "🛍️"
+finance = "💳"
+health_fitness = "👟"
+relationships = "💐"
+family = "🏡"
+career = "💼"
+personal_productivity = "🗂️"
+connect_devices = "💻"
+creation_media = "🎬"
+entertainment = "🎟️"
+learning_hobbies = "📚"
+default = "💡"
+
+[sections]              # ideas.list 的分区与顺序（specs/ideas-cards.md K5；映射自定）。排在最前的 hero_count 张为 hero，其余按 domain 归区，组内保持先后（先后是选题那一步排的，不拼分）
+hero_count = 4
+order = ["hero", "shopping", "productivity", "finance", "health_fitness", "relationships", "more"]
+shopping = "shopping"
+finance = "finance"
+health_fitness = "health_fitness"
+relationships = "relationships"
+family = "relationships"
+personal_productivity = "productivity"
+career = "productivity"
+connect_devices = "productivity"
+default = "more"

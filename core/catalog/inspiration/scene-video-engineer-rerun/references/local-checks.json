@@ -1,0 +1,18 @@
+{
+  "checked_at": "2026-11-03T20:49:51.619830+00:00",
+  "scope": "Local package checks. Unit-test data is not a demo fixture. No Familiar or specialist engine execution.",
+  "skills_validator": {
+    "problems": []
+  },
+  "catalog_checks": {
+    "problems": [],
+    "frozen_name": "仿真纠错工作台",
+    "frozen_market_category": "多模态",
+    "publish_state": "blocked"
+  },
+  "unit_tests": {
+    "returncode": 0,
+    "stdout": "",
+    "stderr": "test_rejects_duplicate_run_ids (test_select_affected_runs.SelectionTest.test_rejects_duplicate_run_ids) ... ok\ntest_selects_only_explicit_intersections_and_never_runs_solver (test_select_affected_runs.SelectionTest.test_selects_only_explicit_intersections_and_never_runs_solver) ... ok\ntest_unknown_dependencies_remain_unresolved (test_select_affected_runs.SelectionTest.test_unknown_dependencies_remain_unresolved) ... ok\n\n----------------------------------------------------------------------\nRan 3 tests in 0.000s\n\nOK\n"
+  }
+}

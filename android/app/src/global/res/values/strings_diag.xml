@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="crash_safe_title">Familiar crashed several times</string>
+    <string name="crash_safe_body">To avoid crashing again, Familiar hasn\'t connected to your host yet. You can share the crash records first, then tap Continue to start normally.</string>
+    <string name="crash_safe_continue">Continue</string>
+    <string name="crash_safe_channel">Crash alerts</string>
+    <string name="crash_safe_notify">To avoid crashing again, Familiar paused in the background: no messages, no scheduled tasks. Tap to see why, then you can Continue.</string>
+    <string name="crash_safe_reason">Latest cause: %1$s</string>
+    <string name="crash_safe_share">Share crash records</string>
+    <string name="log_export">Export logs</string>
+    <string name="log_export_desc">Saves this phone\'s activity log from the last two days (no chat content) as a text file you can send to whoever is helping you troubleshoot. Works even when the server can\'t be reached.</string>
+    <string name="long_fold_fmt">Long message (%1$d KB), showing the beginning · Show all</string>
+    <string name="long_fold_expand">Show all</string>
+    <string name="copy_markdown">Copy Markdown</string>
+</resources>

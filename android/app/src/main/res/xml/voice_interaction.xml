@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 默认数字助理元数据：系统要求 sessionService + recognitionService + supportsAssist 齐全；不支持锁屏唤起，不声明热词与设置页 -->
+<voice-interaction-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:sessionService="dev.yoli.pam.assist.FamiliarVoiceInteractionSessionService"
+    android:recognitionService="dev.yoli.pam.assist.FamiliarRecognitionService"
+    android:supportsAssist="true"
+    android:supportsLaunchVoiceAssistFromKeyguard="false" />

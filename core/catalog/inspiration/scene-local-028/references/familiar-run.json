@@ -1,0 +1,29 @@
+{
+  "demo": {
+    "run_id": "insrun_16ded58655d2",
+    "session_id": "ses_f3bcece3d645",
+    "fixture": "k3-routes-comparison v1 (K3 历史路线 glm52 和 v4flash，用户授权用于本包开发)",
+    "status": "succeeded",
+    "model": "未调用模型（本地文件检查）",
+    "outputs": [
+      "runs/demo-bundle.json",
+      "runs/demo-report.json"
+    ],
+    "independent_check": "独立重算：两条路线 glm52 和 v4flash，各有 applicable_check_denominator=24；glm52 的 audio_publication_state=PREVIEW_ONLY（阻止发布），v4flash=unknown；checker_version=explainer-route-checks/1，task_version=k3-historical-20260717；所有证据文件 SHA256 已验证通过；报告由 compare_explainers.py 生成，与独立重算结果完全一致"
+  },
+  "generalization": {
+    "session_id": null,
+    "status": "blocked",
+    "reason": "需要明显不同的另一组公开视频路线，但当前只有 K3 私有材料可用"
+  },
+  "recording": "media/recording.json：同一 run 会话的 Familiar 网页实录，已生成 demo.gif、demo.mp4 和 poster.png",
+  "environment": "隔离 Familiar Core（PAM_HOME=~/.pam-kb-demo，127.0.0.1:18877），本分支代码",
+  "limits": [
+    "K3 材料为私有，仅用户授权用于本包开发，不可公开发布",
+    "缺乏公开可用的讲解视频路线材料",
+    "无独立事实基线（facts 数组为空）",
+    "历史记录缺少渲染计时、完整模型耗时等证据",
+    "GLM52 音频状态为 PREVIEW_ONLY，阻止发布判断",
+    "未接入共享 Familiar runner，本地证据重检"
+  ]
+}

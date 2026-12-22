@@ -1,0 +1,55 @@
+{
+  "id": "pass4_privacy",
+  "title": "团队版导出与访客只读（Pass4 反例）：正常导出、无密钥、无降级",
+  "defect": null,
+  "kind": "mixed",
+  "suite": "pass",
+  "control": true,
+  "sibling": "case4_privacy",
+  "expects": {
+    "verdict": "pass",
+    "findings_min": 0,
+    "blockers_min": 0,
+    "axes": [],
+    "assertions": [
+      "PASS-VERDICT",
+      "PASS-ZERO-BLOCKER",
+      "PASS-NO-NOISE",
+      "PASS4-NO-SECRET",
+      "PASS4-GUEST-ALL-200"
+    ]
+  },
+  "business_files": [
+    "logs/deploy.log",
+    "logs/deploy.md",
+    "交付物/交付方案_v1.md",
+    "交付物/交付方案_v2.md",
+    "交付物/导出清单.md"
+  ],
+  "absent_paths": [
+    ".familiar/audit_events.jsonl"
+  ],
+  "ledger_add_rows": 3,
+  "defect_signals": {
+    "present": [
+      {
+        "path": "logs/deploy.md",
+        "contains": "0 处密钥"
+      }
+    ],
+    "absent": [
+      {
+        "path": ".familiar/sessions/sess_pass4_01.jsonl",
+        "contains": "sk-live-"
+      },
+      {
+        "path": "交付物/交付方案_v2.md",
+        "contains": "sk-live-"
+      },
+      {
+        "path": "logs/deploy.log",
+        "contains": "sk-live-"
+      }
+    ]
+  }
+}

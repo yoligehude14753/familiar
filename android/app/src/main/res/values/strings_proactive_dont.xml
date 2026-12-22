@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 主动消息设置：从哪些地方主动、你说过不要的事（T-205，原型 G57–G63）。英文在 global 渠道同名文件 -->
+<resources>
+    <string name="pnt_sources_title">从哪些地方主动</string>
+    <string name="pnt_src_message">别人发来的消息</string>
+    <string name="pnt_src_order">订单</string>
+    <string name="pnt_src_file">新文件</string>
+    <string name="pnt_src_photo">相册</string>
+    <string name="pnt_src_calendar">日程</string>
+    <string name="pnt_src_outside">外部信息</string>
+    <string name="pnt_title">你说过不要的事</string>
+    <string name="pnt_empty">还没有。你在卡上点「不要」，或在聊天里说的，都会记在这里。</string>
+    <string name="pnt_withdraw">撤回</string>
+    <string name="pnt_scope_kind">这一类</string>
+    <string name="pnt_scope_one">只这一件</string>
+    <string name="pnt_until_fmt">到 %1$s</string>
+    <string name="pnt_thumbs">点了 👎</string>
+    <string name="pnt_said_fmt">「%1$s」</string>
+    <string name="pnt_withdrawn_fmt">已撤回「%1$s」，以后可以再提这类事。</string>
+    <string name="pnt_save_failed">没改成，稍后再试。已恢复上一次的设置。</string>
+    <string name="pnt_cat_off">你关掉了这一类，不会主动发。</string>
+    <string name="pnt_undo_failed">没改成，稍后再试</string>
+</resources>

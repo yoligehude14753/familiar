@@ -1,0 +1,69 @@
+{
+  "title": "报销流程",
+  "direction": "TD",
+  "reviewed_by": "用户逐项核对（fixture 依据 process-policy.md 第二节）",
+  "nodes": [
+    {
+      "id": "R1",
+      "label": "R1 填单 · 报销人 · 费用发生后 30 天内",
+      "shape": "rect",
+      "source": "fixtures/process-policy.md 表格行 R1"
+    },
+    {
+      "id": "R2",
+      "label": "R2 审批 · 部门负责人，单笔 2000 元及以上总经理加签 · 收到报销单后 2 个工作日内",
+      "shape": "diamond",
+      "source": "fixtures/process-policy.md 表格行 R2"
+    },
+    {
+      "id": "R3",
+      "label": "R3 审核 · 财务会计 · 审批通过后 3 个工作日内",
+      "shape": "diamond",
+      "source": "fixtures/process-policy.md 表格行 R3"
+    },
+    {
+      "id": "R4",
+      "label": "R4 付款 · 出纳 · 审核通过后每周四统一打款",
+      "shape": "rect",
+      "source": "fixtures/process-policy.md 表格行 R4"
+    },
+    {
+      "id": "R5",
+      "label": "R5 入账 · 财务会计 · 付款当月月底前",
+      "shape": "rect",
+      "source": "fixtures/process-policy.md 表格行 R5"
+    }
+  ],
+  "edges": [
+    {
+      "from": "R1",
+      "to": "R2"
+    },
+    {
+      "from": "R2",
+      "to": "R3",
+      "label": "通过"
+    },
+    {
+      "from": "R3",
+      "to": "R4",
+      "label": "通过"
+    },
+    {
+      "from": "R4",
+      "to": "R5"
+    },
+    {
+      "from": "R2",
+      "to": "R1",
+      "label": "驳回",
+      "style": "dashed"
+    },
+    {
+      "from": "R3",
+      "to": "R1",
+      "label": "驳回",
+      "style": "dashed"
+    }
+  ]
+}

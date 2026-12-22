@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 设置 / 模型开关 / 称呼（设置页那两栏）：旧的静态凭据登录页与开屏称呼问卷已删，对应条目一并删除 -->
+<resources>
+    <string name="mg_main">主功能</string>
+    <string name="mg_assistant">助理能力</string>
+    <string name="mg_background">后台与主动</string>
+    <string name="mg_sources">数据来源</string>
+    <string name="mg_models">模型与算力</string>
+    <string name="mg_security">安全与隐私</string>
+    <string name="mg_appearance">外观与人格</string>
+    <!-- 功能开关的用途组与实验组（T-524，ui/Modules.kt） -->
+    <string name="mg_experiment">实验</string>
+    <string name="mg_experiment_note">这些不在支持范围内，可能不完整。</string>
+    <string name="mg_experiment_page_note">这些不在支持范围内，可能不完整。全部默认关闭。</string>
+    <string name="mg_ask_title_fmt">打开「%1$s」？</string>
+    <string name="mg_ask_also_fmt">一并打开：%1$s</string>
+    <string name="mg_ask_note">这个功能不在支持范围内，可能不完整。</string>
+    <string name="mg_ask_scope_fmt">本次打开%1$s，不打开其他实验项。</string>
+    <string name="mg_ask_scope_deps_fmt">本次打开%1$s和它需要的%2$s，不打开其他实验项。</string>
+    <string name="mg_ask_open">打开</string>
+    <string name="mg_ask_not_now">先不</string>
+    <!-- 助理替你开关功能（T-325，ui/ModuleSwitch.kt） -->
+    <string name="ms_open_title_fmt">打开「%1$s」？</string>
+    <string name="ms_close_title_fmt">关掉「%1$s」？</string>
+    <string name="ms_also_on_fmt">一并打开：%1$s</string>
+    <string name="ms_also_off_fmt">一并关掉：%1$s</string>
+    <string name="ms_ingest_effect">关着期间手机和电脑上的新内容不会读，之后再打开也不补读。</string>
+    <string name="ms_ingest_scope">已经读到的都保留。相关工作立即停下。</string>
+    <string name="ms_proactive_lead">Familiar 自己建的跟进和目标会暂停，不会删掉。</string>
+    <string name="ms_proactive_effect">你要的提醒，以及模型坏了、来源断了这类提示照常发。</string>
+    <string name="ms_proactive_scope">本次只关闭主动消息，不删除已有记录。</string>
+    <string name="ms_keep_data">数据都保留。</string>
+    <string name="ms_done_on_fmt">已打开「%1$s」</string>
+    <string name="ms_done_off_fmt">已关掉「%1$s」</string>
+    <string name="ms_expired">已过期，没改</string>
+    <string name="ms_unchanged">没改</string>
+    <string name="ms_undo">撤销</string>
+    <string name="ms_undone">已撤销</string>
+    <string name="ms_undo_failed">没改成，稍后再试</string>
+    <string name="ms_result_on_also_fmt">已打开「%1$s」，一并打开：%2$s</string>
+    <string name="ms_result_off_also_fmt">已关掉「%1$s」，一并关掉：%2$s。数据都保留。</string>
+    <string name="ms_result_off_fmt">已关掉「%1$s」，数据都保留。</string>
+    <string name="ms_submit_failed">没能提交，请再试一次</string>
+    <string name="ms_notif_on_fmt">打开「%1$s」</string>
+    <string name="ms_notif_off_fmt">关掉「%1$s」</string>
+    <!-- 称呼的设置栏（ui/NamingSettings.kt） -->
+    <string name="nm_you_ph">你的称呼</string>
+    <string name="nm_random_names">随机取名</string>
+    <string name="nm_reset">恢复默认</string>
+    <string name="nm_preview_prefix">预览：</string>
+    <string name="pp_save_failed">没存上，再试一次</string>
+</resources>

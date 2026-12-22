@@ -1,0 +1,42 @@
+{
+  "id": "scene-local-018",
+  "checked_at": "2026-11-04T01:52:09.042037+00:00",
+  "schema_validation": {
+    "status": "passed",
+    "errors": [],
+    "validator": "pam.inspiration_catalog.Catalog.validate",
+    "validator_sha256": "2254b7df91cbe9deb2c6a1c70b2e72d9642000ec9a703757413edba2cd99c181"
+  },
+  "local_tests": {
+    "command": [
+      "/opt/homebrew/opt/python@3.14/bin/python3.14",
+      "-I",
+      "-B",
+      "-m",
+      "unittest",
+      "discover",
+      "-s",
+      "core/catalog/inspiration/scene-local-018/tests",
+      "-q"
+    ],
+    "passed": true,
+    "count": 8,
+    "exit_code": 0,
+    "output": "----------------------------------------------------------------------\nRan 8 tests in 0.044s\n\nOK\n"
+  },
+  "execution": {
+    "status": "blocked",
+    "run_id": null,
+    "fixture": null,
+    "media": null,
+    "reason": "当前是结果导入器；部分原生文件及新鲜上游源码或数据缺失，不能声称复核全部 18 项；歧义 BFCL CSV 不作自动修补，共享版本及结果存储未接入。 材料的正式许可及公开再分发范围尚未核实，缺获准公开的固定 fixture 与独立预期结果；本包尚未完成共享运行接入、同版本真实 Familiar run 验收及连续实录，因此无可发布 GIF。旧 catalog 仅保存在 references/catalog-development.json 供查阅开发来源与方法细节，不作为运行契约或运行证据。"
+  },
+  "publish_state": "blocked",
+  "file_sha256": {
+    "catalog.json": "40fd8e407e302497c2fcf4bf5f9398ee55d8707fda05905cf7292ae643a2fae1",
+    "scripts/gradebook.py": "fa865f5600c0e0c5417c3796ba6ed571278fd755772c7170276b4ca64d4faf85",
+    "scripts/verify_local.py": "8ba3aa56c4c9af113c3544cfec03cab2dc1a154235deca41eacb871364de3233",
+    "skill.yaml": "cbf69f7c2f96d537bdfda253a511769a7e090e51141014eaf2b7df0450db73ce",
+    "tests/test_gradebook.py": "5598a5f8fa944afcc2ac68cb8a1e0a9b4e2a345691fd86aa42b1d71db310bcf3"
+  }
+}

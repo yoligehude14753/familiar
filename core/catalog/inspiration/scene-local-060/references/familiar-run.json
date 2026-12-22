@@ -1,0 +1,35 @@
+{
+  "demo": {
+    "run_id": "insrun_76e5a2c6a3a0",
+    "session_id": "ses_acfc73158f2c",
+    "status": "succeeded",
+    "model": "qwen3.8-flash-next-gyro-gyro-s",
+    "fixture": "pp-ch1-12-tier512 v1（Project Gutenberg《傲慢与偏见》第1-12章，公有领域）",
+    "outputs": [
+      "runs/demo/scene-local-060-trace.json",
+      "runs/demo/scene-local-060-report.json",
+      "runs/demo/scene-local-060-report.md"
+    ],
+    "independent_check": "轨迹由 Familiar agent 在本会话内执行 record_trace.py 实测（recorded_at 落在会话期间，样本 sha256 与夹具一致）。22 次串行、零重试、全部 HTTP 200 且有最终内容：校准 2 次（prompt_tokens 588→516），正式 512 档 20/20/0，基础设施错误 0；延迟 median 2843.5 / p95 7901 / max 9578 ms。用 analyze_stability.py 独立重算，JSON 与 Markdown 报告与产物完全一致（runs/demo/independent-report.*），state=passed。"
+  },
+  "earlier_attempts": [
+    {
+      "run_id": "insrun_838a7358970f",
+      "status": "failed",
+      "note": "采集完 19 次请求后 agent 自身模型调用 ReadError，未跑完；轨迹保留在 runs/attempt1-insrun_838a7358970f"
+    },
+    {
+      "run_id": "insrun_2cec88089456",
+      "status": "failed",
+      "note": "agent 首次模型调用即 ReadError，无产物"
+    }
+  ],
+  "recording": "media/recording.json：本次运行会话 ses_acfc73158f2c 的 Familiar 网页实录",
+  "environment": "隔离 Familiar Core（PAM_HOME=~/.pam-kb-demo，127.0.0.1:18877），本分支代码；agent 与被测服务都经 heyi Qwen 直连隧道 127.0.0.1:18792/18794",
+  "limits": [
+    "只测 512 一个档位，正式分母 20",
+    "被测端点同时也是 agent 自己用的模型隧道，延迟受同机并发影响",
+    "稳定性不代表回答质量",
+    "未做换输入泛化"
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "cand_contrast_bottom": {
+    "notes": "Bottom half visibly higher contrast, top half identical, edges sharp."
+  },
+  "cand_global_blur": {
+    "notes": "Whole image blurred and contrast changed in the top half too."
+  }
+}

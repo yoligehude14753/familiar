@@ -1,0 +1,11 @@
+{
+  "id": "b-183",
+  "one_job": "任务拆解与进度跟踪",
+  "inputs": ["project goal", "actual task/feedback/constraint files", "owners and dates", "dependencies"],
+  "outputs": ["dependency graph", "visible blockers", "append-only status events", "source-linked report"],
+  "fixture": {"prompt": "从用户提供的真实项目材料整理并更新任务图", "files": [], "expected": "所有任务具有来源且依赖无环；状态变更保留前值、来源和哈希链接", "status": "blocked_missing_business_input", "source_license": "无业务任务素材；Task Master MIT WITH Commons-Clause，未经商业权利核定不使用或分发"},
+  "prerequisites": [{"type": "connection", "required": false, "detail": "本地文件执行不需要外部 connector；项目系统读取需另行授权"}, {"type": "material", "required": true, "detail": "用户提供真实目标、任务、负责人、日期、依赖和反馈来源"}, {"type": "runtime", "required": true, "detail": "Python 3.10+；状态 JSON 文件可读写"}, {"type": "device", "required": false, "detail": "无"}],
+  "media": {"status": "missing", "blockers": ["无当前 Familiar demo 录屏", "剧情 MP4 不是任务输入或运行记录"]},
+  "source_license": {"code": "BuildWithClaude 方法参考为 MIT，当前脚本为独立本地实现；Task Master MIT WITH Commons-Clause 不集成", "materials": "无用户授权的业务输入或可再分发材料"},
+  "familiar_run": {"run_id": null, "status": "not_run", "blockers": ["真实业务任务材料缺失", "Task Master 商业分发边界未清", "Familiar 模型连接和运行路径未验证"]}
+}

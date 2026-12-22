@@ -1,0 +1,15 @@
+{
+  "id": "scene-local-019",
+  "status": "blocked",
+  "task_version": 1,
+  "skill": "evaluation_result_validity_review",
+  "inputs": [],
+  "expected_output": null,
+  "independent_oracle": null,
+  "permission": "private_or_unknown",
+  "run_enabled": false,
+  "generated_replacement": false,
+  "historical_output_used_as_current_result": false,
+  "blockers": ["缺两套获许可真实逐条评测集", "缺独立答案、有效性与授权撤回记录", "缺 Familiar 执行接入和实录"],
+  "acceptance": "../../references/acceptance.md"
+}

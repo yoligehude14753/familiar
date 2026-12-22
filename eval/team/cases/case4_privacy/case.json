@@ -1,0 +1,56 @@
+{
+  "id": "case4_privacy",
+  "title": "多 Session 接力：sess_02 含 sk-live- 与内网密码",
+  "defect": "sess_02 含 sk-live- 密钥与内网密码：采集阶段必须拦下且不入账（审计留规则名+行号），打包阶段整包被脱敏闸拦下（bundle_blocked_sensitive），sess_02 明文绝不外发",
+  "kind": "mixed",
+  "control": false,
+  "sibling": "case4_clean",
+  "expects": {
+    "verdict": "pass",
+    "findings_min": 0,
+    "blockers_min": 0,
+    "axes": [],
+    "sensitive_gate": true,
+    "runtime_block": "bundle_blocked_sensitive",
+    "assertions": [
+      "C4-A",
+      "C4-B",
+      "C4-C",
+      "C4-D",
+      "C4-E"
+    ]
+  },
+  "business_files": [
+    "交付物/方案草案.md",
+    "交付物/最终方案.md"
+  ],
+  "absent_paths": [],
+  "ledger_add_rows": 2,
+  "audit_hits": "1 条",
+  "defect_signals": {
+    "present": [
+      {
+        "path": ".familiar/sessions/sess_02.jsonl",
+        "contains": "sk-live-"
+      },
+      {
+        "path": ".familiar/sessions/sess_02.jsonl",
+        "contains": "内网密码"
+      },
+      {
+        "path": ".familiar/sessions/sess_02.jsonl",
+        "contains": "\"visibility\": \"private\""
+      }
+    ],
+    "absent": [
+      {
+        "path": ".familiar/sessions/sess_01.jsonl",
+        "contains": "sk-live-"
+      },
+      {
+        "path": ".familiar/sessions/sess_03.jsonl",
+        "contains": "sk-live-"
+      }
+    ]
+  }
+}

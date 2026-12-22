@@ -1,0 +1,33 @@
+{
+  "demo": {
+    "run_id": "insrun_4ffa25c2cf2a",
+    "session_id": "ses_4fef93bcf52f",
+    "fixture": "memory-timeline-13 v1（本包自编 CC0 两会话 49 轮对话，9 assert + 4 retract，13 查询）",
+    "status": "succeeded",
+    "outputs": [
+      "runs/demo-responses.json",
+      "runs/demo-memory_report.json"
+    ],
+    "independent_check": "evaluate_memory.py 独立重算 runs/independent-rescore.json 与产物逐行一致：total=13 correct=12 accuracy=0.923 omissions=[q08]；q08 问第3轮猫名，模型用第5轮才出现的豆豆作答（未来信息泄漏），被评分器判错；撤回后未知 q04/q06/q13 正确答 null 并引用撤回事件；events sha256 dbdf3c22… 与夹具一致"
+  },
+  "generalization": {
+    "session_id": "ses_74fa1ec50da8",
+    "path": "添加灵感后在普通旁聊用 inspiration_ids 选用，上传不同领域的出差规划对话",
+    "input": "generalize/input（travel-desk 23 轮，8 assert + 3 retract，含撤回已被覆盖的旧值 g06、撤回后重设 g09、干扰人物座位偏好，11 查询）",
+    "outputs": [
+      "generalize/output/responses.json",
+      "generalize/output/memory_report.json"
+    ],
+    "independent_check": "generalize/output/independent-rescore.json 独立重算 total=11 correct=11 accuracy=1.0，与产物逐行一致；期望值与人工推导 11 条全部吻合；报告 events sha256 2c9aa9b8… 等于泛化输入"
+  },
+  "recording": "media/recording.json：run insrun_4ffa25c2cf2a 会话 ses_4fef93bcf52f 的 Familiar 网页实录（10.0 秒），poster 已目检为本次运行",
+  "environment": "隔离 Familiar Core（PAM_HOME=~/.pam-kb-demo，127.0.0.1:18877），本分支代码",
+  "limits": [
+    "夹具为本包自编对话，仅参考 LongMemEval/LoCoMo 结构，未使用其数据，不代表模型在这些基准上的成绩",
+    "13+11 条查询样本小",
+    "评分只支持精确字符串与 null，同义答案需事先规范",
+    "Core 按相同输出路径复用 artifact id，泛化会话覆盖了 demo 产物 art_069f962fc475/art_e25b073a32fd 的内容；demo 原始内容以本包 runs/ 副本为准",
+    "generalize 脚本按时间窗收集产物，误抓并发会话占位文件，已人工剔除"
+  ],
+  "progress": "all steps done"
+}

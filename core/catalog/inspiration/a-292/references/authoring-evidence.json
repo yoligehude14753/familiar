@@ -1,0 +1,92 @@
+{
+  "purpose": "原适配与来源核查细节，仅作生产证据，不是可执行fixture或 Familiar 运行记录",
+  "schema_migration": "冻结v1 catalog结构对齐；保持未运行、未核公开许可和媒体缺失的真实状态",
+  "authoring": {
+    "entry": {
+      "id": "a-292",
+      "name": "章节学习教练",
+      "skill": "chapter_learning_coach",
+      "one_job": "将一章内容做成讲解、自测和反馈材料",
+      "category": "Learning and customization",
+      "summary": "章节讲解、算例、自测页、错题练习与记忆卡",
+      "source_ids": [
+        "灵感库·精选::b2-chapter-tutor-quiz"
+      ],
+      "sources": [
+        "references/sources.md"
+      ],
+      "publish_state": "blocked"
+    },
+    "prerequisites": {
+      "runtime": [
+        "章节材料读取",
+        "结构化写作",
+        "可选的测验页生成和浏览器验证"
+      ],
+      "connections": [],
+      "execution_location": "mac",
+      "demo_mode": "fixture_local",
+      "missing": [
+        "Familiar agent执行路由与跨端集成",
+        "可复用材料的真实任务版本运行",
+        "经许可核实的连续运行录屏"
+      ]
+    },
+    "fixture": {
+      "status": "source_only_not_copied",
+      "inputs": [
+        {
+          "path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-chapter-tutor-quiz/materials/inventory-costing-notes.md",
+          "sha256": "9bc12b9c9d1a0123a96cfbf73289a82b1998d6819aee5caee0c8609c78b08f7f",
+          "license": "provenance.md:5, self-made; fictitious; public",
+          "use": "chapter evidence source"
+        },
+        {
+          "path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-chapter-tutor-quiz/materials/learner-note.md",
+          "sha256": "2f1d0b75c2b05d5bddbbd8923364267b5bb615fb5159d45f040819ad19779c48",
+          "license": "provenance.md:6, self-made; fictional learner; public",
+          "use": "learner need source"
+        },
+        {
+          "path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-chapter-tutor-quiz/materials/store-water-ledger.xlsx",
+          "sha256": "fdb6e8b29d2e0e26d699188bd547671a736a99db58177a17d190a870b93cd5b7",
+          "license": "provenance.md:7, self-made; public",
+          "use": "structured exercise input"
+        }
+      ],
+      "outputs": [],
+      "redaction": "No source material copied into this package. Internal answer key and generation scripts excluded."
+    },
+    "media": {
+      "gif": null,
+      "status": "blocked",
+      "reason": "Historical GIF not reviewed for continuous real-run provenance or current-version match."
+    },
+    "verification": {
+      "status": "blocked",
+      "actual_runs": [
+        {
+          "command": "python3 -I -c 'import sys,pathlib,json; r=pathlib.Path(\"~/Documents/personal-ai-muse/.claude/worktrees/charming-rosalind-b02b2c/core\"); sys.path.insert(0,str(r/\"src\")); from pam.skills import Skills; from pam import yamlish; results={i:Skills.validate(yamlish.loads((r/\"catalog/inspiration\"/i/\"skill.yaml\").read_text()),(r/\"catalog/inspiration\"/i/\"SKILL.md\").read_text()) for i in (\"a-292\",\"a-222\",\"a-225\")}; print(json.dumps(results,ensure_ascii=False)); assert not any(results.values())'",
+          "status": "pass",
+          "output": "{a-292: [], a-222: [], a-225: []}",
+          "acceptance": "Core Skills.validate returns no problems for all three skill descriptors and bodies."
+        },
+        {
+          "command": "python3 -I -c 'import zipfile,xml.etree.ElementTree as E; p=\"~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-chapter-tutor-quiz/materials/store-water-ledger.xlsx\"; z=zipfile.ZipFile(p); n={\"m\":\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"}; print(len(E.fromstring(z.read(\"xl/workbook.xml\")).findall(\"m:sheets/m:sheet\",n)))'",
+          "status": "pass",
+          "output": "1 worksheet present",
+          "acceptance": "XLSX container and workbook sheet listing are readable. This does not verify lesson output or calculations."
+        }
+      ],
+      "generalization": {
+        "status": "not_run",
+        "reason": "No second fixture was run through the model or Familiar route. Fixture structure inspection is not a generalization test."
+      },
+      "acceptance": "See references/acceptance.md",
+      "blocked_by": [
+        "No Familiar execution integration in this task scope",
+        "No current end-to-end task run"
+      ]
+    }
+  }
+}

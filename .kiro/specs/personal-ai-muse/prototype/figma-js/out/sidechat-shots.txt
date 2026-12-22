@@ -1,0 +1,11 @@
+Android · 中文 · 旁聊列表（抽屉 / 侧栏：只列旁聊，标题 + 未读蓝点）	/tmp/pam-figma-shots/sidechat/_侧栏_只列旁聊_标题_未读蓝点_.png
+Android · 中文 · 旁聊列表为空	/tmp/pam-figma-shots/sidechat/Android_·_中文_·_旁聊列表为空.png
+Android · 中文 · 新旁聊草稿页（未建会话，输入框自动聚焦）	/tmp/pam-figma-shots/sidechat/Android_·_中文_·_新旁聊草稿页_未建会话_输入框自动聚焦_.png
+Android · 中文 · 新旁聊发出第一条（标题取首句，列表出现）	/tmp/pam-figma-shots/sidechat/Android_·_中文_·_新旁聊发出第一条_标题取首句_列表出现_.png
+Android · 中文 · 旁聊页（标题行 ‹ 回到主要聊天 + 标题，顶栏同主聊天）	/tmp/pam-figma-shots/sidechat/Android_·_中文_·_旁聊页_标题行_回到主要聊天_标题_顶栏同主聊天_.png
+Android · 中文 · 旁聊页 · 回复中（状态只在顶栏胶囊）	/tmp/pam-figma-shots/sidechat/Android_·_中文_·_旁聊页_·_回复中_状态只在顶栏胶囊_.png
+Android · 中文 · 旁聊页 · 斜杠菜单（含 /side、/fork）	/tmp/pam-figma-shots/sidechat/side_fork_.png
+Android · 中文 · 从某条消息分叉：先回复引用，再输入 /fork	/tmp/pam-figma-shots/sidechat/fork.png
+Android · 中文 · 分叉出的旁聊（带来的消息 + 分隔行，标题取锚点那轮首句）	/tmp/pam-figma-shots/sidechat/Android_·_中文_·_分叉出的旁聊_带来的消息_分隔行_标题取锚点那轮首句_.png
+Android · 中文 · 草稿页里硬打斜杠命令（不发，提示）	/tmp/pam-figma-shots/sidechat/Android_·_中文_·_草稿页里硬打斜杠命令_不发_提示_.png
+Android · 中文 · 旁聊不在了（回到主要聊天并提示）	/tmp/pam-figma-shots/sidechat/Android_·_中文_·_旁聊不在了_回到主要聊天并提示_.png

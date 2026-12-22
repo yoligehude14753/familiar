@@ -1,0 +1,86 @@
+{
+  "assets": [
+    {
+      "path": "fixtures/brief.md",
+      "public_status": "public",
+      "license": "自制可对外；PDF 内嵌 Noto Sans CJK SC（SIL OFL 1.1）"
+    },
+    {
+      "path": "fixtures/report-2022-kangtai.pdf",
+      "public_status": "public",
+      "license": "自制可对外；PDF 内嵌 Noto Sans CJK SC（SIL OFL 1.1）"
+    },
+    {
+      "path": "fixtures/report-2023-harbour.pdf",
+      "public_status": "public",
+      "license": "自制可对外；PDF 内嵌 Noto Sans CJK SC（SIL OFL 1.1）"
+    },
+    {
+      "path": "fixtures/report-2024-anhe.pdf",
+      "public_status": "public",
+      "license": "自制可对外；PDF 内嵌 Noto Sans CJK SC（SIL OFL 1.1）"
+    },
+    {
+      "path": "fixtures/report-2025-kangtai.pdf",
+      "public_status": "public",
+      "license": "自制可对外；PDF 内嵌 Noto Sans CJK SC（SIL OFL 1.1）"
+    },
+    {
+      "path": "fixtures/generalize/请求.md",
+      "public_status": "public",
+      "license": "自制可对外；PDF 内嵌 Noto Sans CJK SC（SIL OFL 1.1）"
+    },
+    {
+      "path": "fixtures/generalize/2021-03-社区化验单-拍照转文字.txt",
+      "public_status": "public",
+      "license": "自制可对外；PDF 内嵌 Noto Sans CJK SC（SIL OFL 1.1）"
+    },
+    {
+      "path": "fixtures/generalize/2022-06-市一院体检.pdf",
+      "public_status": "public",
+      "license": "自制可对外；PDF 内嵌 Noto Sans CJK SC（SIL OFL 1.1）"
+    },
+    {
+      "path": "fixtures/generalize/2023-06-区中心医院App导出.csv",
+      "public_status": "public",
+      "license": "自制可对外；PDF 内嵌 Noto Sans CJK SC（SIL OFL 1.1）"
+    },
+    {
+      "path": "fixtures/generalize/2024-07-HK-clinic-lab-report.pdf",
+      "public_status": "public",
+      "license": "自制可对外；PDF 内嵌 Noto Sans CJK SC（SIL OFL 1.1）"
+    },
+    {
+      "path": "fixtures/generalize/2025-06-市一院体检.pdf",
+      "public_status": "public",
+      "license": "自制可对外；PDF 内嵌 Noto Sans CJK SC（SIL OFL 1.1）"
+    },
+    {
+      "path": "references/OFL-NotoSansCJK.txt",
+      "public_status": "public",
+      "license": "SIL OFL 1.1 原文"
+    }
+  ],
+  "excluded_assets": [
+    {
+      "source": "b2-checkup-trends 历史 materials/*.pdf（Arial Unicode 版）",
+      "public_status": "excluded",
+      "reason": "嵌入 macOS Arial Unicode，已用 Noto 重新生成替代，不使用旧文件。"
+    },
+    {
+      "source": "b2-checkup-trends output、generalize/output 与 preview/demo.gif",
+      "public_status": "excluded",
+      "reason": "历史产出不代表本包适配器；GIF 为成品图拼接，不是运行录屏。"
+    },
+    {
+      "source": "b2-checkup-trends answer_key.json、generalize/_truth.json",
+      "public_status": "not_fixture",
+      "reason": "只作核对答案，复制为 examples/demo/expected/，不进 fixtures。"
+    },
+    {
+      "source": "https://api.skillhub.cn/user_8e436d2a/jiankangguanli",
+      "public_status": "excluded",
+      "reason": "正文、许可和 API 契约未能核实，仅作需求线索。"
+    }
+  ]
+}

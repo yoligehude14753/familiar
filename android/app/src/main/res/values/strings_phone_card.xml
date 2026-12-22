@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 聊天里的手机任务卡（docs/design/phone-card.md，ui/PhoneCard.kt） -->
+<resources>
+    <string name="phc_working">进行中</string>
+    <string name="phc_choose">等你选</string>
+    <string name="phc_approve">等你批</string>
+    <string name="phc_hands">要你来</string>
+    <string name="phc_queued">排队中</string>
+    <string name="phc_queued_n">排队中 · 第 %1$d 个</string>
+    <string name="phc_stopping">正在停下</string>
+    <string name="phc_done">已完成</string>
+    <string name="phc_failed">没做成</string>
+    <string name="phc_stopped">已停下</string>
+    <string name="phc_interrupted">中断了</string>
+    <string name="phc_uncertain">不确定做没做成</string>
+    <string name="phc_sec">%1$d 秒</string>
+    <string name="phc_min_sec">%1$d 分 %2$02d 秒</string>
+    <string name="phc_hour_min">%1$d 小时 %2$d 分</string>
+    <string name="phc_stop">停止</string>
+    <string name="phc_stop_failed">没停下来，稍后再试</string>
+    <string name="phc_more">前面还有 %1$d 步</string>
+    <string name="phc_view">查看过程</string>
+    <string name="phc_picked_fmt">你选了「%1$s」</string>
+    <string name="phc_collapse">收起</string>
+    <string name="phc_expand">展开</string>
+    <string name="phc_phone">手机</string>
+    <string name="phc_no_screen">画面稍后出现</string>
+    <string name="phc_live">实时</string>
+    <string name="phc_behind">%1$d 步前</string>
+    <string name="phc_stale">刷新中</string>
+    <string name="phc_zoom">放大看手机画面</string>
+    <string name="phc_zoom_close">点一下回到聊天</string>
+    <string name="phc_screen_desc">手机后台屏画面</string>
+    <string name="phc_opening">正在打开手机上的应用…</string>
+    <string name="phc_wait_approve">停在「%1$s」前，等你批准</string>
+    <string name="phc_place_order">下单</string>
+    <string name="phc_hands_fmt">要你来：%1$s</string>
+    <string name="phc_hands_default">这一步要你自己在手机上做</string>
+    <string name="phc_hands_front">那一页已经放到手机屏幕上。点「我来处理」去做，做完回来点「好了」我接着做。</string>
+    <string name="phc_hands_notice">那一页没能挪到手机屏幕上：请在手机上自己打开那个 App 做这一步，做完点「好了」我接着做。</string>
+    <string name="phc_hands_locked">手机锁着屏，解锁后就能看到。</string>
+    <string name="phc_take_over">我来处理</string>
+    <string name="phc_ahead_none">手机上有别的事在做，前面的做完就开始</string>
+    <string name="phc_ahead_fmt">手机正在做%1$s「%2$s」（%3$s），这件排在后面</string>
+    <string name="phc_from_fmt">%1$s交办的</string>
+    <string name="phc_just_started">刚开始</string>
+    <string name="phc_did">做完了</string>
+    <string name="phc_halted">停下了</string>
+</resources>

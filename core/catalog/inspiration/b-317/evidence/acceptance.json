@@ -1,0 +1,104 @@
+{
+  "schema_version": 1,
+  "evidence": {
+    "verified": true,
+    "verified_at": "2026-11-04T19:45:28+00:00",
+    "method": "inspiration_demo_run.py 真实运行后 scripts/accept.py exit 0（24/24）"
+  },
+  "execution": {
+    "run_id": "insrun_5f197f0d10b6",
+    "timestamp": "2026-11-04T19:45:28+00:00",
+    "runner": "scripts/inspiration_demo_run.py"
+  },
+  "status": "package_ready",
+  "withdrawn_manual_record": "execution.run_id demo-manual-2026-11-04 为手写记录，未经 inspiration_demo_run.py 真实运行，已撤回；以 familiar_demo_runs 最后一条为准",
+  "familiar_demo_runs": [
+    {
+      "attempt": 1,
+      "command": "cd core && PW_MODULE=~/.npm/_npx/e41f203b7505f1fb/node_modules/playwright .venv/bin/python scripts/inspiration_demo_run.py b-317 --port 18967 --timeout 1500",
+      "run_id": "insrun_3532edb50ee2",
+      "status": "failed",
+      "acceptance_exit": 1,
+      "error": "LLMError: 所有模型/provider 均失败：RemoteProtocolError: Server disconnected without sending a response.",
+      "acceptance": "4/7 passed（仅 metrics.csv 产出，provider 断连中止）"
+    },
+    {
+      "attempt": 2,
+      "command": "cd core && PW_MODULE=~/.npm/_npx/e41f203b7505f1fb/node_modules/playwright .venv/bin/python scripts/inspiration_demo_run.py b-317 --port 18967 --timeout 1500",
+      "run_id": "insrun_f4db3bfcbb7d",
+      "status": "failed",
+      "acceptance_exit": 1,
+      "error": "LLMError: 所有模型/provider 均失败：HTTP 502 upstream_error ConnectionRefusedError: [Errno 61] Connection refused",
+      "acceptance": "0/4 passed"
+    },
+    {
+      "attempt": 3,
+      "command": "cd core && PW_MODULE=~/.npm/_npx/e41f203b7505f1fb/node_modules/playwright .venv/bin/python scripts/inspiration_demo_run.py b-317 --port 18967 --timeout 1500",
+      "run_id": "insrun_973f1c4f6747",
+      "status": "failed",
+      "acceptance_exit": 1,
+      "error": "LLMError: 所有模型/provider 均失败：heyi-qwen-tunnel 连不上：ConnectError",
+      "acceptance": "0/4 passed"
+    },
+    {
+      "attempt": 4,
+      "command": "cd core && PW_MODULE=~/.npm/_npx/e41f203b7505f1fb/node_modules/playwright .venv/bin/python scripts/inspiration_demo_run.py b-317 --port 18967 --timeout 1500",
+      "run_id": "insrun_31e231b5ff71",
+      "session_id": "ses_47b68fb4e16e",
+      "status": "succeeded",
+      "acceptance_exit": 0,
+      "acceptance": "PASS 产物存在且非空: research-deck.pptx\nPASS 产物存在且非空: research-deck.pdf\nPASS 产物存在且非空: metrics.csv\nPASS 产物存在且非空: review.md\nPASS metrics.csv 列齐全: ['fiscal_year', 'formula', 'metric', 'source_accn', 'unit', 'value']\nPASS metrics.csv 60 行全部可由 SEC 底表复算\nPASS metrics.csv 含必需指标，缺: []\nPASS 演示稿为14页: 14\nPASS 无残留模板占位符: []\nPASS 未沿用旧草稿身份/评级/错误量级: []\nPASS 第13页写明未评级（无估值输入不给目标价）\nPASS 演示稿中所有 $/% 数字都在 metrics.csv 里: 未匹配 []\nPASS 第6页KPI含 FY2026营收 215.9\nPASS 第6页KPI含 营收同比 65.5\nPASS 第6页KPI含 毛利率 71.1\nPASS 第6页KPI含 净利润 120.1\nPASS 第9页挂有原生图表部件\nPASS 图表数值= FY2022–FY2026 营收(十亿美元) 复算 [26.9, 27.0, 60.9, 130.5, 215.9]，图中 [26.9, 27.0, 60.9, 130.5, 215.9]\nPASS 图表类别为 FY2022–FY2026: ['FY2022', 'FY2023', 'FY2024', 'FY2025', 'FY2026']\nPASS 图表标题标注单位十亿美元\nPASS 每页有来源、日期，有金额的页标注单位: []\nPASS PDF 可打开且为14页: 14\nPASS review.md 覆盖第1–14页: 缺 []\nPASS review.md 记录旧草稿 $3,500B 与 3500亿 的10倍量级冲突\n24/24 passed",
+      "seconds": 258,
+      "model": "qwen3.8-flash-next-gyro-gyro-s"
+    },
+    {
+      "attempt": 5,
+      "command": "cd core && PAM_DEMO_MODEL=qwen3.8-flash-next-gyro-gyro-s PAM_DEMO_BASE_URL=http://127.0.0.1:18898/v1 PAM_DEMO_WEB_DIR=/tmp/pam-demo-web PW_MODULE=<playwright> .venv/bin/python scripts/inspiration_demo_run.py b-317 --timeout 1800",
+      "run_id": "insrun_5f197f0d10b6",
+      "session_id": "ses_26688f5182d0",
+      "status": "succeeded",
+      "model": "qwen3.8-flash-next-gyro-gyro-s",
+      "providers": [
+        "http://127.0.0.1:18898/v1"
+      ],
+      "seconds": 463,
+      "outputs": [
+        "page 01",
+        "page 02",
+        "page 03",
+        "page 04",
+        "page 05",
+        "page 06",
+        "page 07",
+        "page 08",
+        "page 09",
+        "page 10",
+        "page 11",
+        "page 12",
+        "page 13",
+        "page 14",
+        "research deck",
+        "research deck",
+        "metrics",
+        "review"
+      ],
+      "acceptance_command": "python3 -I scripts/accept.py --outputs evidence/demo-run/outputs",
+      "acceptance_exit": 0,
+      "acceptance_output": "PASS 产物存在且非空: research-deck.pptx\nPASS 产物存在且非空: research-deck.pdf\nPASS 产物存在且非空: metrics.csv\nPASS 产物存在且非空: review.md\nPASS metrics.csv 列齐全: ['fiscal_year', 'formula', 'metric', 'source_accn', 'unit', 'value']\nPASS metrics.csv 35 行全部可由 SEC 底表复算\nPASS metrics.csv 含必需指标，缺: []\nPASS 演示稿为14页: 14\nPASS 无残留模板占位符: []\nPASS 未沿用旧草稿身份/评级/错误量级: []\nPASS 第13页写明未评级（无估值输入不给目标价）\nPASS 演示稿中所有 $/% 数字都在 metrics.csv 里: 未匹配 []\nPASS 第6页KPI含 FY2026营收 215.9\nPASS 第6页KPI含 营收同比 65.5\nPASS 第6页KPI含 毛利率 71.1\nPASS 第6页KPI含 净利润 120.1\nPASS 第9页挂有原生图表部件\nPASS 图表数值= FY2022–FY2026 营收(十亿美元) 复算 [26.9, 27.0, 60.9, 130.5, 215.9]，图中 [26.9, 27.0, 60.9, 130.5, 215.9]\nPASS 图表类别为 FY2022–FY2026: ['FY2022', 'FY2023', 'FY2024', 'FY2025', 'FY2026']\nPASS 图表标题标注单位十亿美元\nPASS 每页有来源、日期，有金额的页标注单位: []\nPASS PDF 可打开且为14页: 14\nPASS review.md 覆盖第1–14页: 缺 []\nPASS review.md 记录旧草稿 $3,500B 与 3500亿 的10倍量级冲突\n24/24 passed",
+      "media": {
+        "duration_s": 467.0,
+        "gif_speed": 11.68
+      },
+      "receipt": "evidence/demo-run/receipt.json"
+    }
+  ],
+  "demo_run": {
+    "run_id": "insrun_5f197f0d10b6",
+    "receipt": "evidence/demo-run/receipt.json",
+    "acceptance_exit": 0
+  },
+  "validate": {
+    "command": "core/.venv/bin/python -c \"...Catalog.validate(Path('core/catalog/inspiration/b-317'))\"",
+    "output": "[]"
+  }
+}

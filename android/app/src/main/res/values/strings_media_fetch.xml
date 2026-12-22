@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 产物断点续传 / 视频后台预取（docs/design/media-fetch.md） -->
+    <string name="mf_retrying_fmt">重新连接，接着下载 %1$d%%</string>
+    <string name="mf_caching_fmt">正在存到手机 %1$d%%</string>
+    <string name="mf_cached">已存到手机，点开就能看</string>
+</resources>

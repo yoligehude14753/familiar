@@ -1,0 +1,21 @@
+{
+ "catalog_id": "a-172",
+ "run_id": "insrun_e7233a891138",
+ "session_id": "ses_6a0248e88977",
+ "status": "succeeded",
+ "error": null,
+ "outputs": [
+  "漏斗转化数据",
+  "漏斗分析页",
+  "分析结论"
+ ],
+ "acceptance_exit": 0,
+ "acceptance": "[PASS] 来源 CSV 可读\n[PASS] 来源四阶段\n[PASS] 来源人数：[1000, 200, 80, 20]\n[PASS] 来源转化率：['20.0', '40.0', '25.0']\n[PASS] 来源流失人数：[800, 120, 60]\n[PASS] 来源流失率：['80.0', '60.0', '75.0']\n[PASS] 来源整体转化：2.0\n[PASS] 来源 SHA256：25262d24c90e5794\n[PASS] 产物中有 JSON\n[PASS] JSON 可解析\n[PASS] JSON 有 rows\n[PASS] JSON 三行\n[PASS] JSON 转化率\n[PASS] JSON 流失人数\n[PASS] JSON 流失率\n[PASS] JSON 分母\n[PASS] JSON 用户数\n[PASS] JSON 最大流失人数标记\n[PASS] JSON 最大流失率标记\n[PASS] JSON 整体转化：2.0\n[PASS] JSON 输入哈希：25262d24c90e5794\n[PASS] JSON 时间窗起\n[PASS] JSON 时间窗止\n[PASS] JSON 人群口径\n[PASS] JSON 阶段名称\n[PASS] 产物中有 HTML\n[PASS] HTML 离线无外链脚本\n[PASS] HTML 离线无外链样式\n[PASS] HTML 含标题\n[PASS] HTML 含示例数据说明\n[PASS] HTML 含整体转化率\n[PASS] HTML 含漏斗图\n[PASS] HTML 内嵌数据\n[PASS] HTML 内嵌数据可解析\n[PASS] HTML 内嵌行数：4\n[PASS] HTML 内嵌阶段人数\n[PASS] 浏览器核对环境：node=~/.local/state/fnm_multishells/6553_1793789811530/bin/node PW_MODULE=~/.npm/_npx/e41f203b7505f1fb/node_modules/playwright\n[PASS] 浏览器脚本运行\n[PASS] 浏览器核对通过\n[PASS] 产物中有分析结论\n[PASS] 结论含整体转化率：需要 2.0\n[PASS] 结论含最大流失环节\n[PASS] 结论含最大流失人数\n[PASS] 结论含最大流失率\n[PASS] 结论含待验证标记：出现 7 次\n[PASS] 结论不含显著性语言\n[PASS] 结论不含因果语言\n[PASS] 结论含样本提醒\n\n结果：48/48 通过，全部验收通过",
+ "seconds": 96,
+ "core_data_dir": "/tmp/pam-insp-a-172",
+ "model": "qwen3.8-flash-next-gyro-gyro-s",
+ "media": {
+  "duration_s": 97.8,
+  "gif_speed": 2.44
+ }
+}

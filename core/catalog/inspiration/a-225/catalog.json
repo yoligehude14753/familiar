@@ -1,0 +1,92 @@
+{
+  "schema_version": 1,
+  "entry": {
+    "id": "a-225",
+    "version": "1.0.0",
+    "name": "团队周报助手",
+    "summary": "事实可追溯的工作周报",
+    "market_category": "知识工作",
+    "tags": [
+      "写作与内容"
+    ],
+    "icon": "book-open",
+    "skill_ref": "team_weekly_report",
+    "source": [
+      {
+        "url": "references/authoring-evidence.json",
+        "license": "项目自制虚构素材，随本开源项目发布（项目所有者 2026-11-04 授权公开）"
+      }
+    ],
+    "publish_state": "published"
+  },
+  "prerequisites": [
+    {
+      "id": "task_materials",
+      "type": "material",
+      "required": true,
+      "description": "一周项目任务表（计划/实际进度、里程碑、风险、需要的支持）",
+      "accepts": [
+        ".xlsx"
+      ],
+      "setup": "提供本项工作需要的已授权原始材料；文件格式与最少内容见 references/work-contract.md"
+    },
+    {
+      "id": "python",
+      "type": "runtime",
+      "required": true,
+      "description": "Python 3，用于从表格复算数字",
+      "command": "python3",
+      "setup": "安装 Python 3"
+    }
+  ],
+  "fixture": {
+    "id": "a-225-store-app-w44",
+    "version": "1",
+    "prompt": "阅读附件 weekly-2026-W44.xlsx（青柚生活门店小程序 2.0 项目 W44 周数据），按技能和表内「判定规则」写一份给零售事业部总经理的团队周报，写成可打开的 Markdown 文档产物。每个结论都要能回到表内单元格，用代码复算偏差、红黄绿灯和按人天加权的整体进度，并附上运行过的代码和输出。只交付文档，不对外发送。",
+    "files": [
+      {
+        "path": "fixtures/demo/weekly-2026-W44.xlsx",
+        "prerequisite_id": "task_materials",
+        "source": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/sc-weekly-report/materials/weekly-2026-W44.xlsx",
+        "license": "项目自制虚构素材，随本开源项目发布（项目所有者 2026-11-04 授权公开）",
+        "public": true
+      }
+    ],
+    "expected": [
+      "9 个任务共 89 人天；按人天加权计划 55.5%、本周实际 47.8%、整体偏差 7.7 个百分点",
+      "任务灯：T03 门店自提红（偏差 25 且标有风险），T04 分账黄（偏差 15），T08、T09 不评，其余绿",
+      "整体灯：偏差 7.7 本应为绿，但有红灯任务，按规则至少为黄",
+      "里程碑 M1 晚 2 个工作日达成、M3 联调预计 11-25（晚 3 个工作日）有风险；高风险 R1 POS 核销接口、需 IT 部王经理 11-04 前协调；R2 无负责人需指出"
+    ],
+    "acceptance": "逐条核对：总人天、加权进度和偏差与表格复算一致；每个任务灯按判定规则正确；整体灯给出黄并说明理由；里程碑、风险、需要的支持完整且标注缺负责人项；附实际运行代码与输出；产物可打开。",
+    "restrictions": [
+      "只使用附件表格，不补造进度",
+      "不对外发送或发布"
+    ],
+    "estimated_seconds": 300,
+    "cost_note": "调用一次对话模型，可能计费"
+  },
+  "media": {
+    "gif": "media/demo.gif",
+    "poster": "media/poster.png",
+    "source_video": "media/demo.mp4",
+    "run_id": "insrun_3ef98662cfa6",
+    "recorded_at": "2026-11-05T00:25:04+08:00",
+    "recording_kind": "actual_run",
+    "public": true,
+    "icon": "media/icon.gif"
+  },
+  "evidence": {
+    "run_id": "insrun_3ef98662cfa6",
+    "verified": true,
+    "license_verified": true,
+    "acceptance_result": "逐项核对通过：9 个任务共 89 人天，按人天加权计划 55.5%、本周 47.8%、偏差 7.7 个百分点，与表内 E11/F11/H11 复算一致；T03 门店自提红（偏差 25 且有风险）、T04 分账黄（偏差 15）、T08/T09 不评、其余绿；整体灯按 B8 因红灯任务上调为黄并说明理由；M1 晚 2 个工作日达成、M3 预计 11-25 有风险；R1 需 IT 部王经理 11-04 前协调；R2 负责人空白已列入缺项；附实际运行代码与输出；Markdown 产物可打开，未对外发送",
+    "run_record": "media/run.json",
+    "authoring_record": "references/authoring-evidence.json",
+    "verified_at": "2026-11-05T00:41:38+08:00",
+    "model": [
+      "qwen3.8-flash-next-gyro-gyro-s"
+    ],
+    "execution": "隔离 Familiar Core（本分支源码，模型 qwen3.8-flash-next-gyro-gyro-s 经 heyi Qwen 直连隧道），inspiration.demo.run → agent 回合 → inspiration.demo.verify"
+  }
+}

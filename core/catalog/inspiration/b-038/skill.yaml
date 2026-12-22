@@ -1,0 +1,5 @@
+name: inspiration_b_038
+title: 低模场景工坊
+description: 根据尺寸和结构约束规划分部件低多边形三维场景，并核对几何、导出与展示边界。
+category: Creation
+include_in_prompt: false

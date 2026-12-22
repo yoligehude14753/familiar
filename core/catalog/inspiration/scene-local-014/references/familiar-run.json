@@ -1,0 +1,56 @@
+{
+  "demo": {
+    "run_id": "insrun_2a8b4f5169a9",
+    "session_id": "ses_096277ed4d95",
+    "request_id": "scene-local-014-c0ce0657e3bf",
+    "fixture": "demo-image-edit-brightness v1 (CC0 flower from Wikimedia Commons, synthetic PIL edits)",
+    "status": "succeeded",
+    "model": "qwen3.8-flash-next-gyro-gyro-s",
+    "outputs": [
+      "runs/demo-audit-report.json",
+      "runs/demo-run.json"
+    ],
+    "independent_check": "用包内 compare_media.py 对夹具独立重算（runs/independent-recompute-report.json），去除路径/时间字段后与产物完全一致：summary expected=2 passed=1 failed=1 pending=0；candidate1 保护区 115/119250（0.096%）passed，candidate2 113/119250（0.095%）但亮度方向审看 fail 判 failed；task_sha256 c7916907… 与夹具一致",
+    "previous_attempts": [
+      {
+        "run_id": "insrun_c4988358d12a",
+        "session_id": "ses_8c5d9381c970",
+        "status": "failed",
+        "error": "LLMError: 所有模型/provider 均失败：ReadError（旧付费 relay）"
+      }
+    ]
+  },
+  "generalization": {
+    "session_id": "ses_b7744da99e87",
+    "path": "已发布灵感在普通旁聊用 inspiration_ids 选用，上传不同的 10 个文件",
+    "input": "generalize/input（下半部对比度编辑任务，上下半 mask，两个候选：仅下半提对比 / 全图提对比加高斯模糊）",
+    "outputs": [
+      "generalize/output/gen-audit-report.json",
+      "generalize/output/generalize.json"
+    ],
+    "independent_check": "独立重算（generalize/output/independent-recompute-report.json）去除路径/时间后与产物一致：summary expected=2 passed=1 failed=1；cand_contrast_bottom 保护区 13/119000 passed，cand_global_blur 59517/119000（50.01%）保护失败且锐度 fail 判 failed；产物 art_eb900a8a08c7 由本会话发布（final_reply 含对应 widget）",
+    "previous_attempts": [
+      {
+        "session_id": "ses_0ba91939630c",
+        "status": "failed",
+        "error": "chat.history 无助手回复；core.log 19:51:07 pam.agent ERROR turn error: LLMError: 所有模型/provider 均失败：ReadError（重试 1 次后成功）"
+      },
+      {
+        "status": "rejected",
+        "error": "chat.stream bad_request：一条消息最多 10 个附件（11 个文件），合并审看证据后重发"
+      }
+    ]
+  },
+  "recording": {
+    "file": "media/recording.json",
+    "session_id": "ses_096277ed4d95",
+    "note": "同一 run 会话的 Familiar 网页实录；ops/inspiration_record.py 默认 2.5 秒等待内消息列表未渲染（仅骨架屏），改用包外临时驱动在同一页面等待到消息文本可见后再录制，导出逻辑复用 inspiration_record.export"
+  },
+  "environment": "隔离 Familiar Core（PAM_HOME=~/.pam-kb-demo，127.0.0.1:18877），本分支代码；模型 qwen3.8-flash-next-gyro-gyro-s 经 heyi Qwen 直连隧道 127.0.0.1:18792/18794（关闭 thinking，读取超时 600 秒）",
+  "limits": [
+    "本包是本地审计工具，不调用生成模型；候选为 PIL 合成编辑，不代表真实生成模型质量",
+    "仅演示图像编辑保护区检测，未覆盖视频或纯生成场景",
+    "人工审看是声明绑定的记录，脚本不验证真实观看行为",
+    "报告自身字段 run_id=null/publish_state=blocked 是脚本的固定输出边界，不影响审计数值"
+  ]
+}

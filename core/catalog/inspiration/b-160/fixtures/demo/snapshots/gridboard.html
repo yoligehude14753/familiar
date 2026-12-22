@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>格板 Gridboard 定价 | 让团队排期一目了然</title>
+<!-- 离线快照：2026-10-30 10:12 保存自 gridboard.example/pricing（虚构产品，本页为 demo 素材） -->
+<style>
+  body{margin:0;font-family:-apple-system,"PingFang SC","Hiragino Sans GB",sans-serif;color:#1f2340;background:#f6f7fb}
+  .snap{background:#fff7d6;border-bottom:1px solid #e8d48a;font-size:12px;padding:6px 24px;color:#6b5a12}
+  header{background:#3b3fd8;color:#fff;padding:28px 24px}
+  header h1{margin:0 0 6px;font-size:28px}
+  main{max-width:1040px;margin:0 auto;padding:24px}
+  .plans{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+  .plan{background:#fff;border:1px solid #dcdff0;border-radius:10px;padding:18px}
+  .plan.hot{border:2px solid #3b3fd8}
+  .price{font-size:26px;font-weight:700;color:#3b3fd8}
+  .sub{font-size:13px;color:#5b6080}
+  table{width:100%;border-collapse:collapse;background:#fff;margin-top:12px}
+  th,td{border:1px solid #dcdff0;padding:8px 10px;font-size:14px;text-align:left}
+  th{background:#eef0ff}
+  .fine{font-size:12px;color:#5b6080;line-height:1.7}
+  blockquote{background:#fff;border-left:4px solid #3b3fd8;margin:10px 0;padding:10px 14px;font-size:14px}
+  blockquote cite{display:block;font-size:12px;color:#5b6080;margin-top:4px;font-style:normal}
+</style>
+</head>
+<body>
+<div class="snap">离线快照 · 保存时间 2026-10-30 · 价格以官网实时页面为准</div>
+<header>
+  <h1>格板 Gridboard</h1>
+  <div>看板、列表、时间线，一个工作区排完所有项目。</div>
+</header>
+<main>
+<section id="pricing">
+  <h2>选择适合你的方案</h2>
+  <div class="plans">
+    <div class="plan" id="plan-free">
+      <h3>免费版</h3>
+      <div class="price">¥0</div>
+      <div class="sub">最多 3 名成员</div>
+      <ul>
+        <li>看板与列表视图</li>
+        <li>5 GB 存储空间</li>
+        <li>每月 20 次自动化</li>
+      </ul>
+    </div>
+    <div class="plan" id="plan-team">
+      <h3>团队版</h3>
+      <div class="price">¥39 <span class="sub">/ 席位 / 月，按月付</span></div>
+      <div class="sub">年付 ¥32 / 席位 / 月（一次付清 12 个月）</div>
+      <ul>
+        <li>看板、列表、日历视图</li>
+        <li>100 GB 存储空间</li>
+        <li>最多 2 位只读访客</li>
+        <li>每月 250 次自动化</li>
+      </ul>
+    </div>
+    <div class="plan hot" id="plan-pro">
+      <h3>专业版 · 最受欢迎</h3>
+      <div class="price">¥69 <span class="sub">/ 席位 / 月，按月付</span></div>
+      <div class="sub">年付 ¥57 / 席位 / 月（一次付清 12 个月）</div>
+      <ul>
+        <li>包含团队版全部功能</li>
+        <li>时间线视图（甘特），支持任务依赖与拖动改期</li>
+        <li>只读访客不限人数</li>
+        <li>工时记录</li>
+        <li>每月 2,500 次自动化</li>
+        <li>500 GB 存储空间</li>
+      </ul>
+    </div>
+  </div>
+  <div class="fine" id="pricing-fine-print">
+    <p>* 付费方案最少购买 3 个席位。超过 3 个席位后，席位按 5 个一档购买（可选 3、5、10、15……个席位），未使用的席位不退款。</p>
+    <p>* 年付价格需一次性支付 12 个月费用，中途降级不退差价。</p>
+    <p>* 以上价格已含 6% 增值税。</p>
+  </div>
+</section>
+
+<section id="features">
+  <h2>功能对比</h2>
+  <table>
+    <thead><tr><th>功能</th><th>免费版</th><th>团队版</th><th>专业版</th></tr></thead>
+    <tbody>
+      <tr><td>看板视图</td><td>✓</td><td>✓</td><td>✓</td></tr>
+      <tr><td>列表视图</td><td>✓</td><td>✓</td><td>✓</td></tr>
+      <tr><td>日历视图</td><td>—</td><td>✓</td><td>✓</td></tr>
+      <tr><td>时间线视图（甘特）</td><td>—</td><td>—</td><td>✓</td></tr>
+      <tr><td>任务依赖</td><td>—</td><td>—</td><td>✓</td></tr>
+      <tr><td>评论与附件</td><td>✓</td><td>✓</td><td>✓</td></tr>
+      <tr><td>只读访客</td><td>—</td><td>最多 2 位</td><td>不限</td></tr>
+      <tr><td>工时记录</td><td>—</td><td>—</td><td>✓</td></tr>
+      <tr><td>自动化次数 / 月</td><td>20</td><td>250</td><td>2,500</td></tr>
+      <tr><td>存储空间</td><td>5 GB</td><td>100 GB</td><td>500 GB</td></tr>
+      <tr><td>界面语言</td><td colspan="3">简体中文、English</td></tr>
+      <tr><td>移动端 App</td><td colspan="3">iOS、Android</td></tr>
+      <tr><td>单点登录（SSO）</td><td>—</td><td>—</td><td>—</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="reviews">
+  <h2>用户怎么说</h2>
+  <p class="sub">摘自第三方点评站「软件点评社」，评价为用户个人观点。</p>
+  <blockquote id="review-1">时间线拖一下，后面依赖的任务自动顺延，排期省了一半时间。<cite>某广告公司项目经理 · 4.5 星 · 2026-09</cite></blockquote>
+  <blockquote id="review-2">上手很快，新人第一天就能自己建看板。<cite>某电商运营团队 · 5 星 · 2026-08</cite></blockquote>
+  <blockquote id="review-3">我们 6 个人，结果必须买 10 个席位，多花的钱等于白送。<cite>某独立游戏工作室 · 3 星 · 2026-07</cite></blockquote>
+  <blockquote id="review-4">手机 App 只能看不能拖时间线，出外勤时不太方便。<cite>某室内设计公司 · 3.5 星 · 2026-09</cite></blockquote>
+</section>
+</main>
+</body>
+</html>

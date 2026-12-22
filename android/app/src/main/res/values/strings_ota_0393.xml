@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 关于页「正在下载的新版改了什么」、自动下载开始时的提示（ota/Updater.kt、ui/SettingsScreen.kt AboutPage）；英文在 global/res/values/strings_ota_0393.xml，同名同键 -->
+<resources>
+    <string name="about_notes_incoming_fmt">新版 %1$s 的更新内容</string>
+    <string name="about_notes_current_fmt">当前版本 %1$s 的更新内容</string>
+    <string name="ota_auto_started_fmt">正在后台下载新版 %1$s，进度在通知栏，下好后会提醒你安装</string>
+    <string name="update_cant_upgrade">不能直接升级</string>
+    <string name="update_newer_dev_fmt">手机上是开发版 %1$s，比最新发布的 %2$s 新，不能直接升级。要换回正式版，请在电脑上用 adb install -r -d 覆盖安装正式包（数据保留）。</string>
+    <string name="update_newer_fmt">手机上的 %1$s 比最新发布的 %2$s 新，不能直接升级。</string>
+    <string name="update_install_failed">安装没成功，点这里重试</string>
+    <string name="update_install_downgrade">安装没成功：手机上的版本比这个安装包新，系统不允许直接降级。</string>
+    <string name="update_install_conflict">安装没成功：手机上装的这个 App 和安装包的签名不一致，不能直接覆盖。</string>
+    <string name="update_install_storage">安装没成功：手机存储空间不够，清出一些空间后再试。</string>
+    <string name="update_install_invalid">安装没成功：安装包下载得不完整，已删掉，重试时会重新下载。</string>
+    <string name="update_install_blocked">安装没成功：系统或手机管家拦下了这次安装。</string>
+    <string name="update_install_other">安装没成功，系统没有说明原因。</string>
+</resources>

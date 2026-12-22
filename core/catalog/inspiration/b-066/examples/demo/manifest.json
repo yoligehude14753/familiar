@@ -1,0 +1,13 @@
+{
+  "fixture_id": "b-066-bjn-48h",
+  "skill_id": "b-066",
+  "status": "published",
+  "materials": [
+    "fixtures/trip-brief.md"
+  ],
+  "run_id": "insrun_e83173b4146e",
+  "run_evidence": "runs/run.json",
+  "recording": "media/recording.json",
+  "acceptance_command": "python3 -B -I scripts/accept.py --brief fixtures/trip-brief.md --outputs runs",
+  "public_demo": true
+}

@@ -1,0 +1,104 @@
+/* 记忆与人物共用同一搜索框，图标、输入文字和清空操作各占独立空间。 */
+.mem-search.search-box { min-width: 0; width: 100%; }
+.mem-search.pp-find { flex: 0 1 240px; margin: 0; }
+.mem-search.search-box .search-ic {
+  display: grid; place-items: center; width: 20px; height: 20px; left: 14px; top: 50%;
+  transform: translateY(-50%); color: var(--text-tertiary); pointer-events: none;
+}
+.mem-search.search-box .search-ic svg { display: block; width: 20px; height: 20px; }
+.mem-search.search-box input.input {
+  display: block; width: 100%; min-width: 0; min-height: 44px; padding: 0 44px;
+  border-radius: var(--r-12); border: 1px solid var(--fill-divider); background: var(--fill-primary);
+  font: var(--type-body); color: var(--text-primary); appearance: none;
+}
+.mem-search.search-box input.input:focus { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.mem-search input::-webkit-search-cancel-button { display: none; }
+.mem-search .cn-clear { inset-inline-end: 0; width: 44px; height: 44px; }
+.mem .pp-head { gap: 8px; margin-block: 12px; }
+.mem .pp-head .t-section { margin: 0; flex: 1 0 max-content; }
+.mem .mem-sec-head { flex-wrap: wrap; align-items: center; }
+.mem .mem-sec-head .t-section { flex: 1 0 max-content; }
+.mem .mem-text, .mem .mem-person-md, .mem .mem-profile, .dy-article-md { -webkit-user-select: text; user-select: text; }
+.mem .mem-profile:not(.open) { max-height: 144px; }
+.mem .mem-profile { font: var(--type-body); opacity: 1; }
+.mem .mem-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); }
+.mem .mem-claim { display: flex; align-items: center; gap: 10px; width: 100%; text-align: start; overflow-wrap: anywhere; }
+.mem .mem-claim > :first-child { flex: 1; min-width: 0; }
+.mem div.mem-claim { cursor: text; }
+.mem .mem-claim > .set-chev { flex: none; color: var(--text-tertiary); }
+.mem .mem-claim[aria-expanded=true] > .set-chev { color: var(--text-link); }
+.mem .mem-claim[aria-expanded=true] + * { margin-top: 8px; }
+.mem .mem-sec-name, .mem .pp-overview .t-list { font: var(--type-list); }
+.mem .mem-sec-preview { margin-top: 2px; }
+.mem .mem-quote { padding: 2px 0 2px 12px; border-color: var(--fill-divider); margin-block: 8px; }
+.mem .mem-quote, .mem .mem-detail { font: var(--type-list); font-weight: 400; color: var(--text-secondary); }
+.mem .mem-detail, .mem .mem-quote, .mem .mem-profile { line-height: 1.6; }
+.mem .pp-clamp { -webkit-line-clamp: 2; }
+.mem .pp-overview { display: grid; gap: 6px; margin-bottom: 24px; overflow-wrap: anywhere; }
+.mem .pp-overview .mem-person-sum { margin: 0; }
+.mem .mem-person-md { line-height: 1.7; overflow-wrap: anywhere; }
+.mem-home .fcard .fcard-title { font: var(--type-card-title); }
+.mem-home .fcard .fcard-sum, .dy-page .fcard .fcard-sum { font: var(--type-body); color: var(--text-secondary); opacity: 1; }
+.mem.mem-home .fcard footer .link-btn, .mem .mem-card-head .link-btn, .mem .mem-sec-head .link-btn { font: var(--type-list); }
+.mem .mem-ask { font: var(--type-list); }
+.mem .mem-claim:focus-visible { border-radius: var(--r-8); }
+.mem .mem-guess, .mem .pp-ask-btns, .mem .fcard footer { flex-wrap: wrap; }
+.mem .mem-card-in, .mem .mem-muted, .mem .mem-quote, .as-page .as-state { overflow-wrap: anywhere; }
+.mem .mem-row.mem-hl { scroll-margin-block: 56px; }
+
+/* 命令面板和整页搜索都保留固定图标位。 */
+.as-page .as-field { gap: 10px; min-height: 44px; }
+.as-page .as-field > .ico { flex: 0 0 20px; color: var(--text-tertiary); }
+.as-page .as-field > input { width: 0; min-width: 0; min-height: 42px; padding: 0; }
+.page .as-page .as-field { padding-inline: 14px; border: 1px solid var(--fill-divider); border-radius: var(--r-12); background: var(--fill-primary); }
+.page .as-page .as-field:focus-within { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.as-page .as-clear { width: 44px; height: 44px; margin-right: -12px; }
+.as-page .as-row[aria-selected="true"], .as-page .as-more[aria-selected="true"] { background-color: var(--fill-hover); color: var(--text-primary); }
+.as-page .as-row[aria-selected="true"] .as-ic { color: var(--text-link); }
+.as-page .as-row .as-a { font: var(--type-list); overflow-wrap: anywhere; }
+.as-page .as-row .as-b { color: var(--text-secondary); }
+.as-page .as-row mark { background: transparent; color: var(--text-link); font-weight: 600; padding: 0; }
+.as-page .as-scroll:empty { display: none; }
+.as-page .as-more { min-height: 44px; display: inline-flex; align-items: center; }
+.as-page .as-row, .as-page .as-more { scroll-margin-top: 60px; }
+.cmdk .as-page .as-row, .cmdk .as-page .as-more { scroll-margin-top: 0; }
+.cmdk .as-page .as-clear { margin-right: 0; }
+.cmdk-overlay .cmdk { animation: none; }
+
+/* 日记详情原位打开，列表的独立滚动位置保留。 */
+.dpane .dlayer { transition: none; will-change: auto; }
+.dpane .dlayer[inert] { visibility: hidden; }
+.dpane .dscroll { scrollbar-gutter: stable both-edges; }
+.dpane .dy-page .units { grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); }
+.dy-page .fcard .fcard-title { display: block; overflow: visible; overflow-wrap: anywhere; font: var(--type-card-title); }
+.dy-page .fcard-tags .chip { font: var(--type-caption); background: transparent; color: var(--text-secondary); padding: 0; }
+.dy-detail .dy-article { padding: clamp(20px, 4vw, 40px); gap: 8px; }
+.dy-detail .dy-article-title { font: var(--type-group-title); }
+.dy-detail .dy-article-md { font: var(--type-body); line-height: 1.8; margin-top: 12px; }
+.dy-detail .dy-article-md p + p { margin-top: 1em; }
+.dy-page .fcard-open { width: 100%; text-align: start; }
+.dy-page .fcard-open:focus-visible { outline-offset: 3px; }
+@media (max-width: 760px), (pointer: coarse) {
+  .dy-page .fcard-open { min-height: 44px; }
+}
+.idea-detail .idd-body { overflow-wrap: anywhere; }
+.idea-detail .idd-steps li > div { min-width: 0; }
+.idea-detail .idd-top-title { margin: 0; font: var(--type-page-title); }
+.idea-detail .idd-foot { padding-bottom: max(16px, env(safe-area-inset-bottom)); }
+.idea-detail .idd-fb .icon-btn { animation: none; }
+@media (max-width: 760px) {
+  .mem.mem-home { --mem-pad: 16px; }
+  .mem .mem-grid { grid-template-columns: minmax(0, 1fr); }
+  .mem .mem-claim, .mem .link-btn, .mem-home .fcard footer .link-btn, .as-page .as-link { min-height: 44px; }
+  .mem .mem-row:has(.mem-claim) { padding-block: 4px; }
+  .mem .mem-row:has(.mem-claim[aria-expanded="true"]) { padding-bottom: 12px; }
+  .mem .mem-sec-head .t-caption { max-width: 100%; }
+  .dpane .dscroll { scrollbar-gutter: auto; }
+  .dpane .dy-article { padding: 16px; }
+  .idea-detail .idd-top { grid-template-columns: 44px minmax(0, 1fr) 44px; padding-inline: 20px; }
+  .idea-detail .idd-body, .idea-detail .idd-foot { padding-inline: 20px; }
+  .idea-detail .idd-fb .icon-btn, .idea-detail .idd-top .icon-btn { width: 44px; height: 44px; }
+}
+@media (max-width: 420px) {
+  .mem .pp-head .pp-find { flex-basis: 100%; }
+}

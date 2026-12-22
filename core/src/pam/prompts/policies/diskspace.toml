@@ -1,0 +1,21 @@
+# 磁盘空间闸与低水位三档（资源审计 2026-11-12 A4 / D2 / D3，docs/design/storage.md）。代码读法：pam.design.policy("diskspace").get("desktop.low_gb", 10)。
+# 量的是 Core 数据目录所在的那块盘。运行时覆盖：<数据目录>/design/policies/diskspace.toml 只写要改的键。
+profile = "auto"            # auto：macOS / Windows 按用户电脑（desktop），其余按服务器（server）；也可以写死 "desktop" / "server"
+check_s = 60                # 剩余空间多久量一次（只调 statvfs，不写盘）
+# 大批采集的来源：以「.」结尾的按前缀比，其余按片段比；low 一档就停
+bulk_sources = ["agent.", "_history", ".fs", ".pictures", ".photos", ".screenshots", ".bookmarks"]
+
+[desktop]                   # 用户电脑：剩余低于这条线就进这一档
+low_gb = 10.0               # 停备份、重写、新的大批采集
+critical_gb = 3.0           # 再停所有采集和后台
+readonly_gb = 1.0           # 只读：聊天照常，不记新东西；ensure() 默认写完至少还剩这么多
+
+[server]                    # 服务器 / 自己的机器
+low_gb = 20.0
+critical_gb = 5.0
+readonly_gb = 2.0
+
+[block]                     # 每档停下的事（高一档包含低一档的）；diskspace.blocked(app, "<事>") 据此回答
+low = ["backup", "rewrite", "bulk_ingest"]
+critical = ["ingest", "background"]
+readonly = ["record"]

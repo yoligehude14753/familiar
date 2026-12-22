@@ -1,0 +1,11 @@
+{"id": "g01", "conversation_id": "travel-desk", "at": 1, "key": "destination", "op": "assert", "value": "东京"}
+{"id": "g02", "conversation_id": "travel-desk", "at": 4, "key": "airline", "op": "assert", "value": "全日空"}
+{"id": "g03", "conversation_id": "travel-desk", "at": 5, "key": "hotel_budget", "op": "assert", "value": "每晚800元"}
+{"id": "g04", "conversation_id": "travel-desk", "at": 7, "key": "destination", "op": "assert", "value": "首尔"}
+{"id": "g05", "conversation_id": "travel-desk", "at": 9, "key": "hotel_budget", "op": "assert", "value": "每晚1200元"}
+{"id": "g06", "conversation_id": "travel-desk", "at": 10, "key": "destination", "op": "retract", "target": "g01"}
+{"id": "g07", "conversation_id": "travel-desk", "at": 12, "key": "airline", "op": "retract", "target": "g02"}
+{"id": "g08", "conversation_id": "travel-desk", "at": 14, "key": "hotel_budget", "op": "retract", "target": "g05"}
+{"id": "g09", "conversation_id": "travel-desk", "at": 16, "key": "hotel_budget", "op": "assert", "value": "每晚1000元"}
+{"id": "g10", "conversation_id": "travel-desk", "at": 17, "key": "departure_date", "op": "assert", "value": "9月3日"}
+{"id": "g11", "conversation_id": "travel-desk", "at": 20, "key": "departure_date", "op": "assert", "value": "9月10日"}

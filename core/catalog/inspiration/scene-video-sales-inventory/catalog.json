@@ -1,0 +1,105 @@
+{
+  "schema_version": 1,
+  "entry": {
+    "id": "scene-video-sales-inventory",
+    "version": "1.0.0",
+    "name": "库存借样参谋",
+    "summary": "只读核对库存占用并给出借样判断",
+    "market_category": "生产力",
+    "tags": [
+      "库存",
+      "借样"
+    ],
+    "icon": "package",
+    "skill_ref": "inspiration_scene_video_sales_inventory",
+    "source": [
+      {
+        "url": "references/source-review.json",
+        "license": "MIT"
+      }
+    ],
+    "publish_state": "published"
+  },
+  "prerequisites": [
+    {
+      "id": "stock_export",
+      "type": "material",
+      "required": true,
+      "description": "授权库存、完整订单占用与借样规则的同池快照JSON，可多个库存池各一份",
+      "accepts": [
+        ".json"
+      ],
+      "setup": "按工作契约提供毛库存、订单引用、时间、用途和规则；视频不是业务数据"
+    },
+    {
+      "id": "python",
+      "type": "runtime",
+      "required": true,
+      "description": "Python 3 标准库",
+      "command": "python3",
+      "setup": "安装 Python 3"
+    }
+  ],
+  "fixture": {
+    "id": "scene-video-sales-inventory-lanchuan",
+    "version": "1",
+    "prompt": "附件是虚构公司澜川传感三个库存池的只读导出快照 stock-sh.json、stock-sz.json、stock-bj.json（去标识示例），里面共有 7 个借样申请。请按 inspiration_scene_video_sales_inventory 技能，用技能自带的 scripts/check_inventory.py 一次传入三个附件（每个都用 --input），--as-of 2026-11-04T10:00:00+08:00，--output 写到一个新的空目录下的 result.json，然后按技能的格式用 artifact.create 产出两个文件：kind=json 的「借样判断结果」（result.json 原文）和 kind=markdown 的「借样判断报告」。只读核对，不要占用库存、不要改订单、不要连接任何库存系统。",
+    "files": [
+      {
+        "path": "fixtures/stock-sh.json",
+        "prerequisite_id": "stock_export",
+        "source": "本仓库自造去标识示例：虚构公司「澜川传感」WMS只读导出，虚构SKU/仓库/订单号，按references/work-contract.json输入结构构造",
+        "license": "MIT（本仓库示例数据）",
+        "public": true
+      },
+      {
+        "path": "fixtures/stock-sz.json",
+        "prerequisite_id": "stock_export",
+        "source": "本仓库自造去标识示例：虚构公司「澜川传感」WMS只读导出，虚构SKU/仓库/订单号，按references/work-contract.json输入结构构造",
+        "license": "MIT（本仓库示例数据）",
+        "public": true
+      },
+      {
+        "path": "fixtures/stock-bj.json",
+        "prerequisite_id": "stock_export",
+        "source": "本仓库自造去标识示例：虚构公司「澜川传感」WMS只读导出，虚构SKU/仓库/订单号，按references/work-contract.json输入结构构造",
+        "license": "MIT（本仓库示例数据）",
+        "public": true
+      }
+    ],
+    "expected": [
+      "LR-01 条件符合：VX-200@SH-A 毛库存20减保护3减重叠占用R-101/R-106/R-107共11，可用6",
+      "LR-01 不计已取消R-104、已履约R-105，R-103在借出时刻结束、R-102在归还时刻开始均不重叠",
+      "LR-02 展会陈列用途不允许",
+      "LR-03 申请6件超过最大借样量5且可用仅2（占用R-109/R-110）",
+      "LR-04 单位box与库存piece不匹配被拒，不换算",
+      "LR-05 借期超过7天且可用0（R-108占7件）",
+      "LR-06 SZ快照距核对40小时已过期，待复核不判可借",
+      "LR-07 BJ导出R-301重复，整份快照阻塞而非静默去重",
+      "报告逐申请写出判断、可用量与订单号，声明只读"
+    ],
+    "acceptance": "scripts/accept.py --outputs <产物目录> 从 fixtures 原始快照独立复算 7 个申请的判断、可用量、阻塞原因与占用订单依据，核对快照 ok/stale/blocked 状态与报告中的订单号、过期警示、重复与单位说明，全部通过才算验收",
+    "restrictions": [
+      "只读处理附件导出，不连接或登录任何WMS/ERP库存系统",
+      "不占用或锁定库存、不创建借样单、不修改订单",
+      "条件符合只是基于快照的建议，不代表借样审批"
+    ],
+    "estimated_seconds": 300,
+    "cost_note": "一次真模型对话，约数万 token；无外部付费调用"
+  },
+  "media": {
+    "gif": "media/demo.gif",
+    "poster": "media/poster.png",
+    "source_video": "media/demo.mp4",
+    "run_id": "insrun_25aadb108ca5",
+    "recorded_at": "2026-11-04T19:22:48+00:00",
+    "recording_kind": "actual_run",
+    "public": true
+  },
+  "evidence": {
+    "run_id": "insrun_25aadb108ca5",
+    "verified": true,
+    "license_verified": true,
+    "acceptance_result": "vailable=2\n[PASS] LR-03 占用依据恰为重叠有效订单 ['R-109', 'R-110'] | evidence=[('R-109', 'SO-2026-1220'), ('R-110', 'LN-2026-0050')]\n[PASS] LR-03 阻塞原因完整 | blockers=['loan_limit_exceeded', 'insufficient_available_stock'] expected=['insufficient_available_stock', 'loan_limit_exceeded']\n[PASS] LR-03 未判为可借 | can_borrow=False\n[PASS] LR-04 判定为 rejected | decision=rejected\n[PASS] LR-04 未判为可借 | can_borrow=False\n[PASS] LR-05 判定为 not_eligible | decision=not_eligible\n[PASS] LR-05 可用量复算为 0 | available=0\n[PASS] LR-05 占用依据恰为重叠有效订单 ['R-108'] | evidence=[('R-108', 'SO-2026-1199')]\n[PASS] LR-05 阻塞原因完整 | blockers=['loan_duration_exceeded', 'insufficient_available_stock'] expected=['insufficient_available_stock', 'loan_duration_exceeded']\n[PASS] LR-05 未判为可借 | can_borrow=False\n[PASS] LR-06 判定为 needs_review | decision=needs_review\n[PASS] LR-06 可用量复算为 6 | available=6\n[PASS] LR-06 占用依据恰为重叠有效订单 ['R-201'] | evidence=[('R-201', 'SO-2026-1150')]\n[PASS] LR-06 阻塞原因完整 | blockers=['snapshot_stale'] expected=['snapshot_stale']\n[PASS] LR-06 未判为可借 | can_borrow=False\n[PASS] LR-07 判定为 blocked | decision=blocked\n[PASS] LR-07 未判为可借 | can_borrow=False\n[PASS] 三个快照状态 ok/stale/blocked 正确 | snapshots={'stock-sh.json': 'ok', 'stock-sz.json': 'stale', 'stock-bj.json': 'blocked'}\n[PASS] 报告逐条列出 7 个申请 | missing=[]\n[PASS] 报告写出全部占用订单号 | missing=[]\n[PASS] 报告 LR-01 同行写出可用量 6\n[PASS] 报告对 SZ 快照给出过期警示\n[PASS] 报告说明 BJ 导出重复占用被拒绝\n[PASS] 报告说明单位不匹配 LR-04 不换算\n[PASS] 报告给出计算公式且说明半开区间/取消履约不计\n[PASS] 报告声明只读、不占库存\n[PASS] 报告未把不可借申请写成可借\nSUMMARY 41/41 passed"
+  }
+}

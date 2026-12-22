@@ -1,0 +1,12 @@
+name: mail_calendar_digest
+title: 邮件和日程晨报
+description: 把最近一天的重要邮件和今明两天的日程整理成一份简短晨报；用户问"今天有什么事""帮我看看邮件和日程"时用。
+category: Personal planning
+include_in_prompt: true
+builtin: true
+module: accounts
+# 技能页给用户看的文案（memory-ui；第一人称，agent 不读）
+ui_title_zh: 邮件和日程晨报
+ui_title_en: Mail and calendar briefing
+ui_summary_zh: 把最近一天的重要邮件和今明两天的日程整理成一份简短晨报。
+ui_summary_en: I sum up the important mail from the past day and your calendar for today and tomorrow in a short briefing.

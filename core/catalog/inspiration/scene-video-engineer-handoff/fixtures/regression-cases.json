@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "report_id": "picorv32-testbench_ez-regression",
+  "report_revision": "picorv32@ef203c2b0a3f",
+  "golden_case": "tc-golden",
+  "cases": [
+    {"test_case_id": "tc-golden", "define": null, "issue_id": null},
+    {"test_case_id": "tc-testbug-001", "define": "PICORV32_TESTBUG_001", "issue_id": "PV32-TB-001",
+     "suspect_ref": "fixtures/picorv32.v:1339-1340", "suspect_summary": "register write uses latched_rd ^ 1"},
+    {"test_case_id": "tc-testbug-002", "define": "PICORV32_TESTBUG_002", "issue_id": "PV32-TB-002",
+     "suspect_ref": "fixtures/picorv32.v:1341-1342", "suspect_summary": "register write data uses cpuregs_wrdata ^ 1"}
+  ],
+  "source": "Bug macros come from upstream commit d046cbfa (fixtures/upstream-commit-d046cbfa.json), added upstream for testing purposes."
+}

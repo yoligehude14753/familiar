@@ -1,0 +1,42 @@
+{
+  "id": "scene-local-028",
+  "checked_at": "2026-11-04T01:52:09.443368+00:00",
+  "schema_validation": {
+    "status": "passed",
+    "errors": [],
+    "validator": "pam.inspiration_catalog.Catalog.validate",
+    "validator_sha256": "2254b7df91cbe9deb2c6a1c70b2e72d9642000ec9a703757413edba2cd99c181"
+  },
+  "local_tests": {
+    "command": [
+      "/opt/homebrew/opt/python@3.14/bin/python3.14",
+      "-I",
+      "-B",
+      "-m",
+      "unittest",
+      "discover",
+      "-s",
+      "core/catalog/inspiration/scene-local-028/tests",
+      "-q"
+    ],
+    "passed": true,
+    "count": 17,
+    "exit_code": 0,
+    "output": "----------------------------------------------------------------------\nRan 17 tests in 0.050s\n\nOK\n"
+  },
+  "execution": {
+    "status": "blocked",
+    "run_id": null,
+    "fixture": null,
+    "media": null,
+    "reason": "当前事实语义、实际画面及音画同步的独立复核缺失，完整阶段计时和调用证据仍有缺口；全片解码、渲染及模型执行的共享资源调度未接入。 材料的正式许可及公开再分发范围尚未核实，缺获准公开的固定 fixture 与独立预期结果；本包尚未完成共享运行接入、同版本真实 Familiar run 验收及连续实录，因此无可发布 GIF。旧 catalog 仅保存在 references/catalog-development.json 供查阅开发来源与方法细节，不作为运行契约或运行证据。"
+  },
+  "publish_state": "blocked",
+  "file_sha256": {
+    "catalog.json": "506f345f9eaf42bbf6b9ead7d858df5b5c9cff00fb6c7fe631a72720e321d262",
+    "scripts/compare_explainers.py": "17f5cd3be3a44a2b66ac98eaa8892c81898ee44b7a793a23a5376efd4fd8a712",
+    "scripts/import_history.py": "6a8e2bca7f132d68e478dd60f3eb48c1e798be5bbceb7d5ec5cf439d2c7e1589",
+    "skill.yaml": "fbd9604bde574c1431d799652d7c4a8f0ef8e782860163e61bdc4e13f9ac3913",
+    "tests/test_compare.py": "868643c82f5bb06fb5e50cecadf59a7a8b251ada17380d22fb9c77edbae4ec21"
+  }
+}

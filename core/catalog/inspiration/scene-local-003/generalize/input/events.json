@@ -1,0 +1,145 @@
+[
+ {
+  "id": "g01",
+  "conversation_id": "travel-desk",
+  "at": 1,
+  "key": "destination",
+  "op": "assert",
+  "value": "东京",
+  "source": {
+   "path": "annotations.jsonl",
+   "line": 1,
+   "sha256": "770b8bb4be714f0d7c34025f65e3ad0b11235cd57d37c2809a3a01124eddfd68"
+  }
+ },
+ {
+  "id": "g02",
+  "conversation_id": "travel-desk",
+  "at": 4,
+  "key": "airline",
+  "op": "assert",
+  "value": "全日空",
+  "source": {
+   "path": "annotations.jsonl",
+   "line": 2,
+   "sha256": "770b8bb4be714f0d7c34025f65e3ad0b11235cd57d37c2809a3a01124eddfd68"
+  }
+ },
+ {
+  "id": "g03",
+  "conversation_id": "travel-desk",
+  "at": 5,
+  "key": "hotel_budget",
+  "op": "assert",
+  "value": "每晚800元",
+  "source": {
+   "path": "annotations.jsonl",
+   "line": 3,
+   "sha256": "770b8bb4be714f0d7c34025f65e3ad0b11235cd57d37c2809a3a01124eddfd68"
+  }
+ },
+ {
+  "id": "g04",
+  "conversation_id": "travel-desk",
+  "at": 7,
+  "key": "destination",
+  "op": "assert",
+  "value": "首尔",
+  "source": {
+   "path": "annotations.jsonl",
+   "line": 4,
+   "sha256": "770b8bb4be714f0d7c34025f65e3ad0b11235cd57d37c2809a3a01124eddfd68"
+  }
+ },
+ {
+  "id": "g05",
+  "conversation_id": "travel-desk",
+  "at": 9,
+  "key": "hotel_budget",
+  "op": "assert",
+  "value": "每晚1200元",
+  "source": {
+   "path": "annotations.jsonl",
+   "line": 5,
+   "sha256": "770b8bb4be714f0d7c34025f65e3ad0b11235cd57d37c2809a3a01124eddfd68"
+  }
+ },
+ {
+  "id": "g06",
+  "conversation_id": "travel-desk",
+  "at": 10,
+  "key": "destination",
+  "op": "retract",
+  "target": "g01",
+  "source": {
+   "path": "annotations.jsonl",
+   "line": 6,
+   "sha256": "770b8bb4be714f0d7c34025f65e3ad0b11235cd57d37c2809a3a01124eddfd68"
+  }
+ },
+ {
+  "id": "g07",
+  "conversation_id": "travel-desk",
+  "at": 12,
+  "key": "airline",
+  "op": "retract",
+  "target": "g02",
+  "source": {
+   "path": "annotations.jsonl",
+   "line": 7,
+   "sha256": "770b8bb4be714f0d7c34025f65e3ad0b11235cd57d37c2809a3a01124eddfd68"
+  }
+ },
+ {
+  "id": "g08",
+  "conversation_id": "travel-desk",
+  "at": 14,
+  "key": "hotel_budget",
+  "op": "retract",
+  "target": "g05",
+  "source": {
+   "path": "annotations.jsonl",
+   "line": 8,
+   "sha256": "770b8bb4be714f0d7c34025f65e3ad0b11235cd57d37c2809a3a01124eddfd68"
+  }
+ },
+ {
+  "id": "g09",
+  "conversation_id": "travel-desk",
+  "at": 16,
+  "key": "hotel_budget",
+  "op": "assert",
+  "value": "每晚1000元",
+  "source": {
+   "path": "annotations.jsonl",
+   "line": 9,
+   "sha256": "770b8bb4be714f0d7c34025f65e3ad0b11235cd57d37c2809a3a01124eddfd68"
+  }
+ },
+ {
+  "id": "g10",
+  "conversation_id": "travel-desk",
+  "at": 17,
+  "key": "departure_date",
+  "op": "assert",
+  "value": "9月3日",
+  "source": {
+   "path": "annotations.jsonl",
+   "line": 10,
+   "sha256": "770b8bb4be714f0d7c34025f65e3ad0b11235cd57d37c2809a3a01124eddfd68"
+  }
+ },
+ {
+  "id": "g11",
+  "conversation_id": "travel-desk",
+  "at": 20,
+  "key": "departure_date",
+  "op": "assert",
+  "value": "9月10日",
+  "source": {
+   "path": "annotations.jsonl",
+   "line": 11,
+   "sha256": "770b8bb4be714f0d7c34025f65e3ad0b11235cd57d37c2809a3a01124eddfd68"
+  }
+ }
+]

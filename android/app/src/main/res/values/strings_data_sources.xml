@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 设置 › 数据源、记忆页「正在读」（docs/design/portrait.md §D.1 / §D.3，ui/DataSources.kt）；英文在 global/res/values/strings_data_sources.xml -->
+<resources>
+    <string name="ds_title">数据源</string>
+    <string name="ds_note">关闭读取后，已读内容仍会保留。</string>
+    <string name="ds_browser_history_fmt">%1$s 浏览记录</string>
+    <string name="ds_screenshots">截图</string>
+    <string name="ds_unnamed">未命名来源</string>
+    <string name="ds_failed">没能读到数据源，稍后再试</string>
+    <string name="ds_empty">还没有数据源</string>
+    <string name="ds_pf_android">手机</string>
+    <string name="ds_pf_macos">Mac</string>
+    <string name="ds_pf_windows">Windows</string>
+    <string name="ds_pf_core">这台电脑上的 Familiar</string>
+    <string name="ds_pf_other">其他设备</string>
+    <string name="ds_read">读取</string>
+    <string name="ds_read_fmt">读取 %1$s</string>
+    <string name="ds_read_device_fmt">读取：%1$s 上的%2$s</string>
+    <string name="ds_device_off">这台已关，之前读到的内容还在</string>
+    <string name="ds_st_unavailable">这台设备上没有这个来源</string>
+    <string name="ds_st_read_off">读取已关</string>
+    <string name="ds_st_perm">还没授权</string>
+    <string name="ds_st_restricted">已被系统限制</string>
+    <string name="ds_st_error">上次没读成，稍后会再试</string>
+    <string name="ds_st_reading">正在读</string>
+    <string name="ds_grant">去授权</string>
+    <string name="ds_none">还没读到内容</string>
+    <string name="ds_obs_fmt">读到 %1$s 条</string>
+    <string name="ds_pending_fmt">还有 %1$s 条在整理</string>
+    <string name="ds_img_read_fmt">已读 %1$s / %2$s 张</string>
+    <string name="ds_img_read_n_fmt">已读 %1$s 张</string>
+    <string name="ds_img_skipped_fmt">其中 %1$s 张因为是验证码、付款码这类没有读</string>
+    <string name="ds_wait_wifi">连上 Wi-Fi 后继续</string>
+    <string name="ds_wait_charging">充电或熄屏时继续</string>
+    <string name="ds_wait_permission">还没给相册权限</string>
+    <string name="ds_img_done">读到底了，有新图会接着读</string>
+    <string name="ds_updated_fmt">最近更新 %1$s</string>
+    <string name="ds_forget">删除读到的内容</string>
+    <string name="ds_forget_title_fmt">删除从「%1$s」读到的内容？</string>
+    <string name="ds_forget_body">会删掉从这里读到的全部内容和只从这里得出的记忆，删了不能恢复，以后也不会再读回来。在别处也看到过的记忆会留着。读取开关不变，之后新出现的内容照常会读；不想再读，请把「读取」关掉。</string>
+    <string name="ds_forgot_fmt">已删除从「%1$s」读到的内容和只从这里得出的 %2$s 条记忆</string>
+    <string name="ds_forgot_kept_fmt">。另有 %1$s 条在别处也看到过，留着了</string>
+    <!-- 读图交给谁（docs/design/portrait.md §A.1） -->
+    <string name="ds_img_shared">你在用朋友分享的算力：后台读图也不占朋友的额度。配了自己的模型或 key 后再开始读图。</string>
+    <string name="ds_img_own_blind">你的模型看不了图，只用设备上取出的文字来读截图和照片</string>
+    <string name="ds_img_cloud_blind">你配置的模型看不了图，只用设备上取出的文字来读截图和照片</string>
+    <string name="ds_img_cloud_on">截图和照片交给你配置的模型服务来读</string>
+    <string name="ds_img_cloud_off">截图和照片只用设备上取出的文字来读</string>
+    <string name="ds_img_switch">把图片交给模型服务来读</string>
+    <string name="ds_media_text">录音和视频转成文字</string>
+    <string name="ds_recordings_permission">读取录音文件</string>
+    <string name="ds_recordings_permission_desc">读取已有的录音文件需要单独授权，不会使用麦克风录音。照片和视频已授权也不代表已允许读取录音。</string>
+    <string name="ds_recordings_grant">允许读取录音文件</string>
+    <string name="ds_media_text_desc">我会在你不用的时候听一听新的录音和视频，记下里面说了什么，有值得提醒你的再告诉你。很长的只听开头一段，你一说话我就先停下。</string>
+</resources>

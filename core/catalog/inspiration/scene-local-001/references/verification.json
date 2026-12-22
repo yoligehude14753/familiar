@@ -1,0 +1,76 @@
+{
+  "schema": "scene-local-001.verification.v1",
+  "skill_id": "scene-local-001",
+  "checked_at": "2026-11-04",
+  "implemented_methods": {
+    "supported_rule_ids": [
+      "keyword:existence",
+      "keyword:frequency",
+      "keyword:forbidden_words",
+      "length:number_words",
+      "length:number_paragraphs",
+      "length:nth_paragraph_first_word",
+      "content:number_placeholders",
+      "content:postscript",
+      "format:number_bullet_lists",
+      "format:json_format",
+      "punctuation:no_comma"
+    ],
+    "contract": "key-paired sample/response inputs; explicit rule kwargs; per-rule results; strict all-rules sample pass; fixed input-sample denominator; missing and empty answers fail without dropping samples; unknown, duplicate, extra-key, invalid-rule and invalid-argument inputs reject scoring",
+    "excluded_method": "Sentence counting remains unsupported because the frozen upstream checker uses an external sentence tokenizer."
+  },
+  "local_verification": {
+    "package_tests": {
+      "command": "python3 -I -m unittest discover -s core/catalog/inspiration/scene-local-001/tests -v",
+      "result": "passed",
+      "test_count": 20,
+      "boundary_assertions": 22,
+      "coverage": "All 11 implemented checkers exercised with varied pass/fail inputs; includes Unicode/case, relation boundaries, paragraph separators, placeholders, postscript markers, bullet syntax, JSON validity, and punctuation. Additional tests cover strict aggregation, fixed denominator, key pairing, malformed inputs, CLI output, and blocked Familiar claims.",
+      "fixture_status": "Ephemeral, locally authored algorithm boundary values only; not a demo fixture, not historical data, not model output, and not independently adjudicated expected results for a publishable evaluation."
+    },
+    "skills_validate": {
+      "method": "Core pam.skills.Skills.validate(skill.yaml, SKILL.md)",
+      "result": "passed",
+      "problems": []
+    },
+    "catalog_claim_checks": {
+      "result": "passed",
+      "checks": [
+        "stable package ID is scene-local-001",
+        "run_id is null and familiar_integrated is false",
+        "publish_state is blocked",
+        "recording and GIF are null",
+        "Run and Show are disabled"
+      ]
+    },
+    "compileall": {
+      "command": "python3 -I -m compileall -q core/catalog/inspiration/scene-local-001/scripts core/catalog/inspiration/scene-local-001/tests",
+      "result": "passed"
+    },
+    "algorithm_self_check": {
+      "result": "passed",
+      "receipt": "verification/local-check.json",
+      "is_model_measurement": false,
+      "is_familiar_run": false,
+      "run_id": null
+    }
+  },
+  "generalization_boundary": {
+    "algorithm_boundary_coverage": "passed for the implemented deterministic checker cases listed above",
+    "model_or_familiar_generalization": "not tested",
+    "reason": "No model calls or real Familiar execution were performed; local checker tests cannot establish model behavior or integration."
+  },
+  "publish_state": "blocked",
+  "blockers": [
+    "No approved, de-identified public fixture with independently checkable expected results is available; no substitute demo fixture was fabricated.",
+    "Redistribution rights for historical inputs, answers, reports, and media remain unverified; public visibility and the upstream source-code license do not establish permission for those materials.",
+    "The shared Core/Familiar evaluation runner, sample-version handling, and result storage are not integrated; this package cannot create a Familiar run or run_id.",
+    "No same-version real Familiar execution or continuous reviewed recording exists; GIF, Run, and Show remain unavailable."
+  ],
+  "not_claimed": [
+    "Familiar integration or a Familiar run",
+    "model measurement or model/Familiar generalization",
+    "publicly authorized fixture or independently validated gold results",
+    "publishable demo, recording, or GIF"
+  ]
+}

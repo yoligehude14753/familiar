@@ -1,0 +1,80 @@
+{
+  "schema_version": 1,
+  "entry_id": "scene-local-004",
+  "entry_version": "1.0.0",
+  "scope": "local_algorithm_and_package_checks_only",
+  "tests": {
+    "command": "python3 -I -B -m unittest discover -s core/catalog/inspiration/scene-local-004/tests -v",
+    "tests_run": 30,
+    "passed": 30,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "observed_duration_seconds": 0.129,
+    "includes_real_cli_subprocess": true,
+    "data": "Ephemeral synthetic boundary snippets in tests, no public demo fixture or historical business input.",
+    "accounting": "Each unittest method counts once; subTest cases are not counted separately."
+  },
+  "skill_validation": {
+    "validator": "core/src/pam/skills.py:Skills.validate",
+    "descriptor": "skill.yaml",
+    "markdown": "SKILL.md",
+    "category": "Work and knowledge",
+    "errors": [],
+    "passed": true
+  },
+  "catalog_validation": {
+    "scope": "Assertions against the user-requested Core v1 shape, not an integrated market ingestion test.",
+    "schema_version": 1,
+    "top_level_keys_exact": true,
+    "entry_keys_exact": true,
+    "frozen_id_name_category_match": true,
+    "skill_ref_matches_yaml_name": true,
+    "source_url_and_license_present": true,
+    "prerequisite_types_valid": true,
+    "blocked_evidence_and_null_fixture_media_checked": true,
+    "passed": true
+  },
+  "acceptance": {
+    "absent_fields_not_fabricated": "local_boundary_tests_passed",
+    "numeric_value_and_unit_consistency": "local_boundary_tests_passed",
+    "field_citations_reach_source": "local_boundary_tests_passed",
+    "field_denominators_failure_unknown_accounting": "local_boundary_tests_passed",
+    "authorized_real_business_acceptance": "not_run",
+    "semantic_entailment": "not_supported_requires_independent_annotation_and_manual_review"
+  },
+  "source_review": {
+    "frozen_files": [
+      "phase1-skill-contracts.json",
+      "phase1-skill-manifest.json",
+      "phase1-prerequisites.json",
+      "phase1-display-names.json"
+    ],
+    "full_entry_id_read": "scene-local-004",
+    "method_source_url": "file://~/.hermes/sessions/session_20260517_203334_b4e569.json",
+    "source_license": "unknown",
+    "finding": "Historical browser-based field collection, not an independent extraction evaluator or present Familiar run.",
+    "historical_content_copied": false,
+    "historical_results_used_as_current_measurement": false
+  },
+  "evidence": {
+    "run_id": null,
+    "verified": false,
+    "license_verified": false,
+    "acceptance_result": "30 local boundary tests passed. Public fixture authorization, real business evaluation, Familiar integration and same-version recording remain missing."
+  },
+  "publish_state": "blocked",
+  "fixture": null,
+  "media": null,
+  "demo": {
+    "run_enabled": false,
+    "show_enabled": false,
+    "gif_created": false
+  },
+  "blockers": [
+    "No approved public source text, independent field answers and actual extraction results.",
+    "Historical source redistribution license remains unknown.",
+    "No shared Familiar runner integration, real run_id or three-client result readback.",
+    "No same-version continuous real recording or reviewed GIF."
+  ]
+}

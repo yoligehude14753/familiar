@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Phone node: location and geofences (node/LocationCommands.kt, GeofenceReceiver.kt). -->
+<resources>
+    <string name="nd_location_perm_always">Background location (Allow all the time)</string>
+    <string name="nd_location_fence_enter_fmt">You\'ve arrived near \"%1$s\"</string>
+    <string name="nd_location_fence_exit_fmt">You\'ve left \"%1$s\"</string>
+</resources>

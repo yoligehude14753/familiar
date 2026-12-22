@@ -1,0 +1,10 @@
+{
+  "skill_id": "scope-mika",
+  "assets": [],
+  "status": "blocked",
+  "source_code_policy": "Independently written local adapter; no upstream Mika code or APK vendored. Upstream repository and CLI license researched as Apache-2.0, but APK contains components under additional licenses.",
+  "public_media_permission": "missing",
+  "recording": null,
+  "recording_reason": "No authorized actual Familiar/device recording was available or captured.",
+  "prohibited_substitutes": ["README/promotional screenshot as input", "upstream notes-create fixture as current real run", "static montage or synthetic GIF as recording", "brand media without explicit rights"]
+}

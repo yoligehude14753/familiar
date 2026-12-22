@@ -1,0 +1,24 @@
+{
+  "package": "ready",
+  "execution": "local_solver_run_passed",
+  "generalization": "partial",
+  "familiar_run": "blocked_no_familiar_run_recorded",
+  "recording": "blocked_no_familiar_run",
+  "checks": {
+    "solver_invoked": true,
+    "simulation_verified": true,
+    "public_fixture": true,
+    "unit_tests": "passed",
+    "skills_validator": "passed"
+  },
+  "evidence": {
+    "run_record": "references/local-run/run-record.json",
+    "rerun_result": "references/local-run/rerun/rerun-result.json"
+  },
+  "blockers": [
+    "No Familiar run id or recording exists, the coordinator must run the demo and record it.",
+    "engineering_approval is not a live connector, the parameter fix is declared in the fixture only.",
+    "Only Icarus Verilog is supported as solver, other solvers need their own adapter."
+  ],
+  "last_updated": "2026-11-04"
+}

@@ -1,0 +1,32 @@
+{
+  "demo": {
+    "run_id": "insrun_996399c0193d",
+    "session_id": "ses_19254b61a21b",
+    "fixture": "ami-en2002a-6seg v1（AMI EN2002a ihm test 6 段，CC BY 4.0）",
+    "status": "succeeded",
+    "outputs": [
+      "runs/demo-input.json",
+      "runs/demo-report.json"
+    ],
+    "independent_check": "agent 的 6 段 hypothesis 与独立 whisper-cli 识别逐字一致、无一段抄参考；evaluate_asr.py 独立重算 S=3 D=44 I=8，55/431，CER=0.12761，与产物一致（runs/independent-rescore.json）"
+  },
+  "generalization": {
+    "session_id": "ses_e69e6b9a6075",
+    "status": "succeeded",
+    "path": "添加灵感后在普通旁聊用 inspiration_ids 选用，上传另一场会议的 5 段录音与参考",
+    "input": "generalize/input（AMI IS1009a ihm test 行 8000/8002/8007/8012/8013，CC BY 4.0，非母语说话人、含数字口述）",
+    "outputs": [
+      "generalize/output/input.json",
+      "generalize/output/report.json"
+    ],
+    "independent_check": "5 段 hypothesis 与独立 whisper-cli 识别逐字一致、参考未改；evaluate_asr.py 独立重算 S=5 D=24 I=2，31/339，CER=0.091445，与产物一致（generalize/output/independent-rescore.json）；并发会话产物 art_19418a0e786f 已排除"
+  },
+  "recording": "media/recording.json：同一 run 会话（ses_19254b61a21b）的 Familiar 网页实录，poster 显示本次 CER 12.76% 结果",
+  "environment": "隔离 Familiar Core（PAM_HOME=~/.pam-kb-demo，127.0.0.1:18877），本分支代码；ASR 为本机 whisper.cpp 1.9.1 + ggml-large-v3-turbo-q5_0",
+  "limits": [
+    "样本小（6+5 段），CER 不代表 whisper 在 AMI 全集上的表现",
+    "AMI 参考保留 UH/重复词并把数字写成英文单词，whisper 省略填充词、写阿拉伯数字（€1250），这类差异按字符计错",
+    "CER 按字符计算（脚本为中文设计），英文场景未做词级 WER",
+    "ASR 依赖本机 whisper-cli 与 ggml-large-v3-turbo-q5_0 模型"
+  ]
+}

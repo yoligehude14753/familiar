@@ -1,0 +1,31 @@
+{
+  "assets": [
+    {
+      "path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/qd-math-step-solver/materials/problem.md",
+      "sha256": "ffdf891d187f357c15442a7fc348daf10416a9b73329909f3c5f5615c09921dd",
+      "use": "方法边界参考，不复制题面",
+      "license_basis": "provenance.md:5 记载自制可对外；frozen phase1-skill-contracts.json skills[id=a-286].materials.reuse_assets[exact_source=problem.md] 保留未核准状态",
+      "permission": "unresolved",
+      "redaction": "不复制到包内，不公开历史人物与生活故事",
+      "public_status": "not_included"
+    },
+    {
+      "path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/qd-math-step-solver/materials/garden-sketch.png",
+      "sha256": "f8225c3b67aed1e175171a744846774119644539e4a95323b858555af13001aa",
+      "use": "输入类型参考",
+      "license_basis": "provenance.md:6 记载自制可对外；frozen contract skills[id=a-286].materials.reuse_assets[exact_source=garden-sketch.png] 要求逐件核定",
+      "permission": "unresolved",
+      "redaction": "不复制或展示",
+      "public_status": "not_included"
+    },
+    {
+      "path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/qd-math-step-solver/preview/demo.gif",
+      "sha256": "516f76870ef1d04a7c02ef3358d8240f1cbc6c26881ca28610f09967d4dd4518",
+      "use": "候选媒体映射，仅登记",
+      "license_basis": "frozen contract skills[id=a-286].materials.reuse_assets[usage_stage=show_demo] 未确认原始录屏、对应版本和公开许可",
+      "permission": "unresolved",
+      "redaction": "未审看，不重用",
+      "public_status": "not_included"
+    }
+  ]
+}

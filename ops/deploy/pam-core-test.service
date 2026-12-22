@@ -1,0 +1,30 @@
+[Unit]
+# 模板：ops/deploy/install_test_service.sh 用 profile 的值替换下面用 @ 包起来的大写占位符，
+# 渲染后写到远端 ~/.config/systemd/user/<SERVICE>。
+# 与正式实例 pam-core@prod.service 完全独立：不同单元名、不同 PAM_HOME、不同端口、不同 journal（journalctl --user -u pam-core-test）。
+Description=Familiar Core 测试服务（@SERVICE@）：@BIND_HOST@:@PORT@，PAM_HOME=@PAM_HOME@
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=@REPO_PATH@/core
+Environment=PAM_HOME=@PAM_HOME@
+# 评测沙箱闸（core/src/pam/entry/test_sandbox.py）：PAM_TEST_MODE=1 且 PAM_TEST_NO_WEB=1 同时给才生效，
+# 只写 NO_WEB 等于没写。测试服务不挂 web/dist 静态站点：GET / 回 503 才是闸开着。
+Environment=PAM_TEST_MODE=1
+Environment=PAM_TEST_NO_WEB=1
+# 自检闸（隔离守卫第二道防线）：跑之前先证明 @CORE_PAM_BIN@ 的 `import pam` 落在 @REPO_PATH@/core/src，
+# 且不落在正式代码 @LIVE_REPO_PATH@ 下。venv 的 editable 悄悄指回正式源码时（/v1/health 照样 ok），
+# 这里直接退出非零 → systemd 不启动 ExecStart，日志里能看到期望/实际路径。
+# 与部署器硬门禁同一份脚本（仓库内 ops/deploy/check_code_provenance.sh，deploy.sh / install_test_service.sh
+# 会把它装到 %h/.local/share/pam-deploy/ 这个固定落点），两处都不给 --skip。
+# 为什么不在 ExecStartPre 里直接指 checkout 里的文件：--rollback 回到还没这个脚本的旧提交时，
+# 单元会因为找不到文件而拒启（闸变成哑闸）；固定落点的副本与 checkout 版本解耦。
+ExecStartPre=%h/.local/share/pam-deploy/check_code_provenance.sh --repo @REPO_PATH@ --forbid @LIVE_REPO_PATH@ --bin @CORE_PAM_BIN@ --label 测试服务启动前
+ExecStart=@CORE_PAM_BIN@ serve --host @BIND_HOST@ --port @PORT@
+Nice=10
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target

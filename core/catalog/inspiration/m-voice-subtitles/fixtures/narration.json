@@ -1,0 +1,14 @@
+{
+  "title": "新店员上岗须知节选",
+  "voice": {"engine": "macOS say", "name": "Reed (中文（中国大陆）)", "rate": 170, "note": "系统自带合成声音, 不克隆真人"},
+  "music": "fixtures/bgm-store-guitar.wav",
+  "lines": [
+    {"pic": "fixtures/pics/pic1-open.png", "text": "各位新伙伴好", "spoken": null},
+    {"pic": "fixtures/pics/pic1-open.png", "text": "营业时间是早上7:30", "spoken": "营业时间是早上七点半"},
+    {"pic": "fixtures/pics/pic1-open.png", "text": "到晚上9:00", "spoken": "到晚上九点"},
+    {"pic": "fixtures/pics/pic1-open.png", "text": "先开咖啡机预热15分钟", "spoken": "先开咖啡机预热十五分钟"},
+    {"pic": "fixtures/pics/pic2-espresso.png", "text": "每杯美式用双份浓缩", "spoken": null},
+    {"pic": "fixtures/pics/pic2-espresso.png", "text": "萃取时间控制在25到30秒之间", "spoken": "萃取时间控制在二十五到三十秒之间"},
+    {"pic": "fixtures/pics/pic2-espresso.png", "text": "超出范围就倒掉重做", "spoken": null}
+  ]
+}

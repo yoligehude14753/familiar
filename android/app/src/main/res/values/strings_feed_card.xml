@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 动态卡片（ui/feed/FeedCard.kt）：日期组标题、来源一行、详情面板 -->
+<resources>
+    <string name="feed_day_today">今天</string>
+    <string name="feed_day_yesterday">昨天</string>
+    <string name="feed_day_fmt">M月d日</string>
+    <string name="feed_has_new">有新内容</string>
+    <string name="feed_unread">未读</string>
+    <string name="feed_open_card">看详情</string>
+    <string name="feed_sources_line">%1$d 个来源 · %2$s</string>
+    <string name="feed_sources_line_one">1 个来源 · %1$s</string>
+    <string name="feed_delete_q">删除这条动态？</string>
+    <string name="feed_delete_body">所有设备上都不再显示，%1$s 也不会再把它写回来。</string>
+    <string name="feed_delete_output_body">只从动态里删掉这一条，做好的文件和聊天里的那条消息都还在。</string>
+    <string name="feed_output_tag">做好的结果</string>
+    <string name="feed_sources_more">" 等"</string>
+    <string name="feed_detail_sources">来源</string>
+</resources>

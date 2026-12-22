@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "skill_id": "scope-mika",
+  "run_id": "scope-mika-contract-material-audit-20261104",
+  "executed_at": "2026-11-03T21:05:47.903475+00:00",
+  "command": [
+    "mika_task.py",
+    "audit-materials",
+    "--input",
+    "<redacted>",
+    "--run-id",
+    "scope-mika-contract-material-audit-20261104",
+    "--out",
+    "<redacted>"
+  ],
+  "script_sha256": "bf54ad495a5a85779f48b8a9b7b586816e4f42a9b986fdd5a274594228cae2c5",
+  "upstream_revision": "7172c91311b2b9142bc395b0f2af4571f4c39c51",
+  "familiar_verified": false,
+  "published": false,
+  "recording": null,
+  "recording_reason": "No actual Familiar and device continuous recording was captured",
+  "state": "blocked",
+  "input_sha256": "2d5af3f46ec8268297344d5eff55e21f9501965c47bfe0c01854d33ddf1f6478",
+  "selected_id": "scope-mika",
+  "selected_record_sha256": "c693c557e93e5f992fc9d524cc9e32e9b63e0ab01c4b953c18acc10aef041c77",
+  "name": "Mika手机助理",
+  "specific_material_files_count": 0,
+  "material_reuse_records_count": 0,
+  "materials_shape": "object",
+  "verification_scope": "Only exact-ID research extraction and material boundary checks. No phone, task or fixture execution.",
+  "blockers": [
+    "No authorized real phone-task input/output/readback fixture supplied",
+    "No second existing authorized task material for generalization",
+    "No device lock or test account approval supplied",
+    "No Familiar integration run or continuous recording"
+  ]
+}

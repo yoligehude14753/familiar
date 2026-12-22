@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title data-t="title">Hi，你的朋友送了你 Familiar 的算力</title>
+<meta name="description" content="Hi，你的朋友送了你 Familiar 的算力，快点在 Familiar 里使用吧。Familiar 是一个认识你的 AI，替你在手机和网页上把事办了，你不在线时也接着做。">
+<meta name="robots" content="noindex">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Familiar">
+<meta property="og:title" content="Hi，你的朋友送了你 Familiar 的算力">
+<meta property="og:description" content="快点在 Familiar 里使用吧。Familiar 是一个认识你的 AI，替你在手机和网页上把事办了，你不在线时也接着做。">
+<meta property="og:image" content="https://familiar.yoliyoli.uk/_site/og.png?v=mili">
+<meta property="og:url" content="https://familiar.yoliyoli.uk/s">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#fffaf2">
+<link rel="icon" href="/_site/icon.png?v=mili">
+<link rel="apple-touch-icon" href="/_site/icon.png?v=mili">
+<link rel="stylesheet" href="/_site/site.css?v=mili">
+<script>
+window.FAMILIAR_T = {
+  zh: {
+    title: 'Hi，你的朋友送了你 Familiar 的算力',
+    h1: 'Hi，你的朋友送了你 Familiar 的算力', h1_from: 'Hi，链接里写着{0}分享了一份 Familiar 算力给你（以兑换后为准）',
+    // 链接里的 &amt= 只是分享人自己填的一段字（没人校验、不到服务器、不影响真额度），所以标题只说「标称」，以兑换后为准
+    h1_total: 'Hi，你的朋友{0}分享了一份 Familiar 算力给你（标称 {1}，以兑换后为准）', h1_daily: 'Hi，你的朋友{0}分享了一份 Familiar 算力给你（标称每天 {1}，以兑换后为准）', h1_unl: 'Hi，你的朋友{0}分享了一份 Familiar 算力给你（以兑换后为准）',
+    lead: '快点在 Familiar 里使用吧。Familiar 是一个认识你的 AI，替你在手机和网页上把事办了，你不在线时也接着做。',
+    code_ttl: '你的算力链接', copy: '复制', copied: '已复制', copy_fail: '复制失败，请长按算力链接选中复制',
+    copy_page: '复制本页链接发到电脑', copy_page_sub: '手机上这一页只读、不消费算力：把链接复制到电脑上打开，用电脑上的 Familiar 认领这份算力。',
+    nocode_h1: '这个链接里没有算力链接',
+    nocode_lead: '粘贴朋友给你的算力链接。',
+    input_code: '朋友给的算力链接', continue_code: '继续', invalid_code: '没认出算力链接，请检查是否复制完整。',
+    codes_missing: '页面资源没加载完整：读算力链接的脚本（/_site/codes.generated.js）没拿到。刷新重试；下面照样能粘贴算力链接。',
+    codes_missing_h1: '这个页面没拿到读算力链接的脚本',
+    codes_missing_lead: '你的算力链接没有失效，是页面没加载全。刷新一下重试，或者把算力链接粘贴到下面——认得出的算力链接照样能复制、能打开 Familiar。',
+    codes_missing_input: '页面资源没加载完整，这段文字里没认出「前缀 + 四组四位」的算力链接。刷新重试后再试。',
+    sec_have: '已经装了 Familiar',
+    have_ttl: '在 Familiar 里打开', have_sub: '会先复制算力链接，打开后确认一下就能用。',
+    open_btn: '打开', open_stay: '算力链接已复制。没有跳转的话，手动打开 Familiar，它会提示添加。',
+    open_off: '这个页面没拿到 App 的深链信息（/_site/identity.js 没加载成功），不能一键打开。算力链接已经准备好了：打开 Familiar 后粘贴，或点上面的「复制」。',
+    sec_how: '还没装 Familiar',
+    step1: '装上 Familiar', step1_sub_mac: 'Apple 芯片 Mac，macOS 14 或更新', step1_sub_and: 'Android 10 或更新', step1_sub_win: 'Windows 10 / 11（64 位）', step1_other_html: '其他设备去 <a href="/download">下载页</a>看。',
+    step2: '打开 Familiar', step2_sub: '点下载时已经复制了算力链接，打开 Familiar 后点一下「添加」就好。手机上这一页只读、不消费算力：先在电脑上打开 Familiar 完成配置，再把算力链接复制到电脑上粘贴、点「添加」。',
+    step2_sub_nocode: '拿到算力链接后，打开 Familiar 粘贴进去。',
+    step3: '开始聊天', step3_sub: '对方不在线时暂时用不了，TA 一上线就恢复。',
+    dl_btn: '下载', dl_soon: '即将开放', dl_wait: '获取中…', dl_cn: '国内高速下载（魔搭）', dl_backup: '备用下载（全球 443）', dl_github: 'GitHub Releases', dl_copy: '复制国内备用链接', dl_copied: '已复制，粘贴到新标签页的地址栏打开', dl_copy_fail: '复制失败，请手动选中这个地址',
+    dl_code_copied: '算力链接已复制到剪贴板。装好 Familiar 打开它，首屏会认出这条算力，点一下就能接上。',
+    dl_code_manual: '没能自动复制算力链接。打开 Familiar 后回来点上面的「复制」，或在 Familiar 首屏粘贴这条算力链接。',
+    wechat_note: '你正在微信里打开。微信不让直接下载安装包：点右上角 ··· › 「在浏览器打开」。',
+    sec_ai: '让电脑上的 AI 助手帮你装',
+    foot_html: 'Familiar · <a href="/download">Familiar 是什么</a>'
+  },
+  en: {
+    title: 'Hi! Your friend sent you Familiar credits',
+    h1: 'Hi! Your friend sent you Familiar credits', h1_from: 'Hi! This link says {0} shared Familiar credits with you (confirmed in Familiar)',
+    // &amt= in the link is just text the sharer typed: unverified, never sent anywhere, does not change the real credits. So: "listed as", confirmed in Familiar.
+    h1_total: 'Hi! Your friend{0} shared Familiar credits with you (listed as {1}; confirmed in Familiar)', h1_daily: 'Hi! Your friend{0} shared Familiar credits with you (listed as {1}/day; confirmed in Familiar)', h1_unl: 'Hi! Your friend{0} shared Familiar credits with you (details confirmed in Familiar)',
+    lead: 'Go use them in Familiar! Familiar is an AI that knows you. It gets things done for you on your phone and the web, and keeps working while you are away.',
+    code_ttl: 'Your compute link', copy: 'Copy', copied: 'Copied', copy_fail: 'Copy failed. Long-press the compute link to select it.',
+    copy_page: 'Copy this page link to your computer', copy_page_sub: 'On a phone this page is read-only and uses up no compute: open the link on your computer and claim the credits there in Familiar.',
+    nocode_h1: 'There is no compute link in this URL',
+    nocode_lead: 'Paste the compute link your friend gave you.',
+    input_code: 'Compute link from your friend', continue_code: 'Continue', invalid_code: 'Compute link not recognized. Check that you copied all of it.',
+    codes_missing: 'This page did not load completely: the script that reads compute links (/_site/codes.generated.js) is missing or blocked. Refresh to retry; you can still paste your compute link below.',
+    codes_missing_h1: 'This page did not get the script that reads compute links',
+    codes_missing_lead: 'Your compute link is not broken: the page just did not load all of it. Refresh to retry, or paste the compute link below — one it can read still copies and opens Familiar.',
+    codes_missing_input: 'This page did not load completely, and no “prefix + four groups of four” compute link was found in that text. Refresh and try again.',
+    sec_have: 'Already have Familiar',
+    have_ttl: 'Open in Familiar', have_sub: 'Copies the compute link first; confirm once in Familiar and you are set.',
+    open_btn: 'Open', open_stay: 'Compute link copied. If Familiar did not open, open it yourself and it will offer to add it.',
+    open_off: 'This page did not get the app’s deep-link info (_site/identity.js failed to load), so it cannot open Familiar for you. The compute link below is ready: copy it and paste it into Familiar.',
+    sec_how: 'Don’t have Familiar yet',
+    step1: 'Install Familiar', step1_sub_mac: 'Apple silicon Mac, macOS 14 or later', step1_sub_and: 'Android 10 or later', step1_sub_win: 'Windows 10 / 11 (64-bit)', step1_other_html: 'Other devices: see the <a href="/download">download page</a>.',
+    step2: 'Open Familiar', step2_sub: 'The compute link was copied when you tapped Download. Open Familiar and tap “Add”. On a phone this page is read-only and uses up no compute: open Familiar on your computer, finish setup there, then copy the compute link to the computer and paste it in.',
+    step2_sub_nocode: 'Once you have a compute link, open Familiar and paste it.',
+    step3: 'Start chatting', step3_sub: 'While the sharer is offline it pauses, and resumes as soon as they are back.',
+    dl_btn: 'Download', dl_soon: 'Coming soon', dl_wait: 'Loading…', dl_cn: 'Fast download (ModelScope)', dl_backup: 'Backup download (global 443)', dl_github: 'GitHub Releases', dl_copy: 'Copy backup link', dl_copied: 'Copied. Paste it in a new tab.', dl_copy_fail: 'Copy failed. Select the address by hand.',
+    dl_code_copied: 'Compute link copied. When Familiar is installed, its first screen picks it up — one tap and you are set.',
+    dl_code_manual: 'Could not copy the compute link automatically. Copy it from above and paste it into Familiar’s first screen.',
+    wechat_note: 'You are inside WeChat, which blocks package downloads. Tap ··· in the top right › “Open in browser”.',
+    sec_ai: 'Let an AI assistant on your computer set it up',
+    foot_html: 'Familiar · <a href="/download">What is Familiar</a>'
+  }
+}
+</script>
+</head>
+<body>
+<div class="wrap">
+  <div class="brand"><img class="brand-icon" src="/_site/icon.png?v=mili" alt="mili" width="40" height="40"><img class="brand-logo" src="/_site/logo.svg" alt="Familiar" width="102" height="22"><a class="lang" id="langToggle" href="?lang=en">English</a></div>
+
+  <div class="note hide" id="resMissing" role="alert" data-t="codes_missing"></div>
+
+  <div id="has">
+    <h1 data-t="h1"></h1>
+    <p class="lead" data-t="lead"></p>
+    <div class="card">
+      <div class="sub" data-t="code_ttl"></div>
+      <div class="row code-row"><div class="code grow" id="code"></div><button class="btn" id="copyBtn" data-t="copy"></button></div>
+      <button class="btn soft" type="button" id="copyPageBtn" data-copy-link data-t="copy_page"></button>
+      <div class="sub" data-t="copy_page_sub"></div>
+    </div>
+  </div>
+  <div id="none" class="hide">
+    <h1 data-t="nocode_h1"></h1>
+    <p class="lead" data-t="nocode_lead"></p>
+    <form id="codeForm" class="card"><label for="codeInput" data-t="input_code"></label><input id="codeInput" autocomplete="off" autocapitalize="none" spellcheck="false" style="width:100%;box-sizing:border-box;margin:12px 0;padding:12px"><button class="btn" type="submit" data-t="continue_code"></button><p id="codeError" role="alert"></p></form>
+  </div>
+  <div class="note hide" id="wechat" data-t="wechat_note"></div>
+
+  <div id="have">
+    <h2 data-t="sec_have"></h2>
+    <div class="card row">
+      <div class="grow"><div class="ttl" data-t="have_ttl"></div><div class="sub" data-t="have_sub"></div></div>
+      <button class="btn" id="openBtn" data-t="open_btn"></button>
+    </div>
+    <p class="sub hide" id="openOff" role="status" data-t="open_off"></p>
+  </div>
+
+  <h2 data-t="sec_how"></h2>
+  <ol class="steps">
+    <li>
+      <div class="st" data-t="step1"></div>
+      <div class="card row" id="card-mac">
+        <div class="grow"><div class="ttl">Mac</div><div class="sub" data-t="step1_sub_mac"></div><div class="sub dl-meta"></div></div>
+        <a class="btn dl-btn" data-kind="mac" aria-disabled="true" data-t="dl_wait"></a>
+      </div>
+      <div class="card row" id="card-windows">
+        <div class="grow"><div class="ttl">Windows</div><div class="sub" data-t="step1_sub_win"></div><div class="sub dl-meta"></div></div>
+        <a class="btn dl-btn" data-kind="windows" aria-disabled="true" data-t="dl_wait"></a>
+      </div>
+      <div class="card row" id="card-android">
+        <div class="grow"><div class="ttl">Android</div><div class="sub" data-t="step1_sub_and"></div><div class="sub dl-meta"></div></div>
+        <a class="btn dl-btn" data-kind="android" aria-disabled="true" data-t="dl_wait"></a>
+      </div>
+      <div class="sub" data-t-html="step1_other_html"></div>
+    </li>
+    <li><div class="st" data-t="step2"></div><div class="sub" id="step2sub" data-t="step2_sub"></div></li>
+    <li><div class="st" data-t="step3"></div><div class="sub" data-t="step3_sub"></div></li>
+  </ol>
+  <h2 data-t="sec_ai"></h2>
+  <div class="card" id="agent"></div>
+
+  <div class="foot" data-t-html="foot_html"></div>
+</div>
+<script src="/_site/agent-prompt.js"></script>
+<script src="/_site/codes.generated.js"></script>
+<script src="/_site/identity.js"></script>
+<script src="/_site/site.js"></script>
+<script>
+(async () => {
+  const P = window.FAMILIAR
+  P.applyText()
+  P.mountCopy()   // 「复制本页链接发到电脑」：手机端把这一段地址（算力链接在 # 后面）复制走
+  const tg = document.getElementById('langToggle')
+  tg.textContent = P.lang === 'zh' ? 'English' : '中文'; tg.href = P.langHref(P.lang === 'zh' ? 'en' : 'zh')
+  // 算力链接在 # 后面（不发给服务器、不进日志）：/s#<当前前缀>-XXXX-XXXX-XXXX-XXXX（历史前缀的旧链接同样认）。
+  // 认算力链接的规则不在这里写第二遍：/_site/codes.generated.js（ops/ci/gen_codes.py 从 proto/codes.json + 身份表生成）给出
+  // window.FAMILIAR_CODES —— 本档前缀与历史前缀（改名那一版发出去的旧算力链接）都认，输出一律规范化为当前前缀。
+  // 和 web/src/lib/shareCode.ts findCode 同一套规则（Crockford base32，O→0、I/L→1）。
+  const C = window.FAMILIAR_CODES || null
+  let fragment = location.hash.slice(1)
+  try { fragment = decodeURIComponent(fragment) } catch { /* malformed links still allow manual entry */ }
+  const code = C ? C.findCode(fragment) : null
+  /** 资源缺失时的兜底：读算力链接的脚本没到（/_site/codes.generated.js 404 或被 CSP 挡）时，页面不许把所有算力链接都说成
+   *  「这个链接里没有算力链接」。这里只做与「哪一档前缀」无关的那几步：去空白与连字符、转大写、O→0、I/L→1，取末尾 16 位当本体；
+   *  本体前面那段原样当作用户输入的前缀透传（旧前缀也照抄，这里不判断、不重写、也不写死：前缀字面量只在 codes.generated.js 里）。
+   *  认不出回 null —— 调用方会把「资源没加载完整」摆出来，而不是说算力链接失效。 */
+  function guessCode(text) {
+    const s = String(text === null || text === undefined ? '' : text).toUpperCase().replace(/[\s-]/g, '')
+    const m = /([0-9A-Z]{16})$/.exec(s)
+    if (!m) return null
+    const groups = m[1].replace(/O/g, '0').replace(/[IL]/g, '1').match(/.{4}/g).join('-')
+    const head = s.slice(0, m.index)
+    return head ? head + '-' + groups : groups
+  }
+  // 不显示的分支直接移出 DOM：只加 .hide 时读屏和文字抓取仍会读到「这个链接里没有算力链接」「即将开放」（SV8）
+  const drop = (id) => { const e = document.getElementById(id); if (e) e.remove() }
+  // 资源没到：先把「页面没加载完整，刷新重试」摆出来，并把「这个链接里没有算力链接」换成说得清的那两句——
+  // 资源缺失时这一页根本没认过算力链接，说「没有算力链接」就是把「页面坏了」说成「你的算力链接失效了」。
+  if (C) drop('resMissing')
+  else {
+    document.getElementById('resMissing').classList.remove('hide')
+    const missH = document.querySelector('#none h1'), missLead = document.querySelector('#none p.lead')
+    if (missH) { missH.removeAttribute('data-t'); missH.textContent = P.t('codes_missing_h1') }
+    if (missLead) { missLead.removeAttribute('data-t'); missLead.textContent = P.t('codes_missing_lead') }
+  }
+  // 分享人署名：#<算力链接>&from=<昵称>（分享方 App 拼的，只有昵称；和 web/src/lib/shareCode.ts findFrom 同一规则）。链接自带、没经通道核对，只当显示用。
+  // 只用 textContent 写进标题，不当 HTML；去控制字符和尖括号、最多 20 字
+  let from = null
+  try { const f = /[#&?]from=([^&#\s]{1,240})/.exec(location.hash); if (f) from = [...decodeURIComponent(f[1].replace(/\+/g, ' ')).replace(/[\u0000-\u001f\u007f<>]/g, '').trim()].slice(0, 20).join('').trim() || null } catch (e) { from = null }
+  // 额度：&amt=10M（总量）/ d10M（只有每天额度）/ u（不限量），分享方 App 拼的（web shareCode.inviteAmount、Android ShareCode.amt），和分享卡标题同一套说法；认不出就不写额度
+  const am = /[#&?]amt=(u|d?\d{1,6}(?:\.\d{1,2})?[MB])(?=$|[&#\s])/.exec(location.hash)
+  const amt = am ? am[1] : null
+  const shown = code || (C ? null : guessCode(fragment))
+  if (shown && (from || amt)) {
+    const who = from ? (P.lang === 'en' ? ' ' : '') + from : ''
+    const h = document.querySelector('#has h1'); h.removeAttribute('data-t')
+    h.textContent = amt === 'u' ? P.t('h1_unl', who) : amt ? P.t(amt[0] === 'd' ? 'h1_daily' : 'h1_total', who, amt.replace(/^d/, '')) : P.t('h1_from', from)
+    document.title = h.textContent
+  }
+  /** 把算力链接铺到页面上：卡片文字、复制、打开 App、点下载顺手复制。模块在时是规范化过的展示形（当前前缀），
+   *  模块缺失时是兜底拼出来的那段文字（前缀照用户的输入透传）。 */
+  const showCode = (text) => {
+    drop('none')
+    document.getElementById('code').textContent = text
+    document.getElementById('copyBtn').onclick = async () => { P.toast(P.t((await P.copy(text)) ? 'copied' : 'copy_fail')) }
+    // 下载时复制这个：装好的 App 从剪贴板认出算力链接和署名
+    const dlCode = from ? text + '&from=' + encodeURIComponent(from) : text
+    // 已装：先复制（旧版 App 靠剪贴板认算力链接），再拉起 App。
+    // 拿不到这一档的 scheme（identity.js 没就位）就不给点：按 data-disabled + 一行说明说清原因，不再静默挑 open 档去唤起。
+    const openBtn = document.getElementById('openBtn')
+    if (P.openAppReady()) {
+      drop('openOff')  // 能打开就不留那句说明（.hide 只是看不见，读屏仍会读到）
+      openBtn.onclick = async () => { await P.copy(text); P.openApp(text, () => P.toast(P.t('open_stay')), from) }
+    } else {
+      // disabled 挡住点击；aria-disabled 用 site.css 里那条 .btn 的灰态（同下载按钮）
+      openBtn.disabled = true
+      openBtn.setAttribute('aria-disabled', 'true')
+      openBtn.setAttribute('data-disabled', 'no-identity')
+      document.getElementById('openOff').classList.remove('hide')
+    }
+    // 没装：点下载先把算力链接**强制写进系统剪贴板**，再说清一句，然后才去下载（D2）。
+    // 下载页是另一个源（跨 origin），页面里存的算力链接装好的 App 读不到——剪贴板是唯一能过去的通道，
+    // 桌面 App 的首屏挂载时会读一次剪贴板（components/FirstOpen.tsx 的 clipboard.share_code），所以这里必须复制成功再走。
+    document.querySelectorAll('.dl-btn').forEach((a) => a.addEventListener('click', async (ev) => {
+      if (!a.getAttribute('href')) return
+      ev.preventDefault()
+      const ok = await P.copy(dlCode)
+      P.toast(P.t(ok ? 'dl_code_copied' : 'dl_code_manual'))
+      location.href = a.getAttribute('href')
+    }))
+  }
+  if (shown) showCode(shown)
+  else {
+    document.getElementById('codeForm').onsubmit = (event) => {
+      event.preventDefault()
+      const value = document.getElementById('codeInput').value
+      const found = C ? C.findCode(value) : guessCode(value)
+      // 认不出时也要分清是「算力链接不对」还是「页面资源没到」：后者说 invalid_code 等于把页面故障说成算力链接失效
+      if (!found) { document.getElementById('codeError').textContent = P.t(C ? 'invalid_code' : 'codes_missing_input'); return }
+      if (C) { location.hash = found; location.reload(); return }
+      // 没有 codes.generated.js：不进 hash、不 reload（reload 只会再丢一次脚本），就地把它铺出来
+      showCode(found)
+    }
+    ['has', 'have'].forEach(drop); document.getElementById('none').classList.remove('hide')
+    document.getElementById('step2sub').textContent = P.t('step2_sub_nocode')
+  }
+  if (P.inWeChat) document.getElementById('wechat').classList.remove('hide'); else drop('wechat')
+  // 只显示当前设备那张卡；认不出设备（iPhone、Linux 等）就三张都给
+  if (['mac', 'windows', 'android'].includes(P.platform)) ['mac', 'windows', 'android'].filter((k) => k !== P.platform).forEach((k) => drop('card-' + k))
+  P.showDownloads() // 先于 mountAgent：后面哪怕出错，按钮也不会停在「获取中…」
+  P.mountAgent(document.getElementById('agent'), 'join', shown)
+})()
+</script>
+</body>
+</html>

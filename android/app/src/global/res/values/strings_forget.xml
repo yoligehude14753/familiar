@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 「忘掉 X」预览卡、记忆页「不再记的话题」（T-097）；两个渠道同一组名字 -->
+<resources>
+    <string name="fg_title_fmt">Forget “%1$s”</string>
+    <string name="fg_cat_memory_fmt">%1$s memory entries</string>
+    <string name="fg_cat_chat_fmt">%1$s chat messages</string>
+    <string name="fg_cat_material_fmt">%1$s materials I read</string>
+    <string name="fg_sep_semi">; </string>
+    <string name="fg_sep_list">, </string>
+    <string name="fg_sentence_fmt">%1$s.</string>
+    <string name="fg_forgotten_fmt">Forgotten: %1$s.</string>
+    <string name="fg_cold_fmt">Daily cold backups will no longer contain it after %1$s at the latest.</string>
+    <string name="fg_block_fmt">I won\'t remember anything about “%1$s” from now on either.</string>
+    <string name="fg_block_done_fmt">Forgotten. I won\'t remember anything about “%1$s” from now on either.</string>
+    <string name="fg_followups">It\'s still used in goals, reminders or ideas. Those won\'t be changed automatically.</string>
+    <string name="fg_quote_fmt">“%1$s”</string>
+    <string name="fg_expand_fmt">%1$s · Show</string>
+    <string name="fg_collapse_fmt">%1$s · Hide</string>
+    <string name="fg_not_found_fmt">Found nothing related to “%1$s”.</string>
+    <string name="fg_too_broad">Which thing exactly do you want me to forget? Name a topic or an experience and I\'ll look for what\'s related.</string>
+    <string name="fg_forgetting">Forgetting…</string>
+    <string name="fg_residue">Some of it was cleared, but it\'s still mentioned in some places.</string>
+    <string name="fg_cancelled">Not forgotten</string>
+    <string name="fg_expired">This has expired. If you still want me to forget it, please ask again.</string>
+    <string name="fg_failed">Couldn\'t forget it. Try again</string>
+    <string name="fg_elsewhere">Handled on another device</string>
+    <string name="fg_offline">Disconnected. You can act on this once the connection is back.</string>
+    <string name="fg_keep">Keep it</string>
+    <string name="fg_forget">Forget</string>
+    <string name="fg_retry">Retry</string>
+    <string name="fg_submit_failed">Couldn\'t submit. Please try again.</string>
+    <string name="fg_topics_title">Topics I no longer remember</string>
+    <string name="fg_topics_note">Topics you asked me to forget. I won\'t remember them even if I come across them again. If you unblock one, I\'ll start remembering it again, but what\'s already forgotten won\'t come back.</string>
+    <string name="fg_topics_empty">Nothing yet. Topics show up here when you say “forget …” in chat.</string>
+    <string name="fg_topics_footer">You can only unblock topics here, not add new ones.</string>
+    <string name="fg_topics_failed">Couldn\'t load</string>
+    <string name="fg_topic_said_fmt">%1$s · said %2$s</string>
+    <string name="fg_unblock">Unblock</string>
+    <string name="fg_unblocking">Unblocking…</string>
+    <string name="fg_unblocked_fmt">Unblocked “%1$s”. I\'ll remember it again from now on, but what\'s already forgotten won\'t come back.</string>
+    <string name="fg_unblock_failed">Couldn\'t unblock it. Please try again.</string>
+    <string name="fg_undo_failed">Couldn\'t undo that. Please try again.</string>
+</resources>

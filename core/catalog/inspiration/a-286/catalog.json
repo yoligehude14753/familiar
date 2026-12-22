@@ -1,0 +1,98 @@
+{
+  "schema_version": 1,
+  "entry": {
+    "id": "a-286",
+    "version": "1.0.0",
+    "name": "生活数学建模师",
+    "summary": "变量约束目标函数、求解、验算与变式题",
+    "market_category": "知识工作",
+    "tags": [
+      "知识整理与学习"
+    ],
+    "icon": "book-open",
+    "skill_ref": "life_math_modeling",
+    "source": [
+      {
+        "url": "references/authoring-evidence.json",
+        "license": "项目自制虚构素材，随本开源项目发布（项目所有者 2026-11-04 授权公开）"
+      }
+    ],
+    "publish_state": "published",
+    "published_at": "2026-11-04"
+  },
+  "prerequisites": [
+    {
+      "id": "task_materials",
+      "type": "material",
+      "required": true,
+      "description": "一个生活决策问题：变量、参数、单位、约束和优化目标（文字，可附示意图）",
+      "accepts": [
+        ".md",
+        ".png"
+      ],
+      "setup": "提供本项工作需要的已授权原始材料；文件格式与最少内容见 references/work-contract.md"
+    },
+    {
+      "id": "python",
+      "type": "runtime",
+      "required": true,
+      "description": "Python 3，用于独立验算代码",
+      "command": "python3",
+      "setup": "安装 Python 3"
+    }
+  ],
+  "fixture": {
+    "id": "a-286-garden",
+    "version": "1",
+    "prompt": "阅读附件 problem.md 和示意图 garden-sketch.png，按技能为原题和变式题分别建模、求解并独立验算。把完整讲解写成一份可打开的 Markdown 文档产物，并附上实际运行过的验算代码及其输出。",
+    "files": [
+      {
+        "path": "fixtures/demo/problem.md",
+        "prerequisite_id": "task_materials",
+        "source": "pam-wt-inspiration qd-math-step-solver/materials/problem.md",
+        "license": "项目自制虚构素材，随本开源项目发布（项目所有者 2026-11-04 授权公开）",
+        "public": true
+      },
+      {
+        "path": "fixtures/demo/garden-sketch.png",
+        "prerequisite_id": "task_materials",
+        "source": "pam-wt-inspiration qd-math-step-solver/materials/garden-sketch.png",
+        "license": "项目自制虚构素材，随本开源项目发布（项目所有者 2026-11-04 授权公开）",
+        "public": true
+      }
+    ],
+    "expected": [
+      "原题：宽25米、长50米（平行河岸），最大面积1250平方米",
+      "变式：门2米不耗篱笆，有效篱笆按题意建模后给出最优尺寸与最大面积，并说明门的计法",
+      "每步写变量、单位、约束、取值范围，回代检验与第二种方法验算一致"
+    ],
+    "acceptance": "逐条核对：原题最优解宽25m、长50m、面积1250㎡；变式题门的处理与题意一致且数值回代成立；只用初中方法；附实际运行的验算代码与输出；产物可打开。",
+    "restrictions": [
+      "只使用附件材料，不补造数值",
+      "不使用导数",
+      "不对外发送或发布"
+    ],
+    "estimated_seconds": 240,
+    "cost_note": "调用一次对话模型，可能计费"
+  },
+  "media": {
+    "gif": "media/demo.gif",
+    "poster": "media/poster.png",
+    "source_video": "media/demo.mp4",
+    "run_id": "insrun_039eaabeae6c",
+    "recorded_at": "2026-11-04T12:38:17+08:00",
+    "recording_kind": "actual_run",
+    "public": true,
+    "icon": "media/icon.gif"
+  },
+  "evidence": {
+    "run_id": "insrun_039eaabeae6c",
+    "verified": true,
+    "license_verified": true,
+    "acceptance_result": "逐条核对通过：原题宽25m长50m面积1250㎡；变式题门不耗篱笆、2x+y=122、宽30.5m长61m面积1860.5㎡且回代篱笆120m；只用配方与顶点公式；附实际运行(exit 0)的分数精确验算代码与输出；Markdown产物可打开",
+    "run_record": "media/run.json",
+    "authoring_record": "references/authoring-evidence.json",
+    "verified_at": "2026-11-04T13:10:06+08:00",
+    "execution": "隔离 Familiar Core（本分支源码，模型 claude-opus-5.5 经 model-relay），inspiration.demo.run → agent 回合 → inspiration.demo.verify"
+  }
+}

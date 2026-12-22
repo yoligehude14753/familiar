@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Status panel (F54, Muse HatchAgentProfile): opens from the top-bar avatar -->
+<resources>
+    <string name="ap_idle">Idle</string>
+    <string name="ap_now">Now</string>
+    <string name="ap_memory_persona">Memory and personality</string>
+    <string name="ap_memory">Memory</string>
+    <string name="ap_memory_sub">What I remember about you</string>
+    <string name="ap_identity_sub">Name, personality and signature</string>
+    <string name="ap_about_sub">What to call you and what you care about</string>
+    <string name="ap_next">Coming up</string>
+    <string name="ap_all_tasks">All scheduled tasks</string>
+</resources>

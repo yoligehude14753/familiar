@@ -1,0 +1,98 @@
+// 干什么：设置信息架构的结构快照（B14 验收「设置页结构快照测试」）：根页的组与行（契约 1 的 5 组）、「法律与隐私」入口在备份与重置里（Q6）、
+//   权限页不再有「其他权限」、管理页已下线（功能开关回到开发者选项的「功能模块」）、实验组只给开发者模式、法律页四段说明齐全。
+//   BUG-10 / BUG-33 两栏也在这里钉住：SettingsFrame 不再自己画目录（没有 180px 的 .set-nav、没有 set-directory-btn 的 portal）。
+// 怎么跑：web/node_modules/.bin/rolldown web/test/settingsIA.test.ts --file /tmp/pam-settingsIA.test.cjs --platform node --format cjs && node --test /tmp/pam-settingsIA.test.cjs
+// 需要：只读仓库里的文件，不连 Core。
+import './env-stub'
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { existsSync, readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { DEFAULT_ROWS, cleanRows, sectionsOf } from '../src/lib/settingsRows'
+import { legalParts } from '../src/lib/legal'
+
+const rd = (p: string) => readFileSync([resolve('web', p), resolve(p)].find((x) => existsSync(x))!, 'utf8')
+
+test('根页结构快照：组 id → 行 key', () => {
+  const snap = sectionsOf(cleanRows(DEFAULT_ROWS)!).map((s) => [s.id, s.rows.map((r) => r.key)])
+  assert.deepEqual(snap, [
+    ['main', ['memory', 'skills', 'artifacts', 'connectors', 'feed', 'goals', 'workflows']],
+    ['models', ['model', 'devices', 'bots']],
+    ['preferences', ['naming', 'appearance', 'proactive', 'notifications']],
+    ['security', ['data-sources', 'permissions', 'app-lock', 'data-controls']],
+    ['about', ['report-issue', 'about']],
+  ])
+})
+
+test('「法律与隐私」：数据控制页里有入口、子页四段说明齐全且不要求勾选', () => {
+  assert.match(rd('src/pages/DataControls.tsx'), /go\('settings', \{ p: 'legal' \}\)/)
+  assert.match(rd('src/pages/Settings.tsx'), /\{p === 'legal' && <Legal \/>\}/)
+  const parts = legalParts()
+  assert.deepEqual(parts.map((x) => x.title), ['你的数据放在哪', '内容会发到哪里', 'AI 可能出错', '开源许可'])
+  for (const x of parts) { assert.ok(x.body.length > 10 && x.body.length <= 140, x.title); assert.ok(!/同意|勾选/.test(x.body)) }
+})
+
+test('权限页不再有「其他权限」跳转段', () => {
+  const src = rd('src/pages/Permissions.tsx')
+  assert.ok(!src.includes('Elsewhere') && !src.includes('permissionsIndex'))
+})
+
+test('G1-14：通知页管理系统通知授权，其他入口只导航或提示', () => {
+  const notifications = rd('src/pages/NotifyAppearance.tsx')
+  assert.match(rd('src/pages/Settings.tsx'), /p === 'notifications'\) return <Notifications \/>/)
+  assert.match(notifications, /useState<AuthState \| null>\(authStateSync\)/)
+  assert.match(notifications, /await requestAuth\(\)/)
+
+  const permissions = rd('src/pages/Permissions.tsx')
+  assert.doesNotMatch(permissions, /key: 'notifications'/)
+  assert.match(permissions, /go\('settings', \{ p: 'notifications' \}\)/)
+
+  const proactive = rd('src/pages/ProactiveSettings.tsx')
+  assert.doesNotMatch(proactive, /NotifyOffBanner|from '..\/lib\/notifyPrefs'/)
+  assert.match(proactive, /href="#\/settings\?p=notifications"/)
+
+  const devices = rd('src/pages/Devices.tsx')
+  assert.doesNotMatch(devices, /\['notifications',/)
+  assert.match(devices, /!mine && d\.permissions\?\.notifications/)
+  assert.match(devices, /\{mine && \(\s*<button[^\n]+p: 'notifications'/)
+})
+
+test('管理页已下线（D7）：Admin / Vault 两个页面文件删掉，老链接回设置根页', () => {
+  for (const p of ['src/pages/Admin.tsx', 'src/pages/Vault.tsx']) {
+    assert.equal([resolve('web', p), resolve(p)].filter((x) => existsSync(x)).length, 0, `${p} 应该已经删掉`)
+  }
+  const settings = rd('src/pages/Settings.tsx')
+  assert.match(settings, /const DROPPED_P = \[[^\]]*'admin'[^\]]*'diaries'[^\]]*'vault'/)
+  assert.match(settings, /if \(p && DROPPED_P\.includes\(p\)\) return <RootRedirect \/>/)
+})
+
+test('功能开关回到开发者选项：Developer() 里有「功能模块」，实验组只给开发者模式', () => {
+  const settings = rd('src/pages/Settings.tsx')
+  const dev = settings.slice(settings.indexOf('function Developer()'))
+  assert.match(dev, /<Modules \/>/)
+  assert.ok(dev.indexOf("t('功能模块')") < dev.indexOf('<Modules />'), '「功能模块」标题在开关表上面')
+  assert.match(rd('src/pages/Modules.tsx'), /experiments\.length > 0 && isDevMode\(\)/)
+})
+
+test('两栏（BUG-10 / BUG-33）：目录只剩侧栏这一份，SettingsFrame 不再画 .set-nav / set-directory-btn', () => {
+  const frame = rd('src/components/SettingsFrame.tsx')
+  assert.ok(!frame.includes('set-nav') && !frame.includes('set-directory-btn') && !frame.includes('createPortal'))
+  assert.match(frame, /export function openSetting/)
+  // 侧栏原地换成设置目录：5 组 + 「← 返回」
+  const side = rd('src/components/Sidebar.tsx')
+  assert.match(side, /sb-set-dir/)
+  assert.match(side, /visibleSections\(\)/)
+  assert.match(side, /\{t\('返回'\)\}/)
+  // 设置根页在宽屏直接 replaceRoute 打开第一项，不再留大片空白
+  assert.match(rd('src/pages/Settings.tsx'), /replaceRoute\('memory'\)/)
+  // 1420px 三栏的断点没了，只剩「≥761px 侧栏常驻」这一个
+  const hover = rd('src/lib/hover.ts')
+  assert.ok(!hover.includes('SETTINGS_SPLIT_Q'))
+  assert.match(hover, /export const SETTINGS_DIR_Q = '\(min-width: 761px\)'/)
+})
+
+test('设置根页不再有账号卡（D7）：称呼是「提醒与偏好」组里的一行', () => {
+  const settings = rd('src/pages/Settings.tsx')
+  assert.ok(!settings.includes('function Account()') && !settings.includes('set-account'))
+  assert.match(rd('src/lib/settingsRows.ts'), /naming: \{ label: t\('称呼'\), icon: 'user' \}/)
+})

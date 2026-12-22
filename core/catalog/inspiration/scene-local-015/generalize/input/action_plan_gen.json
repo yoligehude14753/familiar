@@ -1,0 +1,70 @@
+{
+  "schema_version": "embodied-ctrl-v1.matrix-game3-action-plan.v1",
+  "plan_id": "gen-mg3-nature-5iter",
+  "state": "frozen",
+  "candidate_id": "matrix-game-3.0",
+  "track": "world_model",
+  "lane_id": "wm_action_intervention",
+  "sole_variable_under_test": "keyboard_action_sequence",
+  "protocol_exclusions": {
+    "qwen3_vl": "excluded_from_all_roles",
+    "v_jepa": "excluded_from_all_roles"
+  },
+  "interactive_input": {
+    "stdin_line_order": ["mouse_key", "keyboard_key"],
+    "canonical_mouse_key": "u",
+    "canonical_mouse_vector": [0, 0]
+  },
+  "action_variants": {
+    "forward": {
+      "keyboard_sequence": ["w", "w", "w", "w", "w"],
+      "keyboard_vector": [1, 0, 0, 0, 0, 0]
+    },
+    "left": {
+      "keyboard_sequence": ["a", "a", "a", "a", "a"],
+      "keyboard_vector": [0, 0, 1, 0, 0, 0]
+    },
+    "right": {
+      "keyboard_sequence": ["d", "d", "d", "d", "d"],
+      "keyboard_vector": [0, 0, 0, 1, 0, 0]
+    },
+    "no_op": {
+      "keyboard_sequence": ["q", "q", "q", "q", "q"],
+      "keyboard_vector": [0, 0, 0, 0, 0, 0]
+    }
+  },
+  "frame_contract": {
+    "num_iterations": 5,
+    "first_iteration_action_frames": 57,
+    "subsequent_iteration_action_frames": 40
+  },
+  "frozen_controls": {
+    "initial_image": {
+      "path": "initial_image_gen.png",
+      "sha256": "99c15e1ff2cd09a7556397cf20ed7cbed47474c2e5ab517fa73cf97886309117"
+    },
+    "prompt": {
+      "text": "A scenic outdoor environment with trees and natural lighting.",
+      "sha256": "179140514e41fbc438395c0cfc79d681eef77680c392720eaa41f0c9e88f64bf"
+    },
+    "seed": 7,
+    "checkpoint_revision": "d4c84ef2b8e9028a00a5d58b6be2df04f1cb6042",
+    "source_snapshot_sha256": "34d0ec81bb55a4582c642c42e6c4c96a08bfcb57a4e24002ac1eaab11e715a4c",
+    "size": "704*1280",
+    "num_inference_steps": 50,
+    "sample_shift": 5.0,
+    "sample_guide_scale": 5.0,
+    "vae_type": "mg_lightvae_v2",
+    "lightvae_pruning_rate": 0.5,
+    "attention_mode": "flash_attn_3",
+    "precision_policy": "int8_quant",
+    "gpu_allocation": {
+      "physical_gpu_ids": [0, 1],
+      "requires_gpu0_idle": true
+    }
+  },
+  "repetition": {
+    "seeds": [7, 11, 13, 17],
+    "repetitions_per_variant": 3
+  }
+}

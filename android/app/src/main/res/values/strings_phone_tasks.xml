@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 手机任务（docs/design/phone-tasks.md）：交给用户亲手做的通知、设备页的在途任务列表 -->
+<resources>
+    <string name="phone_handover_title">要你在手机上操作一下</string>
+    <string name="phone_handover_done">好了</string>
+    <string name="phone_operating_title">Familiar 正在操作</string>
+    <string name="phone_operating_stop">停止</string>
+    <string name="phone_tasks_title">手机上的任务</string>
+    <string name="phone_tasks_stop">停止</string>
+    <string name="phone_tasks_stop_failed">没停下：%1$s</string>
+    <string name="phone_task_running">在做</string>
+    <string name="phone_task_waiting_user">等你回答</string>
+    <string name="phone_task_waiting_approval">等你批准</string>
+    <string name="phone_task_done_waiting">做完了，等你下一句</string>
+    <string name="phone_task_paused">让路中</string>
+    <string name="phone_task_queued">排队中 · 第 %1$d 个</string>
+    <string name="phone_task_stopping">正在停</string>
+    <string name="handoff_unfinished_title">没检测到你做完</string>
+    <string name="handoff_unfinished_body">这一页放了 10 分钟没动，已放回后台。要接着做，回我一声。</string>
+</resources>

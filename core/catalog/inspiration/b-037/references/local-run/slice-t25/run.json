@@ -1,0 +1,119 @@
+{
+  "status": "sliced",
+  "slicer_exit_code": 0,
+  "slicer": "BambuStudio 02.07.01.62",
+  "presets": {
+    "printer": "Bambu Lab A1 0.4 nozzle",
+    "process": "0.20mm Strength @BBL A1",
+    "filament": "Bambu PETG Basic @BBL A1",
+    "plate": "Textured PEI Plate",
+    "inherits": {
+      "machine": [
+        "Bambu Lab A1 0.4 nozzle",
+        "fdm_bbl_3dp_001_common",
+        "fdm_machine_common"
+      ],
+      "process": [
+        "0.20mm Strength @BBL A1",
+        "fdm_process_single_0.20",
+        "fdm_process_single_common",
+        "fdm_process_common"
+      ],
+      "filament": [
+        "Bambu PETG Basic @BBL A1",
+        "Bambu PETG Basic @base",
+        "fdm_filament_pet",
+        "fdm_filament_common"
+      ]
+    }
+  },
+  "parameters": {
+    "desk_mm": 25.0,
+    "fit_mm": -0.4
+  },
+  "measured": {
+    "model": "hook_t25.stl",
+    "faces": 444,
+    "watertight": true,
+    "winding_consistent": true,
+    "volume_mm3": 21309.723,
+    "bounds_mm": [
+      75.4,
+      66.8,
+      30.0
+    ],
+    "clamp_opening_mm": 24.6,
+    "top_arm_wall_mm": 4.2,
+    "bottom_arm_wall_mm": 4.2,
+    "hook_inner_width_mm": 32.0,
+    "depth_below_desk_mm": 38.0,
+    "top_arm_length_mm": 35.0
+  },
+  "physical_print": "not_tested",
+  "device_submission": "not_attempted",
+  "gcode": {
+    "model printing time": "44m 59s; total estimated time: 45m 18s",
+    "total layer number": "150",
+    "total filament weight [g]": "24.86",
+    "total filament length [mm]": "8267.62",
+    "max_z_height": "30.00",
+    "printer_model": "Bambu Lab A1",
+    "filament_type": "PETG",
+    "nozzle_diameter": "0.4",
+    "layer_height": "0.2",
+    "wall_loops": "6",
+    "sparse_infill_density": "25%",
+    "nozzle_temperature": "245",
+    "textured_plate_temp": "70",
+    "curr_bed_type": "Textured PEI Plate",
+    "enable_support": "0"
+  },
+  "gcode_bytes": 1838435,
+  "gcode_sha256": "88280492dc4dc4fd6e4b98d09598c853e480883c94244f5a41f6d164d56bb75a",
+  "project_3mf_members": [
+    "3D/3dmodel.model",
+    "3D/Objects/object_1.model",
+    "3D/_rels/3dmodel.model.rels",
+    "Metadata/_rels/model_settings.config.rels",
+    "Metadata/cut_information.xml",
+    "Metadata/filament_sequence.json",
+    "Metadata/model_settings.config",
+    "Metadata/pick_1.png",
+    "Metadata/plate_1.gcode",
+    "Metadata/plate_1.gcode.md5",
+    "Metadata/plate_1.json",
+    "Metadata/plate_1.png",
+    "Metadata/plate_1_small.png",
+    "Metadata/plate_no_light_1.png",
+    "Metadata/project_settings.config",
+    "Metadata/slice_info.config",
+    "Metadata/top_1.png",
+    "[Content_Types].xml",
+    "_rels/.rels"
+  ],
+  "project_3mf_embedded_gcode_sha256": "88280492dc4dc4fd6e4b98d09598c853e480883c94244f5a41f6d164d56bb75a",
+  "slicer_result": {
+    "return_code": 0,
+    "error_string": "Success.",
+    "total_predication_s": 2718.986083984375,
+    "filament_used_g": 24.857440948486328,
+    "object_bbox": {
+      "depth": 66.80000305175781,
+      "height": 30.0,
+      "width": 75.4000015258789,
+      "x": 90.29998779296875,
+      "y": 94.5999984741211,
+      "z": 0.0
+    },
+    "warning_message": ""
+  },
+  "files": {
+    "hook_t25.stl": "40e3e73fb645698d39b648080378a7f94de242d950d069bec67470f9686b4f5f",
+    "profiles/filament.json": "754b23012aaa88c19f36f74d74c7a890f1f035d86105eb0fda7e26fea4c17637",
+    "profiles/machine.json": "be89af5ccc278f4b3fa69ff9823b662379963122a2a30e2d710c16148b8489a9",
+    "profiles/process.json": "92ac765e18a8b3212fa92f203a51c03fc9177d62f607b621d1a2b82e7f6e40b6",
+    "slice/hook.3mf": "25abe080b2f30aa201ae8181226196ae9bc8a63125c50f660359e65c71503b0c",
+    "slice/result.json": "7390a3bb04ac800ca88a1a1615a9b9e366c26eaae7d147308f717080edf1360b",
+    "slicer.log": "3a635307d8e8db66ce9c9002a24ecb16965dbb9d1e0d906dcbeb0134a4b83e8a"
+  }
+}

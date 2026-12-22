@@ -1,0 +1,130 @@
+{
+ "label": "after",
+ "policy": "new",
+ "tokens": 300,
+ "token_ms": 15.0,
+ "prefill_ms": 300.0,
+ "model_link_ms": 10.0,
+ "at": "2026-10-28 18:02:07",
+ "turns": [
+  {
+   "rtt_ms": 0,
+   "loss": 0.0,
+   "runs": 3,
+   "ttft_ms": 373.6,
+   "turn_ms": 5638.8,
+   "tok_p50_ms": 35.9,
+   "tok_p95_ms": 61.5,
+   "frames": 130,
+   "delta_frames": 126,
+   "down_bytes": 3080,
+   "db_rows": 130,
+   "complete": true
+  },
+  {
+   "rtt_ms": 100,
+   "loss": 0.0,
+   "runs": 3,
+   "ttft_ms": 442.7,
+   "turn_ms": 5213.8,
+   "tok_p50_ms": 84.6,
+   "tok_p95_ms": 103.3,
+   "frames": 123,
+   "delta_frames": 119,
+   "down_bytes": 2972,
+   "db_rows": 123,
+   "complete": true
+  },
+  {
+   "rtt_ms": 0,
+   "loss": 0.02,
+   "runs": 3,
+   "ttft_ms": 332.9,
+   "turn_ms": 5355.7,
+   "tok_p50_ms": 36.9,
+   "tok_p95_ms": 128.7,
+   "frames": 127,
+   "delta_frames": 123,
+   "down_bytes": 3136,
+   "db_rows": 127,
+   "complete": true
+  },
+  {
+   "rtt_ms": 100,
+   "loss": 0.02,
+   "runs": 3,
+   "ttft_ms": 442.9,
+   "turn_ms": 6126.1,
+   "tok_p50_ms": 94.3,
+   "tok_p95_ms": 156.7,
+   "frames": 135,
+   "delta_frames": 131,
+   "down_bytes": 3244,
+   "db_rows": 135,
+   "complete": true
+  }
+ ],
+ "codec": {
+  "frames": 132,
+  "json": 24041,
+  "json_deflate": 3083,
+  "msgpack": 17677,
+  "msgpack_deflate": 2653,
+  "cbor": 17677,
+  "json_decode_us_per_frame": 4.08
+ },
+ "fault": [
+  {
+   "policy": "new",
+   "fault": "kill",
+   "rtt_ms": 0,
+   "loss": 0.0,
+   "detect_s": 0.0,
+   "rehello_s": 0.01,
+   "stall_s": 0.06,
+   "complete": true
+  },
+  {
+   "policy": "new",
+   "fault": "kill",
+   "rtt_ms": 100,
+   "loss": 0.02,
+   "detect_s": 0.0,
+   "rehello_s": 0.31,
+   "stall_s": 0.33,
+   "complete": true
+  },
+  {
+   "policy": "new",
+   "fault": "blackhole",
+   "rtt_ms": 100,
+   "loss": 0.02,
+   "detect_s": 5.11,
+   "rehello_s": 5.43,
+   "stall_s": 5.43,
+   "complete": true
+  }
+ ],
+ "model_link": {
+  "calls": 10,
+  "mean_ms": 120.6,
+  "first_ms": 177.6,
+  "tcp_connects": 1
+ },
+ "multipath": [
+  {
+   "mode": "reset",
+   "first_ms": 90.5,
+   "first_via": "direct",
+   "second_ms": 77.4,
+   "second_via": "direct"
+  },
+  {
+   "mode": "hang",
+   "first_ms": 2090.0,
+   "first_via": "direct",
+   "second_ms": 76.3,
+   "second_via": "direct"
+  }
+ ]
+}

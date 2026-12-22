@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "project_id": "prj_case1c",
+  "sessions": [
+    {
+      "id": "sess_case1_01",
+      "it_id": "it_0001",
+      "visibility": "team",
+      "summary": "毛利率差异与行业对比",
+      "bytes": 1172
+    }
+  ]
+}

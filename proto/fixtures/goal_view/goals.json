@@ -1,0 +1,496 @@
+{
+ "_说明": "目标视图跨端契约：同一组 goals.get / goals.list 形状的目标，web（lib/goalView.ts）和 Android（ui/GoalView.kt）推出的状态、一句话标题、摘要、差一步短卡必须一致。real_* 来自真实目标 goal_174426dcaae3（路径前缀已去掉）。",
+ "cases": [
+  {
+   "name": "real_waiting",
+   "goal": {
+    "goal_id": "goal_174426dcaae3",
+    "title": "回收站功能缺口收尾",
+    "summary": "功能缺口的具体收尾工作未在本会话完成",
+    "momentum": "只读核对显示回收站（ART-05）三端已齐备并标「已上线」：Core artifacts.py 有 trash/restore/purge_expired 与三个 RPC，test_trash.py 91 行覆盖，web Trash.tsx 与 Android ArtifactTrashScreen 已接线，台账待办里无回收站条目；原 worktree 已删除。未跑测试，验证留给他定。（on_track）",
+    "momentum_status": "on_track",
+    "description": "这件事是你在别的 AI 工具里做到一半的，我接过来在自己的工作区里接着做。\n\n要做什么：处理回收站此前记录的功能缺口\n做到哪了：PR497已CLOSED，原差异已覆盖（提交0824d637）\n还差什么：功能缺口的具体收尾工作未在本会话完成\n相关文件：core/src/pam/chat/sessions.py、ARCHITECTURE_FEATURE_LEDGER.md、core/src/pam/feeds/feed.py、core/tests/test_e2e_device_cleanup.py、e2e/REPORT.md、core/src/pam/browser/rpc.py、android/app/src/main/res/values/strings_browser.xml、android/app/src/global/res/values/strings_browser.xml、android/app/src/main/java/dev/yoli/pam/ui/Browser.kt、core/tests/test_browser.py、web/mock/server.mjs、web/src/pages/Browser.tsx、web/src/styles.css、core/tests/test_round2.py、core/src/pam/feeds/feed_stream.py、core/tests/test_feed_stream_prefs.py、core/tests/test_proactive_settings.py、core/tests/test_modules.py、core/catalog/inspiration/scope-mika/scripts/mika_task.py、/private/tmp/familiar-closeout505-e76675bd-body.txt\n项目路径：Users/yoligehude/Documents/personal-ai-muse/.claude/worktrees/elated-bouman-3f4cae · 2026-11-09 · 会话 27f06eb5-bf67-44bc-9de0-c2a8c95889a5\n\n我只在闲着的时候做，做到只差最后一步就停下交给你：提交、推送、发 PR、发消息、付款、改你原项目里的文件，以及要不要采用这份结果，都由你来定。",
+    "source": "user_goal",
+    "status": "active",
+    "updated_at": 1794820797601,
+    "created_at": 1794419835822,
+    "origin": "agent_history",
+    "loop": {
+     "status": "finished",
+     "reason": "last_step",
+     "origin": "agent_history",
+     "handoff": {
+      "tool": "Claude Code",
+      "project": "elated-bouman-3f4cae",
+      "since": 1794498105213
+     },
+     "last_step": {
+      "did": "在他 Mac 上只读核对了回收站（ART-05）的现状：Core 的回收站实现在 core/src/pam/works/artifacts.py（trash / trashed / restore / purge_expired，RPC trash.list / trash.restore / trash.purge，保留期常量 TRASH_DAYS），core/tests/test_trash.py 91 行覆盖进回收站、恢复后列表变空、超 30 天被清掉、模块关时不删文件并报「回收站已关闭」、文件已删时 restore 返回 gone；web/src/pages/Trash.tsx 101 行（#/trash，从产物页头部图标进，每行恢复 / 彻底删除带确认框，收到 artifacts.updated 重拉）；Android App.kt 有 AppPaths.Trash、SCREEN_ARTIFACT_TRASH -> ArtifactTrashScreen，侧栏按 modules.isOn(\"trash\") 显示。台账写「回收站 ART-05 | 已上线 | 保留 30 天」，待办和缺口条目里没有回收站。原做到一半的工作目录 /Users/yoligehude/Documents/personal-ai-muse/.claude/worktrees/elated-bouman-3f4c",
+      "where": "goals/回收站功能缺口收尾/files/trash-gap-check-2026-11-13.md（逐条核对结果和没读到的部分）",
+      "step": "你定一件事：要不要跑一次真实验证（在你本地跑 core/tests/test_trash.py，或让我点头后在云端复制一份仓库副本跑），或者直接按这份核对把这件事算完成。",
+      "effect": "你点头后：我在云端复制一份仓库副本跑 core/tests/test_trash.py 给你看结果（不动你的仓库）；如果你说「按这份核对算完成」，我把目标标完成，不再继续。提交、推送、发 PR、改你仓库里的文件都不会由我代做。",
+      "at": 1794820797601,
+      "state": "waiting",
+      "progress": null
+     },
+     "display": {
+      "on": false,
+      "state": "off",
+      "tone": "none",
+      "can_resume": false,
+      "can_run_now": false,
+      "next": null,
+      "finish": "last_step_waiting",
+      "waiting_you": true,
+      "waiting_confirm": false
+     }
+    }
+   },
+   "expect": {
+    "headline": "回收站功能缺口收尾",
+    "fullTitle": false,
+    "state": "waiting",
+    "label": "等你定",
+    "tone": "warn",
+    "blurb": {
+     "text": "功能缺口的具体收尾工作未在本会话完成",
+     "more": "只读核对显示回收站（ART-05）三端已齐备并标「已上线」：Core artifacts.py 有 trash/restore/purge_expired 与三个 RPC，test_trash.py 91 行覆盖，web Trash.tsx 与 Android ArtifactTrashScreen 已接线，台账待办里无回收站条目；原 worktree 已删除。未跑测试，验证留给他定。"
+    },
+    "desc": {
+     "inline": "",
+     "folded": true
+    },
+    "cards": [
+     {
+      "key": "did",
+      "icon": "check",
+      "title": "在他 Mac 上只读核对了回收站的现状…",
+      "status": "done",
+      "tone": "ok"
+     },
+     {
+      "key": "where",
+      "icon": "file",
+      "title": "trash-gap-check-2026-11-13.md",
+      "status": "ready",
+      "tone": "ok"
+     },
+     {
+      "key": "step",
+      "icon": "hand",
+      "title": "要不要跑一次真实验证…",
+      "status": "waiting",
+      "tone": "warn"
+     },
+     {
+      "key": "effect",
+      "icon": "info",
+      "title": "我在云端复制一份仓库副本跑…",
+      "status": "after_yes",
+      "tone": ""
+     }
+    ]
+   }
+  },
+  {
+   "name": "real_taken_failed",
+   "goal": {
+    "goal_id": "goal_174426dcaae3",
+    "title": "回收站功能缺口收尾",
+    "summary": "功能缺口的具体收尾工作未在本会话完成",
+    "momentum": "只读核对显示回收站（ART-05）三端已齐备并标「已上线」：Core artifacts.py 有 trash/restore/purge_expired 与三个 RPC，test_trash.py 91 行覆盖，web Trash.tsx 与 Android ArtifactTrashScreen 已接线，台账待办里无回收站条目；原 worktree 已删除。未跑测试，验证留给他定。（on_track）",
+    "momentum_status": "on_track",
+    "description": "这件事是你在别的 AI 工具里做到一半的，我接过来在自己的工作区里接着做。\n\n要做什么：处理回收站此前记录的功能缺口\n做到哪了：PR497已CLOSED，原差异已覆盖（提交0824d637）\n还差什么：功能缺口的具体收尾工作未在本会话完成\n相关文件：core/src/pam/chat/sessions.py、ARCHITECTURE_FEATURE_LEDGER.md、core/src/pam/feeds/feed.py、core/tests/test_e2e_device_cleanup.py、e2e/REPORT.md、core/src/pam/browser/rpc.py、android/app/src/main/res/values/strings_browser.xml、android/app/src/global/res/values/strings_browser.xml、android/app/src/main/java/dev/yoli/pam/ui/Browser.kt、core/tests/test_browser.py、web/mock/server.mjs、web/src/pages/Browser.tsx、web/src/styles.css、core/tests/test_round2.py、core/src/pam/feeds/feed_stream.py、core/tests/test_feed_stream_prefs.py、core/tests/test_proactive_settings.py、core/tests/test_modules.py、core/catalog/inspiration/scope-mika/scripts/mika_task.py、/private/tmp/familiar-closeout505-e76675bd-body.txt\n项目路径：Users/yoligehude/Documents/personal-ai-muse/.claude/worktrees/elated-bouman-3f4cae · 2026-11-09 · 会话 27f06eb5-bf67-44bc-9de0-c2a8c95889a5\n\n我只在闲着的时候做，做到只差最后一步就停下交给你：提交、推送、发 PR、发消息、付款、改你原项目里的文件，以及要不要采用这份结果，都由你来定。",
+    "source": "user_goal",
+    "status": "active",
+    "updated_at": 1794820797601,
+    "created_at": 1794419835822,
+    "origin": "agent_history",
+    "loop": {
+     "status": "finished",
+     "reason": "last_step",
+     "origin": "agent_history",
+     "handoff": {
+      "tool": "Claude Code",
+      "project": "elated-bouman-3f4cae",
+      "since": 1794498105213
+     },
+     "last_step": {
+      "did": "在他 Mac 上只读核对了回收站（ART-05）的现状：Core 的回收站实现在 core/src/pam/works/artifacts.py（trash / trashed / restore / purge_expired，RPC trash.list / trash.restore / trash.purge，保留期常量 TRASH_DAYS），core/tests/test_trash.py 91 行覆盖进回收站、恢复后列表变空、超 30 天被清掉、模块关时不删文件并报「回收站已关闭」、文件已删时 restore 返回 gone；web/src/pages/Trash.tsx 101 行（#/trash，从产物页头部图标进，每行恢复 / 彻底删除带确认框，收到 artifacts.updated 重拉）；Android App.kt 有 AppPaths.Trash、SCREEN_ARTIFACT_TRASH -> ArtifactTrashScreen，侧栏按 modules.isOn(\"trash\") 显示。台账写「回收站 ART-05 | 已上线 | 保留 30 天」，待办和缺口条目里没有回收站。原做到一半的工作目录 /Users/yoligehude/Documents/personal-ai-muse/.claude/worktrees/elated-bouman-3f4c",
+      "where": "goals/回收站功能缺口收尾/files/trash-gap-check-2026-11-13.md（逐条核对结果和没读到的部分）",
+      "step": "你定一件事：要不要跑一次真实验证（在你本地跑 core/tests/test_trash.py，或让我点头后在云端复制一份仓库副本跑），或者直接按这份核对把这件事算完成。",
+      "effect": "你点头后：我在云端复制一份仓库副本跑 core/tests/test_trash.py 给你看结果（不动你的仓库）；如果你说「按这份核对算完成」，我把目标标完成，不再继续。提交、推送、发 PR、改你仓库里的文件都不会由我代做。",
+      "at": 1794820797601,
+      "state": "taken",
+      "progress": {
+       "state": "failed",
+       "label": "没办成：浏览器没连上"
+      }
+     },
+     "display": {
+      "on": false,
+      "state": "off",
+      "tone": "none",
+      "can_resume": false,
+      "can_run_now": false,
+      "next": null,
+      "finish": "last_step_taken",
+      "waiting_you": false,
+      "waiting_confirm": false
+     }
+    }
+   },
+   "expect": {
+    "headline": "回收站功能缺口收尾",
+    "fullTitle": false,
+    "state": "doing",
+    "label": "进行中",
+    "tone": "accent",
+    "blurb": {
+     "text": "功能缺口的具体收尾工作未在本会话完成",
+     "more": "只读核对显示回收站（ART-05）三端已齐备并标「已上线」：Core artifacts.py 有 trash/restore/purge_expired 与三个 RPC，test_trash.py 91 行覆盖，web Trash.tsx 与 Android ArtifactTrashScreen 已接线，台账待办里无回收站条目；原 worktree 已删除。未跑测试，验证留给他定。"
+    },
+    "desc": {
+     "inline": "",
+     "folded": true
+    },
+    "cards": [
+     {
+      "key": "did",
+      "icon": "check",
+      "title": "在他 Mac 上只读核对了回收站的现状…",
+      "status": "done",
+      "tone": "ok"
+     },
+     {
+      "key": "where",
+      "icon": "file",
+      "title": "trash-gap-check-2026-11-13.md",
+      "status": "ready",
+      "tone": "ok"
+     },
+     {
+      "key": "step",
+      "icon": "warn",
+      "title": "要不要跑一次真实验证…",
+      "status": "text:没办成：浏览器没连上",
+      "tone": "bad"
+     }
+    ]
+   }
+  },
+  {
+   "name": "real_taken_running",
+   "goal": {
+    "goal_id": "goal_174426dcaae3",
+    "title": "回收站功能缺口收尾",
+    "summary": "功能缺口的具体收尾工作未在本会话完成",
+    "momentum": "只读核对显示回收站（ART-05）三端已齐备并标「已上线」：Core artifacts.py 有 trash/restore/purge_expired 与三个 RPC，test_trash.py 91 行覆盖，web Trash.tsx 与 Android ArtifactTrashScreen 已接线，台账待办里无回收站条目；原 worktree 已删除。未跑测试，验证留给他定。（on_track）",
+    "momentum_status": "on_track",
+    "description": "这件事是你在别的 AI 工具里做到一半的，我接过来在自己的工作区里接着做。\n\n要做什么：处理回收站此前记录的功能缺口\n做到哪了：PR497已CLOSED，原差异已覆盖（提交0824d637）\n还差什么：功能缺口的具体收尾工作未在本会话完成\n相关文件：core/src/pam/chat/sessions.py、ARCHITECTURE_FEATURE_LEDGER.md、core/src/pam/feeds/feed.py、core/tests/test_e2e_device_cleanup.py、e2e/REPORT.md、core/src/pam/browser/rpc.py、android/app/src/main/res/values/strings_browser.xml、android/app/src/global/res/values/strings_browser.xml、android/app/src/main/java/dev/yoli/pam/ui/Browser.kt、core/tests/test_browser.py、web/mock/server.mjs、web/src/pages/Browser.tsx、web/src/styles.css、core/tests/test_round2.py、core/src/pam/feeds/feed_stream.py、core/tests/test_feed_stream_prefs.py、core/tests/test_proactive_settings.py、core/tests/test_modules.py、core/catalog/inspiration/scope-mika/scripts/mika_task.py、/private/tmp/familiar-closeout505-e76675bd-body.txt\n项目路径：Users/yoligehude/Documents/personal-ai-muse/.claude/worktrees/elated-bouman-3f4cae · 2026-11-09 · 会话 27f06eb5-bf67-44bc-9de0-c2a8c95889a5\n\n我只在闲着的时候做，做到只差最后一步就停下交给你：提交、推送、发 PR、发消息、付款、改你原项目里的文件，以及要不要采用这份结果，都由你来定。",
+    "source": "user_goal",
+    "status": "active",
+    "updated_at": 1794820797601,
+    "created_at": 1794419835822,
+    "origin": "agent_history",
+    "loop": {
+     "status": "finished",
+     "reason": "last_step",
+     "origin": "agent_history",
+     "handoff": {
+      "tool": "Claude Code",
+      "project": "elated-bouman-3f4cae",
+      "since": 1794498105213
+     },
+     "last_step": {
+      "did": "在他 Mac 上只读核对了回收站（ART-05）的现状：Core 的回收站实现在 core/src/pam/works/artifacts.py（trash / trashed / restore / purge_expired，RPC trash.list / trash.restore / trash.purge，保留期常量 TRASH_DAYS），core/tests/test_trash.py 91 行覆盖进回收站、恢复后列表变空、超 30 天被清掉、模块关时不删文件并报「回收站已关闭」、文件已删时 restore 返回 gone；web/src/pages/Trash.tsx 101 行（#/trash，从产物页头部图标进，每行恢复 / 彻底删除带确认框，收到 artifacts.updated 重拉）；Android App.kt 有 AppPaths.Trash、SCREEN_ARTIFACT_TRASH -> ArtifactTrashScreen，侧栏按 modules.isOn(\"trash\") 显示。台账写「回收站 ART-05 | 已上线 | 保留 30 天」，待办和缺口条目里没有回收站。原做到一半的工作目录 /Users/yoligehude/Documents/personal-ai-muse/.claude/worktrees/elated-bouman-3f4c",
+      "where": "goals/回收站功能缺口收尾/files/trash-gap-check-2026-11-13.md（逐条核对结果和没读到的部分）",
+      "step": "你定一件事：要不要跑一次真实验证（在你本地跑 core/tests/test_trash.py，或让我点头后在云端复制一份仓库副本跑），或者直接按这份核对把这件事算完成。",
+      "effect": "你点头后：我在云端复制一份仓库副本跑 core/tests/test_trash.py 给你看结果（不动你的仓库）；如果你说「按这份核对算完成」，我把目标标完成，不再继续。提交、推送、发 PR、改你仓库里的文件都不会由我代做。",
+      "at": 1794820797601,
+      "state": "taken",
+      "progress": {
+       "state": "running",
+       "label": "在做"
+      }
+     },
+     "display": {
+      "on": false,
+      "state": "off",
+      "tone": "none",
+      "can_resume": false,
+      "can_run_now": false,
+      "next": null,
+      "finish": "last_step_taken",
+      "waiting_you": false,
+      "waiting_confirm": false
+     }
+    }
+   },
+   "expect": {
+    "headline": "回收站功能缺口收尾",
+    "fullTitle": false,
+    "state": "doing",
+    "label": "进行中",
+    "tone": "accent",
+    "blurb": {
+     "text": "功能缺口的具体收尾工作未在本会话完成",
+     "more": "只读核对显示回收站（ART-05）三端已齐备并标「已上线」：Core artifacts.py 有 trash/restore/purge_expired 与三个 RPC，test_trash.py 91 行覆盖，web Trash.tsx 与 Android ArtifactTrashScreen 已接线，台账待办里无回收站条目；原 worktree 已删除。未跑测试，验证留给他定。"
+    },
+    "desc": {
+     "inline": "",
+     "folded": true
+    },
+    "cards": [
+     {
+      "key": "did",
+      "icon": "check",
+      "title": "在他 Mac 上只读核对了回收站的现状…",
+      "status": "done",
+      "tone": "ok"
+     },
+     {
+      "key": "where",
+      "icon": "file",
+      "title": "trash-gap-check-2026-11-13.md",
+      "status": "ready",
+      "tone": "ok"
+     },
+     {
+      "key": "step",
+      "icon": "refresh",
+      "title": "要不要跑一次真实验证…",
+      "status": "text:在做",
+      "tone": "accent"
+     }
+    ]
+   }
+  },
+  {
+   "name": "real_declined",
+   "goal": {
+    "goal_id": "goal_174426dcaae3",
+    "title": "回收站功能缺口收尾",
+    "summary": "功能缺口的具体收尾工作未在本会话完成",
+    "momentum": "只读核对显示回收站（ART-05）三端已齐备并标「已上线」：Core artifacts.py 有 trash/restore/purge_expired 与三个 RPC，test_trash.py 91 行覆盖，web Trash.tsx 与 Android ArtifactTrashScreen 已接线，台账待办里无回收站条目；原 worktree 已删除。未跑测试，验证留给他定。（on_track）",
+    "momentum_status": "on_track",
+    "description": "这件事是你在别的 AI 工具里做到一半的，我接过来在自己的工作区里接着做。\n\n要做什么：处理回收站此前记录的功能缺口\n做到哪了：PR497已CLOSED，原差异已覆盖（提交0824d637）\n还差什么：功能缺口的具体收尾工作未在本会话完成\n相关文件：core/src/pam/chat/sessions.py、ARCHITECTURE_FEATURE_LEDGER.md、core/src/pam/feeds/feed.py、core/tests/test_e2e_device_cleanup.py、e2e/REPORT.md、core/src/pam/browser/rpc.py、android/app/src/main/res/values/strings_browser.xml、android/app/src/global/res/values/strings_browser.xml、android/app/src/main/java/dev/yoli/pam/ui/Browser.kt、core/tests/test_browser.py、web/mock/server.mjs、web/src/pages/Browser.tsx、web/src/styles.css、core/tests/test_round2.py、core/src/pam/feeds/feed_stream.py、core/tests/test_feed_stream_prefs.py、core/tests/test_proactive_settings.py、core/tests/test_modules.py、core/catalog/inspiration/scope-mika/scripts/mika_task.py、/private/tmp/familiar-closeout505-e76675bd-body.txt\n项目路径：Users/yoligehude/Documents/personal-ai-muse/.claude/worktrees/elated-bouman-3f4cae · 2026-11-09 · 会话 27f06eb5-bf67-44bc-9de0-c2a8c95889a5\n\n我只在闲着的时候做，做到只差最后一步就停下交给你：提交、推送、发 PR、发消息、付款、改你原项目里的文件，以及要不要采用这份结果，都由你来定。",
+    "source": "user_goal",
+    "status": "retired",
+    "updated_at": 1794820797601,
+    "created_at": 1794419835822,
+    "origin": "agent_history",
+    "loop": {
+     "status": "finished",
+     "reason": "last_step",
+     "origin": "agent_history",
+     "handoff": {
+      "tool": "Claude Code",
+      "project": "elated-bouman-3f4cae",
+      "since": 1794498105213
+     },
+     "last_step": {
+      "did": "在他 Mac 上只读核对了回收站（ART-05）的现状：Core 的回收站实现在 core/src/pam/works/artifacts.py（trash / trashed / restore / purge_expired，RPC trash.list / trash.restore / trash.purge，保留期常量 TRASH_DAYS），core/tests/test_trash.py 91 行覆盖进回收站、恢复后列表变空、超 30 天被清掉、模块关时不删文件并报「回收站已关闭」、文件已删时 restore 返回 gone；web/src/pages/Trash.tsx 101 行（#/trash，从产物页头部图标进，每行恢复 / 彻底删除带确认框，收到 artifacts.updated 重拉）；Android App.kt 有 AppPaths.Trash、SCREEN_ARTIFACT_TRASH -> ArtifactTrashScreen，侧栏按 modules.isOn(\"trash\") 显示。台账写「回收站 ART-05 | 已上线 | 保留 30 天」，待办和缺口条目里没有回收站。原做到一半的工作目录 /Users/yoligehude/Documents/personal-ai-muse/.claude/worktrees/elated-bouman-3f4c",
+      "where": "goals/回收站功能缺口收尾/files/trash-gap-check-2026-11-13.md（逐条核对结果和没读到的部分）",
+      "step": "你定一件事：要不要跑一次真实验证（在你本地跑 core/tests/test_trash.py，或让我点头后在云端复制一份仓库副本跑），或者直接按这份核对把这件事算完成。",
+      "effect": "你点头后：我在云端复制一份仓库副本跑 core/tests/test_trash.py 给你看结果（不动你的仓库）；如果你说「按这份核对算完成」，我把目标标完成，不再继续。提交、推送、发 PR、改你仓库里的文件都不会由我代做。",
+      "at": 1794820797601,
+      "state": "declined",
+      "progress": null
+     },
+     "display": {
+      "on": false,
+      "state": "off",
+      "tone": "none",
+      "can_resume": false,
+      "can_run_now": false,
+      "next": null,
+      "finish": "last_step_declined",
+      "waiting_you": false,
+      "waiting_confirm": false
+     }
+    }
+   },
+   "expect": {
+    "headline": "回收站功能缺口收尾",
+    "fullTitle": false,
+    "state": "closed",
+    "label": "已结束",
+    "tone": "",
+    "blurb": {
+     "text": "功能缺口的具体收尾工作未在本会话完成",
+     "more": "只读核对显示回收站（ART-05）三端已齐备并标「已上线」：Core artifacts.py 有 trash/restore/purge_expired 与三个 RPC，test_trash.py 91 行覆盖，web Trash.tsx 与 Android ArtifactTrashScreen 已接线，台账待办里无回收站条目；原 worktree 已删除。未跑测试，验证留给他定。"
+    },
+    "desc": {
+     "inline": "",
+     "folded": true
+    },
+    "cards": [
+     {
+      "key": "did",
+      "icon": "check",
+      "title": "在他 Mac 上只读核对了回收站的现状…",
+      "status": "done",
+      "tone": "ok"
+     },
+     {
+      "key": "where",
+      "icon": "file",
+      "title": "trash-gap-check-2026-11-13.md",
+      "status": "ready",
+      "tone": "ok"
+     },
+     {
+      "key": "step",
+      "icon": "close",
+      "title": "要不要跑一次真实验证…",
+      "status": "declined",
+      "tone": ""
+     }
+    ]
+   }
+  },
+  {
+   "name": "loop_doing_long_title",
+   "goal": {
+    "goal_id": "g_long",
+    "title": "每周日晚上把本周看过的文章、读书笔记和待办整理成一份周报发到我邮箱里，并且标出下周要继续推进的三件事",
+    "summary": "",
+    "momentum": "已经连续整理了三周，这周的周报草稿在文件里，只差你确认发送时间。（on_track）",
+    "momentum_status": "on_track",
+    "description": "每周日 20:00 整理",
+    "source": "user_goal",
+    "status": "active",
+    "updated_at": 1794820797000,
+    "loop": {
+     "status": "active",
+     "reason": null,
+     "rounds": 3,
+     "running": false,
+     "next_run_at": 1794900000000,
+     "progress": "周报草稿已备好",
+     "last_step": null,
+     "handoff": null,
+     "display": {
+      "on": true,
+      "state": "active",
+      "tone": "ok",
+      "can_resume": false,
+      "can_run_now": true,
+      "next": null,
+      "finish": null,
+      "waiting_you": false,
+      "waiting_confirm": false
+     }
+    }
+   },
+   "expect": {
+    "headline": "每周日晚上把本周看过的文章…",
+    "fullTitle": true,
+    "state": "doing",
+    "label": "进行中",
+    "tone": "ok",
+    "blurb": {
+     "text": "已经连续整理了三周，这周的周报草稿在文件里，只差你确认发送时间。",
+     "more": ""
+    },
+    "desc": {
+     "inline": "每周日 20:00 整理",
+     "folded": false
+    },
+    "cards": []
+   }
+  },
+  {
+   "name": "completed_short",
+   "goal": {
+    "goal_id": "g_done",
+    "title": "年底前跑完 300 公里",
+    "summary": "每周 3 次，已经跑完",
+    "momentum": "",
+    "description": "",
+    "source": "user_goal",
+    "status": "completed",
+    "updated_at": 1794820797000,
+    "loop": null
+   },
+   "expect": {
+    "headline": "年底前跑完 300 公里",
+    "fullTitle": false,
+    "state": "done",
+    "label": "已完成",
+    "tone": "ok",
+    "blurb": {
+     "text": "每周 3 次，已经跑完",
+     "more": ""
+    },
+    "desc": {
+     "inline": "",
+     "folded": false
+    },
+    "cards": []
+   }
+  },
+  {
+   "name": "plain_description_only",
+   "goal": {
+    "goal_id": "g_plain",
+    "title": "读完《深度工作》",
+    "summary": "",
+    "momentum": "",
+    "description": "第一章讲为什么深度工作稀缺。\n第二章讲怎么安排时间。\n第三章到第五章是具体做法。\n每章读完写三句话笔记，放进读书笔记目录里，周末回看一遍。",
+    "source": "user_goal",
+    "status": "active",
+    "updated_at": 1794820797000,
+    "loop": null
+   },
+   "expect": {
+    "headline": "读完《深度工作》",
+    "fullTitle": false,
+    "state": "doing",
+    "label": "进行中",
+    "tone": "accent",
+    "blurb": {
+     "text": "第一章讲为什么深度工作稀缺。",
+     "more": ""
+    },
+    "desc": {
+     "inline": "",
+     "folded": true
+    },
+    "cards": []
+   }
+  },
+  {
+   "name": "summary_with_more",
+   "goal": {
+    "goal_id": "g_more",
+    "title": "做出个人 AI 助理",
+    "summary": "照搬 Muse：Core + macOS + Android + web 四端",
+    "momentum": "Core 和 web 前端已能联调，Android 还没开始",
+    "momentum_status": "at_risk",
+    "description": "",
+    "source": "user_goal",
+    "status": "active",
+    "updated_at": 1794820797000,
+    "loop": null
+   },
+   "expect": {
+    "headline": "做出个人 AI 助理",
+    "fullTitle": false,
+    "state": "doing",
+    "label": "进行中",
+    "tone": "accent",
+    "blurb": {
+     "text": "照搬 Muse：Core + macOS + Android + web 四端",
+     "more": "Core 和 web 前端已能联调，Android 还没开始"
+    },
+    "desc": {
+     "inline": "",
+     "folded": false
+    },
+    "cards": []
+   }
+  }
+ ]
+}

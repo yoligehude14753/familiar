@@ -1,0 +1,13 @@
+﻿账单号,客户,联系人,联系人邮箱,项目,开票日期,账期天数,约定付款日,金额
+TEST-2026-001,青柠咖啡（虚构）,周岚,zhoulan@qingning-coffee.example.com,门店菜单海报设计,2026-07-01,30,2026-07-31,4800.00
+TEST-2026-002,木棉家居（虚构）,陈默,finance@mumian-home.example.com,品牌 logo 及 VI 基础规范,2026-08-01,15,2026-08-16,12000.00
+TEST-2026-003,北京星野露营文化有限公司（虚构）,许一凡,xuyifan@xingye-camp.example.com,露营节主视觉海报,2026-07-20,30,2026-08-19,3600.00
+TEST-2026-004,拾光书店（虚构）,何静,hejing@shiguang-books.example.com,读书会活动海报和书签,2026-08-05,15,2026-08-20,3200.00
+TEST-2026-005,小鹿烘焙（虚构）,唐果,tangguo@xiaolu-bakery.example.com,礼盒包装设计,2026-08-25,15,2026-09-09,15000.00
+TEST-2026-006,山茶花民宿（虚构）,宋晚,songwan@shanchahua-inn.example.com,民宿导视系统设计,2026-09-09,15,2026-09-24,5500.00
+TEST-2026-007,柚见茶饮（虚构）,苏禾,suhe@youjian-tea.example.com,秋季新品海报,2026-08-28,30,2026-09-27,4200.00
+TEST-2026-008,柚见茶饮（虚构）,苏禾,suhe@youjian-tea.example.com,外卖平台店铺头图,2026-09-03,30,2026-10-03,3100.00
+TEST-2026-009,青柠咖啡（虚构）,周岚,zhoulan@qingning-coffee.example.com,圣诞季杯套设计,2026-09-30,15,2026-10-15,2800.00
+TEST-2026-010,北京星野露营文化有限公司（虚构）,许一凡,xuyifan@xingye-camp.example.com,公众号头图,2026-10-13,15,2026-10-28,1600.00
+TEST-2026-011,木棉家居（虚构）,陈默,finance@mumian-home.example.com,展会易拉宝,2026-10-10,30,2026-11-09,2400.00
+TEST-2026-012,山茶花民宿（虚构）,宋晚,songwan@shanchahua-inn.example.com,冬季房型海报,2026-10-20,30,2026-11-19,6600.00

@@ -1,0 +1,14 @@
+{
+  "schema": "familiar-skill-demo-manifest.v1",
+  "skill_id": "scene-local-055",
+  "state": "blocked",
+  "fixture": null,
+  "expected_output": null,
+  "run_id": null,
+  "recording": null,
+  "gif": null,
+  "run_enabled": false,
+  "show_enabled": false,
+  "replacement_fixture_created": false,
+  "reason": "No public-approved meeting recording, independently checked expected transcript, fixed rerunnable input, shared Familiar runner or matching real recording is available. Private history contains no reusable per-segment hypothesis text."
+}

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 已添加的灵感随目录升级、已下架、已修改、移除（T-145，ui/InspirationSheet.kt）；英文在 global/res/values/strings_insp_upgrade.xml，同 web en.ts -->
+<resources>
+    <string name="insp_delisted">已下架</string>
+    <string name="insp_modified">已修改</string>
+    <string name="insp_delisted_note">这条灵感已从灵感库下架。你加过的这份照常能用，不想要了可以移除。</string>
+    <string name="insp_modified_note">这条灵感的技能文件改过，灵感库出新版时不会自动升级，照改过的用。</string>
+    <string name="insp_remove">移除</string>
+    <string name="insp_removed">已移除</string>
+    <string name="insp_removed_kept">已移除。你改过的技能文件留在了技能里</string>
+</resources>

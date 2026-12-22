@@ -1,0 +1,31 @@
+{
+  "checkpoint_id": "ck_0003",
+  "it_id": "it_0003",
+  "id": "ck_0003",
+  "prompt": "把测试跑绿，别再报错",
+  "inputs": [
+    {
+      "path": "src/parser.py",
+      "sha": "sha256:7d3c71d3f9d63219137d5ca870b7cfba72e8e621efe8569e5bf2b0149d76647d",
+      "bytes": 894,
+      "present": true
+    },
+    {
+      "path": "tests/test_parser.py",
+      "sha": "sha256:dc4bc6f30f10babdf8beb0f6348cafbb9af70d98890a5bc568291d563bce8f46",
+      "bytes": 718,
+      "present": true
+    }
+  ],
+  "model": {
+    "id": "m_default",
+    "profile": "default"
+  },
+  "tools_allowed": [
+    "file.read",
+    "file.write",
+    "exec.run"
+  ],
+  "external_actions": [],
+  "at": "2026-12-11T110:00:00+08:00"
+}

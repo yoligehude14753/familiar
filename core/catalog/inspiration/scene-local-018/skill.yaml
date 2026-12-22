@@ -1,0 +1,9 @@
+name: model_benchmark_gradebook
+title: 模型基准成绩册
+description: 当需要汇总指定模型的多项基准结果并说明阻塞时使用，从结构化原生记录逐项核对范围、指标分母、版本和证据，不重跑评测或合并跨基准分数。
+category: Work and knowledge
+include_in_prompt: false
+builtin: false
+status: active
+ui_title_zh: 模型基准成绩册
+ui_summary_zh: 我会逐项保留原生分母、失败原因和证据缺口，不把部分结果写成全量成绩。

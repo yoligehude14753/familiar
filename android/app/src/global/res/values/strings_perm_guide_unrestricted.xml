@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 无限制模式（原日常版）下「Familiar 替你开」的文案：键名 = 正式版同键 + _unrestricted，由 SystemGrantPolicy.grantText 按开关选用 -->
+<resources>
+    <string name="pg_title_unrestricted">A few more to turn on in system settings</string>
+    <string name="pg_body_unrestricted">Android only lets you turn these on in Settings. Tap Start to jump to the first one; turn it on, press Back, and you\'ll be taken to the next.</string>
+    <string name="pg_body_after_prompts_unrestricted">Besides the prompts you just saw, Android only lets you turn these on in Settings. Tap Start to jump to the first one; turn it on, press Back, and you\'ll be taken to the next.</string>
+    <string name="pg_why_phone_shell_unrestricted">Pair once and Familiar works apps for you on a separate background screen: it doesn\'t use up the screen you\'re using, and the system stops asking \"Familiar wants to open an app\"; after pairing Familiar turns on its own Accessibility service. Your phone must be on Wi-Fi. 1) On the Wireless debugging page that opens, turn the switch on (tick \"Always allow on this network\"); 2) tap \"Pair device with pairing code\"; 3) a Familiar notification pops up at the top (pull down the shade if you don\'t see it): tap \"Enter digits\" and type the 6 digits. If you don\'t see Wireless debugging, go to About phone first and tap the build number 7 times, then come back and tap this item again; a few phones also need USB debugging on.</string>
+    <string name="pg1_tip_unrestricted">If your phone settings have \"USB debugging (Security settings)\", \"Autostart\" or \"Display pop-up windows while running in the background\", turn those on too.</string>
+    <string name="pg1_step_wireless_unrestricted">Turn on \"Wireless debugging\"; when asked, tick \"Always allow on this network\" and tap \"Allow\"</string>
+    <string name="pcl_title_unrestricted">Turn everything on</string>
+    <string name="pcl_runtime_unrestricted">System pop-up permissions (notifications, contacts, calendar, photos, location, microphone, plus what the features you turned on need)</string>
+    <string name="pcl_how_runtime_unrestricted">The system asks one by one; tap \"Allow\" on each</string>
+    <string name="pg1_auto_body_unrestricted">Familiar will turn on Wireless debugging, read the 6-digit code and pair by itself. You don\'t need to type anything.</string>
+    <string name="pg1_unlock_auto_unrestricted">Familiar continues automatically once it\'s unlocked.</string>
+    <string name="pair_why_dev_off_unrestricted">Developer options are off: tap the build number 7 times in About phone. Familiar will carry on by itself</string>
+    <string name="pair_why_wifi_radio_off_unrestricted">The Wi-Fi switch is off: turn it on and Familiar will carry on by itself</string>
+    <string name="pair_why_wifi_not_connected_unrestricted">Wi-Fi is on but not connected: connect to a network and Familiar will carry on by itself</string>
+    <string name="pair_why_wireless_no_perm_unrestricted">Wireless debugging is off: turn it on on this page and Familiar will carry on by itself</string>
+</resources>

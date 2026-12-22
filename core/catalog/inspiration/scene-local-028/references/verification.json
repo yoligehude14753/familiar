@@ -1,0 +1,89 @@
+{
+  "id": "scene-local-028",
+  "name": "讲解视频路线对比台",
+  "checked_at": "2026-11-04",
+  "execution_kind": "local_package_verification",
+  "run_id": null,
+  "publish_state": "blocked",
+  "skill_validation": {
+    "entry": "pam.skills.Skills.validate",
+    "result": "passed",
+    "problems": []
+  },
+  "implemented_methods_checked": [
+    "SHA-256-bound local evidence references; mismatches and symlinks do not participate",
+    "SRT and storyboard interval checks for gaps, overlaps, nonpositive ranges, ordering and duration",
+    "Whitespace-only narration/caption comparison and scene-markdown preamble/headings exclusion",
+    "Literal fact-anchor screening retains numbers, units, negations and qualifiers; matching text remains unknown pending semantic review",
+    "Retry and phase timing accounting keeps partial known sums separate from complete totals",
+    "Review claims require current task version, final video hash, readable evidence and independent/current flags; reviewer identity is not authenticated",
+    "GLM52 PREVIEW_ONLY audio is a release failure; V4Flash selected attempt 3 remains distinct from empty attempt 4 request provenance",
+    "Output retains null run_id, blocked publication, no ranking, and explicit missing/unknown checks"
+  ],
+  "boundary_tests": {
+    "command": "python3 -I core/catalog/inspiration/scene-local-028/tests/test_compare.py",
+    "result": "passed",
+    "passed": 17,
+    "failed": 0,
+    "additional_inputs": "Different Chinese fact anchor, 48 kHz versus 44.1 kHz, opposite qualifier, MHz unit, 7.25-second duration and 0.01-second tolerance; no public fixture or model output used."
+  },
+  "real_history_recheck": {
+    "input": "verification/history-input.json",
+    "report": "verification/local-check.json",
+    "result": "local evidence recheck completed; not a model or Familiar run",
+    "evidence_references": 22,
+    "matching_sha256": 22,
+    "copied_private_materials": 0,
+    "both_videos": "ffprobe metadata reports H.264 1920x1080, AAC audio, 270 seconds",
+    "both_routes": "caption timeline, scene timeline, narration/caption text comparison and metadata readback completed",
+    "glm52": {
+      "checks": {"completed": 12, "failed": 1, "missing": 7, "unknown": 4},
+      "audio_publication_state": "PREVIEW_ONLY",
+      "known_attempt_seconds": 56.289,
+      "complete_attempt_total_seconds": null,
+      "independent_current_review": "unknown"
+    },
+    "v4flash": {
+      "checks": {"completed": 12, "failed": 0, "missing": 7, "unknown": 5},
+      "known_attempt_seconds": 116.901,
+      "unknown_attempt_ids": [4],
+      "selected_response_attempt": 3,
+      "later_request_attempt": 4,
+      "attempt_4_content": null,
+      "complete_attempt_total_seconds": null,
+      "independent_current_review": "unknown"
+    }
+  },
+  "integration_and_generalization": {
+    "shared_familiar_runner": "not connected",
+    "familiar_run_id": null,
+    "model_service_execution": "not performed",
+    "model_generalization_or_baseline_comparison": "not tested; local boundary tests establish checker behavior only, not model quality or skill uplift",
+    "three_entry_points": "not connected or verified"
+  },
+  "recording": {
+    "same_version_real_familiar_run": "missing",
+    "continuous_run_recording": null,
+    "gif": null,
+    "show_demo": "blocked; no synthetic or placeholder media created"
+  },
+  "blockers": [
+    "No individually approved redistribution rights and redaction review for source assets; private historical materials remain external hash-bound references.",
+    "No public-approved, fixed demo inputs or independent expected-check set; no replacement fixture was created.",
+    "No shared Familiar runner, run_id, model execution or verified Mac/web/Android entry points.",
+    "No current independent semantic fact, actual-screen, visual-boundary or audio-video-sync review; metadata and text checks do not establish these.",
+    "No same-version real Familiar run, continuous recording or authentic GIF; Show and public Run remain blocked.",
+    "Historical evidence is incomplete: GLM52 audio is PREVIEW_ONLY; V4Flash attempt 4 duration/content is unknown; render and phase timing evidence is missing."
+  ],
+  "catalog_claims": {
+    "identity_matches_frozen_name_and_id": true,
+    "run_id": null,
+    "publish_state": "blocked",
+    "fixture": null,
+    "gif": null,
+    "integration_state": "not_connected",
+    "unsupported_success_or_media_claims_found": false
+  },
+  "committed": false,
+  "pushed": false
+}

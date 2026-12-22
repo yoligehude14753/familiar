@@ -1,0 +1,77 @@
+{
+  "id": "scene-video-sales-inventory",
+  "one_job": "只读核对库存占用并给出借样判断",
+  "entrypoint": "scripts/check_inventory.py",
+  "input_schema": {
+    "source": "授权导出来源标识，不含连接凭证",
+    "snapshot_at": "带时区ISO时间；库存和占用来自同一快照",
+    "stock_basis": "必须为gross_before_reservations；on_hand是占用前毛库存，包括仍属该池的已借出单元，不是已经扣减的净可用量",
+    "reservations_complete": "必须true，覆盖订单及已借出单元的全部占用",
+    "stock": [
+      {
+        "sku": "器件ID",
+        "warehouse": "仓库ID",
+        "unit": "一致计量单位",
+        "on_hand": "非负整数毛量",
+        "protected": "非负整数保护量，不能包含reservations已列的占用"
+      }
+    ],
+    "reservations": [
+      {
+        "reservation_id": "唯一行ID",
+        "order_ref": "可回查订单或借样单",
+        "sku": "库存池同键",
+        "warehouse": "同键",
+        "unit": "同键",
+        "quantity": "非负整数",
+        "start": "带时区ISO",
+        "end": "带时区ISO且晚于start",
+        "status": "reserved/borrowed/cancelled/fulfilled"
+      }
+    ],
+    "rules": {
+      "max_age_seconds": "正整数",
+      "allowed_purposes": "非空字符串数组",
+      "max_loan_quantity": "正整数",
+      "max_loan_seconds": "正整数"
+    },
+    "request": "单申请旧格式，等价于只含一条的requests",
+    "requests": [
+      {
+        "request_id": "唯一申请ID",
+        "sku": "精确匹配",
+        "warehouse": "精确匹配",
+        "unit": "精确匹配",
+        "quantity": "正整数",
+        "purpose": "用途",
+        "start": "不早于as-of的带时区ISO",
+        "return_by": "晚于start的带时区ISO"
+      }
+    ]
+  },
+  "outputs": [
+    "result.json：snapshots(ok/stale/blocked及原因)与requests逐条判断、可用量、阻塞原因和重叠占用订单依据",
+    "Markdown报告：公式、快照状态与过期警示、逐申请判断及订单号"
+  ],
+  "acceptance": [
+    "重复占用拒绝而非静默去重",
+    "单位不匹配拒绝",
+    "过期快照不可判可借",
+    "取消/已履约不重复占用，半开时间区间边界不重叠",
+    "数量或用途/时长越界不可借"
+  ],
+  "boundaries": [
+    "不假设未来补货",
+    "区间总和保守低估可用量，不声称是峰值算法",
+    "不占库存、不改订单、不代表模组可工作"
+  ],
+  "missing_materials": [],
+  "fixture_policy": "原销售总监视频仅为场景证据，不作输入。本机没有可复用的库存/订单导出，demo使用本仓库自造去标识示例fixtures/stock-*.json（虚构公司澜川传感、虚构SKU和订单号），覆盖重叠占用、取消/履约、半开边界、过期快照、重复占用、单位不匹配、用途/数量/借期越界。",
+  "decisions": {
+    "conditionally_eligible": "条件符合，仍需业务负责人确认实时状态",
+    "not_eligible": "用途/数量/借期/可用量不满足",
+    "needs_review": "快照过期，不判可借",
+    "rejected": "单申请无效（单位/仓库不匹配、时间非法），不换算",
+    "blocked": "快照级问题（重复占用、不完整、非毛量等）整份阻塞"
+  }
+}

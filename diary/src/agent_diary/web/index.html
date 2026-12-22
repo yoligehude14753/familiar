@@ -1,0 +1,16 @@
+<!doctype html>
+<!-- agent-diary serve 自带的预览页；集成时只需引入 diary.css + diary.js 并调用 AgentDiary.mount -->
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>日记</title>
+  <link rel="stylesheet" href="/web/diary.css">
+  <style>body { margin: 0; padding: 24px 16px; background: #f2f2f7; } @media (prefers-color-scheme: dark) { body { background: #000; } }</style>
+</head>
+<body>
+  <div id="diary"></div>
+  <script src="/web/diary.js"></script>
+  <script>AgentDiary.mount(document.getElementById("diary"), { baseUrl: "/v1" });</script>
+</body>
+</html>

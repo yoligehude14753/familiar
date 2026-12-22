@@ -1,0 +1,65 @@
+{
+  "id": "scene-local-054",
+  "name": "视频节点路由评测台",
+  "method": {
+    "implemented": [
+      "冻结输入、prompt、node schema、检查表、目标时长和评估器版本",
+      "按 attempt 保留 requestedModel、resolvedModel、显式 fallback、路由依据、目录哈希、状态、缓存、HTTP、token、费用、延迟、错误和输出哈希",
+      "从目录可见、传输成功、结构化输出成功到节点合格派生四级状态",
+      "参数哈希与跨臂差异隔离，缓存命中、未知缓存、失败和取消单列",
+      "对本地证据包执行文件哈希、路径、重复键、有限 Schema 和独立 JSON Pointer 检查",
+      "拒绝 Python 风格数组索引、非法 JSON Pointer 转义、错误类型 Schema 关键字和缺失数组 items"
+    ],
+    "source_boundary": "冻结研究材料只提供方法边界和评分口径，未复制其源码、历史样本或未核实许可的材料。"
+  },
+  "tests": {
+    "command": "python3 -I -B -m unittest discover -s core/catalog/inspiration/scene-local-054/tests -v",
+    "result": "passed",
+    "tests_passed": 24,
+    "tests_failed": 0,
+    "coverage_focus": [
+      "不同嵌套输入、数组和 JSON Pointer 转义",
+      "错误输出、Schema 失败、独立检查失败",
+      "参数差异、缓存命中或未知、失败和 cancelled 200",
+      "解析型号别名、共享 resolvedModel、显式或静默 fallback",
+      "证据篡改、重复 JSON 键、路径穿越、CLI 不覆盖输出"
+    ]
+  },
+  "static_checks": {
+    "python_compile": "passed",
+    "core_skills_validate": "passed",
+    "git_diff_check": "passed"
+  },
+  "familiar": {
+    "run_id": null,
+    "runner_connected": false,
+    "model_or_provider_called": false,
+    "three_surface_submit_and_readback": false,
+    "interpretation": "没有真实 Familiar 运行、模型调用或三端结果读回；本地回放器只验证导入证据的一致性和派生规则。"
+  },
+  "generalization": {
+    "status": "local_boundary_only",
+    "verified": "算法对合成的多种嵌套结构、不同数值、不同来源列表和失败边界保持一致拒绝或派生行为。",
+    "not_verified": "没有真实视频节点、模型路由、用户素材或独立授权夹具，因此不能推断模型效果、视频质量或生产泛化。"
+  },
+  "recording": {
+    "run_recording": null,
+    "gif": null,
+    "status": "missing",
+    "reason": "没有真实 Familiar 运行可录制；不生成占位或合成 GIF。"
+  },
+  "publish_state": "blocked",
+  "blockers": [
+    "缺少经授权、去标识且可回放的固定视频节点输入和对应输出检查表。",
+    "历史方法文档、源码、canary 和第三方素材的公开再分发许可未核实，不能发布。",
+    "Familiar 市场 runner、模型或提供商路由访问以及逐 attempt 真实记录入口未接入。",
+    "Mac 内置网页、外部公开登录页和 Android 的同任务提交与结果读回未接入。",
+    "没有真实运行验收，因此 Run demo、Show demo 和同版本运行 GIF 均不可用。"
+  ],
+  "files": {
+    "runner": "core/catalog/inspiration/scene-local-054/scripts/compare_routes.py",
+    "tests": "core/catalog/inspiration/scene-local-054/tests/test_compare_routes.py",
+    "prior_local_record": "core/catalog/inspiration/scene-local-054/evidence/local-verification.json"
+  },
+  "git_commit": null
+}

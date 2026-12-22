@@ -1,0 +1,66 @@
+{
+  "derivation": "Computed by fixtures/independent_replica.py, a pure Python discrete-event replica of simple_perf.cpp written for this package. It reimplements the producer, the blocking fifo channel and the consumer, and uses the Park-Miller minimal standard generator (x = 16807 x mod 2^31-1, seed 1). That generator was confirmed to be the rand() of the macOS libc on this Mac by printing its first five values from a C program (16807, 282475249, 1622650073, 984943658, 1144108930). The replica does not link SystemC. On other platforms rand() differs, so these numbers are only valid where rand() is Park-Miller.",
+  "platform_assumption": "rand() is Park-Miller minimal standard with seed 1 and RAND_MAX 2147483647",
+  "simple_fifo_golden": "model/golden.log",
+  "simple_perf": {
+    "1": {
+      "average_depth": 1.0,
+      "max_depth": 1,
+      "num_read": 100015,
+      "total_time_ns": 18024700,
+      "transfer_time_ps": 180219.967
+    },
+    "10": {
+      "average_depth": 6.4966,
+      "max_depth": 10,
+      "num_read": 100015,
+      "total_time_ns": 12108800,
+      "transfer_time_ps": 121069.8395
+    },
+    "17": {
+      "average_depth": 10.4702,
+      "max_depth": 17,
+      "num_read": 100015,
+      "total_time_ns": 11062600,
+      "transfer_time_ps": 110609.4086
+    },
+    "18": {
+      "average_depth": 10.9964,
+      "max_depth": 18,
+      "num_read": 100015,
+      "total_time_ns": 10984000,
+      "transfer_time_ps": 109823.5265
+    },
+    "20": {
+      "average_depth": 12.0597,
+      "max_depth": 20,
+      "num_read": 100015,
+      "total_time_ns": 10862800,
+      "transfer_time_ps": 108611.7082
+    },
+    "31": {
+      "average_depth": 17.87,
+      "max_depth": 31,
+      "num_read": 100015,
+      "total_time_ns": 10508200,
+      "transfer_time_ps": 105066.2401
+    },
+    "32": {
+      "average_depth": 18.4041,
+      "max_depth": 32,
+      "num_read": 100015,
+      "total_time_ns": 10490100,
+      "transfer_time_ps": 104885.2672
+    },
+    "50": {
+      "average_depth": 27.9612,
+      "max_depth": 50,
+      "num_read": 100015,
+      "total_time_ns": 10296400,
+      "transfer_time_ps": 102948.5577
+    }
+  },
+  "question_a_min_fifo_for_110ns": 18,
+  "question_b_min_fifo_for_105ns": 32,
+  "bottleneck_answer_basis": "smallest size whose average transfer time per character is at most the target, monotonic in size over 15..39"
+}

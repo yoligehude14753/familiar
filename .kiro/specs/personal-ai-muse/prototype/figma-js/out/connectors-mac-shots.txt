@@ -1,0 +1,12 @@
+01	zh:list	296:22231
+02	zh:search	296:22340
+03	zh:nomatch	296:22428
+04	zh:loading	296:22509
+05	zh:failed	296:22586
+06	zh:empty	296:22658
+07	zh:detail:mail	296:22728
+08	zh:detail:cal	296:22812
+09	zh:detail:drive	296:22898
+10	en:list	296:22981
+11	en:detail:mail	296:23089
+12	en:detail:drive	296:23172

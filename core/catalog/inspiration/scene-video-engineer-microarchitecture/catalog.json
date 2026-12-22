@@ -1,0 +1,128 @@
+{
+  "schema_version": 1,
+  "entry": {
+    "id": "scene-video-engineer-microarchitecture",
+    "version": "1.0.0",
+    "name": "微架构可视化工作室",
+    "summary": "从真实 RTL 抽出状态机和模块连线，用仿真核对后生成结构图、逐拍动画和说明",
+    "market_category": "多模态",
+    "tags": [
+      "微架构",
+      "RTL",
+      "数据流"
+    ],
+    "icon": "workflow",
+    "skill_ref": "inspiration_scene_video_engineer_microarchitecture",
+    "source": [
+      {
+        "url": "https://github.com/YosysHQ/picorv32/tree/ef203c2b0a3fb793280f5114941416c425c5b461/picorv32.v",
+        "license": "ISC License, Copyright (C) 2015-2021 Claire Xenia Wolf, see fixtures/rtl/PICORV32-LICENSE.txt"
+      },
+      {
+        "url": "references/provenance.md",
+        "license": "MIT（本包脚本）"
+      }
+    ],
+    "publish_state": "published"
+  },
+  "prerequisites": [
+    {
+      "id": "architecture_source",
+      "type": "material",
+      "required": true,
+      "accepts": [
+        ".v",
+        ".sv",
+        ".txt"
+      ],
+      "description": "真实 RTL 源文件和许可",
+      "setup": "提供带版本的 RTL；演示使用 PicoRV32 上游 picorv32.v（ISC）"
+    },
+    {
+      "id": "verification",
+      "type": "material",
+      "required": true,
+      "accepts": [
+        ".v",
+        ".sv"
+      ],
+      "description": "项目自己的 testbench，能用 +vcd 写出波形",
+      "setup": "演示使用上游 testbench_ez.v（public domain）"
+    },
+    {
+      "id": "iverilog",
+      "type": "runtime",
+      "required": true,
+      "command": "iverilog",
+      "description": "Icarus Verilog 编译器与 vvp",
+      "setup": "安装 Icarus Verilog"
+    },
+    {
+      "id": "ffmpeg",
+      "type": "runtime",
+      "required": true,
+      "command": "ffmpeg",
+      "description": "ffmpeg，用于编码逐拍动画",
+      "setup": "安装 ffmpeg"
+    }
+  ],
+  "fixture": {
+    "id": "picorv32-cpu-state",
+    "version": "1",
+    "prompt": "附件是 PicoRV32 上游的 picorv32.v、testbench_ez.v 和许可证 PICORV32-LICENSE.txt（ISC，上游提交 ef203c2b）。请按 inspiration_scene_video_engineer_microarchitecture 技能：顶层是 testbench，被测实例是 uut，要可视化的是主控状态寄存器 cpu_state。用 extract_fsm.py 从 RTL 抽出状态和每条转移的行号并仿真核对，确认 status 为 ok 后用 render_microarch.py 生成结构图、逐拍动画和说明，把 fsm.json、fsm-diagram.png、pipeline-trace.mp4、microarch.md 放到 outputs/microarch 逐个用 artifact.publish 登记。",
+    "files": [
+      {
+        "path": "fixtures/rtl/picorv32.v",
+        "prerequisite_id": "architecture_source",
+        "source": "https://github.com/YosysHQ/picorv32/tree/ef203c2b0a3fb793280f5114941416c425c5b461/picorv32.v",
+        "license": "ISC License, Copyright (C) 2015-2021 Claire Xenia Wolf, see fixtures/rtl/PICORV32-LICENSE.txt",
+        "public": true
+      },
+      {
+        "path": "fixtures/rtl/PICORV32-LICENSE.txt",
+        "prerequisite_id": "architecture_source",
+        "source": "https://github.com/YosysHQ/picorv32/tree/ef203c2b0a3fb793280f5114941416c425c5b461/COPYING",
+        "license": "ISC License, Copyright (C) 2015-2021 Claire Xenia Wolf, see fixtures/rtl/PICORV32-LICENSE.txt",
+        "public": true
+      },
+      {
+        "path": "fixtures/rtl/testbench_ez.v",
+        "prerequisite_id": "verification",
+        "source": "https://github.com/YosysHQ/picorv32/tree/ef203c2b0a3fb793280f5114941416c425c5b461/testbench_ez.v",
+        "license": "public domain (upstream file header)",
+        "public": true
+      }
+    ],
+    "expected": [
+      "cpu_state 8 个 one-hot 状态，RTL 里 17 条状态转移，每条带赋值行号",
+      "仿真 200 拍走过 7 条转移（fetch→ld_rs1 28 次，其余各 9 次），全部能在 RTL 找到",
+      "li/addi 走 fetch→ld_rs1→exec，lw 进 ldmem，sw 进 stmem，j 只走 fetch",
+      "动画 60 帧逐帧高亮的状态与仿真 trace 一致，说明列出接口连线和未覆盖的 10 条转移"
+    ],
+    "acceptance": "审核方运行 scripts/accept.py --outputs <产物目录>：自己重抽 RTL 并重新仿真，与交付的 fsm.json 逐项比对，逐帧读动画烧入码，14 项全部 PASS",
+    "restrictions": [
+      "只用包内上游 RTL 和 testbench，不修改源文件",
+      "不对时序、面积或芯片级正确性下结论",
+      "验收由审核方另行独立运行，不要自己找或重建验收用的期望文件，也不要改 skills 目录。"
+    ],
+    "estimated_seconds": 300,
+    "cost_note": "本地 Icarus 仿真约 1 秒、渲染 60 帧几秒，费用来自模型调用"
+  },
+  "media": {
+    "gif": "media/demo.gif",
+    "poster": "media/poster.png",
+    "source_video": "media/demo.mp4",
+    "run_id": "insrun_f68fb7a4686a",
+    "recorded_at": "2026-11-05T05:52:57+00:00",
+    "recording_kind": "actual_run",
+    "public": true
+  },
+  "evidence": {
+    "run_id": "insrun_f68fb7a4686a",
+    "verified": true,
+    "license_verified": true,
+    "acceptance_result": "PASS 产物含 fsm.json、结构图、动画、说明 | 4/4\nPASS 验收自己重抽状态机并重新仿真成功\nPASS fsm.json 记录的源文件哈希就是包内 PicoRV32 RTL 与 testbench\nPASS 8 个状态及 one-hot 编码与 RTL localparam 一致 | ['exec', 'fetch', 'ld_rs1', 'ld_rs2', 'ldmem', 'shift', 'stmem', 'trap']\nPASS 状态转移 17 条，每条都带 RTL 赋值行号 | 17 条\nPASS 仿真走过的转移和次数与重新仿真一致 | {\"exec->fetch\": 9, \"fetch->ld_rs1\": 28, \"ld_rs1->exec\": 9, \"ld_rs1->ldmem\": 9, \"ld_rs1->stmem\": 9, \"ldmem->fetch\": 9, \"stmem->fetch\": 9}\nPASS 仿真里出现的每条转移都能在 RTL 找到对应赋值\nPASS 每类指令的状态序列一致（j 只走 fetch）\nPASS 逐拍 trace 与验收重新仿真完全一致 | 200 拍\nPASS 动画 60 帧，逐帧高亮的状态与仿真 trace 对上 | 60 帧，首个不符 无\nPASS 结构图是有效 PNG\nPASS 说明列出全部状态和每条转移的 RTL 行号\nPASS 说明写出 testbench 与 CPU 之间的内存接口连线\nPASS 说明写明未覆盖的范围\nSUMMARY 14/14 passed",
+    "run_record": "evidence/demo-run/receipt.json",
+    "execution": "隔离 Familiar Core（本仓库源码，模型 qwen3.8-flash-next-gyro-gyro-s 经自起 heyi 隧道），inspiration.demo.run → agent 回合 → scripts/accept.py → inspiration.demo.verify"
+  }
+}

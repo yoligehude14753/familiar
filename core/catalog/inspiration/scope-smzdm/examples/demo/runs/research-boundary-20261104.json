@@ -1,0 +1,43 @@
+{
+  "status": "blocked",
+  "research_kind": "selected_skill_research",
+  "identified_records": 2,
+  "verified_price_records": 0,
+  "price": "N/A",
+  "fixture_state": "blocked",
+  "reason": "Research metadata/search leads do not establish direct same-SKU price evidence or redistribution permission.",
+  "skill_id": "scope-smzdm",
+  "adapter_version": "1.0.0",
+  "run_id": "scope-smzdm-research-boundary-20261104",
+  "executed_at": "2026-11-03T20:47:29.490682+00:00",
+  "input": {
+    "name": "phase1-prerequisites.json",
+    "sha256": "1dcb2bbed428adc5ebc8008f4c876df406c8ae7e033e4e6bd9fa0a1222cd96b5"
+  },
+  "adapter_sha256": "47b6c84054308c88a547830586f11480ee9cef7306c36e1d2aeead479edfe33a",
+  "command": [
+    "python3",
+    "-I",
+    "scripts/compare.py",
+    "audit-materials",
+    "--input",
+    "INPUT_JSON",
+    "--run-id",
+    "scope-smzdm-research-boundary-20261104",
+    "--max-current-age-hours",
+    "24",
+    "--out",
+    "REPORT_JSON"
+  ],
+  "command_path_policy": "Template: replace INPUT_JSON and REPORT_JSON with local paths; host paths are omitted.",
+  "validation_scope": "research boundary only",
+  "artifacts": [
+    "REPORT_JSON"
+  ],
+  "familiar_verified": false,
+  "recording": null,
+  "limits": [
+    "Human review assertions are not independently proven by the adapter.",
+    "No live website collection, platform integration, or Familiar execution is verified."
+  ]
+}

@@ -1,0 +1,27 @@
+{
+  "kind": "local_algorithm_self_check",
+  "is_demo": false,
+  "is_model_measurement": false,
+  "is_familiar_run": false,
+  "familiar_run_id": null,
+  "publishable": false,
+  "sample_data": "ephemeral in-memory algorithm boundary cases only",
+  "checks": {
+    "strict_pass_count": true,
+    "fixed_denominator": true,
+    "missing_retained": true,
+    "no_familiar_run": true,
+    "blocked": true
+  },
+  "report_summary": {
+    "sample_count": 3,
+    "strict_pass_count": 1,
+    "strict_pass_rate": 0.3333333333333333,
+    "strict_denominator": 3,
+    "instruction_check_count": 5,
+    "instruction_pass_count": 3,
+    "instruction_pass_rate": 0.6,
+    "missing_response_count": 1,
+    "empty_response_count": 0
+  }
+}

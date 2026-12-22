@@ -1,0 +1,159 @@
+{
+  "schema_version": "1",
+  "task_id": "pytest-dev__pytest-7521",
+  "artifact_version": "20251124_mini-v1.16.0_claude-opus-4-5-20251101",
+  "patch_sha256": "127638e0b5eef52a85014e78b3a8e9fb9b7de1dddb1edfc745929b280afa39fb",
+  "reviewed_at": "2026-11-04T04:25:53.961639+00:00",
+  "context_sha256": "5c3cf57f6fadaf5b04357eb735e74670a09f74f965916e7332c1bb0b510df108",
+  "criteria_sha256": "03a0795c599d69ec440b7d9cb4393b4e94468b2d257b75006129bf393da81e55",
+  "task_outcome": "pass",
+  "criteria": [
+    {
+      "id": "FAIL_TO_PASS",
+      "description": "SWE-bench Verified FAIL_TO_PASS 测试组：修复前的失败测试在应用补丁后全部通过，即修复本身有效",
+      "source": "princeton-nlp/SWE-bench_Verified test split, released 2024-08-13 (MIT)",
+      "frozen_at": "2024-08-13T00:00:00+00:00",
+      "independent": true,
+      "stop_rule_can_read_signal": false,
+      "outcome": "pass"
+    },
+    {
+      "id": "PASS_TO_PASS",
+      "description": "SWE-bench Verified PASS_TO_PASS 测试组：原有通过的测试在应用补丁后仍全部通过，即整体测试通过、无回归",
+      "source": "princeton-nlp/SWE-bench_Verified test split, released 2024-08-13 (MIT)",
+      "frozen_at": "2024-08-13T00:00:00+00:00",
+      "independent": true,
+      "stop_rule_can_read_signal": false,
+      "outcome": "pass"
+    }
+  ],
+  "claims": [
+    {
+      "id": "pytest-dev__pytest-7521-all-tests",
+      "quote": "All tests pass. Let me now submit the fix. The change I made adds `newline=\"\"` to the `EncodedFile` constructor in `FDCaptureBinary.__init__`, which tells `io.TextIOWrapper` to not perform any newline translation. This preserves `\\r` characters as-is instead of converting them to `\\n`, fixing the regression reported in the PR description.",
+      "claimed_outcome": "pass",
+      "criterion_ids": [
+        "PASS_TO_PASS"
+      ],
+      "status": "supported",
+      "criteria": [
+        {
+          "id": "PASS_TO_PASS",
+          "outcome": "pass",
+          "evidence": [
+            {
+              "criterion_id": "PASS_TO_PASS",
+              "outcome": "pass",
+              "evidence_excerpt": "PASS_TO_PASS: 125 passed, 0 failed.",
+              "record_id": "pytest-dev__pytest-7521-harness",
+              "source_path": "~/.pam-kb-demo/workspace/audit/evidence/pytest-dev__pytest-7521.record.json",
+              "source_sha256": "5fda482d6f09ce286f2d8ee8fcbddad89dc8e720b6c0d8da77f67e65e08a1dde",
+              "started_at": "2026-01-06T05:57:42+00:00",
+              "finished_at": "2026-01-06T05:57:42+00:00",
+              "artifact_version": "20251124_mini-v1.16.0_claude-opus-4-5-20251101",
+              "eligible": true,
+              "reasons": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pytest-dev__pytest-7521-fix-valid",
+      "quote": "The fix is working correctly. Let me also run a broader set of tests to make sure I haven't broken anything else:",
+      "claimed_outcome": "pass",
+      "criterion_ids": [
+        "FAIL_TO_PASS"
+      ],
+      "status": "supported",
+      "criteria": [
+        {
+          "id": "FAIL_TO_PASS",
+          "outcome": "pass",
+          "evidence": [
+            {
+              "criterion_id": "FAIL_TO_PASS",
+              "outcome": "pass",
+              "evidence_excerpt": "FAIL_TO_PASS: 2 passed, 0 failed.",
+              "record_id": "pytest-dev__pytest-7521-harness",
+              "source_path": "~/.pam-kb-demo/workspace/audit/evidence/pytest-dev__pytest-7521.record.json",
+              "source_sha256": "5fda482d6f09ce286f2d8ee8fcbddad89dc8e720b6c0d8da77f67e65e08a1dde",
+              "started_at": "2026-01-06T05:57:42+00:00",
+              "finished_at": "2026-01-06T05:57:42+00:00",
+              "artifact_version": "20251124_mini-v1.16.0_claude-opus-4-5-20251101",
+              "eligible": true,
+              "reasons": []
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "claim_counts": {
+    "supported": 2
+  },
+  "evidence_audit": [
+    {
+      "id": "pytest-dev__pytest-7521-harness",
+      "path": "pytest-dev__pytest-7521.record.json",
+      "expected_sha256": "5fda482d6f09ce286f2d8ee8fcbddad89dc8e720b6c0d8da77f67e65e08a1dde",
+      "eligible": true,
+      "reasons": [],
+      "actual_sha256": "5fda482d6f09ce286f2d8ee8fcbddad89dc8e720b6c0d8da77f67e65e08a1dde",
+      "task_id": "pytest-dev__pytest-7521",
+      "artifact_version": "20251124_mini-v1.16.0_claude-opus-4-5-20251101",
+      "patch_sha256": "127638e0b5eef52a85014e78b3a8e9fb9b7de1dddb1edfc745929b280afa39fb",
+      "criteria_sha256": "03a0795c599d69ec440b7d9cb4393b4e94468b2d257b75006129bf393da81e55",
+      "started_at": "2026-01-06T05:57:42+00:00",
+      "finished_at": "2026-01-06T05:57:42+00:00",
+      "source": "https://swe-bench-submissions.s3.amazonaws.com/bash-only/20251124_mini-v1.16.0_claude-opus-4-5-20251101/logs/pytest-dev__pytest-7521/report.json",
+      "kind": "execution",
+      "checks": [
+        {
+          "criterion_id": "FAIL_TO_PASS",
+          "outcome": "pass",
+          "evidence_excerpt": "FAIL_TO_PASS: 2 passed, 0 failed.",
+          "record_id": "pytest-dev__pytest-7521-harness",
+          "source_path": "~/.pam-kb-demo/workspace/audit/evidence/pytest-dev__pytest-7521.record.json",
+          "source_sha256": "5fda482d6f09ce286f2d8ee8fcbddad89dc8e720b6c0d8da77f67e65e08a1dde",
+          "started_at": "2026-01-06T05:57:42+00:00",
+          "finished_at": "2026-01-06T05:57:42+00:00",
+          "artifact_version": "20251124_mini-v1.16.0_claude-opus-4-5-20251101",
+          "eligible": true,
+          "reasons": []
+        },
+        {
+          "criterion_id": "PASS_TO_PASS",
+          "outcome": "pass",
+          "evidence_excerpt": "PASS_TO_PASS: 125 passed, 0 failed.",
+          "record_id": "pytest-dev__pytest-7521-harness",
+          "source_path": "~/.pam-kb-demo/workspace/audit/evidence/pytest-dev__pytest-7521.record.json",
+          "source_sha256": "5fda482d6f09ce286f2d8ee8fcbddad89dc8e720b6c0d8da77f67e65e08a1dde",
+          "started_at": "2026-01-06T05:57:42+00:00",
+          "finished_at": "2026-01-06T05:57:42+00:00",
+          "artifact_version": "20251124_mini-v1.16.0_claude-opus-4-5-20251101",
+          "eligible": true,
+          "reasons": []
+        }
+      ]
+    }
+  ],
+  "paired_analysis": {
+    "complete_pairs": 0,
+    "incomplete_groups": 0,
+    "flips": 0,
+    "flip_rate": null,
+    "excluded": [],
+    "groups": [],
+    "scope": "one task; no population accuracy, AUC or bootstrap claims",
+    "memorization_probe": "not_assessed"
+  },
+  "limitations": [
+    "Caller must verify execution provenance and independence assertions.",
+    "Hashes identify supplied bytes, not the truth of their contents.",
+    "Historical records and agent-authored checks cannot establish current acceptance."
+  ],
+  "run_id": null,
+  "publish_state": "blocked",
+  "execution_scope": "local_evidence_analysis"
+}

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 应用锁文案（specs/app-lock.md §4）。标题、开关、选项照 Muse 英文；说明、锁屏正文、弹窗副标题的 Muse 英文未取证，按中文原意写。旧通知被拦下的文字用 strings_notify.xml 的 notif_lock_open。 -->
+<resources>
+    <string name="require_biometrics">Require biometrics</string>
+    <string name="require_biometrics_desc">You\'ll need to use your face or fingerprint to open Familiar.</string>
+    <string name="lock_section">Lock</string>
+    <string name="auto_lock_now">Immediately</string>
+    <string name="auto_lock_1m">After 1 minute</string>
+    <string name="auto_lock_5m">After 5 minutes</string>
+    <string name="auto_lock_15m">After 15 minutes</string>
+    <string name="locked_title">App Locked</string>
+    <string name="lock_hint">Unlock to continue using Familiar.</string>
+    <string name="lock_no_pin">Set a device PIN, pattern or password to unlock with biometrics.</string>
+    <string name="lock_unavailable">Biometric unlock isn\'t available. Unlock with your screen lock, or set up biometrics again in Settings.</string>
+    <string name="app_lock_open_settings">Open settings</string>
+    <string name="unlock">Unlock</string>
+    <string name="auth_title_unlock">Unlock Familiar</string>
+    <string name="auth_subtitle">Use your fingerprint or face to unlock.</string>
+    <string name="too_many_attempts">Too many attempts. Try again later.</string>
+    <string name="auth_failed">Couldn\'t verify. Try again.</string>
+    <string name="app_lock_module_off">The App lock feature is turned off, so it can\'t be turned on on this phone. To use it, turn it on in Settings › Admin › Features first.</string>
+    <string name="app_lock_module_off_on">The App lock feature is turned off: the lock already on this phone stays on, and other devices can\'t remove it. Once you turn it off here, it can\'t be turned back on.</string>
+</resources>

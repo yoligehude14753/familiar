@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Phone node: notification commands (node/NotificationCommands.kt) -->
+<resources>
+    <string name="nd_notif_access">Notification access</string>
+    <string name="nd_notif_need_access">Familiar doesn\'t have Notification access on this phone, so it can\'t read or act on notifications. Ask the user to turn on \"Notification access\" in Familiar Settings &gt; Permissions (it opens system settings), then try again.</string>
+</resources>

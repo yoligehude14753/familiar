@@ -1,0 +1,34 @@
+{
+  "catalog_id": "a-286",
+  "run_id": "insrun_039eaabeae6c",
+  "session_id": "ses_84ac2734ebff",
+  "status": "needs_user",
+  "error": "产物已生成，尚未按 fixture.acceptance 验收",
+  "outputs": [
+    {
+      "artifact_id": "art_fe4ca18d3c61",
+      "title": "河边菜地怎么围面积最大：原题与变式题讲解",
+      "kind": "markdown",
+      "created_at": 1793767070366,
+      "file": {
+        "name": "河边菜地怎么围面积最大-原题与变式题讲解.md",
+        "ext": "md",
+        "mime": "text/markdown",
+        "size": 9334,
+        "mtime": 1793767070149,
+        "url": "/v1/artifacts/art_fe4ca18d3c61/file",
+        "viewer": ""
+      }
+    }
+  ],
+  "elapsed_seconds": 170,
+  "recorded_at": "2026-11-04T12:38:17+0800",
+  "recording_kind": "actual_run",
+  "video": "demo.mp4",
+  "gif": "demo.gif",
+  "poster": "poster.png",
+  "source_seconds": 171.2,
+  "gif_speedup": 10.81,
+  "gif_fast_segment_s": 162.2,
+  "gif_realtime_tail_s": 9.0
+}

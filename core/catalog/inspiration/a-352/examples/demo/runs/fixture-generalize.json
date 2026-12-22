@@ -1,0 +1,224 @@
+{
+  "run_id": "a352-generalize-7d2a07b390bd439b9ee409822a548351",
+  "created_at": "2026-11-04T03:22:23.616557+00:00",
+  "fixture_set": "generalize",
+  "status": "passed",
+  "commands": [
+    {
+      "command": [
+        "-I",
+        "scripts/extract_pdf.py",
+        "--input",
+        "fixtures/generalize/2022-06-市一院体检.pdf",
+        "--report-id",
+        "sy2022",
+        "--date",
+        "2022-06-08",
+        "--out",
+        "<work>/candidates-sy2022.csv"
+      ],
+      "interpreter": "python3 -I",
+      "exit_code": 0,
+      "stdout": "pages=2 candidate_rows=10 review_status=needs_review\nExtracted text is not verified; compare every row and page against the visible source before analysis.",
+      "stderr": ""
+    },
+    {
+      "command": [
+        "-I",
+        "scripts/extract_pdf.py",
+        "--input",
+        "fixtures/generalize/2024-07-HK-clinic-lab-report.pdf",
+        "--report-id",
+        "hk2024",
+        "--date",
+        "2024-07-15",
+        "--out",
+        "<work>/candidates-hk2024.csv"
+      ],
+      "interpreter": "python3 -I",
+      "exit_code": 0,
+      "stdout": "pages=1 candidate_rows=10 review_status=needs_review\nExtracted text is not verified; compare every row and page against the visible source before analysis.",
+      "stderr": ""
+    },
+    {
+      "command": [
+        "-I",
+        "scripts/extract_pdf.py",
+        "--input",
+        "fixtures/generalize/2025-06-市一院体检.pdf",
+        "--report-id",
+        "sy2025",
+        "--date",
+        "2025-06-10",
+        "--out",
+        "<work>/candidates-sy2025.csv"
+      ],
+      "interpreter": "python3 -I",
+      "exit_code": 0,
+      "stdout": "pages=3 candidate_rows=17 review_status=needs_review\nExtracted text is not verified; compare every row and page against the visible source before analysis.",
+      "stderr": ""
+    },
+    {
+      "command": [
+        "-I",
+        "scripts/build_reviewed.py",
+        "--review",
+        "examples/demo/review/generalize-review.json",
+        "--package-root",
+        ".",
+        "--out-csv",
+        "<work>/records-confirmed.csv",
+        "--out-aliases",
+        "<work>/aliases.json"
+      ],
+      "interpreter": "python3 -I",
+      "exit_code": 0,
+      "stdout": "rows=48 confirmed=47 needs_review=1",
+      "stderr": ""
+    },
+    {
+      "command": [
+        "-I",
+        "scripts/analyze.py",
+        "--input",
+        "<work>/records-confirmed.csv",
+        "--aliases",
+        "<work>/aliases.json",
+        "--out",
+        "<work>/report.json",
+        "--questions-md",
+        "<work>/ask-doctor.md",
+        "--trend-from",
+        "2022-01-01"
+      ],
+      "interpreter": "python3 -I",
+      "exit_code": 0,
+      "stdout": "",
+      "stderr": ""
+    }
+  ],
+  "input_sha256": {
+    "fixtures/generalize/2021-03-社区化验单-拍照转文字.txt": "59c0061bb1ea154f9c593877c11674b38de4862710d231a4a1b1307f52710e02",
+    "fixtures/generalize/2022-06-市一院体检.pdf": "1a857e0e31955a35eea8c53a12acdb7b6b9ac9209178038f912b813feae7af7e",
+    "fixtures/generalize/2023-06-区中心医院App导出.csv": "8b323844ec8f82b65db58986d19d608e12049c6ccc9426bc3a44c03b68d6ccd6",
+    "fixtures/generalize/2024-07-HK-clinic-lab-report.pdf": "0343a0d6fdaf6d16fa85152f2ba0cfdde87ddad7b08eb9c03ffa7066cff75c1a",
+    "fixtures/generalize/2025-06-市一院体检.pdf": "f05c90c400ca1c90b865726bdad8f11e7f7843a68295a09971fb939672bf9ea0",
+    "fixtures/generalize/请求.md": "5ead5ed271cbf339b094cc63eac022eb3e72247686f64e604d294d9f59b49f73"
+  },
+  "review_record_sha256": {
+    "examples/demo/review/generalize-review.json": "ab82f5036850bbd1367b67113509e7fb65de0d6737ea5af11fa3700d997929a0"
+  },
+  "expected_sha256": {
+    "examples/demo/expected/generalize-truth.json": "3c47ab16c74a4f1eb37926dfc202bfe17f566ca7e5f2081eafc5bde06e3b0571"
+  },
+  "script_sha256": {
+    "scripts/extract_pdf.py": "df9dc1997928052293bd282a0c2a1c81d7ddb9b55ff5e4a51b89e80d4ed2b056",
+    "scripts/build_reviewed.py": "ce5103ce603e1dc22248295e648eb36934d706880881d9213e5bbf801a6550c6",
+    "scripts/analyze.py": "93c121f3f833a8a2941218ebd20087c55c5fd45d3e96e589565c6e71b37eacfe",
+    "scripts/run_fixture_check.py": "7a76b2bdd393e8e9055842a758cf323a9e319b391e7a8749d373869235b50bfa"
+  },
+  "outputs": {
+    "records_csv_sha256": "13009e337b48a40b43461752ffe498a632fb676af61cc0be5fbedd1523bddd5f",
+    "report_json_sha256": "4ca06de7e6a5179439ff08cffd1c21b88ddfe108ff47c170b11e41167b92afbe",
+    "ask_doctor_md_sha256": "b5949b2aa81dc5ccd957737d32187cb4889466090602b68ab9ee85109613b190"
+  },
+  "output_summary": {
+    "status": "needs_review",
+    "record_count": 48,
+    "numeric_count": 47,
+    "needs_review": [
+      "cd2021 尿酸 3OO"
+    ],
+    "above_or_below_report_range": [
+      "2021-03-12 LDL-C 3.6 mmol/L (<3.37)",
+      "2021-03-12 总胆固醇 5.6 mmol/L (<5.20)",
+      "2021-03-12 甘油三酯 1.9 mmol/L (0.45-1.70)",
+      "2022-06-08 LDL-C 3.50 mmol/L (<3.37)",
+      "2022-06-08 eGFR 88 mL/min/1.73m² (≥90)",
+      "2022-06-08 总胆固醇 5.40 mmol/L (2.80-5.17)",
+      "2022-06-08 甘油三酯 1.75 mmol/L (0.56-1.70)",
+      "2023-06-21 eGFR 84 mL/min/1.73m2 (>90)",
+      "2023-06-21 甘油三酯 2.10 mmol/L (0.40--1.88)",
+      "2023-06-21 空腹血糖 6.30 mmol/L (3.90--6.10)",
+      "2023-06-21 糖化血红蛋白 6.1 % (4.0--6.0)",
+      "2024-07-15 TSH 4.10 mIU/L (0.40-4.00)",
+      "2024-07-15 甘油三酯 168 mg/dL (<150)",
+      "2024-07-15 空腹血糖 117 mg/dL (70-99)",
+      "2024-07-15 糖化血红蛋白 45 mmol/mol (<39)",
+      "2024-07-15 血红蛋白 11.6 g/dL (12.0-15.5)",
+      "2025-06-10 TSH 4.90 mIU/L (0.27-4.20)",
+      "2025-06-10 eGFR 76 mL/min/1.73m² (≥90)",
+      "2025-06-10 甘油三酯 1.82 mmol/L (0.56-1.70)",
+      "2025-06-10 空腹血糖 6.6 mmol/L (3.9-6.1)",
+      "2025-06-10 糖化血红蛋白 6.4 % (4.0-6.0)",
+      "2025-06-10 肌酐 74 μmol/L (41-73)",
+      "2025-06-10 血红蛋白 112 g/L (115-150)"
+    ],
+    "trends": [
+      "LDL-C [mmol/L] observed_decrease: 3.50,3.30,3.05",
+      "TSH [mIU/L] observed_increase: 2.80,4.10,4.90",
+      "eGFR [mL/min/1.73m²] observed_decrease: 88,76",
+      "尿酸 [μmol/L] observed_increase: 318,345,352",
+      "总胆固醇 [mmol/L] observed_decrease: 5.40,5.20,4.86",
+      "甘油三酯 [mmol/L] mixed: 1.75,2.10,1.82",
+      "空腹血糖 [mmol/L] observed_increase: 6.0,6.30,6.6",
+      "糖化血红蛋白 [%] observed_increase: 6.0,6.1,6.4",
+      "肌酐 [μmol/L] observed_increase: 64,74",
+      "血红蛋白 [g/L] observed_decrease: 125,121,112"
+    ],
+    "question_count": 34
+  },
+  "independent_checks": [
+    {
+      "check": "report.record_count 等于已核对CSV行数",
+      "passed": true,
+      "detail": "48"
+    },
+    {
+      "check": "每条记录数值与单位在原文对应行可见",
+      "passed": true,
+      "detail": "48/48"
+    },
+    {
+      "check": "泛化组48条记录与真值逐项对应（同单位年份数值相等，未查不补）",
+      "passed": true,
+      "detail": "48/48"
+    },
+    {
+      "check": "2021 尿酸 3OO 保留原文、未计数、待核对",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "2024 港诊所 mg/dL、g/dL、mmol/mol 原样保留未换算",
+      "passed": true,
+      "detail": "g/dL,mIU/L,mL/min/1.73m2,mg/dL,mmol/mol"
+    },
+    {
+      "check": "超出当年报告范围项目与真值一致（3OO 不判定）",
+      "passed": true,
+      "detail": "{\"2021\": [\"LDL-C\", \"总胆固醇\", \"甘油三酯\"], \"2022\": [\"LDL-C\", \"eGFR\", \"总胆固醇\", \"甘油三酯\"], \"2023\": [\"eGFR\", \"甘油三酯\", \"空腹血糖\", \"糖化血红蛋白\"], \"2024\": [\"TSH\", \"甘油三酯\", \"空腹血糖\", \"糖化血红蛋白\", \"血红蛋白\"], \"2025\": [\"TSH\", \"eGFR\", \"甘油三酯\", \"空腹血糖\", \"糖化血红蛋白\", \"肌酐\", \"血红蛋白\"]}"
+    },
+    {
+      "check": "单位/方法不一致的指标列为待核对问题",
+      "passed": true,
+      "detail": "10"
+    },
+    {
+      "check": "同单位方向重算与产出一致",
+      "passed": true,
+      "detail": "8 组"
+    },
+    {
+      "check": "ask-doctor.md 不含诊断/用药措辞",
+      "passed": true,
+      "detail": ""
+    }
+  ],
+  "familiar_verified": false,
+  "recording": null,
+  "limitations": [
+    "本地适配器链与独立核对，不是 Familiar 实跑，也无录屏。",
+    "复核记录由人对照原文写成，脚本只证明其与原文行一致。"
+  ]
+}

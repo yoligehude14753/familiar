@@ -1,0 +1,200 @@
+schema = 1
+id = "open"
+description = "开源 / 自部署：不带官方入口、口令与更新源；标识沿用原 zh/en 变体（包名 B9 再换）。"
+
+# 入口与口令：open 档恒空（不带官方入口）；官方档与 internal 写 @inject:<键>，由私有覆盖层提供。
+[network]
+site_url = ""
+relay_url = ""
+relay_backup_urls = ""
+share_relay_url = ""
+free_compute_relay_url = ""
+dist_urls = ""
+inspiration_url = ""
+mcp_catalog_url = ""
+update_sites = ""
+bootstrap = ""
+relay_join_token = ""
+report_upload_url = ""
+
+# ---- macOS ----
+[mac.zh]
+app_name = "Familiar"
+bundle_id = "dev.yoli.pam.mac"
+locale = "zh"
+data_dir = ".pam-solo"
+launchd_label = "uk.yoliyoli.pam-solo"
+port = 18820
+url_scheme = "familiar"
+support_dir = "Familiar"
+ota_channel = "zh"
+
+[mac.en]
+app_name = "Familiar Global"
+bundle_id = "dev.yoli.pam.mac.global"
+locale = "en"
+data_dir = ".pam-solo"
+launchd_label = "uk.yoliyoli.pam-solo"
+port = 18820
+url_scheme = "familiar"
+support_dir = "Familiar"
+ota_channel = "en"
+
+# ---- Android ----
+[android]
+base_app_id = "dev.yoli.pam"
+
+[android.cn]
+app_id = "dev.yoli.pam"
+label = "Familiar"
+url_scheme = "familiar"
+site_host = ""
+ota_channel = "cn"
+
+[android.global]
+app_id = "dev.yoli.pam.global"
+label = "Familiar Global"
+url_scheme = "familiar"
+site_host = ""
+ota_channel = "global"
+
+# ---- Windows ----
+[windows.zh]
+product_name = "Familiar"
+exe_name = "Familiar"
+app_id = "com.yoliyoli.familiar"
+nsis_guid = "dc5d7196-f2ac-551f-bc6f-40d72c4e3154"
+installer = "Familiar-Setup"
+data_dir = ".pam-solo"
+port = 18820
+url_scheme = "familiar"
+updater_dir = "familiar-windows-updater"
+ota_channel = "zh"
+
+[windows.en]
+product_name = "Familiar"
+exe_name = "Familiar"
+app_id = "com.yoliyoli.familiar"
+nsis_guid = "dc5d7196-f2ac-551f-bc6f-40d72c4e3154"
+installer = "Familiar-Setup"
+data_dir = ".pam-solo"
+port = 18820
+url_scheme = "familiar"
+updater_dir = "familiar-windows-updater"
+ota_channel = "en"
+
+# ---- 新装默认值（B10 / B36；Q5 Q7 Q8 Q11）----
+# apply 语义：只对「新装」生效（seed）；升级用户由各端的一次性迁移把旧的隐含默认固化为显式值（policy_version 记录），不静默改档。
+[defaults]
+policy_version = 1
+
+# 本机能力三档：ask = 首次使用时问（可选「始终允许」）；allow；deny。mode 是总口径，下面两张表只写与 mode 不同的项。
+[defaults.permissions]
+mode = "ask"
+
+[defaults.permissions.android]
+# Android 18 组全部继承 mode=ask：没有电量、闹钟这类「极不敏感」的组进三档（电量与闹钟是数据源 / 无需授权的工具，不在此表）。
+
+[defaults.permissions.mac]
+# 极不敏感：只写剪贴板（Q5）。读剪贴板可能带出密码，位置是个人数据，仍问。
+clipboard_write = "allow"
+
+# 数据源（Q8）：全部默认关，首次连接时逐源选择（让用户选导入哪些，或全部）；ask 的含义是「启用时问一次、可撤销」。
+[defaults.sources]
+read = false
+
+# 读其他 AI 工具会话（Q11 / D5）：模块新装默认开——只读扫描（读各家会话文件、形成「工具链」观察），不改任何工具的配置；
+# 往 .claude / .codex / .cursor 里装会话结束回调（hooks）是另一件事，恒默认不装，要用户在设置里明说。
+[defaults.agent_ingest]
+enabled = true
+
+# 认证（Q10）：新装默认不免口令，首次必须设口令或用配对码 / 加入链接；升级用户的旧 config.toml 没有这一项，读成旧行为（true）。
+[defaults.auth]
+auto_login = false
+
+# 中继（D-AUTH-05）：个人档新装一律默认自动连中继（首启一屏明示、可一键关）——加入链接要能在家门外的手机上打开。
+# 治理变体（internal 的 mac.gov / windows.gov）不在这里开：它们各自写死 false（macos/scripts/test_variant.sh、windows/test/variant.test.mjs 守这条）。
+[defaults.gateway]
+relay_auto = true
+
+# 本机 / 局域网推理引擎自动发现与登记（D-PRO-02）：保持默认开。
+[defaults.engines]
+autosetup = true
+
+# 动态页（M14）：新装默认不收集机器状态作为动态素材。
+[defaults.feed]
+include_machine_status = false
+
+# 模块：只写与注册表默认不同、或需要把产品决定写明的项。日记定时生成默认关、开启时由用户在设置里明确打开（D-PRO-31）；
+# 人物关系页（第三方人物建档）默认关，用户启用 people 功能后才建（D-PRO-29）。
+[defaults.modules]
+diaries = false
+relationships = false
+computer_use = false
+im_patrol = false
+
+# 策略类新装默认：写成新数据目录的 design/policies/<领域>.toml（键必须真实存在于包内同名策略文件，compile.py 逐项核对类型）。
+# 主动消息（Q12）：总开关与各来源 / 类别 / 晨间汇总保持开，由软预算克制；来源背后的数据源默认关（Q8），所以新装一条都不会先来。
+# 每日两问（Q16 例外）：读的是他和 Familiar 自己的对话，保持开。
+[defaults.policies.proactive]
+enabled = true
+
+[defaults.policies.proactive.categories]
+coldstart = true
+
+[defaults.policies.proactive.morning]
+enabled = true
+
+[defaults.policies.proactive.sources]
+message = true
+order = true
+file = true
+photo = true
+calendar = true
+outside = true
+
+[defaults.policies.proactive.budget]
+level = "normal"
+
+[defaults.policies.proactive.budget.tiers]
+few = 3
+normal = 6
+many = 12
+
+[defaults.policies.proactive.heartbeat]
+max_searches = 0
+
+[defaults.policies.proactive.triggers]
+event_classes = ["message", "order"]
+material_kinds = ["file", "mail", "document", "bookmark", "photo", "image", "audio", "video"]
+
+[defaults.policies.proactive.triggers.kinds]
+background = false
+feed = false
+
+# 手机自学习（M09，D-PRO-30）：任务经过不再默认送模型起草 App 知识补充并落盘；用户在设置里打开。
+[defaults.policies.tools.phone_knowledge]
+learn = false
+
+# 读其他 AI 工具会话的整条链路（Q11 / D5）：功能总开关上面已默认开（只读扫描）；这里是把读到的会话拉成目标 / 跟上他正在做的事，
+# 属对外推理与落库，仍默认关，用户主动开启 agent_ingest 后再开这两项。
+[defaults.policies.features]
+history = false
+
+[defaults.policies.goals.history]
+pull = false
+
+# 夜间学习（M-02）：拿画像里的话题去联网检索，属对外发送，新装默认关，用户在设置里打开。
+[defaults.policies.self_improvement.studying]
+topics_enabled = false
+
+# 动态（D-PRO-04）：自动生成保持开、受软预算约束；首屏不再替他开写第一期（F-02）；做好的结果同步到动态保持开（F-06，内容不外发）。
+[defaults.policies.feed.first_screen]
+auto_start = false
+
+[defaults.policies.output.feed]
+sync = true
+
+# Core 安装与自更新渠道；空串表示不提供独立 Core 更新。
+[core]
+ota_channel = "src"

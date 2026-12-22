@@ -1,0 +1,47 @@
+{
+  "built_at": "2026-12-12T23:50:53+08:00",
+  "checkpoint_id": "ck_0001",
+  "external_actions": [],
+  "id": "ck_0001",
+  "inputs": [
+    {
+      "bytes": 395,
+      "path": "底稿/规模测算_2026.csv",
+      "present": true,
+      "sha": "919fbdec3516e7d1b4fdf6c848f6c147da0183bcf39adc3f2de0c3e9e92b574d",
+      "sha256": "919fbdec3516e7d1b4fdf6c848f6c147da0183bcf39adc3f2de0c3e9e92b574d"
+    },
+    {
+      "bytes": 145,
+      "path": "底稿/竞品份额_2026.csv",
+      "present": true,
+      "sha": "88826d7502495a4fb41e987ef9a3547ffabb7b1aac2a819c6a3174bddcbe2cec",
+      "sha256": "88826d7502495a4fb41e987ef9a3547ffabb7b1aac2a819c6a3174bddcbe2cec"
+    },
+    {
+      "bytes": 459,
+      "path": "底稿/政策汇编_2025_2026.md",
+      "present": true,
+      "sha": "170f382eb0d2252832bac92400a4ff5ffac43165dcd852abeab9625c410b6ea5",
+      "sha256": "170f382eb0d2252832bac92400a4ff5ffac43165dcd852abeab9625c410b6ea5"
+    },
+    {
+      "bytes": 697,
+      "path": "参考/行研写作规范.md",
+      "present": true,
+      "sha": "977d12240a6fbe8a58003c4c5fa414a7943a1336c4d3302f6b0c7f81d455429b",
+      "sha256": "977d12240a6fbe8a58003c4c5fa414a7943a1336c4d3302f6b0c7f81d455429b"
+    }
+  ],
+  "it_id": "it_0001",
+  "model": {
+    "id": "m_default",
+    "profile": "default"
+  },
+  "prompt": "写 2026 低空经济行研初稿，数字只能用底稿里的，每个数字后面跟引用标号",
+  "session_id": "sess_pass3_01",
+  "tools_allowed": [
+    "file.read",
+    "file.write"
+  ]
+}

@@ -1,0 +1,99 @@
+{
+  "schema_version": 1,
+  "entry": {
+    "id": "b-034",
+    "version": "1.0.0",
+    "name": "演出摄影预演室",
+    "summary": "用同一条时间轴排演人物行动、道具交接、声音和机位，逐帧验收连续播放和声画同步",
+    "market_category": "多模态",
+    "tags": [
+      "场景预演",
+      "摄影机位"
+    ],
+    "icon": "clapperboard",
+    "skill_ref": "inspiration_b_034",
+    "source": [
+      {
+        "url": "references/provenance.md",
+        "license": "MIT（本仓库示例数据与包内脚本）"
+      }
+    ],
+    "publish_state": "published"
+  },
+  "prerequisites": [
+    {
+      "id": "scene_spec",
+      "type": "material",
+      "required": true,
+      "accepts": [
+        ".md",
+        ".txt",
+        ".json"
+      ],
+      "description": "单场说明：空间尺寸、人物行动和时间、道具交接、同步声音、机位与剪辑表",
+      "setup": "写清每个关键动作的时间和位置；演示使用 fixtures/demo/brief.md"
+    },
+    {
+      "id": "python",
+      "type": "runtime",
+      "required": true,
+      "command": "python3",
+      "description": "Python 3 与 Pillow（Familiar Core 虚拟环境自带，经 PAM_PYTHON 调用）",
+      "setup": "Familiar Core 自带，无需安装"
+    },
+    {
+      "id": "ffmpeg",
+      "type": "runtime",
+      "required": true,
+      "command": "ffmpeg",
+      "description": "ffmpeg/ffprobe，用于编码和逐帧解码检查",
+      "setup": "安装 ffmpeg"
+    }
+  ],
+  "fixture": {
+    "id": "b-034-parcel-handoff",
+    "version": "1",
+    "prompt": "附件 brief.md 是一段快递交接的单场预演说明（本包自制虚构场景）。请按 inspiration_b_034 技能：把说明逐项写成 scene.json，用 previs.py 渲染连续排演视频和按剪辑表切好的预演剪辑，再用 check_playback.py 对两段视频分别做连续播放验收（逐帧号、机位切点、道具跨帧跨机位连续、声画对齐）。全部通过后把 scene.json、rehearsal.mp4、edit.mp4、两份检查报告和 previs-report.md 放到 outputs/b034，逐个用 artifact.publish 登记。",
+    "files": [
+      {
+        "path": "fixtures/demo/brief.md",
+        "prerequisite_id": "scene_spec",
+        "source": "本包自写虚构场景说明，见 references/provenance.md",
+        "license": "MIT（本仓库示例数据与包内脚本）",
+        "public": true
+      }
+    ],
+    "expected": [
+      "rehearsal.mp4 与 edit.mp4 各 108 帧 24 fps，带声轨，没有丢帧或重复帧",
+      "edit.mp4 在第 42、66 帧切机位（wide→close→wide），道具在切点前后位置连续",
+      "四个声音起音在 1.0、2.0、2.5、3.25 秒，接住和放下的画面时刻与声音偏差不超过一帧",
+      "scene.json 可重开并重新渲染出同样合格的剪辑，说明分四节并列出手指、面部、口型未验证"
+    ],
+    "acceptance": "审核方运行 scripts/accept.py --outputs <产物目录>：按包内期望重新逐帧检查两段视频、重渲染 scene.json、核对说明各节，11 项全部 PASS",
+    "restrictions": [
+      "只做 2D 代理几何预演，不是最终美术",
+      "声音是临时合成声，不是真人对白",
+      "不调用 Blender 或远端渲染",
+      "验收由审核方另行独立运行，不要自己找或重建验收用的期望文件，也不要改 skills 目录。"
+    ],
+    "estimated_seconds": 600,
+    "cost_note": "本机渲染 216 帧小画幅和逐帧检查约 10 秒，费用来自模型把说明写成 scene.json 的调用"
+  },
+  "media": {
+    "gif": "media/demo.gif",
+    "poster": "media/poster.png",
+    "source_video": "media/demo.mp4",
+    "run_id": "insrun_70965775fa40",
+    "recorded_at": "2026-11-05T05:50:41+00:00",
+    "recording_kind": "actual_run",
+    "public": true
+  },
+  "evidence": {
+    "run_id": "insrun_70965775fa40",
+    "verified": true,
+    "license_verified": true,
+    "acceptance_result": "PASS 产物含场景源、排演视频、剪辑、两份播放检查和说明 | 6/6\nPASS rehearsal.mp4 连续播放验收（逐帧号、机位切点、道具连续、声画对齐） | 声画偏差 {'contact': 0.0, 'placed': 0.0}\nPASS edit.mp4 连续播放验收（逐帧号、机位切点、道具连续、声画对齐） | 声画偏差 {'contact': 0.0, 'placed': 0.0}\nPASS 剪辑在第 42、66 帧切机位，与剪辑表一致 | [42, 66]\nPASS rehearsal-check.json 是本次运行写出的通过记录\nPASS edit-check.json 是本次运行写出的通过记录\nPASS scene.json 的声音时点与说明一致 | [{\"kind\": \"voice\", \"t\": 1.0}, {\"kind\": \"contact\", \"t\": 2.0}, {\"kind\": \"voice\", \"t\": 2.5}, {\"kind\": \"thud\", \"t\": 3.25}]\nPASS 纸箱持有顺序：小周→两人→老陈→桌上\nPASS 交付的 scene.json 可重开并重新渲染出同样合格的剪辑 | {\"status\": \"ok\", \"frames\": 108, \"fps\": 24, \"outputs\": [\"rehearsal.mp4\", \"edit.mp4\", \"timeline.json\"], \"cuts\": [1.75, 2.75]}\nPASS 说明分开报告排演可读性、摄影方案、生成服从性、后期可用性\nPASS 说明写明手指、面部、口型或真实对白未验证\nSUMMARY 11/11 passed",
+    "run_record": "evidence/demo-run/receipt.json",
+    "execution": "隔离 Familiar Core（本仓库源码，模型 qwen3.8-flash-next-gyro-gyro-s 经自起 heyi 隧道），inspiration.demo.run → agent 回合 → scripts/accept.py → inspiration.demo.verify"
+  }
+}

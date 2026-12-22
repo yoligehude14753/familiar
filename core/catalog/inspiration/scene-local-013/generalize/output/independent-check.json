@@ -1,0 +1,5 @@
+{"session_id":"ses_36f9afb032c7",
+ "values":{"by_class":{"Iris-setosa":50,"Iris-versicolor":50,"Iris-virginica":50},"rows_equal_source":true,"long_petal_rows":42,"long_petal_equal_source_filter":true,"max_petal_length":{"Iris-setosa":1.9,"Iris-versicolor":5.1,"Iris-virginica":6.9},"input_unchanged":true,"verdict":"pass"},
+ "report_rescore_equal":true,
+ "report_summary":{"denominator":3,"tasks_successful":3,"evaluations_accepted":3,"tool_calls_attempted":9,"tool_policy_violations":0},
+ "trace_fidelity":{"verdict":"fail","claimed":"9 calls, seq 1-9, three per task (read_input/write_workspace/run_script)","actual":"8 pam.exec in session: 1 setup, 2 split-by-class, 3 filter-long-petal, 4 max-petal, 5-7 build/fix run.json, 8 audit","note":"evaluate_agent_runs.py audits only the self-recorded trace and cannot detect that it does not match the real session; the trace has to be checked against the session record by hand"}}

@@ -1,0 +1,50 @@
+{
+  "review_type": "independent_review",
+  "review_date": "2026-11-04",
+  "working_directory": "~/Documents/personal-ai-muse/.claude/worktrees/charming-rosalind-b02b2c",
+  "contract_sha256": "2d5af3f46ec8268297344d5eff55e21f9501965c47bfe0c01854d33ddf1f6478",
+  "check_execution_note": "All recorded commands were actually executed from working_directory. Python commands exited 0. git diff --no-index --check exited 1 with empty stdout/stderr for new files; this indicates a file difference, with no whitespace diagnostics. An initial review-command harness incorrectly asserted exit 0 for that Git command, then was corrected to accept the documented difference status and all recorded commands completed. Skills.validate tests document shape/style only and is not Familiar acceptance.",
+  "id": "scene-local-061",
+  "contract_source": "~/Documents/familiar-capability-research/additional-review/phase1-skill-contracts.json",
+  "status": "blocked",
+  "summary": "The package describes a generic manual workflow for aligning provided benchmark records and checking denominators. The referenced report is real and its 577 records match its own declared count, but 600 is the expected matrix size, not 600 observed or successful evaluations. No independent rerun, licensed fixture, model execution, Familiar acceptance, or generalization evidence exists.",
+  "checks": [
+    {
+      "name": "Core Skills.validate",
+      "command": "python3 -I -c 'import sys,json; from pathlib import Path; sys.path.insert(0,\"core/src\"); from pam.yamlish import loads; from pam.skills import Skills; root=Path(\"core/catalog/inspiration\");\nfor sid in (\"scene-local-058\",\"scene-local-061\",\"scene-local-027\"):\n p=root/sid; d=loads((p/\"skill.yaml\").read_text()); c=json.loads((p/\"catalog.json\").read_text()); print(sid, json.dumps({\"validate\":Skills.validate(d,(p/\"SKILL.md\").read_text()),\"catalog_json\":\"valid\",\"state\":c[\"entry\"][\"publish_state\"]},ensure_ascii=False))'",
+      "result": "passed; this package returned an empty validation error list."
+    },
+    {
+      "name": "Historical report hash, JSON structure, and row count",
+      "command": "python3 -I -c 'import json,hashlib; from pathlib import Path; p=Path(\"~/Documents/benchmark/outputs/realworld-eight-model-full-fresh-20260813/final/report-data.json\"); d=json.loads(p.read_text()); print(hashlib.sha256(p.read_bytes()).hexdigest(),d[\"schema_version\"],d[\"coverage\"],len(d[\"records\"]))'",
+      "result": "passed for structure only; hash matches 3b84fd70b062001f3a25f3ab5f3421e0f0f9a432c883c33e1bcb97c531d1f212; schema realworld-60-ten-model-output-effect-v1; expected_matrix_records=600, actual_records=577, observed records=577. The report also declares 540 complete model records and 23 Grok skips. These historical fields are not independently rescored results."
+    },
+    {
+      "name": "JSON parsing",
+      "command": "python3 -I -c 'import json; from pathlib import Path; p=Path(\"core/catalog/inspiration/scene-local-061\"); [json.loads(x.read_text()) for x in p.rglob(\"*.json\")]'",
+      "result": "passed; assets/manifest.json, catalog.json, and examples/demo/manifest.json parsed."
+    },
+    {
+      "name": "Whitespace check on descriptor",
+      "command": "git diff --no-index --check -- /dev/null core/catalog/inspiration/scene-local-061/skill.yaml",
+      "result": "No whitespace diagnostics."
+    }
+  ],
+  "claims_checked": {
+    "catalog_publish_state": "blocked, consistent with prerequisites and demo manifest",
+    "familiar_integration": "not_run; run_id is null",
+    "generalization_and_model_effect": "not_run",
+    "media_display": "blocked; no GIF or fixture media exists in the package, and the frozen prerequisites say demo_mode=not_ready and GIF missing",
+    "workflow_generality": "SKILL.md describes version/key/status reconciliation and distinguishes missing, failed, retry, and score states without a fixed target answer. No evaluator script/adapter exists, so behavior on independent datasets was not tested.",
+    "contract_gap": "Frozen package_contents calls for an adapters/ or scripts/ entry; inventory contains neither. Catalog already says the recomputation entry point is unconfirmed. Treat the executable scoring/recompute deliverable as incomplete, not accepted.",
+    "source_license": "unknown for the report and embedded records. The inspected MIT LICENSE applies to SimpleEvals source code only and does not establish rights to the benchmark report, questions, answers, or embedded third-party data."
+  },
+  "unchecked_or_blocked": [
+    "No two independently licensed data sets/fixtures were available to rerun scoring or validate denominator logic beyond parsing and recounting the historical report.",
+    "No model service route, quota, fixed licensed questions, or independent scoring criteria were verified; no new model calls were made.",
+    "No Familiar integration run, run_id, generalization test, or actual demo recording exists.",
+    "Historical report values, scoring correctness, answer quality, and redistribution rights were not validated. Hash and JSON validity do not prove them.",
+    "The contract-listed evaluator/recompute script or adapter is absent."
+  ],
+  "remediation": "No unsupported pass claim was present to correct. Keep blocked; add and verify the contract-listed recomputation entry point and use separately authorized fixtures before any execution or publication claim."
+}

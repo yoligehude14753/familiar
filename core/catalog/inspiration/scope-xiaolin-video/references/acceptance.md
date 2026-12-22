@@ -1,0 +1,3 @@
+# Acceptance
+
+A reviewer checks that every number in the script appears in the dated fact list, each source is independently traceable, chart labels match the source data, captions match narration, presenter audio and mouth movement align, and the project can be reopened and edited. The rendered video must be inspected continuously with sound. A generated timeline is not a rendered or accepted video. Print provenance and permission for code, templates, fonts, footage, voice and images separately. Do not infer likeness consent from public availability.

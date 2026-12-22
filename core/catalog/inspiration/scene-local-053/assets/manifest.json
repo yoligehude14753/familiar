@@ -1,0 +1,40 @@
+{
+  "id": "scene-local-053",
+  "public_assets": [],
+  "source_records": [
+    {
+      "source": "~/Documents/h3/artifacts/h3-speed-post-20260909/run-01/run-01-measured-summary.json",
+      "role": "historical_video_method_reference",
+      "permission": "unknown",
+      "copy_status": "not_copied",
+      "reuse_scope": "Warmup/measurement separation, fixed experimental conditions, per-attempt status, and separate timing stages only.",
+      "public_state": "blocked_pending_rights_review"
+    },
+    {
+      "source": "~/Documents/h3/production/live360/benchmark_h3_grid.py",
+      "role": "adjacent_video_execution_method_reference",
+      "permission": "unknown",
+      "copy_status": "not_copied",
+      "reuse_scope": "Worker readiness and terminal-history timing as adjacent video-only methods, not token metrics.",
+      "public_state": "blocked_pending_rights_review"
+    }
+  ],
+  "authored_assets": [
+    {
+      "path": "references/work-contract.md",
+      "permission": "authored_here_from_frozen_method_summary",
+      "public_state": "pending_review"
+    },
+    {
+      "path": "scripts/benchmark_h3.py",
+      "permission": "authored_here",
+      "public_state": "pending_review"
+    },
+    {
+      "path": "tests/test_benchmark_h3.py",
+      "permission": "authored_here",
+      "public_state": "not_a_demo_fixture"
+    }
+  ],
+  "policy": "Public visibility does not establish redistribution permission. Unknown-licensed source data, prompts, media, and logs are not copied or published."
+}

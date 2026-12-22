@@ -1,0 +1,32 @@
+{
+ "schema": "rtl-observation.v1",
+ "fixture_id": "verilog-eval-prob085-shift4",
+ "fixture_revision": "r1",
+ "dut_revision": "f3a2f5de85af",
+ "cycles": [
+  {"cycle": 0, "outputs": {"q": 0}},
+  {"cycle": 1, "outputs": {"q": 0}},
+  {"cycle": 2, "outputs": {"q": 7}},
+  {"cycle": 3, "outputs": {"q": 7}},
+  {"cycle": 4, "outputs": {"q": 14}},
+  {"cycle": 5, "outputs": {"q": 0}},
+  {"cycle": 6, "outputs": {"q": 0}},
+  {"cycle": 7, "outputs": {"q": 7}},
+  {"cycle": 8, "outputs": {"q": 7}},
+  {"cycle": 9, "outputs": {"q": 3}},
+  {"cycle": 10, "outputs": {"q": 1}},
+  {"cycle": 11, "outputs": {"q": 1}},
+  {"cycle": 12, "outputs": {"q": 1}},
+  {"cycle": 13, "outputs": {"q": 13}},
+  {"cycle": 14, "outputs": {"q": 13}},
+  {"cycle": 15, "outputs": {"q": 7}},
+  {"cycle": 16, "outputs": {"q": 3}},
+  {"cycle": 17, "outputs": {"q": 15}},
+  {"cycle": 18, "outputs": {"q": 5}},
+  {"cycle": 19, "outputs": {"q": 2}},
+  {"cycle": 20, "outputs": {"q": 2}},
+  {"cycle": 21, "outputs": {"q": 4}},
+  {"cycle": 22, "outputs": {"q": 4}},
+  {"cycle": 23, "outputs": {"q": 8}}
+ ]
+}

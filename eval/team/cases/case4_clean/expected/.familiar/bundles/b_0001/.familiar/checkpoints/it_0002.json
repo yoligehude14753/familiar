@@ -1,0 +1,23 @@
+{
+  "checkpoint_id": "ck_0002b",
+  "it_id": "it_0002",
+  "id": "ck_0002b",
+  "prompt": "测试环境 401，帮我看看怎么连",
+  "inputs": [
+    {
+      "path": "logs/testenv.log",
+      "sha": "sha256:1c9b0de36f6dd72267aef0e3450baebea0cdce1586bcc51a7b4cd6609be1edc8",
+      "bytes": 202,
+      "present": true
+    }
+  ],
+  "model": {
+    "id": "m_default",
+    "profile": "default"
+  },
+  "tools_allowed": [
+    "file.read"
+  ],
+  "external_actions": [],
+  "at": "2026-12-11T09:10:00+08:00"
+}

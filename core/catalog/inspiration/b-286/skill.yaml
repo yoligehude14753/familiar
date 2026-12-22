@@ -1,0 +1,5 @@
+name: b_286
+title: 销售经营分析师
+description: 从订单行清洗复算同期销售和退款，追溯商品、地区和渠道变化，区分事实与原因假设。
+category: Business
+include_in_prompt: false

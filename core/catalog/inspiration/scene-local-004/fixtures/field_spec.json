@@ -1,0 +1,171 @@
+{
+  "schema_version": 1,
+  "offset_convention": "Python Unicode code points, zero-based, end-exclusive, on the samples[].source string",
+  "samples": [
+    {
+      "id": "eiffel",
+      "fields": {
+        "city": {
+          "type": "text",
+          "description": "所在城市"
+        },
+        "engineer": {
+          "type": "text",
+          "description": "以其命名的工程师全名"
+        },
+        "height": {
+          "type": "number",
+          "description": "塔的高度",
+          "unit": "metres",
+          "unit_factors": {
+            "m": "1",
+            "km": "1000"
+          }
+        },
+        "base_side": {
+          "type": "number",
+          "description": "方形底座每边长度",
+          "unit": "metres",
+          "unit_factors": {
+            "m": "1",
+            "km": "1000"
+          }
+        },
+        "top_platform_height": {
+          "type": "number",
+          "description": "顶层上平台离地高度",
+          "unit": "m",
+          "unit_factors": {
+            "metres": "1",
+            "km": "1000"
+          }
+        },
+        "elevator_count": {
+          "type": "number",
+          "description": "电梯数量（台）",
+          "unit": "lifts",
+          "unit_factors": {
+            "elevators": "1"
+          }
+        }
+      }
+    },
+    {
+      "id": "burj",
+      "fields": {
+        "city": {
+          "type": "text",
+          "description": "所在城市"
+        },
+        "designer": {
+          "type": "text",
+          "description": "设计公司"
+        },
+        "total_height": {
+          "type": "number",
+          "description": "总高度",
+          "unit": "m",
+          "unit_factors": {
+            "metres": "1",
+            "km": "1000"
+          }
+        },
+        "roof_height": {
+          "type": "number",
+          "description": "屋顶高度（不含天线）",
+          "unit": "m",
+          "unit_factors": {
+            "metres": "1",
+            "km": "1000"
+          }
+        },
+        "spire_height": {
+          "type": "number",
+          "description": "尖顶长度",
+          "unit": "m",
+          "unit_factors": {
+            "metres": "1",
+            "km": "1000"
+          }
+        },
+        "elevator_count": {
+          "type": "number",
+          "description": "电梯数量（台）",
+          "unit": "elevators",
+          "unit_factors": {
+            "lifts": "1"
+          }
+        }
+      }
+    },
+    {
+      "id": "pisa",
+      "fields": {
+        "height_low_side": {
+          "type": "number",
+          "description": "低侧离地高度",
+          "unit": "metres",
+          "unit_factors": {
+            "m": "1",
+            "km": "1000"
+          }
+        },
+        "height_high_side": {
+          "type": "number",
+          "description": "高侧离地高度",
+          "unit": "m",
+          "unit_factors": {
+            "metres": "1",
+            "km": "1000"
+          }
+        },
+        "wall_width_base": {
+          "type": "number",
+          "description": "底部墙体宽度",
+          "unit": "m",
+          "unit_factors": {
+            "metres": "1",
+            "km": "1000"
+          }
+        },
+        "tilt_1990": {
+          "type": "number",
+          "description": "1990 年倾斜角度",
+          "unit": "degrees"
+        },
+        "tilt_after_2001": {
+          "type": "number",
+          "description": "2001 年加固后倾斜角度",
+          "unit": "degrees"
+        },
+        "architect": {
+          "type": "text",
+          "description": "设计建筑师姓名"
+        }
+      }
+    },
+    {
+      "id": "baikal",
+      "fields": {
+        "country": {
+          "type": "text",
+          "description": "所在国家"
+        },
+        "unesco_year": {
+          "type": "text",
+          "description": "列入世界遗产的年份"
+        },
+        "summer_max_temperature": {
+          "type": "number",
+          "description": "布里亚特一侧夏季最高平均气温",
+          "unit": "°C"
+        },
+        "elevator_count": {
+          "type": "number",
+          "description": "电梯数量（台）",
+          "unit": "elevators"
+        }
+      }
+    }
+  ]
+}

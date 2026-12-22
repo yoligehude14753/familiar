@@ -1,0 +1,14 @@
+# U19 → pam/initiative/（X14）。键 = 旧模块（相对 pam），值 = 新模块。
+[map]
+apns = "initiative.apns"
+heartbeat_gate = "initiative.heartbeat_gate"
+im_patrol = "initiative.im_patrol"
+proactive_deliver = "initiative.proactive_deliver"
+proactive_dont = "initiative.proactive_dont"
+proactive_events = "initiative.proactive_events"
+proactive_exits = "initiative.proactive_exits"
+proactive_ledger = "initiative.proactive_ledger"
+proactive_settings = "initiative.proactive_settings"
+proactive_triggers = "initiative.proactive_triggers"
+proactive_work = "initiative.proactive_work"
+push = "initiative.push"

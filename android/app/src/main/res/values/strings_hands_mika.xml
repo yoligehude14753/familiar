@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 手机操作器 C0-9（hands/）：读屏观察数据源 -->
+<resources>
+    <string name="ds_screen">读屏观察</string>
+    <string name="ds_screen_desc">无障碍开着时，你用手机屏幕一变就读一次界面文字（密码等字段遮掉，密码管理器、银行支付类 App 和收银台不读）交给助理理解你在做什么；读不出字的页面在 Android 11 起会静默截图在手机上识字。你停在聊天对话里时，对方新发来的消息也会像通知一样交给助理</string>
+    <string name="ds_app_watch">订单与未读会话</string>
+    <string name="ds_app_watch_desc">手机助手开着时，在后台副屏上只读看一眼拼多多、淘宝、京东、美团的待收货订单和微信、飞书的未读会话（不发消息、不点按钮，你正在用的 App 不碰）；有在途快递时勤看，平时每天一两次</string>
+</resources>

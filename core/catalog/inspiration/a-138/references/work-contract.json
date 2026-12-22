@@ -1,0 +1,10 @@
+{
+  "id": "a-138",
+  "one_job": "按时间点复盘销售或试讲录音",
+  "entrypoint": "scripts/review_call.py",
+  "inputs": {"srt": "UTF-8 SRT；递增cue编号、非重叠时点和两方 speaker:text", "speaker": "被评人标签", "other": "另一方标签", "handbook": "当前业务手册原文", "assessment": {"rubric": ["当前评分维度"], "scores": [{"dimension": "rubric中的维度", "score": "1..5整数", "reason": "根据当前原话与目标解释", "handbook_quote": "手册精确子串", "evidence": [{"cue_id": "SRT编号整数", "speaker": "原标签", "quote": "该字幕精确子串"}]}], "fixes": "三项，每项含replacement/reason/handbook_quote/evidence", "practice_focus": "一个练习重点"}},
+  "outputs": ["当前转写时长和问号统计", "每项带cue、说话人、原话及时间点的评分和三处改法", "明确区分metrics_only与assessment_evidence_checked"],
+  "acceptance": ["每个评分维度恰好一项", "精确原话与手册引用均能回查", "空转写、未知说话人、缺维度或引用不匹配时退出2", "建议不编客户需求、折扣或课位"],
+  "boundaries": ["不生成转写、不上传录音、不固化历史评分", "字幕时长并非声学测量，问号数不等于需求问题数", "引用校验不证明判断正确，需审阅；单通辅导不等于绩效结论"],
+  "fixture_policy": "仅读取已存在且允许本地复核的历史转写；不复制未核权音频或以历史GIF作为运行证据。缺完整许可保持fixture:null、blocked。"
+}

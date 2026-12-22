@@ -1,0 +1,6 @@
+01	settings/android/D1 数据控制	327:4438
+02	settings/android/D2 重置确认	327:4490
+03	settings/android/D3 导入记忆	327:4557
+04	settings/android/D4 报告问题	327:4604
+05	settings/android/D5 关于	327:4686
+06	settings/android/D6 开发者选项（示意）	327:4743

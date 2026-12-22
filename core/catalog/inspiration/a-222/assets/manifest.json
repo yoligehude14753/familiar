@@ -1,0 +1,11 @@
+{
+  "id": "a-222",
+  "source_assets": "../catalog.json#/fixture/inputs",
+  "license_evidence": "../references/sources.md",
+  "copied_assets": [],
+  "public_approved_assets": [],
+  "transformations": [],
+  "private_or_internal_exclusions": ["doc-generator SKILL.md source text", "answer_key.json", "WorkBuddy PRD template"],
+  "public_state": "blocked",
+  "reason": "Source provenance declares inputs self-made and public. Fonts and unknown-license methods are not redistributed; no current-version output or reviewed recording is included."
+}

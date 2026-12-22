@@ -1,0 +1,74 @@
+# macOS App：构建中文 Familiar.app 与英文 "Familiar Global.app"（ad-hoc 签名），压缩为 zip 作为 artifact 上传。
+# 触发：改动 macos/ 或本文件时 push main 触发；PR 始终触发，由 changes 判断路径，无关改动时 job 为 skipped（满足必需检查）
+# 需要：无密钥（PAM_SIGN_IDENTITY=- 强制 ad-hoc：CI 包不进 OTA 渠道，也不碰 runner 钥匙串里的 Developer ID）。macos-15 为 arm64 runner，与脚本 swiftc 回退的 arm64 target 一致。
+name: macos
+
+on:
+  push:
+    branches: [main]
+    paths: ["macos/**", ".github/workflows/macos.yml"]
+  pull_request:
+
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    runs-on: [self-hosted, macOS, pam]
+    outputs:
+      hit: ${{ steps.f.outputs.hit }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # 本地 git diff 判断改动路径（不调 GitHub API，网络抖动也不受影响）；出错一律当作命中，宁可多跑
+      - id: f
+        shell: bash
+        run: |
+          base="${{ github.event.pull_request.base.sha || github.event.before }}"
+          if [[ -z "$base" || "$base" =~ ^0+$ ]] || ! files=$(git diff --name-only "$base" HEAD 2>/dev/null); then echo "hit=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          hit=false
+          for f in $files; do for g in 'macos/**' '.github/workflows/macos.yml'; do [[ "$f" == $g ]] && hit=true; done; done
+          echo "hit=$hit" >> "$GITHUB_OUTPUT"; echo "hit=$hit"
+
+  macos:
+    needs: changes
+    if: needs.changes.outputs.hit == 'true'
+    runs-on: [self-hosted, macOS, pam]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash macos/scripts/test_dev_override.sh  # release 包不吃 web_override
+      - run: bash macos/scripts/test_entry_health.sh  # 不在家时页面候选与心跳超时冷却
+      - run: bash macos/scripts/test_conn_timings.sh  # 握手上限 / 退避 / 并发第二次尝试选路 / 最近成功入口缓存
+      - run: bash macos/scripts/test_adopt_web_session.sh  # 页面回传的过期会话不覆盖原生刚轮换的刷新令牌
+      - run: bash macos/scripts/test_core_renew.sh  # 更新后本机核换成新代码
+      - run: bash macos/scripts/test_auth_refresh.sh  # 刷新令牌被拒：作废才清、断网 / 只有本机核拒绝不清
+      - run: bash macos/scripts/test_login_recovery.sh  # 令牌作废后重新验证：替换申请、被挡住页、太频繁 / 取消
+      - run: bash macos/scripts/test_solo_removal.sh  # 移除这台 Mac 上的 Familiar：入口条件、只对本机服务发 machine.uninstall、请求形状
+      - run: bash macos/scripts/test_dictation_run.sh  # 听写轮次、系统识别错误码带 os_code、网页录音授权（同源 + 只要麦克风）
+      # package_core.sh 从 web/dist（中文）、web/dist-en（英文）取前端；两者都不入库、checkout 会清掉，必须在打包前现构建
+      - name: Build web (zh/en)
+        working-directory: web
+        run: npm ci && npm run build:zh && npm run build:en
+      - run: PAM_SIGN_IDENTITY=- macos/scripts/build_app.sh --locale zh
+      - run: PAM_SIGN_IDENTITY=- macos/scripts/build_app.sh --locale en
+      - name: Zip apps
+        working-directory: macos/build
+        run: |
+          ditto -c -k --keepParent "Familiar.app" Familiar-zh.app.zip
+          ditto -c -k --keepParent "Familiar Global.app" Familiar-en.app.zip
+      # 检查只看构建与测试；产物上传受账号共享存储配额影响，失败不判红，保留 1 天
+      - uses: actions/upload-artifact@v4
+        continue-on-error: true
+        with:
+          retention-days: 1
+          name: pam-macos-apps
+          path: |
+            macos/build/Familiar-zh.app.zip
+            macos/build/Familiar-en.app.zip
+          if-no-files-found: error

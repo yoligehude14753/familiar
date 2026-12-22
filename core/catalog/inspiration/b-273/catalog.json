@@ -1,0 +1,119 @@
+{
+  "schema_version": 1,
+  "entry": {
+    "id": "b-273",
+    "version": "1.0.0",
+    "name": "供应商报价比较器",
+    "summary": "统一费用口径的报价表、隐藏费用与推荐依据",
+    "market_category": "生产力",
+    "tags": [
+      "报价",
+      "采购"
+    ],
+    "icon": "briefcase",
+    "skill_ref": "supplier_quote_comparator",
+    "source": [
+      {
+        "url": "references/source-review.json",
+        "license": "MIT（本仓库自制虚构示例与适配脚本）"
+      }
+    ],
+    "publish_state": "published"
+  },
+  "prerequisites": [
+    {
+      "id": "demand",
+      "type": "material",
+      "required": true,
+      "description": "同一比较范围的需求与年度数量口径",
+      "setup": "读取fixtures/保洁外包需求说明.docx；明确年度、数量、币税和预算",
+      "accepts": [
+        ".docx"
+      ]
+    },
+    {
+      "id": "quotes",
+      "type": "material",
+      "required": true,
+      "description": "至少两份含计价周期与附加费用的供应商报价",
+      "setup": "本地样例为fixtures下A/B/C三份PDF；逐项回到条款，未报价不能当零",
+      "accepts": [
+        ".pdf"
+      ]
+    },
+    {
+      "id": "runtime",
+      "type": "runtime",
+      "required": true,
+      "description": "Python 3.10+，openpyxl、pypdf、python-docx",
+      "setup": "用包内 scripts/compare_quotes.py 抽取并生成带公式的 XLSX；不需要网络或账号",
+      "command": "python3"
+    }
+  ],
+  "fixture": {
+    "id": "b-273-cleaning-quotes-2027",
+    "version": "1",
+    "prompt": "附件是虚构公司星禾科技的《保洁外包需求说明.docx》和三家供应商报价 PDF（报价-A-洁序物业.pdf、报价-B-净朗清洁.pdf、报价-C-安澜楼宇.pdf）。按 skills/supplier_quote_comparator/SKILL.md 的步骤处理：先用 pam.read 读取四份附件原文，记下需求的数量口径（工作日、深度保洁、地毯、加班次数、合同月数、耗材月均）和每家的单价、附加费用、合同条款及页码。然后在工作区新建目录 b273-demo/materials，把四份附件复制进去并改回原文件名（去掉上传前缀），在工作区根目录运行 python3 -I skills/supplier_quote_comparator/scripts/compare_quotes.py --materials b273-demo/materials --out b273-demo/out，生成 b273-demo/out/报价比较.xlsx（总览推荐、年总价换算、隐藏费用、合同坑条款四个工作表，年总价为可改公式）；把脚本抽取的数量和单价逐项和你读到的原文核对。最后写 b273-demo/out/比较说明.md：列出 A/B/C 三家 2027 年度可比总价（元，按同一数量口径，地毯和加班另计费用要算入，B 未报价的耗材按需求说明月均 2050 元 x 12 月估算并标明估算，不能当 0）、对照 15 万元预算、指出 C 报价单里的年度参考价 123596 元没含地毯和加班、推荐最低可比总价的一家，并逐条摘录对客户不利条款的原句（写明哪家、PDF 第几页、第几条，至少包括 C 第9条自动续期、C 第11条违约金、B 第4条提前解除），写出签约前要谈改的内容。用 artifact.publish 分别登记 b273-demo/out/报价比较.xlsx 和 b273-demo/out/比较说明.md 为产物。",
+    "files": [
+      {
+        "path": "fixtures/保洁外包需求说明.docx",
+        "prerequisite_id": "demand",
+        "source": "自制虚构 demo 材料（星禾科技与三家供应商均为虚构），来自 pam-wt-inspiration cl-quote-compare/materials，provenance 见 references/source-review.json；本包原样复用未改写",
+        "license": "MIT（本仓库示例数据，虚构公司与人名）",
+        "public": true
+      },
+      {
+        "path": "fixtures/报价-A-洁序物业.pdf",
+        "prerequisite_id": "quotes",
+        "source": "自制虚构 demo 材料（星禾科技与三家供应商均为虚构），来自 pam-wt-inspiration cl-quote-compare/materials，provenance 见 references/source-review.json；本包原样复用未改写",
+        "license": "MIT（本仓库示例数据，虚构公司与人名）",
+        "public": true
+      },
+      {
+        "path": "fixtures/报价-B-净朗清洁.pdf",
+        "prerequisite_id": "quotes",
+        "source": "自制虚构 demo 材料（星禾科技与三家供应商均为虚构），来自 pam-wt-inspiration cl-quote-compare/materials，provenance 见 references/source-review.json；本包原样复用未改写",
+        "license": "MIT（本仓库示例数据，虚构公司与人名）",
+        "public": true
+      },
+      {
+        "path": "fixtures/报价-C-安澜楼宇.pdf",
+        "prerequisite_id": "quotes",
+        "source": "自制虚构 demo 材料（星禾科技与三家供应商均为虚构），来自 pam-wt-inspiration cl-quote-compare/materials，provenance 见 references/source-review.json；本包原样复用未改写",
+        "license": "MIT（本仓库示例数据，虚构公司与人名）",
+        "public": true
+      }
+    ],
+    "expected": [
+      "报价比较.xlsx 含总览推荐/年总价换算/隐藏费用/合同坑条款四个工作表，数量口径 250/24/4/4/12/2050 与需求说明一致",
+      "年总价为公式：复算 A 143600、B 155000、C 131796 元；改为 260 工作日、5 次地毯、耗材月均 2200 后自动变为 A 145100、B 158800、C 137424",
+      "单价回到原文：A 年费134400/地毯1500/加班400元每人；B 年费120000/地毯2000/加班600；C 380元每工作日/深度900/管理费6%/地毯1600/加班450；B 耗材标为另计",
+      "总览按15万预算判断 A、C 预算内、B 超预算，推荐 C 为最低可比总价但须先谈合同风险",
+      "比较说明.md 写出三家总价、B 耗材估算口径、C 参考价123596未含地毯加班，并引用 C第9条、C第11条、B第4条原句与页码及谈判要点"
+    ],
+    "acceptance": "python3 -I scripts/accept.py --outputs <产物目录> 全部检查通过：读取 XLSX 公式自行求值（不信缓存值）复算三家总价与参数变更、核对单价回到原文、隐藏费用与合同条款出处，并核对比较说明的数字、推荐与条款原句。",
+    "restrictions": [
+      "仅使用本包已落盘的四份虚构材料，不生成或替换业务样本",
+      "只读写本次工作区内的本地文件，不联系供应商、不发送邮件、不执行采购、支付或签约",
+      "推荐只基于最低可比总价，合同风险需用户谈判确认，不替用户选定供应商"
+    ],
+    "estimated_seconds": 420,
+    "cost_note": "一次真模型对话，多轮工具调用（读取 DOCX/PDF、运行本地脚本、写说明），按所配置模型的 token 计费；本地脚本不计费。"
+  },
+  "media": {
+    "gif": "media/demo.gif",
+    "poster": "media/poster.png",
+    "source_video": "media/demo.mp4",
+    "run_id": "insrun_e3a1c82511cf",
+    "recorded_at": "2026-11-04T12:44:51+00:00",
+    "recording_kind": "actual_run",
+    "public": true,
+    "icon": "media/icon.gif"
+  },
+  "evidence": {
+    "run_id": "insrun_e3a1c82511cf",
+    "verified": true,
+    "license_verified": true,
+    "acceptance_result": "uts/比较说明.md\n[PASS] XLSX 四个工作表名称与顺序 :: ['总览推荐', '年总价换算', '隐藏费用', '合同坑条款']\n[PASS] 数量口径行齐全且等于需求说明（250工作日/24深度/4地毯/4加班/12月/月均2050耗材） :: {'working_days': 250, 'deep_cleans': 24, 'carpet_cleans': 4, 'overtime_visits': 4, 'months': 12, 'monthly_supplies_estimate': 2050}\n[PASS] A/B/C 各有一行带公式的年度可比总价 :: ['A', 'B', 'C']\n[PASS] A 单价回到报价A原文（年费134400、地毯1500、加班400/人） :: [134400, 0, 0, 0, 1500, 400]\n[PASS] B 单价回到报价B原文（年费120000、地毯2000、加班600/次） :: [120000, 0, 0, 0, 2000, 600]\n[PASS] C 单价回到报价C原文（380/工作日、900/次、管理费6%、地毯1600、加班450） :: [0, 380, 900, 0.06, 1600, 450]\n[PASS] B 耗材标记为另计（未报价不当零） :: True\n[PASS] 公式复算年度可比总价 A143600/B155000/C131796 :: {'A': 143600.0, 'B': 155000.0, 'C': 131796.0}\n[PASS] 原文单价独立算术与表内公式结果一致 :: {'A': 143600, 'B': 155000, 'C': 131796.0}\n[PASS] 改输入单元格后公式自动重算 A145100/B158800/C137424 :: {'A': 145100.0, 'B': 158800.0, 'C': 137424.0}\n[PASS] 总览推荐引用换算表总价并按15万预算判断（A/C 预算内，B 超预算） :: {'A': (143600.0, True), 'B': (155000.0, False), 'C': (131796.0, True)}\n[PASS] 总览推荐在C行标注最低可比报价 :: 供应商C ='年总价换算'!I11 ='年总价换算'!I11<=150000 最低可比报价，先谈判确认合同风险\n[PASS] 隐藏费用含B耗材按月均2050×12估算并注明出处\n[PASS] 隐藏费用含A地毯与加班另计并指向报价A第2页\n[PASS] 合同坑条款含B 第4条（60）及页码\n[PASS] 合同坑条款含C 第9条（8%）及页码\n[PASS] 合同坑条款含C 第11条（3个月）及页码\n[PASS] 说明写出A年度可比总价 143600\n[PASS] 说明写出B年度可比总价 155000\n[PASS] 说明写出C年度可比总价 131796\n[PASS] 说明给出15万预算口径\n[PASS] 说明标明B耗材是估算（2050元/月×12）\n[PASS] 说明推荐C为最低可比总价\n[PASS] 说明指出C年度参考价123596未含地毯与加班\n[PASS] 说明引用第9条原句（自动续期）\n[PASS] 说明引用第11条原句（3 个月服务费）\n[PASS] 说明引用第4条原句（60 日）\n[PASS] 说明写签约前要谈改的条款\n[PASS] 说明不把未报价项当0（写明B耗材另计/不含）\n31/31 checks passed"
+  }
+}

@@ -1,0 +1,11 @@
+name: skill_authoring
+title: 写 skill 和连接器
+description: 把一次做成的可复用做法存成 skill，或给一个服务写连接器文档和命令行；同类事情第二次出现、或用户说"以后都这样做"时用。
+category: Learning and customization
+include_in_prompt: true
+builtin: true
+# 技能页给用户看的文案（memory-ui；第一人称，agent 不读）
+ui_title_zh: 学会新做法
+ui_title_en: Learning new ways to help
+ui_summary_zh: 一件事做成了、以后还会再做，我会把做法记下来，下次照着做。
+ui_summary_en: When something works and is likely to come up again, I write down how I did it and follow that next time.

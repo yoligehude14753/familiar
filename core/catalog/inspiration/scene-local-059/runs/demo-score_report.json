@@ -1,0 +1,380 @@
+{
+  "evaluation": {
+    "id": "gsm8k-hot-review-6",
+    "repeats": 1,
+    "rubric_version": "1",
+    "sample_set": {
+      "id": "gsm8k-test-subset",
+      "permission_status": "public_authorized",
+      "sha256": "470b3e76a17fe829c2aa169cb6719389ed3de3c0bb8039c0134310521ee9d7a4",
+      "source": "https://github.com/openai/grade-school-math (MIT) test.jsonl lines 3/45/150/300/640/777",
+      "version": "1"
+    },
+    "version": "1"
+  },
+  "evidence_class": "imported_real_records",
+  "format": "hot-review-score-report.v1",
+  "limitations": [
+    "This report scores supplied records only; it does not call a model.",
+    "A mean over completed samples is not the full planned-set score.",
+    "Cross-model comparisons require identical frozen tasks, samples, routes, and scoring versions."
+  ],
+  "models": [
+    {
+      "completed_denominator": {
+        "earned_weighted_points": 600.0,
+        "possible_weighted_points": 600.0,
+        "score_percent": 100.0
+      },
+      "config_ref": "model_config.json",
+      "config_sha256": "cba49ed8bc21302c4e827ed9369a810bb241b2db2302f066a8008111470dc360",
+      "counts": {
+        "complete": 6,
+        "failed": 0,
+        "invalid": 0,
+        "missing": 0,
+        "planned": 6
+      },
+      "model_id": "familiar-qwen3.8-flash",
+      "model_version": "qwen3.8-flash",
+      "planned_denominator": {
+        "earned_weighted_points": 600.0,
+        "possible_weighted_points": 600.0,
+        "score_percent": 100.0
+      },
+      "prompt_ref": "prompt.txt",
+      "prompt_sha256": "19f742e068256a4be238e26d82593a065efa68e9d7d101f86f044b84a3b5ec09",
+      "prompt_version": "1",
+      "records": [
+        {
+          "evidence": [
+            {
+              "path": "outputs/gsm8k-test-3.json",
+              "sha256": "e200f8bd8d069c1aac49e2d93e7bc1d38e16a52ac2175728aaeb4349fe920453"
+            }
+          ],
+          "human_scores": [
+            {
+              "id": "reasoning_traceable",
+              "max_score": 2.0,
+              "reason": "每一步都可从题目推出：3次冲刺×每周3次=9次，每次60米，9×60=540米，与最终答案一致。",
+              "score": 2.0,
+              "weight": 1.0
+            }
+          ],
+          "input_ref": "gsm8k-test-3.json",
+          "input_sha256": "1b27d1a5646cccdda0a914015e2e96175fb2777dcbef67af7e4a98af04651da5",
+          "model_id": "familiar-qwen3.8-flash",
+          "objective_checks": [
+            {
+              "id": "final_answer_correct",
+              "passed": true,
+              "weight": 3.0
+            },
+            {
+              "id": "final_answer_is_number",
+              "passed": true,
+              "weight": 1.0
+            },
+            {
+              "id": "reasoning_present",
+              "passed": true,
+              "weight": 1.0
+            }
+          ],
+          "output_ref": "outputs/gsm8k-test-3.json",
+          "repeat": 1,
+          "score_percent": 100.0,
+          "status": "complete",
+          "task_id": "gsm8k-test-3"
+        },
+        {
+          "evidence": [
+            {
+              "path": "outputs/gsm8k-test-45.json",
+              "sha256": "2846052cd2ecef68ab51cf97ad820cd07692e5ff74568783c967914df4d638f8"
+            }
+          ],
+          "human_scores": [
+            {
+              "id": "reasoning_traceable",
+              "max_score": 2.0,
+              "reason": "周一5篇；周二比周一多2/5倍即+2篇=7篇；周三=2×7=14篇；共26篇×4小时=104小时，各步均有明确推导且与答案一致。",
+              "score": 2.0,
+              "weight": 1.0
+            }
+          ],
+          "input_ref": "gsm8k-test-45.json",
+          "input_sha256": "67da702b0ef099840ad289fe8fef67be75e66a64f96f79999a7dba8ec84ca59d",
+          "model_id": "familiar-qwen3.8-flash",
+          "objective_checks": [
+            {
+              "id": "final_answer_correct",
+              "passed": true,
+              "weight": 3.0
+            },
+            {
+              "id": "final_answer_is_number",
+              "passed": true,
+              "weight": 1.0
+            },
+            {
+              "id": "reasoning_present",
+              "passed": true,
+              "weight": 1.0
+            }
+          ],
+          "output_ref": "outputs/gsm8k-test-45.json",
+          "repeat": 1,
+          "score_percent": 100.0,
+          "status": "complete",
+          "task_id": "gsm8k-test-45"
+        },
+        {
+          "evidence": [
+            {
+              "path": "outputs/gsm8k-test-150.json",
+              "sha256": "0cfab66dc1d421d1ef00c5db84e214c21165ad84439915e5cb7ec994fa249927"
+            }
+          ],
+          "human_scores": [
+            {
+              "id": "reasoning_traceable",
+              "max_score": 2.0,
+              "reason": "单位换算清晰（1英里=5280英尺），Steve 15840/440=36分钟，Tim 10560/264=40分钟，胜者等待40-36=4分钟，推理完整一致。",
+              "score": 2.0,
+              "weight": 1.0
+            }
+          ],
+          "input_ref": "gsm8k-test-150.json",
+          "input_sha256": "e84ca736d5b3b842f256d46244568a95b295c567ec7556b3f1eca76c8cb3126d",
+          "model_id": "familiar-qwen3.8-flash",
+          "objective_checks": [
+            {
+              "id": "final_answer_correct",
+              "passed": true,
+              "weight": 3.0
+            },
+            {
+              "id": "final_answer_is_number",
+              "passed": true,
+              "weight": 1.0
+            },
+            {
+              "id": "reasoning_present",
+              "passed": true,
+              "weight": 1.0
+            }
+          ],
+          "output_ref": "outputs/gsm8k-test-150.json",
+          "repeat": 1,
+          "score_percent": 100.0,
+          "status": "complete",
+          "task_id": "gsm8k-test-150"
+        },
+        {
+          "evidence": [
+            {
+              "path": "outputs/gsm8k-test-300.json",
+              "sha256": "e2f9fbe549cd9eb2984ede6d4f97f30cfc2da8ac3ec2b458ead1ae03f7460660"
+            }
+          ],
+          "human_scores": [
+            {
+              "id": "reasoning_traceable",
+              "max_score": 2.0,
+              "reason": "23+16=39分钟，周二=2×39=78分钟，两步推导直接且与答案一致。",
+              "score": 2.0,
+              "weight": 1.0
+            }
+          ],
+          "input_ref": "gsm8k-test-300.json",
+          "input_sha256": "6b7d1069d11250110b27457d7e937d8a0f319ee69d79188eed557999f3764918",
+          "model_id": "familiar-qwen3.8-flash",
+          "objective_checks": [
+            {
+              "id": "final_answer_correct",
+              "passed": true,
+              "weight": 3.0
+            },
+            {
+              "id": "final_answer_is_number",
+              "passed": true,
+              "weight": 1.0
+            },
+            {
+              "id": "reasoning_present",
+              "passed": true,
+              "weight": 1.0
+            }
+          ],
+          "output_ref": "outputs/gsm8k-test-300.json",
+          "repeat": 1,
+          "score_percent": 100.0,
+          "status": "complete",
+          "task_id": "gsm8k-test-300"
+        },
+        {
+          "evidence": [
+            {
+              "path": "outputs/gsm8k-test-640.json",
+              "sha256": "6d0117cb1cdb2816e4293b0ed6c225828dbc333db554b5e1d3c52a9a2e815298"
+            }
+          ],
+          "human_scores": [
+            {
+              "id": "reasoning_traceable",
+              "max_score": 2.0,
+              "reason": "各配件价格逐步推出（king cab 7500、皮椅=7500/3=2500、踏板=2500-500=2000、灯组1500）， towing package题目未给价格按0计并写明假设，合计43500与答案一致。",
+              "score": 2.0,
+              "weight": 1.0
+            }
+          ],
+          "input_ref": "gsm8k-test-640.json",
+          "input_sha256": "dbf180920081bf28d2d352bda8e558ed9f0def19172209e98052bc8961026eab",
+          "model_id": "familiar-qwen3.8-flash",
+          "objective_checks": [
+            {
+              "id": "final_answer_correct",
+              "passed": true,
+              "weight": 3.0
+            },
+            {
+              "id": "final_answer_is_number",
+              "passed": true,
+              "weight": 1.0
+            },
+            {
+              "id": "reasoning_present",
+              "passed": true,
+              "weight": 1.0
+            }
+          ],
+          "output_ref": "outputs/gsm8k-test-640.json",
+          "repeat": 1,
+          "score_percent": 100.0,
+          "status": "complete",
+          "task_id": "gsm8k-test-640"
+        },
+        {
+          "evidence": [
+            {
+              "path": "outputs/gsm8k-test-777.json",
+              "sha256": "5d586ad0972e4f3be1e2fd46ccaa07d86fd8c3e8c6f81faa1c1132a516fda1d3"
+            }
+          ],
+          "human_scores": [
+            {
+              "id": "reasoning_traceable",
+              "max_score": 2.0,
+              "reason": "系列片200×$6=1200；剩余400中40%即160部旧片×$5=800；其余240部×$10=2400；合计4400，每步可追溯且一致。",
+              "score": 2.0,
+              "weight": 1.0
+            }
+          ],
+          "input_ref": "gsm8k-test-777.json",
+          "input_sha256": "6341ad3ccee847ff85b701bdf8ca21e0e0a7140d61da2f23a9bfb132e3afea21",
+          "model_id": "familiar-qwen3.8-flash",
+          "objective_checks": [
+            {
+              "id": "final_answer_correct",
+              "passed": true,
+              "weight": 3.0
+            },
+            {
+              "id": "final_answer_is_number",
+              "passed": true,
+              "weight": 1.0
+            },
+            {
+              "id": "reasoning_present",
+              "passed": true,
+              "weight": 1.0
+            }
+          ],
+          "output_ref": "outputs/gsm8k-test-777.json",
+          "repeat": 1,
+          "score_percent": 100.0,
+          "status": "complete",
+          "task_id": "gsm8k-test-777"
+        }
+      ],
+      "repeat_variation": {
+        "max_percent": 100.0,
+        "mean_percent": 100.0,
+        "min_percent": 100.0,
+        "n": 1
+      },
+      "route": "direct-chat-no-tool-use",
+      "tasks": [
+        {
+          "completed_n": 1,
+          "input_ref": "gsm8k-test-3.json",
+          "input_sha256": "1b27d1a5646cccdda0a914015e2e96175fb2777dcbef67af7e4a98af04651da5",
+          "observed_mean_percent": 100.0,
+          "planned_n": 1,
+          "task_id": "gsm8k-test-3",
+          "task_weight": 1.0
+        },
+        {
+          "completed_n": 1,
+          "input_ref": "gsm8k-test-45.json",
+          "input_sha256": "67da702b0ef099840ad289fe8fef67be75e66a64f96f79999a7dba8ec84ca59d",
+          "observed_mean_percent": 100.0,
+          "planned_n": 1,
+          "task_id": "gsm8k-test-45",
+          "task_weight": 1.0
+        },
+        {
+          "completed_n": 1,
+          "input_ref": "gsm8k-test-150.json",
+          "input_sha256": "e84ca736d5b3b842f256d46244568a95b295c567ec7556b3f1eca76c8cb3126d",
+          "observed_mean_percent": 100.0,
+          "planned_n": 1,
+          "task_id": "gsm8k-test-150",
+          "task_weight": 1.0
+        },
+        {
+          "completed_n": 1,
+          "input_ref": "gsm8k-test-300.json",
+          "input_sha256": "6b7d1069d11250110b27457d7e937d8a0f319ee69d79188eed557999f3764918",
+          "observed_mean_percent": 100.0,
+          "planned_n": 1,
+          "task_id": "gsm8k-test-300",
+          "task_weight": 1.0
+        },
+        {
+          "completed_n": 1,
+          "input_ref": "gsm8k-test-640.json",
+          "input_sha256": "dbf180920081bf28d2d352bda8e558ed9f0def19172209e98052bc8961026eab",
+          "observed_mean_percent": 100.0,
+          "planned_n": 1,
+          "task_id": "gsm8k-test-640",
+          "task_weight": 1.0
+        },
+        {
+          "completed_n": 1,
+          "input_ref": "gsm8k-test-777.json",
+          "input_sha256": "6341ad3ccee847ff85b701bdf8ca21e0e0a7140d61da2f23a9bfb132e3afea21",
+          "observed_mean_percent": 100.0,
+          "planned_n": 1,
+          "task_id": "gsm8k-test-777",
+          "task_weight": 1.0
+        }
+      ]
+    }
+  ],
+  "publish_state": "blocked",
+  "familiar": {
+    "integrated": false,
+    "run_id": null
+  },
+  "release_gates": {
+    "all_records_valid": true,
+    "authorized_fixture": true,
+    "independent_expected_results": true,
+    "public_release": false,
+    "familiar_runner": false
+  },
+  "score_status": "scored_import"
+}

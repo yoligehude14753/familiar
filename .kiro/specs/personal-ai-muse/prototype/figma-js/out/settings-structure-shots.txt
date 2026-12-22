@@ -1,0 +1,30 @@
+01	settings-structure/Android · 中文 · 设置根页	311:4169
+02	settings-structure/Android · 中文 · 设置根页 · 新版本已就绪	311:4292
+03	settings-structure/Android · 中文 · 设置根页 · 未设置称呼	311:4418
+04	settings-structure/Android · 中文 · 关于 · 空闲	311:4544
+05	settings-structure/Android · 中文 · 关于 · 正在检查	311:4558
+06	settings-structure/Android · 中文 · 关于 · 已是最新	311:4572
+07	settings-structure/Android · 中文 · 关于 · 正在下载	311:4586
+08	settings-structure/Android · 中文 · 关于 · 新版本已就绪	311:4600
+09	settings-structure/Android · 中文 · 关于 · 检查失败	311:4614
+10	settings-structure/Android · 中文 · 关于 · 开发者选项已打开	311:4628
+11	settings-structure/Android · English · 设置根页	311:4649
+12	settings-structure/Android · English · 设置根页 · 新版本已就绪	311:4772
+13	settings-structure/Android · English · 关于 · 空闲	311:4898
+14	settings-structure/Android · English · 关于 · 已是最新	311:4912
+15	settings-structure/Android · English · 关于 · 新版本已就绪	311:4926
+16	settings-structure/桌面 · 中文 · 设置根页	311:4941
+17	settings-structure/桌面 · 中文 · 设置根页 · 新版本已就绪	311:5108
+18	settings-structure/桌面 · 中文 · 设置根页 · 未设置称呼	311:5278
+19	settings-structure/桌面 · 中文 · 关于 · 空闲	311:5448
+20	settings-structure/桌面 · 中文 · 关于 · 正在检查	311:5519
+21	settings-structure/桌面 · 中文 · 关于 · 已是最新	311:5590
+22	settings-structure/桌面 · 中文 · 关于 · 正在下载	311:5661
+23	settings-structure/桌面 · 中文 · 关于 · 新版本已就绪	311:5732
+24	settings-structure/桌面 · 中文 · 关于 · 检查失败	311:5803
+25	settings-structure/桌面 · 中文 · 关于 · 开发者选项已打开	311:5874
+26	settings-structure/桌面 · English · 设置根页	311:5952
+27	settings-structure/桌面 · English · 设置根页 · 新版本已就绪	311:6119
+28	settings-structure/桌面 · English · 关于 · 空闲	311:6289
+29	settings-structure/桌面 · English · 关于 · 已是最新	311:6360
+30	settings-structure/桌面 · English · 关于 · 新版本已就绪	311:6431

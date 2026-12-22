@@ -1,0 +1,19 @@
+<resources>
+    <style name="Theme.Pam" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#FFFAF2</item>
+        <item name="android:colorAccent">#98460B</item>
+        <item name="android:forceDarkAllowed">false</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+    <!-- 快速对话浮层使用透明窗口，遮罩和卡片由 Compose 画。 -->
+    <style name="Theme.Pam.Assist" parent="Theme.Pam">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
+</resources>

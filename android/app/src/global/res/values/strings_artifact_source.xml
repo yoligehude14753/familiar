@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="src_goal_fmt">From goal “%1$s”</string>
+    <string name="src_goal">From a goal</string>
+    <string name="src_goal_gone">Source goal was deleted</string>
+    <string name="src_main">From main chat</string>
+    <string name="src_session_fmt">From conversation “%1$s”</string>
+    <string name="src_session">From a conversation</string>
+    <string name="src_session_gone">Source conversation was deleted</string>
+    <string name="gd_made_files">Files made</string>
+</resources>

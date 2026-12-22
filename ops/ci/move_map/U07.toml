@@ -1,0 +1,8 @@
+# U07 设备网络与中继 → pam/mesh/（X15）。键 = 旧模块（相对 pam），值 = 新模块。
+[map]
+connector_proxy = "mesh.connector_proxy"
+nodes = "mesh.nodes"
+relay_link = "mesh.relay_link"
+self_relay = "mesh.self_relay"
+tunnel = "mesh.tunnel"
+ws_liveness = "mesh.ws_liveness"

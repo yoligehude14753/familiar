@@ -1,0 +1,15 @@
+{
+  "catalog_id": "scene-local-053",
+  "run_id": "insrun_b63c24296f49",
+  "session_id": "ses_9eefb5be8e09",
+  "recorded_at": "2026-11-04T11:45:46+00:00",
+  "recording_kind": "actual_run",
+  "source": "Familiar web chat page of this run's session",
+  "duration_seconds": 16.24,
+  "bytes": {
+    "demo.mp4": 418506,
+    "demo.gif": 1208925,
+    "poster.png": 187784
+  },
+  "capture_note": "ops/inspiration_record.py 原样两次录制只拍到骨架屏（直接 #/chat?s= 进入时历史未渲染）；第三次用 /tmp 临时包装复用其 export/main，仅改为先进入 #/chat 再切到本会话并等待最后一条消息出现后滚动录制。未修改 ops/。"
+}

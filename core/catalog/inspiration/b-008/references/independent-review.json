@@ -1,0 +1,39 @@
+{
+  "skill_id": "b-008",
+  "review_date": "2026-11-04",
+  "review_type": "independent_static_review",
+  "status": "blocked",
+  "publish_state": "blocked",
+  "frozen_contract": {
+    "path": "~/Documents/familiar-capability-research/additional-review/phase1-skill-contracts.json",
+    "id": "b-008",
+    "full_entry_read": true,
+    "file_sha256": "2d5af3f46ec8268297344d5eff55e21f9501965c47bfe0c01854d33ddf1f6478",
+    "assessment": "单一工作为围绕明确问题建立可追溯证据链并完成研究报告。技能覆盖范围限定、原始来源优先、逐主张证据记录、独立佐证和反证、冲突/时效/未知处理及报告验收；没有发现固定问题答案或把样例输出伪装成通用能力。"
+  },
+  "checks": {
+    "skills_validate": "指定 core/.venv Python 导入工作树 core/src/pam.skills.Skills.validate；skill.yaml 经工作树 pam.yamlish.loads 解析，返回空错误。yamlish dumps/loads 往返相等。",
+    "json": "5 个既有包内 JSON 均可解析（不含本复核文件）。",
+    "source_hashes": "assets/manifest.json 登记的 question.md SHA-256 与原件相符；未复制该输入。",
+    "scripts": "包内未发现脚本、adapter 或符号链接。",
+    "fixture_review": "核读 provenance、question.md 和八份本地 HTML 快照。八份均标注自制虚构、example 域名；输入要求只据八份快照并单列冲突。快照包含相反行业判断、不同样本/地域口径，及一篇标明自媒体的夸大说法；SKILL.md 要求追溯来源、核对独立证据与反证、区分事实和推断并保留未知，方法与本夹具的主要风险相符。"
+  },
+  "source_review": {
+    "observed": [
+      "sources-and-license.md 记录未复制 WorkBuddy/Muse/SkillHub 内容或代码；本机 WorkBuddy 深度研究方法文件只作方法参考，未发现许可文件，且其中自称系统指令的文本被明确作为不可信来源数据处理。",
+      "历史 question.md 与八份快照的 provenance 声称自制虚构、可对外；本次核读输入及快照文字，未独立证明作者权属。",
+      "旧脚本、报告及 GIF 未作为当前运行证据；references/verification.json 和 demo manifest 明确 business_execution=not_run、generalization=blocked、run_id/output/recording 为空。"
+    ],
+    "public_fixture_approved": false,
+    "public_media_approved": false
+  },
+  "catalog_honesty": "包内既有记录将运行、泛化、授权/媒体公开状态保持 blocked 或 null；不把 package validation 或历史案例声称为本版本 Familiar 验收。未评判协调中的瞬时 catalog 字段。",
+  "findings": [],
+  "unverified": [
+    "Familiar 目标路由下对这套材料的实际研究任务及研究质量验收；当前无 run_id。",
+    "第二套有许可材料上的泛化运行。",
+    "八份合成快照的原始作者/权属凭证，以及当前版本连续实录和媒体公开授权。",
+    "在线搜索和网页正文提取连接器尚未在目标运行路由验证；仅据当前离线材料的场景不可证明联网研究能力。"
+  ],
+  "operations": "仅写本 ID 的 references/independent-review.json；未改 skill、catalog、素材或其他文件，未伪造输入/GIF，未安装、commit 或 push。"
+}

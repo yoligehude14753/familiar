@@ -1,0 +1,29 @@
+# 设备没答心跳时怎么处理（docs/design/presence.md；代码读法：pam.presence.rule("<平台>")）。
+# Core 空闲 [net] ws_heartbeat_s 秒发一次协议级 PING。手机 / Mac 没回音时连接不关，记成「没响应」：不再往它上面发命令，醒了接着用原连接。
+# 平台名是连接握手里的 platform（macos / android / ios / …）；没单独写的键和平台用 [default]。
+# 热改：<数据目录>/design/policies/presence.toml 只写要改的键；下一次心跳判定、下一次要用设备时生效，不用重启。
+
+retry_after_s = 30      # 试过一次没回音后，这么多秒内再用到同一台设备不重复等（同一轮里连着几个工具调用只等一遍）
+boot_recent_s = 600     # Familiar 服务刚启动时，这么多秒内还连过的设备当作「刚断开、在重连」（按各平台 reconnect_wait_s 等它连回来）；更早断开的照旧算不在线
+
+[default]
+misses = 1              # 连着几次 PING 没回音才判「没响应」（其余端：才关连接）。静默时长 = 心跳间隔 + misses × 每次等的时间
+pong_timeout_s = 0.0    # 每次 PING 等回音多久；0 = 用 config.toml [net] ws_pong_timeout_s
+probe_wait_s = 0.0      # 要用一台没响应的设备时，先立刻补发一次 PING 并等这么多秒，有回音就照常执行；0 = 不试，直接说没响应
+keep_running = false    # 判成没响应时，已经发过去、在等结果的命令：true = 接着等到命令自己的时限；false = 立即按「结果未知」收掉
+# 连接意外断掉（换线路、App 更新后重开、Familiar 服务刚重启）多半几秒内连回来：这么多秒内算「在重连」，要用它的工具先等它，等不到才说不在线；0 = 不等。
+# 被移除、先没响应再断（睡着或卡住）、断开前自己报了睡眠 / 退出的不算在重连。
+reconnect_wait_s = 30.0
+
+# 桌面机忙的时候（主线程被大命令占住、整机负载高）会晚答心跳，机器其实开着：门槛放宽，用到时先试一次，在跑的命令不因此中断。
+[macos]
+misses = 3
+probe_wait_s = 15.0
+keep_running = true
+
+# 手机被系统冻结（退后台几秒就冻）时进程不会答任何帧，等也没用：一次没回音就判，用到时不试。
+# [android] 不写即用 [default]。
+
+# iPhone 切到后台就断开、回前台才重连：断开不是在重连，不等。
+[ios]
+reconnect_wait_s = 0.0

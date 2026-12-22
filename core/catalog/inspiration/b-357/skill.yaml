@@ -1,0 +1,9 @@
+name: inspiration_b_357
+title: 长视频切片器
+description: 按字幕语义选择长视频片段并输出可审查的原片起止时间。
+category: Media
+include_in_prompt: false
+ui_title_zh: 长视频切片器
+ui_title_en: Long-video Clipper
+ui_summary_zh: 我会把有完整语义的长视频段落转成可复核的片段时间码。
+ui_summary_en: I turn semantically complete long-video passages into auditable clip timecodes.

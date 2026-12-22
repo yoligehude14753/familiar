@@ -1,0 +1,44 @@
+# 表情回应与引用回复（B:react-core）。代码经 pam.design.policy("reactions").get(键, 默认) 现取；
+# heyi 上 ~/.pam/design/policies/reactions.toml 只写要改的键，下一轮生效。说明见 docs/design/reactions.md。
+# portions adapted from OpenClaw (MIT, Copyright (c) 2026 OpenClaw Foundation): reaction levels, reaction notices, reply quote line
+
+[assistant]
+level = "normal"                 # off | ack | normal | lively（OpenClaw off/ack/minimal/extensive）
+sessions = ["main", "side"]      # 哪些会话下发 chat.react；feed/idea/goal 会话按 side 算
+palette = ["👍", "❤️", "😂", "😮", "😢", "🙏", "🫶", "🎉", "🔥", "👀", "✍️", "✅"]
+care_emoji = "🫶"                # 难过、脆弱时只用它（Muse care reaction；具体是哪个未取证）
+ack_emoji = ["👀", "✍️"]          # 长任务的“收到”：这一轮最后没调工具开工的会撤回
+
+[assistant.level_text]           # 插进 reactions.guide 的 {{reaction_level_text}}
+ack = "这一档只在要做一阵的事开头点一个“收到”表情，别的时候都不点。"
+normal = "大多数消息不点，隔几轮自然地点一次就好。"
+lively = "表情是你说话方式的一部分，合适的时候可以多点，但不是每条都点。"
+
+[user]
+tray = ["👍", "❤️", "😂", "😮", "😢", "🙏"]   # 下发给客户端的托盘，照 Muse 本机 web 快捷心情 6 个（react-ui RU-E1），经 core.status.reactions.tray
+
+[notice]
+enabled = true
+skip_kinds = ["feed"]            # 这些会话不插隐藏说明：feed.taste 取 Discuss 用户原话时不滤 hidden，插了会混进口味摘要（等 feed 侧加过滤再去掉）
+max_lines = 5
+excerpt_chars = 40               # 说明里引用助手那条的字数
+line_added = "- 你那条“{excerpt}”，用户点了 {emoji}"
+line_removed = "- 你那条“{excerpt}”，用户撤回了 {emoji}"
+line_more = "- 另有 {n} 条"
+line_added_en = "- Your message \"{excerpt}\": the user reacted {emoji}"   # 英文实例用 *_en（模型会照着说明的语言回）
+line_removed_en = "- Your message \"{excerpt}\": the user removed {emoji}"
+line_more_en = "- {n} more"
+
+[quote]
+excerpt_chars = 200              # chat.history reply_to.excerpt（与现有客户端 200 字一致）
+model_excerpt_chars = 120        # 发给模型的引文
+assistant_max_per_turn = 1
+inherit_user_target = false
+
+[label]
+enabled = true                   # 每条可见用户消息都加 [u……] 标签（不按最近 N 条滑动，历史才能命中前缀缓存）
+
+[taste]
+days = 14
+limit = 30
+include_in_ideas = true

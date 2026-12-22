@@ -1,0 +1,23 @@
+{
+  "assets": [
+    {
+      "source": "~/Desktop/worldcup-5model-shootout",
+      "role": "private_method_reference",
+      "files": [
+        {"path":"COMPARISON_5UP.mp4","sha256":"c4dbf08eaa38024560328e91219766bc0f3d9f1cef3a1967ad9b43eacb2f9d4b"},
+        {"path":"COMPARISON_5x6.png","sha256":"60144845c866fc2f69ec73412f44b9d8268e8c9de5c0a64e9ef1d66e16b46030"},
+        {"path":"KEYFRAME_REVIEW_GRID.png","sha256":"ad5fd818fae92f25a51355a423dccbd62d87c587946762c13e80ccb40bbf741c"},
+        {"path":"cogvideox_5b_30s.mp4","sha256":"5f3906b2cd2a1d7a3bc482c8805e15ee1ea368b5558b8a66bec4920de3cc2ecc"},
+        {"path":"hunyuan_1_5_30s.mp4","sha256":"03006423f43f0ba4d61693621f243640bf391e77af2362093fe203ca97803963"},
+        {"path":"ltx_2_3_30s.mp4","sha256":"6b113ab1210cf00abec60595bfd63de3865e525ab030d0bd5d6b70f15d297efe"},
+        {"path":"skyreels_v2_30s.mp4","sha256":"dd5d9cb7f589904635136b8fa18b4ad96440cf01e4f1d344a1dea80289adff56"},
+        {"path":"wan_2_2_30s.mp4","sha256":"90836ff6f935a566b9ce3c9e3f35046ac9c50c7c4c33b4ed2a16258372dd0d0e"}
+      ],
+      "license": "unknown",
+      "permission_basis": "本地历史工程；源目录无 LICENSE、NOTICE、provenance 或 manifest。",
+      "transformation": "none; media not copied or inspected as demo",
+      "public_status": "blocked",
+      "blocker": "模型输出/参考素材/人物声音/标志及客户边界均未核权。"
+    }
+  ]
+}

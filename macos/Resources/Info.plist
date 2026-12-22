@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key><string>zh-Hans</string>
+	<key>CFBundleLocalizations</key><array><string>zh-Hans</string></array>
+	<!-- 下面几项由 build_app.sh 的 locale 参数按版本覆盖：CFBundleIdentifier / Name / DisplayName / DevelopmentRegion / Localizations / PamLocale -->
+	<key>PamLocale</key><string>zh</string>
+	<!-- 首次连接种子由 build_app.sh 的 PAM_BOOTSTRAP 注入；未配置时走首次设置，连接后以 Core 名册为准。 -->
+	<key>PamBootstrap</key><array></array>
+	<key>CFBundleIdentifier</key><string>dev.yoli.pam.mac</string>
+	<key>CFBundleName</key><string>Familiar</string>
+	<key>CFBundleDisplayName</key><string>Familiar</string>
+	<key>CFBundleExecutable</key><string>PamMac</string>
+	<key>CFBundlePackageType</key><string>APPL</string>
+	<key>CFBundleShortVersionString</key><string>0.6.1</string>
+	<key>CFBundleVersion</key><string>1</string>
+	<key>CFBundleIconFile</key><string>AppIcon</string>
+	<!-- 口令页「在 Familiar 里打开」：familiar://share?code=FAMILIAR-…（AppDelegate application(_:open:)） -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key><string>dev.yoli.pam.share</string>
+			<key>CFBundleURLSchemes</key><array><string>familiar</string></array>
+		</dict>
+	</array>
+	<key>LSMinimumSystemVersion</key><string>14.0</string>
+	<key>NSHighResolutionCapable</key><true/>
+	<key>NSPrincipalClass</key><string>NSApplication</string>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<!-- E6：以前这里是 NSAllowsArbitraryLoads=true —— 整个 App 对所有域名都放开明文 http。
+		     现在收窄成「只有本地网络」：
+		       * 回环 127.0.0.1:18820（本机核）/ 局域网 http://192.168.x.x:18820 / tailnet http://100.x:18820
+		         都是**字面 IP**，ATS 本来就不拦；.local、不带点的主机名靠这一项放行；
+		       * 公网域名一律只能 https（明文一律被系统拦掉，与 Updater 的 E7 判定同一口径）。 -->
+		<key>NSAllowsLocalNetworking</key><true/>
+	</dict>
+	<key>NSAppleEventsUsageDescription</key><string>Familiar 可以操作其他 App 完成你交代的事。</string>
+	<key>NSLocationUsageDescription</key><string>Familiar 可以用这台 Mac 的位置回答和附近有关的问题。</string>
+	<key>NSLocationWhenInUseUsageDescription</key><string>Familiar 可以用这台 Mac 的位置回答和附近有关的问题。</string>
+	<key>NSMicrophoneUsageDescription</key><string>语音输入时，Familiar 用麦克风听你说话。</string>
+	<key>NSSpeechRecognitionUsageDescription</key><string>语音输入把你说的话转成文字。</string>
+	<key>NSLocalNetworkUsageDescription</key><string>连接你自己运行的 Familiar 服务器。</string>
+	<key>NSCalendarsUsageDescription</key><string>Familiar 读取你的日历，了解近期安排，帮你提前准备，可在设置 › 数据源里关闭。</string>
+	<key>NSCalendarsFullAccessUsageDescription</key><string>Familiar 读取你的日历，了解近期安排，帮你提前准备，可在设置 › 数据源里关闭。</string>
+	<key>NSRemindersUsageDescription</key><string>Familiar 读取你的提醒事项，了解你的待办，帮你跟进，可在设置 › 数据源里关闭。</string>
+	<key>NSRemindersFullAccessUsageDescription</key><string>Familiar 读取你的提醒事项，了解你的待办，帮你跟进，可在设置 › 数据源里关闭。</string>
+	<key>NSContactsUsageDescription</key><string>Familiar 读取你的通讯录，认出邮件、消息和日程里提到的人，可在设置 › 数据源里关闭。</string>
+	<key>NSDesktopFolderUsageDescription</key><string>Familiar 需要读写桌面上的文件来完成你交代的事。</string>
+	<key>NSDocumentsFolderUsageDescription</key><string>Familiar 需要读写文稿里的文件来完成你交代的事。</string>
+	<key>NSDownloadsFolderUsageDescription</key><string>Familiar 需要读写下载文件夹里的文件来完成你交代的事。</string>
+</dict>
+</plist>

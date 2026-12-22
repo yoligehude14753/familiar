@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Settings › Models "Requests at the same time" (ui/ConcurrencyLogic.kt, same as web lib/concurrency.ts) -->
+<resources>
+    <string name="conc_title">Requests at the same time</string>
+    <string name="conc_intro">I plan my own work around this number: what you say and what you hand me always come first. I only use the spare room to tidy up my memory, move long-term goals along and serve friends you share with.</string>
+    <string name="conc_higher">If your machine is strong you can raise it and I\'ll get background work done sooner. If the model can\'t keep up after that (errors, clearly slower), I\'ll lower it myself first and try raising it again a bit later, so it never gets overwhelmed.</string>
+    <string name="conc_goals">There\'s no limit on how many goals you can open. How many move forward at once depends on this number and who\'s waiting.</string>
+    <string name="conc_default_auto_fmt">You haven\'t changed it, so I\'m using the %1$d the model reports</string>
+    <string name="conc_default_fmt">You haven\'t changed it, so I\'m using %1$d for now</string>
+    <string name="conc_down_error_fmt">The model just ran into errors, so I\'ve dropped to %1$d at a time. I\'ll try raising it again in 10 minutes.</string>
+    <string name="conc_down_slow_fmt">The model just slowed down, so I\'ve dropped to %1$d at a time. I\'ll try raising it again in 10 minutes.</string>
+    <string name="conc_follow">Follow the number above again</string>
+    <string name="conc_reset">Back to default</string>
+    <string name="conc_bg_label">Things I work on in the background at once</string>
+    <string name="conc_bg_value_fmt">%1$d</string>
+    <string name="conc_bg_sub">One more than the number above (at least 3)</string>
+    <string name="conc_friends_label">Most I share with friends</string>
+    <string name="conc_friends_value_fmt">%1$d</string>
+    <string name="conc_friends_none">None</string>
+    <string name="conc_friends_unlimited">Unlimited</string>
+    <string name="conc_friends_sub">Half the number above (none when it\'s 1). The other half always stays with you</string>
+    <string name="conc_fixed">This one is set separately and doesn\'t follow the number above</string>
+</resources>

@@ -1,0 +1,69 @@
+{
+  "schema_version": 1,
+  "id": "scene-local-052",
+  "version": "1.0.0",
+  "checked_on": "2026-11-04",
+  "scope": "local_algorithm_only",
+  "run_id": null,
+  "verified": false,
+  "license_verified": false,
+  "publish_state": "blocked",
+  "tests": {
+    "command": "python3 -I -B -m unittest discover -s core/catalog/inspiration/scene-local-052/tests -v",
+    "result": "passed",
+    "count": 12,
+    "observed_seconds": 0.134,
+    "cases": [
+      "checkpoint mismatch",
+      "CLI exit codes 0/1/2 using temporary input under this package",
+      "deleted required causal edge fails despite improved byte reduction",
+      "three different inputs including Chinese, English and Unicode pass with source traces",
+      "duplicate IDs, unknown and empty requirements rejected",
+      "input and oracle fingerprints change when requirements change",
+      "missing required endpoint and dangling edge detected",
+      "optional deletion allowed and negative reduction does not force failure",
+      "invalid original citation rejected before replay scoring",
+      "quote, offset, boolean offset and time mutations detected",
+      "reversed direction and changed relation detected",
+      "unsupported fact with genuine quote rejected"
+    ]
+  },
+  "skill_validation": {
+    "validator": "core/src/pam/skills.py::Skills.validate",
+    "parser": "core/src/pam/yamlish.py::loads",
+    "result": "passed",
+    "errors": []
+  },
+  "json_validation": {
+    "result": "passed",
+    "files_checked": ["catalog.json", "references/sources.json", "examples/demo/manifest.json", "assets/manifest.json"],
+    "method": "Python json.loads for each package JSON before writing this record"
+  },
+  "implementation_sha256": {
+    "scripts/check_replay.py": "4adb55c902c5f45da63b2f9fce85144bf451c51980c6b4e43f83e68952fed26c",
+    "tests/test_check_replay.py": "fbf9474489d452ef3e392b93267e88fd34d1d76d3482cdd65f358e7a36fda2d8",
+    "skill.yaml": "2d1986c89a7e4497cd484c1883feb5969aed3e27768bff01f82a07a409b40a72",
+    "SKILL.md": "e0c5dd538b223120b29d8a76e3c2bd6de7de23ff66607e52ec5b50baa46969b4"
+  },
+  "observable_acceptance": {
+    "source_fact_traceability": "算法测试通过，真实授权夹具未验证",
+    "deleted_key_cause_detected": "删除关键边测试通过，独立冻结的真实因果标注缺失",
+    "compression_not_substitute_for_consistency": "正负对照测试通过，大小字段不进入一致性判分"
+  },
+  "missing": [
+    "授权且版本固定的真实原文、因果标注和压缩回放图",
+    "独立人工复核的真实保留判据",
+    "来源与衍生材料公开许可及脱敏审核",
+    "Familiar runner 接入、真实任务轨迹和跨端结果读回",
+    "同版本真实连续运行录屏与 GIF"
+  ],
+  "fixture": null,
+  "media": null,
+  "limitations": [
+    "测试文本仅为算法单测，非公开 demo 或真实任务验收",
+    "严格匹配显式证据，不做自然语言语义蕴含或因果推断",
+    "标注者负责原始因果方向与保留判据的真实性和完整性",
+    "未调用模型，无模型质量或推理性能结论",
+    "未提交、未推送、未委派"
+  ]
+}

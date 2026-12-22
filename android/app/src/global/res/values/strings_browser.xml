@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- browser-ui（specs/browser-ui.md §3）：浏览器任务卡、列表页、查看器、运行中横幅 -->
+<resources>
+    <string name="browser_lang" translatable="false">en</string>
+    <string name="br_kind">Browser</string>
+    <string name="br_stop">Stop task</string>
+    <string name="br_open">Open browser</string>
+    <string name="br_take_over">Do it myself</string>
+    <string name="br_hand_back">Hand back to Familiar</string>
+    <string name="br_close">Close browser</string>
+    <string name="br_new">New browser</string>
+    <string name="br_st_queued">Queued</string>
+    <string name="br_st_starting">Starting</string>
+    <string name="br_st_working">Working</string>
+    <string name="br_st_waiting">Waiting for you</string>
+    <string name="br_st_paused">Paused</string>
+    <string name="br_st_completed">Completed</string>
+    <string name="br_st_failed">Failed</string>
+    <string name="br_st_preparing">Getting ready</string>
+    <string name="br_st_stopped">Stopped</string>
+    <string name="br_getting_ready">Getting ready…</string>
+    <string name="br_controlling">You\'re in control. Familiar is paused.</string>
+    <string name="br_takeover_ok">You\'re now controlling this browser</string>
+    <string name="br_release_fail">Couldn\'t release browser control</string>
+    <string name="br_conflict">This browser is being controlled elsewhere</string>
+    <string name="br_lost">Your control expired. Familiar has it back.</string>
+    <string name="br_stopped_ok">Task stopped</string>
+    <string name="br_error">Couldn\'t do that. Try again later.</string>
+    <string name="br_unavailable_cause">" (%1$s)"</string>
+    <string name="br_connecting">Connecting…</string>
+    <string name="br_reconnecting">Reconnecting…</string>
+    <string name="br_disconnected">Disconnected</string>
+    <string name="br_reconnect">Reconnect</string>
+    <string name="br_no_live">Live view unavailable, showing screenshots</string>
+    <string name="br_shot_only">Live view isn\'t connected. You can only see screenshots, not control the page.</string>
+    <string name="br_slow">Live view hasn\'t arrived yet, showing a screenshot…</string>
+    <string name="br_no_frame">The live view never arrived. The network may be too slow.</string>
+    <string name="br_empty_title">No browser in use right now.</string>
+    <string name="br_empty_body">When I use a browser for you, it shows up here.</string>
+    <string name="br_banner_one">Browser · %1$s</string>
+    <string name="br_banner_need">The browser needs you</string>
+    <string name="br_banner_many">%1$d browser tasks running</string>
+    <string name="br_keyboard">Keyboard</string>
+    <string name="br_more">More</string>
+    <string name="br_remove">Remove from list</string>
+    <string name="br_gone">This browser has been closed</string>
+    <string name="br_ended">This task has ended. This is the last screen.</string>
+    <string name="br_builtin">Built in</string>
+    <string name="br_file_waiting">A webpage is waiting for a file</string>
+    <string name="br_choose_file">Choose file</string>
+    <string name="br_clip_paste">Paste to cloud</string>
+    <string name="br_clip_copy">Copy to device</string>
+    <string name="br_clip_copied">Copied to this device</string>
+    <string name="br_clip_empty">Nothing to paste</string>
+    <string name="br_clip_pasted">Pasted into the cloud browser</string>
+    <string name="br_clip_paste_fail">Couldn\'t paste into the cloud browser</string>
+    <string name="br_clip_copy_empty">The cloud clipboard is empty</string>
+    <string name="br_clip_copy_fail">Couldn\'t copy from the cloud browser</string>
+    <string name="br_dl_label">Downloaded:</string>
+    <string name="br_dl_saved_fmt">Saved to Downloads: %s</string>
+    <string name="br_dl_failed">Download failed</string>
+    <string name="br_new_tab">New tab</string>
+    <string name="br_close_tab">Close tab</string>
+</resources>

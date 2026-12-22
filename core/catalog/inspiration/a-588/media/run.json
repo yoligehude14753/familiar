@@ -1,0 +1,60 @@
+{
+  "catalog_id": "a-588",
+  "run_id": "insrun_9aa51bd44ddd",
+  "session_id": "ses_8bb6d7755b7c",
+  "status": "succeeded",
+  "error": "产物已生成，尚未按 fixture.acceptance 验收",
+  "outputs": [
+    {
+      "artifact_id": "art_fbd48dea6ca6",
+      "title": "goodnight 128",
+      "kind": "gif",
+      "created_at": 1793823578012,
+      "file": {
+        "name": "goodnight-128.gif",
+        "ext": "gif",
+        "mime": "image/gif",
+        "size": 80778,
+        "mtime": 1793823558936,
+        "url": "/v1/artifacts/art_fbd48dea6ca6/file",
+        "viewer": "image"
+      }
+    },
+    {
+      "artifact_id": "art_cf624b92bb61",
+      "title": "inspect result",
+      "kind": "json",
+      "created_at": 1793823587710,
+      "file": {
+        "name": "inspect-result.json",
+        "ext": "json",
+        "mime": "application/json",
+        "size": 712,
+        "mtime": 1793823568293,
+        "url": "/v1/artifacts/art_cf624b92bb61/file",
+        "viewer": ""
+      }
+    }
+  ],
+  "elapsed_seconds": 124,
+  "recorded_at": "2026-11-05T04:19:53+0800",
+  "recording_kind": "actual_run",
+  "video": "demo.mp4",
+  "model": [
+    "qwen3.8-flash-next-gyro-gyro-s"
+  ],
+  "gif": "demo.gif",
+  "poster": "poster.png",
+  "edit": {
+    "segments_seconds": [
+      [
+        0.0,
+        128.2
+      ]
+    ],
+    "kept_seconds": 128.2,
+    "gif_speedup": 25.64,
+    "gif_bytes": 277594,
+    "edit": "只剪掉模型处理中的静止等待段，画面未改动"
+  }
+}

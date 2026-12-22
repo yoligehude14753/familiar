@@ -1,0 +1,223 @@
+# 工具领域参数（负责：B:tools-subagent-prompts）。说明见 docs/design/tools.md。
+# 代码读法：pam.design.policy("tools").get("approval.extra_outward_tools", [])、.get("loading.enabled", True)。运行时覆盖：~/.pam/design/policies/tools.toml 只写要改的键。
+
+# 读取分页最多 2000 个连续整行，并为序列化、续读说明与来源标记留出字节余量。
+# 执行器按最终交给模型的正文（JSON 转义、脱敏和来源标记之后）检查 50 KiB 上限；超限报 result_too_large，要求分段读，不挖中间。
+# 默认数值沿用 pi-coding-agent tools/truncate.js（MIT），policy 可覆盖。
+result_max_lines = 2000
+result_max_bytes = 51200
+
+[loading]
+# 工具懒加载（D5，对齐 Muse loading_tools）：常驻组每步带完整 schema，其余组只在 tool_search 说明里列组名和一句话，模型 tool_search{action:load} 加载后本会话一直带着。false = 全量下发
+enabled = true
+# 额外常驻的组（注册时 resident=False 的也常驻）：群聊会话里 groups.* 每步都要用；设提醒（cron）、做文件和网页（artifact）是每天都用的主流程，
+# 照 nanoMuse 的做法直接放在手边，不让模型先猜组名再 tool_search 多走一步
+# goal：建目标、给目标开 loop 和 cron 是同一层的选择（到点跑一次的事 → cron，要推进到做完的事 → 目标），两样都得在手边模型才分得对
+resident_extra = ["groups", "cron", "artifact", "goal"]
+# 单个常驻的工具（所在组其余工具仍懒加载）：phone.use 是「去手机 App 里办事」的唯一入口
+resident_tools = ["phone.use"]
+# 核心层：常驻、但说明很长的工具（artifact、widget、goal、cron、phone.use）在这些受众里每步只带短说明（prompts/tools/brief.md，一节一个工具），
+# 完整说明由 tool_search{action:"load", groups:["工具名"]} 放在结果里返回，工具定义不变所以前缀缓存不断。后台交回结果的回合、定时任务、子 agent
+# 不在列表里，照旧带完整说明。[] = 都带完整说明
+brief_audiences = ["chat", "side"]
+# 哪些受众带「聊天里怎么用」的细则（prompts/tools/chat_howto.md，从系统提示里搬出来的）：带完整说明下发的工具接在说明后面，
+# 只带短说明的核心层工具放在 tool_search load 返回的细则里。[] = 都不带（那就得把细则放回系统提示）
+howto_audiences = ["chat", "side", "delivery"]
+# 强制懒加载的组（即使注册时 resident=True，组里标了常驻的动作也一起按需），所有受众
+deferred_extra = []
+# 只在聊天受众（上面 brief_audiences）里强制懒加载的组。用户 2026-11-12 定：线上最近 4 天这六个在主聊天和旁聊里各自只有 0.2%–2.5% 的轮次用到，
+# 从常驻改成按需，用到时 tool_search 加载（聊天会话里加载过的组在对话压缩时卸掉，只留最近还在用的，见 agent._unload_idle_groups）。
+# 子 agent、定时任务、后台回合照旧常驻
+deferred_chat = ["subagent", "brief", "avatar", "todo", "skill_install", "connector_search"]
+
+# 哪些受众按懒加载下发；不在列表里的受众全量
+audiences = ["chat", "side", "subagent", "worker", "delivery"]
+# 懒加载组在 tool_search 里显示的一句话（不写就用组里第一个工具的说明；一组多个工具时要写，否则整组被第一个工具代表）
+[loading.summaries]
+browser = "云电脑里的真浏览器：打开网页、登录、点按、填表、读动态页面，结果自动交回（browser.browse）；他点名要云电脑 / 云浏览器 / 浏览器去办，或 web_fetch 读不到时，先加载这一组"
+phone = "读用户手机上的数据：短信、通话记录、照片、位置、通知、健康数据、当前屏幕，设手机闹钟（在 App 里办事用 phone.use）"
+subagent = "子 agent：长的、能独立做完的活派出去在后台做，彼此独立的几件事并行派（subagent.spawn）"
+brief = "任务理解卡：开发、调研、写一份东西或三步以上的操作，开工前写下你把这件事理解成了什么（brief.write）"
+todo = "待办清单：三步以上的任务先列清单、每做完一项更新（todo.write）"
+avatar = "形象：看当前情绪、给形象设情绪和动作（avatar.set_state）"
+skill_install = "把 skill_search 结果 catalog 里灵感库还没装的做法装进工作区"
+connector_search = "检索连接器文档：各个服务怎么连、有哪些命令"
+
+[approval]
+# 审批等待时长在 policies/approvals.toml（cards-approval）
+# 追加为“对外发送”（ask）的工具名。只能加严：内置的对外、付款工具不会因为这里而降级
+extra_outward_tools = []
+# 追加为“付款”（逐笔确认，不生成常设授权）的工具名
+extra_payment_tools = []
+
+[options]
+# 一条消息最多挂几张一键选项卡。同一轮第二次 widget.options 直接报错（第一组照常挂）；回复结束兜底时也只留本轮最早建的这么多张
+max_per_message = 1
+# 主聊天、旁聊里一张卡最少几个选项（1 = 允许单个“肯定答复”类提议，照 Muse offer_options“可接受的提议”；≥2 只是投递回合的规则，cards-widgets §4.1）
+min_options_chat = 1
+# 主动投递回合至少几个选项才用卡
+min_options_delivery = 2
+# 一张卡最多几个选项
+max_options = 4
+# 选项补全（option_agent，docs/design/options.md）：主模型回复没带选项卡时，单独发一次轻量调用，把回复原文交给模型，由它判断要不要出选项、出什么
+# （代码里没有写死的选项文案，也没有按词预筛：要不要出由模型判断 need）。
+# agent = 总开关（关了就只剩主模型自己放的卡）；agent_reply_chars = 交给模型的回复最多多少字（取结尾）；
+# 这一次调用的输出上限与等多久在 llm_kinds.toml 的 option.supply（超时不出卡、回复照常发）
+agent = true
+agent_reply_chars = 1500
+# 回复先发、选项稍后补（docs/design/options.md §3.4）：true = 回复和 message_done 发完就结束这一轮，补选项在后台做、卡晚到几秒（delta.presentation）；false = 这一轮等补选项做完才收尾（旧行为）
+agent_async = true
+# 单个选项最长字数，超了报错让模型改短（移动端单行）。中文按字算；英文渠道按字符算，另给上限（约 6–8 个词）
+max_option_chars = 20
+max_option_chars_en = 40
+
+[letter]
+# 简报卡要点最多几条（widget.letter，cards-widgets §7、F49）：超出报错让模型改，不静默截断；最少几条不设
+max_points = 8
+
+[widgets]
+# 清单卡最多几项（cards-widgets §5.1，自定）
+list_max_items = 20
+# 地点卡最多几个地点（cards-widgets §9，自定）
+map_max_places = 10
+# 聊天里单删一张卡（messages.delete 带 presentation_id，docs/design/reactions.md「删一张卡」）：这些 kind 不能单删（选项卡是这条消息的问题本身，删了整条走普通删除）
+undeletable_cards = ["option"]
+
+[agent_sessions]
+# context.agent_sessions（他用的其他 AI 工具最近在做什么，只读已采集的会话记录）：默认看最近几小时、一次给几段会话、最多几段
+since_hours = 24.0
+limit = 6
+max_limit = 12
+# 整个结果给模型的字数上限（工具结果过长会被截断，留出余量），各段会话均分；每段里「要求 + 最新几步」最多 session_chars
+total_chars = 8000
+session_chars = 1500
+# 他最近那句要求最多留多少字；每一步工具调用留多少字（更早的回复留它的两倍，最新一段回复至少占剩余篇幅的一半）
+ask_chars = 300
+step_chars = 120
+# 每段会话列最近动过的几个文件；按时间窗最多扫多少段候选
+files = 5
+scan = 300
+
+[browser]
+# 浏览器 agent 每轮最多几步（30 时 T3 / T9 连跑四趟全部用满：12306 往返、携程酒店、腾讯客服都只查到一半；browser-use 默认 100）
+max_steps = 60
+# ---------- C1 精准外泄闸（W02，改良 blue-patches/minimal/0004）----------
+# 正常阅读网页零打扰：短地址、正常路径与查询词一律不出卡。只有「长得像把数据编进了地址」的 web_fetch 才先问一次：
+# URL 超过 egress_max_url，或 path / query / 主机名里有一段 ≥ egress_min_chunk 的不透明串（ASCII、base64/hex 占比高、没有空格标点），
+# 或该段 Shannon 熵 ≥ egress_entropy。中文长查询、带时间戳的分享链接过不了「不透明串」这一关，不会被误拦。
+egress_ask = true
+egress_max_url = 300
+egress_min_chunk = 100
+egress_entropy = 3.6
+# 严格档（默认关）：这次会话里没访问过的域名也先问一次。blue-patches/0002 的默认行为（调研 8 个站点弹 8 次卡）不适合日常用，
+# 只在要高安全的场景打开；打开后也不改变上面的「像数据」判定，只是多一道域名确认。
+fetch_ask_unknown_domain = false
+# 登录、结账专家每次最多几步
+specialist_steps = 20
+# agent 等你选文件、登录专家等你接管，最久各等多少秒（这里没写时才读旧的环境变量 PAM_BROWSER_FILE_CHOOSER_WAIT_S / PAM_BROWSER_TAKEOVER_WAIT_S）
+file_chooser_wait_s = 600.0
+takeover_wait_s = 600.0
+# 像素程序（过验证专家的 act program）单次超时的上限（毫秒）和留给窗口租约的余量（秒）：runtime.toml 的 lease.program 开着时，超时还要小于「窗口租约剩余 - 余量」
+program_timeout_max_ms = 60000
+program_lease_margin_s = 5.0
+# 人机验证默认就只交给用户本人（browser.human_verification）；开了无限制模式（policies/edition.toml unrestricted）才派过验证专家（browser.bot_challenge）自动过。
+# 这里写 true = 即使开了无限制模式也交给用户（只能加严，browser/edition.py）
+human_verification_only = false
+# 单个浏览器工具结果给模型的最大字数
+result_max_chars = 9000
+# browser.cooldown 最长等多久（秒）
+cooldown_max_s = 600
+# 表单里有填了字的输入框时，type=submit 的按钮也拦（订阅、保存资料也是以用户名义提交）：只看页面结构、不读按钮文字，是 browser.act 的 effect 之外的结构性保护；
+# 结账专家不看这条（中间步骤的“继续”很多，最终一步由模型标的 effect 和 checkout.submit 管）；false = 只看模型标的 effect
+submit_form_buttons = true
+
+[phone]
+# 这件事在哪做（手机 App / 云浏览器 / 他的电脑）由模型自己定：pam.venue 只把设备在线、已装 App 这些事实写进上下文，不按关键词路由、不改写模型选的工具。这里只留手机操作器自己的开关。
+
+[outputs]
+# 回复里对「做了什么 / 成没成 / 交付了什么」的说法，和本轮工具记录、挂的卡是否一致，不再用正则判：由 pam.vet（kind=chat.vet）把事实表和回复交给模型自己核对，
+# 默认值和开关集中在 vet.DEFAULTS（之后接 llm_kinds 配置层），不在这里配（R5）
+# file.write 的内容里有 $(...) / ${VAR} / 整段反引号、路径又不是脚本或代码文件：第一次不写，提醒文件工具不展开 shell、要命令输出用 exec.run；同样的再调一次照写（N1）
+shell_literal_guard = true
+# 主动消息（origin=proactive）这一轮里，答应过的事超过一段时间、或要在他设备上写文件 / 跑命令：
+# 有后果的工具不执行，只问他还要不要做（N1：一个多小时前的测试请求被自动补做、覆盖了原结果）；false = 关
+proactive_confirm = true
+# 同一道闸下，主动消息那一轮里一律不执行的动作（不管承诺多久了）：会新建或改动他的文件 / 产物。草稿里「等他回话」的事不能替他做，只把问题再问一遍或说现状
+# （0.3.9.12：提醒回合里 artifact.edit 把产物改了两版）；file.write / file.edit 写 memory/ 下的不算；artifact.export 只拦会做出新文件的（to=pdf / zip），to=original 不拦。空表 = 用各工具注册时自己声明的（Tool.proactive_ask_first）；写了名单就只按名单。
+# widget.result 和旧卡片入口按这次实际出的东西对这张表（出网页卡按 widget.html，出文件卡按 artifact.create_file；widget_tools.entries）
+proactive_ask_first = []
+
+# 在用户自己的 Mac 上做事（bugs-0.3.9.1 M8–M12，MVP T5）
+[local]
+# 这一轮在 Mac 上干过活（带 device_id 的 exec.run / file.write / file.edit，或 computer）时，事实表（vet.py）记「在他的 Mac 上动过手、最后一次改动之后看没看过界面」，
+# 由 chat.vet 核对回复有没有把没核实的说成确认过；本机交付不要求挂文件卡。
+# 算"看过界面"的 computer 动作，和在 Mac 上跑的读屏 / 截图命令（命中就不算改动）
+verify_actions = ["screenshot", "read_screen", "find_element", "windows"]
+verify_command_patterns = ["\\bscreencapture\\b", "System Events.*\\b(title|name|value|description)s? of\\b", "\\bget (?:title|name|value)s? of\\b"]
+# exec.run 在 Mac 上动开机启动项时执行前后各读一次登录项和 ~/Library/LaunchAgents，结果放进 system_readback（pam/datalife/autostart.py）；false = 不读
+autostart_readback = true
+autostart_command_patterns = ["SMAppService", "login ?item", "LaunchAgents?", "LaunchDaemons?", "\\blaunchctl\\s+(load|unload|bootstrap|bootout|enable|disable)\\b",
+                              "LSSharedFileList", "loginwindow", "sfltool"]
+# 登录项路径落在这些位置时提醒：清理后失效
+temp_dir_patterns = ["^/tmp/", "^/private/tmp/", "^/private/var/folders/", "^/var/folders/", "^/Users/[^/]+/tmp/", "/T/"]
+
+# 原地打转（bugs-0.3.9.2 N2，loopguard.py）：同一工具上同一个报错（或参数近似、结果不变）本轮累计 repeat_warn 次补一条隐藏提醒（blocks/runtime/loop_warn.md）；
+# 提醒后同一个报错累计到 repeat_stop 次，下一步不给工具、只能写回复说卡在哪（loop_stop.md），这一轮的卡点记进 kv，下一轮追加 turn_directives/stuck_carryover.md
+[loop]
+enabled = true
+repeat_warn = 3
+repeat_stop = 5
+similarity = 0.8   # 两次参数（数字归一、空白合并后）按词的 Jaccard 相似度算"近似"
+
+# 工具参数里的可选 step：模型每步前用一句话说这一步在干什么，Core 执行前发 agent.status{step}，端上顶栏显示（不进工具本身）。
+# 只给这些组加（每个工具多几十个 token，只读/聊天类工具不加）；空列表 = 关
+[step_arg]
+groups = ["computer", "browser", "device", "exec"]
+max_chars = 80
+
+# 手机操作器的截图模式（phone_vision.py）：节点树读不全时手机每步截屏交给能看图的模型。只用免费来源（平台、本机 / 局域网的用户来源），
+# 能力看来源 /models 报的 input_modalities；没报的可在这里标。models_on / models_off 写模型名（上游名或 src:<id>）；enabled=false 整个关掉
+[phone_vision]
+enabled = true
+# deepseek-v4.1-flash-1017：来源 /v1/models 没报 input_modalities（只回 id/object/created/owned_by），按设计在这里手工标。
+# 依据 2026-12-06 实测：同一网关收图（usage.completion_tokens_details.multimodal_tokens.image=576），
+# 读 S10 控制中心截图答对「蓝牙开 / 07:00 闹钟开 / 顶部 14:55」。模型真的收图才标，不是为了让用例通过。
+models_on = ["deepseek-v4.1-flash-1017"]
+models_off = []
+
+# 手机操作器截图模式动作后等画面落定（Android Settle，docs/design/phone-speed.md）：Core 随 phone.task 的 settle 下发，手机读不到用同样的默认值。单位毫秒
+[phone_settle]
+poll_ms = 350          # 隔多久取一帧比
+stable_cap_ms = 2500   # 画面一直在动（轮播、倒计时）最多等这么久
+load_cap_ms = 8000     # 动作后内容区变空白（加载中）最多等这么久
+quiet_ms = 700         # 动作后画面还没动：至少看这么久再算落定
+
+# 手机卡小画面每步那一帧（phone.task 的 frames 下发）：有端在看这张卡时每步都传、并接着隔一会儿传；没人看时按网络定：
+# every_step = 每步都传；key_steps = 只在第一步、最后一步、停下等用户（问你、交给你、等审批）时传；none = 不传。一帧约 20–40 KB
+[phone_frames]
+unmetered = "every_step"   # Wi-Fi 这类不按流量计费的网络
+metered = "key_steps"      # 按流量计费的网络（手机流量、热点）
+
+# 手机操作的前台核对（Android hands/ForegroundGuard.kt）：每个会碰屏的动作之前，前台包必须是这件任务要操作的 App；不符就不做，先把目标拉回前台一次，拉不回来就停下交回。
+# phone.task 的 foreground_guard 下发；system_allow = 不算「不是目标」的系统界面包名（权限框、小米关联启动确认、安装确认；这些界面上点什么仍一律交给用户，不替点）。
+# 手机读不到这个下发时用同样的默认。
+[phone_foreground]
+system_allow = ["com.miui.securitycenter", "com.lbe.security.miui", "com.android.permissioncontroller", "com.google.android.permissioncontroller", "com.android.packageinstaller", "com.google.android.packageinstaller"]
+max_pulls = 1          # 前台不是目标时，交回之前最多把目标拉回前台几次（0–5）
+
+# 手机操作器的 App 使用知识（pam/phone/phone_knowledge.py；知识文件在 pam/knowledge/apps/<名字>/APP.md，从 Mika 移植）
+[phone_knowledge]
+# 操作到某个 App 的那几步，把它的 APP.md 接在手机操作器的提示后面（一次一份；主聊天提示只有 phone.use 说明里的一行 App 名单）
+enabled = true
+# 任务结束后把在这个 App 里走通 / 没走通的经过记成该 App 的补充，下次进这个 App 时一起给（<data_dir>/app_knowledge/learned.json）
+learn = true
+# 操作器说做完时，把交回的内容和读到的屏幕对一遍：对不上先退回一次；最后仍对不上，phone.use 的 outcome 记 unconfirmed
+check = true
+
+# ---------- file 工具在设备（Mac 节点）上的路径白名单（W02 / C4）----------
+[file]
+# device_id 指向一台 Mac 时，file.read / write / edit 只在这几棵目录下直接动手；别的一律拒绝并指出怎么加
+# （以前只看凭证名单：那台机器上任何不是「密码文件」的东西都能读，且一张卡都不出）。写成 ~/X 时也认 /Users/<名>/X。
+# 空列表 = 用代码里的默认值（pam/tools/file/node.py DEFAULT_NODE_ROOTS），不是「关掉白名单」。
+# Agent 执行模式切到「完全权限」时这一层放开（full 只放开 Agent 自己的文件范围），credpaths 照旧生效。
+node_roots = ["~/Desktop", "~/Documents", "~/Downloads", "~/Pictures", "~/Movies", "~/Projects", "~/Developer"]

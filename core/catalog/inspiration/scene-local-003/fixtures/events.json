@@ -1,0 +1,171 @@
+[
+ {
+  "id": "e01",
+  "conversation_id": "life-assistant",
+  "at": 2,
+  "key": "home_city",
+  "op": "assert",
+  "value": "杭州",
+  "source": {
+   "path": "annotations.jsonl",
+   "line": 1,
+   "sha256": "6cdd6a1d19e3b5febc62e5ca1e584eb62fac7dd531356c24b2089b3310bbc227"
+  }
+ },
+ {
+  "id": "e02",
+  "conversation_id": "life-assistant",
+  "at": 5,
+  "key": "pet_name",
+  "op": "assert",
+  "value": "豆豆",
+  "source": {
+   "path": "annotations.jsonl",
+   "line": 2,
+   "sha256": "6cdd6a1d19e3b5febc62e5ca1e584eb62fac7dd531356c24b2089b3310bbc227"
+  }
+ },
+ {
+  "id": "e03",
+  "conversation_id": "life-assistant",
+  "at": 9,
+  "key": "diet",
+  "op": "assert",
+  "value": "素食",
+  "source": {
+   "path": "annotations.jsonl",
+   "line": 3,
+   "sha256": "6cdd6a1d19e3b5febc62e5ca1e584eb62fac7dd531356c24b2089b3310bbc227"
+  }
+ },
+ {
+  "id": "e04",
+  "conversation_id": "life-assistant",
+  "at": 14,
+  "key": "home_city",
+  "op": "assert",
+  "value": "成都",
+  "source": {
+   "path": "annotations.jsonl",
+   "line": 4,
+   "sha256": "6cdd6a1d19e3b5febc62e5ca1e584eb62fac7dd531356c24b2089b3310bbc227"
+  }
+ },
+ {
+  "id": "e05",
+  "conversation_id": "life-assistant",
+  "at": 18,
+  "key": "diet",
+  "op": "retract",
+  "target": "e03",
+  "source": {
+   "path": "annotations.jsonl",
+   "line": 5,
+   "sha256": "6cdd6a1d19e3b5febc62e5ca1e584eb62fac7dd531356c24b2089b3310bbc227"
+  }
+ },
+ {
+  "id": "e06",
+  "conversation_id": "life-assistant",
+  "at": 22,
+  "key": "weekly_meeting",
+  "op": "assert",
+  "value": "周三",
+  "source": {
+   "path": "annotations.jsonl",
+   "line": 6,
+   "sha256": "6cdd6a1d19e3b5febc62e5ca1e584eb62fac7dd531356c24b2089b3310bbc227"
+  }
+ },
+ {
+  "id": "e07",
+  "conversation_id": "life-assistant",
+  "at": 26,
+  "key": "weekly_meeting",
+  "op": "retract",
+  "target": "e06",
+  "source": {
+   "path": "annotations.jsonl",
+   "line": 7,
+   "sha256": "6cdd6a1d19e3b5febc62e5ca1e584eb62fac7dd531356c24b2089b3310bbc227"
+  }
+ },
+ {
+  "id": "e08",
+  "conversation_id": "life-assistant",
+  "at": 30,
+  "key": "weekly_meeting",
+  "op": "assert",
+  "value": "周五",
+  "source": {
+   "path": "annotations.jsonl",
+   "line": 8,
+   "sha256": "6cdd6a1d19e3b5febc62e5ca1e584eb62fac7dd531356c24b2089b3310bbc227"
+  }
+ },
+ {
+  "id": "e09",
+  "conversation_id": "life-assistant",
+  "at": 33,
+  "key": "diet",
+  "op": "assert",
+  "value": "无麸质",
+  "source": {
+   "path": "annotations.jsonl",
+   "line": 9,
+   "sha256": "6cdd6a1d19e3b5febc62e5ca1e584eb62fac7dd531356c24b2089b3310bbc227"
+  }
+ },
+ {
+  "id": "e10",
+  "conversation_id": "project-sync",
+  "at": 1,
+  "key": "deadline",
+  "op": "assert",
+  "value": "6月30日",
+  "source": {
+   "path": "annotations.jsonl",
+   "line": 10,
+   "sha256": "6cdd6a1d19e3b5febc62e5ca1e584eb62fac7dd531356c24b2089b3310bbc227"
+  }
+ },
+ {
+  "id": "e11",
+  "conversation_id": "project-sync",
+  "at": 4,
+  "key": "owner",
+  "op": "assert",
+  "value": "王磊",
+  "source": {
+   "path": "annotations.jsonl",
+   "line": 11,
+   "sha256": "6cdd6a1d19e3b5febc62e5ca1e584eb62fac7dd531356c24b2089b3310bbc227"
+  }
+ },
+ {
+  "id": "e12",
+  "conversation_id": "project-sync",
+  "at": 7,
+  "key": "deadline",
+  "op": "assert",
+  "value": "7月15日",
+  "source": {
+   "path": "annotations.jsonl",
+   "line": 12,
+   "sha256": "6cdd6a1d19e3b5febc62e5ca1e584eb62fac7dd531356c24b2089b3310bbc227"
+  }
+ },
+ {
+  "id": "e13",
+  "conversation_id": "project-sync",
+  "at": 10,
+  "key": "owner",
+  "op": "retract",
+  "target": "e11",
+  "source": {
+   "path": "annotations.jsonl",
+   "line": 13,
+   "sha256": "6cdd6a1d19e3b5febc62e5ca1e584eb62fac7dd531356c24b2089b3310bbc227"
+  }
+ }
+]

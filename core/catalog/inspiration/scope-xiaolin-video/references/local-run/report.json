@@ -1,0 +1,46 @@
+{
+  "steps": [
+    {
+      "step": "check_facts",
+      "ok": true
+    },
+    {
+      "step": "narrate_say",
+      "beats": 4,
+      "voice_seconds": 26.108,
+      "voice": "Tingting"
+    },
+    {
+      "step": "build_timeline",
+      "summary": "5 拍  29.2s  字幕 15 行  音效 4  口型片段 0  素材 1（缺 0）",
+      "duration": 29.828,
+      "beats": 5,
+      "subs": 15,
+      "missing_assets": []
+    },
+    {
+      "step": "remotion_render",
+      "probe": {
+        "programs": [],
+        "stream_groups": [],
+        "streams": [
+          {
+            "codec_name": "h264",
+            "width": 1920,
+            "height": 1080,
+            "side_data_list": [
+              {}
+            ]
+          },
+          {
+            "codec_name": "aac"
+          }
+        ],
+        "format": {
+          "duration": "29.888000"
+        }
+      }
+    }
+  ],
+  "familiar_run": false
+}

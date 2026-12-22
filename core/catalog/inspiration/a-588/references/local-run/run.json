@@ -1,0 +1,35 @@
+{
+  "command": "cd /tmp && uv run --no-project --with pillow==11.3.0 --with numpy==2.3.4 --with imageio==2.37.0 python -I <pkg>/scripts/gif_sticker.py encode --source <pkg>/scripts/vendor/slack-gif-creator --manifest <pkg>/fixtures/frames.json --output <pkg>/references/local-run/goodnight-128.gif --size 128 --max-bytes 204800 --fps 8 --colors 128",
+  "exit_code": 0,
+  "stdout": "references/local-run/encode-stdout.txt",
+  "outputs": {
+    "references/local-run/goodnight-128.gif": "1bf0f9617a9a8ce2e3fd7ac8de132f554706f73b1c04d604342d942c167f66e5"
+  },
+  "inputs": {
+    "fixtures/brief.md": "729605ac372d483994fc7efcff74f226e1bedcb03ecff4a4a94f2382afe46a3e",
+    "fixtures/expected.json": "44aa96f68739ad31abc3563bea9030cfe3b4e37202e1a01e7f5b06a03dbf4612",
+    "fixtures/frames.json": "9b8d3e556eb1220f38898016ee3e7339157f896beb47e93f588ba4d862ac2491",
+    "fixtures/frames/f00.png": "4d2c8b1cab878436ad701c5ec0ca44d4726fd5ffdcbfafddec5a29def9492e6d",
+    "fixtures/frames/f01.png": "b6b85f2ce506e9d1563796253d40ca1432ae107f91a12dc165b2a944583b7fe5",
+    "fixtures/frames/f02.png": "2263ab6c697f0c5f73b273ecf1f89f9f2a7cbcaadde9f50fe72c29069d44e47e",
+    "fixtures/frames/f03.png": "f24093d10895b38f55f236a428dbdc89ec4f887cd36ef2c764ef7dd42930addf",
+    "fixtures/frames/f04.png": "12a176a69fb65ecd49b5a1a36f3b5c8bd007e566431a7053eccae2937d9f39fd",
+    "fixtures/frames/f05.png": "a9e5a3f5282e53f2c9df8a3e742c61e5b3f64ed08afdcda3c1eb187ea493e443",
+    "fixtures/frames/f06.png": "e9396519942665018a667f6c1db07370da3b87b79abd0035d75cc832fc1dafc4",
+    "fixtures/frames/f07.png": "cfa5a2f12bd95a468b1e7bb215c9006812497f30fe3e3e7ca9ae040d7028056d",
+    "fixtures/frames/f08.png": "905e3c029fbfdb58b89c89b8e72b40721d73158a9b24126f194f7fd24bfe1bc8",
+    "fixtures/frames/f09.png": "ae7cf85acc3ce9b2f12ea705da50fdb4f3989fc368779c5cb489688585e6f4d3",
+    "fixtures/frames/f10.png": "1861a9117aba3099316b43f29c05f5f0cd40d66043cc414eab46628fd632b623",
+    "fixtures/frames/f11.png": "3c853c25ac8221da6e136091442b0f98c184f35fe7032cee918db46cb43879a7",
+    "fixtures/frames/f12.png": "54f383ebf491055139c2f09ad70b806a53d9504f739a1c738627fd1cbd4680d0",
+    "fixtures/frames/f13.png": "63b88b1ab9c7952fa88ef4ddf616e03a83a3cc05d251927a02724190332af295",
+    "fixtures/frames/f14.png": "f432b54a7113686e7bf3af0a73b86a582ad0e992885fa94714b15b6b5c409c56",
+    "fixtures/frames/f15.png": "1dbc2323ac574bd040997015f4cfed7db43fdbf59636fcdc9cd3420c0afc6de3",
+    "fixtures/frames/f16.png": "340af38515e9d45650486ce29df48945abb26ea1cd951505f917d8ac3f42eb0e",
+    "fixtures/frames/f17.png": "8b79751fc81e210b9026420785a6e87d12130796ce76615a02cdb331f9ec86b7",
+    "fixtures/frames/f18.png": "8cab29bbb30a0071c925eef7efb210036fd7e4c63f0199fd50bc463c5a9d54ef",
+    "fixtures/frames/f19.png": "e3fc25046a2ca7618bea9863ca4598ca25f43f482bf6d4d50a40ae496b2f6734"
+  },
+  "result": "20 帧，120ms/帧，共 2400ms，loop=0，80778 字节，128x128，首尾平均 RGB 差 1.24，与 fixtures/expected.json 一致",
+  "familiar_run": false
+}

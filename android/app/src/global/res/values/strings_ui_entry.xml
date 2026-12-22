@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Settings / model switches / naming (settings page only): the old sign-in page and first-run naming survey were removed, so their entries are gone -->
+<resources>
+    <string name="mg_main">Main features</string>
+    <string name="mg_assistant">Assistant</string>
+    <string name="mg_background">Background and proactive</string>
+    <string name="mg_sources">Data sources</string>
+    <string name="mg_models">Models and compute</string>
+    <string name="mg_security">Security and privacy</string>
+    <string name="mg_appearance">Appearance and personality</string>
+    <!-- 功能开关的用途组与实验组（T-524，ui/Modules.kt） -->
+    <string name="mg_experiment">Experimental</string>
+    <string name="mg_experiment_note">These aren\'t supported and may be incomplete.</string>
+    <string name="mg_experiment_page_note">These aren\'t supported and may be incomplete. All are off by default.</string>
+    <string name="mg_ask_title_fmt">Turn on \"%1$s\"?</string>
+    <string name="mg_ask_also_fmt">Also turns on: %1$s</string>
+    <string name="mg_ask_note">This feature isn\'t supported and may be incomplete.</string>
+    <string name="mg_ask_scope_fmt">Turns on %1$s only, and no other experiments.</string>
+    <string name="mg_ask_scope_deps_fmt">Turns on %1$s and the %2$s it needs, and no other experiments.</string>
+    <string name="mg_ask_open">Turn on</string>
+    <string name="mg_ask_not_now">Not now</string>
+    <!-- 助理替你开关功能（T-325，ui/ModuleSwitch.kt） -->
+    <string name="ms_open_title_fmt">Turn on “%1$s”?</string>
+    <string name="ms_close_title_fmt">Turn off “%1$s”?</string>
+    <string name="ms_also_on_fmt">Also turns on: %1$s</string>
+    <string name="ms_also_off_fmt">Also turns off: %1$s</string>
+    <string name="ms_ingest_effect">While it\'s off, new content on your phone and computer isn\'t read, and it won\'t be caught up when you turn it back on.</string>
+    <string name="ms_ingest_scope">Everything already read is kept. Related work stops now.</string>
+    <string name="ms_proactive_lead">Follow-ups and goals Familiar set up on its own are paused, not deleted.</string>
+    <string name="ms_proactive_effect">Reminders you asked for, and alerts like a broken model or a disconnected source, still come through.</string>
+    <string name="ms_proactive_scope">Only proactive messages are turned off. Nothing already recorded is deleted.</string>
+    <string name="ms_keep_data">All data is kept.</string>
+    <string name="ms_done_on_fmt">Turned on “%1$s”</string>
+    <string name="ms_done_off_fmt">Turned off “%1$s”</string>
+    <string name="ms_expired">Expired. Nothing changed.</string>
+    <string name="ms_unchanged">Nothing changed</string>
+    <string name="ms_undo">Undo</string>
+    <string name="ms_undone">Undone</string>
+    <string name="ms_undo_failed">Couldn\'t change it. Try again later.</string>
+    <string name="ms_result_on_also_fmt">Turned on “%1$s”, along with: %2$s</string>
+    <string name="ms_result_off_also_fmt">Turned off “%1$s”, along with: %2$s. All data is kept.</string>
+    <string name="ms_result_off_fmt">Turned off “%1$s”. All data is kept.</string>
+    <string name="ms_submit_failed">Couldn\'t submit. Please try again.</string>
+    <string name="ms_notif_on_fmt">Turn on “%1$s”</string>
+    <string name="ms_notif_off_fmt">Turn off “%1$s”</string>
+    <!-- Naming settings fields (ui/NamingSettings.kt) -->
+    <string name="nm_you_ph">Your name</string>
+    <string name="nm_random_names">Random names</string>
+    <string name="nm_reset">Reset</string>
+    <string name="nm_preview_prefix">Preview: </string>
+    <string name="pp_save_failed">Couldn\'t save. Try again.</string>
+</resources>

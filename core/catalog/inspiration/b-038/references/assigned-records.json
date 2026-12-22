@@ -1,0 +1,40 @@
+{
+  "id": "b-038",
+  "name": "低模场景工坊",
+  "phase1-skill-manifest": {
+    "summary": "分部件的低多边形场景GLB/STL、网页查看器与转台动图",
+    "market_category": "多模态",
+    "source_category": "建模与工程",
+    "one_job": "低多边形三维场景建模",
+    "inputs": "尺寸、结构/场景约束、材料或目标引擎要求",
+    "outputs": "分部件的低多边形场景GLB/STL、网页查看器与转台动图",
+    "target": "complete_this_phase",
+    "planning_publish_state": "planning_only"
+  },
+  "phase1-skill-contracts": {
+    "creation_strategy": "adapt",
+    "workflow": [
+      "核对布局尺寸与风格",
+      "建立分部件场景图",
+      "用建模脚本建模赋材质",
+      "导出可查看模型",
+      "检查相机/遮挡并生成转台"
+    ],
+    "observable_acceptance": [
+      "部件命名可选择",
+      "空间关系与尺寸可查",
+      "GLB能浏览",
+      "转台无明显穿模"
+    ],
+    "not_promised": [
+      "视觉场景不是可打印工程件，不承诺物理承力。",
+      "现有源码/历史材料不代表本次 Familiar 集成已完成或效果已通过。"
+    ]
+  },
+  "research_sources": [
+    "file://~/Documents/familiar-capability-research/additional-review/phase1-skill-manifest.json",
+    "file://~/Documents/familiar-capability-research/additional-review/phase1-skill-contracts.json",
+    "file://~/Documents/familiar-capability-research/additional-review/phase1-prerequisites.json"
+  ],
+  "source_license": "unknown; research records and local originals are not redistributed"
+}

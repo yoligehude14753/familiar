@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 「复制给 AI 助手，让它帮我装好」（ui/AgentPrompt.kt）；英文在 global/res/values/strings_agent_prompt.xml，两边键名一致 -->
+<resources>
+    <!-- 复制的那段话用哪种语言的文档：zh → ai-server.md，en → ai-server.en.md -->
+    <string name="agent_prompt_lang" translatable="false">zh</string>
+    <string name="agent_copy_btn">复制给 AI 助手，让它帮我装好</string>
+    <string name="agent_copied">已复制，发给电脑上的 AI 助手就行</string>
+</resources>

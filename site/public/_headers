@@ -1,0 +1,19 @@
+/_site/dl.json
+  Cache-Control: no-cache
+/.well-known/assetlinks.json
+  Content-Type: application/json
+/download
+  Cache-Control: no-cache
+/s
+  Cache-Control: no-cache
+/hosting
+  Cache-Control: no-cache
+/download/*.md
+  Content-Type: text/markdown; charset=utf-8
+  Cache-Control: no-cache
+/v1/app/inspiration/index.json
+  Cache-Control: public, max-age=60
+/v1/app/inspiration/packages/*
+  Cache-Control: public, max-age=31536000, immutable
+/v1/app/inspiration/media/*
+  Cache-Control: public, max-age=31536000, immutable

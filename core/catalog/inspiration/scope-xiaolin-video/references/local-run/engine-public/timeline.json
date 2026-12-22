@@ -1,0 +1,285 @@
+{
+ "meta": {
+  "title": "硅谷银行：三天里发生了什么",
+  "channel": "灵感库示例",
+  "theme": "v2-glass",
+  "fps": 30,
+  "width": 1920,
+  "height": 1080,
+  "facts": "fixtures/facts.json",
+  "duration": 29.828,
+  "host": {
+   "src": "host/anchor.png",
+   "kind": "image",
+   "face": [
+    0.5,
+    0.42
+   ]
+  },
+  "badge": "系统合成语音 · 资料来自 FDIC 与美联储公告"
+ },
+ "beats": [
+  {
+   "id": "b01",
+   "kind": "chapter",
+   "duration": 2.4,
+   "bg": "gen:title_card",
+   "title": "硅谷银行",
+   "subtitle": "MARCH 2023",
+   "host": "off",
+   "start": 0.0,
+   "end": 2.4,
+   "cues": {
+    "start": 0.0
+   },
+   "overlays": []
+  },
+  {
+   "id": "b02",
+   "host": "off",
+   "bg": "gen:title_card",
+   "facts": [
+    "f1"
+   ],
+   "start": 2.4,
+   "end": 9.453,
+   "cues": {
+    "d1": 4.373,
+    "d2": 7.072,
+    "start": 2.4
+   },
+   "overlays": [
+    {
+     "type": "datestack",
+     "items": [
+      {
+       "at": "d1",
+       "date": "3月10日",
+       "label": "银行被关闭",
+       "strike": true,
+       "t": 4.373
+      },
+      {
+       "at": "d2",
+       "date": "3月10日",
+       "label": "FDIC 任接管人",
+       "t": 7.072
+      }
+     ],
+     "t": 2.4,
+     "t2": 9.453
+    }
+   ]
+  },
+  {
+   "id": "b03",
+   "host": "pip",
+   "facts": [
+    "f2",
+    "f3"
+   ],
+   "start": 9.453,
+   "end": 17.698,
+   "cues": {
+    "n1": 10.333,
+    "n2": 14.594,
+    "start": 9.453
+   },
+   "overlays": [],
+   "stage": {
+    "type": "bars",
+    "title": "2022 年末规模",
+    "source": "FDIC 2023-03-10 公告",
+    "bars": [
+     {
+      "label": "总资产",
+      "value": 2090,
+      "unit": "亿美元",
+      "at": "n1",
+      "hot": true,
+      "fact": "f2",
+      "scale": 10,
+      "t": 10.333
+     },
+     {
+      "label": "总存款",
+      "value": 1754,
+      "unit": "亿美元",
+      "at": "n2",
+      "fact": "f3",
+      "scale": 10,
+      "t": 14.594
+     }
+    ]
+   }
+  },
+  {
+   "id": "b04",
+   "host": "pip",
+   "facts": [
+    "f5",
+    "f6"
+   ],
+   "start": 17.698,
+   "end": 25.51,
+   "cues": {
+    "s1": 19.008,
+    "s2": 22.677,
+    "start": 17.698
+   },
+   "overlays": [],
+   "stage": {
+    "type": "steps",
+    "title": "3 月 12 日 周日",
+    "source": "美联储 2023-03-12 联合声明",
+    "items": [
+     {
+      "at": "s1",
+      "text": "存款全额保护",
+      "sub": "含超过保险上限的部分",
+      "t": 19.008
+     },
+     {
+      "at": "s2",
+      "text": "BTFP 贷款工具",
+      "sub": "期限最长一年",
+      "t": 22.677
+     }
+    ]
+   }
+  },
+  {
+   "id": "b05",
+   "host": "off",
+   "bg": "gen:title_card",
+   "facts": [
+    "f4"
+   ],
+   "start": 25.51,
+   "end": 29.228,
+   "cues": {
+    "q1": 25.51,
+    "start": 25.51
+   },
+   "overlays": [
+    {
+     "type": "kinetic",
+     "at": "q1",
+     "text": "3月13日 周一",
+     "sub": "受保存款可全额取用",
+     "pos": "center",
+     "t": 25.51,
+     "t2": 29.228
+    }
+   ]
+  }
+ ],
+ "subs": [
+  {
+   "text": "二〇二三年三月十号",
+   "start": 2.4,
+   "end": 4.373
+  },
+  {
+   "text": "硅谷银行被加州监管机构关闭",
+   "start": 4.373,
+   "end": 7.072
+  },
+  {
+   "text": "联邦存款保险公司接手",
+   "start": 7.072,
+   "end": 9.573
+  },
+  {
+   "text": "它有多大",
+   "start": 9.453,
+   "end": 10.333
+  },
+  {
+   "text": "到二〇二二年底",
+   "start": 10.333,
+   "end": 11.784
+  },
+  {
+   "text": "总资产大约两千零九十亿美元",
+   "start": 11.784,
+   "end": 14.594
+  },
+  {
+   "text": "存款大约一千七",
+   "start": 14.594,
+   "end": 16.056
+  },
+  {
+   "text": "百五十四亿美元",
+   "start": 16.056,
+   "end": 17.818
+  },
+  {
+   "text": "两天后的周日",
+   "start": 17.698,
+   "end": 19.008
+  },
+  {
+   "text": "监管宣布所有存款",
+   "start": 19.008,
+   "end": 20.678
+  },
+  {
+   "text": "人都会得到全额保护",
+   "start": 20.678,
+   "end": 22.677
+  },
+  {
+   "text": "美联储还开了一",
+   "start": 22.677,
+   "end": 24.003
+  },
+  {
+   "text": "个新的贷款工具",
+   "start": 24.003,
+   "end": 25.63
+  },
+  {
+   "text": "周一上午",
+   "start": 25.51,
+   "end": 26.432
+  },
+  {
+   "text": "受保存款已经可以全额取用",
+   "start": 26.432,
+   "end": 29.348
+  }
+ ],
+ "audio": [
+  {
+   "src": "voice/b02.wav",
+   "start": 2.4,
+   "dur": 6.873
+  },
+  {
+   "src": "voice/b03.wav",
+   "start": 9.453,
+   "dur": 8.065
+  },
+  {
+   "src": "voice/b04.wav",
+   "start": 17.698,
+   "dur": 7.632
+  },
+  {
+   "src": "voice/b05.wav",
+   "start": 25.51,
+   "dur": 3.538
+  }
+ ],
+ "hostClips": [],
+ "sfx": [],
+ "assets": {
+  "title_card": {
+   "src": "assets/title_card.png",
+   "kind": "image",
+   "label": "本包用 Pillow 自绘的渐变底图"
+  }
+ }
+}

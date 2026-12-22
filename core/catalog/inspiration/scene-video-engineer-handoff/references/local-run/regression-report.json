@@ -1,0 +1,102 @@
+{
+  "schema_version": 1,
+  "report_id": "picorv32-testbench_ez-regression",
+  "report_revision": "picorv32@ef203c2b0a3f",
+  "cases": [
+    {
+      "test_case_id": "tc-golden",
+      "define": null,
+      "issue_id": null,
+      "command": [
+        "iverilog",
+        "-g2005",
+        "-o",
+        "sim.vvp",
+        "fixtures/testbench_ez.v",
+        "fixtures/picorv32.v"
+      ],
+      "run_command": [
+        "vvp",
+        "-n",
+        "sim.vvp",
+        "+vcd"
+      ],
+      "exit_code": 0,
+      "data_writes": 45,
+      "trap": false,
+      "trap_first_high_ps": null,
+      "log": "tc-golden.log",
+      "log_sha256": "fa4a4818e6f93aef9a1e331f2886ca681bddffbde38f0e0aab5772502623d996",
+      "waveform": "tc-golden.vcd",
+      "waveform_sha256": "ae30588c8d75464c4a2e1f6b1156729dd51428185cc64c8e6eb3472002d45fc2",
+      "status": "pass",
+      "first_divergence_line": null,
+      "golden_line": null,
+      "observed_line": null
+    },
+    {
+      "test_case_id": "tc-testbug-001",
+      "define": "PICORV32_TESTBUG_001",
+      "issue_id": "PV32-TB-001",
+      "command": [
+        "iverilog",
+        "-g2005",
+        "-DPICORV32_TESTBUG_001",
+        "-o",
+        "sim.vvp",
+        "fixtures/testbench_ez.v",
+        "fixtures/picorv32.v"
+      ],
+      "run_command": [
+        "vvp",
+        "-n",
+        "sim.vvp",
+        "+vcd"
+      ],
+      "exit_code": 0,
+      "data_writes": 0,
+      "trap": false,
+      "trap_first_high_ps": null,
+      "log": "tc-testbug-001.log",
+      "log_sha256": "ea56ae9da892f6fac1bf98716739f65d34497a3b6d7540da35e944c57e751127",
+      "waveform": "tc-testbug-001.vcd",
+      "waveform_sha256": "936a35c4748c93c4258a9a4c1ffe50bbccaf25eac76c1cd53977879bd49c56ef",
+      "status": "fail",
+      "first_divergence_line": 4,
+      "golden_line": "write  0x000003fc: 0x00000000 (wstrb=1111)",
+      "observed_line": null
+    },
+    {
+      "test_case_id": "tc-testbug-002",
+      "define": "PICORV32_TESTBUG_002",
+      "issue_id": "PV32-TB-002",
+      "command": [
+        "iverilog",
+        "-g2005",
+        "-DPICORV32_TESTBUG_002",
+        "-o",
+        "sim.vvp",
+        "fixtures/testbench_ez.v",
+        "fixtures/picorv32.v"
+      ],
+      "run_command": [
+        "vvp",
+        "-n",
+        "sim.vvp",
+        "+vcd"
+      ],
+      "exit_code": 0,
+      "data_writes": 1,
+      "trap": true,
+      "trap_first_high_ps": 1140000,
+      "log": "tc-testbug-002.log",
+      "log_sha256": "6c5ff58c689300c1cfb3c90cf6758ba6b0c17061fddabc1c40d537ad62d3e8d0",
+      "waveform": "tc-testbug-002.vcd",
+      "waveform_sha256": "ee80c9dc827f82555ee5ff8c8a07bad082d7a17d86e0f262eb71e838c0a4d5da",
+      "status": "fail",
+      "first_divergence_line": 5,
+      "golden_line": "ifetch 0x0000000c: 0x00110113",
+      "observed_line": null
+    }
+  ]
+}

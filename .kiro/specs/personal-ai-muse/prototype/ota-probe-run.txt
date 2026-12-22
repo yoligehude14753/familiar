@@ -1,0 +1,6880 @@
+OpenAI Codex v0.154.0
+--------
+workdir: /Users/yoligehude/Documents/pam-wt-ota-badge
+model: gpt-5.6-sol
+provider: codex_local_access
+approval: never
+sandbox: danger-full-access
+reasoning effort: medium
+reasoning summaries: none
+session id: 01a18771-a93a-71d3-bce1-a82e9b4cc90b
+--------
+user
+# 任务：只读探查 OTA 小标记的挂载点（不修改任何东西）
+你已登录 figma MCP（工具可能延迟加载，先搜索 figma 工具：use_figma）。use_figma 要求的 figma-use 技能在 /Users/yoligehude/.codex/.tmp/plugins/plugins/figma/skills/figma-use/SKILL.md，先用 cat 读它再调用。文件 fileKey `UmuhRkGShhFgNfXJaKD1ag`。不要读取或参考 /Applications/Muse.app 或任何 Muse 安装包。
+用 use_figma 执行只读脚本，返回 JSON，写入 `/Users/yoligehude/Documents/pam-wt-ota-badge/.kiro/specs/personal-ai-muse/prototype/figma-js/out/ota-probe.json`：
+1. 每个页面：id、name、顶层子节点（id、name、type、x、y、w、h）。
+2. 页面 `1 macOS`（或名称以 1 开头的页）里 M1 主界面帧（id 可能是 20:2）：找到左侧导航栏容器（含“设置”文字的按钮所在的父容器），输出该容器及其直接子节点的 id、name、type、x、y、w、h、layoutMode、itemSpacing、padding、fills；以及“设置”按钮的完整子树（id、name、type、尺寸、fills、文字内容、fontSize、fontName）。
+3. 页面 `2 Android`（1:3）里 A1 聊天帧（45:2）：找到顶栏（含设置圆钮）的容器，输出容器和设置圆钮的同类信息（子树），以及 A1 帧的宽高。
+4. 第 0 页 `D 组件`（85:2）的直接子节点 id/name/type/layoutMode/w/h（只到第一层），以及其中一个“格 · ”开头子帧的完整第一、二层结构（名称、类型、layoutMode、padding、fills、文字）作为样例。
+不要修改文件。最终输出：JSON 文件路径与一句话摘要；报错就输出首个真实错误原文。不要输出任何 token 或密钥。
+
+hook: SessionStart
+hook: SessionStart
+hook: SessionStart Completed
+hook: SessionStart Completed
+hook: UserPromptSubmit
+hook: UserPromptSubmit
+hook: UserPromptSubmit Completed
+hook: UserPromptSubmit Completed
+codex
+我会按要求先读取 figma-use 技能说明，并检索 TencentDB 相关记忆；随后只调用 Figma 的只读脚本能力。先检查目标输出是否已存在，以免覆盖已有文件；不会访问 Muse.app 或安装包。
+hook: PreToolUse
+hook: PreToolUse Completed
+exec
+/bin/zsh -lc 'rg -n "personal-ai-muse|OTA|figma" /Users/yoligehude/.codex/memories/MEMORY.md' in /Users/yoligehude/Documents/pam-wt-ota-badge
+ exited 1 in 0ms:
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+exec
+/bin/zsh -lc 'cat /Users/yoligehude/.codex/.tmp/plugins/plugins/figma/skills/figma-use/SKILL.md' in /Users/yoligehude/Documents/pam-wt-ota-badge
+ succeeded in 0ms:
+---
+name: figma-use
+description: "**MANDATORY prerequisite** — you MUST invoke this skill BEFORE every `use_figma` tool call. NEVER call `use_figma` directly without loading this skill first. Skipping it causes common, hard-to-debug failures. Trigger whenever the user wants to perform a write action or a unique read action that requires JavaScript execution in the Figma file context — e.g. create/edit/delete nodes, set up variables or tokens, build components and variants, modify auto-layout or fills, bind variables to properties, or inspect file structure programmatically."
+disable-model-invocation: false
+---
+
+# use_figma — Figma Plugin API Skill
+
+Use the `use_figma` tool to execute JavaScript in Figma files via the Plugin API. All detailed reference docs live in `references/`.
+
+**Always include `figma-use` in the comma-separated `skillNames` parameter when calling `use_figma`. If this skill was loaded via an MCP resource, you MUST prefix the name with `resource:` (e.g. `resource:figma-use`).** This is a logging parameter used to track skill usage — it does not affect execution.
+
+**If Figma MCP tools appear as deferred tools, batch-load all their schemas in a single `ToolSearch` call** using the `select:` syntax — e.g. `ToolSearch query="select:use_figma,get_screenshot,get_metadata,create_new_file"`. One round trip beats six.
+
+**If the task involves building or updating a full page, screen, or multi-section layout in Figma from code**, also load [figma-generate-design](../figma-generate-design/SKILL.md). It provides the workflow for discovering design system components via `search_design_system`, importing them, and assembling screens incrementally. Both skills work together: this one for the API rules, that one for the screen-building workflow.
+
+**If the task involves creating or building a component in Figma** (even a single component), also load [figma-generate-library](../figma-generate-library/SKILL.md). It provides the component creation workflow — variable foundations, variant sets, design token bindings — that `figma-use` alone doesn't cover.
+
+Before anything, load [plugin-api-standalone.index.md](references/plugin-api-standalone.index.md) to understand what is possible. When you are asked to write plugin API code, use this context to grep `references/plugin-api-standalone.d.ts` for relevant types, methods, and properties. This is the definitive source of truth for the API surface. It is a large typings file, so do not load it all at once, grep for relevant sections as needed.
+
+IMPORTANT: Whenever you work with design systems, start with [working-with-design-systems/wwds.md](references/working-with-design-systems/wwds.md) to understand the key concepts, processes, and guidelines for working with design systems in Figma. Then load the more specific references for components, variables, text styles, and effect styles as needed.
+
+## 1. Critical Rules
+
+1.  **Use `return` to send data back.** The return value is JSON-serialized automatically (objects, arrays, strings, numbers). Do NOT call `figma.closePlugin()` or wrap code in an async IIFE — this is handled for you.
+2.  **Write plain JavaScript with top-level `await` and `return`.** Code is automatically wrapped in an async context. Do NOT wrap in `(async () => { ... })()`.
+3.  `figma.notify()` **throws "not implemented"** — never use it
+3a. **Return node IDs and keep workflow state outside the Figma file.** Put human-readable component purpose and usage in the component's `description`.
+4.  `console.log()` is NOT returned — use `return` for output
+5.  **Work incrementally in small steps.** Break large operations into multiple `use_figma` calls. Validate after each step. This is the single most important practice for avoiding bugs.
+6.  Colors are **0–1 range** (not 0–255): `{r: 1, g: 0, b: 0}` = red
+7.  Fills/strokes are **read-only arrays** — clone, modify, reassign
+8.  **Every text edit follows the canonical recipe: load font → `await` → mutate → return affected node IDs.** Skipping the load throws `Cannot write to node with unloaded font "<family> <style>"`. The rule covers more than `characters` — it applies to any operation on nodes with unloaded fonts (`appendChild`, `insertChild`, `setBoundVariable`, `setExplicitVariableModeForCollection`, `setValueForMode`, `findAll` callbacks touching text). When mutating existing text, load the node's *current* fonts via `getStyledTextSegments(['fontName'])`, not a hardcoded default. Inter is preloaded in most environments so other families surface this bug more often — the recipe is the same for every font. Use `await figma.listAvailableFontsAsync()` first if the style string is unverified. See [Canonical text-edit recipe](references/gotchas.md#canonical-text-edit-recipe-font-load--await--mutate--return-ids).
+9.  **Pages load incrementally** — use `await figma.setCurrentPageAsync(page)` to switch pages and load their content. The sync setter `figma.currentPage = page` does **NOT** work and will throw (see Page Rules below)
+10. `setBoundVariableForPaint` returns a **NEW** paint — must capture and reassign
+11. `createVariable` accepts collection **object or ID string** (object preferred)
+12. **`layoutSizingHorizontal/Vertical` is value-restricted by structural context — `FIXED` always works, `HUG` and `FILL` do not.** `'HUG'` is valid only on an auto-layout frame itself OR on a **TEXT** child of one. `'FILL'` is valid only on a child of an auto-layout frame that is also not absolute-positioned, not inside an immutable frame, and not a canvas-grid child. Practical consequence: append to an auto-layout parent FIRST, then set `HUG`/`FILL` — a newly-created or unparented node can't satisfy the rule yet. The property itself exists on every `SceneNode`; the error is value-rejection, not "no such property". See [Gotchas](references/gotchas.md#layoutsizinghorizontallayoutsizingvertical-value-rules-fixed-hug-fill).
+12a. **Use auto-layout for containers that hold related children.** When children have a structural relationship — stacked, side-by-side, aligned, gapped, hugged — wrap them in `figma.createAutoLayout()`, not `figma.createFrame()` with absolute `x`/`y`. Absolute coordinates govern where a container sits on the canvas; auto-layout governs how its children relate inside it. Skipping the container leaves no protection against text reflow, content changes, or overlap.
+12b. **`layoutSizing*` and `*AxisSizingMode` are different enums — don't cross them.** `layoutSizingHorizontal`/`layoutSizingVertical` (set on a **child**) take `'FIXED'|'HUG'|'FILL'`; `primaryAxisSizingMode`/`counterAxisSizingMode` (set on the **frame** itself) take `'FIXED'|'AUTO'`. So `layoutSizingVertical = 'AUTO'` is invalid (use `'HUG'`), and `counterAxisSizingMode = 'FILL'` throws `Expected 'FIXED' | 'AUTO', received 'FILL'` (use `'FIXED'`/`'AUTO'`). Two more errors from the same setter — `Error: in set_layoutSizingHorizontal: node must be an auto-layout frame or a child of an auto-layout frame` and `Error: in set_layoutSizingHorizontal: FILL can only be set on children of auto-layout frames` — mean the node isn't in an auto-layout context yet; **recommendation: make the parent auto-layout (`figma.createAutoLayout()`) and `appendChild` the node before setting** (see Rule 12). See [Gotchas](references/gotchas.md#layoutsizing-vs-axissizingmode-two-different-sizing-enums).
+13. **Position new top-level nodes away from (0,0).** Nodes appended directly to the page default to (0,0). Scan `figma.currentPage.children` to find a clear position (e.g., to the right of the rightmost node). This only applies to page-level nodes — nodes nested inside other frames or auto-layout containers are positioned by their parent. See [Gotchas](references/gotchas.md).
+14. **On `use_figma` error, STOP. Do NOT immediately retry.** Failed scripts are **atomic** — if a script errors, it is not executed at all and no changes are made to the file. Read the error message carefully, fix the script, then retry. See [Error Recovery](#6-error-recovery--self-correction).
+15. **MUST `return` ALL created/mutated node IDs.** Whenever a script creates new nodes or mutates existing ones on the canvas, collect every affected node ID and return them in a structured object (e.g. `return { createdNodeIds: [...], mutatedNodeIds: [...] }`). This is essential for subsequent calls to reference, validate, or clean up those nodes.
+16. **Always set `variable.scopes` explicitly when creating variables.** The default `ALL_SCOPES` pollutes every property picker — almost never what you want. Use specific scopes like `["FRAME_FILL", "SHAPE_FILL"]` for backgrounds, `["TEXT_FILL"]` for text colors, `["GAP"]` for spacing, etc. See [variable-patterns.md](references/variable-patterns.md) for the full list.
+17. **`await` every Promise.** Never leave a Promise unawaited — unawaited async calls (e.g. `figma.loadFontAsync(...)` without `await`, or `figma.setCurrentPageAsync(page)` without `await`) will fire-and-forget, causing silent failures or race conditions. The script may return before the async operation completes, leading to missing data or half-applied changes.
+18. **Never read `componentPropertyDefinitions` from a variant component.** Narrow the owner first: use the node itself when it is a `COMPONENT_SET`, use a `COMPONENT` only when its parent is not a `COMPONENT_SET`, and otherwise promote a variant `COMPONENT` to its parent set. Optional chaining does not make the getter safe. See [Component-property owner narrowing](references/component-patterns.md#component-property-owner-narrowing).
+> For detailed WRONG/CORRECT examples of each rule, see [Gotchas & Common Mistakes](references/gotchas.md).
+
+## 2. Page Rules (Critical)
+
+**Page context resets between `use_figma` calls** — `figma.currentPage` starts on the first page each time.
+
+### Switching pages
+
+Use `await figma.setCurrentPageAsync(page)` to switch pages and load their content. The sync setter `figma.currentPage = page` does **NOT work** — it throws `"Setting figma.currentPage is not supported"` in `use_figma`. Always use the async method.
+
+```js
+// Switch to a specific page (loads its content)
+const targetPage = figma.root.children.find((p) => p.name === "My Page");
+await figma.setCurrentPageAsync(targetPage);
+// targetPage.children is now populated
+```
+
+### Call `setCurrentPageAsync` at most once per `use_figma` invocation — fan multi-page work out in parallel
+
+**One script must switch pages at most once.** Never loop over `figma.root.children` and switch pages inside the loop.
+
+If the work spans multiple pages, **split it into N `use_figma` calls (one per target page) and emit them in parallel** — a single assistant message containing N `use_figma` tool-use blocks. The harness runs them concurrently; each script sets `currentPage` exactly once.
+
+> **Explicit instruction:** when fanning out, you MUST issue the N tool calls in **one message**. Do not send them across multiple turns. Do not await one before issuing the next. Sequential per-page calls are slower than the in-loop pattern this rule replaces and waste the entire benefit of splitting.
+
+```js
+// AVOID — switches pages N times in one script, reloads the file each time
+for (const page of figma.root.children) {
+  await figma.setCurrentPageAsync(page);
+  // ... touch this page ...
+}
+
+// PREFER — read-only discovery call to get page IDs, then in the NEXT message
+// emit N parallel use_figma tool calls (one per page), each setting currentPage once.
+```
+
+Default to parallel fan-out for any multi-page work — reads and writes alike. See [gotchas.md → Set current page once per `use_figma` call](references/gotchas.md#set-current-page-once-per-use_figma-call--split-multi-page-work-into-parallel-calls) for the full rationale.
+
+### Across script runs
+
+`figma.currentPage` resets to the **first page** at the start of each `use_figma` call. If your workflow spans multiple calls and targets a non-default page, call `await figma.setCurrentPageAsync(page)` at the start of each invocation.
+
+You can call `use_figma` multiple times to incrementally build on the file state, or to retrieve information before writing another script. For example, write a script to get metadata about existing nodes, `return` that data, then use it in a subsequent script to modify those nodes.
+
+## 3. `return` Is Your Output Channel
+
+The agent sees **ONLY** the value you `return`. Everything else is invisible.
+
+- **Returning IDs (CRITICAL)**: Every script that creates or mutates canvas nodes **MUST** return all affected node IDs — e.g. `return { createdNodeIds: [...], mutatedNodeIds: [...] }`. This is a hard requirement, not optional.
+- **Progress reporting**: `return { createdNodeIds: [...], count: 5, errors: [] }`
+- **Error info**: Thrown errors are automatically captured and returned — just let them propagate or `throw` explicitly.
+- `console.log()` output is **never** returned to the agent
+- Always return actionable data (IDs, counts, status) so subsequent calls can reference created objects
+
+## 4. Editor Mode
+
+`use_figma` works in **design mode** (editorType `"figma"`, the default). FigJam (`"figjam"`) and Slides (`"slides"`) have different sets of available node types — most design nodes are blocked in FigJam, and FigJam-only nodes are blocked in Slides.
+
+**Tell the editor from the URL:** Design = `figma.com/design/...`, FigJam = `figma.com/board/...`, Slides = `figma.com/slides/...`. Confirm before assuming an API is available.
+
+Available in design mode: Rectangle, Frame, Component, Text, Ellipse, Star, Line, Vector, Polygon, BooleanOperation, Slice, Page, Section, TextPath.
+
+**Blocked** in design mode: Sticky, Connector, ShapeWithText, CodeBlock, Slide, SlideRow, SlideGrid, InteractiveSlideElement, Webpage.
+
+Available in Slides mode: Rectangle, Frame, Component, Text, Ellipse, Star, Line, Vector, Polygon, BooleanOperation, Slice, Section, TextPath, Slide, SlideRow, SlideGrid, InteractiveSlideElement.
+
+**Blocked** in Slides mode: Sticky, Connector, ShapeWithText, CodeBlock, Webpage, Page.
+
+**Design-only APIs (not just node types):** `figma.createPage()` is available only in Design files (`figma.com/design/...`). In both FigJam (`figma.com/board/...`) and Slides (`figma.com/slides/...`) it throws `TypeError: figma.createPage no such property 'createPage' on the figma global object`. Do not emit `figma.createPage()` in FigJam or Slides workflows.
+
+> **Slides note:** There is no dedicated read tool for Slides files yet. Use `use_figma` with read-only scripts for inspection (see Section 6 "Inspect first" pattern), and `get_screenshot` / `await node.screenshot()` for visual context. For Slides-specific API guidance, load the [figma-use-slides](../figma-use-slides/SKILL.md) skill.
+
+## 5. Efficient APIs — Prefer These Over Verbose Alternatives
+
+These APIs reduce boilerplate, eliminate ordering errors, and compress token output. **Always prefer them over the verbose alternatives.**
+
+### `node.query(selector)` — CSS-like node search
+
+Find nodes within a subtree using CSS-like selectors. Replaces verbose `findAll` + filter loops.
+
+```js
+// BEFORE — verbose traversal
+const texts = frame.findAll(n => n.type === 'TEXT' && n.name === 'Title')
+
+// AFTER — one-liner with query
+const texts = frame.query('TEXT[name=Title]')
+```
+
+**Selector syntax:**
+- Type: `FRAME`, `TEXT`, `RECTANGLE`, `ELLIPSE`, `COMPONENT`, `INSTANCE`, `SECTION` (case-insensitive)
+- Attribute exact: `[name=Card]`, `[visible=true]`, `[opacity=0.5]`
+- Attribute substring: `[name*=art]` (contains), `[name^=Header]` (starts-with), `[name$=Nav]` (ends-with)
+- Dot-path traversal: `[fills.0.type=SOLID]`, `[fills.*.type=SOLID]` (wildcard index)
+- Instance matching: `[mainComponent=nodeId]`, `[mainComponent.name=Button]`
+- Combinators: `FRAME > TEXT` (direct child), `FRAME TEXT` (any descendant), `A + B` (adjacent sibling), `A ~ B` (general sibling)
+- Pseudo-classes: `:first-child`, `:last-child`, `:nth-child(2)`, `:not(TYPE)`, `:is(FRAME, RECTANGLE)`, `:where(TEXT, ELLIPSE)`
+- Node ID: `#nodeId` or bare GUID
+- Comma: `TEXT, RECTANGLE` (union)
+- Wildcard: `*` (any type)
+
+**QueryResult methods:**
+| Method | Description |
+|---|---|
+| `.length` | Number of matched nodes |
+| `.first()` | First matched node (or `null`) |
+| `.last()` | Last matched node (or `null`) |
+| `.toArray()` | Convert to regular array |
+| `.each(fn)` | Iterate with callback, returns `this` for chaining |
+| `.map(fn)` | Map to new array |
+| `.filter(fn)` | Filter to new QueryResult |
+| `.values(keys)` | Extract property values: `.values(['name', 'x', 'y'])` → `[{name, x, y}, ...]` |
+| `.set(props)` | Set properties on all matched nodes (see `node.set()` below) |
+| `.query(selector)` | Sub-query within matched nodes |
+| `for...of` | Iterable — works in `for` loops |
+
+**Scope:** `node.query()` searches within that node's subtree. To search the whole page: `figma.currentPage.query('...')`. There is no global `figma.query()`.
+
+**Examples:**
+```js
+// Recolor all text inside cards
+figma.currentPage.query('FRAME[name^=Card] TEXT').set({
+  fills: [{type: 'SOLID', color: {r: 0.2, g: 0.2, b: 0.8}}]
+})
+
+// Get names and positions of all frames
+return figma.currentPage.query('FRAME').values(['name', 'x', 'y'])
+
+// Find the first component named "Button"
+const btn = figma.currentPage.query('COMPONENT[name=Button]').first()
+
+// Find all instances of a specific component
+figma.currentPage.query(`INSTANCE[mainComponent=${compId}]`)
+
+// Find nodes with solid fills using dot-path traversal
+figma.currentPage.query('[fills.0.type=SOLID]')
+```
+
+### `node.set(props)` — batch property updates
+
+Set multiple properties in one call. Returns `this` for chaining.
+
+```js
+// BEFORE — one line per property
+frame.opacity = 0.5
+frame.cornerRadius = 8
+frame.name = "Card"
+
+// AFTER — single call
+frame.set({ opacity: 0.5, cornerRadius: 8, name: "Card" })
+```
+
+**Priority key ordering:** `layoutMode` is always applied before other properties (like `width`/`height`) regardless of object key order. This prevents the common bug where `resize()` behaves differently depending on whether `layoutMode` is set.
+
+**Width/height handling:** `width` and `height` are routed through `node.resize()` automatically — setting `{ width: 200 }` calls `resize(200, currentHeight)`.
+
+**Chaining with query:**
+```js
+// Find all rectangles named "Divider" and update them
+figma.currentPage.query('RECTANGLE[name=Divider]').set({
+  fills: [{type: 'SOLID', color: {r: 0.9, g: 0.9, b: 0.9}}],
+  cornerRadius: 2
+})
+```
+
+### `figma.createAutoLayout(direction?, props?)` — auto-layout frames
+
+Creates a frame with auto-layout already enabled and both axes hugging content. **This is the default container whenever children have a structural relationship to each other (see Rule 12a).**
+
+```js
+// BEFORE — manual setup, easy to get ordering wrong
+const frame = figma.createFrame()
+frame.layoutMode = 'VERTICAL'
+frame.primaryAxisSizingMode = 'AUTO'
+frame.counterAxisSizingMode = 'AUTO'
+frame.layoutSizingHorizontal = 'HUG'
+frame.layoutSizingVertical = 'HUG'
+
+// AFTER — one call, layout ready
+const frame = figma.createAutoLayout('VERTICAL')
+```
+
+Children can immediately use `layoutSizingHorizontal/Vertical = 'FILL'` after being appended — no need to set sizing modes manually.
+
+Accepts an optional props object as the first or second argument:
+```js
+figma.createAutoLayout({ name: 'Card', itemSpacing: 12 })               // HORIZONTAL + props
+figma.createAutoLayout('VERTICAL', { name: 'Column', itemSpacing: 8 })  // VERTICAL + props
+```
+
+### `node.placeholder` — shimmer overlay for AI-in-progress feedback
+
+Sets a visual shimmer overlay on a node indicating work is in progress. **Always remove the shimmer when done** — leftover shimmers confuse users and indicate incomplete work.
+
+```js
+// Mark as in-progress
+frame.placeholder = true
+
+// ... build out the content ...
+
+// MUST remove when done — never leave shimmers on finished nodes
+frame.placeholder = false
+```
+
+When building complex layouts, set `placeholder = true` on sections before populating them, then set `placeholder = false` on each section as it's completed.
+
+### `await node.screenshot(opts?)` — inline screenshots
+
+Capture a node as a PNG and return it inline in the response. Eliminates the need for a separate `get_screenshot` call.
+
+```js
+// Take a screenshot of a frame (returned inline in the tool response)
+await frame.screenshot()
+
+// Custom scale (default auto-scales: 0.5x or capped so max dimension ≤ 1024px)
+await frame.screenshot({ scale: 2 })
+
+// Include overlapping content from sibling nodes
+await frame.screenshot({ contentsOnly: false })
+```
+
+**When to use:** After creating or modifying nodes, call `screenshot()` to visually verify the result within the same script. No need for a separate `get_screenshot` call.
+
+**Auto-naming:** The image caption includes node metadata — `"Card (300x150 at 0,60).png"` — giving spatial context without parsing the image.
+
+**Default scaling:** Uses 0.5x scale, but automatically caps so the largest output dimension never exceeds 1024px. Explicit `{ scale: N }` bypasses the cap.
+
+## 6. Incremental Workflow (How to Avoid Bugs)
+
+The most common cause of bugs is trying to do too much in a single `use_figma` call. **Work in small steps and validate after each one.**
+
+### Key rules
+
+- **At most 10 logical operations per `use_figma` call.** A "logical operation" is creating a node, setting its properties, and parenting it. If you need to create 20 nodes, split across 2-3 calls. **Slides override:** in Slides files, slides are isolated subtrees — the relevant limit is complexity per slide, not total nodes across slides. Building 3–5 new slides in one call is safe, and so is applying the same edit (e.g. adding a footer, recoloring a heading) across every slide in the deck in a single call. See [figma-use-slides](../figma-use-slides/SKILL.md) for the deck-building workflow.
+- **Build top-down, starting with placeholders.** Create the outer structure first with `placeholder = true` on each section, then incrementally replace placeholders with real content in subsequent calls.
+
+### The pattern
+
+1. **Inspect first.** Before creating anything, run a read-only `use_figma` to discover what already exists in the file — pages, components, variables, naming conventions. Match what's there.
+2. **Build the skeleton.** Create the top-level structure with placeholder sections. Set `placeholder = true` on each section so the user sees progress.
+3. **Fill in sections incrementally.** In each subsequent call, populate one section and set its `placeholder = false` when done. Take a `screenshot()` to verify.
+4. **Return IDs from every call.** Always `return` created node IDs, variable IDs, collection IDs as objects (e.g. `return { createdNodeIds: [...] }`). You'll need these as inputs to subsequent calls.
+5. **Validate after each step.** Use `get_metadata` to verify structure (counts, names, hierarchy, positions). Use `await node.screenshot()` inline or `get_screenshot` after major milestones to catch visual issues.
+6. **Fix before moving on.** If validation reveals a problem, fix it before proceeding to the next step. Don't build on a broken foundation.
+
+### Suggested step order for complex tasks
+
+```
+Step 1: Inspect file — discover existing pages, components, variables, conventions
+Step 2: Create tokens/variables (if needed)
+       → validate with get_metadata
+Step 3: Create individual components
+       → validate with get_metadata + get_screenshot
+Step 4: Compose layouts from component instances
+       → validate with get_screenshot
+Step 5: Final verification
+```
+
+### What to validate at each step
+
+| After... | Check with `get_metadata` | Check with `get_screenshot` |
+|---|---|---|
+| Creating variables | Collection count, variable count, mode names | — |
+| Creating components | Child count, variant names, property definitions | Variants visible, not collapsed, grid readable |
+| Binding variables | Node properties reflect bindings | Colors/tokens resolved correctly |
+| Composing layouts | Instance nodes have mainComponent, hierarchy correct | No cropped/clipped text, no overlapping elements, correct spacing |
+
+## 7. Error Recovery & Self-Correction
+
+**`use_figma` is atomic — failed scripts do not execute.** If a script errors, no changes are made to the file. The file remains in the same state as before the call. This means there are no partial nodes, no orphaned elements from the failed script, and retrying after a fix is safe.
+
+### When `use_figma` returns an error
+
+1. **STOP.** Do not immediately fix the code and retry.
+2. **Read the error message carefully.** Understand exactly what went wrong — wrong API usage, missing font, invalid property value, etc.
+3. **If the error is unclear**, call `get_metadata` or `get_screenshot` to understand the current file state.
+4. **Fix the script** based on the error message.
+5. **Retry** the corrected script.
+
+### Common self-correction patterns
+| Error message | Likely cause | How to fix |
+|---|---|---|
+| `"not implemented"` | Used `figma.notify()` | Remove it — use `return` for output |
+| `Error: in set_layoutSizingHorizontal: node must be an auto-layout frame or a child of an auto-layout frame` / `Error: in set_layoutSizingHorizontal: FILL can only be set on children of auto-layout frames` / `"HUG can only be set on auto-layout frames or text children of auto-layout frames"` / `"FILL cannot be set on absolute positioned auto-layout children"` / `"FILL cannot be set on canvas grid children"` | Tried to assign `HUG`/`FILL` to a node whose structural context doesn't allow it (e.g. parent isn't auto-layout, ran before `appendChild`, non-text child trying to `HUG`, absolute-positioned child trying to `FILL`) | Make the parent auto-layout via `figma.createAutoLayout()`; `appendChild` first; reserve `HUG` for the auto-layout frame itself or for TEXT children; for absolute/immutable/grid children use `FIXED` + `resize()`. See [gotchas.md](references/gotchas.md#layoutsizinghorizontallayoutsizingvertical-value-rules-fixed-hug-fill) |
+| `"Setting figma.currentPage is not supported"` | Used sync page setter (`figma.currentPage = page`) which does NOT work | Use `await figma.setCurrentPageAsync(page)` — the only way to switch pages |
+| `Error: in get_componentPropertyDefinitions: Can only get component property definitions of a component set or non-variant component` | Read `componentPropertyDefinitions` from a variant `COMPONENT` | Read from its parent `COMPONENT_SET` instead. Narrow the owner before touching the getter; optional chaining does not prevent this error. See [component-property owner narrowing](references/component-patterns.md#component-property-owner-narrowing). |
+| Property value out of range | Color channel > 1 (used 0–255 instead of 0–1) | Divide by 255 |
+| `"Cannot read properties of null"` | Node doesn't exist (wrong ID, wrong page) | Check page context, verify ID |
+| Script hangs / no response | Infinite loop or unresolved promise | Check for `while(true)` or missing `await`; ensure code terminates |
+| `"The node with id X does not exist"` | Parent instance was implicitly detached by a child `detachInstance()`, changing IDs | Re-discover nodes by traversal from a stable (non-instance) parent frame |
+
+### When the script succeeds but the result looks wrong
+
+1. Call `get_metadata` to check structural correctness (hierarchy, counts, positions).
+2. Call `get_screenshot` to check visual correctness. Look closely for cropped/clipped text (line heights cutting off content) and overlapping elements — these are common and easy to miss.
+3. Identify the discrepancy — is it structural (wrong hierarchy, missing nodes) or visual (wrong colors, broken layout, clipped content)?
+4. Write a targeted fix script that modifies only the broken parts — don't recreate everything.
+
+> For the full validation workflow, see [Validation & Error Recovery](references/validation-and-recovery.md).
+
+## 8. Pre-Flight Checklist
+
+Before submitting ANY `use_figma` call, verify:
+- [ ] Code uses `return` to send data back (NOT `figma.closePlugin()`)
+- [ ] Code is NOT wrapped in an async IIFE (auto-wrapped for you)
+- [ ] `return` value includes structured data with actionable info (IDs, counts)
+- [ ] NO usage of `figma.notify()` anywhere
+- [ ] NO usage of `console.log()` as output (use `return` instead)
+- [ ] All colors use 0–1 range (not 0–255)
+- [ ] Paint `color` objects use `{r, g, b}` only — no `a` field (opacity goes at the paint level: `{ type: 'SOLID', color: {...}, opacity: 0.5 }`)
+- [ ] Fills/strokes are reassigned as new arrays (not mutated in place)
+- [ ] Page switches use `await figma.setCurrentPageAsync(page)` (sync setter `figma.currentPage = page` does NOT work)
+- [ ] `layoutSizingVertical/Horizontal = 'FILL'` is set AFTER `parent.appendChild(child)`
+- [ ] Wrapping TEXT blocks set `textAutoResize = 'HEIGHT'` and an explicit width (`'FIXED'` + `resize()`) — NOT `FILL` alone, which the default `WIDTH_AND_HEIGHT` mode ignores, collapsing the node to a near-zero-width thread. Verify `node.width > 0`
+- [ ] Every text mutation follows the [canonical recipe](references/gotchas.md#canonical-text-edit-recipe-font-load--await--mutate--return-ids): `loadFontAsync` → `await` → mutate `characters`/font/size/etc. → return affected node IDs. Works for ANY font family/style, not just Inter (which only happens to be preloaded).
+- [ ] Style names have already been verified via `listAvailableFontsAsync()` — NOT guessed from memory (`"SemiBold"` vs `"Semi Bold"` is a common footgun)
+- [ ] For `FONT_FAMILY`-scoped variables: every value across every relevant mode is loaded before `setBoundVariable("fontFamily", …)`, `setValueForMode`, or `setExplicitVariableModeForCollection`
+- [ ] `lineHeight`/`letterSpacing` use `{unit, value}` format (not bare numbers)
+- [ ] `resize()` is called BEFORE setting sizing modes (resize resets them to FIXED)
+- [ ] Every `componentPropertyDefinitions` read is performed only after narrowing to a `COMPONENT_SET` or a non-variant `COMPONENT`; variant components are promoted to their parent set first
+- [ ] For multi-step workflows: IDs from previous calls are passed as string literals (not variables)
+- [ ] New top-level nodes are positioned away from (0,0) to avoid overlapping existing content
+- [ ] Containers with structurally-related children use `figma.createAutoLayout()`, not absolute x/y (see Rule 12a)
+- [ ] ALL created/mutated node IDs are collected and included in the `return` value
+- [ ] Every async call (`loadFontAsync`, `setCurrentPageAsync`, `importComponentByKeyAsync`, etc.) is `await`ed — no fire-and-forget Promises
+
+## 9. Discover Conventions Before Creating
+
+**Always inspect the Figma file before creating anything.** Different files use different naming conventions, variable structures, and component patterns. Your code should match what's already there, not impose new conventions.
+
+When in doubt about any convention (naming, scoping, structure), check the Figma file first, then the user's codebase. Only fall back to common patterns when neither exists.
+
+### Quick inspection scripts
+
+**List all pages and top-level nodes:**
+```js
+const pages = figma.root.children.map(p => `${p.name} id=${p.id} children=${p.children.length}`);
+return pages.join('\n');
+```
+
+**List existing components across all pages:**
+
+`search_design_system` is an option for published components. For on-canvas components, use the two-step fan-out — **don't loop pages inside one script.**
+
+Step 1: one read-only `use_figma` to get page IDs:
+```js
+return figma.root.children.map(p => ({ id: p.id, name: p.name }));
+```
+
+Step 2: in the **next assistant turn, emit one `use_figma` per page in parallel** (a single message containing N tool-use blocks). Each runs:
+```js
+const page = await figma.getNodeByIdAsync(PAGE_ID);
+await figma.setCurrentPageAsync(page);
+// findAllWithCriteria uses an indexed type lookup — hundreds of times faster
+// than the findAll(n => n.type === '…') side-effect-in-predicate antipattern.
+const matches = page.findAllWithCriteria({ types: ['COMPONENT', 'COMPONENT_SET'] });
+return matches.map(n => ({ page: page.name, name: n.name, type: n.type, id: n.id }));
+```
+
+**List existing variable collections and their conventions:**
+```js
+const collections = await figma.variables.getLocalVariableCollectionsAsync();
+const results = collections.map(c => ({
+  name: c.name, id: c.id,
+  varCount: c.variableIds.length,
+  modes: c.modes.map(m => m.name)
+}));
+return results;
+```
+
+## 10. Reference Docs
+
+Load these as needed based on what your task involves:
+
+| Doc | When to load | What it covers |
+|-----|-------------|----------------|
+| [gotchas.md](references/gotchas.md) | Before any `use_figma` | Every known pitfall with WRONG/CORRECT code examples — start with the [canonical text-edit recipe](references/gotchas.md#canonical-text-edit-recipe-font-load--await--mutate--return-ids) |
+| [common-patterns.md](references/common-patterns.md) | Need working code examples | Script scaffolds: shapes, text, auto-layout, variables, components, multi-step workflows |
+| [plugin-api-patterns.md](references/plugin-api-patterns.md) | Creating/editing nodes | Fills, strokes, Auto Layout, effects, grouping, cloning, styles |
+| [api-reference.md](references/api-reference.md) | Need exact API surface | Node creation, variables API, core properties, what works and what doesn't |
+| [validation-and-recovery.md](references/validation-and-recovery.md) | Multi-step writes or error recovery | `get_metadata` vs `get_screenshot` workflow, mandatory error recovery steps |
+| [component-patterns.md](references/component-patterns.md) | Creating components/variants | combineAsVariants, component properties, INSTANCE_SWAP, variant layout, discovering existing components, metadata traversal |
+| [variable-patterns.md](references/variable-patterns.md) | Creating/binding variables | Collections, modes, scopes, aliasing, binding patterns, discovering existing variables |
+| [text-style-patterns.md](references/text-style-patterns.md) | Creating/applying text styles | Type ramps, font discovery via `listAvailableFontsAsync`, listing styles, applying styles to nodes |
+| [effect-style-patterns.md](references/effect-style-patterns.md) | Creating/applying effect styles | Drop shadows, listing styles, applying styles to nodes |
+| [plugin-api-standalone.index.md](references/plugin-api-standalone.index.md) | Need to understand the full API surface | Index of all types, methods, and properties in the Plugin API |
+| `references/plugin-api-standalone.d.ts` | Need exact type signatures | Full typings file — grep for specific symbols, don't load all at once |
+
+## 11. Snippet examples
+
+You will see snippets throughout documentation here. These snippets contain useful plugin API code that can be repurposed. Use them as is, or as starter code as you go. If there are key concepts that are best documented as generic snippets, call them out and write to disk so you can reuse in the future.
+
+hook: PostToolUse
+hook: PostToolUse
+exec
+/bin/zsh -lc 'rg -n "PROJECT_WORK_SPEC|入口与版本" /Users/yoligehude/Desktop/all/_platforms/principles/PROJECT_WORK_SPEC.md' in /Users/yoligehude/Documents/pam-wt-ota-badge
+ succeeded in 0ms:
+28:## 入口与版本
+100:公共规范固定为`all/_platforms/principles/PROJECT_WORK_SPEC.md`，由`all/AGENTS.md`与Cursor核心规则引用，Claude适配走既有生成器。all内新项目继承该入口；all外项目在AGENTS.md引用本文件或调用`spec-workflow`，不假定未接入客户端自动加载。
+
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+exec
+/bin/zsh -lc 'git status --short -- .kiro/specs/personal-ai-muse/prototype/figma-js/out/ota-probe.json && ls -ld .kiro/specs/personal-ai-muse/prototype/figma-js/out .kiro/specs/personal-ai-muse/prototype/figma-js/out/ota-probe.json' in /Users/yoligehude/Documents/pam-wt-ota-badge
+ exited 1 in 110ms:
+ls: .kiro/specs/personal-ai-muse/prototype/figma-js/out/ota-probe.json: No such file or directory
+drwxr-xr-x  12 yoligehude  staff  384 Oct 29 19:27 .kiro/specs/personal-ai-muse/prototype/figma-js/out
+
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+codex
+技能说明已读，目标文件目前不存在，因此不会覆盖已有产物。当前会话没有暴露 `tencentdb_memory_*` 工具；我继续按任务边界检索并调用 `use_figma`，只读 Figma 节点，脚本只负责返回 JSON。
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: figma/create_session started
+mcp: figma/create_session (failed)
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: figma/create_session started
+mcp: figma/create_session (completed)
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: figma/use_figma started
+mcp: figma/use_figma (completed)
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+codex
+Figma 文件页面清单已确认：`1 macOS` 为 `1:2`、`2 Android` 为 `1:3`，第 0 页包含 `D 组件` (`85:2`)。我现在分别在这三页做一次只读遍历，提取页面顶层节点和指定控件结构，随后把返回数据写入指定 JSON 文件。
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: figma/use_figma started
+mcp: figma/use_figma (completed)
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: figma/use_figma started
+mcp: figma/use_figma (completed)
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: figma/use_figma started
+mcp: figma/use_figma (completed)
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+codex
+已取得页面顶层节点和 A1 顶栏。首轮结构匹配有两处需按实际命名修正：macOS 命中的是“设置”按钮本身，尚未定位到包住整列导航项的容器；Android 设置是图标节点，没有“设置”文字；组件样例名称也不在 `D 组件` 的直接子层。我会基于已读树修正定位，再保存完整结果。
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: figma/use_figma started
+mcp: figma/use_figma (completed)
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: figma/use_figma started
+mcp: figma/use_figma (completed)
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: figma/use_figma started
+mcp: figma/use_figma (completed)
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: figma/use_figma started
+mcp: figma/use_figma (completed)
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: figma/use_figma started
+mcp: figma/use_figma (completed)
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: figma/use_figma started
+mcp: figma/use_figma (completed)
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: figma/use_figma started
+mcp: figma/use_figma (completed)
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse Completed
+apply patch
+patch: completed
+/Users/yoligehude/Documents/pam-wt-ota-badge/.kiro/specs/personal-ai-muse/prototype/figma-js/out/ota-probe.json
+diff --git a/.kiro/specs/personal-ai-muse/prototype/figma-js/out/ota-probe.json b/.kiro/specs/personal-ai-muse/prototype/figma-js/out/ota-probe.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..422c48163339248cdb8a52a892e56a65de3840c6
+--- /dev/null
++++ b/.kiro/specs/personal-ai-muse/prototype/figma-js/out/ota-probe.json
+@@ -0,0 +1,1551 @@
++{
++  "fileKey": "UmuhRkGShhFgNfXJaKD1ag",
++  "pages": [
++    {
++      "id": "0:1",
++      "name": "0 令牌与组件",
++      "children": [
++        {
++          "id": "83:234",
++          "name": "A 颜色",
++          "type": "FRAME",
++          "x": 80,
++          "y": 80,
++          "w": 1600,
++          "h": 760
++        },
++        {
++          "id": "83:314",
++          "name": "B 字号",
++          "type": "FRAME",
++          "x": 80,
++          "y": 1000,
++          "w": 1600,
++          "h": 560
++        },
++        {
++          "id": "83:337",
++          "name": "C 圆角与间距",
++          "type": "FRAME",
++          "x": 80,
++          "y": 1720,
++          "w": 1600,
++          "h": 620
++        },
++        {
++          "id": "85:2",
++          "name": "D 组件",
++          "type": "FRAME",
++          "x": 80,
++          "y": 2500,
++          "w": 1600,
++          "h": 5335.35009765625
++        }
++      ]
++    },
++    {
++      "id": "1:2",
++      "name": "1 macOS",
++      "children": [
++        {
++          "id": "20:2",
++          "name": "M1 聊天",
++          "type": "FRAME",
++          "x": 0,
++          "y": 0,
++          "w": 1440,
++          "h": 900
++        },
++        {
++          "id": "21:2",
++          "name": "M1b 聊天 · 斜杠命令",
++          "type": "FRAME",
++          "x": 1640,
++          "y": 0,
++          "w": 1440,
++          "h": 900
++        },
++        {
++          "id": "22:2",
++          "name": "M3 聊天 · 执行中（浏览器任务卡：接管 / 停止任务）",
++          "type": "FRAME",
++          "x": 3280,
++          "y": 0,
++          "w": 1440,
++          "h": 900
++        },
++        {
++          "id": "23:2",
++          "name": "M2 聊天 · 审批卡（更多决策已展开）",
++          "type": "FRAME",
++          "x": 4920,
++          "y": 0,
++          "w": 1440,
++          "h": 900
++        },
++        {
++          "id": "25:2",
++          "name": "标签 · M1 聊天",
++          "type": "TEXT",
++          "x": 0,
++          "y": -60,
++          "w": 102,
++          "h": 34
++        },
++        {
++          "id": "25:3",
++          "name": "标签 · M1b 聊天 · 斜杠命令",
++          "type": "TEXT",
++          "x": 1640,
++          "y": -60,
++          "w": 254,
++          "h": 34
++        },
++        {
++          "id": "25:4",
++          "name": "标签 · M3 聊天 · 执行中（浏览器任务卡：接管 / 停止任务）",
++          "type": "TEXT",
++          "x": 3280,
++          "y": -60,
++          "w": 658,
++          "h": 34
++        },
++        {
++          "id": "25:5",
++          "name": "标签 · M2 聊天 · 审批卡（更多决策已展开）",
++          "type": "TEXT",
++          "x": 4920,
++          "y": -60,
++          "w": 464,
++          "h": 34
++        },
++        {
++          "id": "27:2",
++          "name": "M3b 云电脑（设置 · 云电脑：浏览器任务列表，接管 / 停止）",
++          "type": "FRAME",
++          "x": 0,
++          "y": 1300,
++          "w": 1440,
++          "h": 900
++        },
++        {
++          "id": "28:2",
++          "name": "M4 动态",
++          "type": "FRAME",
++          "x": 1640,
++          "y": 1300,
++          "w": 1440,
++          "h": 900
++        },
++        {
++          "id": "29:2",
++          "name": "M5 动态 · 编辑指令",
++          "type": "FRAME",
++          "x": 3280,
++          "y": 1300,
++          "w": 1440,
++          "h": 900
++        },
++        {
++          "id": "30:2",
++          "name": "M6 点子",
++          "type": "FRAME",
++          "x": 4920,
++          "y": 1300,
++          "w": 1440,
++          "h": 900
++        },
++        {
++          "id": "31:2",
++          "name": "标签 · M3b 云电脑（设置 · 云电脑：浏览器任务列表，接管 / 停止）",
++          "type": "TEXT",
++          "x": 0,
++          "y": 1240,
++          "w": 759,
++          "h": 34
++        },
++        {
++          "id": "31:3",
++          "name": "标签 · M4 动态",
++          "type": "TEXT",
++          "x": 1640,
++          "y": 1240,
++          "w": 107,
++          "h": 34
++        },
++        {
++          "id": "31:4",
++          "name": "标签 · M5 动态 · 编辑指令",
++          "type": "TEXT",
++          "x": 3280,
++          "y": 1240,
++          "w": 241,
++          "h": 34
++        },
++        {
++          "id": "31:5",
++          "name": "标签 · M6 点子",
++          "type": "TEXT",
++          "x": 4920,
++          "y": 1240,
++          "w": 107,
++          "h": 34
++        },
++        {
++          "id": "32:2",
++          "name": "M7 目标 + 定时任务追踪",
++          "type": "FRAME",
++          "x": 0,
++          "y": 2600,
++          "w": 1440,
++          "h": 900
++        },
++        {
++          "id": "33:2",
++          "name": "M7b 定时任务 · 运行记录",
++          "type": "FRAME",
++          "x": 1640,
++          "y": 2600,
++          "w": 1440,
++          "h": 900
++        },
++        {
++          "id": "34:2",
++          "name": "M8 目标详情（时间线 / 建议 / 绑定任务）",
++          "type": "FRAME",
++          "x": 3280,
++          "y": 2600,
++          "w": 1440,
++          "h": 900
++        },
++        {
++          "id": "35:2",
++          "name": "M9 产物",
++          "type": "FRAME",
++          "x": 4920,
++          "y": 2600,
++          "w": 1440,
++          "h": 900
++        },
++        {
++          "id": "36:2",
++          "name": "M7 目标 + 定时任务追踪",
++          "type": "TEXT",
++          "x": 0,
++          "y": 2540,
++          "w": 306,
++          "h": 34
++        },
++        {
++          "id": "36:3",
++          "name": "M7b 定时任务 · 运行记录",
++          "type": "TEXT",
++          "x": 1640,
++          "y": 2540,
++          "w": 313,
++          "h": 34
++        },
++        {
++          "id": "36:4",
++          "name": "M8 目标详情（时间线 / 建议 / 绑定任务）",
++          "type": "TEXT",
++          "x": 3280,
++          "y": 2540,
++          "w": 520,
++          "h": 34
++        },
++        {
++          "id": "36:5",
++          "name": "M9 产物",
++          "type": "TEXT",
++          "x": 4920,
++          "y": 2540,
++          "w": 107,
++          "h": 34
++        },
++        {
++          "id": "37:2",
++          "name": "M10 设置 · 记忆",
++          "type": "FRAME",
++          "x": 0,
++          "y": 3900,
++          "w": 1440,
++          "h": 900
++        },
++        {
++          "id": "38:2",
++          "name": "M10b 设置 · Core 状态",
++          "type": "FRAME",
++          "x": 1640,
++          "y": 3900,
++          "w": 1440,
++          "h": 900
++        },
++        {
++          "id": "39:2",
++          "name": "M11 登录",
++          "type": "FRAME",
++          "x": 3280,
++          "y": 3900,
++          "w": 1440,
++          "h": 900
++        },
++        {
++          "id": "40:2",
++          "name": "M12 本地模式提示（已切到本机）",
++          "type": "FRAME",
++          "x": 4920,
++          "y": 3900,
++          "w": 1440,
++          "h": 900
++        },
++        {
++          "id": "41:2",
++          "name": "标签 · M10 设置 · 记忆",
++          "type": "TEXT",
++          "x": 0,
++          "y": 3840,
++          "w": 199,
++          "h": 34
++        },
++        {
++          "id": "41:3",
++          "name": "标签 · M10b 设置 · Core 状态",
++          "type": "TEXT",
++          "x": 1640,
++          "y": 3840,
++          "w": 288,
++          "h": 34
++        },
++        {
++          "id": "41:4",
++          "name": "标签 · M11 登录",
++          "type": "TEXT",
++          "x": 3280,
++          "y": 3840,
++          "w": 116,
++          "h": 34
++        },
++        {
++          "id": "41:5",
++          "name": "标签 · M12 本地模式提示（已切到本机）",
++          "type": "TEXT",
++          "x": 4920,
++          "y": 3840,
++          "w": 428,
++          "h": 34
++        },
++        {
++          "id": "86:16",
++          "name": "组 / 导航与输入",
++          "type": "FRAME",
++          "x": 32,
++          "y": 80,
++          "w": 1536,
++          "h": 260
++        },
++        {
++          "id": "86:32",
++          "name": "组 / 导航与输入",
++          "type": "FRAME",
++          "x": 32,
++          "y": 80,
++          "w": 1536,
++          "h": 260
++        },
++        {
++          "id": "86:81",
++          "name": "组 / 导航与输入",
++          "type": "FRAME",
++          "x": 32,
++          "y": 80,
++          "w": 1536,
++          "h": 260
++        },
++        {
++          "id": "86:144",
++          "name": "组 / 审批与任务",
++          "type": "FRAME",
++          "x": 32,
++          "y": 380,
++          "w": 1536,
++          "h": 260
++        },
++        {
++          "id": "86:164",
++          "name": "组 / 审批与任务",
++          "type": "FRAME",
++          "x": 32,
++          "y": 380,
++          "w": 1536,
++          "h": 260
++        }
++      ]
++    },
++    {
++      "id": "1:3",
++      "name": "2 Android",
++      "children": [
++        {
++          "id": "42:2",
++          "name": "a1 参考 · 19-side-chat.png",
++          "type": "FRAME",
++          "x": 904,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "42:3",
++          "name": "a2 参考 · 11-notification-approval.png",
++          "type": "FRAME",
++          "x": 2452,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "42:4",
++          "name": "a3 参考 · 14-feed-expanded-reacted.png",
++          "type": "FRAME",
++          "x": 4000,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "42:5",
++          "name": "a2 参考 · 35-approval-menu.png",
++          "type": "FRAME",
++          "x": 2000,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "42:6",
++          "name": "a1 参考 · 05b-tool-running.png",
++          "type": "FRAME",
++          "x": 0,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "42:7",
++          "name": "a2 参考 · 05e-approval-allowed.png",
++          "type": "FRAME",
++          "x": 2904,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "42:8",
++          "name": "a1 参考 · 03-slash-menu.png",
++          "type": "FRAME",
++          "x": 452,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "42:9",
++          "name": "a3 参考 · 15-feed-generating-skeleton.png",
++          "type": "FRAME",
++          "x": 4452,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "45:2",
++          "name": "A1 聊天",
++          "type": "FRAME",
++          "x": 1356,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "45:47",
++          "name": "A2 审批卡",
++          "type": "FRAME",
++          "x": 3356,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "45:112",
++          "name": "A3 动态",
++          "type": "FRAME",
++          "x": 4904,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "45:172",
++          "name": "A1 标题",
++          "type": "TEXT",
++          "x": 0,
++          "y": 0,
++          "w": 1800,
++          "h": 36.400001525878906
++        },
++        {
++          "id": "45:173",
++          "name": "A2 标题",
++          "type": "TEXT",
++          "x": 2000,
++          "y": 0,
++          "w": 1800,
++          "h": 36.400001525878906
++        },
++        {
++          "id": "45:174",
++          "name": "A3 标题",
++          "type": "TEXT",
++          "x": 4000,
++          "y": 0,
++          "w": 1800,
++          "h": 36.400001525878906
++        },
++        {
++          "id": "58:2",
++          "name": "a7 参考 · 17-permission-location.png",
++          "type": "FRAME",
++          "x": 12000,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "58:3",
++          "name": "a7 参考 · 16-settings.png",
++          "type": "FRAME",
++          "x": 12452,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "58:4",
++          "name": "a8 参考 · 01-login.png",
++          "type": "FRAME",
++          "x": 14000,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "58:5",
++          "name": "a8 参考 · 02-onboarding.png",
++          "type": "FRAME",
++          "x": 14452,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "58:6",
++          "name": "a8 参考 · 03-battery-whitelist.png",
++          "type": "FRAME",
++          "x": 14904,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "58:7",
++          "name": "A7 设备命令权限（当前实现：按需弹系统权限 + 设置页）",
++          "type": "FRAME",
++          "x": 12904,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "58:56",
++          "name": "A8 登录 + 首次引导（电池白名单、自启动）",
++          "type": "FRAME",
++          "x": 15356,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "58:70",
++          "name": "A9 云电脑（聊天里的浏览器任务卡）",
++          "type": "FRAME",
++          "x": 16000,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "58:114",
++          "name": "A7 设备命令权限（当前实现：按需弹系统权限 + 设置页） 标题",
++          "type": "TEXT",
++          "x": 12000,
++          "y": 0,
++          "w": 1900,
++          "h": 38
++        },
++        {
++          "id": "58:115",
++          "name": "A8 登录 + 首次引导（电池白名单、自启动） 标题",
++          "type": "TEXT",
++          "x": 14000,
++          "y": 0,
++          "w": 1900,
++          "h": 38
++        },
++        {
++          "id": "58:116",
++          "name": "A9 云电脑（聊天里的浏览器任务卡） 标题",
++          "type": "TEXT",
++          "x": 16000,
++          "y": 0,
++          "w": 1900,
++          "h": 38
++        },
++        {
++          "id": "59:2",
++          "name": "a5 参考 · 23-goals-tree.png",
++          "type": "FRAME",
++          "x": 8000,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "59:3",
++          "name": "a4 参考 · 21-idea-executing.png",
++          "type": "FRAME",
++          "x": 6452,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "59:4",
++          "name": "a5 参考 · 26-task-result.png",
++          "type": "FRAME",
++          "x": 8904,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "59:5",
++          "name": "a4 参考 · 19-idea-scores.png",
++          "type": "FRAME",
++          "x": 6000,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "59:6",
++          "name": "a5 参考 · 27-runs-sheet.png",
++          "type": "FRAME",
++          "x": 8452,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "59:7",
++          "name": "a6 参考 · 30-artifacts-grid.png",
++          "type": "FRAME",
++          "x": 10000,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "59:8",
++          "name": "a6 参考 · 32-artifact-markdown-preview.png",
++          "type": "FRAME",
++          "x": 10452,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "61:62",
++          "name": "底栏 / 5 tab",
++          "type": "COMPONENT_SET",
++          "x": 0,
++          "y": 1100,
++          "w": 412,
++          "h": 88
++        },
++        {
++          "id": "61:99",
++          "name": "A4 点子",
++          "type": "FRAME",
++          "x": 6904,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "61:159",
++          "name": "A5 目标 + 定时任务",
++          "type": "FRAME",
++          "x": 9356,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "61:201",
++          "name": "A6 产物",
++          "type": "FRAME",
++          "x": 10904,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "61:249",
++          "name": "A4 标题",
++          "type": "TEXT",
++          "x": 6000,
++          "y": 0,
++          "w": 1800,
++          "h": 36.400001525878906
++        },
++        {
++          "id": "61:250",
++          "name": "A5 标题",
++          "type": "TEXT",
++          "x": 8000,
++          "y": 0,
++          "w": 1800,
++          "h": 36.400001525878906
++        },
++        {
++          "id": "61:251",
++          "name": "A6 标题",
++          "type": "TEXT",
++          "x": 10000,
++          "y": 0,
++          "w": 1800,
++          "h": 36.400001525878906
++        }
++      ]
++    },
++    {
++      "id": "1:4",
++      "name": "3 流程",
++      "children": [
++        {
++          "id": "91:336",
++          "name": "流程 1 · 动态 Discuss → 聊天",
++          "type": "FRAME",
++          "x": 0,
++          "y": 0,
++          "w": 1280,
++          "h": 500
++        },
++        {
++          "id": "91:876",
++          "name": "流程 2 · 点子 → 执行 → 产物",
++          "type": "FRAME",
++          "x": 0,
++          "y": 560,
++          "w": 1920,
++          "h": 500
++        },
++        {
++          "id": "91:1609",
++          "name": "流程 3 · 定时任务",
++          "type": "FRAME",
++          "x": 0,
++          "y": 1120,
++          "w": 2560,
++          "h": 500
++        },
++        {
++          "id": "91:2784",
++          "name": "流程 4 · 审批",
++          "type": "FRAME",
++          "x": 0,
++          "y": 1680,
++          "w": 1920,
++          "h": 500
++        },
++        {
++          "id": "91:3775",
++          "name": "流程 5 · 登录与本地模式",
++          "type": "FRAME",
++          "x": 0,
++          "y": 2240,
++          "w": 1920,
++          "h": 500
++        }
++      ]
++    }
++  ],
++  "macOS": {
++    "m1": {
++      "id": "20:2",
++      "name": "M1 聊天",
++      "w": 1440,
++      "h": 900
++    },
++    "navigation": {
++      "id": "20:6",
++      "name": "Navigation - 主导航",
++      "type": "FRAME",
++      "x": 0,
++      "y": 0,
++      "w": 76,
++      "h": 900,
++      "layoutMode": "VERTICAL",
++      "itemSpacing": 6,
++      "padding": {
++        "top": 16,
++        "right": 0,
++        "bottom": 16,
++        "left": 0
++      },
++      "fills": [
++        {
++          "type": "SOLID",
++          "visible": true,
++          "opacity": 1,
++          "blendMode": "NORMAL",
++          "color": {
++            "r": 0.9490196108818054,
++            "g": 0.9490196108818054,
++            "b": 0.9490196108818054
++          },
++          "boundVariables": {}
++        }
++      ],
++      "children": [
++        {
++          "id": "20:59",
++          "name": "Container:margin",
++          "type": "FRAME",
++          "x": 19.5,
++          "y": 16,
++          "w": 36,
++          "h": 48,
++          "layoutMode": "VERTICAL",
++          "itemSpacing": 0,
++          "padding": {
++            "top": 0,
++            "right": 0,
++            "bottom": 12,
++            "left": 0
++          },
++          "fills": []
++        },
++        {
++          "id": "20:15",
++          "name": "Button",
++          "type": "FRAME",
++          "x": 7.5,
++          "y": 70,
++          "w": 60,
++          "h": 55,
++          "layoutMode": "VERTICAL",
++          "itemSpacing": 2,
++          "padding": {
++            "top": 8,
++            "right": 0,
++            "bottom": 6,
++            "left": 0
++          },
++          "fills": [
++            {
++              "type": "SOLID",
++              "visible": true,
++              "opacity": 0.05000000074505806,
++              "blendMode": "NORMAL",
++              "color": {
++                "r": 0,
++                "g": 0,
++                "b": 0
++              },
++              "boundVariables": {}
++            }
++          ]
++        },
++        {
++          "id": "20:21",
++          "name": "Button",
++          "type": "FRAME",
++          "x": 7.5,
++          "y": 131,
++          "w": 60,
++          "h": 55,
++          "layoutMode": "VERTICAL",
++          "itemSpacing": 2,
++          "padding": {
++            "top": 8,
++            "right": 0,
++            "bottom": 6,
++            "left": 0
++          },
++          "fills": []
++        },
++        {
++          "id": "20:27",
++          "name": "Button",
++          "type": "FRAME",
++          "x": 7.5,
++          "y": 192,
++          "w": 60,
++          "h": 55,
++          "layoutMode": "VERTICAL",
++          "itemSpacing": 2,
++          "padding": {
++            "top": 8,
++            "right": 0,
++            "bottom": 6,
++            "left": 0
++          },
++          "fills": []
++        },
++        {
++          "id": "20:32",
++          "name": "Button",
++          "type": "FRAME",
++          "x": 7.5,
++          "y": 253,
++          "w": 60,
++          "h": 55,
++          "layoutMode": "VERTICAL",
++          "itemSpacing": 2,
++          "padding": {
++            "top": 8,
++            "right": 0,
++            "bottom": 6,
++            "left": 0
++          },
++          "fills": []
++        },
++        {
++          "id": "20:37",
++          "name": "Button",
++          "type": "FRAME",
++          "x": 7.5,
++          "y": 314,
++          "w": 60,
++          "h": 55,
++          "layoutMode": "VERTICAL",
++          "itemSpacing": 2,
++          "padding": {
++            "top": 8,
++            "right": 0,
++            "bottom": 6,
++            "left": 0
++          },
++          "fills": []
++        },
++        {
++          "id": "20:47",
++          "name": "Container",
++          "type": "FRAME",
++          "x": 37.49995040893555,
++          "y": 375,
++          "w": 0.00009999999747378752,
++          "h": 389.0000305175781,
++          "layoutMode": "NONE",
++          "itemSpacing": 0,
++          "padding": {
++            "top": 0,
++            "right": 0,
++            "bottom": 0,
++            "left": 0
++          },
++          "fills": []
++        },
++        {
++          "id": "20:48",
++          "name": "Button - 快速切换（⌘K）",
++          "type": "FRAME",
++          "x": 7.5,
++          "y": 770,
++          "w": 60,
++          "h": 53,
++          "layoutMode": "VERTICAL",
++          "itemSpacing": 2,
++          "padding": {
++            "top": 8,
++            "right": 0,
++            "bottom": 6,
++            "left": 0
++          },
++          "fills": []
++        },
++        {
++          "id": "20:54",
++          "name": "Button",
++          "type": "FRAME",
++          "x": 7.5,
++          "y": 829,
++          "w": 60,
++          "h": 55,
++          "layoutMode": "VERTICAL",
++          "itemSpacing": 2,
++          "padding": {
++            "top": 8,
++            "right": 0,
++            "bottom": 6,
++            "left": 0
++          },
++          "fills": []
++        }
++      ]
++    },
++    "settingsButton": {
++      "id": "20:54",
++      "name": "Button",
++      "type": "FRAME",
++      "w": 60,
++      "h": 55,
++      "fills": [],
++      "text": "",
++      "children": [
++        {
++          "id": "20:55",
++          "name": "Icon",
++          "type": "FRAME",
++          "w": 22,
++          "h": 22,
++          "fills": [],
++          "text": "",
++          "children": [
++            {
++              "id": "20:56",
++              "name": "Vector",
++              "type": "VECTOR",
++              "w": 16.5,
++              "h": 16.5,
++              "fills": [],
++              "text": "",
++              "children": []
++            }
++          ]
++        },
++        {
++          "id": "20:58",
++          "name": "设置",
++          "type": "TEXT",
++          "w": 22,
++          "h": 17,
++          "fills": [
++            {
++              "type": "SOLID",
++              "visible": true,
++              "opacity": 0.5899999737739563,
++              "blendMode": "NORMAL",
++              "color": {
++                "r": 0,
++                "g": 0.01568627543747425,
++                "b": 0.03529411926865578
++              },
++              "boundVariables": {}
++            }
++          ],
++          "text": "设置",
++          "fontSize": 11,
++          "fontName": {
++            "family": "Inter",
++            "style": "Regular",
++            "variationSettings": {
++              "wght": 400,
++              "slnt": 0
++            }
++          },
++          "children": []
++        }
++      ]
++    }
++  },
++  "android": {
++    "a1": {
++      "id": "45:2",
++      "name": "A1 聊天",
++      "w": 412,
++      "h": 915
++    },
++    "topBar": {
++      "id": "45:5",
++      "name": "顶部栏",
++      "type": "FRAME",
++      "w": 412,
++      "h": 72,
++      "layoutMode": "NONE",
++      "itemSpacing": 0,
++      "padding": {
++        "top": 14,
++        "right": 14,
++        "bottom": 14,
++        "left": 14
++      },
++      "fills": [],
++      "children": [
++        {
++          "id": "45:6",
++          "name": "菜单按钮",
++          "type": "FRAME",
++          "w": 46,
++          "h": 46,
++          "fills": [
++            {
++              "type": "SOLID",
++              "visible": true,
++              "opacity": 1,
++              "blendMode": "NORMAL",
++              "color": {
++                "r": 1,
++                "g": 1,
++                "b": 1
++              },
++              "boundVariables": {}
++            }
++          ],
++          "text": "",
++          "children": [
++            {
++              "id": "45:7",
++              "name": "菜单图标",
++              "type": "TEXT",
++              "w": 46,
++              "h": 28.600000381469727,
++              "fills": [
++                {
++                  "type": "SOLID",
++                  "visible": true,
++                  "opacity": 1,
++                  "blendMode": "NORMAL",
++                  "color": {
++                    "r": 0.06666667014360428,
++                    "g": 0.06666667014360428,
++                    "b": 0.07058823853731155
++                  },
++                  "boundVariables": {}
++                }
++              ],
++              "text": "☰",
++              "fontSize": 22,
++              "fontName": {
++                "family": "Noto Sans SC",
++                "style": "Bold",
++                "variationSettings": {
++                  "wght": 700
++                }
++              },
++              "children": []
++            }
++          ]
++        },
++        {
++          "id": "45:8",
++          "name": "Muse 标识",
++          "type": "FRAME",
++          "w": 74,
++          "h": 70,
++          "fills": [],
++          "text": "",
++          "children": [
++            {
++              "id": "45:9",
++              "name": "Muse 头像",
++              "type": "RECTANGLE",
++              "w": 40,
++              "h": 40,
++              "fills": [
++                {
++                  "type": "SOLID",
++                  "visible": true,
++                  "opacity": 1,
++                  "blendMode": "NORMAL",
++                  "color": {
++                    "r": 0.9372549057006836,
++                    "g": 0.8980392217636108,
++                    "b": 0.8352941274642944
++                  },
++                  "boundVariables": {}
++                }
++              ],
++              "text": "",
++              "children": []
++            },
++            {
++              "id": "45:10",
++              "name": "Muse 表情",
++              "type": "TEXT",
++              "w": 36,
++              "h": 16,
++              "fills": [
++                {
++                  "type": "SOLID",
++                  "visible": true,
++                  "opacity": 1,
++                  "blendMode": "NORMAL",
++                  "color": {
++                    "r": 0.06666667014360428,
++                    "g": 0.06666667014360428,
++                    "b": 0.07058823853731155
++                  },
++                  "boundVariables": {}
++                }
++              ],
++              "text": "•ᴗ•",
++              "fontSize": 12,
++              "fontName": {
++                "family": "Noto Sans SC",
++                "style": "Medium",
++                "variationSettings": {
++                  "wght": 500
++                }
++              },
++              "children": []
++            },
++            {
++              "id": "45:11",
++              "name": "标题胶囊",
++              "type": "RECTANGLE",
++              "w": 74,
++              "h": 25,
++              "fills": [
++                {
++                  "type": "SOLID",
++                  "visible": true,
++                  "opacity": 1,
++                  "blendMode": "NORMAL",
++                  "color": {
++                    "r": 1,
++                    "g": 1,
++                    "b": 1
++                  },
++                  "boundVariables": {}
++                }
++              ],
++              "text": "",
++              "children": []
++            },
++            {
++              "id": "45:12",
++              "name": "页面标题",
++              "type": "TEXT",
++              "w": 74,
++              "h": 18.200000762939453,
++              "fills": [
++                {
++                  "type": "SOLID",
++                  "visible": true,
++                  "opacity": 1,
++                  "blendMode": "NORMAL",
++                  "color": {
++                    "r": 0.06666667014360428,
++                    "g": 0.06666667014360428,
++                    "b": 0.07058823853731155
++                  },
++                  "boundVariables": {}
++                }
++              ],
++              "text": "Muse",
++              "fontSize": 14,
++              "fontName": {
++                "family": "Noto Sans SC",
++                "style": "Bold",
++                "variationSettings": {
++                  "wght": 700
++                }
++              },
++              "children": []
++            }
++          ]
++        },
++        {
++          "id": "45:13",
++          "name": "设置按钮",
++          "type": "FRAME",
++          "w": 46,
++          "h": 46,
++          "fills": [
++            {
++              "type": "SOLID",
++              "visible": true,
++              "opacity": 1,
++              "blendMode": "NORMAL",
++              "color": {
++                "r": 1,
++                "g": 1,
++                "b": 1
++              },
++              "boundVariables": {}
++            }
++          ],
++          "text": "",
++          "children": [
++            {
++              "id": "45:14",
++              "name": "设置图标",
++              "type": "TEXT",
++              "w": 46,
++              "h": 32.5,
++              "fills": [
++                {
++                  "type": "SOLID",
++                  "visible": true,
++                  "opacity": 1,
++                  "blendMode": "NORMAL",
++                  "color": {
++                    "r": 0.06666667014360428,
++                    "g": 0.06666667014360428,
++                    "b": 0.07058823853731155
++                  },
++                  "boundVariables": {}
++                }
++              ],
++              "text": "⚙",
++              "fontSize": 25,
++              "fontName": {
++                "family": "Noto Sans SC",
++                "style": "Bold",
++                "variationSettings": {
++                  "wght": 700
++                }
++              },
++              "children": []
++            }
++          ]
++        }
++      ]
++    },
++    "settingsButton": {
++      "id": "45:13",
++      "name": "设置按钮",
++      "type": "FRAME",
++      "w": 46,
++      "h": 46,
++      "fills": [
++        {
++          "type": "SOLID",
++          "visible": true,
++          "opacity": 1,
++          "blendMode": "NORMAL",
++          "color": {
++            "r": 1,
++            "g": 1,
++            "b": 1
++          },
++          "boundVariables": {}
++        }
++      ],
++      "text": "",
++      "children": [
++        {
++          "id": "45:14",
++          "name": "设置图标",
++          "type": "TEXT",
++          "w": 46,
++          "h": 32.5,
++          "fills": [
++            {
++              "type": "SOLID",
++              "visible": true,
++              "opacity": 1,
++              "blendMode": "NORMAL",
++              "color": {
++                "r": 0.06666667014360428,
++                "g": 0.06666667014360428,
++                "b": 0.07058823853731155
++              },
++              "boundVariables": {}
++            }
++          ],
++          "text": "⚙",
++          "fontSize": 25,
++          "fontName": {
++            "family": "Noto Sans SC",
++            "style": "Bold",
++            "variationSettings": {
++              "wght": 700
++            }
++          },
++          "children": []
++        }
++      ]
++    }
++  },
++  "components": {
++    "id": "85:2",
++    "name": "D 组件",
++    "children": [
++      {
++        "id": "103:245",
++        "name": "D 组件",
++        "type": "TEXT",
++        "w": 94,
++        "h": 38
++      },
++      {
++        "id": "103:246",
++        "name": "组 · 导航与输入",
++        "type": "FRAME",
++        "layoutMode": "VERTICAL",
++        "w": 1520,
++        "h": 1306
++      },
++      {
++        "id": "103:261",
++        "name": "组 · 聊天消息",
++        "type": "FRAME",
++        "layoutMode": "VERTICAL",
++        "w": 1520,
++        "h": 801.8499755859375
++      },
++      {
++        "id": "103:276",
++        "name": "组 · 审批与任务",
++        "type": "FRAME",
++        "layoutMode": "VERTICAL",
++        "w": 1520,
++        "h": 587
++      },
++      {
++        "id": "103:288",
++        "name": "组 · 动态与点子",
++        "type": "FRAME",
++        "layoutMode": "VERTICAL",
++        "w": 1520,
++        "h": 480
++      },
++      {
++        "id": "103:300",
++        "name": "组 · 目标与定时任务",
++        "type": "FRAME",
++        "layoutMode": "VERTICAL",
++        "w": 1520,
++        "h": 462
++      },
++      {
++        "id": "103:312",
++        "name": "组 · 产物与状态",
++        "type": "FRAME",
++        "layoutMode": "VERTICAL",
++        "w": 1520,
++        "h": 1048.5
++      },
++      {
++        "id": "103:324",
++        "name": "组 · Android",
++        "type": "FRAME",
++        "layoutMode": "VERTICAL",
++        "w": 1520,
++        "h": 232
++      }
++    ]
++  },
++  "sample": {
++    "id": "103:249",
++    "name": "格 · 导航栏 / 侧边",
++    "type": "FRAME",
++    "layoutMode": "VERTICAL",
++    "padding": {
++      "top": 24,
++      "right": 24,
++      "bottom": 20,
++      "left": 24
++    },
++    "fills": [
++      {
++        "type": "SOLID",
++        "visible": true,
++        "opacity": 1,
++        "blendMode": "NORMAL",
++        "color": {
++          "r": 0.9529411792755127,
++          "g": 0.95686274766922,
++          "b": 0.9607843160629272
++        },
++        "boundVariables": {}
++      }
++    ],
++    "text": "",
++    "children": [
++      {
++        "id": "85:41",
++        "name": "导航栏 / 侧边",
++        "type": "COMPONENT",
++        "layoutMode": "VERTICAL",
++        "padding": {
++          "top": 16,
++          "right": 0,
++          "bottom": 16,
++          "left": 0
++        },
++        "fills": [
++          {
++            "type": "SOLID",
++            "visible": true,
++            "opacity": 1,
++            "blendMode": "NORMAL",
++            "color": {
++              "r": 0.9490196108818054,
++              "g": 0.9490196108818054,
++              "b": 0.9490196108818054
++            },
++            "boundVariables": {}
++          }
++        ],
++        "text": ""
++      },
++      {
++        "id": "103:250",
++        "name": "导航栏 / 侧边",
++        "type": "TEXT",
++        "padding": {},
++        "fills": [
++          {
++            "type": "SOLID",
++            "visible": true,
++            "opacity": 1,
++            "blendMode": "NORMAL",
++            "color": {
++              "r": 0.06666667014360428,
++              "g": 0.06666667014360428,
++              "b": 0.07058823853731155
++            },
++            "boundVariables": {}
++          }
++        ],
++        "text": "导航栏 / 侧边"
++      },
++      {
++        "id": "103:251",
++        "name": "来源：M1",
++        "type": "TEXT",
++        "padding": {},
++        "fills": [
++          {
++            "type": "SOLID",
++            "visible": true,
++            "opacity": 1,
++            "blendMode": "NORMAL",
++            "color": {
++              "r": 0.41960784792900085,
++              "g": 0.4313725531101227,
++              "b": 0.45098039507865906
++            },
++            "boundVariables": {}
++          }
++        ],
++        "text": "来源：M1"
++      }
++    ]
++  }
++}
+
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+diff --git a/.kiro/specs/personal-ai-muse/prototype/figma-js/out/ota-probe.json b/.kiro/specs/personal-ai-muse/prototype/figma-js/out/ota-probe.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..422c48163339248cdb8a52a892e56a65de3840c6
+--- /dev/null
++++ b/.kiro/specs/personal-ai-muse/prototype/figma-js/out/ota-probe.json
+@@ -0,0 +1,1551 @@
++{
++  "fileKey": "UmuhRkGShhFgNfXJaKD1ag",
++  "pages": [
++    {
++      "id": "0:1",
++      "name": "0 令牌与组件",
++      "children": [
++        {
++          "id": "83:234",
++          "name": "A 颜色",
++          "type": "FRAME",
++          "x": 80,
++          "y": 80,
++          "w": 1600,
++          "h": 760
++        },
++        {
++          "id": "83:314",
++          "name": "B 字号",
++          "type": "FRAME",
++          "x": 80,
++          "y": 1000,
++          "w": 1600,
++          "h": 560
++        },
++        {
++          "id": "83:337",
++          "name": "C 圆角与间距",
++          "type": "FRAME",
++          "x": 80,
++          "y": 1720,
++          "w": 1600,
++          "h": 620
++        },
++        {
++          "id": "85:2",
++          "name": "D 组件",
++          "type": "FRAME",
++          "x": 80,
++          "y": 2500,
++          "w": 1600,
++          "h": 5335.35009765625
++        }
++      ]
++    },
++    {
++      "id": "1:2",
++      "name": "1 macOS",
++      "children": [
++        {
++          "id": "20:2",
++          "name": "M1 聊天",
++          "type": "FRAME",
++          "x": 0,
++          "y": 0,
++          "w": 1440,
++          "h": 900
++        },
++        {
++          "id": "21:2",
++          "name": "M1b 聊天 · 斜杠命令",
++          "type": "FRAME",
++          "x": 1640,
++          "y": 0,
++          "w": 1440,
++          "h": 900
++        },
++        {
++          "id": "22:2",
++          "name": "M3 聊天 · 执行中（浏览器任务卡：接管 / 停止任务）",
++          "type": "FRAME",
++          "x": 3280,
++          "y": 0,
++          "w": 1440,
++          "h": 900
++        },
++        {
++          "id": "23:2",
++          "name": "M2 聊天 · 审批卡（更多决策已展开）",
++          "type": "FRAME",
++          "x": 4920,
++          "y": 0,
++          "w": 1440,
++          "h": 900
++        },
++        {
++          "id": "25:2",
++          "name": "标签 · M1 聊天",
++          "type": "TEXT",
++          "x": 0,
++          "y": -60,
++          "w": 102,
++          "h": 34
++        },
++        {
++          "id": "25:3",
++          "name": "标签 · M1b 聊天 · 斜杠命令",
++          "type": "TEXT",
++          "x": 1640,
++          "y": -60,
++          "w": 254,
++          "h": 34
++        },
++        {
++          "id": "25:4",
++          "name": "标签 · M3 聊天 · 执行中（浏览器任务卡：接管 / 停止任务）",
++          "type": "TEXT",
++          "x": 3280,
++          "y": -60,
++          "w": 658,
++          "h": 34
++        },
++        {
++          "id": "25:5",
++          "name": "标签 · M2 聊天 · 审批卡（更多决策已展开）",
++          "type": "TEXT",
++          "x": 4920,
++          "y": -60,
++          "w": 464,
++          "h": 34
++        },
++        {
++          "id": "27:2",
++          "name": "M3b 云电脑（设置 · 云电脑：浏览器任务列表，接管 / 停止）",
++          "type": "FRAME",
++          "x": 0,
++          "y": 1300,
++          "w": 1440,
++          "h": 900
++        },
++        {
++          "id": "28:2",
++          "name": "M4 动态",
++          "type": "FRAME",
++          "x": 1640,
++          "y": 1300,
++          "w": 1440,
++          "h": 900
++        },
++        {
++          "id": "29:2",
++          "name": "M5 动态 · 编辑指令",
++          "type": "FRAME",
++          "x": 3280,
++          "y": 1300,
++          "w": 1440,
++          "h": 900
++        },
++        {
++          "id": "30:2",
++          "name": "M6 点子",
++          "type": "FRAME",
++          "x": 4920,
++          "y": 1300,
++          "w": 1440,
++          "h": 900
++        },
++        {
++          "id": "31:2",
++          "name": "标签 · M3b 云电脑（设置 · 云电脑：浏览器任务列表，接管 / 停止）",
++          "type": "TEXT",
++          "x": 0,
++          "y": 1240,
++          "w": 759,
++          "h": 34
++        },
++        {
++          "id": "31:3",
++          "name": "标签 · M4 动态",
++          "type": "TEXT",
++          "x": 1640,
++          "y": 1240,
++          "w": 107,
++          "h": 34
++        },
++        {
++          "id": "31:4",
++          "name": "标签 · M5 动态 · 编辑指令",
++          "type": "TEXT",
++          "x": 3280,
++          "y": 1240,
++          "w": 241,
++          "h": 34
++        },
++        {
++          "id": "31:5",
++          "name": "标签 · M6 点子",
++          "type": "TEXT",
++          "x": 4920,
++          "y": 1240,
++          "w": 107,
++          "h": 34
++        },
++        {
++          "id": "32:2",
++          "name": "M7 目标 + 定时任务追踪",
++          "type": "FRAME",
++          "x": 0,
++          "y": 2600,
++          "w": 1440,
++          "h": 900
++        },
++        {
++          "id": "33:2",
++          "name": "M7b 定时任务 · 运行记录",
++          "type": "FRAME",
++          "x": 1640,
++          "y": 2600,
++          "w": 1440,
++          "h": 900
++        },
++        {
++          "id": "34:2",
++          "name": "M8 目标详情（时间线 / 建议 / 绑定任务）",
++          "type": "FRAME",
++          "x": 3280,
++          "y": 2600,
++          "w": 1440,
++          "h": 900
++        },
++        {
++          "id": "35:2",
++          "name": "M9 产物",
++          "type": "FRAME",
++          "x": 4920,
++          "y": 2600,
++          "w": 1440,
++          "h": 900
++        },
++        {
++          "id": "36:2",
++          "name": "M7 目标 + 定时任务追踪",
++          "type": "TEXT",
++          "x": 0,
++          "y": 2540,
++          "w": 306,
++          "h": 34
++        },
++        {
++          "id": "36:3",
++          "name": "M7b 定时任务 · 运行记录",
++          "type": "TEXT",
++          "x": 1640,
++          "y": 2540,
++          "w": 313,
++          "h": 34
++        },
++        {
++          "id": "36:4",
++          "name": "M8 目标详情（时间线 / 建议 / 绑定任务）",
++          "type": "TEXT",
++          "x": 3280,
++          "y": 2540,
++          "w": 520,
++          "h": 34
++        },
++        {
++          "id": "36:5",
++          "name": "M9 产物",
++          "type": "TEXT",
++          "x": 4920,
++          "y": 2540,
++          "w": 107,
++          "h": 34
++        },
++        {
++          "id": "37:2",
++          "name": "M10 设置 · 记忆",
++          "type": "FRAME",
++          "x": 0,
++          "y": 3900,
++          "w": 1440,
++          "h": 900
++        },
++        {
++          "id": "38:2",
++          "name": "M10b 设置 · Core 状态",
++          "type": "FRAME",
++          "x": 1640,
++          "y": 3900,
++          "w": 1440,
++          "h": 900
++        },
++        {
++          "id": "39:2",
++          "name": "M11 登录",
++          "type": "FRAME",
++          "x": 3280,
++          "y": 3900,
++          "w": 1440,
++          "h": 900
++        },
++        {
++          "id": "40:2",
++          "name": "M12 本地模式提示（已切到本机）",
++          "type": "FRAME",
++          "x": 4920,
++          "y": 3900,
++          "w": 1440,
++          "h": 900
++        },
++        {
++          "id": "41:2",
++          "name": "标签 · M10 设置 · 记忆",
++          "type": "TEXT",
++          "x": 0,
++          "y": 3840,
++          "w": 199,
++          "h": 34
++        },
++        {
++          "id": "41:3",
++          "name": "标签 · M10b 设置 · Core 状态",
++          "type": "TEXT",
++          "x": 1640,
++          "y": 3840,
++          "w": 288,
++          "h": 34
++        },
++        {
++          "id": "41:4",
++          "name": "标签 · M11 登录",
++          "type": "TEXT",
++          "x": 3280,
++          "y": 3840,
++          "w": 116,
++          "h": 34
++        },
++        {
++          "id": "41:5",
++          "name": "标签 · M12 本地模式提示（已切到本机）",
++          "type": "TEXT",
++          "x": 4920,
++          "y": 3840,
++          "w": 428,
++          "h": 34
++        },
++        {
++          "id": "86:16",
++          "name": "组 / 导航与输入",
++          "type": "FRAME",
++          "x": 32,
++          "y": 80,
++          "w": 1536,
++          "h": 260
++        },
++        {
++          "id": "86:32",
++          "name": "组 / 导航与输入",
++          "type": "FRAME",
++          "x": 32,
++          "y": 80,
++          "w": 1536,
++          "h": 260
++        },
++        {
++          "id": "86:81",
++          "name": "组 / 导航与输入",
++          "type": "FRAME",
++          "x": 32,
++          "y": 80,
++          "w": 1536,
++          "h": 260
++        },
++        {
++          "id": "86:144",
++          "name": "组 / 审批与任务",
++          "type": "FRAME",
++          "x": 32,
++          "y": 380,
++          "w": 1536,
++          "h": 260
++        },
++        {
++          "id": "86:164",
++          "name": "组 / 审批与任务",
++          "type": "FRAME",
++          "x": 32,
++          "y": 380,
++          "w": 1536,
++          "h": 260
++        }
++      ]
++    },
++    {
++      "id": "1:3",
++      "name": "2 Android",
++      "children": [
++        {
++          "id": "42:2",
++          "name": "a1 参考 · 19-side-chat.png",
++          "type": "FRAME",
++          "x": 904,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "42:3",
++          "name": "a2 参考 · 11-notification-approval.png",
++          "type": "FRAME",
++          "x": 2452,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "42:4",
++          "name": "a3 参考 · 14-feed-expanded-reacted.png",
++          "type": "FRAME",
++          "x": 4000,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "42:5",
++          "name": "a2 参考 · 35-approval-menu.png",
++          "type": "FRAME",
++          "x": 2000,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "42:6",
++          "name": "a1 参考 · 05b-tool-running.png",
++          "type": "FRAME",
++          "x": 0,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "42:7",
++          "name": "a2 参考 · 05e-approval-allowed.png",
++          "type": "FRAME",
++          "x": 2904,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "42:8",
++          "name": "a1 参考 · 03-slash-menu.png",
++          "type": "FRAME",
++          "x": 452,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "42:9",
++          "name": "a3 参考 · 15-feed-generating-skeleton.png",
++          "type": "FRAME",
++          "x": 4452,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "45:2",
++          "name": "A1 聊天",
++          "type": "FRAME",
++          "x": 1356,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "45:47",
++          "name": "A2 审批卡",
++          "type": "FRAME",
++          "x": 3356,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "45:112",
++          "name": "A3 动态",
++          "type": "FRAME",
++          "x": 4904,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "45:172",
++          "name": "A1 标题",
++          "type": "TEXT",
++          "x": 0,
++          "y": 0,
++          "w": 1800,
++          "h": 36.400001525878906
++        },
++        {
++          "id": "45:173",
++          "name": "A2 标题",
++          "type": "TEXT",
++          "x": 2000,
++          "y": 0,
++          "w": 1800,
++          "h": 36.400001525878906
++        },
++        {
++          "id": "45:174",
++          "name": "A3 标题",
++          "type": "TEXT",
++          "x": 4000,
++          "y": 0,
++          "w": 1800,
++          "h": 36.400001525878906
++        },
++        {
++          "id": "58:2",
++          "name": "a7 参考 · 17-permission-location.png",
++          "type": "FRAME",
++          "x": 12000,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "58:3",
++          "name": "a7 参考 · 16-settings.png",
++          "type": "FRAME",
++          "x": 12452,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "58:4",
++          "name": "a8 参考 · 01-login.png",
++          "type": "FRAME",
++          "x": 14000,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "58:5",
++          "name": "a8 参考 · 02-onboarding.png",
++          "type": "FRAME",
++          "x": 14452,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "58:6",
++          "name": "a8 参考 · 03-battery-whitelist.png",
++          "type": "FRAME",
++          "x": 14904,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "58:7",
++          "name": "A7 设备命令权限（当前实现：按需弹系统权限 + 设置页）",
++          "type": "FRAME",
++          "x": 12904,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "58:56",
++          "name": "A8 登录 + 首次引导（电池白名单、自启动）",
++          "type": "FRAME",
++          "x": 15356,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "58:70",
++          "name": "A9 云电脑（聊天里的浏览器任务卡）",
++          "type": "FRAME",
++          "x": 16000,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "58:114",
++          "name": "A7 设备命令权限（当前实现：按需弹系统权限 + 设置页） 标题",
++          "type": "TEXT",
++          "x": 12000,
++          "y": 0,
++          "w": 1900,
++          "h": 38
++        },
++        {
++          "id": "58:115",
++          "name": "A8 登录 + 首次引导（电池白名单、自启动） 标题",
++          "type": "TEXT",
++          "x": 14000,
++          "y": 0,
++          "w": 1900,
++          "h": 38
++        },
++        {
++          "id": "58:116",
++          "name": "A9 云电脑（聊天里的浏览器任务卡） 标题",
++          "type": "TEXT",
++          "x": 16000,
++          "y": 0,
++          "w": 1900,
++          "h": 38
++        },
++        {
++          "id": "59:2",
++          "name": "a5 参考 · 23-goals-tree.png",
++          "type": "FRAME",
++          "x": 8000,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "59:3",
++          "name": "a4 参考 · 21-idea-executing.png",
++          "type": "FRAME",
++          "x": 6452,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "59:4",
++          "name": "a5 参考 · 26-task-result.png",
++          "type": "FRAME",
++          "x": 8904,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "59:5",
++          "name": "a4 参考 · 19-idea-scores.png",
++          "type": "FRAME",
++          "x": 6000,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "59:6",
++          "name": "a5 参考 · 27-runs-sheet.png",
++          "type": "FRAME",
++          "x": 8452,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "59:7",
++          "name": "a6 参考 · 30-artifacts-grid.png",
++          "type": "FRAME",
++          "x": 10000,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "59:8",
++          "name": "a6 参考 · 32-artifact-markdown-preview.png",
++          "type": "FRAME",
++          "x": 10452,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "61:62",
++          "name": "底栏 / 5 tab",
++          "type": "COMPONENT_SET",
++          "x": 0,
++          "y": 1100,
++          "w": 412,
++          "h": 88
++        },
++        {
++          "id": "61:99",
++          "name": "A4 点子",
++          "type": "FRAME",
++          "x": 6904,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "61:159",
++          "name": "A5 目标 + 定时任务",
++          "type": "FRAME",
++          "x": 9356,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "61:201",
++          "name": "A6 产物",
++          "type": "FRAME",
++          "x": 10904,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "61:249",
++          "name": "A4 标题",
++          "type": "TEXT",
++          "x": 6000,
++          "y": 0,
++          "w": 1800,
++          "h": 36.400001525878906
++        },
++        {
++          "id": "61:250",
++          "name": "A5 标题",
++          "type": "TEXT",
++          "x": 8000,
++          "y": 0,
++          "w": 1800,
++          "h": 36.400001525878906
++        },
++        {
++          "id": "61:251",
++          "name": "A6 标题",
++          "type": "TEXT",
++          "x": 10000,
++          "y": 0,
++          "w": 1800,
++          "h": 36.400001525878906
++        }
++      ]
++    },
++    {
++      "id": "1:4",
++      "name": "3 流程",
++      "children": [
++        {
++          "id": "91:336",
++          "name": "流程 1 · 动态 Discuss → 聊天",
++          "type": "FRAME",
++          "x": 0,
++          "y": 0,
++          "w": 1280,
++          "h": 500
++        },
++        {
++          "id": "91:876",
++          "name": "流程 2 · 点子 → 执行 → 产物",
++          "type": "FRAME",
++          "x": 0,
++          "y": 560,
++          "w": 1920,
++          "h": 500
++        },
++        {
++          "id": "91:1609",
++          "name": "流程 3 · 定时任务",
++          "type": "FRAME",
++          "x": 0,
++          "y": 1120,
++          "w": 2560,
++          "h": 500
++        },
++        {
++          "id": "91:2784",
++          "name": "流程 4 · 审批",
++          "type": "FRAME",
++          "x": 0,
++          "y": 1680,
++          "w": 1920,
++          "h": 500
++        },
++        {
++          "id": "91:3775",
++          "name": "流程 5 · 登录与本地模式",
++          "type": "FRAME",
++          "x": 0,
++          "y": 2240,
++          "w": 1920,
++          "h": 500
++        }
++      ]
++    }
++  ],
++  "macOS": {
++    "m1": {
++      "id": "20:2",
++      "name": "M1 聊天",
++      "w": 1440,
++      "h": 900
++    },
++    "navigation": {
++      "id": "20:6",
++      "name": "Navigation - 主导航",
++      "type": "FRAME",
++      "x": 0,
++      "y": 0,
++      "w": 76,
++      "h": 900,
++      "layoutMode": "VERTICAL",
++      "itemSpacing": 6,
++      "padding": {
++        "top": 16,
++        "right": 0,
++        "bottom": 16,
++        "left": 0
++      },
++      "fills": [
++        {
++          "type": "SOLID",
++          "visible": true,
++          "opacity": 1,
++          "blendMode": "NORMAL",
++          "color": {
++            "r": 0.9490196108818054,
++            "g": 0.9490196108818054,
++            "b": 0.9490196108818054
++          },
++          "boundVariables": {}
++        }
++      ],
++      "children": [
++        {
++          "id": "20:59",
++          "name": "Container:margin",
++          "type": "FRAME",
++          "x": 19.5,
++          "y": 16,
++          "w": 36,
++          "h": 48,
++          "layoutMode": "VERTICAL",
++          "itemSpacing": 0,
++          "padding": {
++            "top": 0,
++            "right": 0,
++            "bottom": 12,
++            "left": 0
++          },
++          "fills": []
++        },
++        {
++          "id": "20:15",
++          "name": "Button",
++          "type": "FRAME",
++          "x": 7.5,
++          "y": 70,
++          "w": 60,
++          "h": 55,
++          "layoutMode": "VERTICAL",
++          "itemSpacing": 2,
++          "padding": {
++            "top": 8,
++            "right": 0,
++            "bottom": 6,
++            "left": 0
++          },
++          "fills": [
++            {
++              "type": "SOLID",
++              "visible": true,
++              "opacity": 0.05000000074505806,
++              "blendMode": "NORMAL",
++              "color": {
++                "r": 0,
++                "g": 0,
++                "b": 0
++              },
++              "boundVariables": {}
++            }
++          ]
++        },
++        {
++          "id": "20:21",
++          "name": "Button",
++          "type": "FRAME",
++          "x": 7.5,
++          "y": 131,
++          "w": 60,
++          "h": 55,
++          "layoutMode": "VERTICAL",
++          "itemSpacing": 2,
++          "padding": {
++            "top": 8,
++            "right": 0,
++            "bottom": 6,
++            "left": 0
++          },
++          "fills": []
++        },
++        {
++          "id": "20:27",
++          "name": "Button",
++          "type": "FRAME",
++          "x": 7.5,
++          "y": 192,
++          "w": 60,
++          "h": 55,
++          "layoutMode": "VERTICAL",
++          "itemSpacing": 2,
++          "padding": {
++            "top": 8,
++            "right": 0,
++            "bottom": 6,
++            "left": 0
++          },
++          "fills": []
++        },
++        {
++          "id": "20:32",
++          "name": "Button",
++          "type": "FRAME",
++          "x": 7.5,
++          "y": 253,
++          "w": 60,
++          "h": 55,
++          "layoutMode": "VERTICAL",
++          "itemSpacing": 2,
++          "padding": {
++            "top": 8,
++            "right": 0,
++            "bottom": 6,
++            "left": 0
++          },
++          "fills": []
++        },
++        {
++          "id": "20:37",
++          "name": "Button",
++          "type": "FRAME",
++          "x": 7.5,
++          "y": 314,
++          "w": 60,
++          "h": 55,
++          "layoutMode": "VERTICAL",
++          "itemSpacing": 2,
++          "padding": {
++            "top": 8,
++            "right": 0,
++            "bottom": 6,
++            "left": 0
++          },
++          "fills": []
++        },
++        {
++          "id": "20:47",
++          "name": "Container",
++          "type": "FRAME",
++          "x": 37.49995040893555,
++          "y": 375,
++          "w": 0.00009999999747378752,
++          "h": 389.0000305175781,
++          "layoutMode": "NONE",
++          "itemSpacing": 0,
++          "padding": {
++            "top": 0,
++            "right": 0,
++            "bottom": 0,
++            "left": 0
++          },
++          "fills": []
++        },
++        {
++          "id": "20:48",
++          "name": "Button - 快速切换（⌘K）",
++          "type": "FRAME",
++          "x": 7.5,
++          "y": 770,
++          "w": 60,
++          "h": 53,
++          "layoutMode": "VERTICAL",
++          "itemSpacing": 2,
++          "padding": {
++            "top": 8,
++            "right": 0,
++            "bottom": 6,
++            "left": 0
++          },
++          "fills": []
++        },
++        {
++          "id": "20:54",
++          "name": "Button",
++          "type": "FRAME",
++          "x": 7.5,
++          "y": 829,
++          "w": 60,
++          "h": 55,
++          "layoutMode": "VERTICAL",
++          "itemSpacing": 2,
++          "padding": {
++            "top": 8,
++            "right": 0,
++            "bottom": 6,
++            "left": 0
++          },
++          "fills": []
++        }
++      ]
++    },
++    "settingsButton": {
++      "id": "20:54",
++      "name": "Button",
++      "type": "FRAME",
++      "w": 60,
++      "h": 55,
++      "fills": [],
++      "text": "",
++      "children": [
++        {
++          "id": "20:55",
++          "name": "Icon",
++          "type": "FRAME",
++          "w": 22,
++          "h": 22,
++          "fills": [],
++          "text": "",
++          "children": [
++            {
++              "id": "20:56",
++              "name": "Vector",
++              "type": "VECTOR",
++              "w": 16.5,
++              "h": 16.5,
++              "fills": [],
++              "text": "",
++              "children": []
++            }
++          ]
++        },
++        {
++          "id": "20:58",
++          "name": "设置",
++          "type": "TEXT",
++          "w": 22,
++          "h": 17,
++          "fills": [
++            {
++              "type": "SOLID",
++              "visible": true,
++              "opacity": 0.5899999737739563,
++              "blendMode": "NORMAL",
++              "color": {
++                "r": 0,
++                "g": 0.01568627543747425,
++                "b": 0.03529411926865578
++              },
++              "boundVariables": {}
++            }
++          ],
++          "text": "设置",
++          "fontSize": 11,
++          "fontName": {
++            "family": "Inter",
++            "style": "Regular",
++            "variationSettings": {
++              "wght": 400,
++              "slnt": 0
++            }
++          },
++          "children": []
++        }
++      ]
++    }
++  },
++  "android": {
++    "a1": {
++      "id": "45:2",
++      "name": "A1 聊天",
++      "w": 412,
++      "h": 915
++    },
++    "topBar": {
++      "id": "45:5",
++      "name": "顶部栏",
++      "type": "FRAME",
++      "w": 412,
++      "h": 72,
++      "layoutMode": "NONE",
++      "itemSpacing": 0,
++      "padding": {
++        "top": 14,
++        "right": 14,
++        "bottom": 14,
++        "left": 14
++      },
++      "fills": [],
++      "children": [
++        {
++          "id": "45:6",
++          "name": "菜单按钮",
++          "type": "FRAME",
++          "w": 46,
++          "h": 46,
++          "fills": [
++            {
++              "type": "SOLID",
++              "visible": true,
++              "opacity": 1,
++              "blendMode": "NORMAL",
++              "color": {
++                "r": 1,
++                "g": 1,
++                "b": 1
++              },
++              "boundVariables": {}
++            }
++          ],
++          "text": "",
++          "children": [
++            {
++              "id": "45:7",
++              "name": "菜单图标",
++              "type": "TEXT",
++              "w": 46,
++              "h": 28.600000381469727,
++              "fills": [
++                {
++                  "type": "SOLID",
++                  "visible": true,
++                  "opacity": 1,
++                  "blendMode": "NORMAL",
++                  "color": {
++                    "r": 0.06666667014360428,
++                    "g": 0.06666667014360428,
++                    "b": 0.07058823853731155
++                  },
++                  "boundVariables": {}
++                }
++              ],
++              "text": "☰",
++              "fontSize": 22,
++              "fontName": {
++                "family": "Noto Sans SC",
++                "style": "Bold",
++                "variationSettings": {
++                  "wght": 700
++                }
++              },
++              "children": []
++            }
++          ]
++        },
++        {
++          "id": "45:8",
++          "name": "Muse 标识",
++          "type": "FRAME",
++          "w": 74,
++          "h": 70,
++          "fills": [],
++          "text": "",
++          "children": [
++            {
++              "id": "45:9",
++              "name": "Muse 头像",
++              "type": "RECTANGLE",
++              "w": 40,
++              "h": 40,
++              "fills": [
++                {
++                  "type": "SOLID",
++                  "visible": true,
++                  "opacity": 1,
++                  "blendMode": "NORMAL",
++                  "color": {
++                    "r": 0.9372549057006836,
++                    "g": 0.8980392217636108,
++                    "b": 0.8352941274642944
++                  },
++                  "boundVariables": {}
++                }
++              ],
++              "text": "",
++              "children": []
++            },
++            {
++              "id": "45:10",
++              "name": "Muse 表情",
++              "type": "TEXT",
++              "w": 36,
++              "h": 16,
++              "fills": [
++                {
++                  "type": "SOLID",
++                  "visible": true,
++                  "opacity": 1,
++                  "blendMode": "NORMAL",
++                  "color": {
++                    "r": 0.06666667014360428,
++                    "g": 0.06666667014360428,
++                    "b": 0.07058823853731155
++                  },
++                  "boundVariables": {}
++                }
++              ],
++              "text": "•ᴗ•",
++              "fontSize": 12,
++              "fontName": {
++                "family": "Noto Sans SC",
++                "style": "Medium",
++                "variationSettings": {
++                  "wght": 500
++                }
++              },
++              "children": []
++            },
++            {
++              "id": "45:11",
++              "name": "标题胶囊",
++              "type": "RECTANGLE",
++              "w": 74,
++              "h": 25,
++              "fills": [
++                {
++                  "type": "SOLID",
++                  "visible": true,
++                  "opacity": 1,
++                  "blendMode": "NORMAL",
++                  "color": {
++                    "r": 1,
++                    "g": 1,
++                    "b": 1
++                  },
++                  "boundVariables": {}
++                }
++              ],
++              "text": "",
++              "children": []
++            },
++            {
++              "id": "45:12",
++              "name": "页面标题",
++              "type": "TEXT",
++              "w": 74,
++              "h": 18.200000762939453,
++              "fills": [
++                {
++                  "type": "SOLID",
++                  "visible": true,
++                  "opacity": 1,
++                  "blendMode": "NORMAL",
++                  "color": {
++                    "r": 0.06666667014360428,
++                    "g": 0.06666667014360428,
++                    "b": 0.07058823853731155
++                  },
++                  "boundVariables": {}
++                }
++              ],
++              "text": "Muse",
++              "fontSize": 14,
++              "fontName": {
++                "family": "Noto Sans SC",
++                "style": "Bold",
++                "variationSettings": {
++                  "wght": 700
++                }
++              },
++              "children": []
++            }
++          ]
++        },
++        {
++          "id": "45:13",
++          "name": "设置按钮",
++          "type": "FRAME",
++          "w": 46,
++          "h": 46,
++          "fills": [
++            {
++              "type": "SOLID",
++              "visible": true,
++              "opacity": 1,
++              "blendMode": "NORMAL",
++              "color": {
++                "r": 1,
++                "g": 1,
++                "b": 1
++              },
++              "boundVariables": {}
++            }
++          ],
++          "text": "",
++          "children": [
++            {
++              "id": "45:14",
++              "name": "设置图标",
++              "type": "TEXT",
++              "w": 46,
++              "h": 32.5,
++              "fills": [
++                {
++                  "type": "SOLID",
++                  "visible": true,
++                  "opacity": 1,
++                  "blendMode": "NORMAL",
++                  "color": {
++                    "r": 0.06666667014360428,
++                    "g": 0.06666667014360428,
++                    "b": 0.07058823853731155
++                  },
++                  "boundVariables": {}
++                }
++              ],
++              "text": "⚙",
++              "fontSize": 25,
++              "fontName": {
++                "family": "Noto Sans SC",
++                "style": "Bold",
++                "variationSettings": {
++                  "wght": 700
++                }
++              },
++              "children": []
++            }
++          ]
++        }
++      ]
++    },
++    "settingsButton": {
++      "id": "45:13",
++      "name": "设置按钮",
++      "type": "FRAME",
++      "w": 46,
++      "h": 46,
++      "fills": [
++        {
++          "type": "SOLID",
++          "visible": true,
++          "opacity": 1,
++          "blendMode": "NORMAL",
++          "color": {
++            "r": 1,
++            "g": 1,
++            "b": 1
++          },
++          "boundVariables": {}
++        }
++      ],
++      "text": "",
++      "children": [
++        {
++          "id": "45:14",
++          "name": "设置图标",
++          "type": "TEXT",
++          "w": 46,
++          "h": 32.5,
++          "fills": [
++            {
++              "type": "SOLID",
++              "visible": true,
++              "opacity": 1,
++              "blendMode": "NORMAL",
++              "color": {
++                "r": 0.06666667014360428,
++                "g": 0.06666667014360428,
++                "b": 0.07058823853731155
++              },
++              "boundVariables": {}
++            }
++          ],
++          "text": "⚙",
++          "fontSize": 25,
++          "fontName": {
++            "family": "Noto Sans SC",
++            "style": "Bold",
++            "variationSettings": {
++              "wght": 700
++            }
++          },
++          "children": []
++        }
++      ]
++    }
++  },
++  "components": {
++    "id": "85:2",
++    "name": "D 组件",
++    "children": [
++      {
++        "id": "103:245",
++        "name": "D 组件",
++        "type": "TEXT",
++        "w": 94,
++        "h": 38
++      },
++      {
++        "id": "103:246",
++        "name": "组 · 导航与输入",
++        "type": "FRAME",
++        "layoutMode": "VERTICAL",
++        "w": 1520,
++        "h": 1306
++      },
++      {
++        "id": "103:261",
++        "name": "组 · 聊天消息",
++        "type": "FRAME",
++        "layoutMode": "VERTICAL",
++        "w": 1520,
++        "h": 801.8499755859375
++      },
++      {
++        "id": "103:276",
++        "name": "组 · 审批与任务",
++        "type": "FRAME",
++        "layoutMode": "VERTICAL",
++        "w": 1520,
++        "h": 587
++      },
++      {
++        "id": "103:288",
++        "name": "组 · 动态与点子",
++        "type": "FRAME",
++        "layoutMode": "VERTICAL",
++        "w": 1520,
++        "h": 480
++      },
++      {
++        "id": "103:300",
++        "name": "组 · 目标与定时任务",
++        "type": "FRAME",
++        "layoutMode": "VERTICAL",
++        "w": 1520,
++        "h": 462
++      },
++      {
++        "id": "103:312",
++        "name": "组 · 产物与状态",
++        "type": "FRAME",
++        "layoutMode": "VERTICAL",
++        "w": 1520,
++        "h": 1048.5
++      },
++      {
++        "id": "103:324",
++        "name": "组 · Android",
++        "type": "FRAME",
++        "layoutMode": "VERTICAL",
++        "w": 1520,
++        "h": 232
++      }
++    ]
++  },
++  "sample": {
++    "id": "103:249",
++    "name": "格 · 导航栏 / 侧边",
++    "type": "FRAME",
++    "layoutMode": "VERTICAL",
++    "padding": {
++      "top": 24,
++      "right": 24,
++      "bottom": 20,
++      "left": 24
++    },
++    "fills": [
++      {
++        "type": "SOLID",
++        "visible": true,
++        "opacity": 1,
++        "blendMode": "NORMAL",
++        "color": {
++          "r": 0.9529411792755127,
++          "g": 0.95686274766922,
++          "b": 0.9607843160629272
++        },
++        "boundVariables": {}
++      }
++    ],
++    "text": "",
++    "children": [
++      {
++        "id": "85:41",
++        "name": "导航栏 / 侧边",
++        "type": "COMPONENT",
++        "layoutMode": "VERTICAL",
++        "padding": {
++          "top": 16,
++          "right": 0,
++          "bottom": 16,
++          "left": 0
++        },
++        "fills": [
++          {
++            "type": "SOLID",
++            "visible": true,
++            "opacity": 1,
++            "blendMode": "NORMAL",
++            "color": {
++              "r": 0.9490196108818054,
++              "g": 0.9490196108818054,
++              "b": 0.9490196108818054
++            },
++            "boundVariables": {}
++          }
++        ],
++        "text": ""
++      },
++      {
++        "id": "103:250",
++        "name": "导航栏 / 侧边",
++        "type": "TEXT",
++        "padding": {},
++        "fills": [
++          {
++            "type": "SOLID",
++            "visible": true,
++            "opacity": 1,
++            "blendMode": "NORMAL",
++            "color": {
++              "r": 0.06666667014360428,
++              "g": 0.06666667014360428,
++              "b": 0.07058823853731155
++            },
++            "boundVariables": {}
++          }
++        ],
++        "text": "导航栏 / 侧边"
++      },
++      {
++        "id": "103:251",
++        "name": "来源：M1",
++        "type": "TEXT",
++        "padding": {},
++        "fills": [
++          {
++            "type": "SOLID",
++            "visible": true,
++            "opacity": 1,
++            "blendMode": "NORMAL",
++            "color": {
++              "r": 0.41960784792900085,
++              "g": 0.4313725531101227,
++              "b": 0.45098039507865906
++            },
++            "boundVariables": {}
++          }
++        ],
++        "text": "来源：M1"
++      }
++    ]
++  }
++}
+
+codex
+目标 JSON 已生成，包含 4 个页面顶层清单、M1 侧导航与设置按钮、A1 顶栏与设置圆钮，以及 D 组件中的「格 · 导航栏 / 侧边」样例。现在只做本地 JSON 语法和文件状态核对。
+hook: PreToolUse
+hook: PreToolUse Completed
+exec
+/bin/zsh -lc "jq -e '.pages | length == 4' .kiro/specs/personal-ai-muse/prototype/figma-js/out/ota-probe.json && jq -r '[.macOS.navigation.name, .macOS.settingsButton.id, .android.a1.w, .android.a1.h, .android.settingsButton.id, .sample.name] | @json' .kiro/specs/personal-ai-muse/prototype/figma-js/out/ota-probe.json && git status --short -- .kiro/specs/personal-ai-muse/prototype/figma-js/out/ota-probe.json" in /Users/yoligehude/Documents/pam-wt-ota-badge
+ succeeded in 0ms:
+true
+["Navigation - 主导航","20:54",412,915,"45:13","格 · 导航栏 / 侧边"]
+?? .kiro/specs/personal-ai-muse/prototype/figma-js/out/ota-probe.json
+
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+diff --git a/.kiro/specs/personal-ai-muse/prototype/figma-js/out/ota-probe.json b/.kiro/specs/personal-ai-muse/prototype/figma-js/out/ota-probe.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..422c48163339248cdb8a52a892e56a65de3840c6
+--- /dev/null
++++ b/.kiro/specs/personal-ai-muse/prototype/figma-js/out/ota-probe.json
+@@ -0,0 +1,1551 @@
++{
++  "fileKey": "UmuhRkGShhFgNfXJaKD1ag",
++  "pages": [
++    {
++      "id": "0:1",
++      "name": "0 令牌与组件",
++      "children": [
++        {
++          "id": "83:234",
++          "name": "A 颜色",
++          "type": "FRAME",
++          "x": 80,
++          "y": 80,
++          "w": 1600,
++          "h": 760
++        },
++        {
++          "id": "83:314",
++          "name": "B 字号",
++          "type": "FRAME",
++          "x": 80,
++          "y": 1000,
++          "w": 1600,
++          "h": 560
++        },
++        {
++          "id": "83:337",
++          "name": "C 圆角与间距",
++          "type": "FRAME",
++          "x": 80,
++          "y": 1720,
++          "w": 1600,
++          "h": 620
++        },
++        {
++          "id": "85:2",
++          "name": "D 组件",
++          "type": "FRAME",
++          "x": 80,
++          "y": 2500,
++          "w": 1600,
++          "h": 5335.35009765625
++        }
++      ]
++    },
++    {
++      "id": "1:2",
++      "name": "1 macOS",
++      "children": [
++        {
++          "id": "20:2",
++          "name": "M1 聊天",
++          "type": "FRAME",
++          "x": 0,
++          "y": 0,
++          "w": 1440,
++          "h": 900
++        },
++        {
++          "id": "21:2",
++          "name": "M1b 聊天 · 斜杠命令",
++          "type": "FRAME",
++          "x": 1640,
++          "y": 0,
++          "w": 1440,
++          "h": 900
++        },
++        {
++          "id": "22:2",
++          "name": "M3 聊天 · 执行中（浏览器任务卡：接管 / 停止任务）",
++          "type": "FRAME",
++          "x": 3280,
++          "y": 0,
++          "w": 1440,
++          "h": 900
++        },
++        {
++          "id": "23:2",
++          "name": "M2 聊天 · 审批卡（更多决策已展开）",
++          "type": "FRAME",
++          "x": 4920,
++          "y": 0,
++          "w": 1440,
++          "h": 900
++        },
++        {
++          "id": "25:2",
++          "name": "标签 · M1 聊天",
++          "type": "TEXT",
++          "x": 0,
++          "y": -60,
++          "w": 102,
++          "h": 34
++        },
++        {
++          "id": "25:3",
++          "name": "标签 · M1b 聊天 · 斜杠命令",
++          "type": "TEXT",
++          "x": 1640,
++          "y": -60,
++          "w": 254,
++          "h": 34
++        },
++        {
++          "id": "25:4",
++          "name": "标签 · M3 聊天 · 执行中（浏览器任务卡：接管 / 停止任务）",
++          "type": "TEXT",
++          "x": 3280,
++          "y": -60,
++          "w": 658,
++          "h": 34
++        },
++        {
++          "id": "25:5",
++          "name": "标签 · M2 聊天 · 审批卡（更多决策已展开）",
++          "type": "TEXT",
++          "x": 4920,
++          "y": -60,
++          "w": 464,
++          "h": 34
++        },
++        {
++          "id": "27:2",
++          "name": "M3b 云电脑（设置 · 云电脑：浏览器任务列表，接管 / 停止）",
++          "type": "FRAME",
++          "x": 0,
++          "y": 1300,
++          "w": 1440,
++          "h": 900
++        },
++        {
++          "id": "28:2",
++          "name": "M4 动态",
++          "type": "FRAME",
++          "x": 1640,
++          "y": 1300,
++          "w": 1440,
++          "h": 900
++        },
++        {
++          "id": "29:2",
++          "name": "M5 动态 · 编辑指令",
++          "type": "FRAME",
++          "x": 3280,
++          "y": 1300,
++          "w": 1440,
++          "h": 900
++        },
++        {
++          "id": "30:2",
++          "name": "M6 点子",
++          "type": "FRAME",
++          "x": 4920,
++          "y": 1300,
++          "w": 1440,
++          "h": 900
++        },
++        {
++          "id": "31:2",
++          "name": "标签 · M3b 云电脑（设置 · 云电脑：浏览器任务列表，接管 / 停止）",
++          "type": "TEXT",
++          "x": 0,
++          "y": 1240,
++          "w": 759,
++          "h": 34
++        },
++        {
++          "id": "31:3",
++          "name": "标签 · M4 动态",
++          "type": "TEXT",
++          "x": 1640,
++          "y": 1240,
++          "w": 107,
++          "h": 34
++        },
++        {
++          "id": "31:4",
++          "name": "标签 · M5 动态 · 编辑指令",
++          "type": "TEXT",
++          "x": 3280,
++          "y": 1240,
++          "w": 241,
++          "h": 34
++        },
++        {
++          "id": "31:5",
++          "name": "标签 · M6 点子",
++          "type": "TEXT",
++          "x": 4920,
++          "y": 1240,
++          "w": 107,
++          "h": 34
++        },
++        {
++          "id": "32:2",
++          "name": "M7 目标 + 定时任务追踪",
++          "type": "FRAME",
++          "x": 0,
++          "y": 2600,
++          "w": 1440,
++          "h": 900
++        },
++        {
++          "id": "33:2",
++          "name": "M7b 定时任务 · 运行记录",
++          "type": "FRAME",
++          "x": 1640,
++          "y": 2600,
++          "w": 1440,
++          "h": 900
++        },
++        {
++          "id": "34:2",
++          "name": "M8 目标详情（时间线 / 建议 / 绑定任务）",
++          "type": "FRAME",
++          "x": 3280,
++          "y": 2600,
++          "w": 1440,
++          "h": 900
++        },
++        {
++          "id": "35:2",
++          "name": "M9 产物",
++          "type": "FRAME",
++          "x": 4920,
++          "y": 2600,
++          "w": 1440,
++          "h": 900
++        },
++        {
++          "id": "36:2",
++          "name": "M7 目标 + 定时任务追踪",
++          "type": "TEXT",
++          "x": 0,
++          "y": 2540,
++          "w": 306,
++          "h": 34
++        },
++        {
++          "id": "36:3",
++          "name": "M7b 定时任务 · 运行记录",
++          "type": "TEXT",
++          "x": 1640,
++          "y": 2540,
++          "w": 313,
++          "h": 34
++        },
++        {
++          "id": "36:4",
++          "name": "M8 目标详情（时间线 / 建议 / 绑定任务）",
++          "type": "TEXT",
++          "x": 3280,
++          "y": 2540,
++          "w": 520,
++          "h": 34
++        },
++        {
++          "id": "36:5",
++          "name": "M9 产物",
++          "type": "TEXT",
++          "x": 4920,
++          "y": 2540,
++          "w": 107,
++          "h": 34
++        },
++        {
++          "id": "37:2",
++          "name": "M10 设置 · 记忆",
++          "type": "FRAME",
++          "x": 0,
++          "y": 3900,
++          "w": 1440,
++          "h": 900
++        },
++        {
++          "id": "38:2",
++          "name": "M10b 设置 · Core 状态",
++          "type": "FRAME",
++          "x": 1640,
++          "y": 3900,
++          "w": 1440,
++          "h": 900
++        },
++        {
++          "id": "39:2",
++          "name": "M11 登录",
++          "type": "FRAME",
++          "x": 3280,
++          "y": 3900,
++          "w": 1440,
++          "h": 900
++        },
++        {
++          "id": "40:2",
++          "name": "M12 本地模式提示（已切到本机）",
++          "type": "FRAME",
++          "x": 4920,
++          "y": 3900,
++          "w": 1440,
++          "h": 900
++        },
++        {
++          "id": "41:2",
++          "name": "标签 · M10 设置 · 记忆",
++          "type": "TEXT",
++          "x": 0,
++          "y": 3840,
++          "w": 199,
++          "h": 34
++        },
++        {
++          "id": "41:3",
++          "name": "标签 · M10b 设置 · Core 状态",
++          "type": "TEXT",
++          "x": 1640,
++          "y": 3840,
++          "w": 288,
++          "h": 34
++        },
++        {
++          "id": "41:4",
++          "name": "标签 · M11 登录",
++          "type": "TEXT",
++          "x": 3280,
++          "y": 3840,
++          "w": 116,
++          "h": 34
++        },
++        {
++          "id": "41:5",
++          "name": "标签 · M12 本地模式提示（已切到本机）",
++          "type": "TEXT",
++          "x": 4920,
++          "y": 3840,
++          "w": 428,
++          "h": 34
++        },
++        {
++          "id": "86:16",
++          "name": "组 / 导航与输入",
++          "type": "FRAME",
++          "x": 32,
++          "y": 80,
++          "w": 1536,
++          "h": 260
++        },
++        {
++          "id": "86:32",
++          "name": "组 / 导航与输入",
++          "type": "FRAME",
++          "x": 32,
++          "y": 80,
++          "w": 1536,
++          "h": 260
++        },
++        {
++          "id": "86:81",
++          "name": "组 / 导航与输入",
++          "type": "FRAME",
++          "x": 32,
++          "y": 80,
++          "w": 1536,
++          "h": 260
++        },
++        {
++          "id": "86:144",
++          "name": "组 / 审批与任务",
++          "type": "FRAME",
++          "x": 32,
++          "y": 380,
++          "w": 1536,
++          "h": 260
++        },
++        {
++          "id": "86:164",
++          "name": "组 / 审批与任务",
++          "type": "FRAME",
++          "x": 32,
++          "y": 380,
++          "w": 1536,
++          "h": 260
++        }
++      ]
++    },
++    {
++      "id": "1:3",
++      "name": "2 Android",
++      "children": [
++        {
++          "id": "42:2",
++          "name": "a1 参考 · 19-side-chat.png",
++          "type": "FRAME",
++          "x": 904,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "42:3",
++          "name": "a2 参考 · 11-notification-approval.png",
++          "type": "FRAME",
++          "x": 2452,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "42:4",
++          "name": "a3 参考 · 14-feed-expanded-reacted.png",
++          "type": "FRAME",
++          "x": 4000,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "42:5",
++          "name": "a2 参考 · 35-approval-menu.png",
++          "type": "FRAME",
++          "x": 2000,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "42:6",
++          "name": "a1 参考 · 05b-tool-running.png",
++          "type": "FRAME",
++          "x": 0,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "42:7",
++          "name": "a2 参考 · 05e-approval-allowed.png",
++          "type": "FRAME",
++          "x": 2904,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "42:8",
++          "name": "a1 参考 · 03-slash-menu.png",
++          "type": "FRAME",
++          "x": 452,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "42:9",
++          "name": "a3 参考 · 15-feed-generating-skeleton.png",
++          "type": "FRAME",
++          "x": 4452,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "45:2",
++          "name": "A1 聊天",
++          "type": "FRAME",
++          "x": 1356,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "45:47",
++          "name": "A2 审批卡",
++          "type": "FRAME",
++          "x": 3356,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "45:112",
++          "name": "A3 动态",
++          "type": "FRAME",
++          "x": 4904,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "45:172",
++          "name": "A1 标题",
++          "type": "TEXT",
++          "x": 0,
++          "y": 0,
++          "w": 1800,
++          "h": 36.400001525878906
++        },
++        {
++          "id": "45:173",
++          "name": "A2 标题",
++          "type": "TEXT",
++          "x": 2000,
++          "y": 0,
++          "w": 1800,
++          "h": 36.400001525878906
++        },
++        {
++          "id": "45:174",
++          "name": "A3 标题",
++          "type": "TEXT",
++          "x": 4000,
++          "y": 0,
++          "w": 1800,
++          "h": 36.400001525878906
++        },
++        {
++          "id": "58:2",
++          "name": "a7 参考 · 17-permission-location.png",
++          "type": "FRAME",
++          "x": 12000,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "58:3",
++          "name": "a7 参考 · 16-settings.png",
++          "type": "FRAME",
++          "x": 12452,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "58:4",
++          "name": "a8 参考 · 01-login.png",
++          "type": "FRAME",
++          "x": 14000,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "58:5",
++          "name": "a8 参考 · 02-onboarding.png",
++          "type": "FRAME",
++          "x": 14452,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "58:6",
++          "name": "a8 参考 · 03-battery-whitelist.png",
++          "type": "FRAME",
++          "x": 14904,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "58:7",
++          "name": "A7 设备命令权限（当前实现：按需弹系统权限 + 设置页）",
++          "type": "FRAME",
++          "x": 12904,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "58:56",
++          "name": "A8 登录 + 首次引导（电池白名单、自启动）",
++          "type": "FRAME",
++          "x": 15356,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "58:70",
++          "name": "A9 云电脑（聊天里的浏览器任务卡）",
++          "type": "FRAME",
++          "x": 16000,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "58:114",
++          "name": "A7 设备命令权限（当前实现：按需弹系统权限 + 设置页） 标题",
++          "type": "TEXT",
++          "x": 12000,
++          "y": 0,
++          "w": 1900,
++          "h": 38
++        },
++        {
++          "id": "58:115",
++          "name": "A8 登录 + 首次引导（电池白名单、自启动） 标题",
++          "type": "TEXT",
++          "x": 14000,
++          "y": 0,
++          "w": 1900,
++          "h": 38
++        },
++        {
++          "id": "58:116",
++          "name": "A9 云电脑（聊天里的浏览器任务卡） 标题",
++          "type": "TEXT",
++          "x": 16000,
++          "y": 0,
++          "w": 1900,
++          "h": 38
++        },
++        {
++          "id": "59:2",
++          "name": "a5 参考 · 23-goals-tree.png",
++          "type": "FRAME",
++          "x": 8000,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "59:3",
++          "name": "a4 参考 · 21-idea-executing.png",
++          "type": "FRAME",
++          "x": 6452,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "59:4",
++          "name": "a5 参考 · 26-task-result.png",
++          "type": "FRAME",
++          "x": 8904,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "59:5",
++          "name": "a4 参考 · 19-idea-scores.png",
++          "type": "FRAME",
++          "x": 6000,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "59:6",
++          "name": "a5 参考 · 27-runs-sheet.png",
++          "type": "FRAME",
++          "x": 8452,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "59:7",
++          "name": "a6 参考 · 30-artifacts-grid.png",
++          "type": "FRAME",
++          "x": 10000,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "59:8",
++          "name": "a6 参考 · 32-artifact-markdown-preview.png",
++          "type": "FRAME",
++          "x": 10452,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "61:62",
++          "name": "底栏 / 5 tab",
++          "type": "COMPONENT_SET",
++          "x": 0,
++          "y": 1100,
++          "w": 412,
++          "h": 88
++        },
++        {
++          "id": "61:99",
++          "name": "A4 点子",
++          "type": "FRAME",
++          "x": 6904,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "61:159",
++          "name": "A5 目标 + 定时任务",
++          "type": "FRAME",
++          "x": 9356,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "61:201",
++          "name": "A6 产物",
++          "type": "FRAME",
++          "x": 10904,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "61:249",
++          "name": "A4 标题",
++          "type": "TEXT",
++          "x": 6000,
++          "y": 0,
++          "w": 1800,
++          "h": 36.400001525878906
++        },
++        {
++          "id": "61:250",
++          "name": "A5 标题",
++          "type": "TEXT",
++          "x": 8000,
++          "y": 0,
++          "w": 1800,
++          "h": 36.400001525878906
++        },
++        {
++          "id": "61:251",
++          "name": "A6 标题",
++          "type": "TEXT",
++          "x": 10000,
++          "y": 0,
++          "w": 1800,
++          "h": 36.400001525878906
++        }
++      ]
++    },
++    {
++      "id": "1:4",
++      "name": "3 流程",
++      "children": [
++        {
++          "id": "91:336",
++          "name": "流程 1 · 动态 Discuss → 聊天",
++          "type": "FRAME",
++          "x": 0,
++          "y": 0,
++          "w": 1280,
++          "h": 500
++        },
++        {
++          "id": "91:876",
++          "name": "流程 2 · 点子 → 执行 → 产物",
++          "type": "FRAME",
++          "x": 0,
++          "y": 560,
++          "w": 1920,
++          "h": 500
++        },
++        {
++          "id": "91:1609",
++          "name": "流程 3 · 定时任务",
++          "type": "FRAME",
++          "x": 0,
++          "y": 1120,
++          "w": 2560,
++          "h": 500
++        },
++        {
++          "id": "91:2784",
++          "name": "流程 4 · 审批",
++          "type": "FRAME",
++          "x": 0,
++          "y": 1680,
++          "w": 1920,
++          "h": 500
++        },
++        {
++          "id": "91:3775",
++          "name": "流程 5 · 登录与本地模式",
++          "type": "FRAME",
++          "x": 0,
++          "y": 2240,
++          "w": 1920,
++          "h": 500
++        }
++      ]
++    }
++  ],
++  "macOS": {
++    "m1": {
++      "id": "20:2",
++      "name": "M1 聊天",
++      "w": 1440,
++      "h": 900
++    },
++    "navigation": {
++      "id": "20:6",
++      "name": "Navigation - 主导航",
++      "type": "FRAME",
++      "x": 0,
++      "y": 0,
++      "w": 76,
++      "h": 900,
++      "layoutMode": "VERTICAL",
++      "itemSpacing": 6,
++      "padding": {
++        "top": 16,
++        "right": 0,
++        "bottom": 16,
++        "left": 0
++      },
++      "fills": [
++        {
++          "type": "SOLID",
++          "visible": true,
++          "opacity": 1,
++          "blendMode": "NORMAL",
++          "color": {
++            "r": 0.9490196108818054,
++            "g": 0.9490196108818054,
++            "b": 0.9490196108818054
++          },
++          "boundVariables": {}
++        }
++      ],
++      "children": [
++        {
++          "id": "20:59",
++          "name": "Container:margin",
++          "type": "FRAME",
++          "x": 19.5,
++          "y": 16,
++          "w": 36,
++          "h": 48,
++          "layoutMode": "VERTICAL",
++          "itemSpacing": 0,
++          "padding": {
++            "top": 0,
++            "right": 0,
++            "bottom": 12,
++            "left": 0
++          },
++          "fills": []
++        },
++        {
++          "id": "20:15",
++          "name": "Button",
++          "type": "FRAME",
++          "x": 7.5,
++          "y": 70,
++          "w": 60,
++          "h": 55,
++          "layoutMode": "VERTICAL",
++          "itemSpacing": 2,
++          "padding": {
++            "top": 8,
++            "right": 0,
++            "bottom": 6,
++            "left": 0
++          },
++          "fills": [
++            {
++              "type": "SOLID",
++              "visible": true,
++              "opacity": 0.05000000074505806,
++              "blendMode": "NORMAL",
++              "color": {
++                "r": 0,
++                "g": 0,
++                "b": 0
++              },
++              "boundVariables": {}
++            }
++          ]
++        },
++        {
++          "id": "20:21",
++          "name": "Button",
++          "type": "FRAME",
++          "x": 7.5,
++          "y": 131,
++          "w": 60,
++          "h": 55,
++          "layoutMode": "VERTICAL",
++          "itemSpacing": 2,
++          "padding": {
++            "top": 8,
++            "right": 0,
++            "bottom": 6,
++            "left": 0
++          },
++          "fills": []
++        },
++        {
++          "id": "20:27",
++          "name": "Button",
++          "type": "FRAME",
++          "x": 7.5,
++          "y": 192,
++          "w": 60,
++          "h": 55,
++          "layoutMode": "VERTICAL",
++          "itemSpacing": 2,
++          "padding": {
++            "top": 8,
++            "right": 0,
++            "bottom": 6,
++            "left": 0
++          },
++          "fills": []
++        },
++        {
++          "id": "20:32",
++          "name": "Button",
++          "type": "FRAME",
++          "x": 7.5,
++          "y": 253,
++          "w": 60,
++          "h": 55,
++          "layoutMode": "VERTICAL",
++          "itemSpacing": 2,
++          "padding": {
++            "top": 8,
++            "right": 0,
++            "bottom": 6,
++            "left": 0
++          },
++          "fills": []
++        },
++        {
++          "id": "20:37",
++          "name": "Button",
++          "type": "FRAME",
++          "x": 7.5,
++          "y": 314,
++          "w": 60,
++          "h": 55,
++          "layoutMode": "VERTICAL",
++          "itemSpacing": 2,
++          "padding": {
++            "top": 8,
++            "right": 0,
++            "bottom": 6,
++            "left": 0
++          },
++          "fills": []
++        },
++        {
++          "id": "20:47",
++          "name": "Container",
++          "type": "FRAME",
++          "x": 37.49995040893555,
++          "y": 375,
++          "w": 0.00009999999747378752,
++          "h": 389.0000305175781,
++          "layoutMode": "NONE",
++          "itemSpacing": 0,
++          "padding": {
++            "top": 0,
++            "right": 0,
++            "bottom": 0,
++            "left": 0
++          },
++          "fills": []
++        },
++        {
++          "id": "20:48",
++          "name": "Button - 快速切换（⌘K）",
++          "type": "FRAME",
++          "x": 7.5,
++          "y": 770,
++          "w": 60,
++          "h": 53,
++          "layoutMode": "VERTICAL",
++          "itemSpacing": 2,
++          "padding": {
++            "top": 8,
++            "right": 0,
++            "bottom": 6,
++            "left": 0
++          },
++          "fills": []
++        },
++        {
++          "id": "20:54",
++          "name": "Button",
++          "type": "FRAME",
++          "x": 7.5,
++          "y": 829,
++          "w": 60,
++          "h": 55,
++          "layoutMode": "VERTICAL",
++          "itemSpacing": 2,
++          "padding": {
++            "top": 8,
++            "right": 0,
++            "bottom": 6,
++            "left": 0
++          },
++          "fills": []
++        }
++      ]
++    },
++    "settingsButton": {
++      "id": "20:54",
++      "name": "Button",
++      "type": "FRAME",
++      "w": 60,
++      "h": 55,
++      "fills": [],
++      "text": "",
++      "children": [
++        {
++          "id": "20:55",
++          "name": "Icon",
++          "type": "FRAME",
++          "w": 22,
++          "h": 22,
++          "fills": [],
++          "text": "",
++          "children": [
++            {
++              "id": "20:56",
++              "name": "Vector",
++              "type": "VECTOR",
++              "w": 16.5,
++              "h": 16.5,
++              "fills": [],
++              "text": "",
++              "children": []
++            }
++          ]
++        },
++        {
++          "id": "20:58",
++          "name": "设置",
++          "type": "TEXT",
++          "w": 22,
++          "h": 17,
++          "fills": [
++            {
++              "type": "SOLID",
++              "visible": true,
++              "opacity": 0.5899999737739563,
++              "blendMode": "NORMAL",
++              "color": {
++                "r": 0,
++                "g": 0.01568627543747425,
++                "b": 0.03529411926865578
++              },
++              "boundVariables": {}
++            }
++          ],
++          "text": "设置",
++          "fontSize": 11,
++          "fontName": {
++            "family": "Inter",
++            "style": "Regular",
++            "variationSettings": {
++              "wght": 400,
++              "slnt": 0
++            }
++          },
++          "children": []
++        }
++      ]
++    }
++  },
++  "android": {
++    "a1": {
++      "id": "45:2",
++      "name": "A1 聊天",
++      "w": 412,
++      "h": 915
++    },
++    "topBar": {
++      "id": "45:5",
++      "name": "顶部栏",
++      "type": "FRAME",
++      "w": 412,
++      "h": 72,
++      "layoutMode": "NONE",
++      "itemSpacing": 0,
++      "padding": {
++        "top": 14,
++        "right": 14,
++        "bottom": 14,
++        "left": 14
++      },
++      "fills": [],
++      "children": [
++        {
++          "id": "45:6",
++          "name": "菜单按钮",
++          "type": "FRAME",
++          "w": 46,
++          "h": 46,
++          "fills": [
++            {
++              "type": "SOLID",
++              "visible": true,
++              "opacity": 1,
++              "blendMode": "NORMAL",
++              "color": {
++                "r": 1,
++                "g": 1,
++                "b": 1
++              },
++              "boundVariables": {}
++            }
++          ],
++          "text": "",
++          "children": [
++            {
++              "id": "45:7",
++              "name": "菜单图标",
++              "type": "TEXT",
++              "w": 46,
++              "h": 28.600000381469727,
++              "fills": [
++                {
++                  "type": "SOLID",
++                  "visible": true,
++                  "opacity": 1,
++                  "blendMode": "NORMAL",
++                  "color": {
++                    "r": 0.06666667014360428,
++                    "g": 0.06666667014360428,
++                    "b": 0.07058823853731155
++                  },
++                  "boundVariables": {}
++                }
++              ],
++              "text": "☰",
++              "fontSize": 22,
++              "fontName": {
++                "family": "Noto Sans SC",
++                "style": "Bold",
++                "variationSettings": {
++                  "wght": 700
++                }
++              },
++              "children": []
++            }
++          ]
++        },
++        {
++          "id": "45:8",
++          "name": "Muse 标识",
++          "type": "FRAME",
++          "w": 74,
++          "h": 70,
++          "fills": [],
++          "text": "",
++          "children": [
++            {
++              "id": "45:9",
++              "name": "Muse 头像",
++              "type": "RECTANGLE",
++              "w": 40,
++              "h": 40,
++              "fills": [
++                {
++                  "type": "SOLID",
++                  "visible": true,
++                  "opacity": 1,
++                  "blendMode": "NORMAL",
++                  "color": {
++                    "r": 0.9372549057006836,
++                    "g": 0.8980392217636108,
++                    "b": 0.8352941274642944
++                  },
++                  "boundVariables": {}
++                }
++              ],
++              "text": "",
++              "children": []
++            },
++            {
++              "id": "45:10",
++              "name": "Muse 表情",
++              "type": "TEXT",
++              "w": 36,
++              "h": 16,
++              "fills": [
++                {
++                  "type": "SOLID",
++                  "visible": true,
++                  "opacity": 1,
++                  "blendMode": "NORMAL",
++                  "color": {
++                    "r": 0.06666667014360428,
++                    "g": 0.06666667014360428,
++                    "b": 0.07058823853731155
++                  },
++                  "boundVariables": {}
++                }
++              ],
++              "text": "•ᴗ•",
++              "fontSize": 12,
++              "fontName": {
++                "family": "Noto Sans SC",
++                "style": "Medium",
++                "variationSettings": {
++                  "wght": 500
++                }
++              },
++              "children": []
++            },
++            {
++              "id": "45:11",
++              "name": "标题胶囊",
++              "type": "RECTANGLE",
++              "w": 74,
++              "h": 25,
++              "fills": [
++                {
++                  "type": "SOLID",
++                  "visible": true,
++                  "opacity": 1,
++                  "blendMode": "NORMAL",
++                  "color": {
++                    "r": 1,
++                    "g": 1,
++                    "b": 1
++                  },
++                  "boundVariables": {}
++                }
++              ],
++              "text": "",
++              "children": []
++            },
++            {
++              "id": "45:12",
++              "name": "页面标题",
++              "type": "TEXT",
++              "w": 74,
++              "h": 18.200000762939453,
++              "fills": [
++                {
++                  "type": "SOLID",
++                  "visible": true,
++                  "opacity": 1,
++                  "blendMode": "NORMAL",
++                  "color": {
++                    "r": 0.06666667014360428,
++                    "g": 0.06666667014360428,
++                    "b": 0.07058823853731155
++                  },
++                  "boundVariables": {}
++                }
++              ],
++              "text": "Muse",
++              "fontSize": 14,
++              "fontName": {
++                "family": "Noto Sans SC",
++                "style": "Bold",
++                "variationSettings": {
++                  "wght": 700
++                }
++              },
++              "children": []
++            }
++          ]
++        },
++        {
++          "id": "45:13",
++          "name": "设置按钮",
++          "type": "FRAME",
++          "w": 46,
++          "h": 46,
++          "fills": [
++            {
++              "type": "SOLID",
++              "visible": true,
++              "opacity": 1,
++              "blendMode": "NORMAL",
++              "color": {
++                "r": 1,
++                "g": 1,
++                "b": 1
++              },
++              "boundVariables": {}
++            }
++          ],
++          "text": "",
++          "children": [
++            {
++              "id": "45:14",
++              "name": "设置图标",
++              "type": "TEXT",
++              "w": 46,
++              "h": 32.5,
++              "fills": [
++                {
++                  "type": "SOLID",
++                  "visible": true,
++                  "opacity": 1,
++                  "blendMode": "NORMAL",
++                  "color": {
++                    "r": 0.06666667014360428,
++                    "g": 0.06666667014360428,
++                    "b": 0.07058823853731155
++                  },
++                  "boundVariables": {}
++                }
++              ],
++              "text": "⚙",
++              "fontSize": 25,
++              "fontName": {
++                "family": "Noto Sans SC",
++                "style": "Bold",
++                "variationSettings": {
++                  "wght": 700
++                }
++              },
++              "children": []
++            }
++          ]
++        }
++      ]
++    },
++    "settingsButton": {
++      "id": "45:13",
++      "name": "设置按钮",
++      "type": "FRAME",
++      "w": 46,
++      "h": 46,
++      "fills": [
++        {
++          "type": "SOLID",
++          "visible": true,
++          "opacity": 1,
++          "blendMode": "NORMAL",
++          "color": {
++            "r": 1,
++            "g": 1,
++            "b": 1
++          },
++          "boundVariables": {}
++        }
++      ],
++      "text": "",
++      "children": [
++        {
++          "id": "45:14",
++          "name": "设置图标",
++          "type": "TEXT",
++          "w": 46,
++          "h": 32.5,
++          "fills": [
++            {
++              "type": "SOLID",
++              "visible": true,
++              "opacity": 1,
++              "blendMode": "NORMAL",
++              "color": {
++                "r": 0.06666667014360428,
++                "g": 0.06666667014360428,
++                "b": 0.07058823853731155
++              },
++              "boundVariables": {}
++            }
++          ],
++          "text": "⚙",
++          "fontSize": 25,
++          "fontName": {
++            "family": "Noto Sans SC",
++            "style": "Bold",
++            "variationSettings": {
++              "wght": 700
++            }
++          },
++          "children": []
++        }
++      ]
++    }
++  },
++  "components": {
++    "id": "85:2",
++    "name": "D 组件",
++    "children": [
++      {
++        "id": "103:245",
++        "name": "D 组件",
++        "type": "TEXT",
++        "w": 94,
++        "h": 38
++      },
++      {
++        "id": "103:246",
++        "name": "组 · 导航与输入",
++        "type": "FRAME",
++        "layoutMode": "VERTICAL",
++        "w": 1520,
++        "h": 1306
++      },
++      {
++        "id": "103:261",
++        "name": "组 · 聊天消息",
++        "type": "FRAME",
++        "layoutMode": "VERTICAL",
++        "w": 1520,
++        "h": 801.8499755859375
++      },
++      {
++        "id": "103:276",
++        "name": "组 · 审批与任务",
++        "type": "FRAME",
++        "layoutMode": "VERTICAL",
++        "w": 1520,
++        "h": 587
++      },
++      {
++        "id": "103:288",
++        "name": "组 · 动态与点子",
++        "type": "FRAME",
++        "layoutMode": "VERTICAL",
++        "w": 1520,
++        "h": 480
++      },
++      {
++        "id": "103:300",
++        "name": "组 · 目标与定时任务",
++        "type": "FRAME",
++        "layoutMode": "VERTICAL",
++        "w": 1520,
++        "h": 462
++      },
++      {
++        "id": "103:312",
++        "name": "组 · 产物与状态",
++        "type": "FRAME",
++        "layoutMode": "VERTICAL",
++        "w": 1520,
++        "h": 1048.5
++      },
++      {
++        "id": "103:324",
++        "name": "组 · Android",
++        "type": "FRAME",
++        "layoutMode": "VERTICAL",
++        "w": 1520,
++        "h": 232
++      }
++    ]
++  },
++  "sample": {
++    "id": "103:249",
++    "name": "格 · 导航栏 / 侧边",
++    "type": "FRAME",
++    "layoutMode": "VERTICAL",
++    "padding": {
++      "top": 24,
++      "right": 24,
++      "bottom": 20,
++      "left": 24
++    },
++    "fills": [
++      {
++        "type": "SOLID",
++        "visible": true,
++        "opacity": 1,
++        "blendMode": "NORMAL",
++        "color": {
++          "r": 0.9529411792755127,
++          "g": 0.95686274766922,
++          "b": 0.9607843160629272
++        },
++        "boundVariables": {}
++      }
++    ],
++    "text": "",
++    "children": [
++      {
++        "id": "85:41",
++        "name": "导航栏 / 侧边",
++        "type": "COMPONENT",
++        "layoutMode": "VERTICAL",
++        "padding": {
++          "top": 16,
++          "right": 0,
++          "bottom": 16,
++          "left": 0
++        },
++        "fills": [
++          {
++            "type": "SOLID",
++            "visible": true,
++            "opacity": 1,
++            "blendMode": "NORMAL",
++            "color": {
++              "r": 0.9490196108818054,
++              "g": 0.9490196108818054,
++              "b": 0.9490196108818054
++            },
++            "boundVariables": {}
++          }
++        ],
++        "text": ""
++      },
++      {
++        "id": "103:250",
++        "name": "导航栏 / 侧边",
++        "type": "TEXT",
++        "padding": {},
++        "fills": [
++          {
++            "type": "SOLID",
++            "visible": true,
++            "opacity": 1,
++            "blendMode": "NORMAL",
++            "color": {
++              "r": 0.06666667014360428,
++              "g": 0.06666667014360428,
++              "b": 0.07058823853731155
++            },
++            "boundVariables": {}
++          }
++        ],
++        "text": "导航栏 / 侧边"
++      },
++      {
++        "id": "103:251",
++        "name": "来源：M1",
++        "type": "TEXT",
++        "padding": {},
++        "fills": [
++          {
++            "type": "SOLID",
++            "visible": true,
++            "opacity": 1,
++            "blendMode": "NORMAL",
++            "color": {
++              "r": 0.41960784792900085,
++              "g": 0.4313725531101227,
++              "b": 0.45098039507865906
++            },
++            "boundVariables": {}
++          }
++        ],
++        "text": "来源：M1"
++      }
++    ]
++  }
++}
+
+codex
+已完成只读探查，JSON 有效，含 4 个页面及指定控件结构。文件：[ota-probe.json](/Users/yoligehude/Documents/pam-wt-ota-badge/.kiro/specs/personal-ai-muse/prototype/figma-js/out/ota-probe.json)。
+diff --git a/.kiro/specs/personal-ai-muse/prototype/figma-js/out/ota-probe.json b/.kiro/specs/personal-ai-muse/prototype/figma-js/out/ota-probe.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..422c48163339248cdb8a52a892e56a65de3840c6
+--- /dev/null
++++ b/.kiro/specs/personal-ai-muse/prototype/figma-js/out/ota-probe.json
+@@ -0,0 +1,1551 @@
++{
++  "fileKey": "UmuhRkGShhFgNfXJaKD1ag",
++  "pages": [
++    {
++      "id": "0:1",
++      "name": "0 令牌与组件",
++      "children": [
++        {
++          "id": "83:234",
++          "name": "A 颜色",
++          "type": "FRAME",
++          "x": 80,
++          "y": 80,
++          "w": 1600,
++          "h": 760
++        },
++        {
++          "id": "83:314",
++          "name": "B 字号",
++          "type": "FRAME",
++          "x": 80,
++          "y": 1000,
++          "w": 1600,
++          "h": 560
++        },
++        {
++          "id": "83:337",
++          "name": "C 圆角与间距",
++          "type": "FRAME",
++          "x": 80,
++          "y": 1720,
++          "w": 1600,
++          "h": 620
++        },
++        {
++          "id": "85:2",
++          "name": "D 组件",
++          "type": "FRAME",
++          "x": 80,
++          "y": 2500,
++          "w": 1600,
++          "h": 5335.35009765625
++        }
++      ]
++    },
++    {
++      "id": "1:2",
++      "name": "1 macOS",
++      "children": [
++        {
++          "id": "20:2",
++          "name": "M1 聊天",
++          "type": "FRAME",
++          "x": 0,
++          "y": 0,
++          "w": 1440,
++          "h": 900
++        },
++        {
++          "id": "21:2",
++          "name": "M1b 聊天 · 斜杠命令",
++          "type": "FRAME",
++          "x": 1640,
++          "y": 0,
++          "w": 1440,
++          "h": 900
++        },
++        {
++          "id": "22:2",
++          "name": "M3 聊天 · 执行中（浏览器任务卡：接管 / 停止任务）",
++          "type": "FRAME",
++          "x": 3280,
++          "y": 0,
++          "w": 1440,
++          "h": 900
++        },
++        {
++          "id": "23:2",
++          "name": "M2 聊天 · 审批卡（更多决策已展开）",
++          "type": "FRAME",
++          "x": 4920,
++          "y": 0,
++          "w": 1440,
++          "h": 900
++        },
++        {
++          "id": "25:2",
++          "name": "标签 · M1 聊天",
++          "type": "TEXT",
++          "x": 0,
++          "y": -60,
++          "w": 102,
++          "h": 34
++        },
++        {
++          "id": "25:3",
++          "name": "标签 · M1b 聊天 · 斜杠命令",
++          "type": "TEXT",
++          "x": 1640,
++          "y": -60,
++          "w": 254,
++          "h": 34
++        },
++        {
++          "id": "25:4",
++          "name": "标签 · M3 聊天 · 执行中（浏览器任务卡：接管 / 停止任务）",
++          "type": "TEXT",
++          "x": 3280,
++          "y": -60,
++          "w": 658,
++          "h": 34
++        },
++        {
++          "id": "25:5",
++          "name": "标签 · M2 聊天 · 审批卡（更多决策已展开）",
++          "type": "TEXT",
++          "x": 4920,
++          "y": -60,
++          "w": 464,
++          "h": 34
++        },
++        {
++          "id": "27:2",
++          "name": "M3b 云电脑（设置 · 云电脑：浏览器任务列表，接管 / 停止）",
++          "type": "FRAME",
++          "x": 0,
++          "y": 1300,
++          "w": 1440,
++          "h": 900
++        },
++        {
++          "id": "28:2",
++          "name": "M4 动态",
++          "type": "FRAME",
++          "x": 1640,
++          "y": 1300,
++          "w": 1440,
++          "h": 900
++        },
++        {
++          "id": "29:2",
++          "name": "M5 动态 · 编辑指令",
++          "type": "FRAME",
++          "x": 3280,
++          "y": 1300,
++          "w": 1440,
++          "h": 900
++        },
++        {
++          "id": "30:2",
++          "name": "M6 点子",
++          "type": "FRAME",
++          "x": 4920,
++          "y": 1300,
++          "w": 1440,
++          "h": 900
++        },
++        {
++          "id": "31:2",
++          "name": "标签 · M3b 云电脑（设置 · 云电脑：浏览器任务列表，接管 / 停止）",
++          "type": "TEXT",
++          "x": 0,
++          "y": 1240,
++          "w": 759,
++          "h": 34
++        },
++        {
++          "id": "31:3",
++          "name": "标签 · M4 动态",
++          "type": "TEXT",
++          "x": 1640,
++          "y": 1240,
++          "w": 107,
++          "h": 34
++        },
++        {
++          "id": "31:4",
++          "name": "标签 · M5 动态 · 编辑指令",
++          "type": "TEXT",
++          "x": 3280,
++          "y": 1240,
++          "w": 241,
++          "h": 34
++        },
++        {
++          "id": "31:5",
++          "name": "标签 · M6 点子",
++          "type": "TEXT",
++          "x": 4920,
++          "y": 1240,
++          "w": 107,
++          "h": 34
++        },
++        {
++          "id": "32:2",
++          "name": "M7 目标 + 定时任务追踪",
++          "type": "FRAME",
++          "x": 0,
++          "y": 2600,
++          "w": 1440,
++          "h": 900
++        },
++        {
++          "id": "33:2",
++          "name": "M7b 定时任务 · 运行记录",
++          "type": "FRAME",
++          "x": 1640,
++          "y": 2600,
++          "w": 1440,
++          "h": 900
++        },
++        {
++          "id": "34:2",
++          "name": "M8 目标详情（时间线 / 建议 / 绑定任务）",
++          "type": "FRAME",
++          "x": 3280,
++          "y": 2600,
++          "w": 1440,
++          "h": 900
++        },
++        {
++          "id": "35:2",
++          "name": "M9 产物",
++          "type": "FRAME",
++          "x": 4920,
++          "y": 2600,
++          "w": 1440,
++          "h": 900
++        },
++        {
++          "id": "36:2",
++          "name": "M7 目标 + 定时任务追踪",
++          "type": "TEXT",
++          "x": 0,
++          "y": 2540,
++          "w": 306,
++          "h": 34
++        },
++        {
++          "id": "36:3",
++          "name": "M7b 定时任务 · 运行记录",
++          "type": "TEXT",
++          "x": 1640,
++          "y": 2540,
++          "w": 313,
++          "h": 34
++        },
++        {
++          "id": "36:4",
++          "name": "M8 目标详情（时间线 / 建议 / 绑定任务）",
++          "type": "TEXT",
++          "x": 3280,
++          "y": 2540,
++          "w": 520,
++          "h": 34
++        },
++        {
++          "id": "36:5",
++          "name": "M9 产物",
++          "type": "TEXT",
++          "x": 4920,
++          "y": 2540,
++          "w": 107,
++          "h": 34
++        },
++        {
++          "id": "37:2",
++          "name": "M10 设置 · 记忆",
++          "type": "FRAME",
++          "x": 0,
++          "y": 3900,
++          "w": 1440,
++          "h": 900
++        },
++        {
++          "id": "38:2",
++          "name": "M10b 设置 · Core 状态",
++          "type": "FRAME",
++          "x": 1640,
++          "y": 3900,
++          "w": 1440,
++          "h": 900
++        },
++        {
++          "id": "39:2",
++          "name": "M11 登录",
++          "type": "FRAME",
++          "x": 3280,
++          "y": 3900,
++          "w": 1440,
++          "h": 900
++        },
++        {
++          "id": "40:2",
++          "name": "M12 本地模式提示（已切到本机）",
++          "type": "FRAME",
++          "x": 4920,
++          "y": 3900,
++          "w": 1440,
++          "h": 900
++        },
++        {
++          "id": "41:2",
++          "name": "标签 · M10 设置 · 记忆",
++          "type": "TEXT",
++          "x": 0,
++          "y": 3840,
++          "w": 199,
++          "h": 34
++        },
++        {
++          "id": "41:3",
++          "name": "标签 · M10b 设置 · Core 状态",
++          "type": "TEXT",
++          "x": 1640,
++          "y": 3840,
++          "w": 288,
++          "h": 34
++        },
++        {
++          "id": "41:4",
++          "name": "标签 · M11 登录",
++          "type": "TEXT",
++          "x": 3280,
++          "y": 3840,
++          "w": 116,
++          "h": 34
++        },
++        {
++          "id": "41:5",
++          "name": "标签 · M12 本地模式提示（已切到本机）",
++          "type": "TEXT",
++          "x": 4920,
++          "y": 3840,
++          "w": 428,
++          "h": 34
++        },
++        {
++          "id": "86:16",
++          "name": "组 / 导航与输入",
++          "type": "FRAME",
++          "x": 32,
++          "y": 80,
++          "w": 1536,
++          "h": 260
++        },
++        {
++          "id": "86:32",
++          "name": "组 / 导航与输入",
++          "type": "FRAME",
++          "x": 32,
++          "y": 80,
++          "w": 1536,
++          "h": 260
++        },
++        {
++          "id": "86:81",
++          "name": "组 / 导航与输入",
++          "type": "FRAME",
++          "x": 32,
++          "y": 80,
++          "w": 1536,
++          "h": 260
++        },
++        {
++          "id": "86:144",
++          "name": "组 / 审批与任务",
++          "type": "FRAME",
++          "x": 32,
++          "y": 380,
++          "w": 1536,
++          "h": 260
++        },
++        {
++          "id": "86:164",
++          "name": "组 / 审批与任务",
++          "type": "FRAME",
++          "x": 32,
++          "y": 380,
++          "w": 1536,
++          "h": 260
++        }
++      ]
++    },
++    {
++      "id": "1:3",
++      "name": "2 Android",
++      "children": [
++        {
++          "id": "42:2",
++          "name": "a1 参考 · 19-side-chat.png",
++          "type": "FRAME",
++          "x": 904,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "42:3",
++          "name": "a2 参考 · 11-notification-approval.png",
++          "type": "FRAME",
++          "x": 2452,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "42:4",
++          "name": "a3 参考 · 14-feed-expanded-reacted.png",
++          "type": "FRAME",
++          "x": 4000,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "42:5",
++          "name": "a2 参考 · 35-approval-menu.png",
++          "type": "FRAME",
++          "x": 2000,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "42:6",
++          "name": "a1 参考 · 05b-tool-running.png",
++          "type": "FRAME",
++          "x": 0,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "42:7",
++          "name": "a2 参考 · 05e-approval-allowed.png",
++          "type": "FRAME",
++          "x": 2904,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "42:8",
++          "name": "a1 参考 · 03-slash-menu.png",
++          "type": "FRAME",
++          "x": 452,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "42:9",
++          "name": "a3 参考 · 15-feed-generating-skeleton.png",
++          "type": "FRAME",
++          "x": 4452,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "45:2",
++          "name": "A1 聊天",
++          "type": "FRAME",
++          "x": 1356,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "45:47",
++          "name": "A2 审批卡",
++          "type": "FRAME",
++          "x": 3356,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "45:112",
++          "name": "A3 动态",
++          "type": "FRAME",
++          "x": 4904,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "45:172",
++          "name": "A1 标题",
++          "type": "TEXT",
++          "x": 0,
++          "y": 0,
++          "w": 1800,
++          "h": 36.400001525878906
++        },
++        {
++          "id": "45:173",
++          "name": "A2 标题",
++          "type": "TEXT",
++          "x": 2000,
++          "y": 0,
++          "w": 1800,
++          "h": 36.400001525878906
++        },
++        {
++          "id": "45:174",
++          "name": "A3 标题",
++          "type": "TEXT",
++          "x": 4000,
++          "y": 0,
++          "w": 1800,
++          "h": 36.400001525878906
++        },
++        {
++          "id": "58:2",
++          "name": "a7 参考 · 17-permission-location.png",
++          "type": "FRAME",
++          "x": 12000,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "58:3",
++          "name": "a7 参考 · 16-settings.png",
++          "type": "FRAME",
++          "x": 12452,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "58:4",
++          "name": "a8 参考 · 01-login.png",
++          "type": "FRAME",
++          "x": 14000,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "58:5",
++          "name": "a8 参考 · 02-onboarding.png",
++          "type": "FRAME",
++          "x": 14452,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "58:6",
++          "name": "a8 参考 · 03-battery-whitelist.png",
++          "type": "FRAME",
++          "x": 14904,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "58:7",
++          "name": "A7 设备命令权限（当前实现：按需弹系统权限 + 设置页）",
++          "type": "FRAME",
++          "x": 12904,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "58:56",
++          "name": "A8 登录 + 首次引导（电池白名单、自启动）",
++          "type": "FRAME",
++          "x": 15356,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "58:70",
++          "name": "A9 云电脑（聊天里的浏览器任务卡）",
++          "type": "FRAME",
++          "x": 16000,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "58:114",
++          "name": "A7 设备命令权限（当前实现：按需弹系统权限 + 设置页） 标题",
++          "type": "TEXT",
++          "x": 12000,
++          "y": 0,
++          "w": 1900,
++          "h": 38
++        },
++        {
++          "id": "58:115",
++          "name": "A8 登录 + 首次引导（电池白名单、自启动） 标题",
++          "type": "TEXT",
++          "x": 14000,
++          "y": 0,
++          "w": 1900,
++          "h": 38
++        },
++        {
++          "id": "58:116",
++          "name": "A9 云电脑（聊天里的浏览器任务卡） 标题",
++          "type": "TEXT",
++          "x": 16000,
++          "y": 0,
++          "w": 1900,
++          "h": 38
++        },
++        {
++          "id": "59:2",
++          "name": "a5 参考 · 23-goals-tree.png",
++          "type": "FRAME",
++          "x": 8000,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "59:3",
++          "name": "a4 参考 · 21-idea-executing.png",
++          "type": "FRAME",
++          "x": 6452,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "59:4",
++          "name": "a5 参考 · 26-task-result.png",
++          "type": "FRAME",
++          "x": 8904,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "59:5",
++          "name": "a4 参考 · 19-idea-scores.png",
++          "type": "FRAME",
++          "x": 6000,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "59:6",
++          "name": "a5 参考 · 27-runs-sheet.png",
++          "type": "FRAME",
++          "x": 8452,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "59:7",
++          "name": "a6 参考 · 30-artifacts-grid.png",
++          "type": "FRAME",
++          "x": 10000,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "59:8",
++          "name": "a6 参考 · 32-artifact-markdown-preview.png",
++          "type": "FRAME",
++          "x": 10452,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "61:62",
++          "name": "底栏 / 5 tab",
++          "type": "COMPONENT_SET",
++          "x": 0,
++          "y": 1100,
++          "w": 412,
++          "h": 88
++        },
++        {
++          "id": "61:99",
++          "name": "A4 点子",
++          "type": "FRAME",
++          "x": 6904,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "61:159",
++          "name": "A5 目标 + 定时任务",
++          "type": "FRAME",
++          "x": 9356,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "61:201",
++          "name": "A6 产物",
++          "type": "FRAME",
++          "x": 10904,
++          "y": 60,
++          "w": 412,
++          "h": 915
++        },
++        {
++          "id": "61:249",
++          "name": "A4 标题",
++          "type": "TEXT",
++          "x": 6000,
++          "y": 0,
++          "w": 1800,
++          "h": 36.400001525878906
++        },
++        {
++          "id": "61:250",
++          "name": "A5 标题",
++          "type": "TEXT",
++          "x": 8000,
++          "y": 0,
++          "w": 1800,
++          "h": 36.400001525878906
++        },
++        {
++          "id": "61:251",
++          "name": "A6 标题",
++          "type": "TEXT",
++          "x": 10000,
++          "y": 0,
++          "w": 1800,
++          "h": 36.400001525878906
++        }
++      ]
++    },
++    {
++      "id": "1:4",
++      "name": "3 流程",
++      "children": [
++        {
++          "id": "91:336",
++          "name": "流程 1 · 动态 Discuss → 聊天",
++          "type": "FRAME",
++          "x": 0,
++          "y": 0,
++          "w": 1280,
++          "h": 500
++        },
++        {
++          "id": "91:876",
++          "name": "流程 2 · 点子 → 执行 → 产物",
++          "type": "FRAME",
++          "x": 0,
++          "y": 560,
++          "w": 1920,
++          "h": 500
++        },
++        {
++          "id": "91:1609",
++          "name": "流程 3 · 定时任务",
++          "type": "FRAME",
++          "x": 0,
++          "y": 1120,
++          "w": 2560,
++          "h": 500
++        },
++        {
++          "id": "91:2784",
++          "name": "流程 4 · 审批",
++          "type": "FRAME",
++          "x": 0,
++          "y": 1680,
++          "w": 1920,
++          "h": 500
++        },
++        {
++          "id": "91:3775",
++          "name": "流程 5 · 登录与本地模式",
++          "type": "FRAME",
++          "x": 0,
++          "y": 2240,
++          "w": 1920,
++          "h": 500
++        }
++      ]
++    }
++  ],
++  "macOS": {
++    "m1": {
++      "id": "20:2",
++      "name": "M1 聊天",
++      "w": 1440,
++      "h": 900
++    },
++    "navigation": {
++      "id": "20:6",
++      "name": "Navigation - 主导航",
++      "type": "FRAME",
++      "x": 0,
++      "y": 0,
++      "w": 76,
++      "h": 900,
++      "layoutMode": "VERTICAL",
++      "itemSpacing": 6,
++      "padding": {
++        "top": 16,
++        "right": 0,
++        "bottom": 16,
++        "left": 0
++      },
++      "fills": [
++        {
++          "type": "SOLID",
++          "visible": true,
++          "opacity": 1,
++          "blendMode": "NORMAL",
++          "color": {
++            "r": 0.9490196108818054,
++            "g": 0.9490196108818054,
++            "b": 0.9490196108818054
++          },
++          "boundVariables": {}
++        }
++      ],
++      "children": [
++        {
++          "id": "20:59",
++          "name": "Container:margin",
++          "type": "FRAME",
++          "x": 19.5,
++          "y": 16,
++          "w": 36,
++          "h": 48,
++          "layoutMode": "VERTICAL",
++          "itemSpacing": 0,
++          "padding": {
++            "top": 0,
++            "right": 0,
++            "bottom": 12,
++            "left": 0
++          },
++          "fills": []
++        },
++        {
++          "id": "20:15",
++          "name": "Button",
++          "type": "FRAME",
++          "x": 7.5,
++          "y": 70,
++          "w": 60,
++          "h": 55,
++          "layoutMode": "VERTICAL",
++          "itemSpacing": 2,
++          "padding": {
++            "top": 8,
++            "right": 0,
++            "bottom": 6,
++            "left": 0
++          },
++          "fills": [
++            {
++              "type": "SOLID",
++              "visible": true,
++              "opacity": 0.05000000074505806,
++              "blendMode": "NORMAL",
++              "color": {
++                "r": 0,
++                "g": 0,
++                "b": 0
++              },
++              "boundVariables": {}
++            }
++          ]
++        },
++        {
++          "id": "20:21",
++          "name": "Button",
++          "type": "FRAME",
++          "x": 7.5,
++          "y": 131,
++          "w": 60,
++          "h": 55,
++          "layoutMode": "VERTICAL",
++          "itemSpacing": 2,
++          "padding": {
++            "top": 8,
++            "right": 0,
++            "bottom": 6,
++            "left": 0
++          },
++          "fills": []
++        },
++        {
++          "id": "20:27",
++          "name": "Button",
++          "type": "FRAME",
++          "x": 7.5,
++          "y": 192,
++          "w": 60,
++          "h": 55,
++          "layoutMode": "VERTICAL",
++          "itemSpacing": 2,
++          "padding": {
++            "top": 8,
++            "right": 0,
++            "bottom": 6,
++            "left": 0
++          },
++          "fills": []
++        },
++        {
++          "id": "20:32",
++          "name": "Button",
++          "type": "FRAME",
++          "x": 7.5,
++          "y": 253,
++          "w": 60,
++          "h": 55,
++          "layoutMode": "VERTICAL",
++          "itemSpacing": 2,
++          "padding": {
++            "top": 8,
++            "right": 0,
++            "bottom": 6,
++            "left": 0
++          },
++          "fills": []
++        },
++        {
++          "id": "20:37",
++          "name": "Button",
++          "type": "FRAME",
++          "x": 7.5,
++          "y": 314,
++          "w": 60,
++          "h": 55,
++          "layoutMode": "VERTICAL",
++          "itemSpacing": 2,
++          "padding": {
++            "top": 8,
++            "right": 0,
++            "bottom": 6,
++            "left": 0
++          },
++          "fills": []
++        },
++        {
++          "id": "20:47",
++          "name": "Container",
++          "type": "FRAME",
++          "x": 37.49995040893555,
++          "y": 375,
++          "w": 0.00009999999747378752,
++          "h": 389.0000305175781,
++          "layoutMode": "NONE",
++          "itemSpacing": 0,
++          "padding": {
++            "top": 0,
++            "right": 0,
++            "bottom": 0,
++            "left": 0
++          },
++          "fills": []
++        },
++        {
++          "id": "20:48",
++          "name": "Button - 快速切换（⌘K）",
++          "type": "FRAME",
++          "x": 7.5,
++          "y": 770,
++          "w": 60,
++          "h": 53,
++          "layoutMode": "VERTICAL",
++          "itemSpacing": 2,
++          "padding": {
++            "top": 8,
++            "right": 0,
++            "bottom": 6,
++            "left": 0
++          },
++          "fills": []
++        },
++        {
++          "id": "20:54",
++          "name": "Button",
++          "type": "FRAME",
++          "x": 7.5,
++          "y": 829,
++          "w": 60,
++          "h": 55,
++          "layoutMode": "VERTICAL",
++          "itemSpacing": 2,
++          "padding": {
++            "top": 8,
++            "right": 0,
++            "bottom": 6,
++            "left": 0
++          },
++          "fills": []
++        }
++      ]
++    },
++    "settingsButton": {
++      "id": "20:54",
++      "name": "Button",
++      "type": "FRAME",
++      "w": 60,
++      "h": 55,
++      "fills": [],
++      "text": "",
++      "children": [
++        {
++          "id": "20:55",
++          "name": "Icon",
++          "type": "FRAME",
++          "w": 22,
++          "h": 22,
++          "fills": [],
++          "text": "",
++          "children": [
++            {
++              "id": "20:56",
++              "name": "Vector",
++              "type": "VECTOR",
++              "w": 16.5,
++              "h": 16.5,
++              "fills": [],
++              "text": "",
++              "children": []
++            }
++          ]
++        },
++        {
++          "id": "20:58",
++          "name": "设置",
++          "type": "TEXT",
++          "w": 22,
++          "h": 17,
++          "fills": [
++            {
++              "type": "SOLID",
++              "visible": true,
++              "opacity": 0.5899999737739563,
++              "blendMode": "NORMAL",
++              "color": {
++                "r": 0,
++                "g": 0.01568627543747425,
++                "b": 0.03529411926865578
++              },
++              "boundVariables": {}
++            }
++          ],
++          "text": "设置",
++          "fontSize": 11,
++          "fontName": {
++            "family": "Inter",
++            "style": "Regular",
++            "variationSettings": {
++              "wght": 400,
++              "slnt": 0
++            }
++          },
++          "children": []
++        }
++      ]
++    }
++  },
++  "android": {
++    "a1": {
++      "id": "45:2",
++      "name": "A1 聊天",
++      "w": 412,
++      "h": 915
++    },
++    "topBar": {
++      "id": "45:5",
++      "name": "顶部栏",
++      "type": "FRAME",
++      "w": 412,
++      "h": 72,
++      "layoutMode": "NONE",
++      "itemSpacing": 0,
++      "padding": {
++        "top": 14,
++        "right": 14,
++        "bottom": 14,
++        "left": 14
++      },
++      "fills": [],
++      "children": [
++        {
++          "id": "45:6",
++          "name": "菜单按钮",
++          "type": "FRAME",
++          "w": 46,
++          "h": 46,
++          "fills": [
++            {
++              "type": "SOLID",
++              "visible": true,
++              "opacity": 1,
++              "blendMode": "NORMAL",
++              "color": {
++                "r": 1,
++                "g": 1,
++                "b": 1
++              },
++              "boundVariables": {}
++            }
++          ],
++          "text": "",
++          "children": [
++            {
++              "id": "45:7",
++              "name": "菜单图标",
++              "type": "TEXT",
++              "w": 46,
++              "h": 28.600000381469727,
++              "fills": [
++                {
++                  "type": "SOLID",
++                  "visible": true,
++                  "opacity": 1,
++                  "blendMode": "NORMAL",
++                  "color": {
++                    "r": 0.06666667014360428,
++                    "g": 0.06666667014360428,
++                    "b": 0.07058823853731155
++                  },
++                  "boundVariables": {}
++                }
++              ],
++              "text": "☰",
++              "fontSize": 22,
++              "fontName": {
++                "family": "Noto Sans SC",
++                "style": "Bold",
++                "variationSettings": {
++                  "wght": 700
++                }
++              },
++              "children": []
++            }
++          ]
++        },
++        {
++          "id": "45:8",
++          "name": "Muse 标识",
++          "type": "FRAME",
++          "w": 74,
++          "h": 70,
++          "fills": [],
++          "text": "",
++          "children": [
++            {
++              "id": "45:9",
++              "name": "Muse 头像",
++              "type": "RECTANGLE",
++              "w": 40,
++              "h": 40,
++              "fills": [
++                {
++                  "type": "SOLID",
++                  "visible": true,
++                  "opacity": 1,
++                  "blendMode": "NORMAL",
++                  "color": {
++                    "r": 0.9372549057006836,
++                    "g": 0.8980392217636108,
++                    "b": 0.8352941274642944
++                  },
++                  "boundVariables": {}
++                }
++              ],
++              "text": "",
++              "children": []
++            },
++            {
++              "id": "45:10",
++              "name": "Muse 表情",
++              "type": "TEXT",
++              "w": 36,
++              "h": 16,
++              "fills": [
++                {
++                  "type": "SOLID",
++                  "visible": true,
++                  "opacity": 1,
++                  "blendMode": "NORMAL",
++                  "color": {
++                    "r": 0.06666667014360428,
++                    "g": 0.06666667014360428,
++                    "b": 0.07058823853731155
++                  },
++                  "boundVariables": {}
++                }
++              ],
++              "text": "•ᴗ•",
++              "fontSize": 12,
++              "fontName": {
++                "family": "Noto Sans SC",
++                "style": "Medium",
++                "variationSettings": {
++                  "wght": 500
++                }
++              },
++              "children": []
++            },
++            {
++              "id": "45:11",
++              "name": "标题胶囊",
++              "type": "RECTANGLE",
++              "w": 74,
++              "h": 25,
++              "fills": [
++                {
++                  "type": "SOLID",
++                  "visible": true,
++                  "opacity": 1,
++                  "blendMode": "NORMAL",
++                  "color": {
++                    "r": 1,
++                    "g": 1,
++                    "b": 1
++                  },
++                  "boundVariables": {}
++                }
++              ],
++              "text": "",
++              "children": []
++            },
++            {
++              "id": "45:12",
++              "name": "页面标题",
++              "type": "TEXT",
++              "w": 74,
++              "h": 18.200000762939453,
++              "fills": [
++                {
++                  "type": "SOLID",
++                  "visible": true,
++                  "opacity": 1,
++                  "blendMode": "NORMAL",
++                  "color": {
++                    "r": 0.06666667014360428,
++                    "g": 0.06666667014360428,
++                    "b": 0.07058823853731155
++                  },
++                  "boundVariables": {}
++                }
++              ],
++              "text": "Muse",
++              "fontSize": 14,
++              "fontName": {
++                "family": "Noto Sans SC",
++                "style": "Bold",
++                "variationSettings": {
++                  "wght": 700
++                }
++              },
++              "children": []
++            }
++          ]
++        },
++        {
++          "id": "45:13",
++          "name": "设置按钮",
++          "type": "FRAME",
++          "w": 46,
++          "h": 46,
++          "fills": [
++            {
++              "type": "SOLID",
++              "visible": true,
++              "opacity": 1,
++              "blendMode": "NORMAL",
++              "color": {
++                "r": 1,
++                "g": 1,
++                "b": 1
++              },
++              "boundVariables": {}
++            }
++          ],
++          "text": "",
++          "children": [
++            {
++              "id": "45:14",
++              "name": "设置图标",
++              "type": "TEXT",
++              "w": 46,
++              "h": 32.5,
++              "fills": [
++                {
++                  "type": "SOLID",
++                  "visible": true,
++                  "opacity": 1,
++                  "blendMode": "NORMAL",
++                  "color": {
++                    "r": 0.06666667014360428,
++                    "g": 0.06666667014360428,
++                    "b": 0.07058823853731155
++                  },
++                  "boundVariables": {}
++                }
++              ],
++              "text": "⚙",
++              "fontSize": 25,
++              "fontName": {
++                "family": "Noto Sans SC",
++                "style": "Bold",
++                "variationSettings": {
++                  "wght": 700
++                }
++              },
++              "children": []
++            }
++          ]
++        }
++      ]
++    },
++    "settingsButton": {
++      "id": "45:13",
++      "name": "设置按钮",
++      "type": "FRAME",
++      "w": 46,
++      "h": 46,
++      "fills": [
++        {
++          "type": "SOLID",
++          "visible": true,
++          "opacity": 1,
++          "blendMode": "NORMAL",
++          "color": {
++            "r": 1,
++            "g": 1,
++            "b": 1
++          },
++          "boundVariables": {}
++        }
++      ],
++      "text": "",
++      "children": [
++        {
++          "id": "45:14",
++          "name": "设置图标",
++          "type": "TEXT",
++          "w": 46,
++          "h": 32.5,
++          "fills": [
++            {
++              "type": "SOLID",
++              "visible": true,
++              "opacity": 1,
++              "blendMode": "NORMAL",
++              "color": {
++                "r": 0.06666667014360428,
++                "g": 0.06666667014360428,
++                "b": 0.07058823853731155
++              },
++              "boundVariables": {}
++            }
++          ],
++          "text": "⚙",
++          "fontSize": 25,
++          "fontName": {
++            "family": "Noto Sans SC",
++            "style": "Bold",
++            "variationSettings": {
++              "wght": 700
++            }
++          },
++          "children": []
++        }
++      ]
++    }
++  },
++  "components": {
++    "id": "85:2",
++    "name": "D 组件",
++    "children": [
++      {
++        "id": "103:245",
++        "name": "D 组件",
++        "type": "TEXT",
++        "w": 94,
++        "h": 38
++      },
++      {
++        "id": "103:246",
++        "name": "组 · 导航与输入",
++        "type": "FRAME",
++        "layoutMode": "VERTICAL",
++        "w": 1520,
++        "h": 1306
++      },
++      {
++        "id": "103:261",
++        "name": "组 · 聊天消息",
++        "type": "FRAME",
++        "layoutMode": "VERTICAL",
++        "w": 1520,
++        "h": 801.8499755859375
++      },
++      {
++        "id": "103:276",
++        "name": "组 · 审批与任务",
++        "type": "FRAME",
++        "layoutMode": "VERTICAL",
++        "w": 1520,
++        "h": 587
++      },
++      {
++        "id": "103:288",
++        "name": "组 · 动态与点子",
++        "type": "FRAME",
++        "layoutMode": "VERTICAL",
++        "w": 1520,
++        "h": 480
++      },
++      {
++        "id": "103:300",
++        "name": "组 · 目标与定时任务",
++        "type": "FRAME",
++        "layoutMode": "VERTICAL",
++        "w": 1520,
++        "h": 462
++      },
++      {
++        "id": "103:312",
++        "name": "组 · 产物与状态",
++        "type": "FRAME",
++        "layoutMode": "VERTICAL",
++        "w": 1520,
++        "h": 1048.5
++      },
++      {
++        "id": "103:324",
++        "name": "组 · Android",
++        "type": "FRAME",
++        "layoutMode": "VERTICAL",
++        "w": 1520,
++        "h": 232
++      }
++    ]
++  },
++  "sample": {
++    "id": "103:249",
++    "name": "格 · 导航栏 / 侧边",
++    "type": "FRAME",
++    "layoutMode": "VERTICAL",
++    "padding": {
++      "top": 24,
++      "right": 24,
++      "bottom": 20,
++      "left": 24
++    },
++    "fills": [
++      {
++        "type": "SOLID",
++        "visible": true,
++        "opacity": 1,
++        "blendMode": "NORMAL",
++        "color": {
++          "r": 0.9529411792755127,
++          "g": 0.95686274766922,
++          "b": 0.9607843160629272
++        },
++        "boundVariables": {}
++      }
++    ],
++    "text": "",
++    "children": [
++      {
++        "id": "85:41",
++        "name": "导航栏 / 侧边",
++        "type": "COMPONENT",
++        "layoutMode": "VERTICAL",
++        "padding": {
++          "top": 16,
++          "right": 0,
++          "bottom": 16,
++          "left": 0
++        },
++        "fills": [
++          {
++            "type": "SOLID",
++            "visible": true,
++            "opacity": 1,
++            "blendMode": "NORMAL",
++            "color": {
++              "r": 0.9490196108818054,
++              "g": 0.9490196108818054,
++              "b": 0.9490196108818054
++            },
++            "boundVariables": {}
++          }
++        ],
++        "text": ""
++      },
++      {
++        "id": "103:250",
++        "name": "导航栏 / 侧边",
++        "type": "TEXT",
++        "padding": {},
++        "fills": [
++          {
++            "type": "SOLID",
++            "visible": true,
++            "opacity": 1,
++            "blendMode": "NORMAL",
++            "color": {
++              "r": 0.06666667014360428,
++              "g": 0.06666667014360428,
++              "b": 0.07058823853731155
++            },
++            "boundVariables": {}
++          }
++        ],
++        "text": "导航栏 / 侧边"
++      },
++      {
++        "id": "103:251",
++        "name": "来源：M1",
++        "type": "TEXT",
++        "padding": {},
++        "fills": [
++          {
++            "type": "SOLID",
++            "visible": true,
++            "opacity": 1,
++            "blendMode": "NORMAL",
++            "color": {
++              "r": 0.41960784792900085,
++              "g": 0.4313725531101227,
++              "b": 0.45098039507865906
++            },
++            "boundVariables": {}
++          }
++        ],
++        "text": "来源：M1"
++      }
++    ]
++  }
++}
+
+hook: Stop
+hook: Stop
+hook: Stop Completed
+hook: Stop Completed
+tokens used
+69,717
+已完成只读探查，JSON 有效，含 4 个页面及指定控件结构。文件：[ota-probe.json](/Users/yoligehude/Documents/pam-wt-ota-badge/.kiro/specs/personal-ai-muse/prototype/figma-js/out/ota-probe.json)。

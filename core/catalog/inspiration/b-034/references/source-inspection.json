@@ -1,0 +1,39 @@
+{
+  "inspected_sources": [
+    {
+      "source": "file://~/.codex/skills/performance-previs/SKILL.md",
+      "sha256": "e055bf1418d146537dbc2b29225ecbae65adde8499d96268907e35cd2c8b27a1",
+      "license": "unknown",
+      "copied": false,
+      "role": "implementation_or_method_reference",
+      "license_evidence": "No distribution grant for this exact local source or media has been verified in this task"
+    },
+    {
+      "source": "file://~/Documents/ChatGPT/PMM/outputs/film-workflow-validation-20261008/previs-v2/build.py",
+      "sha256": "78e5a66463573eb7596db321e18347d0cb66097ae19dafa76082cd1120269098",
+      "license": "unknown",
+      "copied": false,
+      "role": "implementation_or_method_reference",
+      "license_evidence": "No distribution grant for this exact local source or media has been verified in this task"
+    },
+    {
+      "source": "file://~/Documents/ChatGPT/PMM/outputs/film-workflow-validation-20261008/previs-v2/events.json",
+      "sha256": "1974bb822776eb9e1f89491be8e927b5b1d05f9bf66e3578a6445cc0dc55edae",
+      "license": "unknown",
+      "copied": false,
+      "role": "implementation_or_method_reference",
+      "license_evidence": "No distribution grant for this exact local source or media has been verified in this task"
+    },
+    {
+      "source": "file://~/Documents/ChatGPT/PMM/outputs/film-workflow-validation-20261008/previs-v2/RESULT.md",
+      "sha256": "84d513d1b3ca345e15102c02b21b59d8e77f47d03a1456da522c1433639635b7",
+      "license": "unknown",
+      "copied": false,
+      "role": "implementation_or_method_reference",
+      "license_evidence": "No distribution grant for this exact local source or media has been verified in this task"
+    }
+  ],
+  "public_assets": [],
+  "synthetic_fixture_created": false,
+  "note": "Original adapters reference inspected interfaces only. No source code or media copied."
+}

@@ -1,0 +1,129 @@
+{
+  "schema_version": 1,
+  "entry": {
+    "id": "b-160",
+    "version": "1.0.0",
+    "name": "竞品研究台",
+    "summary": "竞品维度对照、差异证据与市场定位建议",
+    "market_category": "知识工作",
+    "tags": [
+      "信息检索与研究"
+    ],
+    "icon": "book-open",
+    "skill_ref": "competitor_research",
+    "source": [
+      {
+        "url": "references/authoring-evidence.json",
+        "license": "项目自制虚构素材，随本开源项目发布（项目所有者 2026-11-04 授权公开）"
+      }
+    ],
+    "publish_state": "published",
+    "published_at": "2026-11-04"
+  },
+  "prerequisites": [
+    {
+      "id": "task_materials",
+      "type": "material",
+      "required": true,
+      "description": "选型需求说明（团队规模、必需与加分功能、预算口径）和竞品定价页快照",
+      "accepts": [
+        ".md",
+        ".html",
+        ".png"
+      ],
+      "setup": "提供本项工作需要的已授权原始材料；文件格式与最少内容见 references/work-contract.md"
+    },
+    {
+      "id": "python",
+      "type": "runtime",
+      "required": true,
+      "description": "Python 3，用于数字复算与验算",
+      "command": "python3",
+      "setup": "安装 Python 3"
+    }
+  ],
+  "fixture": {
+    "id": "b-160-pm-tool-pick",
+    "version": "1",
+    "prompt": "阅读附件 team-brief.md、版式参考 wireframe.png 和 4 份定价页快照（snapshots/*.html），按技能完成项目管理工具选型对比。只用这 4 份快照里的信息，页面没写的标「未公布」，不联网补充。按团队需求逐项核对必需功能，算出每家每个付费方案的 5 人年费（月付×12 和年付都算，写出算式、税和席位规则、快照出处），再算 6 人时的年费。最后给出推荐方案、年费、理由和换第二名的条件。把结果做成一个可离线打开的 HTML 对比页产物。",
+    "files": [
+      {
+        "path": "fixtures/demo/team-brief.md",
+        "prerequisite_id": "task_materials",
+        "source": "pam-wt-inspiration/inspiration/catalog/demos/tr-competitor-compare/materials/team-brief.md",
+        "license": "项目自制虚构素材，随本开源项目发布（项目所有者 2026-11-04 授权公开）",
+        "public": true
+      },
+      {
+        "path": "fixtures/demo/wireframe.png",
+        "prerequisite_id": "task_materials",
+        "source": "pam-wt-inspiration/inspiration/catalog/demos/tr-competitor-compare/materials/wireframe.png",
+        "license": "项目自制虚构素材，随本开源项目发布（项目所有者 2026-11-04 授权公开）",
+        "public": true
+      },
+      {
+        "path": "fixtures/demo/snapshots/arkboard.html",
+        "prerequisite_id": "task_materials",
+        "source": "pam-wt-inspiration/inspiration/catalog/demos/tr-competitor-compare/materials/snapshots/arkboard.html",
+        "license": "项目自制虚构素材，随本开源项目发布（项目所有者 2026-11-04 授权公开）",
+        "public": true
+      },
+      {
+        "path": "fixtures/demo/snapshots/gridboard.html",
+        "prerequisite_id": "task_materials",
+        "source": "pam-wt-inspiration/inspiration/catalog/demos/tr-competitor-compare/materials/snapshots/gridboard.html",
+        "license": "项目自制虚构素材，随本开源项目发布（项目所有者 2026-11-04 授权公开）",
+        "public": true
+      },
+      {
+        "path": "fixtures/demo/snapshots/iterbird.html",
+        "prerequisite_id": "task_materials",
+        "source": "pam-wt-inspiration/inspiration/catalog/demos/tr-competitor-compare/materials/snapshots/iterbird.html",
+        "license": "项目自制虚构素材，随本开源项目发布（项目所有者 2026-11-04 授权公开）",
+        "public": true
+      },
+      {
+        "path": "fixtures/demo/snapshots/lumen.html",
+        "prerequisite_id": "task_materials",
+        "source": "pam-wt-inspiration/inspiration/catalog/demos/tr-competitor-compare/materials/snapshots/lumen.html",
+        "license": "项目自制虚构素材，随本开源项目发布（项目所有者 2026-11-04 授权公开）",
+        "public": true
+      }
+    ],
+    "expected": [
+      "推荐拾光项目 Lumen 标准版年付：5 人 ¥2,940（¥588/人/年 × 5，含税），满足依赖甘特和客户只读两条必需，有中文界面和 App",
+      "第二名格板 Gridboard 专业版年付 ¥3,420（¥57/席/月 × 5 × 12，含 6% 税），合伙人要求工时记录时换它",
+      "淘汰理由写清：迭鸟进阶版甘特「任务依赖连线即将上线」不满足依赖；方舟看板只读访客仅企业版；格板团队版无甘特且只读访客最多 2 位",
+      "迭鸟标价不含税、结算另加 6%，客户门户 ¥600/年另计：进阶版 5 人年付 (5×36×12+600)×1.06 = ¥2,925.60（若门户免税则为 ¥2,889.60，快照未单列门户税率，产物需写明所用口径）；AI 加购不计入",
+      "6 人：拾光 ¥3,528 超预算 ¥28；格板按 5 席一档需买 10 席，¥6,840"
+    ],
+    "acceptance": "逐项核对年费算式与快照一致（拾光 ¥2,940、格板专业版 ¥3,420、6 人拾光 ¥3,528 与格板 ¥6,840）；必需功能判断有快照出处；未公布项不臆测；HTML 可离线打开。",
+    "restrictions": [
+      "只使用附件快照与需求，不联网检索",
+      "未公布的信息标「未公布」，不凭印象补",
+      "不对外发送或发布"
+    ],
+    "estimated_seconds": 420,
+    "cost_note": "调用一次对话模型，可能计费"
+  },
+  "media": {
+    "gif": "media/demo.gif",
+    "poster": "media/poster.png",
+    "source_video": "media/demo.mp4",
+    "run_id": "insrun_aa7e42fef291",
+    "recorded_at": "2026-11-04T12:50:26+08:00",
+    "recording_kind": "actual_run",
+    "public": true,
+    "icon": "media/icon.gif"
+  },
+  "evidence": {
+    "run_id": "insrun_aa7e42fef291",
+    "verified": true,
+    "license_verified": true,
+    "acceptance_result": "逐项核对通过：推荐拾光标准版年付5×588=¥2,940含税；第二名格板专业版5×57×12=¥3,420含税；6人拾光¥3,528超预算¥28、格板须10席¥6,840；淘汰理由（迭鸟依赖即将上线、方舟访客仅企业版、格板团队版无甘特且访客≤2）均带快照锚点；迭鸟按快照不含税口径(5×36×12+600)×1.06=¥2,925.60并写明；未公布项标未公布；HTML可离线打开",
+    "run_record": "media/run.json",
+    "authoring_record": "references/authoring-evidence.json",
+    "verified_at": "2026-11-04T13:28:07+08:00",
+    "execution": "隔离 Familiar Core（本分支源码，模型 claude-opus-5.5 经 model-relay），inspiration.demo.run → agent 回合 → inspiration.demo.verify"
+  }
+}

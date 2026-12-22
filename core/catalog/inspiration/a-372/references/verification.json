@@ -1,0 +1,71 @@
+{
+  "schema": "a-372-verification.v1",
+  "skill_id": "a-372",
+  "display_name": "AI应用评测台",
+  "verified_at": "2026-11-04",
+  "implementation": {
+    "kind": "local_import_and_acceptance_only",
+    "method": "Imports caller-provided per-sample records, checks authorization/version/identity/evidence bindings, preserves failures and denominator, separates automatic scores from human adjudication, and summarizes declared metrics.",
+    "model_calls": false,
+    "shared_runner_or_result_store": false,
+    "familiar_integration": false
+  },
+  "checks": {
+    "package_boundary_tests": {
+      "command": "python3 -I -m unittest discover -s core/catalog/inspiration/a-372/tests -v",
+      "result": "PASS",
+      "passed": 13,
+      "failed": 0,
+      "coverage_note": "Synthetic records only. Includes unseen metrics and changed request/response values, mixed-outcome denominators, and regressions for failed/candidate_not_evaluable/missing samples carrying pass scores plus succeeded samples without responses. Conflicting pass scores become not_scored with explicit binding issues; sample status, reason, score value/evidence, and denominator remain retained. Reports retain null run_id and blocked publication."
+    },
+    "package_integrity_receipt": {
+      "path": "verification/rerun-2026-11-04-final.json",
+      "result": "PASS",
+      "scope": "Required package files, sources, isolated boundary tests, and catalog release gates only; not model evaluation or a Familiar run."
+    },
+    "core_skill_validation": {
+      "validator": "pam.skills.Skills.validate",
+      "result": "PASS",
+      "problems": []
+    },
+    "catalog_and_source_json": {
+      "result": "PASS",
+      "catalog_id": "a-372",
+      "run_id": null,
+      "publish_state": "blocked",
+      "run_demo_enabled": false,
+      "show_demo_enabled": false,
+      "gif": null
+    }
+  },
+  "claims_boundary": {
+    "local_check_is_model_evaluation": false,
+    "familiar_run_id": null,
+    "actual_familiar_run": false,
+    "model_or_application_generalization_verified": false,
+    "real_recording_or_gif": false,
+    "publish_state": "blocked"
+  },
+  "blockers": [
+    {
+      "id": "authorized_fixture_and_oracle",
+      "missing": "A specifically authorized, de-identified application-evaluation fixture with an independent expected result and scoring criteria. Public visibility alone does not establish redistribution rights."
+    },
+    {
+      "id": "real_rerunnable_evaluation_entry",
+      "missing": "An available upstream model/application runner and scoring execution path, with target/task/rule versions and per-sample call records. This package imports records and does not perform calls or scoring."
+    },
+    {
+      "id": "familiar_integration_and_storage",
+      "missing": "Familiar runner/market entry, shared execution and result storage, and end-to-end retrieval/acceptance have not been connected or run."
+    },
+    {
+      "id": "source_redistribution_review",
+      "missing": "Redistribution permissions for deepeval/MLflow materials, WorkBuddy material, and private historical assets have not been verified item by item; no such code or assets are copied into this package."
+    },
+    {
+      "id": "same_version_recording",
+      "missing": "A real Familiar run accepted against the fixture and a continuous recording of that same package/task version; no GIF is present or claimed."
+    }
+  ]
+}

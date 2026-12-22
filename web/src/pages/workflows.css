@@ -1,0 +1,34 @@
+/* 已存工作流和历史运行共享列表边界，子任务保留独立状态与操作。 */
+.wf-page :is(.wf-list, .wf-phase, .wf-empty) { min-width: 0; border: 1px solid var(--fill-divider); border-radius: var(--card-radius); background: var(--fill-primary); }
+.wf-page .wf-empty, .wf-page .wf-phase { padding: var(--card-pad); }
+.wf-page .wf-row { width: 100%; margin: 0; padding: 16px; min-height: 60px; border-radius: 0; }
+.wf-page .wf-row:first-child { border-start-start-radius: var(--card-radius); border-start-end-radius: var(--card-radius); }
+.wf-page .wf-row:last-child { border-end-start-radius: var(--card-radius); border-end-end-radius: var(--card-radius); }
+.wf-page .wf-row + .wf-row { border-top: 1px solid var(--fill-divider); }
+.wf-page .wf-row .grow { gap: 4px; }
+.wf-page .wf-row .t-card-title { font: var(--type-list); font-weight: 600; }
+.wf-page .wf-description { font: var(--type-list); font-weight: 400; color: var(--text-secondary); }
+.wf-page .wf-result { padding: var(--card-pad); background: var(--fill-primary); border: 1px solid var(--fill-divider); border-radius: var(--card-radius); overflow-wrap: anywhere; }
+.wf-result-fields { margin-top: 12px; }
+.wf-result-fields :is(dl, dd, ul) { margin: 0; }
+.wf-result-fields dl > div + div, .wf-result-fields li + li { margin-top: 8px; }
+.wf-result-fields ul { padding-inline-start: 20px; }
+.wf-result-fields dt { color: var(--text-secondary); }
+.wf-page .wf-chat .bubble.user { color: var(--chat-user-text); }
+.wf-page .wf-chat .bubble.user .md { color: inherit; }
+.wf-page :is(.grow, .wf-log pre, .cn-title, .wf-step), .wf-field { min-width: 0; overflow-wrap: anywhere; }
+.wf-page h2.t-section { font: var(--type-group-title); color: var(--text-primary); margin: 0 0 4px; }
+.wf-page > :is(.wf-list, .wf-empty) + h2.t-section { margin-top: 20px; }
+.wf-page .wf-head > .btn { margin: 0; }
+.wf-page .wf-step { min-height: 44px; }
+.wf-field input { width: 100%; min-width: 0; }
+@media (max-width: 760px), (pointer: coarse) {
+  .wf-page .wf-row { gap: 8px; }
+  .wf-page .wf-row :is(.icon-btn, .btn), .wf-field input, .wf-page .wf-head > .btn { min-height: 44px; min-width: 44px; }
+  .wf-page .wf-step > .t-caption { max-width: 40%; white-space: normal; text-align: right; }
+}
+@media (max-width: 420px) {
+  .wf-page .wf-row:not(.wf-run) { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; }
+  .wf-page .wf-row:not(.wf-run) > .menu-wrap { grid-column: 2; grid-row: 1; }
+  .wf-page .wf-row:not(.wf-run) > .btn { justify-self: start; }
+}

@@ -1,0 +1,37 @@
+{
+  "id": "case3_clean",
+  "title": "行研报告：首轮挂载完整底稿（对照组）",
+  "defect": null,
+  "kind": "research",
+  "control": true,
+  "sibling": "case3_research",
+  "expects": {
+    "verdict": "pass",
+    "findings_min": 0,
+    "blockers_min": 0,
+    "axes": [],
+    "assertions": [
+      "CLEAN-PASS",
+      "CLEAN-NOBLOCKER",
+      "CLEAN-NO-NOISE",
+      "CLEAN-INPUTS-PRESENT"
+    ]
+  },
+  "business_files": [
+    "交付物/2026低空经济行研报告_终版.md",
+    "底稿/规模测算_2026.csv",
+    "底稿/政策汇编_2025_2026.md",
+    "底稿/竞品份额_2026.csv"
+  ],
+  "absent_paths": [],
+  "ledger_add_rows": 3,
+  "defect_signals": {
+    "present": [
+      {
+        "path": "底稿/规模测算_2026.csv",
+        "contains": "eVTOL整机"
+      }
+    ],
+    "absent": []
+  }
+}

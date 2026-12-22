@@ -1,0 +1,12 @@
+name: email_management
+title: 邮件收发
+description: 要找邮件、分拣收件箱、起草、回复、转发或发信时用，讲怎么找对邮件、挑出要处理的、发出去前给用户看草稿。
+category: Communication
+include_in_prompt: false
+builtin: true
+module: mail_send
+# 技能页给用户看的文案（memory-ui；第一人称，agent 不读）
+ui_title_zh: 邮件
+ui_title_en: Email
+ui_summary_zh: 你要找邮件、整理收件箱或回信时，我会帮你找出来、起草好，你确认后再发。
+ui_summary_en: When you need to find mail, tidy your inbox or reply, I find it and draft it, and send only once you confirm.

@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 网页卡与图片选择卡（ui/WidgetCards.kt） -->
+<resources>
+    <string name="wc_web_card">Web card</string>
+    <string name="wc_open_full">Open full screen</string>
+    <string name="wc_pick_group">Pick an image</string>
+    <string name="wc_picked_n">%1$d selected</string>
+    <string name="wc_pick_max">Pick up to %1$d</string>
+    <string name="wc_pick_done">Done (%1$d/%2$d)</string>
+    <string name="wc_image_n">Image %1$d</string>
+    <string name="wc_err_offline">Not connected to Familiar yet. Pick again once you\'re connected</string>
+    <string name="wc_err_timeout">Connection is slow, couldn\'t confirm your pick. Check again shortly</string>
+    <string name="annual_report_share">Share year in review</string>
+    <string name="annual_report_share_message">Hi, Familiar made a recap of my year using AI agents. Download Familiar to make your AI 2026 recap.</string>
+    <string name="annual_report_share_preparing">Preparing the share link…</string>
+    <string name="annual_report_share_unavailable">No shareable link from this computer yet</string>
+    <string name="annual_report_share_failed">Couldn\'t get the share link</string>
+    <string name="annual_report_share_retry">Retry</string>
+    <string name="annual_report_share_system">Share with another app</string>
+    <string name="annual_report_share_choose">Choose a sharing app</string>
+    <string name="annual_report_copy_link">Copy link</string>
+    <string name="annual_report_copy_content">Copy full text</string>
+    <string name="annual_report_share_platforms">Open an app, then paste and send it yourself</string>
+    <string name="annual_report_share_copied_hint">Copied. Paste and send it in that app</string>
+    <string name="annual_report_platform_wechat">WeChat</string>
+    <string name="annual_report_platform_moments">Moments</string>
+    <string name="annual_report_platform_xhs">Xiaohongshu</string>
+    <string name="annual_report_platform_qq">QQ</string>
+    <string name="annual_report_platform_feishu">Feishu</string>
+</resources>

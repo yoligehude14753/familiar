@@ -1,0 +1,3 @@
+# Verification outcome
+
+`python3 -I scripts/talking_head.py --chunks fixtures/decisions.json --out-dir references/local-run --verify` exited 0. The cut audio contains exactly the 22 kept speech chunks, video and audio both measure 1339 frames, and every rebuilt subtitle sits inside one retained segment. The raw auto-caption VTT cues that a cut bisects are listed in `references/local-run/crossing-report.json`, and each one is cut only where a deleted chunk or a shortened pause sits, so no kept speech is lost. The historical lesson-07 cut kept about 25 ms of the deleted retake chunk at 27.83 s, and the new plan removes it. The historical episode-12 EDL also passes `--audit-edl`. No video was encoded, and there is no Familiar run.

@@ -1,0 +1,19 @@
+# 语音输入的识别方式（docs/design/voice-input.md「服务器识别」）。代码读法：pam.design.policy("voice").get("server.max_streams", 2)。
+# 运行时覆盖：<数据目录>/design/policies/voice.toml 只写要改的键，改了下一次用到就生效，不用重启。
+
+[server]                    # Core 上的流式识别（pam/voice/stream_asr.py），用 dist/asr/ 里的同一套模型（用到时才下，不在启动时下），只用 CPU
+enabled = true              # 总开关：false 时新的不收、hello_ok.voice.server.available=false，进行中的在下一块音频处停下，模型从内存卸掉
+model_event_interval_s = 2.0  # Core 下识别模型时，给已连接的端推 voice.model 进度的最短间隔（秒），不逐块推
+max_streams = 2             # 同时识别的路数上限；满了 voice.dictation.start 回 busy，端上留在本地识别
+num_threads = 1             # 每次解码用几个 CPU 线程（各路共用一个模型、解码排队）
+idle_unload_s = 300         # 最后一路结束后多久把模型从内存卸掉（加载后进程约多占 200 MB）
+idle_timeout_s = 30         # 一路这么久没收到音频（端上断了没收尾）就停下、让出路数
+endpoint_silence_s = 1.2    # 开口后停顿这么久推 endpoint，端上据此收尾（同手机本地识别）
+endpoint_no_speech_s = 6.0  # 一直没开口这么久也推 endpoint
+
+[client]                    # 随 hello_ok.voice.client 下发给端上的自动切换阈值；端上读不到用自带的同名默认值
+min_avail_mem_mb = 400      # 手机可用内存低于这个（或系统报内存紧张）时，下一次听写走服务器
+slow_rtf = 1.0              # 本地识别的处理耗时 / 音频时长持续超过它，算跟不上说话速度
+slow_window_s = 3           # 「持续」= 连续这么多秒的音频都超过 slow_rtf
+retry_local_after_s = 1800  # 因为本地启动失败或跟不上改走服务器后，过这么久再试本地（内存每次开始时现看）
+model_auto_download = "unmetered"  # 「自动」时后台下本地模型：unmetered 只在不按流量计费的网络（Wi-Fi）下 / always / never（用户点了才下）

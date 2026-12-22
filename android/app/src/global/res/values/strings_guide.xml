@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- First-run guide = 3-step spotlight tour over the real pages with temporary preview data (ui/FirstRunGuide.kt, ui/TourPreview.kt).
+     Copy and numbers come from the same single source as Web (plan §3 WP-3 table + CONTRACT-1plusn §3.3);
+     the English below is **verbatim** from web/src/i18n/en.ts after the Web FIX-TOUR sync
+     (commits 01a98aac / 462fa71b / c32676da) — do not reword.
+     2026-12-16: step 1 and 2 bodies were rewritten on the Web side; guide_ds_group must equal the real data-sources
+     page group ds_pf_core ("Familiar on this computer") and a unit test pins the two together.
+     One exception: guide_body_goals quotes the on-screen status label, and this app's label for 等你定 is
+     "Your call" (ls_waiting), so the body quotes "Your call" — Web's en body quotes "Waiting on you" while its own
+     label is "Your call"; that Web-side mismatch is reported, not copied.
+     Chinese in main/res/values/strings_guide.xml. Change a number here and you must change it on the Web side too. -->
+<resources>
+    <!-- Shared: sample badge, step n of 3, three buttons -->
+    <string name="guide_sample">Sample</string>
+    <string name="guide_step_fmt">%1$d/3</string>
+    <string name="guide_back">Back</string>
+    <string name="guide_skip">Skip</string>
+    <string name="guide_next">Next</string>
+    <string name="guide_start">Start</string>
+
+    <!-- Step 1 of 3: Settings › Data sources (anchor data-tour="ds-agents") -->
+    <string name="guide_ds_title">Data sources</string>
+    <string name="guide_ds_intro">This is what I read to understand you better. Turn "Read" off and nothing new is read; what I already read stays. To delete it, tap "Delete what was read".</string>
+    <string name="guide_ds_group">Familiar on this computer</string>
+    <string name="guide_src_claude">Claude Code chats</string>
+    <string name="guide_src_dsh">DSH chats</string>
+    <string name="guide_src_antigravity">Antigravity chats</string>
+    <string name="guide_src_codex">Codex chats</string>
+    <string name="guide_src_progress_fmt">%1$s chats read, earliest %2$s</string>
+    <string name="guide_src_updated_fmt">Updated %1$s</string>
+    <string name="guide_src_on">On</string>
+    <string name="guide_src_off">Off</string>
+    <string name="guide_src_now">just now</string>
+    <string name="guide_src_3m">3 min ago</string>
+    <string name="guide_src_12m">12 min ago</string>
+    <string name="guide_src_today">Today 09:20</string>
+    <string name="guide_body_ds">You are connected to Familiar now. Conversations from AI tools on this computer, like Claude Code and Codex, are gathered here.</string>
+
+    <!-- Step 2 of 3: Goals (anchor data-tour="goals-handoff", found in other AI tools) -->
+    <string name="guide_goals_title">Found in other AI tools</string>
+    <string name="guide_goal_doing">Working on it…</string>
+    <string name="guide_goal_waiting">Your call</string>
+    <string name="guide_goal_handoff_fmt">Found in %1$s · %2$s · %3$s</string>
+    <string name="guide_goal_1">Pixel roguelike stats and saves</string>
+    <string name="guide_goal_2">Spring Festival: 6 days in Kansai</string>
+    <string name="guide_goal_3">US index DCA position review</string>
+    <string name="guide_goal_day_1">Nov 28</string>
+    <string name="guide_goal_day_2">Dec 2</string>
+    <string name="guide_goal_day_3">Nov 19</string>
+    <string name="guide_body_goals">Things you left unfinished carry on by themselves; when your call is needed they are marked “Your call”.</string>
+
+    <!-- Step 3 of 3: Main chat (anchor data-tour="chat-aha") -->
+    <string name="guide_chat_title">mili</string>
+    <string name="guide_chat_user">Help me sort out the ideas I never finished</string>
+    <string name="guide_chat_a1">I went through your records in Claude Code, Antigravity, Codex and DSH. Three things had stopped, and I have picked them back up in the background:</string>
+    <string name="guide_chat_a2">1. Spring Festival: 6 days in Kansai (Antigravity · Dec 2): I picked 3 hotels based on subway transfers and cancellation rules and finished the itinerary. It is waiting for your sign-off.</string>
+    <string name="guide_chat_a3">2. Pixel roguelike stats and saves (Claude Code · Nov 28): round 11 of the balance simulation and save tests is running; I will send you the comparison table when it finishes.</string>
+    <string name="guide_chat_a4">3. US index DCA position review (DSH · Nov 19): pulling the last 3 years of backtest data, then I will put it together as a yearly rebalancing record.</string>
+    <string name="guide_chat_a5">Credits on this computer are unlimited, so all three will run to the end. If you want to look at one first or change direction, just say so.</string>
+    <string name="guide_chat_placeholder">Message</string>
+    <string name="guide_body_chat">Just say what you want right here.</string>
+
+    <!-- Wrap-up: after Start you land on the clean, empty main chat (preview data only ever lives in memory) -->
+    <string name="guide_done_note">The samples in this tour never stay in your data</string>
+
+    <!-- Settings › About › show the intro again (onboarding.reopen): completed goes back to false, answered is kept;
+         v2 has no mid-tour resume — the replay restarts at step one and answered does not shorten the list -->
+    <string name="guide_replay">Show the intro again</string>
+    <string name="guide_replay_hint">The tour will show again on the main screen</string>
+    <string name="guide_replay_desc">The tour starts again from step one</string>
+</resources>

@@ -1,0 +1,145 @@
+{
+  "CHART_DATA": [
+    {
+      "rank": 1,
+      "name": "12月",
+      "value": 172.0
+    },
+    {
+      "rank": 2,
+      "name": "10月",
+      "value": 158.8
+    },
+    {
+      "rank": 3,
+      "name": "11月",
+      "value": 147.1
+    },
+    {
+      "rank": 4,
+      "name": "9月",
+      "value": 136.4
+    },
+    {
+      "rank": 5,
+      "name": "5月",
+      "value": 128.7
+    },
+    {
+      "rank": 6,
+      "name": "4月",
+      "value": 112.3
+    },
+    {
+      "rank": 7,
+      "name": "6月",
+      "value": 96.5
+    },
+    {
+      "rank": 8,
+      "name": "3月",
+      "value": 85.6
+    },
+    {
+      "rank": 9,
+      "name": "8月",
+      "value": 81.9
+    },
+    {
+      "rank": 10,
+      "name": "7月",
+      "value": 74.2
+    },
+    {
+      "rank": 11,
+      "name": "1月",
+      "value": 62.4
+    },
+    {
+      "rank": 12,
+      "name": "2月",
+      "value": 48.0
+    }
+  ],
+  "CHART_CONFIG": {
+    "dataSource": "数据：个人跑表记录（虚构）",
+    "unit": "km"
+  },
+  "input_source": "running-2026-dec-edit.csv",
+  "input_sha256": "b16e45f141fb3086e1dab8fc7e3e41b17ae022eb3139b1564827ae8bbd3b8949",
+  "column_mapping": {
+    "name": "月份",
+    "value": "跑量(km)"
+  },
+  "tie_rule": "earlier CSV record first",
+  "total": "1303.9",
+  "status": "data_prepared_only",
+  "rendered": false,
+  "familiar_run_id": null,
+  "rights_status": "not_verified_by_adapter",
+  "rows": [
+    {
+      "name": "1月",
+      "value": 62.4,
+      "order": 0
+    },
+    {
+      "name": "2月",
+      "value": 48.0,
+      "order": 1
+    },
+    {
+      "name": "3月",
+      "value": 85.6,
+      "order": 2
+    },
+    {
+      "name": "4月",
+      "value": 112.3,
+      "order": 3
+    },
+    {
+      "name": "5月",
+      "value": 128.7,
+      "order": 4
+    },
+    {
+      "name": "6月",
+      "value": 96.5,
+      "order": 5
+    },
+    {
+      "name": "7月",
+      "value": 74.2,
+      "order": 6
+    },
+    {
+      "name": "8月",
+      "value": 81.9,
+      "order": 7
+    },
+    {
+      "name": "9月",
+      "value": 136.4,
+      "order": 8
+    },
+    {
+      "name": "10月",
+      "value": 158.8,
+      "order": 9
+    },
+    {
+      "name": "11月",
+      "value": 147.1,
+      "order": 10
+    },
+    {
+      "name": "12月",
+      "value": 172.0,
+      "order": 11
+    }
+  ],
+  "leader": "12月",
+  "summary": "12月最拼：172.0 km，全年合计 1303.9 km",
+  "props_out": "running-2026-dec-edit.props.json"
+}

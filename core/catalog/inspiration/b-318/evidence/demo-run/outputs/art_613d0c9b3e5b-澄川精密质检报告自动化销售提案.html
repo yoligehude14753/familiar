@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>澄川精密质检报告自动化销售提案</title>
+<style>
+body{font-family:sans-serif;margin:0;background:#f4f5f7;color:#222}
+.slide{max-width:860px;margin:24px auto;padding:32px 40px;background:#fff;border:1px solid #d8dbe0;border-radius:10px}
+h1{font-size:22px;margin:0 0 16px}
+p,li{line-height:1.7}
+.src{color:#667; font-size:13px}
+table{border-collapse:collapse;width:100%;margin:12px 0}
+th,td{border:1px solid #ccd2d8;padding:8px 10px;text-align:left}
+</style>
+</head>
+<body>
+
+<section class="slide">
+<h1>1. 买方背景</h1>
+<p>澄川精密制造有限公司（虚构示例）。每批出货前，质检员要把三台检测设备导出的 CSV 手工合并成主机厂要求的质检报告，一份报告平均要做两个多小时，返工很多。</p>
+<p class="src">来源：discovery-notes.md [00:03:10]（质量部经理顾远）</p>
+<p>参会：买方质量部经理顾远、IT经理周岚、运营总监秦砚；我方客户经理林舟、售前工程师许衡。会议为 2026-11-18 线上发现访谈，60 分钟。</p>
+<p class="src">来源：discovery-notes.md（会议信息）</p>
+</section>
+
+<section class="slide">
+<h1>2. 核心问题</h1>
+<p>上个季度有 6 份报告因为字段漏填被主机厂退回，退回一次就要重新抽检。</p>
+<p class="src">来源：discovery-notes.md [00:05:42]（顾远）</p>
+<p>手工合并三台设备 CSV、人工核对必填字段，是返工和退回的直接原因。</p>
+<p class="src">来源：discovery-notes.md [00:03:10]</p>
+</section>
+
+<section class="slide">
+<h1>3. 为何现在</h1>
+<p>主机厂通知 2027-03-01 起所有供应商必须按新版模板提交电子质检报告，逾期会影响供应商评级。</p>
+<p class="src">来源：discovery-notes.md [00:08:15]（运营总监秦砚）</p>
+<p>标准实施周期为 6 周（从合同签署后起算），在截止日期前完成上线需要尽快启动评审与采购流程。</p>
+<p class="src">来源：approved-scope.md（实施周期）</p>
+</section>
+
+<section class="slide">
+<h1>4. 解决方案</h1>
+<p>获批范围内的能力（2026-11 版）：</p>
+<ul>
+<li>合并多台检测设备导出的 CSV，按字段映射生成统一数据表。</li>
+<li>按主机厂模板生成电子质检报告，提交前自动检查必填字段是否缺失。</li>
+<li>本地部署，数据不出客户内网。</li>
+<li>报告修订留痕与审批流。</li>
+</ul>
+<p class="src">来源：approved-scope.md（已上线可承诺能力）；本地部署对应买方"数据不能出厂"的顾虑，discovery-notes.md [00:22:10]</p>
+</section>
+
+<section class="slide">
+<h1>5. 使用流程</h1>
+<ul>
+<li>从三台检测设备导出 CSV，导入系统。</li>
+<li>按预先配置的字段映射生成统一数据表。</li>
+<li>按主机厂新版模板生成电子质检报告，提交前自动校验必填字段。</li>
+<li>修订留痕与审批流完成后提交主机厂。</li>
+<li>SAP 数据现阶段由人工从 SAP 导出 CSV 后导入系统。</li>
+</ul>
+<p class="src">来源：approved-scope.md；SAP 现状见 discovery-notes.md [00:26:35]、[00:29:50]</p>
+</section>
+
+<section class="slide">
+<h1>6. 客户证明</h1>
+<p>岚山汽配（虚构）：质检报告退回次数从每季度 9 次降到 1 次。其质量主管（虚构）说："以前一份报告做半天，现在核对一遍就能交。"</p>
+<p class="src">来源：proof-cases.json C-01，授权 CASE-2026-014（redistribution_approved=true）</p>
+<p>另有一个案例因未获传播授权，不在本提案中引用（记录见台账）。</p>
+</section>
+
+<section class="slide">
+<h1>7. ROI测算</h1>
+<p>输入值与来源：</p>
+<table>
+<tr><th>变量</th><th>数值</th><th>状态</th><th>来源</th></tr>
+<tr><td>账号数</td><td>38 个</td><td>confirmed</td><td>followup-email.md 第1条（会后邮件更正，取代访谈里的 42）</td></tr>
+<tr><td>每人每周节省</td><td>3.5 小时/人/周</td><td>measured</td><td>pilot-log 2026-11-04至2026-11-15（试点两周实测均值，买方质量部记录）</td></tr>
+<tr><td>人力时薪</td><td>120 元/小时</td><td>confirmed</td><td>买方财务 2026-11-19 回复（含社保的人力综合成本）</td></tr>
+<tr><td>每年工作周数</td><td>48 周/年</td><td>assumed（假设，需买方确认）</td><td>我方假设，扣除假期后的工作周数</td></tr>
+</table>
+<p>公式与结果：</p>
+<ul>
+<li>年收益 = 38 × 3.5 × 120 × 48 = 766,080 元</li>
+<li>年度经常性费用 = 订阅 2400 元/账号/年 × 38 + 平台年费 30,000 元/年 = 121,200 元</li>
+<li>一次性费用 = 实施与模板配置 45,000 元</li>
+<li>首年总成本 = 121,200 + 45,000 = 166,200 元</li>
+<li>首年净收益 = 766,080 − 166,200 = 599,880 元</li>
+<li>回本月数 = 166,200 ÷ (766,080 ÷ 12) = 2.60 个月</li>
+</ul>
+<p class="src">来源：roi-inputs.csv、price-sheet.csv；每周节省取 measured 行，口头估计 5 小时（discovery-notes.md [00:15:05]）与 superseded 的 42 账号未进入计算，见台账 excluded</p>
+</section>
+
+<section class="slide">
+<h1>8. 实施计划</h1>
+<ul>
+<li>技术安全评审：2026-12-08，买方负责人周岚，我方负责人许衡；需提供本地部署架构说明和数据流图。</li>
+<li>标准实施 6 周，从合同签署后开始计算，含三台设备 CSV 映射与主机厂新版模板配置。</li>
+<li>培训由买方内部自行组织，不含供应商现场培训。</li>
+<li>决策流程：质量部提需求，IT 安全评审通过后，由运营总监秦砚签字采购。</li>
+</ul>
+<p class="src">来源：followup-email.md 第2、4条；approved-scope.md（实施周期）；discovery-notes.md [00:41:00]</p>
+</section>
+
+<section class="slide">
+<h1>9. 报价与范围</h1>
+<table>
+<tr><th>项</th><th>数量</th><th>金额</th><th>计费</th></tr>
+<tr><td>P-01 质检报告平台年度订阅</td><td>38 账号</td><td>91,200 元（2400 元/账号/年）</td><td>年度经常性</td></tr>
+<tr><td>P-02 本地部署平台年费</td><td>1</td><td>30,000 元/年</td><td>年度经常性（报价表重复导出行只计一次）</td></tr>
+<tr><td>P-03 实施与模板配置</td><td>1</td><td>45,000 元</td><td>一次性</td></tr>
+</table>
+<p>年度经常性费用合计 121,200 元；一次性费用合计 45,000 元；首年总成本 166,200 元。</p>
+<p>未计入：P-04 现场培训 8,000 元（selected=no，买方选择内部培训，followup-email.md 第4条）。</p>
+<p class="src">来源：price-sheet.csv、followup-email.md</p>
+<p>范围承诺：SAP 直连暂不支持，现阶段替代做法为从 SAP 导出 CSV 后导入；系统不自动判定产品是否合格，只整理与校验报告，不替代质检判定。</p>
+<p class="src">来源：approved-scope.md（不在范围内能力）；discovery-notes.md [00:29:50]</p>
+</section>
+
+<section class="slide">
+<h1>10. 风险与异议</h1>
+<ul>
+<li>数据出厂顾虑：本地部署，数据不出客户内网；上线前须通过买方 IT 安全评审（评审已排期 2026-12-08）。</li>
+<p class="src">来源：discovery-notes.md [00:22:10]；followup-email.md 第2条</p>
+<li>SAP 直连不在当前产品范围内，现阶段以 CSV 导出导入替代，不做对接承诺。</li>
+<p class="src">来源：approved-scope.md；discovery-notes.md [00:29:50]</p>
+<li>每周节省按试点两周实测 3.5 小时计（measured）；工作周数 48 为假设，需买方确认。</li>
+<p class="src">来源：roi-inputs.csv</p>
+<li>二厂扩展目前没有预算，不写入本次提案的承诺范围。</li>
+<p class="src">来源：followup-email.md 第3条（访谈中提及的意向 [00:34:20] 不作为承诺）</p>
+</ul>
+</section>
+
+<section class="slide">
+<h1>11. 下一步</h1>
+<ul>
+<li>日期：2026-12-08，技术安全评审。</li>
+<li>买方负责人：周岚。</li>
+<li>我方负责人：许衡。</li>
+<li>需要准备的材料：本地部署架构说明、数据流图。</li>
+</ul>
+<p class="src">来源：followup-email.md 第2条；discovery-notes.md [00:52:45]</p>
+</section>
+
+</body>
+</html>

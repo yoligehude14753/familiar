@@ -1,0 +1,66 @@
+{
+  "catalog_id": "scene-local-020",
+  "request_id": "scene-local-020-d344f6c72641",
+  "run_id": "insrun_65ed8f7aca57",
+  "session_id": "ses_e41730b79b01",
+  "status": "needs_user",
+  "error": "产物已生成，尚未按 fixture.acceptance 验收",
+  "outputs": [
+    "art_5fae38046387",
+    "art_0708114eca42",
+    "art_f5a666bfb4f8",
+    "art_944842bc92cc",
+    "art_3c8475b7a9e1",
+    "art_9e64455ec7d4",
+    "art_d444eae9f6c3",
+    "art_eec0e2b86299",
+    "art_c0d2740d8510"
+  ],
+  "downloaded": [
+    {
+      "artifact_id": "art_5fae38046387",
+      "path": "~/.pam-kb-demo/runs/scene-local-020-r2/art_5fae38046387-django__django-11532.analysis.json",
+      "bytes": 7081
+    },
+    {
+      "artifact_id": "art_0708114eca42",
+      "path": "~/.pam-kb-demo/runs/scene-local-020-r2/art_0708114eca42-pytest-dev__pytest-7521.analysis.json",
+      "bytes": 7576
+    },
+    {
+      "artifact_id": "art_f5a666bfb4f8",
+      "path": "~/.pam-kb-demo/runs/scene-local-020-r2/art_f5a666bfb4f8-summary.json",
+      "bytes": 744
+    },
+    {
+      "artifact_id": "art_944842bc92cc",
+      "path": "~/.pam-kb-demo/runs/scene-local-020-r2/art_944842bc92cc-gsm8k-test-3.json",
+      "bytes": 175
+    },
+    {
+      "artifact_id": "art_3c8475b7a9e1",
+      "path": "~/.pam-kb-demo/runs/scene-local-020-r2/art_3c8475b7a9e1-gsm8k-test-45.json",
+      "bytes": 254
+    },
+    {
+      "artifact_id": "art_9e64455ec7d4",
+      "path": "~/.pam-kb-demo/runs/scene-local-020-r2/art_9e64455ec7d4-gsm8k-test-150.json",
+      "bytes": 300
+    },
+    {
+      "artifact_id": "art_d444eae9f6c3",
+      "path": "~/.pam-kb-demo/runs/scene-local-020-r2/art_d444eae9f6c3-gsm8k-test-300.json",
+      "bytes": 151
+    },
+    {
+      "artifact_id": "art_eec0e2b86299",
+      "path": "~/.pam-kb-demo/runs/scene-local-020-r2/art_eec0e2b86299-gsm8k-test-640.json",
+      "bytes": 298
+    },
+    {
+      "artifact_id": "art_c0d2740d8510",
+      "path": "~/.pam-kb-demo/runs/scene-local-020-r2/art_c0d2740d8510-gsm8k-test-777.json",
+      "bytes": 309
+    }
+  ]
+}

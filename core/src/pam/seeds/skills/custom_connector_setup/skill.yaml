@@ -1,0 +1,11 @@
+name: custom_connector_setup
+title: 自建连接器
+description: 用户要连一个还没有连接器的服务、接一个 API 时用，讲先找现成的、查官方文档、让他自己填凭据、先只读验证再存成连接器。
+category: Learning and customization
+include_in_prompt: false
+builtin: true
+# 技能页给用户看的文案（memory-ui；第一人称，agent 不读）
+ui_title_zh: 接入新服务
+ui_title_en: Connecting a new service
+ui_summary_zh: 你想让我用一个还没接上的服务时，我会查清它的接口，帮你接好，先试读一次再用。
+ui_summary_en: When you want me to use a service I'm not connected to yet, I look up its API, set it up with you and test a read first.

@@ -1,0 +1,17 @@
+id: caldav_calendar
+title: 日历
+title_en: Calendar
+summary: 让 Familiar 查看和整理你的日历，支持 iCloud、Fastmail、Nextcloud 等日历服务：查日程、建日程、改时间、设提醒。
+summary_en: "Lets Familiar see and manage your calendars on iCloud, Fastmail, Nextcloud and similar services: find, create and change events and set reminders."
+icon: calendar
+order: 20
+config_keys: [url, username, password_file]
+description: 用户的 CalDAV 日历（iCloud、Fastmail、Nextcloud 等）：按日期查日程、新建、修改、删除、设提醒。用 calendar 工具（source=caldav）。
+aliases: [日历, 日程, calendar, caldav, icloud calendar, 行程安排]
+read_commands: [status, calendars, events]
+include_in_prompt: true
+require_auth: true
+builtin: true
+module: accounts
+setup: 在运行 Familiar 的那台电脑上打开 {config_path}，在 [caldav_calendar] 一节填好日历地址、账号和密码文件（密码写进单独的文件，权限 600），保存后这里会显示已连接。
+setup_en: On the computer running Familiar, open {config_path} and fill in the [caldav_calendar] section (calendar URL, username and password file; keep the password in its own file with mode 600). Once saved, this page shows it as connected.

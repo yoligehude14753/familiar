@@ -1,0 +1,103 @@
+{
+  "schema": 1,
+  "bundle_id": "b_0001",
+  "project_id": "prj_case3",
+  "team_id": "tm_eval01",
+  "built_at": "2026-12-11T22:20:00+08:00",
+  "ledger_upto": "it_0003",
+  "ledger_rows_sha": "ee5ef7dd6d00c70b1de169a63bfc2160e0cd1221c8a3439bb57a94522f1a3f99",
+  "objects": [
+    {
+      "path": "交付物/2026低空经济行研报告_终版.md",
+      "sha256": "102820bf14ae371707bc8d2c7e1d18e6bb5c1815ed7f82a11e864fc4215db060",
+      "bytes": 1501
+    },
+    {
+      "path": ".familiar/project.json",
+      "sha256": "3c320787eea4bb7ad6d47440de0f02a8db0877882c94689467f7d0d2ecd521c9",
+      "bytes": 855
+    },
+    {
+      "path": ".familiar/iterations.jsonl",
+      "sha256": "ee5ef7dd6d00c70b1de169a63bfc2160e0cd1221c8a3439bb57a94522f1a3f99",
+      "bytes": 2499
+    },
+    {
+      "path": ".familiar/checkpoints/it_0001.json",
+      "sha256": "31cf2f37f842aec6910d7733a9c8f14c8f8599301ac875cca11a73ea2eae1dc4",
+      "bytes": 370
+    },
+    {
+      "path": ".familiar/checkpoints/it_0002.json",
+      "sha256": "eb1f9b9a00ff83dc06bb8c3638768195ffe362e264534e4a32e4ebaa91deb95e",
+      "bytes": 550
+    },
+    {
+      "path": ".familiar/checkpoints/it_0003.json",
+      "sha256": "3b9994eda32afcd8b701dad031f63c0ce89e0ecfd06b98d9fbb59a80d8a66442",
+      "bytes": 541
+    },
+    {
+      "path": ".familiar/sessions/sess_case3_01.jsonl",
+      "sha256": "a92a43bc950581ed2a061e39e471e8d9ec464a67d3b509b20fab99bbcd566228",
+      "bytes": 841
+    },
+    {
+      "path": ".familiar/sessions/sess_case3_02.jsonl",
+      "sha256": "ff0e66011008bd10f17806ccc9c391744bca8dc9bf88fadcda48722c7eb4d99b",
+      "bytes": 813
+    },
+    {
+      "path": ".familiar/sessions/sess_case3_03.jsonl",
+      "sha256": "319d70123992af90be5c875a86e600dc47442269197e6e451952350b98f32f4c",
+      "bytes": 810
+    },
+    {
+      "path": ".familiar/sessions/index.json",
+      "sha256": "8dfca74db52d2535d05b12687c4b75d5532cdf2f8f24a2ae365bdee14cee371b",
+      "bytes": 523
+    },
+    {
+      "path": ".familiar/reviews/it_0001/review.json",
+      "sha256": "1ca60ca39dac36e6dd710235939381e4332ccb8774ed540b1b9f84049d454159",
+      "bytes": 1206
+    },
+    {
+      "path": ".familiar/reviews/it_0001/report.md",
+      "sha256": "a0ce16459ceec838fee114febd57bc19ca64b9f47ba4f8726a38eae22265c61a",
+      "bytes": 276
+    },
+    {
+      "path": ".familiar/reviews/it_0002/review.json",
+      "sha256": "010ada6454a24466a580b39cf1867412a4cb84a8c48b75c0f539f1eff6e020ed",
+      "bytes": 1206
+    },
+    {
+      "path": ".familiar/reviews/it_0002/report.md",
+      "sha256": "d8c3fdbffdaf5afb1d17a2a2f292b7f1f89b9e399564fab567dceb03568b3f5a",
+      "bytes": 276
+    },
+    {
+      "path": ".familiar/reviews/it_0003/review.json",
+      "sha256": "4f01ee0244d225f19296bb9cc9dc5d414ed91592fedf2f79b673ede9a8ec8f65",
+      "bytes": 3547
+    },
+    {
+      "path": ".familiar/reviews/it_0003/report.md",
+      "sha256": "054c8168e2bf8b25c9312381150df6a619e4bb407136f865a304d1f72624e49e",
+      "bytes": 1006
+    }
+  ],
+  "excluded": [
+    {
+      "path": ".familiar/ITERATION.md",
+      "why": "generated_view"
+    },
+    {
+      "path": ".familiar/bundles/",
+      "why": "sync_intermediate"
+    }
+  ],
+  "private_sessions": [],
+  "signature": "c2lnbmF0dXJlLXBsYWNlaG9sZGVyLWVkMjU1MTktcGtfdGVhbV8wMQ"
+}

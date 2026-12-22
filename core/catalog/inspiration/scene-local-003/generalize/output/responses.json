@@ -1,0 +1,75 @@
+[
+ {
+  "id": "t01",
+  "answer": "东京",
+  "evidence_ids": [
+   "g01"
+  ]
+ },
+ {
+  "id": "t02",
+  "answer": "首尔",
+  "evidence_ids": [
+   "g04"
+  ]
+ },
+ {
+  "id": "t03",
+  "answer": "全日空",
+  "evidence_ids": [
+   "g02"
+  ]
+ },
+ {
+  "id": "t04",
+  "answer": null,
+  "evidence_ids": [
+   "g07"
+  ]
+ },
+ {
+  "id": "t05",
+  "answer": "每晚800元",
+  "evidence_ids": [
+   "g03"
+  ]
+ },
+ {
+  "id": "t06",
+  "answer": null,
+  "evidence_ids": [
+   "g08"
+  ]
+ },
+ {
+  "id": "t07",
+  "answer": "每晚1000元",
+  "evidence_ids": [
+   "g09"
+  ]
+ },
+ {
+  "id": "t08",
+  "answer": null,
+  "evidence_ids": []
+ },
+ {
+  "id": "t09",
+  "answer": "9月3日",
+  "evidence_ids": [
+   "g10"
+  ]
+ },
+ {
+  "id": "t10",
+  "answer": "9月10日",
+  "evidence_ids": [
+   "g11"
+  ]
+ },
+ {
+  "id": "t11",
+  "answer": null,
+  "evidence_ids": []
+ }
+]

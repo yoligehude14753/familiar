@@ -1,0 +1,270 @@
+{
+  "schema_version": 1,
+  "summary": {
+    "samples_total": 4,
+    "samples_failed": 0,
+    "fields_total": 22,
+    "fields_pass": 22,
+    "fields_fail": 0,
+    "fields_unknown": 0,
+    "fields_execution_failed": 0,
+    "scored_denominator": 22,
+    "accuracy": 1.0,
+    "all_fields_pass_rate": 1.0
+  },
+  "fields": [
+    {
+      "sample_id": "eiffel",
+      "field": "base_side",
+      "status": "pass",
+      "reason": "matched",
+      "citations": [
+        {
+          "start": 1113,
+          "end": 1155
+        }
+      ]
+    },
+    {
+      "sample_id": "eiffel",
+      "field": "city",
+      "status": "pass",
+      "reason": "matched",
+      "citations": [
+        {
+          "start": 88,
+          "end": 118
+        }
+      ]
+    },
+    {
+      "sample_id": "eiffel",
+      "field": "elevator_count",
+      "status": "pass",
+      "reason": "correct_abstention",
+      "citations": []
+    },
+    {
+      "sample_id": "eiffel",
+      "field": "engineer",
+      "status": "pass",
+      "reason": "matched",
+      "citations": [
+        {
+          "start": 126,
+          "end": 165
+        }
+      ]
+    },
+    {
+      "sample_id": "eiffel",
+      "field": "height",
+      "status": "pass",
+      "reason": "matched",
+      "citations": [
+        {
+          "start": 968,
+          "end": 1007
+        }
+      ]
+    },
+    {
+      "sample_id": "eiffel",
+      "field": "top_platform_height",
+      "status": "pass",
+      "reason": "matched",
+      "citations": [
+        {
+          "start": 1850,
+          "end": 1915
+        }
+      ]
+    },
+    {
+      "sample_id": "burj",
+      "field": "city",
+      "status": "pass",
+      "reason": "matched",
+      "citations": [
+        {
+          "start": 77,
+          "end": 127
+        }
+      ]
+    },
+    {
+      "sample_id": "burj",
+      "field": "designer",
+      "status": "pass",
+      "reason": "matched",
+      "citations": [
+        {
+          "start": 129,
+          "end": 167
+        }
+      ]
+    },
+    {
+      "sample_id": "burj",
+      "field": "elevator_count",
+      "status": "pass",
+      "reason": "matched",
+      "citations": [
+        {
+          "start": 2019,
+          "end": 2069
+        }
+      ]
+    },
+    {
+      "sample_id": "burj",
+      "field": "roof_height",
+      "status": "pass",
+      "reason": "matched",
+      "citations": [
+        {
+          "start": 347,
+          "end": 366
+        }
+      ]
+    },
+    {
+      "sample_id": "burj",
+      "field": "spire_height",
+      "status": "pass",
+      "reason": "matched",
+      "citations": [
+        {
+          "start": 320,
+          "end": 345
+        }
+      ]
+    },
+    {
+      "sample_id": "burj",
+      "field": "total_height",
+      "status": "pass",
+      "reason": "matched",
+      "citations": [
+        {
+          "start": 206,
+          "end": 246
+        }
+      ]
+    },
+    {
+      "sample_id": "pisa",
+      "field": "architect",
+      "status": "pass",
+      "reason": "correct_abstention",
+      "citations": []
+    },
+    {
+      "sample_id": "pisa",
+      "field": "height_high_side",
+      "status": "pass",
+      "reason": "matched",
+      "citations": [
+        {
+          "start": 706,
+          "end": 745
+        }
+      ]
+    },
+    {
+      "sample_id": "pisa",
+      "field": "height_low_side",
+      "status": "pass",
+      "reason": "matched",
+      "citations": [
+        {
+          "start": 610,
+          "end": 669
+        }
+      ]
+    },
+    {
+      "sample_id": "pisa",
+      "field": "tilt_1990",
+      "status": "pass",
+      "reason": "matched",
+      "citations": [
+        {
+          "start": 1181,
+          "end": 1222
+        }
+      ]
+    },
+    {
+      "sample_id": "pisa",
+      "field": "tilt_after_2001",
+      "status": "pass",
+      "reason": "matched",
+      "citations": [
+        {
+          "start": 1293,
+          "end": 1331
+        }
+      ]
+    },
+    {
+      "sample_id": "pisa",
+      "field": "wall_width_base",
+      "status": "pass",
+      "reason": "matched",
+      "citations": [
+        {
+          "start": 747,
+          "end": 803
+        }
+      ]
+    },
+    {
+      "sample_id": "baikal",
+      "field": "country",
+      "status": "pass",
+      "reason": "matched",
+      "citations": [
+        {
+          "start": 68,
+          "end": 104
+        }
+      ]
+    },
+    {
+      "sample_id": "baikal",
+      "field": "elevator_count",
+      "status": "pass",
+      "reason": "correct_abstention",
+      "citations": []
+    },
+    {
+      "sample_id": "baikal",
+      "field": "summer_max_temperature",
+      "status": "pass",
+      "reason": "matched",
+      "citations": [
+        {
+          "start": 1213,
+          "end": 1244
+        }
+      ]
+    },
+    {
+      "sample_id": "baikal",
+      "field": "unesco_year",
+      "status": "pass",
+      "reason": "matched",
+      "citations": [
+        {
+          "start": 1425,
+          "end": 1477
+        }
+      ]
+    }
+  ],
+  "limits": [
+    "Literal grounding plus independent gold comparison, not semantic entailment.",
+    "No model calls, public-fixture validation, or Familiar run is performed."
+  ]
+}

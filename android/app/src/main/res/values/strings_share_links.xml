@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 产物转发与分享管理（T-144，ui/ArtifactShare.kt）：转发给只读链接、已分享 · 停止分享、数据控制「分享出去的链接」、托管网页换地址 -->
+<resources>
+    <string name="shl_forward">转发</string>
+    <string name="shl_forward_failed">没能生成链接，稍后再试</string>
+    <string name="shl_shared_stop">已分享 · 停止分享</string>
+    <string name="shl_stop">停止分享</string>
+    <string name="shl_stopped">已停止分享，之前发出去的链接打不开了</string>
+    <string name="shl_stop_failed">没能停止分享，稍后再试</string>
+    <string name="shl_title">分享出去的链接</string>
+    <string name="shl_row_fmt">%1$s 转发 · 拿到链接的人不用登录就能看</string>
+    <string name="shl_empty">还没有分享出去的链接。在产物菜单里点「转发」，生成的只读链接会列在这里，随时可以停止分享。</string>
+    <string name="shl_load_failed">没加载出来，稍后再试</string>
+    <string name="shl_rekey">换地址</string>
+    <string name="shl_rekeyed">已换成新地址，旧地址打不开了，转发出去的只读链接不受影响</string>
+    <string name="shl_rekey_failed">没能换地址，稍后再试</string>
+</resources>

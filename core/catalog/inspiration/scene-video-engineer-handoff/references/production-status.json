@@ -1,0 +1,25 @@
+{
+  "package": "ready",
+  "execution": "local_regression_passed",
+  "generalization": "partial",
+  "familiar_run": "blocked_no_familiar_run_recorded",
+  "recording": "blocked_no_familiar_run",
+  "checks": {
+    "tracker_written": false,
+    "receipt_read_back": false,
+    "public_fixture": true,
+    "waveforms_regenerated": true,
+    "unit_tests": "passed",
+    "skills_validator": "passed"
+  },
+  "evidence": {
+    "run_record": "references/local-run/run-record.json",
+    "handoff_index": "references/local-run/handoff-index.json"
+  },
+  "blockers": [
+    "No Familiar run id or recording exists, the coordinator must run the demo and record it.",
+    "No issue tracker connector exists, receipt_status stays not_sent.",
+    "Only the upstream injected bugs are covered, not field bugs."
+  ],
+  "last_updated": "2026-11-04"
+}

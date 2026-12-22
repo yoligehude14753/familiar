@@ -1,0 +1,36 @@
+metric,fiscal_year,value,unit,formula,source_accn
+revenue,FY2021,16.7,USD B,value_usd/1e9,0001045810-23-000017
+revenue,FY2022,26.9,USD B,value_usd/1e9,0001045810-24-000029
+revenue,FY2023,27.0,USD B,value_usd/1e9,0001045810-25-000023
+revenue,FY2024,60.9,USD B,value_usd/1e9,0001045810-26-000021
+revenue,FY2025,130.5,USD B,value_usd/1e9,0001045810-26-000021
+revenue,FY2026,215.9,USD B,value_usd/1e9,0001045810-26-000021
+gross_profit,FY2021,10.4,USD B,value_usd/1e9,0001045810-23-000017
+gross_profit,FY2022,17.5,USD B,value_usd/1e9,0001045810-24-000029
+gross_profit,FY2023,15.4,USD B,value_usd/1e9,0001045810-25-000023
+gross_profit,FY2024,44.3,USD B,value_usd/1e9,0001045810-26-000021
+gross_profit,FY2025,97.9,USD B,value_usd/1e9,0001045810-26-000021
+gross_profit,FY2026,153.5,USD B,value_usd/1e9,0001045810-26-000021
+operating_income,FY2021,4.5,USD B,value_usd/1e9,0001045810-23-000017
+operating_income,FY2022,10.0,USD B,value_usd/1e9,0001045810-24-000029
+operating_income,FY2023,4.2,USD B,value_usd/1e9,0001045810-25-000023
+operating_income,FY2024,33.0,USD B,value_usd/1e9,0001045810-26-000021
+operating_income,FY2025,81.5,USD B,value_usd/1e9,0001045810-26-000021
+operating_income,FY2026,130.4,USD B,value_usd/1e9,0001045810-26-000021
+net_income,FY2021,4.3,USD B,value_usd/1e9,0001045810-23-000017
+net_income,FY2022,9.8,USD B,value_usd/1e9,0001045810-24-000029
+net_income,FY2023,4.4,USD B,value_usd/1e9,0001045810-25-000023
+net_income,FY2024,29.8,USD B,value_usd/1e9,0001045810-26-000021
+net_income,FY2025,72.9,USD B,value_usd/1e9,0001045810-26-000021
+net_income,FY2026,120.1,USD B,value_usd/1e9,0001045810-26-000021
+rd_expense,FY2021,3.9,USD B,value_usd/1e9,0001045810-23-000017
+rd_expense,FY2022,5.3,USD B,value_usd/1e9,0001045810-24-000029
+rd_expense,FY2023,7.3,USD B,value_usd/1e9,0001045810-25-000023
+rd_expense,FY2024,8.7,USD B,value_usd/1e9,0001045810-26-000021
+rd_expense,FY2025,12.9,USD B,value_usd/1e9,0001045810-26-000021
+rd_expense,FY2026,18.5,USD B,value_usd/1e9,0001045810-26-000021
+gross_margin,FY2026,71.1,%,gross_profit/revenue,0001045810-26-000021
+operating_margin,FY2026,60.4,%,operating_income/revenue,0001045810-26-000021
+net_margin,FY2026,55.6,%,net_income/revenue,0001045810-26-000021
+revenue_yoy,FY2026,65.5,%,FY2026/FY2025-1,0001045810-26-000021
+revenue_cagr_5y,FY2026,66.9,%,(FY2026/FY2021)^(1/5)-1,0001045810-26-000021

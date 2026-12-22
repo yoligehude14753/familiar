@@ -1,0 +1,40 @@
+{
+  "package": {
+    "status": "ready",
+    "checks": [
+      "catalog fixture wired to public files",
+      "source build.py vendored as scripts/source_build.py",
+      "adapter tests cover plan, rejection and stream-copy cut"
+    ]
+  },
+  "execution": {
+    "status": "local_run_verified",
+    "actual_output": "references/local-run/run.json: clip-01 6.858-13.798s (6.940s) matched the independent PAD calculation, clip SRT offsets matched.",
+    "blockers": []
+  },
+  "generalization": {
+    "status": "partial",
+    "evidence": "one fixture window, one selected clip",
+    "blockers": [
+      "semantic selection still relies on the caller's cue ranges"
+    ]
+  },
+  "familiar_run": {
+    "status": "blocked",
+    "run_id": null,
+    "blockers": [
+      "no Familiar run recorded by the coordinator"
+    ]
+  },
+  "recording": {
+    "status": "blocked",
+    "media": null,
+    "blockers": [
+      "no actual Familiar run recording"
+    ]
+  },
+  "remaining_blockers": [
+    "familiar_run_pending",
+    "--render mode (vertical re-encode with drawtext) needs an ffmpeg build with drawtext such as ffmpeg-full and was not run here"
+  ]
+}

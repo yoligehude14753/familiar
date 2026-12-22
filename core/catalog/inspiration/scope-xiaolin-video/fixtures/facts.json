@@ -1,0 +1,89 @@
+{
+  "topic": "硅谷银行 2023 年 3 月倒闭",
+  "as_of": "2026-11-04",
+  "sources": [
+    {
+      "id": "fdic-pr23016",
+      "url": "https://www.fdic.gov/news/press-releases/2023/pr23016.html",
+      "publisher": "FDIC",
+      "published": "2023-03-10",
+      "page_last_updated": "2023-03-12",
+      "retrieved": "2026-11-04",
+      "sha256": "5589a0f308cc01a3379e98ff5a2fe69d5459db7d2e7d3623defa54131105db65",
+      "license": "US federal government work, public domain (17 U.S.C. 105)"
+    },
+    {
+      "id": "fed-20230312a",
+      "url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20230312a.htm",
+      "publisher": "Federal Reserve Board",
+      "published": "2023-03-12",
+      "retrieved": "2026-11-04",
+      "sha256": "ff2c4f2105f623b33ceded6b67d002c08b112373fd7869d65ab3a949c85fac74",
+      "license": "US federal government work, public domain (17 U.S.C. 105)"
+    },
+    {
+      "id": "fed-20230428a",
+      "url": "https://www.federalreserve.gov/newsevents/pressreleases/bcreg20230428a.htm",
+      "publisher": "Federal Reserve Board",
+      "published": "2023-04-28",
+      "retrieved": "2026-11-04",
+      "sha256": "8797bcda9f11e22e7655b40993f033031c3934e5ecaa809d02b64e792a6e93f5",
+      "license": "US federal government work, public domain (17 U.S.C. 105)"
+    }
+  ],
+  "facts": [
+    {
+      "id": "f1",
+      "claim": "2023年3月10日硅谷银行被加州金融保护与创新部关闭, FDIC 任接管人",
+      "source": "fdic-pr23016",
+      "quote": "Silicon Valley Bank, Santa Clara, California, was closed today by the California Department of Financial Protection and Innovation, which appointed the Federal Deposit Insurance Corporation",
+      "date": "2023-03-10"
+    },
+    {
+      "id": "f2",
+      "claim": "截至2022年12月31日, 总资产约2090亿美元",
+      "value": 209.0,
+      "unit": "十亿美元",
+      "source": "fdic-pr23016",
+      "quote": "As of December 31, 2022, Silicon Valley Bank had approximately $209.0 billion in total assets and about $175.4 billion in total deposits. At the time",
+      "date": "2022-12-31"
+    },
+    {
+      "id": "f3",
+      "claim": "截至2022年12月31日, 总存款约1754亿美元",
+      "value": 175.4,
+      "unit": "十亿美元",
+      "source": "fdic-pr23016",
+      "quote": "As of December 31, 2022, Silicon Valley Bank had approximately $209.0 billion in total assets and about $175.4 billion in total deposits. At the time",
+      "date": "2022-12-31"
+    },
+    {
+      "id": "f4",
+      "claim": "受保存款最晚3月13日周一上午可全额取用",
+      "source": "fdic-pr23016",
+      "quote": "All insured depositors will have full access to their insured deposits no later than Monday morning, March 13,",
+      "date": "2023-03-13"
+    },
+    {
+      "id": "f5",
+      "claim": "2023年3月12日, 监管宣布对硅谷银行和签名银行的存款人全额保护, 包括超出保险上限的部分",
+      "source": "fed-20230312a",
+      "quote": "approved actions to enable the FDIC to complete its resolutions of Silicon Valley Bank and Signature Bank in a manner that fully protects all depositors, both insured and uninsured. These actions will reduce st",
+      "date": "2023-03-12"
+    },
+    {
+      "id": "f6",
+      "claim": "美联储同日设立银行定期融资计划 BTFP, 提供最长一年的贷款",
+      "source": "fed-20230312a",
+      "quote": "Bank Term Funding Program (BTFP), offering loans of up to one year in length to banks, savings associations, credit unio",
+      "date": "2023-03-12"
+    },
+    {
+      "id": "f7",
+      "claim": "2023年4月28日, 美联储发布由副主席巴尔主导的硅谷银行监管复盘",
+      "source": "fed-20230428a",
+      "quote": "Federal Reserve Board announces the results from the review of the supervision and regulation of Silicon Valley Bank, led by Vice Chair for Supervision Barr Skip to main",
+      "date": "2023-04-28"
+    }
+  ]
+}

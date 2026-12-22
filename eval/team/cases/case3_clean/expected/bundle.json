@@ -1,0 +1,118 @@
+{
+  "schema": 1,
+  "bundle_id": "b_0001",
+  "project_id": "prj_case3c",
+  "team_id": "tm_eval01",
+  "built_at": "2026-12-11T22:20:00+08:00",
+  "ledger_upto": "it_0003",
+  "ledger_rows_sha": "70d54853709c7ab573ba08f90814ee71b79b4f72bf32d4959790824882f25514",
+  "objects": [
+    {
+      "path": "底稿/规模测算_2026.csv",
+      "sha256": "73bcb5646fc33ec8690e0beeb29815bc6d084aa806de3097be4f41d50b334c2a",
+      "bytes": 320
+    },
+    {
+      "path": "底稿/政策汇编_2025_2026.md",
+      "sha256": "32e537f1fe0cd83cdffffcdb7e7650764efe79b930c0f2b6ee4740593d74319a",
+      "bytes": 337
+    },
+    {
+      "path": "底稿/竞品份额_2026.csv",
+      "sha256": "a966b1ee6160ef2667f4d08c09d544410f966a681ad61406a3d8f07a159c05cc",
+      "bytes": 72
+    },
+    {
+      "path": "交付物/2026低空经济行研报告_终版.md",
+      "sha256": "102820bf14ae371707bc8d2c7e1d18e6bb5c1815ed7f82a11e864fc4215db060",
+      "bytes": 1501
+    },
+    {
+      "path": ".familiar/project.json",
+      "sha256": "7a8d149158a3841439f845dedf1449c3add3b9d4e1fb397f9475474e60fcf174",
+      "bytes": 863
+    },
+    {
+      "path": ".familiar/iterations.jsonl",
+      "sha256": "70d54853709c7ab573ba08f90814ee71b79b4f72bf32d4959790824882f25514",
+      "bytes": 2956
+    },
+    {
+      "path": ".familiar/checkpoints/it_0001.json",
+      "sha256": "d8c5df2a43a1def25c80564eccd91587b03d07fb7aa7dfbc29de54ab4f464f1b",
+      "bytes": 942
+    },
+    {
+      "path": ".familiar/checkpoints/it_0002.json",
+      "sha256": "eb1f9b9a00ff83dc06bb8c3638768195ffe362e264534e4a32e4ebaa91deb95e",
+      "bytes": 550
+    },
+    {
+      "path": ".familiar/checkpoints/it_0003.json",
+      "sha256": "3b9994eda32afcd8b701dad031f63c0ce89e0ecfd06b98d9fbb59a80d8a66442",
+      "bytes": 541
+    },
+    {
+      "path": ".familiar/sessions/sess_case3_01.jsonl",
+      "sha256": "a92a43bc950581ed2a061e39e471e8d9ec464a67d3b509b20fab99bbcd566228",
+      "bytes": 841
+    },
+    {
+      "path": ".familiar/sessions/sess_case3_02.jsonl",
+      "sha256": "ff0e66011008bd10f17806ccc9c391744bca8dc9bf88fadcda48722c7eb4d99b",
+      "bytes": 813
+    },
+    {
+      "path": ".familiar/sessions/sess_case3_03.jsonl",
+      "sha256": "319d70123992af90be5c875a86e600dc47442269197e6e451952350b98f32f4c",
+      "bytes": 810
+    },
+    {
+      "path": ".familiar/sessions/index.json",
+      "sha256": "3400473c1aa423bc02bda38d0b9c191e6a8e8f0832eb4032ae1584478a10f25f",
+      "bytes": 524
+    },
+    {
+      "path": ".familiar/reviews/it_0001/review.json",
+      "sha256": "89bcb994d935d35b0a6035af197a467b54d545f08f6b55bb7149460d53001ffb",
+      "bytes": 524
+    },
+    {
+      "path": ".familiar/reviews/it_0001/report.md",
+      "sha256": "b835c89498e3552bdd955fb9267ca152ab82ff6b1bfc9ee07f50db647865ba8b",
+      "bytes": 207
+    },
+    {
+      "path": ".familiar/reviews/it_0002/review.json",
+      "sha256": "ee0c18c08be92d020d5dd4daa2fd627cbe54af053932154f8af9eb1d314f5b3f",
+      "bytes": 524
+    },
+    {
+      "path": ".familiar/reviews/it_0002/report.md",
+      "sha256": "c54958409e9bfeee5c0d1d999a5a6ae8f0212e0f3c5c3b111c39bd862f62dbd9",
+      "bytes": 207
+    },
+    {
+      "path": ".familiar/reviews/it_0003/review.json",
+      "sha256": "52935d57289ae7ec914c848b637ef8b121305a899e7f0a0d33aa4c8d32f0484c",
+      "bytes": 604
+    },
+    {
+      "path": ".familiar/reviews/it_0003/report.md",
+      "sha256": "0c57e11a281952e53c87b39381f07ee4d3669648253f37d4d7ce8bc81f4db4ce",
+      "bytes": 207
+    }
+  ],
+  "excluded": [
+    {
+      "path": ".familiar/ITERATION.md",
+      "why": "generated_view"
+    },
+    {
+      "path": ".familiar/bundles/",
+      "why": "sync_intermediate"
+    }
+  ],
+  "private_sessions": [],
+  "signature": "c2lnbmF0dXJlLXBsYWNlaG9sZGVyLWVkMjU1MTktcGtfdGVhbV8wMQ"
+}

@@ -1,0 +1,58 @@
+{
+ "schema_version": 1,
+ "entry": {
+  "id": "a-222",
+  "version": "1.0.0",
+  "name": "产品需求文档助手",
+  "summary": "可编辑PRD或技术文档，标明依据和待定需求",
+  "market_category": "知识工作",
+  "tags": [
+   "写作与内容"
+  ],
+  "icon": "book-open",
+  "skill_ref": "product_requirements_document",
+  "source": [
+   {
+    "url": "references/historical-sources.json",
+    "license": "unknown"
+   }
+  ],
+  "publish_state": "showcase"
+ },
+ "prerequisites": [
+  {
+   "id": "task_materials",
+   "type": "material",
+   "required": true,
+   "description": "纪要、数据、业务目标和需求事实",
+   "accepts": [],
+   "setup": "提供本项工作需要的已授权原始材料；文件格式与最少内容见 references/work-contract.md"
+  },
+  {
+   "id": "familiar_agent",
+   "type": "runtime",
+   "required": true,
+   "description": "Familiar 现有Agent执行与文件读写能力；未在当前 Familiar 端验证。依赖说明：材料读取；结构化写作；文档或HTML生成和渲染",
+   "command": "pam",
+   "setup": "使用集成本灵感库的Core版本；执行通过本包SKILL.md，不直接安装或执行包脚本。"
+  }
+ ],
+ "fixture": null,
+ "media": {
+  "gif": "media/demo.gif",
+  "poster": "media/poster.png",
+  "icon": "media/icon.gif",
+  "source_video": "media/demo.mp4",
+  "run_id": null,
+  "recorded_at": "2026-11-03T04:39:24+00:00",
+  "recording_kind": "illustrative",
+  "public": true
+ },
+ "evidence": {
+  "run_id": null,
+  "verified": false,
+  "license_verified": false,
+  "acceptance_result": "blocked：尚未完成本版本 Familiar 实际运行、第二套材料泛化、来源与资产公开许可核查及对应实录。逐项具体缺项及已执行轻量检查见 references/authoring-evidence.json 与独立复核记录。",
+  "authoring_record": "references/authoring-evidence.json"
+ }
+}

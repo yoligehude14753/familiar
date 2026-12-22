@@ -1,0 +1,21 @@
+// 懒加载页面组件：减少初始包大小，按需加载
+import { lazy } from 'react'
+
+export const Feed = lazy(() => import('./Feed').then(m => ({ default: m.Feed })))
+export const Ideas = lazy(() => import('./Ideas').then(m => ({ default: m.Ideas })))
+export const Inspiration = lazy(() => import('./Inspiration').then(m => ({ default: m.Inspiration })))
+export const Goals = lazy(() => import('./Goals').then(m => ({ default: m.Goals })))
+export const GoalDetail = lazy(() => import('./GoalDetail').then(m => ({ default: m.GoalDetail })))
+export const IdeaDetail = lazy(() => import('./IdeaDetail').then(m => ({ default: m.IdeaDetail })))
+export const Artifacts = lazy(() => import('./Artifacts').then(m => ({ default: m.Artifacts })))
+export const ArtifactView = lazy(() => import('./ArtifactView').then(m => ({ default: m.ArtifactView })))
+export const Diaries = lazy(() => import('./Diaries').then(m => ({ default: m.Diaries })))
+export const Settings = lazy(() => import('./Settings').then(m => ({ default: m.Settings })))
+export const Memory = lazy(() => import('./Memory').then(m => ({ default: m.Memory })))
+export const Search = lazy(() => import('./Search').then(m => ({ default: m.Search })))
+export const Trash = lazy(() => import('./Trash').then(m => ({ default: m.Trash })))
+export const Archived = lazy(() => import('./Archived').then(m => ({ default: m.Archived })))
+export const Browser = lazy(() => import('./Browser').then(m => ({ default: m.Browser })))
+export const Workflows = lazy(() => import('./Workflows').then(m => ({ default: m.Workflows })))
+export const NewGroup = lazy(() => import('./NewGroup').then(m => ({ default: m.NewGroup })))
+export const CommandPalette = lazy(() => import('./Search').then(m => ({ default: m.CommandPalette })))

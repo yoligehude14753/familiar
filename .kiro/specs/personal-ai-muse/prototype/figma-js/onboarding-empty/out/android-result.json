@@ -1,0 +1,46 @@
+{
+ "old": [
+  "A8 登录 + 首次引导（电池白名单、自启动）（已由 onboarding-empty 取代） 58:56"
+ ],
+ "page": "2 Android",
+ "section": "265:26756",
+ "type": "SECTION",
+ "fresh": false,
+ "pos": {
+  "x": 0,
+  "y": 75801,
+  "w": 3764,
+  "h": 3812,
+  "moved": 0
+ },
+ "bar": true,
+ "avatar": true,
+ "styles": 7,
+ "frames": {
+  "zh:disc": "android/能力告知页 302:4168",
+  "zh:ka0": "android/后台保活页 302:4206",
+  "zh:ka1": "android/后台保活页 · 通知已允许 302:4241",
+  "zh:s2": "android/主要聊天 · 正在连接 302:4275",
+  "zh:s3": "android/主要聊天 · 正在重新连接 302:4353",
+  "zh:s4": "android/主要聊天 · 没有联网 302:4431",
+  "zh:s5": "android/主要聊天 · 暂时连不上 302:4509",
+  "en:disc": "android/en/Before you start 302:4589",
+  "en:ka0": "android/en/Keep Puse running 302:4626",
+  "en:s5": "android/en/Main chat · Can't reach 302:4660",
+  "en:s4": "android/en/Main chat · Offline 302:4739"
+ },
+ "components": {
+  "zh:page": "302:4816",
+  "zh:section": "302:4822",
+  "zh:error": "302:4833",
+  "en:page": "302:4842",
+  "en:section": "302:4847",
+  "en:error": "302:4857"
+ },
+ "links": [
+  "继续 → 后台保活页",
+  "完成 → 主要聊天",
+  "立即重试 → 正在连接",
+  "Continue → Keep running"
+ ]
+}

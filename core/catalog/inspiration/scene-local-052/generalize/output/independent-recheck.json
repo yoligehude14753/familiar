@@ -1,0 +1,101 @@
+{
+  "method": "python3 -I -B scripts/check_replay.py 对 agent 产出的输入独立重算，并与附件逐字段比对",
+  "results": {
+    "main": {
+      "sources_eq": true,
+      "original_eq": true,
+      "requirements_eq": true,
+      "replay_facts": [
+        "k_drought",
+        "k_ignition",
+        "k_little_rain",
+        "k_mains_dry",
+        "k_unchecked_growth",
+        "k_waterworks",
+        "k_wind_heat",
+        "k_wood",
+        "k_wrong_place"
+      ],
+      "replay_edges": [
+        "x_rain_to_drought",
+        "x_error_to_growth",
+        "x_wind_to_ignition",
+        "x_waterworks_to_mains"
+      ],
+      "changed_vs_original": [],
+      "exit_code": 0,
+      "identical_to_artifact_report": true,
+      "passed": true,
+      "failures": [],
+      "retention": {
+        "facts": {
+          "required": 9,
+          "present": 9
+        },
+        "edges": {
+          "required": 4,
+          "present": 4
+        }
+      },
+      "size": {
+        "unit": "utf8_bytes_canonical_json",
+        "original_bytes": 8459,
+        "replay_bytes": 4110,
+        "reduction_fraction": 0.5141269653623359,
+        "used_for_consistency": false
+      }
+    },
+    "reversed": {
+      "sources_eq": true,
+      "original_eq": true,
+      "requirements_eq": true,
+      "replay_facts": [
+        "k_drought",
+        "k_ignition",
+        "k_little_rain",
+        "k_mains_dry",
+        "k_unchecked_growth",
+        "k_waterworks",
+        "k_wind_heat",
+        "k_wood",
+        "k_wrong_place"
+      ],
+      "replay_edges": [
+        "x_rain_to_drought",
+        "x_error_to_growth",
+        "x_wind_to_ignition",
+        "x_waterworks_to_mains"
+      ],
+      "changed_vs_original": [
+        "x_waterworks_to_mains"
+      ],
+      "exit_code": 1,
+      "identical_to_artifact_report": true,
+      "passed": false,
+      "failures": [
+        {
+          "code": "changed_original_record",
+          "kind": "edges",
+          "id": "x_waterworks_to_mains"
+        }
+      ],
+      "retention": {
+        "facts": {
+          "required": 9,
+          "present": 9
+        },
+        "edges": {
+          "required": 4,
+          "present": 4
+        }
+      },
+      "size": {
+        "unit": "utf8_bytes_canonical_json",
+        "original_bytes": 8459,
+        "replay_bytes": 4110,
+        "reduction_fraction": 0.5141269653623359,
+        "used_for_consistency": false
+      }
+    }
+  }
+}

@@ -1,0 +1,52 @@
+{
+  "task_sha256": "c791690729474183f4c0e82665faf8554db886525d887a04459218c14381e71f",
+  "candidates": {
+    "model_a_brighten": {
+      "output_sha256": "17123895887ef3ad9c55882990e37ba0d314653e8b884ad2182da9191af600c6",
+      "reviewer": "independent_human_reviewer",
+      "reviewed_at": "2024-11-04T13:45:00Z",
+      "dimensions": [
+        {
+          "id": "brightness_adjustment",
+          "verdict": "pass",
+          "evidence": "Right half shows approximately 20% brightness increase compared to original, creating a lighter appearance while maintaining color balance."
+        },
+        {
+          "id": "visual_quality",
+          "verdict": "pass",
+          "evidence": "No visible artifacts or banding in edited region; JPEG compression quality maintained at 95."
+        }
+      ],
+      "issues": [],
+      "evidence": {
+        "path": "review_evidence_1.json",
+        "sha256": "77404f5fb6daec6b7d86ab0033e3792bdd14ac0d7e004de21d04057db233879d"
+      }
+    },
+    "model_b_darken_saturate": {
+      "output_sha256": "26fba0b36c833c928afed779fa81c9498c641732f350796f75e3a33b42f7c114",
+      "reviewer": "independent_human_reviewer",
+      "reviewed_at": "2024-11-04T13:45:00Z",
+      "dimensions": [
+        {
+          "id": "brightness_adjustment",
+          "verdict": "fail",
+          "evidence": "Right half is darker (10% brightness reduction) which contradicts the prompt asking for brightness adjustment in the positive direction."
+        },
+        {
+          "id": "visual_quality",
+          "verdict": "pass",
+          "evidence": "No technical artifacts; image quality is maintained despite not meeting the brightness requirement."
+        }
+      ],
+      "issues": [
+        "Brightness adjustment went in wrong direction (darker instead of brighter)",
+        "Added saturation change was not requested in the prompt"
+      ],
+      "evidence": {
+        "path": "review_evidence_2.json",
+        "sha256": "bcb3bc0532a05eb9cdcb13ea2867e3595ad0796e2510b2e7e5624c8cd8aa1675"
+      }
+    }
+  }
+}

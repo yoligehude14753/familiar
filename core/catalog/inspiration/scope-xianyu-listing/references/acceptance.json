@@ -1,0 +1,7 @@
+{
+  "checks": ["One listing per request", "No unsupported product facts", "No image paths outside approved directory", "Explicit action scope and selected category/location", "Explicit confirmation before external call", "Accepted ID readback", "submission_unknown does not retry"],
+  "familiar_agent_run": "not_run",
+  "run_id": null,
+  "blockers": ["Authorized product facts and images absent", "No test account or account permission", "No CLI/MCP installation or Familiar bridge", "No real run or recording"],
+  "show": "missing"
+}

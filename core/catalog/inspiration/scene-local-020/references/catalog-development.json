@@ -1,0 +1,51 @@
+{
+  "id": "scene-local-020",
+  "name": "agent_self_report_auditor",
+  "display_name": "Agent自报核验器",
+  "status": "active_local_only",
+  "run_id": null,
+  "publish_state": "blocked",
+  "catalog_schema": "provisional_package_local_metadata_pending_core_alignment",
+  "category": "Work and knowledge",
+  "entry": {
+    "skill": "SKILL.md",
+    "descriptor": "skill.yaml",
+    "script": "scripts/verify_self_report.py",
+    "input_contract": "references/work-contract.md",
+    "acceptance_rules": "references/acceptance.md"
+  },
+  "dependencies": {
+    "runtime": "Python >= 3.10",
+    "external_packages": []
+  },
+  "method_sources": [
+    {
+      "uri": "file://~/Desktop/all/openall/projects/slopenav/docs/submissions/agentverify-2027-selfreport/main.tex",
+      "reuse": "Method concepts only: fixed artifact/self-report swap, memory-confound probe rationale, independent success signal for stopping evaluation.",
+      "source_material_copied": false,
+      "license_status": "unverified_for_reuse_or_redistribution",
+      "basis": "Source project metadata declares slopenav code Apache-2.0; no LICENSE, COPYING, or NOTICE file was found. This does not establish rights for the paper, trajectories, benchmark issues, patches, verdicts, dependencies, or third-party content."
+    }
+  ],
+  "fixture": {
+    "status": "blocked_no_public_fixture",
+    "path": null,
+    "reason": "No public, authorized, de-identified input and independently checkable expected result has been confirmed. Synthetic test inputs are generated transiently by package-local boundary tests and are not demo material."
+  },
+  "market_execution": {
+    "runner": "unavailable_core_market_runner",
+    "integrated": false,
+    "run_id": null,
+    "publish_state": "blocked"
+  },
+  "media": {
+    "gif_status": "missing",
+    "gif_path": null,
+    "recording_allowed": false,
+    "reason": "No Familiar execution on the implemented version exists. Do not create placeholder or synthetic media; record only after fixture authorization, real run, verification, and rights review."
+  },
+  "local_validation": {
+    "record": "tests/local-check.json",
+    "scope": "synthetic algorithm boundary tests only; not demo fixture, Familiar run, market integration, or public acceptance"
+  }
+}

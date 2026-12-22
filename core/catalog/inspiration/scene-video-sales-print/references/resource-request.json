@@ -1,0 +1,10 @@
+{
+  "status": "queued_as_data",
+  "request": "authorized printer/slicer interface and explicit concrete task confirmation, no device writes permitted in this batch",
+  "dispatched": false,
+  "lease": null,
+  "constraints": [
+    "Do not contact shared services, submit device jobs or claim a lease from this record",
+    "Run only after real inputs, licenses and configured interfaces are supplied"
+  ]
+}

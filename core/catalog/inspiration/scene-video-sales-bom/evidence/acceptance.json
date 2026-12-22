@@ -1,0 +1,56 @@
+{
+  "catalog_id": "scene-video-sales-bom",
+  "checked_at": "2026-11-04",
+  "status": "fixture_and_tests_ready_familiar_run_pending",
+  "run_id": null,
+  "familiar_run_verified": false,
+  "script_sha256": "a94b3ab805524239d204fc292dc7501a1d907813cefe561dacb189eefa18a2e7",
+  "business_execution": {
+    "executed": false,
+    "reason": "Fixture已就绪（复用nv-bom-list.md真实GPU BOM），验收脚本已实现，单元测试21项全通过；Familiar Core真模型demo run待执行（需前台运行18934端口无冲突）",
+    "outputs": []
+  },
+  "implemented": [
+    "min/max/eq/contains硬约束和逐项出处/单位校验",
+    "产地证据与允许产地集合",
+    "兼容性未知待测及失败阻塞",
+    "同币种/税口径/单位/时效价格比较",
+    "仅合格且更低价的逐行替换提议",
+    "Decimal逐行成本及总额复算"
+  ],
+  "validation": {
+    "skills_validate": [],
+    "test_file": "core/tests/test_inspiration_productivity_scene_video_sales_bom.py",
+    "passed": 21,
+    "test_run": "21 passed in 0.13s",
+    "unit_data": "内存算法测试：硬约束失败/缺规格/错单位/缺出处/兼容性/认证/产地阻塞/混币税口径/过期未来缺报价/NaN阻塞/合格最低价选择/空BOM重复行基准缺报价混币拒绝",
+    "coverage": [
+      "package_contract_and_skills_validate",
+      "decimal_totals_and_no_input_mutation",
+      "16项 invalid_unknown_and_incomparable_candidates_never_pass 参数化用例",
+      "cheapest_qualified_candidate_selected",
+      "4项 baseline_errors_block_calculation 用例"
+    ]
+  },
+  "fixture_ready": {
+    "id": "scene-video-sales-bom-gpu-workstation",
+    "version": "1",
+    "materials": [
+      "fixtures/demo/bom-candidates.json (转录自nv-bom-list.md BOM-1，7行原器件+候选)",
+      "fixtures/demo/materials/nv-bom-list.md (复制原文，SHA256 05b8aa67...)"
+    ],
+    "source_provenance": "复用 ~/Documents/Qoder/2026-10-28/3edb2e9e/strata-price/nv-bom-list.md 真实GPU工作站BOM，公开硬件报价（ZOL/京东/淘宝/博板堂）与GitHub Strata性能基准",
+    "acceptance_script": "scripts/accept.py 独立复算baseline 35708，检查result JSON行数/总额/eligible逻辑/blocker分类，确认report含总额/候选型号/待测状态"
+  },
+  "blockers": [
+    "Familiar Core真模型demo run未执行（demo_run.py需前台运行，端口18934需空闲）",
+    "缺实际运行录屏与GIF"
+  ],
+  "next_steps": [
+    "清空18934端口，前台运行 PW_MODULE=... .venv/bin/python scripts/inspiration_demo_run.py scene-video-sales-bom --port 18934 --timeout 1200",
+    "demo run通过后自动写入 run_id、verified=true、media 字段及 publish_state=package_ready"
+  ],
+  "fixture": "fixtures/demo/bom-candidates.json + fixtures/demo/materials/nv-bom-list.md",
+  "media": null,
+  "no_external_actions": true
+}

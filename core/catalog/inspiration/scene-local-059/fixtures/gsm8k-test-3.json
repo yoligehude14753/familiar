@@ -1,0 +1,6 @@
+{
+  "id": "gsm8k-test-3",
+  "source": "openai/grade-school-math test.jsonl line 3 (0-based)",
+  "question": "James decides to run 3 sprints 3 times a week.  He runs 60 meters each sprint.  How many total meters does he run a week?",
+  "answer_format": "JSON object {\"final_answer\": <number>, \"reasoning\": <string>}"
+}

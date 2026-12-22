@@ -1,0 +1,57 @@
+{
+  "schema": "ami-reference-transcripts.v1",
+  "source": "AMI Meeting Corpus, meeting IS1009a, ihm test split, via https://huggingface.co/datasets/edinburghcstr/ami",
+  "license": "CC BY 4.0",
+  "segments": [
+    {
+      "id": "AMI_IS1009a_H01_FIO087_0006909_0007661",
+      "audio_file": "AMI_IS1009a_H01_FIO087_0006909_0007661.wav",
+      "meeting_id": "IS1009a",
+      "speaker_id": "FIO087",
+      "begin_time": 69.09,
+      "end_time": 76.61,
+      "text": "AND I'M UH AN USER INTERFACE MY ROLE IS UH THE MAIN RESPONSIBILITY IS USER INTERFACE",
+      "source": "edinburghcstr/ami ihm test row 8000"
+    },
+    {
+      "id": "AMI_IS1009a_H00_FIE088_0036725_0037272",
+      "audio_file": "AMI_IS1009a_H00_FIE088_0036725_0037272.wav",
+      "meeting_id": "IS1009a",
+      "speaker_id": "FIE088",
+      "begin_time": 367.25,
+      "end_time": 372.72,
+      "text": "HERE'S THE PROJECT FINANCE UH WHICH OF COURSE WE ALL HAVE TO THINK ABOUT WHEN WE DESIGN THIS THING",
+      "source": "edinburghcstr/ami ihm test row 8007"
+    },
+    {
+      "id": "AMI_IS1009a_H00_FIE088_0038740_0039364",
+      "audio_file": "AMI_IS1009a_H00_FIE088_0038740_0039364.wav",
+      "meeting_id": "IS1009a",
+      "speaker_id": "FIE088",
+      "begin_time": 387.4,
+      "end_time": 393.64,
+      "text": "AND THE PRODUCTION COST SHOULD NOT EXCEED HOPEFULLY SHOULD BE LESS THAN TWELVE FIFTY EURO",
+      "source": "edinburghcstr/ami ihm test row 8013"
+    },
+    {
+      "id": "AMI_IS1009a_H01_FIO087_0047914_0048673",
+      "audio_file": "AMI_IS1009a_H01_FIO087_0047914_0048673.wav",
+      "meeting_id": "IS1009a",
+      "speaker_id": "FIO087",
+      "begin_time": 479.14,
+      "end_time": 486.73,
+      "text": "LIKE CONTROLLING THE UH TEMPERATURE INSIDE THE HOUSE OR FOR AIR CONDITIONERS OR FOR HEATING SYSTEM",
+      "source": "edinburghcstr/ami ihm test row 8012"
+    },
+    {
+      "id": "AMI_IS1009a_H00_FIE088_0061646_0062032",
+      "audio_file": "AMI_IS1009a_H00_FIE088_0061646_0062032.wav",
+      "meeting_id": "IS1009a",
+      "speaker_id": "FIE088",
+      "begin_time": 616.46,
+      "end_time": 620.32,
+      "text": "A SWEATER IS ON TOP OR IT IT'S BEHIND A PLANT",
+      "source": "edinburghcstr/ami ihm test row 8002"
+    }
+  ]
+}

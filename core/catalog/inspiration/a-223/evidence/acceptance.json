@@ -1,0 +1,131 @@
+{
+  "id": "a-223",
+  "commands": [
+    {
+      "command": "python3 -I core/catalog/inspiration/a-223/scripts/run.py --help",
+      "exit_code": 0,
+      "stdout": "usage: run.py [-h] --out OUT input\nFormat source-linked meeting extraction JSON as Markdown. Run: python3 -I run.py INPUT.json --out EMPTY_DIR. Requires Python 3.10+; standard library only.\npositional arguments:\n  input\noptions:\n  -h, --help  show this help message and exit\n  --out OUT\n"
+    },
+    {
+      "command": "~/Documents/personal-ai-muse/core/.venv/bin/python -m unittest discover -s ~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/tests -p 'test_inspiration_productivity_a_223.py' -v",
+      "exit_code": 0,
+      "stdout": "test_skill_validation_and_renderer_contract (test_inspiration_productivity_a_223.MeetingMinutesPackageContract.test_skill_validation_and_renderer_contract) ... ok\ntest_source_and_publication_boundaries (test_inspiration_productivity_a_223.MeetingMinutesPackageContract.test_source_and_publication_boundaries) ... ok\ntest_transcript_extraction_changes_cited_minutes (test_inspiration_productivity_a_223.MeetingMinutesPackageContract.test_transcript_extraction_changes_cited_minutes) ... ok\n\n----------------------------------------------------------------------\nRan 3 tests in 0.105s\n\nOK\n"
+    }
+  ],
+  "outputs": [],
+  "familiar_receipt": {
+    "run_id": "insrun_923d02329f16",
+    "status": "succeeded",
+    "artifacts": [
+      "消息中心改版需求评审会 minutes-data",
+      "「消息中心改版」需求评审会 会议纪要"
+    ]
+  },
+  "passed_checks": [
+    "Core Skills.validate passed",
+    "package metadata and source boundary tests passed",
+    "adapter import/loadability test passed",
+    "renderer requires exact source position and quotation for each extracted item"
+  ],
+  "blockers": [],
+  "unverified": [
+    "音频输入与ASR不在本包范围",
+    "DOCX/PDF 排版本轮未生成"
+  ],
+  "audit_rerun": {
+    "performed_at": "2026-11-04",
+    "skills_validate": "pass for b-192, m-calendar-extract, a-223 and b-183",
+    "input_sensitivity": "pass: changing extracted decision text/quote changes rendered minutes; in-memory test vector only, no fixture files",
+    "familiar_execution": "not_run",
+    "run_id": null,
+    "media": "missing",
+    "asset_rights": "historical transcript, notes, template, outputs and GIF remain uncleared for public redistribution; no historical assets copied"
+  },
+  "catalog_v1_migration": {
+    "contract": "proto/CONTRACT.md 内容包schema冻结v1（2026-11-04读取）",
+    "source_records": [
+      "references/source-review.json",
+      "references/work-contract.json",
+      "evidence/acceptance.json"
+    ],
+    "previous_publish_state": "blocked",
+    "previous_skill_ref": "core/catalog/inspiration/a-223",
+    "result_publish_state": "blocked",
+    "inspiration_run_id": null,
+    "inspiration_verified": false,
+    "media": null,
+    "fixture_selection": "null_no_trustworthy_frozen_task_fixture",
+    "public_policy": "仅REA上游MIT源码文件标public:true；可对外的本地素材未明确公开下载范围，保守标public:false。",
+    "duration_policy": "estimated_seconds=0为未估计标记，不声称实测零耗时。",
+    "acceptance_result": "3项既有测试及输入变化核验通过；无授权转写业务运行、DOCX/PDF或ASR。",
+    "legacy_catalog_metadata": {
+      "contract_ref": "references/work-contract.json"
+    },
+    "validation": {
+      "frozen_core_catalog_validate": [],
+      "skills_validate": "included in frozen validator; passed",
+      "frozen_display_name_match": true,
+      "top_level_keys": [
+        "schema_version",
+        "entry",
+        "prerequisites",
+        "fixture",
+        "media",
+        "evidence"
+      ],
+      "checked_packages": 20
+    }
+  },
+  "demo_run_2026_11_04": {
+    "materials": "复用历史 sc-meeting-minutes/materials 的 transcript.txt 与 notes.txt，原样复制到 fixtures/，SHA-256 与 references/source-review.json 记录一致；未新造素材",
+    "accept_script_selfcheck": "手工构造正确输出 35/35 PASS exit 0；错误输出（提议混入决定、法务项编造负责人、改写原句、缺转写更正）26/35 exit 1",
+    "command": "cd core && PW_MODULE=~/.npm/_npx/e41f203b7505f1fb/node_modules/playwright .venv/bin/python scripts/inspiration_demo_run.py a-223 --port 18926 --timeout 1200",
+    "attempts": [
+      {
+        "attempt": 1,
+        "run_id": "insrun_a666cfb779cf",
+        "acceptance_exit": 1,
+        "seconds": 215,
+        "result": [
+          "FAIL action legal unsubscribe copy 待认领 before next weekly | not found",
+          "SUMMARY 34/35 passed"
+        ],
+        "cause": "没人认领的退订文案法务项被放进未决事项而不是行动项",
+        "fix": "SKILL.md 明确无人认领的要求事项仍是行动项，负责人写待认领"
+      },
+      {
+        "attempt": 2,
+        "run_id": "insrun_dd4e97dc6fbc",
+        "acceptance_exit": 1,
+        "seconds": 972,
+        "result": [
+          "FAIL action 陈默 API doc + sharding plan due 13号 | not found",
+          "FAIL markdown cites decision and action timestamps | 25:05",
+          "SUMMARY 33/35 passed"
+        ],
+        "cause": "漏掉陈默 25:05 承诺的接口文档和分表方案 13 号给（同一人另有一条行动）",
+        "fix": "SKILL.md 增加逐条扫描带日期承诺的发言并补全行动项"
+      },
+      {
+        "attempt": 3,
+        "run_id": "insrun_923d02329f16",
+        "acceptance_exit": 0,
+        "seconds": 726,
+        "result": [
+          "SUMMARY 35/35 passed"
+        ],
+        "media": {
+          "duration_s": 550.8,
+          "gif_speed": 13.77
+        }
+      }
+    ],
+    "model": "qwen3.8-flash-next-gyro-gyro-s",
+    "post_checks": {
+      "catalog_validate": [],
+      "accept_rerun": "python3 -I scripts/accept.py --outputs evidence/demo-run/outputs -> SUMMARY 35/35 passed",
+      "pytest": "core/.venv/bin/python -m pytest -q core/tests/test_inspiration_productivity_a_223.py -> 4 passed"
+    },
+    "scope": "只做文本纪要整理，不做音频转写，不发送纪要，不执行行动项"
+  }
+}

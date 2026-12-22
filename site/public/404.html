@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title data-t="title">没有这个页面 · Familiar</title>
+<meta name="theme-color" content="#fffaf2">
+<link rel="icon" href="/_site/icon.png?v=mili">
+<link rel="stylesheet" href="/_site/site.css?v=mili">
+<script>
+window.FAMILIAR_T = {
+  zh: {
+    title: '没有这个页面 · Familiar',
+    h1: '没有这个页面',
+    lead: '这个地址是 Familiar 的下载站，不是谁的 Familiar：想用 Familiar，去下载页装一个你自己的；想加入朋友的 Familiar，请对方给你一条加入链接。',
+    cta: '去下载页',
+    foot_html: 'Familiar · <a href="/download">下载</a> · <a href="/s">收到算力链接？</a> · <a href="/privacy">隐私</a>'
+  },
+  en: {
+    title: 'Page not found · Familiar',
+    h1: 'Page not found',
+    lead: 'This address is Familiar’s download site, not anyone’s Familiar: to use Familiar, get your own from the download page; to join a friend’s Familiar, ask them for a join link.',
+    cta: 'Go to downloads',
+    foot_html: 'Familiar · <a href="/download">Download</a> · <a href="/s">Got a compute link?</a> · <a href="/privacy">Privacy</a>'
+  }
+}
+</script>
+</head>
+<body>
+<div class="wrap">
+  <div class="brand"><img class="brand-icon" src="/_site/icon.png?v=mili" alt="mili" width="40" height="40"><img class="brand-logo" src="/_site/logo.svg" alt="Familiar" width="102" height="22"><a class="lang" id="langToggle" href="?lang=en">English</a></div>
+  <h1 data-t="h1"></h1>
+  <p class="lead" data-t="lead"></p>
+  <p><a class="btn" id="dl" href="/download" data-t="cta"></a></p>
+  <div class="foot" data-t-html="foot_html"></div>
+</div>
+<script src="/_site/identity.js"></script>
+<script src="/_site/site.js"></script>
+<script>
+(() => {
+  const P = window.FAMILIAR
+  P.applyText()
+  if (P.lang === 'en') document.getElementById('dl').href = '/download?lang=en'
+  const tg = document.getElementById('langToggle')
+  tg.textContent = P.lang === 'zh' ? 'English' : '中文'; tg.href = P.langHref(P.lang === 'zh' ? 'en' : 'zh')
+})()
+</script>
+</body>
+</html>

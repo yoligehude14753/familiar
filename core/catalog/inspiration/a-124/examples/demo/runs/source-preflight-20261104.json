@@ -1,0 +1,30 @@
+{
+  "schema": "inspiration-material-preflight-evidence/v1",
+  "skill_id": "a-124",
+  "run_id": "a124-source-preflight-20261104",
+  "recorded_at": "2026-11-03T22:05:37Z",
+  "working_directory": "repository root",
+  "command": "python3 -I core/catalog/inspiration/a-124/scripts/prepare_order.py audit-materials --manifest core/catalog/inspiration/a-124/assets/manifest.json --out core/catalog/inspiration/a-124/examples/demo/runs/source-preflight-report-20261104.json --run-id a124-source-preflight-20261104",
+  "exit_code": 3,
+  "expected_exit_code": 3,
+  "status": "blocked",
+  "input_sha256": "8e62d1955c8a171cbc03fc423b2c757e36701bac6c4428dcf7870205bafe4edb",
+  "output_artifacts": [
+    {
+      "path": "core/catalog/inspiration/a-124/examples/demo/runs/source-preflight-report-20261104.json",
+      "sha256": "c23404ff07087b6cf77fcca277fe2139b0a692f8759a6fa1cc9668291c9643f8"
+    }
+  ],
+  "verified_results": {
+    "registered_source_paths_resolvable": false,
+    "redistribution_permission_confirmed": false,
+    "referenced_my_prefs_and_menu_snapshot_available": false,
+    "source_content_read_by_preflight": false,
+    "files_copied": 0
+  },
+  "verification_scope": "Manifest path existence and permission-state preflight only. The command did not open source contents or validate food-order functionality.",
+  "authorized_fixture_run": false,
+  "familiar_verified": false,
+  "publish_state": "blocked",
+  "show_demo": null
+}

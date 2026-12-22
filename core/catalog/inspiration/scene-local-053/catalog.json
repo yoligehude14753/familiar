@@ -1,0 +1,115 @@
+{
+  "schema_version": 1,
+  "entry": {
+    "id": "scene-local-053",
+    "version": "1.0.0",
+    "name": "H3推理性能实验台",
+    "summary": "性能实验记录与调研对照",
+    "market_category": "知识工作",
+    "tags": [
+      "H3",
+      "推理性能",
+      "上下文"
+    ],
+    "icon": "gauge",
+    "skill_ref": "h3_inference_benchmark",
+    "source": [
+      {
+        "url": "https://www.gutenberg.org/cache/epub/1342/pg1342.txt",
+        "license": "Public domain in the USA (Project Gutenberg eBook #1342)"
+      },
+      {
+        "url": "https://www.gutenberg.org/cache/epub/2701/pg2701.txt",
+        "license": "Public domain in the USA (Project Gutenberg eBook #2701)"
+      }
+    ],
+    "publish_state": "published"
+  },
+  "prerequisites": [
+    {
+      "id": "benchmark_suite",
+      "type": "material",
+      "required": true,
+      "description": "固定文本 suite：模型名与版本、OpenAI 兼容 chat/completions URL、请求参数、预热/测量次数，以及每个上下文档位的 messages、目标 prompt token 与容差",
+      "accepts": [
+        ".json"
+      ],
+      "setup": "上传 suite JSON（格式见 references/work-contract.md）"
+    },
+    {
+      "id": "independent_checks",
+      "type": "material",
+      "required": true,
+      "description": "独立判据：各档位目标 token 与容差、计划次数、吞吐口径与服务冷态说明",
+      "accepts": [
+        ".json"
+      ],
+      "setup": "上传独立判据 JSON"
+    },
+    {
+      "id": "python",
+      "type": "runtime",
+      "required": true,
+      "description": "Python 3",
+      "command": "python3",
+      "setup": "配置 Python 运行环境"
+    },
+    {
+      "id": "curl",
+      "type": "runtime",
+      "required": true,
+      "description": "curl，用于先探测模型服务是否在线",
+      "command": "curl",
+      "setup": "安装 curl"
+    }
+  ],
+  "fixture": {
+    "id": "gutenberg-pp-3tier",
+    "version": "1",
+    "prompt": "用技能包 scripts/benchmark_h3.py 对附件 suite.json 里的 3 个上下文档位（pp-short_512、pp-medium_2048、pp-long_6144）逐个实测本机 OpenAI 兼容模型服务的冷/热延迟和 completion token 吞吐。先用 curl -s http://127.0.0.1:18792/v1/models 确认服务在线；如果访问失败，原样记录错误并停止，不要编造结果。每个档位单独运行一次：HEYI_LOCAL_API_KEY=local python3 <技能包>/scripts/benchmark_h3.py --suite suite.json --case-id <case id> --fresh-service-note \"<按 independent_checks.json 的 service_state_note 如实写>\" --output scene-local-053-<case id>.json（输出文件必须不存在）。不要自动重试，不要改 suite。三个报告都完成后，对照 independent_checks.json 写 scene-local-053-summary.md：每档位冷态与热态的首 token 延迟、请求耗时、completion_tokens/s 中位数、prompt_tokens 是否在目标容差内、cached_prompt_tokens、失败与缺失次数，并说明冷态只是操作者声明、历史 H3 视频记录不可比。最后必须用 artifact 发布工具逐个显式保存这 4 个文件为产物，文件名保持 scene-local-053-pp-short_512.json、scene-local-053-pp-medium_2048.json、scene-local-053-pp-long_6144.json、scene-local-053-summary.md，避免与其他会话同名覆盖。",
+    "files": [
+      {
+        "path": "fixtures/suite.json",
+        "prerequisite_id": "benchmark_suite",
+        "source": "Project Gutenberg #1342《Pride and Prejudice》正文开头摘取约 1.8k/7.9k/23.7k 字符三段，按本机服务实测 prompt_tokens 校准到 512/2048/6144 档位",
+        "license": "Public domain in the USA (Project Gutenberg)",
+        "public": true
+      },
+      {
+        "path": "fixtures/independent_checks.json",
+        "prerequisite_id": "independent_checks",
+        "source": "本包根据 suite 生成的独立判据：目标 token、容差、计划次数、吞吐口径",
+        "license": "CC0 (package-authored)",
+        "public": true
+      }
+    ],
+    "expected": [
+      "3 个 benchmark_h3.py 报告，每个含 1 次冷态、1 次预热、2 次热态记录",
+      "每档位 prompt_tokens 落在目标容差内，吞吐只由服务返回的 completion_tokens 计算",
+      "summary.md 分冷/热列出延迟与吞吐，并写明分母、失败数和不可比边界"
+    ],
+    "acceptance": "报告由 benchmark_h3.py 对本次真实请求生成；每档位 measurement 记录 3 条、warmup 1 条；completion_tokens_per_second 可由记录中的 completion_tokens/generation_seconds 重算；prompt_tokens 与 independent_checks 目标差值不超过容差；summary.md 的数字与报告一致。",
+    "restrictions": [
+      "只请求 suite 里的本机端点，不访问其他服务",
+      "不重启或修改模型服务",
+      "不估算 token，不把历史 H3 视频帧当作文本指标"
+    ],
+    "estimated_seconds": 420,
+    "cost_note": "本机模型服务 12 次流式请求（每次最多 96 completion token），外加一次对话模型调用"
+  },
+  "media": {
+    "gif": "media/demo.gif",
+    "poster": "media/poster.png",
+    "source_video": "media/demo.mp4",
+    "run_id": "insrun_b63c24296f49",
+    "recorded_at": "2026-11-04T11:45:46+00:00",
+    "recording_kind": "actual_run",
+    "public": true
+  },
+  "evidence": {
+    "run_id": "insrun_b63c24296f49",
+    "verified": true,
+    "license_verified": true,
+    "acceptance_result": "独立核对通过：3 个 benchmark_h3.py 报告各含 cold 1+warm 2=3 条 measurement、warmup 1 条，12 次请求全部 HTTP 200 completed；每条 input_sha256 与 fixtures/suite.json 对应 case messages 重算一致；prompt_tokens 543/2084/6101 与目标 512/2048/6144 差 +31/+36/-43，均在容差 32/102/307 内；completion_tokens/generation_seconds 重算与报告 tps 一致；热态中位吞吐 78.38/88.85/19.50 tok/s 与 summary.md 一致；cold cached=0，warm cached 536/2077/6094（long warm_2 掉回 0）。冷态为操作者声明。"
+  }
+}

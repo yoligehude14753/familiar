@@ -1,0 +1,10 @@
+{
+  "_note": "permissions.index 的 where 在端上认识的页面标识（web 路由 / Android 导航目的地共用）。Core 的 permission_index.toml、web 的 lib/permissionsIndex.ts、Android 的 PermissionsIndex.kt 都以这份为准；端上不认识的 where 那一行不显示。",
+  "wheres": [
+    "model",
+    "settings",
+    "proactive",
+    "devices",
+    "share"
+  ]
+}

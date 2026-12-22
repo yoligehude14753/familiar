@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "sha256_cert_fingerprints": [
+    "B5:F5:6C:04:A0:CC:FB:DA:78:0B:04:63:FB:FE:C7:1C:8A:5C:E6:47:94:3F:4D:35:01:8C:89:80:7B:A5:39:FF"
+  ],
+  "previous_sha256_cert_fingerprints": [
+    "D9:A5:31:85:A5:71:24:3E:EB:A0:DD:6D:29:0D:C3:E0:5F:5B:AE:53:4E:37:E4:22:D5:86:15:DA:0A:9B:99:01"
+  ],
+  "note": "所有渠道的发布 APK 必须使用当前签名并包含 android_signing.lineage 中的轮换证明。历史指纹仅用于验证升级关系及兼容旧版 App Links。"
+}

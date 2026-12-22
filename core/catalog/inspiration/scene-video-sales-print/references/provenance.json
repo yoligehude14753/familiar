@@ -1,0 +1,18 @@
+{
+  "granted": "用户授权内部与公开demo使用 (2026-11-04)",
+  "copied": [
+    {
+      "package_path": "fixtures/hook_t18.stl",
+      "origin": "pam-wt-inspiration demos/sc-printable-part/output/hook_t18.stl",
+      "sha256": "741b4385406f07df419a864b6ccfd32b42d09c8ba4caaafd8d7376b3784c7156",
+      "note": "byte-identical copy"
+    }
+  ],
+  "written": [
+    "fixtures/print-request.json",
+    "scripts/prepare_job.py slice and status readback"
+  ],
+  "runtime_read_only": [
+    "/Applications/BambuStudio.app/Contents/Resources/profiles/BBL system presets, flattened copies kept in references/local-run/slice-t18 as run evidence (AGPL-3.0 application)"
+  ]
+}

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- "Copy for an AI assistant to set it up" (ui/AgentPrompt.kt); same keys as main/res/values/strings_agent_prompt.xml -->
+<resources>
+    <string name="agent_prompt_lang" translatable="false">en</string>
+    <string name="agent_copy_btn">Copy for an AI assistant to set it up</string>
+    <string name="agent_copied">Copied. Send it to the AI assistant on your computer</string>
+</resources>

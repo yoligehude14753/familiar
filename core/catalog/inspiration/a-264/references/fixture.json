@@ -1,0 +1,10 @@
+{
+  "prompt": "用虚构青檐烘焙2026上半年业务材料生成断网可用的经营看板。月份、门店、品类必须可多选，指标联动，明细分页，导出当前筛选下全量CSV。",
+  "files": ["materials/requirements.md","materials/sales-2026h1.csv","materials/products.csv","materials/stores.csv"],
+  "expected": {"rows": 54449, "amount_yuan": "1327651.50", "distinct_tickets": 33800, "date_range": ["2026-01-01","2026-06-30"]},
+  "source_license": {
+    "code": {"status": "adapted_independently", "basis": "新建脚本未复制历史私有插件或源生成脚本", "historical_source": "本机旧实现无明确开源许可，仅作行为参考"},
+    "materials": {"status": "self_made_fictional_public_demo", "basis": "provenance.md记录CSV和需求自制且可对外", "scope": "仅复制需求和三份CSV，不含wireframe、内部answer_key、旧HTML或旧GIF"}
+  },
+  "status": "fixture_ready_local_adapter_not_familiar_verified"
+}

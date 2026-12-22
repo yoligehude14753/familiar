@@ -1,0 +1,160 @@
+# 主动消息（Familiar 先开口的消息）的投递约束与类别。用户自己建的定时任务不受这里约束。
+# 说明：docs/design/proactive.md。覆盖：~/.pam/design/policies/proactive.toml，只写要改的键（设置页与聊天里的 proactivity.settings 也写那份）。
+
+# 软预算（用户决定 Q12，取代 11-11~11-13 的「无上限」）：滚动 24 小时内非紧急的主动消息最多几条，少 / 正常 / 多三档（见下面的 budget 节）；超出的先存着、预算腾出来或安静时段结束后合成一条发，不丢；紧急放行；
+# 安静时段内站内非紧急的卡先存着；连着没被理会就降一档（只降档，不整类关）。不设两条之间的最小间隔。代码实现在 initiative/restraint.py，三条主动出口（事件卡 / 投递回合 / 目标 loop）共用。
+# 判断那一步拿到的输入：他选的「什么算值得说」那一档的说明（steps/proactive_bar）、最近办过 / 提过的事和后来怎样（[dedup] history_max 条）。
+# 代码只留：他点过「这类事以后不用管」的由模型对着清单认（卡上点「先不用」只收起那一张）；每件事各发一条到对话最新的位置，被预算 / 安静时段存着的放开时合成一张发。
+enabled = true                 # 总开关：false = 主动推送和巡检都不跑
+snooze_until = ""              # 暂停到这个时间（ISO 8601，带时区）；空 = 不暂停；过了自动失效
+speak_up = "worth"             # 什么算值得说：urgent 只说要紧的 / worth 值得的才说 / interesting 有意思的也说。三档只差给判断那一步的一段说明（steps/proactive_bar），代码不按档位做别的
+urgent_sources = ["heartbeat", "connector"]   # 自己核实过的来源：判成 urgent 时直接发，不再过核实和成文两步（哪条算 urgent 由模型按内容判断，不看来源）；connector 是预留
+
+[quiet_hours]                  # 安静时段（用户 Q12 改）：这段时间非紧急的站内卡先存着（budget.hold_in_quiet），时段结束合成一张发；往手机和系统推的通知同样不推（推哪几类见 policies/push.toml quiet_classes）；
+                               # 紧急的放行。巡检和后台的活在安静时段照常跑。原来的 urgent_bypass、heartbeat.during_quiet_hours 已删，旧覆盖文件里留着不报错
+enabled = true
+start = "23:00"                # 起点含，终点不含，可跨午夜；learn=true 且学得出来时用学到的时段（companion §4.4 定的 23:00，不是规格最初的 22:00）
+end = "08:00"
+learn = true                   # 从最近 learn_days 天用户发消息的时间学"通常睡觉时段"；用户在设置里改过安静时段就写成 false
+learn_days = 14
+learn_min_messages = 30        # 少于这么多条用户消息不学，用 start/end
+learn_min_hours = 5            # 学到的连续无消息时段短于这么多小时不用
+learn_retry_minutes = 60       # 消息还不够 learn_min_messages 条时，「学不出」只缓存这么久就重算（够了以后一天算一次）
+
+[categories]                   # 允许的类别：true = 会主动告诉你。真正有闸的只有 goal / studying / coldstart（restraint 的类别闸，
+                               # 出口→类别见 core/src/pam/initiative/proactive_settings.py 的 OUTLET_CATEGORY）；task 按设计不受这里约束
+                               # （用户自己交办的定时任务），memory / followup / heartbeat / share / feed / idea / approval 已经没有生产者，
+                               # 留着只为读得懂旧覆盖文件（设置接口仍原样返回这些键，旧客户端照用）
+# 默认值是自定的取舍（Muse 未取证）：feed / idea / approval 默认关——动态和点子页本身已有入口、审批已有自己的通知，主动推送再提一遍容易重复打扰；用户可在设置里打开
+goal = true                    # 目标进展落后
+task = true                    # 定时任务出错
+memory = true                  # 你提过的事（近期计划、变化）
+followup = true                # 没聊完的事：主聊天安静下来后，看有没有值得接着帮的一步（Muse compose 的 follow_up）
+heartbeat = true               # 让 Familiar 盯着的事有了发现
+studying = true                # 目标简报
+share = true                   # 和你兴趣有关的小发现（H 小分享；上一条没回不挡下一条）
+coldstart = true               # 每日两问：画像还很空时，在你在线又空闲时问两个小问题（画像够了自动停；不按固定时段）
+feed = false                   # 动态里的截止日期
+idea = false                   # 新点子
+approval = false               # 等你确认的事（审批本身已经有通知）
+
+[sources]                      # 设置页「从哪些地方主动」：主动判断从哪几处的新信号出发（proactive_dont.SOURCES 对应触发细类）；关掉的来源不判、不出声。iPhone 不显示 message
+message = true                 # 别人发来的消息（event:message）
+order = true                   # 订单（event:order）
+file = true                    # 新文件（material）
+photo = true                   # 相册（media）
+calendar = true                # 日程（calendar）
+outside = true                 # 外部信息（feed）
+
+[heartbeat]
+max_tool_rounds = 6            # 巡检一次最多几轮工具调用（读文件、记忆、搜索）；原来 4 轮，实测全花在读文件上，"他在意的事"一次都没搜
+max_searches = 2               # 巡检一次最多联网几次（web_search + web_fetch.open 合计）；0 = 巡检不联网。0.3.9.1 前不限，线上一次搜了四遍冒烟测试留下的书名
+
+[triggers]                     # 主动链路（proactive_triggers.py，主动性设计 2026-11-11 §3）：确定性事实 → judge（三问）→ 做完的 / 差一步的 / 建议 / 不出声；不按时段
+enabled = true
+accept_test_events = false      # adb 注入的测试通知（com.android.shell）不算真事件：默认不记触发、不判、不出卡、不进预算计数；联调时才改 true（S-12）
+debounce_seconds = 120         # 事件到达后等这么久再扫一遍、一起判（同一批上传 / 一次整理只判一次）；-1 = 只靠整点补扫
+max_attempts = 3               # judge 模型失败几次后记 quiet
+claims_top_k = 8               # 给 judge 的候选背景条数（触发自带的 claim 另算）；不再要求必须引用
+boundary_days = 30             # 最近这么多天说过的边界 / 纠正（这周不买、别再提…）不管字面命不命中都给 worth_it 看；只看、不算可引用的背景
+boundary_top_k = 6             # 同上最多几条；0 = 只按字面挑
+done_days = 7                  # 最近这么多天办成的事（手机任务办成、订单通知说已付款，task_done 写回的「已办成」）不管字面命不命中都给判断看
+done_top_k = 6                 # 同上最多几条；0 = 不给
+# 判断（worth_it）的模型调用不设每小时 / 每天上限：每个触发都判；前台有回合时让路，判完一条重新选优先项
+material_kinds = ["file", "session", "mail", "document", "bookmark", "photo", "image", "audio", "video"]   # observations 里算「新材料」的 kind（agent.project 不算：它是会话的目录 / 分支 / 工具用量摘要，永远不是主动信号，别的 AI 工具要不要提起走会话结束那条）：等于整串、是前缀段、或是点分的其中一段都算（file.meta → file，browser.bookmark → bookmark；photo = 手机相册新增的照片 / 视频，只有文件名和时间；image = 读过的截图和图片，正文是图上的字；audio / video = 录音、视频转成的文字，ingest/media_text.py）；联系人、短信、日历、浏览记录等不算
+media_material_origins = ["ingest:android.photos"]   # 相册这类材料：正文只有文件名、时间、坐标，字面命中不了画像，worth_it 的候选背景退回最近的有效 claim；后台执行走能用工具的那一路（proactive_work.act_origins）
+material_skip_suffixes = ["removed", "retracted", "dir_meta"]   # kind 末段是这些的不算新材料（删除、撤回、只记目录）
+# 材料正文（不是 detail 里那 160 字摘要）进判断 / 研究那一步的字符预算：按触发 refs 里的 obs:<id> 现去 observation_bodies 读回全文、
+# 现取现拼，不落库（proactive_triggers.detail 只有 2000 字上限，正文进表会让库膨胀）。一条满载录音的正文上限是 ingest.toml [media_text]
+# text_chars = 4000，16000 ≈ 4 条满载：装得下一场 12 分钟的会（中文转写约 2.9k 字、英文约 1 万字符）+ 同批几条录音。是长度上限，不是抽样：
+# 超了按条在边界处截短并注明还剩多少字。0 = 不拼正文（退回只看摘要，旧行为）。
+material_full_chars = 16000
+material_budget_v2 = true      # 正文怎么分这 16000 字：发生时间正序 + 每条保底（一半预算按条数平分、下限 160 字）+ 单条超配额留头尾（前 70% + 后 30% 并标「中间省略 N 字」），装不下的整条留到末尾尾注里写明还有几条 + 回读入口（context.media_list / media_read）。false = 旧的「按 refs 先后到先拼、边界截短就停」逐字节行为
+material_fresh_minutes = 60    # 只有新发生的观察算材料：入库时间 − 观察自身的发生时间 ≤ 这么多分钟；回填进来的历史数据不触发
+media_fresh_minutes = 10080    # 相册（media_material_origins）的「新发生」窗口：7 天，和手机首次回填相册的范围一致——新装、重装、换 Core 后回填进来的这批照片 / 视频照样算一次新素材
+claim_fresh_minutes = 10080    # 从材料里记下的 claim（事件、近况、承诺）：材料上那件事的发生时间（observed_at）比入库时间（created_at）早过这么久，就是新装、换机、重连时回填进来的旧材料——只留在记忆里当背景，不触发「今天该知道」的主动消息，不生成带到期时间的提醒 / 承诺；取 media_fresh_minutes 的 7 天；0 = 不设这道闸
+calendar_hours = 24            # 日程临近：这么多小时内、有可准备项的日历观察
+calendar_kinds = ["event"]     # 算日历观察的 kind，匹配同 material_kinds（Android event、Mac calendar.event 都算）；末段 removed 的不算
+running_stale_minutes = 30     # 工作单 running 超过这么久没更新：这个进程里没在跑（上个进程留下的）就放回 queued 重新派出去，还在跑的不动
+work_max_attempts = 3          # 放回 queued 的上限：开工过这么多次还没做完的记失败
+event_classes = ["message", "order", "notice"]   # 事件入口（inbox.py）里哪几类新事件算「新消息 / 新事件」触发：有人发来消息、订单 / 物流状态变了、别的 App 通知（银行、医院、学校…，T-13：是什么事、要不要说由判断那一步看内容定，不按包名和关键词先筛掉）；不带内容的通知、media / file 等不在这里（相册等走各自链路）
+event_debounce_seconds = 15    # 新消息到了等这么久再判（同一会话连着几句并成一次）；比 debounce_seconds 短：别人问他的事要尽快接
+replay_wait_max_seconds = 600  # proactive.replay 的 wait 最多等这么久（等工作单做完、预览卡发出）
+
+[triggers.kinds]               # 五类触发各自的开关；可研究主题（同一兴趣 ≥3 次观察）归 studying，不在这里
+material = true                # 新材料：ingest 新观察、上传文件、新产物、其他 agent 会话
+background = true              # 新背景：画像新增 / 变更的 claim（非 hypothesis）
+calendar = true                # 日程临近：24 小时内有可准备项
+reaction = true                # 用户反应：对上一条主动结果 👍 /「继续」
+feed = true                    # 外部信息命中：动态采集到与项目 / 兴趣 / 日程相关的内容
+event = true                   # 新消息 / 新事件：事件入口里 event_classes 那几类（微信 / 飞书 / 短信里有人说了一句、订单状态变化）
+
+[card]                         # 主动消息给他看的话有多长（提示词按这里要求模型，超了代码在句子、分句、词的边界上收短：user_text.fit，不硬截）。口径同 user_text.measure：汉字、全角标点各算 1，字母、数字、半角标点两个算 1
+seen_max_chars = 60            # 卡上「看到了」那一行
+say_max_chars = 80             # 卡上对他说的那一句（结论和要他做什么）；过程、数字、依据留在文档 / 详情里
+message_max_sentences = 3      # 主动发进聊天的一条话最多几句（晨间汇总按 morning.max_lines）
+
+[card.en]                      # 英文实例的上限（按字符数）
+seen_max_chars = 160
+say_max_chars = 220
+
+# ---------- 陪伴层（companion/design.md §4）----------
+[budget]                       # 软预算（用户 Q12；restraint.py）：滚动窗口内非紧急的主动消息条数 + 投递时机
+level = "normal"               # few 少 / normal 正常 / many 多（设置页「主动消息多少」；模型借聊天只能往少调）
+window_hours = 24              # 滚动窗口
+silence_streak = 4             # 连着这么多条没被理会（👎 也算）就降一档；0 = 不按沉默降档
+hold_in_quiet = true           # 安静时段内站内非紧急的卡先存着，时段结束合成一张发；false = 回到只压往外的通知
+in_app_active_minutes = 5      # 用户这么多分钟内在 App 里发过消息 = 正在用：直接进对话，不推送
+
+[budget.tiers]                 # 三档的条数（建议值，克制方案 B1；没有对标 Muse 的取证）。紧急（timely / urgent）不占、不受限；合并发出的一张算 1 条
+few = 3
+normal = 6
+many = 12
+
+[dedup]                        # 同一件事又来了：不按天数窗口由代码压掉，最近办过 / 提过的事和后来怎样作为输入给判断那一步，由模型定这次说不说
+history_max = 12               # 给判断看的「最近办过 / 提过的事」最多几条（新的在前；只为控制输入篇幅，不是几天内的开关）
+similarity = 0.85              # 模型点了名的那件事有好几条记录时，主题名相似度到这个值的算同一组（取还开着的那条来改）
+retry_minutes = 60             # 同一个候选临时没成的（投递回合失败、research 没备好）这么久后重试（自定）
+retry_max = 2                  # 连着这么多次临时没成就不再试这一个候选
+
+[morning]                      # G 晨间汇总：起床后首个活跃时把当天待发的 regular 合成一条
+enabled = true
+max_lines = 5
+
+[lead_time]                    # B 事前提醒提前量
+meeting_minutes = 15
+travel_evening_before = "20:00"
+deadline_days = 1
+
+[category]                     # 类目 A–H：tier 最低档（不设单类每日条数；不按认识多久挡类别——认识多久、聊过多少作为事实给 compose，由它判断这话现在合不合适说）
+A_commitment = { tier = "high" }   # 答应过的提醒：不受总开关、暂停、类别、退避约束（同用户自建定时任务）
+B_before     = { tier = "high" }
+C_after      = { tier = "regular" }
+D_goal       = { tier = "regular" }
+E_delivery   = { tier = "regular" }   # 后台结果（定时任务、目标简报、点子、审批）也各发各的，不按来源合成一条
+F_discovery  = { tier = "regular" }
+G_morning    = { tier = "regular" }
+H_share      = { tier = "regular" }
+
+[backoff]                      # 反馈退避（design §4.5）：看他的反应少做，不按条数
+ignored_hours = 24             # 发出后这么久没回复、没点正向表情 = 忽略（只作为事实给 compose 看；连着几条没回不再进 minimal 模式，原 ignore_streak_minimal / minimal_days 不再读）
+category_thumbs_down_cooldown_days = 14   # 只有一件事的主动消息被点 👎：它所属的设置页类别先停这么多天；设置页显示到哪天、可以恢复；合成的消息和答应过的提醒不停
+deleted_card_cooldown_days = 7  # 他亲手删掉一张没处理的主动卡：同一件事冷却这么多天不再改好重发（0 = 不冷却，回到删了照样重发）；升级前删的没有删除时间，不受影响
+positive_emoji = ["❤️", "❤", "👍", "🥰", "😍", "🙏", "😄", "😂", "🎉", "👏", "💯"]
+negative_emoji = ["👎", "😒", "🙄", "😡"]
+
+[coldstart]                    # 每日两问（C1'-4，C0/C1' 设计 §4.4）：在线且空闲、今天还没看过时交给投递回合，问不问、问什么由模型定；开关是 [categories] coldstart
+idle_minutes = 3               # 用户在主聊天聊完一轮后安静这么久再查，最后一条消息离现在不到这么久不问
+online_minutes = 10            # 本轮用户消息或客户端连接在这段时间内有动静，算在线
+answer_hours = 24              # 问完多久内的第一次回话当回答
+
+# ---------- 交付线（D20 / D21，review/consult/d20-d21-fix.md）----------
+[work]                         # 主动产出「做出来了没有」的两处：判断上下文里的可达性（D20）+ 工单收尾的交付物存在性闸（D21）。都是灰度键，关掉 = 旧行为一个字节都不变
+deliver_reach = true           # D20：已经交付的工单（status=succeeded）在判断里渲染成「已交付（有文件：标题 路径）」，没有文件的照实写「已交付但无文件（artifact_ids=[]）」；context.fetch 同时能取到这些成品行的标题与路径。false = 一律「查过，没提」
+deliver_gate = true            # D21：这一件要交付给他、而本轮一件能交付的东西都没新增（artifact_ids 为空、没有新产物 / 研究整理文件 / 卡）时，不许 cancelled / skipped 收尾——先逼一步 make，仍产不出就按缺件收尾（needs_user）
+deliver_gate_scope = true      # 「本轮有没有新增能交付的东西」只数本工单（artifacts.meta.work_id / 它派出的会话 / 工单行 artifact_ids 三条归属，出口卡按 work_id）与它真能打开的文件。false = 旧的全库差值口径（别的工单同时在产东西时会把本工单误放行）
+deliver_gate_force_make = true # 闸里那一步：no_change 时再要一次完整文件（同一个 make 步骤，只多一段要求）。false = 不重跑模型，直接按缺件收尾
+deliver_gate_kinds = ["material"]   # 算 maker / 交付类的工单类型（触发 kind）：这些类型 no_change 时先过闸，其余类型照旧
+deliver_gate_material_fallback = true  # 材料兜底落盘（D24）：闸逼过一次 make、模型仍交不出可落盘的正文（no_change，或 content / slides / sheets / html 全空）时，把这一件研究步已经产出的材料原文原样写成一份 md（goals/<slug>/files/<标题>.md，头上一行 provenance），登记产物、照常出 done 卡。只落已有材料、不加内容不编事实；材料为空照旧按缺件收尾（needs_user）。false = 与只有闸时逐字节相同
+deliver_fallback_min_chars = 800       # 材料兜底的质量闸①：剥完内部痕迹后的正文短于这么多字就当没有成品可交——不落盘，按缺件收尾（failed + needs_user + 「缺一份能打开的文件（研究材料太短…）」），不写 cancelled；0 = 不按长度拦（回到只看有没有正文）
+deliver_fallback_strip = true          # 材料兜底的质量闸②：落盘前按行剥掉内部痕迹（pwk_ / art_ / pci_ / sub_xxx、module_hidden、URLError、Traceback、/home/、goals/、研究/整理、wmb-seg-、obs:xxx，以及「这一轮无法联网 / 联网能力不可用 / 本轮未取得」这类免责句）；剥完没正文或不足 deliver_fallback_min_chars 就不落盘。false = 原文照存，与加闸前逐字节相同（排查用）

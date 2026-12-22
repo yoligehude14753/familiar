@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 首次打开引导 = 3 步 Spotlight 页面跳转 + 临时预制效果导览（ui/FirstRunGuide.kt、ui/TourPreview.kt）。
+     文案逐字/逐数字与 Web 同一份（计划第三节 WP-3 表格 + CONTRACT-1plusn §3.3）：
+       设置 › 数据源（data_sources）→ 目标（goals）→ 主要聊天（chat）；
+       气泡正文「已经连上 Familiar 了。你在 Claude Code、Codex 这些 AI 工具里的对话，会自动汇总到这里。」/
+               「上次没做完的事，会自动接着往下做；要你拿主意时会标「等你定」。」/「想做什么，直接在这里说。」；
+       按钮 跳过·下一步 / 上一步·跳过·下一步 / 上一步·跳过·开始使用；顶部轻标「示例」。
+     2026-12-16 同步 Web FIX-TOUR（提交 01a98aac / 462fa71b / c32676da）：
+       第 1、2 步正文换成人话（旧句「各 AI 的对话自动汇总到这里。」「停下的事，后台会自己接着做。」已废）；
+       分组名 guide_ds_group 与数据源页真实分组 ds_pf_core 必须是同一句
+       （「这台电脑上的 Familiar」/「Familiar on this computer」），单测钉住两者相等 —— 改一个必须改另一个；
+       第 3 步演示回复末段「这台机器」→「这台电脑」。第 3 步正文本来就通顺，没动。
+     改动任何一个数字或句子都必须同时改 Web 侧（web/src/components/FirstRunGuide.tsx + tourPreview.ts + i18n/en.ts）；英文在 global/res/values/strings_guide.xml。
+     单测拿下面这些串与计划原文逐条比对：app/src/test/java/dev/yoli/pam/ui/FirstRunGuideTest.kt -->
+<resources>
+    <!-- 公共：顶部轻标、进度 n/3、三个按钮 -->
+    <string name="guide_sample">示例</string>
+    <string name="guide_step_fmt">%1$d/3</string>
+    <string name="guide_back">上一步</string>
+    <string name="guide_skip">跳过</string>
+    <string name="guide_next">下一步</string>
+    <string name="guide_start">开始使用</string>
+
+    <!-- 第 1/3 步：设置 › 数据源（anchor data-tour="ds-agents"） -->
+    <string name="guide_ds_title">数据源</string>
+    <string name="guide_ds_intro">这些是我在读的内容，用来更了解你。关掉「读取」后不再读新的，已经读到的还在；要删掉请点「删除读到的内容」。</string>
+    <string name="guide_ds_group">这台电脑上的 Familiar</string>
+    <string name="guide_src_claude">Claude Code 会话</string>
+    <string name="guide_src_dsh">DSH 会话</string>
+    <string name="guide_src_antigravity">Antigravity 会话</string>
+    <string name="guide_src_codex">Codex 会话</string>
+    <string name="guide_src_progress_fmt">已读 %1$s 个会话，最早到 %2$s</string>
+    <string name="guide_src_updated_fmt">更新于 %1$s</string>
+    <string name="guide_src_on">开</string>
+    <string name="guide_src_off">关</string>
+    <string name="guide_src_now">刚刚</string>
+    <string name="guide_src_3m">3 分钟前</string>
+    <string name="guide_src_12m">12 分钟前</string>
+    <string name="guide_src_today">今天 09:20</string>
+    <string name="guide_body_ds">已经连上 Familiar 了。你在 Claude Code、Codex 这些 AI 工具里的对话，会自动汇总到这里。</string>
+
+    <!-- 第 2/3 步：目标（anchor data-tour="goals-handoff"，从别的 AI 工具发现的） -->
+    <string name="guide_goals_title">从别的 AI 工具发现的</string>
+    <string name="guide_goal_doing">正在做…</string>
+    <string name="guide_goal_waiting">等你定</string>
+    <string name="guide_goal_handoff_fmt">从 %1$s 发现 · %2$s · %3$s</string>
+    <string name="guide_goal_1">像素肉鸽数值与存档</string>
+    <string name="guide_goal_2">春节关西 6 天行程</string>
+    <string name="guide_goal_3">美股定投仓位复盘</string>
+    <string name="guide_goal_day_1">11月28日</string>
+    <string name="guide_goal_day_2">12月2日</string>
+    <string name="guide_goal_day_3">11月19日</string>
+    <string name="guide_body_goals">上次没做完的事，会自动接着往下做；要你拿主意时会标「等你定」。</string>
+
+    <!-- 第 3/3 步：主要聊天（anchor data-tour="chat-aha"） -->
+    <string name="guide_chat_title">mili</string>
+    <string name="guide_chat_user">帮我整理一下我最近没做完的想法</string>
+    <string name="guide_chat_a1">翻了你在 Claude Code、Antigravity、Codex 和 DSH 里的记录，有 3 件之前停下的事，我已经在后台接着做了：</string>
+    <string name="guide_chat_a2">1. 春节关西 6 天行程（Antigravity · 12月2日）：按地铁换乘和退改政策挑好了 3 家酒店，行程表也排完了，放着等你确认。</string>
+    <string name="guide_chat_a3">2. 像素肉鸽数值与存档（Claude Code · 11月28日）：后台正在跑第 11 轮数值模拟和存档测试，跑完把对比表发你。</string>
+    <string name="guide_chat_a4">3. 美股定投仓位复盘（DSH · 11月19日）：后台正在拉近 3 年回测数据，做完整理成年度调仓记录。</string>
+    <string name="guide_chat_a5">这台电脑的额度不设上限，这三件会一直推完；有哪件想先看或改方向，直接说就行。</string>
+    <string name="guide_chat_placeholder">消息</string>
+    <string name="guide_body_chat">想做什么，直接在这里说。</string>
+
+    <!-- 收尾：开始使用后停在干净为空的主聊天（预制态只活在内存里） -->
+    <string name="guide_done_note">导览里的示例不会留在你的数据里</string>
+
+    <!-- 设置 › 关于 › 重新看一遍引导（onboarding.reopen）：completed 置回 false、answered 保留；
+         v2 不做中途续播 —— 重看从第一步开始走，answered 不拿来缩短屏数（文案照这个说，别再说「看过的不会再问」） -->
+    <string name="guide_replay">重新看一遍引导</string>
+    <string name="guide_replay_hint">导览会在主界面上再出现一次</string>
+    <string name="guide_replay_desc">导览会从第一步重新走一遍</string>
+</resources>

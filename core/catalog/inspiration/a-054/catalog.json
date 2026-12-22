@@ -1,0 +1,240 @@
+{
+  "id": "a-054",
+  "name": "淘宝选购助手",
+  "previous_display_name": "按条件在淘宝选购并准备下单",
+  "package_state": "blocked_pending_authorized_materials_and_platform_adapter",
+  "schema_version": 1,
+  "fixture": null,
+  "media": null,
+  "evidence": {
+    "run_id": null,
+    "verified": false,
+    "license_verified": false,
+    "acceptance_result": "缺授权淘宝SKU快照、平台连接器、第二组材料及同版本 Familiar 执行实录。"
+  },
+  "entry": {
+    "id": "a-054",
+    "version": "1.0.0",
+    "name": "淘宝选购助手",
+    "summary": "按条件核对淘宝SKU与订单费用，停在付款确认前。",
+    "market_category": "生活健康",
+    "tags": [
+      "淘宝",
+      "购物",
+      "SKU"
+    ],
+    "icon": "shopping-cart",
+    "skill_ref": "taobao_shopping_assistant",
+    "source": [
+      {
+        "url": "https://github.com/Vael-KY/AI-Shopping-auto",
+        "license": "unknown"
+      }
+    ],
+    "publish_state": "blocked",
+    "one_job": "按用户提供的淘宝商品快照匹配SKU并准备待确认订单草稿",
+    "inputs": [
+      "用户授权处理的商品需求、准确商品和SKU、数量、预算与币种",
+      "带来源、采集时间、库存状态、价格、费用和配送引用的商品快照",
+      "用户明确的快照有效期及优惠纳入条件"
+    ],
+    "outputs": [
+      "逐候选的SKU、数量、金额计算和排除原因",
+      "明确停在本人确认前的本地订单草稿，不访问收银台"
+    ],
+    "workflow": [
+      "确认商品范围、SKU、数量、币种、预算和配送条件",
+      "核对快照来源、授权状态、采集时点与数据完整性",
+      "只按准确商品和SKU匹配，不作未授权替代",
+      "计算商品小计、运费、其他费用与已确认优惠",
+      "排除缺货、过期、目的地不符或超预算候选",
+      "回显依据与不确定项，停在用户确认前"
+    ],
+    "execution": {
+      "kind": "local_cli_from_user_supplied_snapshot",
+      "script": "scripts/taobao_order.py",
+      "command": [
+        "python3",
+        "-I",
+        "scripts/taobao_order.py",
+        "prepare",
+        "--input",
+        "INPUT.json",
+        "--out",
+        "PRIVATE_OUTPUT.json",
+        "--run-id",
+        "ID",
+        "--as-of",
+        "ISO_TIMESTAMP"
+      ],
+      "material_audit_command": [
+        "python3",
+        "-I",
+        "scripts/taobao_order.py",
+        "audit-materials",
+        "--manifest",
+        "assets/manifest.json",
+        "--out",
+        "PRIVATE_OUTPUT.json",
+        "--run-id",
+        "ID"
+      ],
+      "input_schema": "taobao-shopping-snapshot/v1",
+      "output_schema": "taobao-order-draft/v1",
+      "contract": "references/work-contract.md",
+      "familiar_verified": false,
+      "platform_adapter_verified": false
+    },
+    "not_promised": [
+      "Taobao live product, price, promotion, stock or delivery verification",
+      "Taobao login, browser automation, account access, cart mutation or order submission",
+      "Payment authorization or execution",
+      "Familiar integration, authorized shopping-result fixture, or end-to-end validity"
+    ]
+  },
+  "prerequisites": [
+    {
+      "id": "python",
+      "type": "runtime",
+      "required": true,
+      "description": "Python 3.10+本地快照校验",
+      "command": "python3",
+      "setup": "配置Python运行环境"
+    },
+    {
+      "id": "listing",
+      "type": "material",
+      "required": true,
+      "description": "获准商品需求、精确SKU、带采集时点价格及优惠资格的快照",
+      "accepts": [
+        ".json"
+      ],
+      "setup": "上传授权淘宝商品快照"
+    },
+    {
+      "id": "taobao",
+      "type": "connection",
+      "required": true,
+      "description": "已核验淘宝平台适配器、隔离账号与价格库存读回",
+      "setup": "配置获准平台连接器及测试账号"
+    }
+  ],
+  "execution_requirements": {
+    "execution_location": "local_snapshot_validation_only; intended_taobao_workflow_not_connected",
+    "runtime": [
+      "Python 3.10+ standard library for local JSON validation and integer arithmetic",
+      "A user-authorized Taobao listing snapshot with source and timezone-qualified capture time",
+      "An isolated authorized Taobao adapter and test account before any live platform claim"
+    ],
+    "connections": [
+      "No Taobao connector or supported platform adapter is verified",
+      "No Taobao login, browser, cart, or order integration is configured"
+    ],
+    "network_required": false,
+    "android_access": "not_used; no user device or payment device operation",
+    "external_dependencies": [
+      "Taobao page/API adapter and read-back verification are absent",
+      "Isolated test account and permission-cleared Taobao snapshots are absent",
+      "Live inventory, SKU, promotion, shipping and delivery checks are not implemented"
+    ]
+  },
+  "materials": {
+    "user_inputs": [
+      "Exact product and SKU identifiers, desired quantity, currency and budget",
+      "Source-linked listing snapshots with capture time, availability, unit price and fees",
+      "Opaque user-controlled destination reference and explicit coupon eligibility"
+    ],
+    "reuse_assets": [
+      {
+        "source": "external-source:muse-framework",
+        "role": "method_reference_only",
+        "permission": "unknown",
+        "reuse_part": "Framework organization only; it is not a Taobao request, listing, or SKU fixture.",
+        "prohibited": "Do not use as runtime input or publish. Rights and personal/customer content have not been cleared."
+      },
+      {
+        "source": "https://github.com/Vael-KY/AI-Shopping-auto",
+        "revision": "03d4de22d684dcac7b78d7c278c5de63c5528f27",
+        "role": "method_reference_only",
+        "permission": "Apache-2.0 reported; README redistribution restriction and dependency/asset rights require review",
+        "reuse_part": "Workflow and entry points reviewed in the assigned research record only.",
+        "prohibited": "Do not import its Alipay bridge or payment-submission flow. No source code or demo media copied."
+      },
+      {
+        "source": "b2-order-stop-before-pay",
+        "role": "method_reference_only",
+        "permission": "unknown_for_this_package",
+        "reuse_part": "Stop-before-payment boundary only.",
+        "prohibited": "Fictional-account local simulation, not Taobao input, fixture, or execution evidence."
+      }
+    ],
+    "specific_material_files": [
+      {
+        "source": "external-source:muse-framework",
+        "role": "input_candidate_rejected",
+        "permission": "unknown",
+        "available": true,
+        "usage": "Excluded because it is framework methodology, not a Taobao shopping input, and its rights/private-content review is incomplete."
+      },
+      {
+        "source": "Taobao product request and listing snapshot",
+        "role": "required_runtime_input",
+        "permission": "not_provided",
+        "available": false,
+        "usage": "No authorized request, exact SKU snapshot, or approved expected-result checks were found."
+      },
+      {
+        "source": "Taobao platform adapter and isolated test account",
+        "role": "required_live_execution_dependency",
+        "permission": "not_configured",
+        "available": false,
+        "usage": "No live platform execution or page read-back is claimed."
+      }
+    ],
+    "demo_fixture": [],
+    "material_gaps": [
+      "No authorized product request or Taobao listing snapshot",
+      "No approved expected-output checks or second generalization input",
+      "No supported Taobao adapter, isolated test account, or read-back verification",
+      "No same-version authentic execution recording"
+    ]
+  },
+  "unverified_fixture": {
+    "status": "blocked_pending_authorized_materials_and_adapter",
+    "demo_manifest": "examples/demo/manifest.json",
+    "run_evidence": null,
+    "generalization": {
+      "status": "blocked",
+      "available_materials": "No second authorized Taobao input set found; method-only sources are not valid shopping inputs.",
+      "records_created": 0
+    }
+  },
+  "unverified_media": {
+    "show_demo": null,
+    "show_state": "blocked",
+    "reason": "No same-version Familiar Taobao run, authorized listing material, or continuous authentic recording exists.",
+    "source_wireframe": null,
+    "wireframe_usage": null
+  },
+  "validation": {
+    "adapter": "scripts/taobao_order.py",
+    "tests": "core/tests/test_inspiration_a_054.py",
+    "test_evidence": "examples/demo/runs/method-boundaries-20261104.json",
+    "material_preflight": "examples/demo/runs/material-audit-20261104.json",
+    "familiar_verified": false,
+    "authorized_fixture_run": false,
+    "generalization_run": false,
+    "platform_adapter_verified": false
+  },
+  "blockers": [
+    "No authorized Taobao request or product/SKU snapshot is available for a shopping calculation.",
+    "No verified Taobao connector, isolated account, or live SKU/price read-back exists.",
+    "A framework note and fictional local simulation do not prove Taobao behavior and are excluded as fixtures.",
+    "No second authorized input set or same-version Familiar integration run exists.",
+    "No continuous authentic run recording exists. Cart mutation, order submission, and payment remain unavailable."
+  ],
+  "hold": {
+    "state": "pending",
+    "reason": "2026-11-05 用户决定后置。需用户在内置浏览器登录淘宝，只读商品页和 SKU 信息生成快照。"
+  }
+}

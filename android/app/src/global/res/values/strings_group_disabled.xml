@@ -1,0 +1,6 @@
+<resources>
+    <!-- No-group build (-PpamGroup=false) fixed screen; same keys as web / windows / core -->
+    <string name="group_disabled_title">This Familiar build has no team features</string>
+    <string name="group_disabled_body">This build is for personal use only. To work with a team, install the Team edition.</string>
+    <string name="group_disabled_back">Back to home</string>
+</resources>

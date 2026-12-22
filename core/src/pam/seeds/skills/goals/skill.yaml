@@ -1,0 +1,11 @@
+name: goals
+title: 目标
+description: 帮用户建立和推进长期目标的做法。替用户建目标之前读一次，帮他推进已有目标时也读。
+category: Personal planning
+include_in_prompt: true
+builtin: true
+# 技能页给用户看的文案（memory-ui；第一人称，agent 不读）
+ui_title_zh: 目标
+ui_title_en: Goals
+ui_summary_zh: 帮你把目标定清楚，按你定的界限一步步推进。
+ui_summary_en: I help you pin down a goal and work toward it step by step, within the limits you set.

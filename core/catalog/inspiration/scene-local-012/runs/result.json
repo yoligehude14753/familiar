@@ -1,0 +1,31 @@
+{
+  "schema": "rtl-verification-result.v1",
+  "execution_kind": "local_cycle_record_comparison",
+  "run_signature": "fb17e1a9371d1e763917e1019371cdce4b9d6356e01adb97876aa64382ebbd3c",
+  "fixture": {
+    "status": "valid",
+    "issues": [],
+    "fixture_id": "verilog-eval-prob085-shift4",
+    "revision": "r1",
+    "permission_status": "public_approved",
+    "sha256": "59bb6bb347215912dcd3bae1e6736c2c2e9bcac6681bb212a47ab9ab1e552778"
+  },
+  "observation": {
+    "sha256": "da4980736474e47d0ebe0f5f57d8d1832deeb138f112f3bce7734093d8d3ca69",
+    "dut_revision": "f3a2f5de85af"
+  },
+  "dut": {
+    "status": "pass",
+    "first_difference": null
+  },
+  "timing_evidence": {
+    "status": "attached_not_analyzed",
+    "file_name": "wave.vcd",
+    "sha256": "50bce88c9aaa19a956a6a8a9da726a97ddf907e739d9007be2a89448b97d19b0",
+    "reason": "waveform content was not parsed; timing properties remain unverified"
+  },
+  "run_id": null,
+  "familiar_run_id": null,
+  "publish_state": "blocked",
+  "exit_code": 0
+}

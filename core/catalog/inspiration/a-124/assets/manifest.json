@@ -1,0 +1,30 @@
+{
+  "skill_id": "a-124",
+  "assets": [
+    {
+      "id": "source-sc-phone-order",
+      "path": "unavailable-source:sc-life.json",
+      "role": "method_reference_only",
+      "permission": "unknown",
+      "included": false,
+      "allowed_use": "Task boundary review only. Do not copy or use embedded scenario data as a fixture.",
+      "notes": "The referenced my-prefs.md and menu-snapshot.md are absent. The source repository root has no identified license."
+    },
+    {
+      "id": "scene-video-sales-meal",
+      "path": "unavailable-source:sales-meal-video.mp4",
+      "role": "internal_method_reference_only",
+      "permission": "unknown",
+      "included": false,
+      "allowed_use": "Do not use as run input or recording. Public rights for people, voice, and footage are unconfirmed."
+    },
+    {
+      "id": "historical-b2-order-stop-before-pay",
+      "path": "unavailable-source:b2-order-stop-before-pay",
+      "role": "method_reference_only",
+      "permission": "unknown_for_this_package",
+      "included": false,
+      "allowed_use": "Review of historical method only. Do not copy or execute its scripts or fixtures."
+    }
+  ]
+}

@@ -1,0 +1,29 @@
+{
+  "demo": {
+    "run_id": "insrun_017fd9118d3c",
+    "session_id": "ses_abe1bcc8f3b8",
+    "fixture": "mg3-cityscape-12iter v1 (Matrix-Game 3.0 commit 51913b2b, Apache-2.0)",
+    "status": "succeeded",
+    "model": "qwen3.8-flash-next-gyro-gyro-s",
+    "outputs": [
+      "runs/demo-preflight_report.json",
+      "runs/demo-independent_check.json"
+    ],
+    "independent_check": "静态预检通过：static_status=passed，source_check=hash_verified（6个文件），total_action_frames=497（57+40×11），planned_rollouts=24（4×3×2）。独立核算的帧数、rollouts、prompt hash 和图像 hash 与计划和报告完全一致。无模型执行，符合静态准备定位。"
+  },
+  "generalization": {
+    "status": "prepared_not_executed",
+    "reason": "隔离 Familiar Core 实例未加载本包（需重启），按任务要求不重启共享 Core",
+    "input": "generalize/input（5 次迭代，种子 [7,11,13,17]，demo_images/004）",
+    "expected_frames": 217,
+    "expected_rollouts": 48,
+    "note": "输入完整准备，可在 Core 重启后或独立实例中执行"
+  },
+  "recording": "未录制。早先 media/ 里的 demo.gif(7 字节)、demo.mp4(0 字节)、poster.png 是占位文件，已删除。",
+  "environment": "隔离 Familiar Core（PAM_HOME=~/.pam-kb-demo，127.0.0.1:18877），本分支代码",
+  "limits": [
+    "静态准备检查，未执行模型推理或 GPU 操作",
+    "source_check 核验调用者提供的审计，不代表上游源码真实性或许可审查",
+    "publish_state 保持 blocked，因缺少实际运行证据、独立标签和专用评分器"
+  ]
+}

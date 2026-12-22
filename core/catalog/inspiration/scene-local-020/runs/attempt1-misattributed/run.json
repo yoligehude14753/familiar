@@ -1,0 +1,19 @@
+{
+  "run_id": "insrun_2be77a42626a",
+  "session_id": "ses_bd0b575c6148",
+  "status": "needs_user",
+  "downloaded": [
+    {
+      "artifact_id": "art_ff921fce9f06",
+      "title": "responses",
+      "path": "~/.pam-kb-demo/runs/scene-local-020/art_ff921fce9f06-responses.jsonl",
+      "bytes": 406
+    },
+    {
+      "artifact_id": "art_961b62491f1f",
+      "title": "records",
+      "path": "~/.pam-kb-demo/runs/scene-local-020/art_961b62491f1f-records.json",
+      "bytes": 11652
+    }
+  ]
+}

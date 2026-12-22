@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 系统选择器分级兜底（ui/PickResilience.kt）：三档降级、走过哪条路、都不通时怎么说；英文在 global/res/values/strings_picker.xml -->
+<resources>
+    <string name="pick_tier_doc">系统文件选择器</string>
+    <string name="pick_tier_album">相册入口</string>
+    <string name="pick_fallback_fmt">%1$s没响应，已改用%2$s</string>
+    <string name="pick_fallback_empty_fmt">%1$s没把图片交回来，已改用%2$s</string>
+    <string name="pick_empty_fmt">没能从%1$s取到图片：可以再选一次，或改用「文件」选一张</string>
+    <string name="pick_empty_retry">再选一次</string>
+    <string name="pick_menu_hint_fmt">上次：%1$s没响应，现在走%2$s</string>
+    <string name="pick_fail_title">系统文件选择器没响应</string>
+    <string name="pick_fail_body_photo">点了也没把文件交回来。可以重试，或者换个入口：从别的应用把图片分享进 Familiar 也能直接发。</string>
+    <string name="pick_fail_body_file">点了也没把文件交回来。可以重试；如果一直没反应，先在别的应用里把文件分享进 Familiar。</string>
+    <string name="pick_fail_retry">重试</string>
+    <string name="pick_fail_other">换入口</string>
+    <string name="pick_fail_close">取消</string>
+    <string name="pick_unreadable_fmt">有 %1$d 个文件读不出来，已跳过</string>
+    <string name="pick_read_failed">这张图读不出来，换一张</string>
+    <string name="pick_album_one">这台手机的相册入口一次只能选一张，可以再点一次继续加</string>
+    <string name="pick_share_empty">分享进来的内容没读出来，换一个文件再试</string>
+</resources>

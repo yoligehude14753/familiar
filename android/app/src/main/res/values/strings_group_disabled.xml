@@ -1,0 +1,6 @@
+<resources>
+    <!-- 无 Group 版（-PpamGroup=false）的固定屏文案，与 web / windows / core 共用同一组 key -->
+    <string name="group_disabled_title">这个 Familiar 版本没有团队功能</string>
+    <string name="group_disabled_body">当前版本只做个人使用；如需团队协作，请安装团队版</string>
+    <string name="group_disabled_back">返回首页</string>
+</resources>

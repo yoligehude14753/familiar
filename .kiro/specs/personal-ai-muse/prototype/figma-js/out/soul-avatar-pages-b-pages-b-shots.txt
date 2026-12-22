@@ -1,0 +1,6 @@
+01	soul-avatar/avatar/bubble	269:30
+02	soul-avatar/avatar/tiers	269:304
+03	soul-avatar/Android · 中文 · 顶部栏形象	269:410
+04	soul-avatar/Android · English · 顶部栏形象	269:544
+05	soul-avatar/桌面 · 中文 · 顶部栏形象	269:679
+06	soul-avatar/桌面 · English · 顶部栏形象	269:848

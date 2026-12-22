@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 装完首屏（ui/FirstScreen.kt，MVP A3）：主聊天空着时的开场、信息卡、示例 -->
+<resources>
+    <string name="fs_run">直接开始</string>
+    <!-- T-109：问候、信息卡、示例 -->
+    <string name="fs_hi_night">夜深了</string>
+    <string name="fs_hi_morning">早上好</string>
+    <string name="fs_hi_noon">中午好</string>
+    <string name="fs_hi_afternoon">下午好</string>
+    <string name="fs_hi_evening">晚上好</string>
+    <string name="fs_lead">有什么能让我帮忙的，直接说就行</string>
+    <string name="fs_failed">我这边没加载出来</string>
+    <string name="fs_retry">再试一次</string>
+    <string name="fs_expired">这条首屏推荐已失效，请重新选择。</string>
+    <string name="fs_annual_delivered">这份年度总结已经生成，无需重试。</string>
+    <string name="fs_ready_label">你也可以这样跟我说</string>
+    <string name="fs_more">再看几条</string>
+    <string name="fs_doing_open">打开动态</string>
+    <string name="fs_doing_working">我正在整理一些你可能想了解的信息</string>
+    <string name="fs_doing_collecting">我在找资料…</string>
+    <string name="fs_doing_note">不用等我，整理好了会放在这里。</string>
+    <string name="fs_doing_done">我整理了一些你可能想了解的信息，可以点击查看详情哦～</string>
+</resources>

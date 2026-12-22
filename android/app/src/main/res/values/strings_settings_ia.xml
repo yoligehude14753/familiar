@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 主栏（AdminScreen.kt MainBarCard）和灵感「显示哪些」子页（InspirationVisibility.kt） -->
+<resources>
+    <string name="admin_bar">主栏</string>
+    <string name="admin_bar_note_fmt">最多 %1$d 项，同步到所有设备</string>
+    <string name="admin_bar_fixed">固定在主栏</string>
+    <string name="admin_bar_show_fmt">%1$s：在主栏显示</string>
+    <string name="admin_bar_full_fmt">主栏最多放 %1$d 个，先移掉一个</string>
+    <string name="insp_vis_title">显示哪些灵感</string>
+    <string name="insp_vis_filter">筛选灵感</string>
+    <string name="insp_vis_empty">没有匹配的灵感</string>
+    <!-- 设置 › 管理 › 某个功能 › 详情页（FeatureDetailScreen.kt） -->
+    <string name="fd_on">开启</string>
+    <string name="fd_core">基础功能，总是开着</string>
+    <string name="fd_pin">在主栏显示</string>
+    <string name="fd_pin_note_insp">入口在主聊天的「灵感」</string>
+    <string name="fd_pin_note_browser">入口在「设置 › 服务」</string>
+    <string name="fd_pin_note_settings_fmt">入口在「设置 › %1$s」</string>
+    <string name="fd_pin_note_sync">所有设备一致</string>
+    <string name="fd_off">功能已关闭</string>
+    <string name="fd_children">子功能</string>
+    <string name="fd_parent_off_fmt">先打开「%1$s」</string>
+    <string name="fd_open_fmt">%1$s 详情</string>
+    <string name="fd_l_output">产出偏好与放进动态</string>
+</resources>

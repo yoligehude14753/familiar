@@ -1,0 +1,85 @@
+{
+  "schema_version": 1,
+  "entry": {
+    "id": "scene-local-018",
+    "version": "1.0.0",
+    "name": "模型基准成绩册",
+    "summary": "各项结果汇总与阻塞说明",
+    "market_category": "知识工作",
+    "tags": [
+      "基准汇总",
+      "分母核验"
+    ],
+    "icon": "notebook-tabs",
+    "skill_ref": "model_benchmark_gradebook",
+    "source": [
+      {
+        "url": "https://huggingface.co/datasets/open-llm-leaderboard/results",
+        "license": "Public results dataset (Open LLM Leaderboard; leaderboard code Apache-2.0)"
+      }
+    ],
+    "publish_state": "retired"
+  },
+  "prerequisites": [
+    {
+      "id": "benchmark_records",
+      "type": "material",
+      "required": true,
+      "description": "lm-evaluation-harness 原生结果 JSON（含 results、n-samples、versions、task_hashes、config.model_revision、git_hash、date）",
+      "accepts": [
+        ".json"
+      ],
+      "setup": "上传一份模型的原生基准结果 JSON"
+    },
+    {
+      "id": "python",
+      "type": "runtime",
+      "required": true,
+      "description": "Python 3.11 或更新版本",
+      "command": "python3",
+      "setup": "配置 Python 运行环境"
+    }
+  ],
+  "fixture": {
+    "id": "openllm-qwen2.5-7b-instruct-6",
+    "version": "1",
+    "prompt": "附件是 Open LLM Leaderboard 公开的 Qwen/Qwen2.5-7B-Instruct 原生结果 JSON（lm-evaluation-harness 输出）。请用技能包 scripts/gradebook.py 为下列 6 项做成绩册：leaderboard_ifeval（指标 prompt_level_strict_acc,none 与 inst_level_strict_acc,none）、leaderboard_gpqa_diamond（acc_norm,none）、leaderboard_math_algebra_hard（exact_match,none）、leaderboard_mmlu_pro（acc,none）、leaderboard_musr_team_allocation（acc_norm,none）、leaderboard_bbh_navigate（acc_norm,none）。步骤：先计算附件文件字节的 SHA256；按 benchmark-gradebook-input.v1 写输入 JSON：model.id 取 model_name，model.route 写 hf:<model_name>@<config.model_revision>，recorded_at 由顶层 date（Unix 秒）转 UTC ISO 时间，task_version 写 lm-eval git_hash；每项 selected_n 和 selection.count_pointer 绑定 /n-samples/<task>/effective，selection.path 为附件、version 写 versions/<task> 与 task_hashes/<task>，sha256 为附件哈希；evaluator 写 lm-evaluation-harness 与 git_hash；permission 写 public-approved；status 写 SCORED_NATIVE；counts 写 n-samples 的 effective（unit tasks）；metrics 的 value 用 JSON Pointer 绑定 /results/<task>/<指标键>，scope=selected_native，unit=tasks，numerator 为 null（原生文件没有分子，不要用比例反推），denominator 只在原生文件确有对应计数时绑定 /n-samples/<task>/effective，inst_level 指标的分母是指令数而原生文件没有，必须保持 denominator=null 并如实让脚本报阻塞；evidence 固定附件路径和哈希。--evidence-root 用附件所在目录。运行 python3 -I scripts/gradebook.py --input 输入 --evidence-root 目录 --output gradebook-report.json --markdown gradebook-report.md，把输入 JSON、报告 JSON 和 Markdown 保存为产物，并在回复中逐项列出值、分母、核验状态和阻塞原因。",
+    "files": [
+      {
+        "path": "fixtures/qwen2.5-7b-instruct_results_2025-02-13T18-27-04.338360.json",
+        "prerequisite_id": "benchmark_records",
+        "source": "https://huggingface.co/datasets/open-llm-leaderboard/results/resolve/main/Qwen/Qwen2.5-7B-Instruct/results_2025-02-13T18-27-04.338360.json (sha256 c559be98cf278c0e9e5ff609393d4ab1bc372c84c805a4819f6ba6641fdf2704)",
+        "license": "Public results dataset (Open LLM Leaderboard; leaderboard code Apache-2.0)",
+        "public": true
+      }
+    ],
+    "expected": [
+      "输入 JSON 含 6 个 benchmark，selected_n 分别为 541/198/307/12032/250/250，全部用 JSON Pointer 绑定到附件",
+      "报告由 gradebook.py 生成：5 项 field_checks_passed；leaderboard_ifeval 因 inst_level_strict_acc 无原生分母而 blocked（denominator_missing），值保持原样",
+      "报告不含跨基准总分，退出码 2"
+    ],
+    "acceptance": "报告必须由 gradebook.py 对附件真实字段计算；各指标值与附件 results 字段逐字相等；分母只来自 n-samples；不得从比例反推分子，不得为 IFEval 指令级指标编造分母。",
+    "restrictions": [
+      "只使用附件，不联网",
+      "不修改附件",
+      "不合并跨基准总分"
+    ],
+    "estimated_seconds": 300,
+    "cost_note": "调用一次对话模型，本地 Python 脚本"
+  },
+  "media": {
+    "gif": "media/demo.gif",
+    "poster": "media/poster.png",
+    "source_video": "media/demo.mp4",
+    "run_id": "insrun_d2a632951730",
+    "recorded_at": "2026-11-04T05:08:02+00:00",
+    "recording_kind": "actual_run",
+    "public": true
+  },
+  "evidence": {
+    "run_id": "insrun_d2a632951730",
+    "verified": true,
+    "license_verified": true,
+    "acceptance_result": "本会话真实产物 art_68e2efc69407(输入)/art_fcae98008b7f(报告JSON)/art_e146b53f1482(报告MD)，附件 sha256 c559be98…2704 与 fixture 一致；用 gradebook.py 对 agent 输入独立重跑与独立构建输入两路结果逐项一致：6 项 selected_n=541/198/307/12032/250/250，值与附件 results 逐字相等（IFEval prompt_strict 0.72089/541、GPQA-diamond 0.29293/198、MATH-algebra-hard 0.78502/307、MMLU-Pro 0.42869/12032、MuSR-team 0.448/250、BBH-navigate 0.692/250），5 项 field_checks_passed，IFEval 因 inst_level_strict_acc 无原生指令分母 denominator_missing 阻塞，分子均 null 未反推，无跨基准总分，退出码2。注：Core 共享工作区收集把本 run 的 outputs 列表误挂了并发会话的 outputs/hot_review GSM8K 文件，而本 run 三件产物的 artifact 行被登记到并发会话 ses_dde443d92267，本会话文件卡正确。"
+  }
+}

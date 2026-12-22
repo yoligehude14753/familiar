@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Sign-in security: sign out, sign out other devices, sign-in history (device-login-hardening). Entries for removed legacy sign-in flows are gone. -->
+<resources>
+    <string name="ls_notice_title">Sign-in activity</string>
+    <string name="ls_logout">Sign out</string>
+    <string name="ls_logout_failed">Couldn\'t sign out. Try again.</string>
+    <string name="ls_logout_others">Sign out all other devices</string>
+    <string name="ls_logout_others_ask">All other devices will need to sign in again. You will be asked to verify with your device first.</string>
+    <string name="ls_logout_others_btn">Sign out other devices</string>
+    <string name="ls_logout_others_done">Other devices were signed out</string>
+    <string name="ls_failed">That didn\'t work. Try again.</string>
+    <string name="ls_history">Sign-in history</string>
+    <string name="ls_none">Nothing yet</string>
+    <string name="ls_more_fmt">%1$d more</string>
+    <string name="ls_fold">Show less</string>
+    <string name="ls_sep">, </string>
+    <string name="ls_by_fmt">allowed by %1$s</string>
+    <string name="ls_m_pairing">join link</string>
+    <string name="ls_m_local">this computer</string>
+    <string name="ls_m_open">first connection</string>
+    <string name="ls_r_local">this computer</string>
+    <string name="ls_r_lan">local network</string>
+    <string name="ls_r_tailscale">Tailscale</string>
+    <string name="ls_r_public">internet</string>
+    <string name="ls_r_relay">remote connection</string>
+    <string name="ls_p_android">An Android device</string>
+    <string name="ls_p_ios">An iPhone</string>
+    <string name="ls_p_mac">A Mac</string>
+    <string name="ls_p_windows">A Windows computer</string>
+    <string name="ls_p_web">A browser</string>
+    <string name="ls_p_device">A device</string>
+    <string name="ls_ev_joined_fmt">%1$s joined</string>
+    <string name="ls_ev_joined_via_fmt">%1$s joined (%2$s)</string>
+    <string name="ls_ev_logout_fmt">%1$s signed out</string>
+    <string name="ls_ev_logout_others_fmt">%1$s signed out all other devices</string>
+    <string name="ls_ev_removed_fmt">%1$s was removed</string>
+</resources>

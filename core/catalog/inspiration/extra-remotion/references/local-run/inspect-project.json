@@ -1,0 +1,18 @@
+{
+  "project": "remotion-project",
+  "package_name": "running-ranking",
+  "package_sha256": "bfc39057065f620c09c4549de0f8d30c7d548a9908f0ebe522d72e416a4b0f50",
+  "remotion_dependencies": {
+    "@remotion/cli": "4.0.540",
+    "remotion": "4.0.540"
+  },
+  "render_script_names": [
+    "render"
+  ],
+  "lockfiles": [
+    "package-lock.json"
+  ],
+  "status": "remotion_project_detected",
+  "rendered": false,
+  "familiar_run_id": null
+}

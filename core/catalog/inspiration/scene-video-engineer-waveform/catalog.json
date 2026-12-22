@@ -1,0 +1,167 @@
+{
+ "schema_version": 1,
+ "entry": {
+  "id": "scene-video-engineer-waveform",
+  "version": "1.0.0",
+  "name": "波形差异分析仪",
+  "summary": "定位到波形的差异报告",
+  "market_category": "多模态",
+  "tags": [
+   "VCD",
+   "波形",
+   "验证"
+  ],
+  "icon": "activity",
+  "skill_ref": "inspiration_scene_video_engineer_waveform",
+  "source": [
+   {
+    "url": "https://github.com/alexforencich/verilog-axis/tree/48ff7a7e2ef782cf778d47910cf85835c64b1bce",
+    "license": "MIT (Copyright (c) 2014-2018 Alex Forencich)"
+   }
+  ],
+  "publish_state": "published"
+ },
+ "prerequisites": [
+  {
+   "id": "rtl_design",
+   "type": "material",
+   "required": true,
+   "description": "真实RTL设计源文件与许可",
+   "accepts": [
+    ".v",
+    ".sv",
+    ".txt"
+   ],
+   "setup": "提供被测设计源码及可再分发许可"
+  },
+  {
+   "id": "testbench",
+   "type": "material",
+   "required": true,
+   "description": "驱动设计并输出VCD的testbench、故障补丁和比对配置",
+   "accepts": [
+    ".v",
+    ".sv",
+    ".patch",
+    ".json"
+   ],
+   "setup": "提供testbench、待比较的改动以及信号与握手配置"
+  },
+  {
+   "id": "expected_result",
+   "type": "material",
+   "required": true,
+   "description": "独立推导的预期差异结果",
+   "accepts": [
+    ".json"
+   ],
+   "setup": "在比较前由工程师按设计参数写出首个差异时间与握手计数"
+  },
+  {
+   "id": "python",
+   "type": "runtime",
+   "required": true,
+   "description": "Python 3 标准库运行比较脚本",
+   "command": "python3",
+   "setup": "安装 Python 3.10 或更新版本"
+  },
+  {
+   "id": "iverilog",
+   "type": "runtime",
+   "required": true,
+   "description": "Icarus Verilog 编译器",
+   "command": "iverilog",
+   "setup": "安装 Icarus Verilog 12 或更新版本"
+  },
+  {
+   "id": "vvp",
+   "type": "runtime",
+   "required": true,
+   "description": "Icarus Verilog 仿真运行器",
+   "command": "vvp",
+   "setup": "随 Icarus Verilog 一起安装"
+  }
+ ],
+ "fixture": {
+  "id": "axis-fifo-full-off-by-one",
+  "version": "1",
+  "prompt": "用 fixtures 里的开源 axis_fifo RTL 和 testbench 分别仿真原设计与打上 full 提前一拍补丁的版本，比较两份 VCD，指出首个差异的时间、周期和信号，并核对输入握手次数。",
+  "files": [
+   {
+    "path": "fixtures/rtl/axis_fifo.v",
+    "prerequisite_id": "rtl_design",
+    "source": "https://github.com/alexforencich/verilog-axis/tree/48ff7a7e2ef782cf778d47910cf85835c64b1bce/rtl/axis_fifo.v",
+    "license": "MIT (verilog-axis, unmodified)",
+    "public": true
+   },
+   {
+    "path": "fixtures/rtl/COPYING.txt",
+    "prerequisite_id": "rtl_design",
+    "source": "https://github.com/alexforencich/verilog-axis/tree/48ff7a7e2ef782cf778d47910cf85835c64b1bce/COPYING",
+    "license": "MIT (verilog-axis license text)",
+    "public": true
+   },
+   {
+    "path": "fixtures/tb_axis_fifo.v",
+    "prerequisite_id": "testbench",
+    "source": "references/provenance.json",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)",
+    "public": true
+   },
+   {
+    "path": "fixtures/fifo_full_off_by_one.patch",
+    "prerequisite_id": "testbench",
+    "source": "references/provenance.json",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)",
+    "public": true
+   },
+   {
+    "path": "fixtures/waveform-case.json",
+    "prerequisite_id": "testbench",
+    "source": "references/provenance.json",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)",
+    "public": true
+   },
+   {
+    "path": "fixtures/expected.json",
+    "prerequisite_id": "expected_result",
+    "source": "references/provenance.json",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)",
+    "public": true
+   }
+  ],
+  "expected": [
+   "首个差异 125000 ps，第13个时钟上升沿，信号含 tb_axis_fifo.dut.full 与 tb_axis_fifo.dut.s_axis_tready",
+   "输入端首次反压前握手数 参考10 注入9，总握手两者都是12，输出数据序列一致"
+  ],
+  "acceptance": "脚本生成两份真实VCD并输出diff-report.json，acceptance.passed为true，首个差异与 fixtures/expected.json 逐项一致，并能在波形查看器中复核。",
+  "restrictions": [
+   "只使用本包fixtures中的源文件和补丁",
+   "本地运行结果不代表 Familiar demo已验证",
+   "x与z按字面状态比较，不做等价推断"
+  ],
+  "estimated_seconds": 5,
+  "cost_note": "本地两次Icarus编译仿真约1秒，脚本不调用模型，Familiar 执行时的模型费用另计。"
+ },
+ "media": {
+  "gif": "media/demo.gif",
+  "poster": "media/poster.png",
+  "source_video": "media/demo.mp4",
+  "run_id": "insrun_333ce4de0d60",
+  "recorded_at": "2026-11-04T19:16:00+08:00",
+  "recording_kind": "actual_run",
+  "public": true
+ },
+ "evidence": {
+  "run_id": "insrun_333ce4de0d60",
+  "verified": true,
+  "license_verified": true,
+  "acceptance_result": "逐项核对通过：两份 VCD 由 Familiar 会话内 iverilog/vvp 实际仿真生成，timescale 1ps；独立从 VCD 重算首个差异为 125000 ps，信号 full 与 s_axis_tready，与 fixtures/expected.json 一致；ready 首次拉低前握手参考 10 次、补丁 9 次，两侧总握手 12/12，输出序列一致；diff-report.json 7 项检查全部通过",
+  "run_record": "media/run.json",
+  "verified_at": "2026-11-04T19:19:06+08:00",
+  "model": [
+   "qwen3.8-flash-next-gyro-gyro-s"
+  ],
+  "execution": "隔离 Familiar Core（本分支源码，模型 qwen3.8-flash-next-gyro-gyro-s 经 heyi Qwen 直连隧道 127.0.0.1:18792），inspiration.demo.run → agent 回合 → inspiration.demo.verify"
+ }
+}

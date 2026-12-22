@@ -1,0 +1,13 @@
+{
+  "rule": "pay-edited-total",
+  "contract": "phone.task.approve 付款卡改单后金额",
+  "note": "改单后要付的合计：页面合计减去去掉那几样的小计，改了件数的按单价加减，全程不按行取整，最后取整到分、.5 进位。lines 的 keep 缺省为 true；keep 只列留下的行。",
+  "cases": [
+    {"name": "half_cent_rounds_up", "input": {"page_total_minor": 5, "lines": [{"qty": 2, "subtotal_minor": 5}], "keep": [{"index": 0, "qty": 1}]}, "expect": 3},
+    {"name": "half_cent_from_one", "input": {"page_total_minor": 1, "lines": [{"qty": 2, "subtotal_minor": 1}], "keep": [{"index": 0, "qty": 1}]}, "expect": 1},
+    {"name": "one_and_half_rounds_up", "input": {"page_total_minor": 3, "lines": [{"qty": 2, "subtotal_minor": 3}], "keep": [{"index": 0, "qty": 1}]}, "expect": 2},
+    {"name": "drop_a_line", "input": {"page_total_minor": 15980, "lines": [{"qty": 2, "subtotal_minor": 5980}, {"qty": 1, "subtotal_minor": 1200}, {"qty": 1, "subtotal_minor": 8800}], "keep": [{"index": 0, "qty": 2}, {"index": 1, "qty": 1}]}, "expect": 7180},
+    {"name": "multi_line_no_per_line_rounding", "input": {"page_total_minor": 10, "lines": [{"qty": 2, "subtotal_minor": 5}, {"qty": 2, "subtotal_minor": 5}], "keep": [{"index": 0, "qty": 1}, {"index": 1, "qty": 1}]}, "expect": 5},
+    {"name": "raise_qty", "input": {"page_total_minor": 1250, "lines": [{"qty": 1, "subtotal_minor": 1250}], "keep": [{"index": 0, "qty": 3}]}, "expect": 3750}
+  ]
+}

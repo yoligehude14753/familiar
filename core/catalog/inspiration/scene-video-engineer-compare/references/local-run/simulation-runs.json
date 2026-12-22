@@ -1,0 +1,76 @@
+[
+  {
+    "candidate": "small",
+    "defines": {
+      "SHAMT": 7,
+      "ENABLE_COUNTERS": 0,
+      "LATCHED_MEM_RDATA": 1,
+      "TWO_STAGE_SHIFT": 0,
+      "CATCH_MISALIGN": 0,
+      "CATCH_ILLINSN": 0
+    },
+    "compile_command": [
+      "iverilog",
+      "-g2005",
+      "-DCFG_CATCH_ILLINSN=0",
+      "-DCFG_CATCH_MISALIGN=0",
+      "-DCFG_ENABLE_COUNTERS=0",
+      "-DCFG_LATCHED_MEM_RDATA=1",
+      "-DCFG_SHAMT=7",
+      "-DCFG_TWO_STAGE_SHIFT=0",
+      "-o",
+      "small.vvp",
+      "fixtures/tb_sweep.v",
+      "fixtures/picorv32.v"
+    ],
+    "loop_cycles": 33,
+    "iterations_completed": 61,
+    "log_sha256": "c1afe06dfd4a188c02db1446ed154cda57718de5e3a746be2f972a7415655a42"
+  },
+  {
+    "candidate": "regular",
+    "defines": {
+      "SHAMT": 7
+    },
+    "compile_command": [
+      "iverilog",
+      "-g2005",
+      "-DCFG_SHAMT=7",
+      "-o",
+      "regular.vvp",
+      "fixtures/tb_sweep.v",
+      "fixtures/picorv32.v"
+    ],
+    "loop_cycles": 30,
+    "iterations_completed": 67,
+    "log_sha256": "8b1de0ea90d5792ff73ec7f6b268e5ecc42649fd556f69dca2ec838b149959a5"
+  },
+  {
+    "candidate": "large",
+    "defines": {
+      "SHAMT": 7,
+      "COMPRESSED_ISA": 1,
+      "BARREL_SHIFTER": 1,
+      "ENABLE_PCPI": 1,
+      "ENABLE_MUL": 1,
+      "ENABLE_IRQ": 1
+    },
+    "compile_command": [
+      "iverilog",
+      "-g2005",
+      "-DCFG_BARREL_SHIFTER=1",
+      "-DCFG_COMPRESSED_ISA=1",
+      "-DCFG_ENABLE_IRQ=1",
+      "-DCFG_ENABLE_MUL=1",
+      "-DCFG_ENABLE_PCPI=1",
+      "-DCFG_SHAMT=7",
+      "-o",
+      "large.vvp",
+      "fixtures/tb_sweep.v",
+      "fixtures/picorv32.v"
+    ],
+    "loop_cycles": 26,
+    "iterations_completed": 77,
+    "log_sha256": "b4fb7b3dd0103fa802f4f45ef9dcad2daa3763d697f9343f5ae96c2c50006499"
+  }
+]

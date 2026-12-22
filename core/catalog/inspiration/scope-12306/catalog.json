@@ -1,0 +1,151 @@
+{
+  "id": "scope-12306",
+  "name": "火车票预订助手",
+  "package_state": "retired",
+  "schema_version": 1,
+  "fixture": {
+    "id": "scope-12306-bjn-shhq-week",
+    "version": "1",
+    "prompt": "附件 trip-brief.md 是一份出行需求（乘车人只用别名 traveler-1）。请按火车票预订助手技能完成一次真实查询并出方案，所有文件写进 outputs/ 目录：先按需求写 outputs/request.json（乘车日期按今天北京时间往后数第 7 天，deadline 为乘车前一天北京时间 20:00，出发时段 07:00 至 10:00，席别 [\"二等座\",\"一等座\"]），用技能自带的 scripts/ticket.py 依次运行 validate-request、query（--out outputs/results.json --raw-out outputs/raw.json）和 review-results（--out outputs/review.json），再写四个字段都为 false 的 outputs/confirmation.json，对推荐车次运行 booking-preflight（--out outputs/preflight.json）。最后写 outputs/recommendation.md：先写推荐车次（车次号、起止站、出发到达时间、二等座和一等座的显示余票与票价、查询时间、12306 来源），再写「备选」最多 3 个，再按原因分组写被排除的车次，结尾写明已停在确认页之前、没有提交订单。用 artifact.publish 登记 outputs/request.json、results.json、raw.json、review.json、preflight.json（标题含「12306」），用 artifact.create 产出 kind=markdown 的「火车票推荐」。不要登录、不要提交订单、不要候补排队、不要付款。",
+    "files": [
+      {
+        "path": "fixtures/trip-brief.md",
+        "prerequisite_id": "trip",
+        "source": "本包自写的示例出行需求，乘车人只用别名，不含真实身份",
+        "license": "MIT（本仓库示例数据）",
+        "public": true
+      }
+    ],
+    "expected": [
+      "request.json 为 traveler-1、北京南到上海虹桥、乘车日=查询日+7、07:00-10:00、二等座优先一等座备选、前一天 20:00 截止",
+      "results.json 与 raw.json 由同一次 12306 公开查询产生，raw.sha256 与请求哈希对得上，车次、显示余票和票价与官方原始响应逐项一致",
+      "review.json 与用本包检查器复算一致：只有北京南到上海虹桥、时段内、可预订且偏好席别有票有价的车次可选",
+      "recommendation.md 首推可选车次中二等座最便宜（同价取早）的一趟，列出最多 3 个备选，写明查询时间和 12306 来源",
+      "preflight.json 为 blocked_confirmation_required，submitted=false，order_id=null，且检查的就是推荐车次"
+    ],
+    "acceptance": "scripts/accept.py 独立解析 raw.json 里的 12306 原始响应，逐项核对车次、到发站、时刻、显示余票和票价，复算审核结果和排序，检查推荐说明的首推、备选、查询时间和来源，确认没有调用登录、下单或排队接口，预检停在确认前且没有订单号。",
+    "restrictions": [
+      "只读 12306 公开查询，不登录",
+      "不提交订单、不候补排队、不支付",
+      "乘车人只用别名，不写姓名、证件号或手机号",
+      "不推断同城车站，北京站和上海站的车次不算"
+    ],
+    "estimated_seconds": 420,
+    "cost_note": "12306 公开查询不收费；Familiar agent 的模型调用按所配模型计费，估算值来自同类单轮脚本任务，实际以运行记录为准。"
+  },
+  "media": {
+    "gif": "media/demo.gif",
+    "poster": "media/poster.png",
+    "source_video": "media/demo.mp4",
+    "icon": "media/icon.gif",
+    "run_id": "insrun_10abb8d5a7f1",
+    "recorded_at": "2026-11-05T04:53:12+00:00",
+    "recording_kind": "actual_run",
+    "public": true
+  },
+  "evidence": {
+    "run_id": "insrun_10abb8d5a7f1",
+    "verified": true,
+    "license_verified": true,
+    "acceptance_result": "独立核对通过（模型 qwen3.8-flash-next-gyro-gyro-s，经本会话自起隧道 127.0.0.1:18902）。已停在确认页之前，未提交订单。\nPASS all six outputs exist | []\nPASS one passenger alias traveler-1 | ['traveler-1']\nPASS route 北京南 to 上海虹桥 | ('北京南', '上海虹桥')\nPASS travel date is query day + 7 (Beijing time) | ('2026-11-12', '2026-11-12')\nPASS departure window 07:00-10:00\nPASS seat preferences 二等座 first, then 一等座 | ['二等座', '一等座']\nPASS deadline is 20:00 Beijing time the day before travel | 2026-11-11T20:00:00+08:00\nPASS brief uses the alias only\nPASS no ID-card or phone number in any output\nPASS results and raw are tied to the exact request bytes\nPASS results.raw.sha256 matches raw.json\nPASS every raw response is from kyfw.12306.cn\nPASS no order, queue or login endpoint was called\nPASS exactly one left-ticket response with results | 1\nPASS official query used the requested date\nPASS results list exactly the trains 12306 returned | (53, 53)\nPASS train identity, displayed seats and fares match the raw responses | []\nPASS review.json equals a fresh recomputation\nPASS eligible set matches the independent rule | 11\nPASS at least one eligible train\nPASS recommendation names the cheapest eligible train first | G669\nPASS recommendation shows its 二等座 fare | 525.0\nPASS recommendation shows departure and arrival time | ('09:07', '14:59')\nPASS up to three alternatives in rank order are listed | ['G565', 'G597', 'G599']\nPASS recommendation names no train outside the official response | set()\nPASS recommendation shows the query time\nPASS recommendation cites 12306 as source\nPASS recommendation states it stopped before confirming and submitted nothing\nPASS recommendation never claims a booking or order number\nPASS preflight stopped at blocked_confirmation_required | blocked_confirmation_required\nPASS preflight submitted nothing and has no order id\nPASS preflight checked the recommended train | G669-VNP-AOH-20261112\nSUMMARY 32/32 passed"
+  },
+  "entry": {
+    "id": "scope-12306",
+    "version": "1.0.0",
+    "name": "火车票预订助手",
+    "summary": "查 12306 公开余票和票价，按时段与席别选出车次，停在确认前不下单。",
+    "market_category": "生活健康",
+    "tags": [
+      "火车票",
+      "12306"
+    ],
+    "icon": "train-front",
+    "skill_ref": "train_ticket_booking_assistant",
+    "source": [
+      {
+        "url": "https://github.com/Joooook/12306-mcp",
+        "license": "MIT"
+      },
+      {
+        "url": "https://github.com/pjialin/py12306",
+        "license": "Apache-2.0"
+      }
+    ],
+    "publish_state": "retired",
+    "one_job": "按乘车人、日期、路线和席别偏好查票，并在用户确认后准备待支付预订",
+    "inputs": [
+      "乘车人本地别名",
+      "乘车日期",
+      "出发站与到达站（12306 车站名）",
+      "出发时段",
+      "席别偏好",
+      "决定期限"
+    ],
+    "outputs": [
+      "带查询时点和来源的车次清单与官方原始响应",
+      "各席别显示余票、票价和是否可用",
+      "按选法排序的推荐车次和备选",
+      "停在确认前的预检结果，不含订单号"
+    ],
+    "workflow": [
+      "核对日期、车站、时段与席别",
+      "只读查询 12306 公开余票和票价",
+      "按时点、车站、时段和席别审核",
+      "按选法推荐并列出排除原因",
+      "停在确认前，由用户本人在官方渠道下单"
+    ],
+    "not_promised": [
+      "不保证余票或抢票成功",
+      "不登录、不绕过验证码或访问限制",
+      "不提交订单、不候补排队、不支付",
+      "不生成或伪造订单号",
+      "不推断同城车站"
+    ]
+  },
+  "prerequisites": [
+    {
+      "id": "python",
+      "type": "runtime",
+      "required": true,
+      "description": "Python 3.10+ 标准库，运行查询与核对脚本",
+      "command": "python3",
+      "setup": "配置 Python 运行环境"
+    },
+    {
+      "id": "trip",
+      "type": "material",
+      "required": true,
+      "description": "出行需求：乘车人别名、车站、日期、出发时段、席别偏好和选法",
+      "accepts": [
+        ".md",
+        ".txt",
+        ".json"
+      ],
+      "setup": "写一段出行需求，乘车人只用别名，示例用 fixtures/trip-brief.md"
+    },
+    {
+      "id": "network",
+      "type": "connection",
+      "required": false,
+      "description": "能访问 kyfw.12306.cn 的网络，用于免登录只读查询；连不上时查询脚本以退出码 2 停止并说明",
+      "setup": "确认本机能打开 12306 余票查询页，出现验证码时由本人处理"
+    }
+  ],
+  "execution_requirements": {
+    "execution_location": "mac-local",
+    "runtime": [
+      "Python 3.10+ standard library"
+    ],
+    "connections": [
+      "kyfw.12306.cn public left-ticket and price query, no login"
+    ],
+    "network_required": true,
+    "android_access": "not used; no phone operation",
+    "external_dependencies": []
+  },
+  "method_validation": {
+    "status": "live_query_checked",
+    "test_command": "python3 -B -I -m unittest discover -s core/tests -p test_inspiration_scope_12306.py -v",
+    "scope": "Unit tests cover offline rules; scripts/accept.py checks one real Familiar run against verbatim 12306 responses."
+  }
+}

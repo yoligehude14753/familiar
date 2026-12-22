@@ -1,0 +1,87 @@
+{
+  "task_id": "demo-image-edit-brightness",
+  "version": "1.0",
+  "kind": "image_edit",
+  "prompt": "Adjust the brightness of the right half of the flower image while preserving the left half unchanged.",
+  "inputs": [
+    {
+      "path": "original.jpg",
+      "sha256": "c160fa1bc488af7f48984bd627bc5cbc5a20b98eaaf11af92e99a206b376252d",
+      "version": "wikimedia-commons-2002-01-28"
+    }
+  ],
+  "criteria": {
+    "dimensions": [
+      {
+        "id": "brightness_adjustment",
+        "definition": "The right half of the image shows a noticeable brightness change compared to the original, while maintaining natural color balance."
+      },
+      {
+        "id": "visual_quality",
+        "definition": "No visible artifacts, banding, or compression issues in the edited region."
+      }
+    ],
+    "protection": {
+      "metric": "protected_rgb_changed_fraction",
+      "channel_delta": 10,
+      "max_fraction": 0.05,
+      "source_input": 0,
+      "standard_basis": "Left half must remain visually unchanged; at most 5% of protected pixels may differ by more than 10 in any RGB channel due to recompression.",
+      "protected_mask": {
+        "path": "protected_mask.png",
+        "sha256": "2ac4d8b9435211c85b352a56d653734d7ed3fca0f6ba50e420283a90038e754c"
+      },
+      "edit_mask": {
+        "path": "edit_mask.png",
+        "sha256": "b33b626ed2261ac190a230cb36dda28a36a9a39e974cef8092505f7d985afbe7"
+      }
+    }
+  },
+  "candidates": [
+    {
+      "id": "model_a_brighten",
+      "status": "succeeded",
+      "model": "synthetic_pil",
+      "model_version": "1.0",
+      "config": {
+        "method": "brightness_enhance",
+        "factor": 1.2
+      },
+      "output": {
+        "path": "candidate1.jpg",
+        "sha256": "17123895887ef3ad9c55882990e37ba0d314653e8b884ad2182da9191af600c6"
+      },
+      "execution_evidence": {
+        "path": "execution_log_1.json",
+        "sha256": "9f5a72bd1d4050c9e4432c5bc7affa02e6ccd8ad3bfdd3299af7a441f27152c3"
+      },
+      "elapsed_seconds": 0.5,
+      "usage": {
+        "note": "local PIL processing, no API usage"
+      }
+    },
+    {
+      "id": "model_b_darken_saturate",
+      "status": "succeeded",
+      "model": "synthetic_pil",
+      "model_version": "1.0",
+      "config": {
+        "method": "brightness_and_color",
+        "brightness_factor": 0.9,
+        "saturation_factor": 1.3
+      },
+      "output": {
+        "path": "candidate2.jpg",
+        "sha256": "26fba0b36c833c928afed779fa81c9498c641732f350796f75e3a33b42f7c114"
+      },
+      "execution_evidence": {
+        "path": "execution_log_2.json",
+        "sha256": "ad5ee2bb10576294b867eab96eff3183161d5103008b511e7aa458446a47451f"
+      },
+      "elapsed_seconds": 0.6,
+      "usage": {
+        "note": "local PIL processing, no API usage"
+      }
+    }
+  ]
+}

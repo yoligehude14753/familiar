@@ -1,0 +1,13 @@
+{
+  "id": "a-225",
+  "status": "blocked_not_run",
+  "candidate_root": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/sc-weekly-report/generalize/input",
+  "files": [
+    {"name": "mes-weekly-wk45.xlsx", "sha256": "187ff85e2fa444a3337ebb965c4dd6271a436d98726a366bf6e73e8d27c85fee"},
+    {"name": "_make_input.py", "sha256": "282c854ad537ed1b7958b9d9070dc6232652277fef583d5f580c58409d9a2fa2", "usage": "Identification only, not executed"}
+  ],
+  "permission": "unknown",
+  "permission_basis": "quality.md:43 identifies a generated historical input, but generation history does not itself grant redistribution rights. No provenance or license file found directly under generalize.",
+  "usage": "Hashed for identification only. No script executed, workbook copied, or historical report adopted as current output.",
+  "missing": ["Explicit permission and public scope for second-set files", "Actual independent task execution and observable acceptance on both sets", "Familiar integration run"]
+}

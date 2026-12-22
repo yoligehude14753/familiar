@@ -1,0 +1,58 @@
+{
+  "purpose": "原适配与来源核查细节，仅作生产证据，不是可执行fixture或 Familiar 运行记录",
+  "schema_migration": "冻结v1 catalog结构对齐；保持未运行、未核公开许可和媒体缺失的真实状态",
+  "authoring": {
+    "schema_version": "inspiration-skill-draft-v1",
+    "skill_id": "a-290",
+    "name": "口算出题器",
+    "publish_state": "blocked",
+    "entry": {
+      "skill_yaml": "skill.yaml",
+      "instructions": "SKILL.md",
+      "category": "Work and knowledge",
+      "one_job": "生成可打印口算题页和独立答案页"
+    },
+    "prerequisites": {
+      "materials": [
+        "年级知识点和合法范围",
+        "题量配额与必出题",
+        "种子与打印要求",
+        "经核准的样式与字体"
+      ],
+      "runtime": "Familiar 现有 agent、轻量计算环境与实际PDF渲染能力",
+      "blockers": [
+        "固定输入公开许可待核准",
+        "缺第二套独立有许可材料",
+        "旧脚本范围受限且再分发许可未决，未迁移",
+        "缺 Familiar 运行与实际渲染验收"
+      ]
+    },
+    "fixture": {
+      "status": "blocked",
+      "materials": [],
+      "references_only": [
+        "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/wb-math-worksheet/materials/上周错题记录.xlsx",
+        "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/wb-math-worksheet/materials/学校口算卡样式.pdf",
+        "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/wb-math-worksheet/materials/练习要求.md"
+      ]
+    },
+    "media": {
+      "gif": null,
+      "status": "blocked",
+      "reason": "旧GIF未审片，缺同版本实际运行连续录像和公开范围确认。"
+    },
+    "verification": {
+      "status": "not_run",
+      "package_checks": "references/verification.json",
+      "acceptance": {
+        "range_and_quotas": "not_run",
+        "independent_answers": "not_run",
+        "seed_reproducibility": "not_run",
+        "actual_a4_render_and_clipping": "not_run",
+        "second_licensed_input": "blocked",
+        "public_license": "blocked"
+      },
+      "familiar_run_id": null
+    }
+  }
+}

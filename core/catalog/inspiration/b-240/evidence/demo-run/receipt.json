@@ -1,0 +1,20 @@
+{
+ "catalog_id": "b-240",
+ "run_id": "insrun_e872deb04aef",
+ "session_id": "ses_57db2caa33ba",
+ "status": "succeeded",
+ "error": null,
+ "outputs": [
+  "budget 2026 10",
+  "receipt"
+ ],
+ "acceptance_exit": 0,
+ "acceptance": "Validating outputs in: ~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration/b-240/evidence/demo-run/outputs\n============================================================\nPASS: raw_rows = 65\nPASS: net_expense = 10447.4\nPASS: pending_amount = 50.0\nPASS: duplicate_expense_excluded = 256.9\nPASS: refunds = 459.0\n============================================================\nChecking workbook: budget-2026-10.xlsx\nPASS: workbook opened successfully\nPASS: '总览' sheet exists\nPASS: '合并明细' sheet exists\nPASS: '分类汇总' sheet exists\n============================================================\n✓ All acceptance checks passed",
+ "seconds": 800,
+ "core_data_dir": "/tmp/pam-insp-b-240",
+ "model": "qwen3.8-flash-next-gyro-gyro-s",
+ "media": {
+  "duration_s": 448.0,
+  "gif_speed": 11.2
+ }
+}

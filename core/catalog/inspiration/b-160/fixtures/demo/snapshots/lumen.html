@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>拾光项目 Lumen — 方案价格</title>
+<!-- 离线快照：2026-10-30 10:35 保存自 lumen-pm.example/pricing（虚构产品，本页为 demo 素材） -->
+<style>
+  body{margin:0;font-family:-apple-system,"PingFang SC","Hiragino Sans GB",sans-serif;color:#3a2a1c;background:#fdf8f1}
+  .snap{background:#fff7d6;border-bottom:1px solid #e8d48a;font-size:12px;padding:6px 24px;color:#6b5a12}
+  .head{padding:30px 24px;background:#f4e3cc}
+  .head h1{margin:0;font-size:28px;color:#a4521c}
+  .body{max-width:1000px;margin:0 auto;padding:24px}
+  .tiers{display:flex;gap:18px}
+  .tier{flex:1;background:#fff;border:1px solid #ecd8bf;border-radius:14px;padding:20px}
+  .tier h2{margin-top:0;color:#a4521c}
+  .p{font-size:24px;font-weight:700}
+  .s{font-size:13px;color:#7a6550}
+  .small{font-size:12px;color:#7a6550;line-height:1.8}
+  table{width:100%;border-collapse:collapse;background:#fff;margin-top:12px}
+  th,td{border:1px solid #ecd8bf;padding:8px 10px;font-size:14px;text-align:left}
+  th{background:#faefe0}
+  .voice{background:#fff;border:1px solid #ecd8bf;border-radius:10px;padding:12px 14px;margin:8px 0;font-size:14px}
+  .voice span{display:block;font-size:12px;color:#7a6550;margin-top:4px}
+</style>
+</head>
+<body>
+<div class="snap">离线快照 · 保存时间 2026-10-30 · 价格以官网实时页面为准</div>
+<div class="head">
+  <h1>拾光项目 Lumen</h1>
+  <div>为创意与咨询团队设计：项目排期、客户确认、交付归档放在一起。</div>
+</div>
+<div class="body">
+<section id="tiers">
+  <h2>方案</h2>
+  <div class="tiers">
+    <div class="tier" id="plan-standard">
+      <h2>标准版</h2>
+      <div class="p">¥58 <span class="s">/ 人 / 月（月付）</span></div>
+      <div class="s">年付 ¥588 / 人 / 年</div>
+      <ul>
+        <li>看板、列表、日历</li>
+        <li>甘特图，支持任务依赖和关键路径高亮</li>
+        <li>客户门户：最多 20 位只读客户访客</li>
+        <li>300 GB 团队存储</li>
+        <li>每月 500 次自动化</li>
+      </ul>
+    </div>
+    <div class="tier" id="plan-flagship">
+      <h2>旗舰版</h2>
+      <div class="p">¥98 <span class="s">/ 人 / 月（月付）</span></div>
+      <div class="s">年付 ¥988 / 人 / 年</div>
+      <ul>
+        <li>标准版全部功能</li>
+        <li>工时记录与工时报表</li>
+        <li>不限次数自动化</li>
+        <li>SSO 单点登录</li>
+        <li>1 TB 团队存储</li>
+      </ul>
+    </div>
+  </div>
+  <div class="small" id="billing-rules">
+    <p>计费规则：所有付费方案最少按 5 人计费，团队不足 5 人也按 5 人收取。超过 5 人后按实际人数计费。</p>
+    <p>价格已含增值税。年付可开具增值税普通发票。</p>
+  </div>
+</section>
+
+<section id="addons">
+  <h2>可选加购</h2>
+  <p id="addon-ai">AI 助理：¥15 / 人 / 月，可随时开通或关闭，不开通不影响其他功能。</p>
+</section>
+
+<section id="compare">
+  <h2>功能明细</h2>
+  <table>
+    <thead><tr><th>能力</th><th>标准版</th><th>旗舰版</th></tr></thead>
+    <tbody>
+      <tr><td>看板 / 列表 / 日历</td><td>✓</td><td>✓</td></tr>
+      <tr><td>甘特图与任务依赖</td><td>✓</td><td>✓</td></tr>
+      <tr><td>评论、@提及、附件</td><td>✓</td><td>✓</td></tr>
+      <tr><td>客户只读访客</td><td>最多 20 位</td><td>不限</td></tr>
+      <tr><td>工时记录</td><td>—</td><td>✓</td></tr>
+      <tr><td>自动化</td><td>500 次 / 月</td><td>不限</td></tr>
+      <tr><td>存储</td><td>300 GB</td><td>1 TB</td></tr>
+      <tr><td>界面语言</td><td colspan="2">简体中文、繁體中文、English</td></tr>
+      <tr><td>移动端</td><td colspan="2">iOS、Android</td></tr>
+      <tr><td>SSO</td><td>—</td><td>✓</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="voices">
+  <h2>用户评价</h2>
+  <p class="small">摘自第三方点评站「软件点评社」。</p>
+  <div class="voice" id="review-1">客户门户特别好用，甲方直接在上面看进度、点确认，不用再发截图。<span>某品牌设计公司 · 5 星 · 2026-10</span></div>
+  <div class="voice" id="review-2">甘特图的依赖和关键路径做得扎实，改一个节点整条线都跟着动。<span>某会展策划团队 · 4.5 星 · 2026-09</span></div>
+  <div class="voice" id="review-3">我们只有 4 个人也要按 5 人付钱，小团队有点亏。<span>某插画工作室 · 3 星 · 2026-08</span></div>
+  <div class="voice" id="review-4">从别的工具导入看板很慢，三百多张卡片导了一个多小时。<span>某咨询公司 · 3 星 · 2026-09</span></div>
+</section>
+</div>
+</body>
+</html>

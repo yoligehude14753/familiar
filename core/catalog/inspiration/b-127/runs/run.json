@@ -1,0 +1,40 @@
+{
+  "catalog_id": "b-127",
+  "run_id": "insrun_2bc20f6d202b",
+  "session_id": "ses_f7ae2ae7380d",
+  "request_id": "rec-c288d5374d29",
+  "catalog_version": "1.0.0",
+  "fixture_version": "1",
+  "status": "succeeded",
+  "acceptance_result": "独立核对通过（模型 qwen3.8-flash-next-gyro-gyro-s，经 heyi Qwen 直连隧道 127.0.0.1:18792/18794）：导出备份33条；本周13次（阅读/口算/拉伸各4天、跳绳1天）；按createdOn生效规则重算全项完成日11-02至11-05、当前连续8天、最长8天（截至11-05），与report.json一致；仅11-02拉伸与11-03口算标late；report.input_sha256=原备份15fc4ffedc6c7892且原备份未变；broken-backup.json以invalid JSON被拒、无成功报告。",
+  "verified_at": 1793792696.8486772,
+  "receipt": {
+    "model": "qwen3.8-flash-next-gyro-gyro-s",
+    "provider_path": "heyi Qwen 直连隧道 127.0.0.1:18792 / 127.0.0.1:18794",
+    "usage": [
+      {
+        "model": "qwen3.8-flash-next-gyro-gyro-s",
+        "calls": 14,
+        "prompt_tokens": 447963,
+        "completion_tokens": 2205
+      }
+    ],
+    "core": "isolated PAM_HOME on branch claude/life-materials-real, providers pinned to the two tunnels only"
+  },
+  "outputs": [
+    {
+      "artifact_id": "art_aa8ab6f34969",
+      "title": "backup 2026 11 05",
+      "kind": "json",
+      "file": "backup-2026-11-05.json",
+      "sha256": "6f145975d878542055f658c807dba01c4ce1b9e06e98bf6a7cebd3676bb39838"
+    },
+    {
+      "artifact_id": "art_f81c16573323",
+      "title": "report",
+      "kind": "json",
+      "file": "report.json",
+      "sha256": "50ef92a5efcb2b2ae07e411e2d509fd191a289ca659487bcbce28a0b7cfec22f"
+    }
+  ]
+}

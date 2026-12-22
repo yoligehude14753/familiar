@@ -1,0 +1,9 @@
+name: evidence_based_compliance_review
+title: 企业合规审查员
+description: 将企业文件逐条对照用户指定的地区、制度和带版本规则，输出带原文定位的风险与待核实项；不替代律师签核。
+category: Work and knowledge
+include_in_prompt: false
+ui_title_zh: 企业合规审查员
+ui_title_en: Evidence-based compliance review
+ui_summary_zh: 我会按你提供的规则和适用范围标出文件证据、风险及待核实项。
+ui_summary_en: I map document evidence to your supplied rules and flag scoped risks and open questions.

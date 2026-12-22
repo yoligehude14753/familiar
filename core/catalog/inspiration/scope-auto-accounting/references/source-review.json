@@ -1,0 +1,133 @@
+{
+  "schema_version": "source-review-v1",
+  "catalog_id": "scope-auto-accounting",
+  "display_name": "手机自动记账助手",
+  "review_date": "2026-11-04",
+  "scope": "source research only",
+  "status": "upstream_project_confirmed_gpl3_inputs_and_device_integration_missing",
+  "frozen_records": {
+    "root": "~/Documents/familiar-capability-research/additional-review",
+    "development_batch": "development-batches.json#/batches/生产力",
+    "manifest": "phase1-skill-manifest.json#/skills[id=scope-auto-accounting]",
+    "contract": "phase1-skill-contracts.json#/skills[id=scope-auto-accounting]",
+    "prerequisites": "phase1-prerequisites.json#/skills[id=scope-auto-accounting]",
+    "display_names": "phase1-display-names.json#/names[id=scope-auto-accounting]",
+    "read_all_corresponding_entries": true,
+    "contract_job": "从支持的手机账单来源采集并写入已适配账本",
+    "creation_strategy": "adapt"
+  },
+  "upstream": {
+    "repository": "https://github.com/AutoAccountingOrg/AutoAccounting",
+    "pinned_commit": "ed5c2ad94b152f7351d76fcd33f9099a5f7532eb",
+    "license_evidence": {
+      "github_api_metadata": "gh api repos/AutoAccountingOrg/AutoAccounting returned SPDX GPL-3.0",
+      "readme": "README at pinned commit states GPL3.0 and links repository LICENSE",
+      "license_file": "LICENSE exists in GitHub tree at pinned commit, blob 3457a17d8c9a9474069fc54d4eac80ca01133c1c",
+      "license_text_read": true,
+      "license_sha256": "6f7f73f9cadd5c8e7903281d5b6d9ec95eb9e0bded7ed68e4aeb8e0a085cea13",
+      "license_exact_excerpt": "GNU GENERAL PUBLIC LICENSE, Version 3, 29 June 2007. Section 4 requires copyright and license notices plus a copy of the license. Section 5 covers modified source versions. Section 6 covers conveying non-source forms and corresponding source",
+      "note": "Decoded the earlier successful gh API LICENSE response after a later retry failed. Root GPL-3.0 conflicts with the inspected Kotlin headers which literally say Apache License, Version 3.0 and point at apache.org/licenses/LICENSE-3.0. Do not silently relabel those headers as Apache-2.0 or assume that conflict resolved. Keep the GPL distribution obligations and request upstream clarification before copying the conflicting files"
+    },
+    "license_class": "GPL-3.0 copyleft. Copying or distributing adapted project code requires GPL compliance, including applicable source and notice obligations. This is a dependency/release architecture decision, not permission to simply embed snippets",
+    "readme_sha256": "173279935f4f6634812c6e6f4bf13767e16845505ad5b77d685320d18be3bbcd",
+    "readme_git_blob_sha1": "ac34753b5695d592a6fb938abfef8a94cf820701",
+    "files_inspected_through_gh": [
+      {
+        "path": "app/src/main/java/net/ankio/auto/adapter/QianJiAdapter.kt",
+        "sha256": "ee7953181883e8f06d01d5f7b6616106be2b822ff4919ae61e51627cabdad9b5",
+        "finding": "QianJiAdapter uses qianji://publicapi/addbill Intent to create a bill; includes mapping for type, time, category, book, account, fees, currency and tags. In Xposed/LSPatch it can confirm synchronization, while non-Xposed mode treats app launch as success without receipt"
+      },
+      {
+        "path": "app/src/main/java/net/ankio/auto/service/NotificationService.kt",
+        "sha256": "4bb72141e045177b28d35c1a239eb1ceca443af91240c52bf6d91054ed5d1854",
+        "finding": "Reads Android notification title/text only after whitelist and duplicate/keyword filtering, then passes candidate content to analysis. Requires Android notification listener permission"
+      },
+      {
+        "path": "server/src/main/java/org/ezbook/server/tools/BillService.kt",
+        "sha256": "beda0b3b7069d2df7e47a8389c26f910559a9c832527fd5bb0b5c468e497a5a2",
+        "finding": "Contains Android Context, local database, rules/AI and UI intent execution. It is not a portable Familiar/desktop adapter"
+      },
+      {
+        "path": "server/build.gradle.kts",
+        "sha256": "fd105e566d29c17f92e7a25b21114bc84747374405bb22e115b966885c0dbe43",
+        "finding": "Server module declares JUnit dependency and Android library plugin; no build or tests were run"
+      },
+      {
+        "path": "server/src/test/java/org/ezbook/server/tools/BillMergerRemarkNormalizationTest.kt",
+        "sha256": "1639aea9a5e37cc56fb7211fa8c0b2829d2bee04dea8f128a789e53a86dd21dd",
+        "finding": "JUnit tests cover safe adjacent duplicate merchant-name normalization and non-overlapping bank/merchant text; these are not bill-import idempotency tests"
+      },
+      {
+        "path": "server/src/test/java/org/ezbook/server/test/BillMergerTest.kt",
+        "sha256": "654d4ce7e85db5de8b467c8e930cf43ec8b59b8bbb1abffb8015ad0aafac1355",
+        "finding": "Inspected test source describes account merge precedence; its embedded example amount and account identity are not a source bill fixture"
+      }
+    ],
+    "license_headers_conflict": "Inspected Kotlin source and test file headers literally claim Apache License, Version 3.0, but point at apache.org/licenses/LICENSE-3.0. This conflicts with repository README and API metadata saying GPL-3.0. Apache License 3.0 is not an established Apache release; do not silently infer Apache-2.0. Obtain upstream clarification for the exact files before reuse",
+    "capability_facts_from_readme": [
+      "Android app supports screen OCR through Accessibility, Root or Shizuku and Xposed-mode hooks for app data, notifications and SMS",
+      "README lists QianJi 4.1.0+, YiYu 6.3.2+, YiMu and XiaoXin as supported bookkeeping targets, with features varying by integration method",
+      "README describes AutoAccounting as a bill-information collection plugin that needs a bookkeeping app to complete the workflow",
+      "Project states captured data is processed locally and not uploaded; do not overclaim that this has been independently verified"
+    ],
+    "repository_content_redist": "GPL-3.0 applies to project code; release strategy and included source/notice compliance must be resolved before distributing adapted/copied code",
+    "screenshots_images_app_brand_and_demo_media": "Not established by GPL metadata. README images, logos, app icons, payment-app screenshots, example notifications, fonts, voice or generated media each need separate asset permission review. No upstream visual asset is approved for redistribution from this review"
+  },
+  "specified_actual_inputs": [],
+  "historical_path_check": {
+    "scope_auto_accounting_contract_material_reuse_records": [],
+    "material_gaps": ["No actual authorized Android bill-notification fixture, target test ledger or accepted public input file was located in the frozen entries"],
+    "user_materials": "No Android device, test account, notification permission, or isolated bookkeeping ledger supplied in this task"
+  },
+  "read_files": [
+    {"path":"~/Documents/familiar-capability-research/additional-review/development-batches.json","sha256":"653268535a4818ed0efe9b1a4a4a2468fe835ed6c0154ea92bd8daecd33f4869","read_scope":"production batch membership"},
+    {"path":"~/Documents/familiar-capability-research/PHASE1_PRODUCT_PLAN.md","sha256":"b01db654580663f23741bdb0c03dc0bf25aea72f8219fef83dec9abbe701ed40","read_scope":"materials reuse and license requirements"},
+    {"path":"~/Documents/familiar-capability-research/PHASE1_ENGINEERING_PLAN.md","sha256":"d85db04942d1bf6cc9b38356c926787ae309253496a778e0cd9d4b690597946e","read_scope":"source/package and current engine boundaries"},
+    {"path":"~/Documents/familiar-capability-research/additional-review/phase1-skill-manifest.json","sha256":"33a7980168625a373d6c9ad180f4d30494cb2b6f2087f010ee875c77aa51aeff","read_scope":"scope-auto-accounting full entry"},
+    {"path":"~/Documents/familiar-capability-research/additional-review/phase1-skill-contracts.json","sha256":"2d5af3f46ec8268297344d5eff55e21f9501965c47bfe0c01854d33ddf1f6478","read_scope":"scope-auto-accounting full entry"},
+    {"path":"~/Documents/familiar-capability-research/additional-review/phase1-prerequisites.json","sha256":"1dcb2bbed428adc5ebc8008f4c876df406c8ae7e033e4e6bd9fa0a1222cd96b5","read_scope":"scope-auto-accounting full entry"},
+    {"path":"~/Documents/familiar-capability-research/additional-review/phase1-display-names.json","sha256":"06490fd4280caa21a995abd78599c7e8727c334cd6fb683d654f1acd7defad4a","read_scope":"scope-auto-accounting name entry"},
+    {"path":"https://github.com/AutoAccountingOrg/AutoAccounting/blob/ed5c2ad94b152f7351d76fcd33f9099a5f7532eb/README.md","sha256":"173279935f4f6634812c6e6f4bf13767e16845505ad5b77d685320d18be3bbcd","git_blob_sha1":"ac34753b5695d592a6fb938abfef8a94cf820701","read_scope":"Full README decoded content through gh API; SHA-256 is of decoded bytes"},
+    {"path":"https://github.com/AutoAccountingOrg/AutoAccounting/blob/ed5c2ad94b152f7351d76fcd33f9099a5f7532eb/app/src/main/java/net/ankio/auto/adapter/QianJiAdapter.kt","sha256":"ee7953181883e8f06d01d5f7b6616106be2b822ff4919ae61e51627cabdad9b5","read_scope":"full source content via GitHub API, SHA-256 of decoded bytes"},
+    {"path":"https://github.com/AutoAccountingOrg/AutoAccounting/blob/ed5c2ad94b152f7351d76fcd33f9099a5f7532eb/app/src/main/java/net/ankio/auto/service/NotificationService.kt","sha256":"4bb72141e045177b28d35c1a239eb1ceca443af91240c52bf6d91054ed5d1854","read_scope":"full source content via GitHub API, SHA-256 of decoded bytes"},
+    {"path":"https://github.com/AutoAccountingOrg/AutoAccounting/blob/ed5c2ad94b152f7351d76fcd33f9099a5f7532eb/server/src/main/java/org/ezbook/server/tools/BillService.kt","sha256":"beda0b3b7069d2df7e47a8389c26f910559a9c832527fd5bb0b5c468e497a5a2","read_scope":"full source content via GitHub API, SHA-256 of decoded bytes"}
+  ],
+  "reuse_recommendation": {
+    "production_integration_boundary": "Keep mobile collection and Android permission/UI handling in a dedicated Android integration. Familiar-facing package should declare supported bill source, target book app, collection mode and readiness requirements; do not claim phone capture from a desktop/mac execution context",
+    "suggested_isolated_pilot": "one selected test bill source + one selected supported app, preferably QianJi when a disposable test book is available; choice not executed or authorized in this task",
+    "method": "Collect only after explicit source/app permission; parse amount, merchant, direction and event time; normalize to a stable bill identity; suppress duplicate notifications; show category/field confidence; write to the selected test book and read the created bill back before reporting success",
+    "project_components_to_evaluate_after_gpl_decision": [
+      "NotificationService filtering and event extraction",
+      "QianJiAdapter target Intent mapping",
+      "BillService parsing, deduplication, category and persistence behavior"
+    ],
+    "required_parameters": [
+      "source app package and capture channel (notification, SMS, OCR or supported hook)",
+      "explicit Android permission mode and granted state",
+      "target bookkeeping app and version",
+      "test book identity",
+      "currency/timezone and category mapping",
+      "stable deduplication key policy",
+      "isolated output/run directory or retrievable target bill ID"
+    ],
+    "verification_command_suggestion": "After an independently prepared licensed checkout and already-cached toolchain/dependencies exist, run: /ABSOLUTE/PATH/TO/AutoAccounting/gradlew -p /ABSOLUTE/PATH/TO/AutoAccounting --offline :server:testDebugUnitTest --tests org.ezbook.server.tools.BillMergerRemarkNormalizationTest. This only checks the inspected string-normalization tests. It does not verify notification deduplication, capture or actual ledger writes. The latter require a separate approved device test with selected input and a readable target bill receipt",
+    "current_safe_source_inspection": "gh api 'repos/AutoAccountingOrg/AutoAccounting/contents/LICENSE?ref=ed5c2ad94b152f7351d76fcd33f9099a5f7532eb' --jq '.sha'",
+    "acceptance": [
+      "Duplicate notification written once",
+      "Read-back amount, date and merchant match parsed source",
+      "Skipped/failed records are visible",
+      "No payment is initiated",
+      "No claim of external write success until the target returns a readable record or equivalent receipt"
+    ],
+    "do_not_inject": "Do not install the complete third-party Android application merely to obtain a connector; first settle GPL distribution architecture, target source-app combination, device permissions and test material"
+  },
+  "gaps": [
+    "No source material file, synthetic bill fixture or approved test ledger; none created",
+    "No Android device/account or granted notification/accessibility/Shizuku permission",
+    "Need decide whether to comply with GPL-3.0 distribution obligations for any copied/adapted code or keep integration process-separated",
+    "Need separately clear image/logo/screenshot/example-media rights",
+    "Need implement actual Familiar-to-Android task/read-back interface; existing Android framework is not itself a Familiar integration",
+    "No actual duplicate-import or ledger read-back test in this review"
+  ],
+  "execution_evidence": {"upstream_device_run": false, "new_run_performed": false, "run_id": null, "outputs_created": false, "gif_accepted_as_recording": false}
+}

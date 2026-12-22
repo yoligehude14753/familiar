@@ -1,0 +1,126 @@
+{
+  "operation": "source_build_clip_plan",
+  "source_duration": 75.706,
+  "clips": [
+    {
+      "n": 1,
+      "first": 4,
+      "last": 6,
+      "start": 13.367,
+      "end": 26.899,
+      "duration": 13.532,
+      "title": "别重读 合上书考自己",
+      "reason": null,
+      "subtitles": [
+        {
+          "source_cue": 4,
+          "start": 0.2,
+          "end": 4.596,
+          "lines": [
+            "别再重读三遍了",
+            "第二天合上书考自己 效果好得多"
+          ]
+        },
+        {
+          "source_cue": 5,
+          "start": 4.896,
+          "end": 8.653,
+          "lines": [
+            "因为反复读只会让你觉得眼熟",
+            "眼熟不等于记住"
+          ]
+        },
+        {
+          "source_cue": 6,
+          "start": 8.953,
+          "end": 13.332,
+          "lines": [
+            "合上书试着回想 想不起来的地方",
+            "才是你真正要补的"
+          ]
+        }
+      ]
+    },
+    {
+      "n": 2,
+      "first": 9,
+      "last": 11,
+      "start": 31.858,
+      "end": 43.691,
+      "duration": 11.833,
+      "title": "一三七复习法怎么排",
+      "reason": null,
+      "subtitles": [
+        {
+          "source_cue": 9,
+          "start": 0.2,
+          "end": 2.286,
+          "lines": [
+            "我自己用的是一三七复习法"
+          ]
+        },
+        {
+          "source_cue": 10,
+          "start": 2.586,
+          "end": 6.74,
+          "lines": [
+            "学完当天复习一次",
+            "第三天一次 第七天再一次"
+          ]
+        },
+        {
+          "source_cue": 11,
+          "start": 7.039,
+          "end": 11.633,
+          "lines": [
+            "每次只做一件事 合上书",
+            "在白纸上把要点默写出来"
+          ]
+        }
+      ]
+    },
+    {
+      "n": 3,
+      "first": 15,
+      "last": 17,
+      "start": 52.347,
+      "end": 63.699,
+      "duration": 11.352,
+      "title": "只看会的题是复习误区",
+      "reason": null,
+      "subtitles": [
+        {
+          "source_cue": 15,
+          "start": 0.2,
+          "end": 3.695,
+          "lines": [
+            "很多人复习只挑自己会的看",
+            "因为看着舒服"
+          ]
+        },
+        {
+          "source_cue": 16,
+          "start": 3.995,
+          "end": 7.478,
+          "lines": [
+            "但真正该花时间的",
+            "是那些还会做错的地方"
+          ]
+        },
+        {
+          "source_cue": 17,
+          "start": 7.778,
+          "end": 11.152,
+          "lines": [
+            "把错题单独抄一页",
+            "每次复习先看这一页"
+          ]
+        }
+      ]
+    }
+  ],
+  "selection_pass": true,
+  "semantic_review": "pending: check each rationale, standalone context and prohibited omissions",
+  "encoded": false,
+  "familiar_run": false
+}

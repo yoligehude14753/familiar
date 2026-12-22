@@ -1,0 +1,199 @@
+{
+ "id": "b-258",
+ "name": "睡前故事屋",
+ "previous_display_name": "讲睡前故事",
+ "package_state": "package_ready_blocked",
+ "schema_version": 1,
+ "fixture": null,
+ "media": {
+  "gif": "media/demo.gif",
+  "poster": "media/poster.png",
+  "icon": "media/icon.gif",
+  "source_video": "media/demo.mp4",
+  "run_id": null,
+  "recorded_at": "2026-11-01T15:39:42+00:00",
+  "recording_kind": "illustrative",
+  "public": true
+ },
+ "evidence": {
+  "run_id": null,
+  "verified": false,
+  "license_verified": false,
+  "acceptance_result": "缺授权偏好日志、已审读故事、授权配音及同版本 Familiar 执行实录，历史儿童家庭材料未复制。"
+ },
+ "entry": {
+  "id": "b-258",
+  "version": "1.0.0",
+  "name": "睡前故事屋",
+  "summary": "按偏好和已讲日志编写温和新故事，审读后可配音并记录。",
+  "market_category": "娱乐",
+  "tags": [
+   "睡前故事",
+   "配音"
+  ],
+  "icon": "moon",
+  "skill_ref": "bedtime_story_house",
+  "source": [
+   {
+    "url": "references/work-contract.md",
+    "license": "unknown"
+   }
+  ],
+  "publish_state": "showcase",
+  "one_job": "根据用户明确提供的偏好和已讲日志编写不重复的睡前故事，并可在本机合成语音",
+  "inputs": [
+   "用户明确选择的偏好文件，格式见 references/work-contract.md",
+   "用户明确选择的 UTF-8 故事日志 CSV",
+   "本次由用户或模型按偏好编写、经家长审读的 Markdown 故事",
+   "用户确认的日期、主题、冲突、场景、角色与寓意"
+  ],
+  "outputs": [
+   "经格式和边界检查的故事副本",
+   "可选的本地 AAC m4a 配音及实际测得的时长和音量",
+   "记录本次摘要且不含故事全文的 CSV 日志"
+  ],
+  "workflow": [
+   "读取用户显式提供的偏好与已讲日志",
+   "构思并撰写新的温和故事",
+   "检查重复主题和配置的边界词并交家长审读",
+   "用户批准后可选本机配音与音频量测",
+   "音频检查通过后写入新输出目录和摘要日志"
+  ],
+  "execution": {
+   "kind": "local_cli",
+   "script": "scripts/story_ops.py",
+   "preflight_command": [
+    "python3",
+    "-I",
+    "core/catalog/inspiration/b-258/scripts/story_ops.py",
+    "preflight"
+   ],
+   "command": [
+    "python3",
+    "-I",
+    "core/catalog/inspiration/b-258/scripts/story_ops.py",
+    "process",
+    "--profile",
+    "PROFILE.json",
+    "--log",
+    "story-log.csv",
+    "--story",
+    "STORY.md",
+    "--date",
+    "YYYY-MM-DD",
+    "--theme",
+    "THEME",
+    "--conflict",
+    "CONFLICT",
+    "--setting",
+    "SETTING",
+    "--characters",
+    "CHARACTERS",
+    "--moral",
+    "MORAL",
+    "--out",
+    "NEW_EMPTY_DIRECTORY",
+    "--approve-story"
+   ],
+   "contract": "references/work-contract.md",
+   "familiar_verified": false
+  },
+  "not_promised": [
+   "不从设备或云端采集儿童资料，不要求真实身份信息",
+   "不自行生成故事或判断儿童心理、教育效果与全部不适内容",
+   "不创建或启用定时任务，不向外发送故事或音频",
+   "不代表 Familiar 集成、授权演示或端到端效果已验证"
+  ]
+ },
+ "prerequisites": [
+  {
+   "id": "python",
+   "type": "runtime",
+   "required": true,
+   "description": "Python 3.10+故事和日志校验",
+   "command": "python3",
+   "setup": "配置Python运行环境"
+  },
+  {
+   "id": "profile",
+   "type": "material",
+   "required": true,
+   "description": "用户明确提供的年龄段、偏好与边界JSON",
+   "accepts": [
+    ".json"
+   ],
+   "setup": "提供获准偏好，避免真实身份信息"
+  },
+  {
+   "id": "story-log",
+   "type": "material",
+   "required": true,
+   "description": "获准已讲故事摘要日志CSV",
+   "accepts": [
+    ".csv"
+   ],
+   "setup": "上传获准故事日志"
+  },
+  {
+   "id": "story",
+   "type": "material",
+   "required": true,
+   "description": "本次新编且经家长审读的Markdown故事",
+   "accepts": [
+    ".md"
+   ],
+   "setup": "按偏好编写新故事并由家长确认"
+  },
+  {
+   "id": "audio",
+   "type": "runtime",
+   "required": false,
+   "description": "可选配音需say或espeak-ng、ffmpeg及ffprobe与授权音色",
+   "command": "ffmpeg",
+   "setup": "使用已有配音工具与授权音色"
+  }
+ ],
+ "execution_requirements": {
+  "execution_location": "mac",
+  "runtime": [
+   "Python 3.10+ standard library",
+   "用户明确提供的偏好 JSON、故事 CSV 与已审读 Markdown"
+  ],
+  "connections": [],
+  "network_required": false,
+  "android_access": "not used; no phone operation",
+  "external_dependencies": [
+   "可选配音需 macOS say 或 Linux espeak-ng，以及 ffmpeg 和 ffprobe；本包不安装工具"
+  ]
+ },
+ "unverified_fixture": {
+  "status": "blocked_pending_permission",
+  "demo_manifest": "examples/demo/manifest.json",
+  "run_evidence": "examples/demo/runs/local-method-boundaries-20261104-rerun.json",
+  "generalization": {
+   "status": "blocked_pending_authorized_materials_and_review",
+   "available_materials": "历史偏好、日程、日志和故事均为内部使用范围，公开再分发许可未确认。泛化材料涉及儿童和家庭细节，未授权且未复制。",
+   "records_created": 0
+  }
+ },
+ "unverified_media": {
+  "show_demo": null,
+  "show_state": "blocked",
+  "reason": "历史 GIF 是从既有输出生成的预览，不是本版本运行录屏；历史音频和文本仅限内部使用，未复制。没有同版本 Familiar 运行或连续录制。",
+  "source_wireframe": null,
+  "wireframe_usage": null
+ },
+ "validation": {
+  "adapter": "scripts/story_ops.py",
+  "tests": "core/tests/test_inspiration_b_258.py",
+  "test_evidence": "examples/demo/runs/local-method-boundaries-20261104-rerun.json",
+  "authorized_fixture_run": false,
+  "familiar_verified": false
+ },
+ "blockers": [
+  "历史档案、日程、输入日志、输出故事、音频和 GIF 均未获公开再分发授权，不能用作包内 fixture 或演示素材。",
+  "历史 generalized 输入涉及儿童及家庭细节，来源和授权未证，未复制或公开。",
+  "本地适配器只校验并处理用户已提供的故事，不生成故事；需由运行环境提供创作能力及家长审读。",
+  "没有本次授权输入的故事和配音运行，也没有同版本 Familiar 实跑或真实连续录屏。"
+ ]
+}

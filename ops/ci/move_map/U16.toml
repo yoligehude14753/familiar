@@ -1,0 +1,7 @@
+# U16 → pam/works/（X14）。键 = 旧模块（相对 pam），值 = 新模块。
+[map]
+artifacts = "works.artifacts"
+builders = "works.builders"
+office_preview = "works.office_preview"
+projects = "works.projects"
+workplace = "works.workplace"

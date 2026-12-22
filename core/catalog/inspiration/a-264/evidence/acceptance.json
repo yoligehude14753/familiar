@@ -1,0 +1,197 @@
+{
+  "status": "package_ready",
+  "local_state": "local_adapter_rebuilt_and_browser_checked",
+  "execution": {
+    "command": "core/.venv/bin/python -I core/catalog/inspiration/a-264/scripts/build.py --materials core/catalog/inspiration/a-264/fixtures/demo/materials --out /tmp/a264-independent-review-dashboard.html",
+    "exit_code": 0,
+    "outputs": [
+      "/tmp/a264-independent-review-dashboard.html"
+    ],
+    "summary": {
+      "rows": 54449,
+      "amount_yuan": "1327651.50",
+      "distinct_tickets": 33800,
+      "offline": true
+    },
+    "run_id": null,
+    "familiar_run_id": null
+  },
+  "input_variation_check": {
+    "method": "Temporary copy of the authorized fictional CSV fixture only; one existing row quantity was increased by one and its amount recomputed at the existing unit price. The mutated copy and output were kept under /tmp and are not a demo fixture.",
+    "rows": 54449,
+    "amount_delta_yuan": "9.00",
+    "result_amount_yuan": "1327660.50",
+    "distinct_tickets": 33800,
+    "result": "The aggregate changed by the exact source-row amount delta"
+  },
+  "license_review": {
+    "code": "The new adapter was independently written, but the reviewed source record found no explicit open-source license for redistribution",
+    "materials": "The four bundled fictional inputs are recorded as self-made and outwardly usable in the source provenance; no external images, fonts or historical code are bundled",
+    "decision": "开源项目，用户决定许可与再分发不再阻塞；包内代码与自制虚构材料按MIT记录"
+  },
+  "browser_checks": [
+    {
+      "viewport": "375x812",
+      "filters": [
+        "2026-03",
+        "南门店"
+      ],
+      "source_csv_rows": 1901,
+      "source_csv_amount_yuan": "46517.50",
+      "export_rows_equal_source": true,
+      "export_has_utf8_bom": true
+    },
+    {
+      "viewport": "375x812",
+      "filter_state": "test-only nonexistent month option injected in browser to exercise an otherwise unrepresented empty combination",
+      "empty_state_visible": true,
+      "kpis": [
+        "¥0.00",
+        "0",
+        "—"
+      ]
+    },
+    {
+      "page_errors": []
+    }
+  ],
+  "passed_checks": [
+    "Skills.validate accepts this descriptor and SKILL.md",
+    "The package's independent builder reproduces full-source row count, total and ticket count",
+    "Changing a source row changes the calculated total by the expected amount",
+    "A filtered CSV export matches every selected authorized source row",
+    "Empty-result state and zero-result KPI behavior render without page errors",
+    "The browser check used the current local build, not historical preview material"
+  ],
+  "blockers": [],
+  "not_verified": [
+    "桌面宽度视觉审阅（验收浏览器为375x812）"
+  ],
+  "media": {
+    "status": "missing",
+    "run_id": null,
+    "reason": "No eligible current-version Familiar recording exists"
+  },
+  "catalog_v1_migration": {
+    "contract": "proto/CONTRACT.md 内容包schema冻结v1（2026-11-04读取）",
+    "source_records": [
+      "references/source-review.json",
+      "references/work-contract.json",
+      "evidence/acceptance.json",
+      "references/fixture.json"
+    ],
+    "previous_publish_state": "blocked",
+    "previous_skill_ref": "a-264/SKILL.md",
+    "result_publish_state": "blocked",
+    "inspiration_run_id": null,
+    "inspiration_verified": false,
+    "media": null,
+    "fixture_selection": "existing_files_only",
+    "public_policy": "仅REA上游MIT源码文件标public:true；可对外的本地素材未明确公开下载范围，保守标public:false。",
+    "duration_policy": "estimated_seconds=0为未估计标记，不声称实测零耗时。",
+    "acceptance_result": "本地54449行、1327651.50元、33800小票；375px筛选导出1901行46517.50元通过；源码分发权、Familiar 与完整多选验收未齐。",
+    "legacy_catalog_metadata": {
+      "prerequisites": [
+        {
+          "type": "material",
+          "required": true,
+          "description": "带日期、商品、门店、数量、单价、金额和小票号的业务流水及计算口径"
+        },
+        {
+          "type": "runtime",
+          "required": true,
+          "description": "本地Python 3标准库和支持内嵌JavaScript的浏览器"
+        },
+        {
+          "type": "device",
+          "required": false,
+          "description": "移动端浏览器用于窄屏布局验收"
+        }
+      ],
+      "fixture": "references/fixture.json",
+      "media": {
+        "status": "missing",
+        "blockers": [
+          "历史预览GIF由状态截图拼接，非连续运行实录",
+          "未在 Familiar 中执行并录制当前版本"
+        ]
+      }
+    },
+    "fixture_sha256": {
+      "fixtures/demo/materials/sales-2026h1.csv": "f73e125ea2f1f0b9695e5e3899c4b4dcf619dd02769699a613ad22e3cc9095f3",
+      "fixtures/demo/materials/products.csv": "88aba3c6aeaa68dd197a90d0a9ad029bb5b5cb671af7282f84b3c0e34a2f12bf",
+      "fixtures/demo/materials/stores.csv": "3d1a6386b079b8f310bb44ec4f548c40117243eb7d04e8e5c953a65c89255b54",
+      "fixtures/demo/materials/requirements.md": "09546e3f6b3b9572cd433eecc910915778fca0c2b53eb79411a43b7864b66ff5"
+    },
+    "validation": {
+      "frozen_core_catalog_validate": [],
+      "skills_validate": "included in frozen validator; passed",
+      "frozen_display_name_match": true,
+      "top_level_keys": [
+        "schema_version",
+        "entry",
+        "prerequisites",
+        "fixture",
+        "media",
+        "evidence"
+      ],
+      "checked_packages": 20
+    }
+  },
+  "demo_run": {
+    "command": "cd core && PAM_DEMO_MODEL=qwen3.8-flash-next-gyro-gyro-s PAM_DEMO_BASE_URL=http://127.0.0.1:18898/v1 PAM_DEMO_WEB_DIR=/tmp/pam-demo-web PW_MODULE=<playwright> PAM_DEMO_CATALOG_FROM=a030a1af .venv/bin/python scripts/inspiration_demo_run.py a-264 --timeout 1800",
+    "run_id": "insrun_a4b61aeba2c7",
+    "session_id": "ses_ea19abed3a38",
+    "status": "succeeded",
+    "model": "qwen3.8-flash-next-gyro-gyro-s",
+    "providers": [
+      "http://127.0.0.1:18898/v1"
+    ],
+    "seconds": 58,
+    "outputs": [
+      "经营流水看板"
+    ],
+    "acceptance_command": "python3 -I scripts/accept.py --outputs evidence/demo-run/outputs",
+    "acceptance_exit": 0,
+    "acceptance_output": "[PASS] 来源列：日期,时间,小票号,门店,品类,单品,数量,单价,金额\n[PASS] 来源复算行数：54449\n[PASS] 来源复算金额：1327651.50\n[PASS] 来源复算去重小票：33800\n[PASS] 来源日期范围：2026-01-01~2026-06-30\n[PASS] 来源金额=数量×单价\n[PASS] 产物中有看板 HTML：dashboard.html\n[PASS] 离线：无外链脚本/样式/字体\n[PASS] 页面含「月份，可多选」\n[PASS] 页面含「门店，可多选」\n[PASS] 页面含「品类，可多选」\n[PASS] 页面含「重置筛选」\n[PASS] 页面含「导出当前筛选」\n[PASS] 页面含「当前筛选没有流水」\n[PASS] 页面含「虚构数据」\n[PASS] 内嵌数据可解析\n[PASS] 内嵌列与来源一致\n[PASS] 内嵌数据与来源逐行一致：内嵌 54449 行\n[PASS] 内嵌复算：54449 行 / 132765150 分 / 33800 小票\n[PASS] 浏览器核对环境：node=~/.local/state/fnm_multishells/63187_1793800726007/bin/node PW_MODULE=~/.npm/_npx/e41f203b7505f1fb/node_modules/playwright\n[PASS] 浏览器脚本运行\n[PASS] 断网打开无外部请求\n[PASS] 页面无脚本错误\n[PASS] 3月+南门店 总销售额联动：看板 ¥46,517.50 / 复算 46517.50\n[PASS] 3月+南门店 去重小票数联动：看板 1,179 / 复算 1179\n[PASS] 3月+南门店 客单价：看板 ¥39.46 / 复算 39.46\n[PASS] 3月+南门店 销量：看板 2,579 / 复算 2579\n[PASS] 3月+南门店 明细分页：共 1,901 行，显示第 1 到 50 行，本页 50 行\n[PASS] 3月+南门店 导出带 UTF-8 BOM\n[PASS] 3月+南门店 导出列与原文件一致\n[PASS] 3月+南门店 导出等于当前筛选全量行：导出 1901 行 / 复算 1901 行\n[PASS] 1-2月+东湖店西街店+面包饮品 总销售额联动：看板 ¥57,703.00 / 复算 57703.00\n[PASS] 1-2月+东湖店西街店+面包饮品 去重小票数联动：看板 2,669 / 复算 2669\n[PASS] 1-2月+东湖店西街店+面包饮品 客单价：看板 ¥21.62 / 复算 21.62\n[PASS] 1-2月+东湖店西街店+面包饮品 销量：看板 4,918 / 复算 4918\n[PASS] 1-2月+东湖店西街店+面包饮品 明细分页：共 3,449 行，显示第 1 到 50 行，本页 50 行\n[PASS] 1-2月+东湖店西街店+面包饮品 导出带 UTF-8 BOM\n[PASS] 1-2月+东湖店西街店+面包饮品 导出列与原文件一致\n[PASS] 1-2月+东湖店西街店+面包饮品 导出等于当前筛选全量行：导出 3449 行 / 复算 3449 行\n[PASS] 空态提示与零值指标：{\"总销售额\": \"¥0.00\", \"去重小票数\": \"0\", \"客单价\": \"—\", \"销量（件）\": \"0\", \"环比上月\": \"—（上月无可比销售）\"}\n结果：40/40 通过，全部验收通过",
+    "media": {
+      "duration_s": 60.8,
+      "gif_speed": 1.52
+    },
+    "receipt": "evidence/demo-run/receipt.json"
+  },
+  "earlier_demo_runs": [
+    {
+      "command": "cd core && PW_MODULE=~/.npm/_npx/e41f203b7505f1fb/node_modules/playwright .venv/bin/python scripts/inspiration_demo_run.py a-264 --port 18922 --timeout 1200",
+      "run_id": "insrun_ee0d65b9366b",
+      "session_id": "ses_a4a5b9b90c7c",
+      "status": "succeeded",
+      "model": "qwen3.8-flash-next-gyro-gyro-s",
+      "seconds": 403,
+      "outputs": [
+        "经营流水看板"
+      ],
+      "acceptance_command": "python3 -I scripts/accept.py --outputs evidence/demo-run/outputs",
+      "acceptance_exit": 0,
+      "acceptance_output": "[PASS] 来源列：日期,时间,小票号,门店,品类,单品,数量,单价,金额\n[PASS] 来源复算行数：54449\n[PASS] 来源复算金额：1327651.50\n[PASS] 来源复算去重小票：33800\n[PASS] 来源日期范围：2026-01-01~2026-06-30\n[PASS] 来源金额=数量×单价\n[PASS] 产物中有看板 HTML：dashboard.html\n[PASS] 离线：无外链脚本/样式/字体\n[PASS] 页面含「月份，可多选」\n[PASS] 页面含「门店，可多选」\n[PASS] 页面含「品类，可多选」\n[PASS] 页面含「重置筛选」\n[PASS] 页面含「导出当前筛选」\n[PASS] 页面含「当前筛选没有流水」\n[PASS] 页面含「虚构数据」\n[PASS] 内嵌数据可解析\n[PASS] 内嵌列与来源一致\n[PASS] 内嵌数据与来源逐行一致：内嵌 54449 行\n[PASS] 内嵌复算：54449 行 / 132765150 分 / 33800 小票\n[PASS] 浏览器核对环境：node=~/.local/state/fnm_multishells/8654_1793764039132/bin/node PW_MODULE=~/.npm/_npx/e41f203b7505f1fb/node_modules/playwright\n[PASS] 浏览器脚本运行\n[PASS] 断网打开无外部请求\n[PASS] 页面无脚本错误\n[PASS] 3月+南门店 总销售额联动：看板 ¥46,517.50 / 复算 46517.50\n[PASS] 3月+南门店 去重小票数联动：看板 1,179 / 复算 1179\n[PASS] 3月+南门店 客单价：看板 ¥39.46 / 复算 39.46\n[PASS] 3月+南门店 销量：看板 2,579 / 复算 2579\n[PASS] 3月+南门店 明细分页：共 1,901 行，显示第 1 到 50 行，本页 50 行\n[PASS] 3月+南门店 导出带 UTF-8 BOM\n[PASS] 3月+南门店 导出列与原文件一致\n[PASS] 3月+南门店 导出等于当前筛选全量行：导出 1901 行 / 复算 1901 行\n[PASS] 1-2月+东湖店西街店+面包饮品 总销售额联动：看板 ¥57,703.00 / 复算 57703.00\n[PASS] 1-2月+东湖店西街店+面包饮品 去重小票数联动：看板 2,669 / 复算 2669\n[PASS] 1-2月+东湖店西街店+面包饮品 客单价：看板 ¥21.62 / 复算 21.62\n[PASS] 1-2月+东湖店西街店+面包饮品 销量：看板 4,918 / 复算 4918\n[PASS] 1-2月+东湖店西街店+面包饮品 明细分页：共 3,449 行，显示第 1 到 50 行，本页 50 行\n[PASS] 1-2月+东湖店西街店+面包饮品 导出带 UTF-8 BOM\n[PASS] 1-2月+东湖店西街店+面包饮品 导出列与原文件一致\n[PASS] 1-2月+东湖店西街店+面包饮品 导出等于当前筛选全量行：导出 3449 行 / 复算 3449 行\n[PASS] 空态提示与零值指标：{\"总销售额\": \"¥0.00\", \"去重小票数\": \"0\", \"客单价\": \"—\", \"销量（件）\": \"0\", \"环比上月\": \"—（上月无可比销售）\"}\n结果：40/40 通过，全部验收通过",
+      "media": {
+        "duration_s": 318.8,
+        "gif_speed": 7.97
+      },
+      "fixture_materials": "复用既有fixtures/demo/materials四个文件，sha256与catalog_v1_migration.fixture_sha256一致，未重新生成或改写",
+      "attempts": [
+        {
+          "run_id": "insrun_ecab55206bfb",
+          "result": "failed",
+          "reason": "模型构建成功后自行运行accept.py并安装Playwright浏览器，误把Chromium自带的product_logo_32.png登记为产物，看板HTML未登记，验收6/7"
+        },
+        {
+          "run_id": "insrun_ee0d65b9366b",
+          "result": "passed",
+          "fix": "SKILL.md与fixture.prompt明确构建后立即用pam.artifact_publish登记dashboard.html并结束，验收由运行方执行，不自行运行accept.py或安装浏览器"
+        }
+      ],
+      "accept_self_test": "手工构造输出：正确build产物40/40 exit 0；删一行内嵌数据 exit 1；导出只取当前页 exit 1（两组导出FAIL）；空目录 exit 1"
+    }
+  ]
+}

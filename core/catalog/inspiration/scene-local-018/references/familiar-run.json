@@ -1,0 +1,34 @@
+{
+  "demo": {
+    "run_id": "insrun_d2a632951730",
+    "session_id": "ses_f58cc3e32a86",
+    "fixture": "openllm-qwen2.5-7b-instruct-6 v1 (Open LLM Leaderboard results: Qwen/Qwen2.5-7B-Instruct/results_2025-02-13T18-27-04.338360.json, sha256 c559be98cf278c0e9e5ff609393d4ab1bc372c84c805a4819f6ba6641fdf2704)",
+    "status": "succeeded",
+    "outputs": [
+      "runs/gradebook-input-qwen2.5-7b-instruct.json",
+      "runs/gradebook-report-qwen2.5-7b-instruct.json",
+      "runs/gradebook-report-qwen2.5-7b-instruct.md"
+    ],
+    "independent_check": "runs/independent-rescore.json: gradebook.py 对 agent 输入重跑，并与 runs/independent_build_input.py 独立构建的输入结果逐项一致；6 项 selected_n=541/198/307/12032/250/250，值与附件 results 逐字相等，5 项 field_checks_passed，IFEval inst_level_strict_acc 无原生指令分母而 denominator_missing 阻塞，无跨基准总分"
+  },
+  "generalization": {
+    "session_id": "ses_a25fccfcc601",
+    "path": "添加灵感后在普通旁聊用 inspiration_ids 选用，上传另一模型的公开原生结果，换任务子集并加入无原生分母的分组汇总",
+    "input": "generalize/input（Open LLM Leaderboard meta-llama/Llama-3.1-8B-Instruct/results_2025-02-13T18-27-04.338360.json，sha256 1e7e8dfce4f71d13697a709852e1ecae151df7b69a5687d4627b60d908a310cc；prompt.txt）",
+    "outputs": [
+      "generalize/output/gradebook-input-llama-3.1-8b-instruct.json",
+      "generalize/output/gradebook-report-llama-3.1-8b-instruct.json",
+      "generalize/output/gradebook-report-llama-3.1-8b-instruct.md"
+    ],
+    "independent_check": "generalize/output/independent-rescore.json 与 agent 报告逐项一致；独立构建的 independent-expected-report.json 4 项一致：bbh_navigate 0.552/250、musr_team_allocation 0.304/250、mmlu_pro 0.37982/12032、math_algebra_hard 0.32248/307 均 field_checks_passed；leaderboard_bbh 分组汇总 0.50772 无原生 n-samples，两边均 blocked（agent 把 selection.path 置 null 得 selection_unavailable，独立版为 selection_count_binding_missing，结论相同）"
+  },
+  "recording": "media/recording.json：同一 run 会话 ses_f58cc3e32a86 的 Familiar 网页实录，滚动到成绩册回复表格；poster.png 为该表格画面",
+  "environment": "隔离 Familiar Core（PAM_HOME=~/.pam-kb-demo，127.0.0.1:18877），本分支代码",
+  "limits": [
+    "只是导入并核对公开原生结果，不运行模型或评分器",
+    "Open LLM Leaderboard 结果文件不含分子和指令级分母，分子一律为 null",
+    "Core 共享工作区：本 run 记录的 outputs 列表混入了并发会话 outputs/hot_review 的 GSM8K 文件，本 run 真实三件产物的 artifact 行被登记到并发会话 ses_dde443d92267；本会话文件卡与回复正确，runs/ 内存的是本次真实产物",
+    "泛化下载目录同样混入了并发会话的产物（Iris、AMI 会议转写等），只保留 gradebook-*-llama-3.1-8b-instruct 三件进包",
+    "录制使用与 ops/inspiration_record.py 相同的 capture/export 流程，仅改为滚动到成绩册回复，避免停在并发会话的 GSM8K 文件卡上"
+  ]
+}

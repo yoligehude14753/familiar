@@ -1,0 +1,328 @@
+{
+ "action": {
+  "loops": [
+   "type",
+   "sleep"
+  ],
+  "ms": {
+   "bounce": 700,
+   "glance": 500,
+   "hop": 700,
+   "look_away": 1600,
+   "nod": 700,
+   "puff": 900,
+   "sparkle": 900,
+   "startle": 800,
+   "tilt": 1200,
+   "wave": 1200,
+   "wink": 900
+  }
+ },
+ "bubble": {
+  "bg_light": "#FFFFFF",
+  "center": [
+   82,
+   18
+  ],
+  "debounce_ms": 700,
+  "font_ratio": 0.62,
+  "hold_default_ms": 2400,
+  "hold_max_ms": 4000,
+  "hold_min_ms": 1200,
+  "in_ms": 220,
+  "max_utf16": 16,
+  "min_avatar": 24,
+  "min_font": 11,
+  "min_px": 16,
+  "out_ms": 160,
+  "size_ratio": 0.42,
+  "swap_ms": 120
+ },
+ "events": {
+  "base_debounce_ms": 300,
+  "base_moods": [
+   "idle",
+   "listening",
+   "thinking",
+   "working",
+   "sleepy"
+  ],
+  "default_intensity": 0.6,
+  "listening_release_ms": 1500,
+  "offline_alpha": 0.6,
+  "overlay_ttl_default_ms": 4000,
+  "overlay_ttl_max_ms": 30000,
+  "overlay_ttl_min_ms": 1200,
+  "reason_log": 20,
+  "stale_ms": 2000
+ },
+ "mili": {
+  "cues": {
+   "done": "04-done",
+   "waiting": "06-remind"
+  },
+  "cyclesBeforeAdvance": 2,
+  "gestures": {
+   "bounce": "08-happy",
+   "glance": "02-focus",
+   "hop": "08-happy",
+   "look_away": "01-think",
+   "nod": "02-focus",
+   "puff": "04-done",
+   "sleep": "07-rest",
+   "sparkle": "08-happy",
+   "startle": "05-puzzled",
+   "tilt": "05-puzzled",
+   "type": "03-work",
+   "wave": "06-remind",
+   "wink": "08-happy"
+  },
+  "height": 428,
+  "moods": {
+   "concerned": "05-puzzled",
+   "excited": "08-happy",
+   "happy": "08-happy",
+   "idle": "00-idle",
+   "listening": "02-focus",
+   "playful": "09-drool",
+   "proud": "04-done",
+   "sad": "07-rest",
+   "sleepy": "07-rest",
+   "surprised": "05-puzzled",
+   "thinking": "01-think",
+   "working": "03-work"
+  },
+  "outfits": {
+   "00-white": "原味白壳",
+   "01-bare": "取下蛋壳",
+   "02-dots": "彩虹波点",
+   "03-sprinkles": "彩糖针",
+   "04-gingham": "春日方格",
+   "05-stars": "四色星星",
+   "06-plaid": "糖果斜格",
+   "07-crayon": "蜡笔星空",
+   "08-monochrome": "黑白波点",
+   "09-stickers": "星光贴纸",
+   "10-leopard": "焦糖豹纹",
+   "11-christmas": "圣诞菱格",
+   "12-new-year": "新年金浪"
+  },
+  "states": {
+   "00-idle": {
+    "frames": [
+     0,
+     1,
+     2,
+     3,
+     4
+    ],
+    "label": "待机",
+    "msByFrame": [
+     650,
+     250,
+     85,
+     110,
+     370
+    ]
+   },
+   "01-think": {
+    "frames": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     3,
+     2,
+     1
+    ],
+    "label": "思考",
+    "msByFrame": [
+     220,
+     140,
+     150,
+     160,
+     600
+    ]
+   },
+   "02-focus": {
+    "frames": [
+     0,
+     1,
+     2,
+     3,
+     4
+    ],
+    "label": "专注",
+    "msByFrame": [
+     340,
+     175,
+     430,
+     180,
+     280
+    ]
+   },
+   "03-work": {
+    "frames": [
+     0,
+     1,
+     2,
+     3,
+     4
+    ],
+    "label": "执行中",
+    "msByFrame": [
+     150,
+     270,
+     150,
+     270,
+     150
+    ]
+   },
+   "04-done": {
+    "frames": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     3,
+     2,
+     1
+    ],
+    "label": "完成",
+    "msByFrame": [
+     260,
+     125,
+     120,
+     160,
+     660
+    ]
+   },
+   "05-puzzled": {
+    "frames": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     3,
+     2,
+     1
+    ],
+    "label": "疑惑",
+    "msByFrame": [
+     280,
+     130,
+     155,
+     180,
+     640
+    ]
+   },
+   "06-remind": {
+    "frames": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     3,
+     2,
+     1
+    ],
+    "label": "提醒",
+    "msByFrame": [
+     200,
+     120,
+     120,
+     190,
+     200
+    ]
+   },
+   "07-rest": {
+    "frames": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     3,
+     2,
+     1
+    ],
+    "label": "休息",
+    "msByFrame": [
+     240,
+     290,
+     340,
+     420,
+     1050
+    ]
+   },
+   "08-happy": {
+    "frames": [
+     0,
+     1,
+     2,
+     3,
+     4
+    ],
+    "label": "开心",
+    "msByFrame": [
+     150,
+     280,
+     150,
+     280,
+     150
+    ]
+   },
+   "09-drool": {
+    "frames": [
+     0,
+     1,
+     2,
+     3,
+     4,
+     3,
+     2,
+     1
+    ],
+    "label": "流口水",
+    "msByFrame": [
+     260,
+     180,
+     160,
+     180,
+     700
+    ]
+   }
+  },
+  "stills": {
+   "00-idle": 0,
+   "01-think": 4,
+   "02-focus": 2,
+   "03-work": 1,
+   "04-done": 4,
+   "05-puzzled": 4,
+   "06-remind": 3,
+   "07-rest": 4,
+   "08-happy": 1,
+   "09-drool": 4
+  },
+  "width": 336
+ },
+ "playback": {
+  "compact_below": 56,
+  "probe_ms": 2000,
+  "slow_frame_ms": 34,
+  "slow_windows": 2
+ },
+ "tap": {
+  "haptic_min_gap_ms": 150
+ },
+ "tier": {
+  "lite_ram_mb": 3072,
+  "web_lite_cores": 2,
+  "web_lite_memory_gb": 2
+ }
+}

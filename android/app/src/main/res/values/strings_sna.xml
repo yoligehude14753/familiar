@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 设置 → 通知 / 回复偏好（settings-notify-appearance）；英文渠道见 src/global/res/values/strings_sna.xml -->
+<resources>
+    <string name="sna_master_desc">关闭后不再弹出通知，内容照常出现在 Familiar 里。</string>
+    <string name="sna_sys_off">系统设置里关闭了 Familiar 的通知</string>
+    <string name="sna_turn_on">去开启</string>
+    <string name="sna_device_only">只对这台设备生效。</string>
+</resources>

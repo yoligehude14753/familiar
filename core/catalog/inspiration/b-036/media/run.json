@@ -1,0 +1,300 @@
+{
+  "catalog_id": "b-036",
+  "run_id": "insrun_461a8e50ef3f",
+  "session_id": "ses_d51fdf7ea79b",
+  "status": "succeeded",
+  "error": "产物已生成，尚未按 fixture.acceptance 验收",
+  "outputs": [
+    {
+      "artifact_id": "art_f8aa430ae58c",
+      "title": "f 0.8",
+      "kind": "jpg",
+      "created_at": 1793816102697,
+      "file": {
+        "name": "f_0.8.jpg",
+        "ext": "jpg",
+        "mime": "image/jpeg",
+        "size": 52825,
+        "mtime": 1793816083958,
+        "url": "/v1/artifacts/art_f8aa430ae58c/file",
+        "viewer": "image"
+      }
+    },
+    {
+      "artifact_id": "art_c5ffaa72a0dc",
+      "title": "f 2",
+      "kind": "jpg",
+      "created_at": 1793816102707,
+      "file": {
+        "name": "f_2.jpg",
+        "ext": "jpg",
+        "mime": "image/jpeg",
+        "size": 52752,
+        "mtime": 1793816084248,
+        "url": "/v1/artifacts/art_c5ffaa72a0dc/file",
+        "viewer": "image"
+      }
+    },
+    {
+      "artifact_id": "art_e7bda023aa70",
+      "title": "f 4.8",
+      "kind": "jpg",
+      "created_at": 1793816102709,
+      "file": {
+        "name": "f_4.8.jpg",
+        "ext": "jpg",
+        "mime": "image/jpeg",
+        "size": 51683,
+        "mtime": 1793816084838,
+        "url": "/v1/artifacts/art_e7bda023aa70/file",
+        "viewer": "image"
+      }
+    },
+    {
+      "artifact_id": "art_b3c6c7a99837",
+      "title": "f 6",
+      "kind": "jpg",
+      "created_at": 1793816102711,
+      "file": {
+        "name": "f_6.jpg",
+        "ext": "jpg",
+        "mime": "image/jpeg",
+        "size": 53245,
+        "mtime": 1793816085100,
+        "url": "/v1/artifacts/art_b3c6c7a99837/file",
+        "viewer": "image"
+      }
+    },
+    {
+      "artifact_id": "art_29e28d603ec9",
+      "title": "f 8.6",
+      "kind": "jpg",
+      "created_at": 1793816102713,
+      "file": {
+        "name": "f_8.6.jpg",
+        "ext": "jpg",
+        "mime": "image/jpeg",
+        "size": 28827,
+        "mtime": 1793816085685,
+        "url": "/v1/artifacts/art_29e28d603ec9/file",
+        "viewer": "image"
+      }
+    },
+    {
+      "artifact_id": "art_40f824647aed",
+      "title": "f 9.8",
+      "kind": "jpg",
+      "created_at": 1793816102714,
+      "file": {
+        "name": "f_9.8.jpg",
+        "ext": "jpg",
+        "mime": "image/jpeg",
+        "size": 28993,
+        "mtime": 1793816086160,
+        "url": "/v1/artifacts/art_40f824647aed/file",
+        "viewer": "image"
+      }
+    },
+    {
+      "artifact_id": "art_d0928eaf0d49",
+      "title": "f 3.8",
+      "kind": "jpg",
+      "created_at": 1793816152604,
+      "file": {
+        "name": "f_3.8.jpg",
+        "ext": "jpg",
+        "mime": "image/jpeg",
+        "size": 52603,
+        "mtime": 1793816084685,
+        "url": "/v1/artifacts/art_d0928eaf0d49/file",
+        "viewer": "image"
+      }
+    },
+    {
+      "artifact_id": "art_fa83d8f08b2a",
+      "title": "f 7.8",
+      "kind": "jpg",
+      "created_at": 1793816152610,
+      "file": {
+        "name": "f_7.8.jpg",
+        "ext": "jpg",
+        "mime": "image/jpeg",
+        "size": 53573,
+        "mtime": 1793816085389,
+        "url": "/v1/artifacts/art_fa83d8f08b2a/file",
+        "viewer": "image"
+      }
+    },
+    {
+      "artifact_id": "art_486cc21cb8a1",
+      "title": "01 main",
+      "kind": "jpg",
+      "created_at": 1793816187114,
+      "file": {
+        "name": "01-main.jpg",
+        "ext": "jpg",
+        "mime": "image/jpeg",
+        "size": 73549,
+        "mtime": 1793815816840,
+        "url": "/v1/artifacts/art_486cc21cb8a1/file",
+        "viewer": "image"
+      }
+    },
+    {
+      "artifact_id": "art_be283e9f2269",
+      "title": "05 pack",
+      "kind": "jpg",
+      "created_at": 1793816187127,
+      "file": {
+        "name": "05-pack.jpg",
+        "ext": "jpg",
+        "mime": "image/jpeg",
+        "size": 100967,
+        "mtime": 1793815816861,
+        "url": "/v1/artifacts/art_be283e9f2269/file",
+        "viewer": "image"
+      }
+    },
+    {
+      "artifact_id": "art_4b3fb42ffaef",
+      "title": "NotoSansCJKsc Bold promo subset",
+      "kind": "ttf",
+      "created_at": 1793816187129,
+      "file": {
+        "name": "NotoSansCJKsc-Bold-promo-subset.ttf",
+        "ext": "ttf",
+        "mime": "font/ttf",
+        "size": 18484,
+        "mtime": 1793815832711,
+        "url": "/v1/artifacts/art_4b3fb42ffaef/file",
+        "viewer": ""
+      }
+    },
+    {
+      "artifact_id": "art_d22776163782",
+      "title": "01 main",
+      "kind": "jpg",
+      "created_at": 1793816187130,
+      "file": {
+        "name": "01-main.jpg",
+        "ext": "jpg",
+        "mime": "image/jpeg",
+        "size": 73549,
+        "mtime": 1793815832712,
+        "url": "/v1/artifacts/art_d22776163782/file",
+        "viewer": "image"
+      }
+    },
+    {
+      "artifact_id": "art_ecb721cc5da4",
+      "title": "05 pack",
+      "kind": "jpg",
+      "created_at": 1793816187131,
+      "file": {
+        "name": "05-pack.jpg",
+        "ext": "jpg",
+        "mime": "image/jpeg",
+        "size": 100967,
+        "mtime": 1793815832713,
+        "url": "/v1/artifacts/art_ecb721cc5da4/file",
+        "viewer": "image"
+      }
+    },
+    {
+      "artifact_id": "art_075b3a479f66",
+      "title": "index",
+      "kind": "html",
+      "created_at": 1793816187138,
+      "file": {
+        "name": "index.html",
+        "ext": "html",
+        "mime": "text/html",
+        "size": 260828,
+        "mtime": 1793816187138,
+        "url": "/v1/artifacts/art_075b3a479f66/file",
+        "viewer": "html"
+      }
+    },
+    {
+      "artifact_id": "art_8dfedb088308",
+      "title": "hyperframes",
+      "kind": "json",
+      "created_at": 1793816187151,
+      "file": {
+        "name": "hyperframes.json",
+        "ext": "json",
+        "mime": "application/json",
+        "size": 267,
+        "mtime": 1793815832713,
+        "url": "/v1/artifacts/art_8dfedb088308/file",
+        "viewer": ""
+      }
+    },
+    {
+      "artifact_id": "art_de885d566e2b",
+      "title": "package",
+      "kind": "json",
+      "created_at": 1793816187153,
+      "file": {
+        "name": "package.json",
+        "ext": "json",
+        "mime": "application/json",
+        "size": 241,
+        "mtime": 1793815832714,
+        "url": "/v1/artifacts/art_de885d566e2b/file",
+        "viewer": ""
+      }
+    },
+    {
+      "artifact_id": "art_145cf9a6d1ed",
+      "title": "shot list",
+      "kind": "json",
+      "created_at": 1793816187155,
+      "file": {
+        "name": "shot-list.json",
+        "ext": "json",
+        "mime": "application/json",
+        "size": 1073,
+        "mtime": 1793815832714,
+        "url": "/v1/artifacts/art_145cf9a6d1ed/file",
+        "viewer": ""
+      }
+    },
+    {
+      "artifact_id": "art_a448fa30ee23",
+      "title": "camping chair promo",
+      "kind": "mp4",
+      "created_at": 1793816187156,
+      "file": {
+        "name": "camping-chair-promo.mp4",
+        "ext": "mp4",
+        "mime": "video/mp4",
+        "size": 4127494,
+        "mtime": 1793816025650,
+        "url": "/v1/artifacts/art_a448fa30ee23/file",
+        "viewer": ""
+      }
+    }
+  ],
+  "elapsed_seconds": 548,
+  "recorded_at": "2026-11-05T02:16:31+0800",
+  "recording_kind": "actual_run",
+  "video": "demo.mp4",
+  "model": [
+    "qwen3.8-flash-next-gyro-gyro-s"
+  ],
+  "gif": "demo.gif",
+  "poster": "poster.png",
+  "edit": {
+    "segments_seconds": [
+      [
+        0.0,
+        552.1
+      ]
+    ],
+    "kept_seconds": 552.1,
+    "gif_speedup": 110.42,
+    "gif_bytes": 395081,
+    "edit": "只剪掉模型处理中的静止等待段，画面未改动"
+  }
+}

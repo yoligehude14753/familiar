@@ -1,0 +1,233 @@
+{
+  "nodes": {
+    "fence": {
+      "zh_en": "栅栏 fence",
+      "triangles": 1608,
+      "watertight": true,
+      "bounds_m": [
+        [
+          -4.55,
+          0.0,
+          -3.55
+        ],
+        [
+          4.55,
+          1.0,
+          3.55
+        ]
+      ],
+      "base_color_rgb": [
+        242,
+        238,
+        227
+      ],
+      "metallic": 0.0
+    },
+    "window_2": {
+      "zh_en": "窗2 window_2",
+      "triangles": 12,
+      "watertight": true,
+      "bounds_m": [
+        [
+          -2.05,
+          1.0,
+          -0.4
+        ],
+        [
+          -2.0,
+          1.8,
+          0.4
+        ]
+      ],
+      "base_color_rgb": [
+        168,
+        216,
+        240
+      ],
+      "metallic": 0.0
+    },
+    "window_1": {
+      "zh_en": "窗1 window_1",
+      "triangles": 12,
+      "watertight": true,
+      "bounds_m": [
+        [
+          0.6,
+          1.0,
+          1.5
+        ],
+        [
+          1.4,
+          1.8,
+          1.55
+        ]
+      ],
+      "base_color_rgb": [
+        168,
+        216,
+        240
+      ],
+      "metallic": 0.0
+    },
+    "door": {
+      "zh_en": "门 door",
+      "triangles": 12,
+      "watertight": true,
+      "bounds_m": [
+        [
+          -1.35,
+          0.0,
+          1.5
+        ],
+        [
+          -0.45,
+          1.9,
+          1.55
+        ]
+      ],
+      "base_color_rgb": [
+        90,
+        58,
+        30
+      ],
+      "metallic": 0.0
+    },
+    "chimney": {
+      "zh_en": "烟囱 chimney",
+      "triangles": 12,
+      "watertight": true,
+      "bounds_m": [
+        [
+          0.75,
+          2.0,
+          -1.0
+        ],
+        [
+          1.25,
+          4.2046,
+          -0.5
+        ]
+      ],
+      "base_color_rgb": [
+        140,
+        140,
+        140
+      ],
+      "metallic": 0.0
+    },
+    "roof": {
+      "zh_en": "屋顶 roof",
+      "triangles": 24,
+      "watertight": true,
+      "bounds_m": [
+        [
+          -2.3,
+          2.3268,
+          -1.8
+        ],
+        [
+          2.3,
+          3.5046,
+          1.8
+        ]
+      ],
+      "base_color_rgb": [
+        181,
+        69,
+        47
+      ],
+      "metallic": 0.0
+    },
+    "house_body": {
+      "zh_en": "房体 house_body",
+      "triangles": 16,
+      "watertight": true,
+      "bounds_m": [
+        [
+          -2.0,
+          0.0,
+          -1.5
+        ],
+        [
+          2.0,
+          3.416,
+          1.5
+        ]
+      ],
+      "base_color_rgb": [
+        160,
+        112,
+        60
+      ],
+      "metallic": 0.0
+    },
+    "ground": {
+      "zh_en": "草坪 ground",
+      "triangles": 12,
+      "watertight": true,
+      "bounds_m": [
+        [
+          -6.0,
+          -0.1,
+          -5.0
+        ],
+        [
+          6.0,
+          0.0,
+          5.0
+        ]
+      ],
+      "base_color_rgb": [
+        111,
+        191,
+        74
+      ],
+      "metallic": 0.0
+    }
+  },
+  "triangles_total": 1708,
+  "roof_pitch_deg": 30.0,
+  "ridge_top_m": 3.5046,
+  "chimney_above_ridge_m": 0.7,
+  "print_stl": {
+    "bounds_mm": [
+      120.0,
+      44.046,
+      100.0
+    ],
+    "watertight": true,
+    "bodies": 1,
+    "triangles": 7160,
+    "volume_mm3": 63662.1
+  },
+  "pickets": 120,
+  "wall_height_m": 2.5,
+  "print_changes": [
+    "door min feature 0.50 -> 1.00 mm x1",
+    "fence min feature 0.15 -> 1.00 mm x10",
+    "fence min feature 0.30 -> 1.00 mm x120",
+    "ground thickness 1.0 -> 2.0 mm (downwards) x1",
+    "window_1 min feature 0.50 -> 1.00 mm x1",
+    "window_2 min feature 0.50 -> 1.00 mm x1"
+  ],
+  "checks": {
+    "all_named_nodes": true,
+    "all_parts_watertight": true,
+    "triangle_budget": true,
+    "colors_match": true,
+    "non_metallic": true,
+    "roof_pitch_in_range": true,
+    "chimney_clears_ridge": true,
+    "print_single_watertight_body": true,
+    "print_plate_about_120x100": true
+  },
+  "status": "passed",
+  "not_produced": [
+    "browser viewer",
+    "36-frame turntable GIF"
+  ],
+  "outputs_sha256": {
+    "cabin.glb": "6b2ee52c0b8b1d045c2ed344418e98bc04684d102a536c3d32e4e66da14a4603",
+    "cabin_print_1to100.stl": "fc1382f7bc56eba6267810f7dcbd03acb0f3fcffcdd4f493bf54b7ee542fdf34"
+  }
+}

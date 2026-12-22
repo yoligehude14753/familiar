@@ -1,0 +1,11 @@
+{
+  "status": "blocked_missing_authorized_public_fixture",
+  "path": null,
+  "expected_results": null,
+  "source_material": "~/Documents/benchmark/native_runs/gsm8k",
+  "fixture_files": [],
+  "reason": "Historical run records embed private prompts, few-shot material, model outputs, and scoring data. Dataset redistribution permission and de-identification approval are not established. No substitute fixture was created.",
+  "run_enabled": false,
+  "show_enabled": false,
+  "familiar_run_id": null
+}

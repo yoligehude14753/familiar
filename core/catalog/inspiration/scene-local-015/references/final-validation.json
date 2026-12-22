@@ -1,0 +1,41 @@
+{
+  "id": "scene-local-015",
+  "checked_at": "2026-11-04T01:52:08.944342+00:00",
+  "schema_validation": {
+    "status": "passed",
+    "errors": [],
+    "validator": "pam.inspiration_catalog.Catalog.validate",
+    "validator_sha256": "2254b7df91cbe9deb2c6a1c70b2e72d9642000ec9a703757413edba2cd99c181"
+  },
+  "local_tests": {
+    "command": [
+      "/opt/homebrew/opt/python@3.14/bin/python3.14",
+      "-I",
+      "-B",
+      "-m",
+      "unittest",
+      "discover",
+      "-s",
+      "core/catalog/inspiration/scene-local-015/tests",
+      "-q"
+    ],
+    "passed": true,
+    "count": 9,
+    "exit_code": 0,
+    "output": "----------------------------------------------------------------------\nRan 9 tests in 0.040s\n\nOK\n"
+  },
+  "execution": {
+    "status": "blocked",
+    "run_id": null,
+    "fixture": null,
+    "media": null,
+    "reason": "当前只做静态准备检查；上游源码快照、冻结控制清单、独立未来状态标签、动作评分器和逐 rollout 运行证据仍缺失，未实现模型执行或远端资源调度。 材料的正式许可及公开再分发范围尚未核实，缺获准公开的固定 fixture 与独立预期结果；本包尚未完成共享运行接入、同版本真实 Familiar run 验收及连续实录，因此无可发布 GIF。旧 catalog 仅保存在 references/catalog-development.json 供查阅开发来源与方法细节，不作为运行契约或运行证据。"
+  },
+  "publish_state": "blocked",
+  "file_sha256": {
+    "catalog.json": "068a5de843de9f9cb9bb595b91cc7458341170aa6f4872d3ade452d1f5b04c12",
+    "scripts/check_action_plan.py": "645a236d080e9e12f75327ab6cfcf6e9fda38425cd7f93a96186cd4c57e12206",
+    "skill.yaml": "695a334c84c3f1ce9b0899fef8c1f8a3763f6ccfa68662177fa09add64778609",
+    "tests/test_action_plan.py": "9f919636e6825861656ab7db1bfef68d15bc46f9a4f25ef49eb7929402068582"
+  }
+}

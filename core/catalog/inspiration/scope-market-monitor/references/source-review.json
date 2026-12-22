@@ -1,0 +1,64 @@
+{
+  "catalog_id": "scope-market-monitor",
+  "display_name": "行情盯盘助手",
+  "review_date": "2026-11-04",
+  "review_scope": "source research only; no live quote fetch, app run, notification send, install or fixture creation",
+  "status": "licensed_method_and_upstream_rule_sources_found_demo_fixture_and_notification_authorization_missing",
+  "planning_source_sha256": {
+    "additional-review/development-batches.json": "653268535a4818ed0efe9b1a4a4a2468fe835ed6c0154ea92bd8daecd33f4869",
+    "additional-review/phase1-skill-manifest.json": "33a7980168625a373d6c9ad180f4d30494cb2b6f2087f010ee875c77aa51aeff",
+    "additional-review/phase1-skill-contracts.json": "2d5af3f46ec8268297344d5eff55e21f9501965c47bfe0c01854d33ddf1f6478",
+    "additional-review/phase1-prerequisites.json": "1dcb2bbed428adc5ebc8008f4c876df406c8ae7e033e4e6bd9fa0a1222cd96b5",
+    "additional-review/phase1-display-names.json": "06490fd4280caa21a995abd78599c7e8727c334cd6fb683d654f1acd7defad4a",
+    "PHASE1_PRODUCT_PLAN.md": "b01db654580663f23741bdb0c03dc0bf25aea72f8219fef83dec9abbe701ed40",
+    "PHASE1_ENGINEERING_PLAN.md": "d85db04942d1bf6cc9b38356c926787ae309253496a778e0cd9d4b690597946e"
+  },
+  "frozen_scope": {
+    "directory": "~/Documents/familiar-capability-research/additional-review",
+    "batch": "生产力24项",
+    "records_read": ["development-batches.json", "phase1-skill-manifest.json", "phase1-skill-contracts.json", "phase1-prerequisites.json", "phase1-display-names.json"],
+    "contract": "按用户阈值持续监测行情并发送命中提醒",
+    "acceptance": ["同次跨阈值不重复狂发", "过期行情不称实时", "每条提醒能回到行情时点"],
+    "source_record_validity": "insufficient",
+    "plans_read": ["~/Documents/familiar-capability-research/PHASE1_PRODUCT_PLAN.md", "~/Documents/familiar-capability-research/PHASE1_ENGINEERING_PLAN.md"]
+  },
+  "source_repository": "https://github.com/shy3130/tick-stock-panel",
+  "observed_license_source": {"url": "https://github.com/shy3130/tick-stock-panel/blob/main/LICENSE", "git_blob": "213a8d3343e89e90afacaf1fdcbd5dd7a85c29b3", "sha256": "6ef86168d2e1c48ac1bce6e398e2613197f1d2b80efc48fdf473034a2ff11417", "finding": "MIT License, Copyright (c) 2026 tick-stock-panel contributors. Permission to use, copy, modify, merge, publish, distribute, sublicense and sell software, preserving copyright/permission notice."},
+  "github_access": "Read with gh api. Contents calls intermittently failed connection to api.github.com; successful blob paths and digests below are recorded. No source archive or dependencies downloaded.",
+  "read_source_paths": [
+    {"path": "README.md", "finding": "Project claims MIT badge/license, includes monitor center image, and says MIT at lines 666-668. README is feature/method evidence only, not a quote CSV, fixture, message receipt or demo output."},
+    {"path": "backend/app/strategy/monitor_rules.py", "git_blob": "fa1ef7c7bafa60198a0f0810bab8a379b33ec62d", "sha256": "1bce513356cbc203978c1e233f4aeca94690caec855e2329da57f3121c6828bf", "finding": "Real rule validation/source. Defines rule types, scopes symbols/all/sector/watchlist_group, AND/OR logic, threshold operators, cooldown fields, and JSON rule load/save/delete. This file was read from upstream source, not executed."},
+    {"path": "backend/app/strategy/monitor.py", "git_blob": "bc74539b1068a88ab16e89a577b0b7a66015e9e6", "sha256": "64754cedee0402217517ae0c7f1a6ff15119eb3057e1fbfac24e75c56c2313fe", "finding": "Source tree identifies MonitorRuleEngine evaluation, condition masks and _last_fire keyed by (rule_id,symbol,event_type), applies cooldown. Some subsequent direct content reads errored intermittently; detailed compatibility must be re-opened before porting."},
+    {"path": "backend/tests/test_monitor_demo_rules.py", "git_blob": "79f558473a2bfc929e952cc8ce658f7f3dc76822", "sha256": "66e110f96918ba3d9976a4814c1edf144bb8d8ef27ee81b4b59646f8b6676e8c", "finding": "Tests demo strategy seeding against strategy-engine availability; not monitor price-hit acceptance evidence."},
+    {"path": "backend/tests/test_monitor_hit_message.py", "git_blob": "60145c12e1812e69322a1384d1807366fd211201", "sha256": "82b324bac50793915ffc0716cad07ad13d855f2a13322de01903834d2b563cde", "finding": "Tests message names actual OR/AND signal hits, falls back for comparison conditions, and preserves quote. Useful output-message behavior source; no alert delivery evidence."},
+    {"path": "backend/tests/test_etf_monitor_stale_snapshot.py", "git_blob": "5d90dc3212fbd1dcdeb538cf3e26a4a01477f24b", "sha256": "86571be0e42f1273fc25caab489823750e45f78d0bf222ff40afce7e067686e1", "finding": "Concrete stale-data guard acceptance: yesterday-dated ETF snapshot must not evaluate or broadcast, while same-day snapshot still triggers. The test creates in-memory Polars data and monkeypatches external notification/broadcast/storage functions. This is test evidence and synthetic in-memory input, not live market validation."},
+    {"path": "backend/tests/test_monitor_etf.py", "finding": "Read upstream test source covering asset-type isolation and rules. Blob and SHA-256 not captured for this supplemental read. Reuse test pattern, not as price demo fixture."},
+    {"path": "backend/app/services/notify_adapter.py", "read_status": "source tree path observed; content call failed", "finding": "Potential integration point only; exact notification provider behavior not verified."}
+  ],
+  "fixture_evidence": {
+    "available": false,
+    "selected_input": null,
+    "existing_candidates": [
+      {"source": "backend/tests/test_etf_monitor_stale_snapshot.py", "input_type": "in-memory synthetic Polars quote row", "actual_values": "510300.SH close=4.2, change_pct=0.012; rule close >= 4.0; today 2026-09-18 vs yesterday 2026-09-17", "limitation": "Test double, current-day fixed date, broadcasts are monkeypatched. It is not a replayable CSV file, not live market quote, and no notification receipt."},
+      {"source": "backend/tests/test_monitor_hit_message.py", "input_type": "in-memory quote data", "actual_values": "symbol 000001.SH close=3000 change_pct=0.01; test signal rows", "limitation": "Tests message rendering only, not an approved market dataset or public demo material."}
+    ],
+    "required_before_package_demo": "Need user-authorized sample or source-owner-licensed upstream fixture, with explicit timestamped rows crossing configured thresholds. Existing upstream tests do not provide a downloadable fixture under a demonstrated dataset license. Do not synthesize replacement rows without user confirmation."
+  },
+  "license_evidence": {
+    "source_code": {"spdx": "MIT", "evidence": "LICENSE text and repository README license section", "distribution": "Selected code portions may be adapted/distributed retaining copyright and full MIT permission terms. Pin commit and audit dependencies separately."},
+    "quote_data": {"status": "not_granted_or_located", "evidence": "MIT covers source code, not market quotes, screenshots, platform data, logos, providers or service output. No licensed quote file was found among reviewed tests."},
+    "historical_workbook_media": {"status": "none located", "evidence": "No matching local Familiar monitor input, output or GIF path was present among reviewed records."}
+  },
+  "external_action_and_runtime_gaps": ["Market data provider account/API entitlement and usage terms unspecified", "Notification channel account/webhook authorization unspecified", "External send must be disabled during demo until user separately authorizes a test destination and action", "Scheduling/runtime, quote freshness and real-world delivery receipt not proven", "No current Familiar adapter, run_id or recorded GIF"],
+  "production_reuse_recommendation": {
+    "method": "Port only rule schema/evaluation concepts and monitor output formatting needed for this job. Keep one configured symbol universe, source, time window, threshold/composite rule, quote as-of timestamp, freshness check, and per-rule/symbol/event cooldown. Separate pure evaluation/replay from delivery; require explicit connected provider and notification channel readiness before any external send.",
+    "parameters": {"symbols": "explicit allowlisted set", "source": "configured and permission-checked quote provider", "session": "explicit monitoring time window", "thresholds": "user supplied threshold or AND/OR conditions with units", "freshness_limit": "declared maximum quote age", "cooldown_seconds": "explicit dedup duration", "notification_destination": "connected, user-authorized channel reference, never secret literal in catalog"},
+    "minimal_replay_validation": ["Given a timestamped quote at threshold crossing, produce a single alert with source/time/threshold evidence", "Repeat same event inside cooldown and assert zero additional events", "Supply stale quote and assert no real-time wording or notification", "Cross a second distinct rule/event and assert independent event behavior", "Only after user grants a test destination, perform one separately confirmed send and inspect actual receipt"],
+    "validation_command_suggestion": "With existing upstream dependencies and a trusted source checkout only: PYTHONPATH=<trusted-tick-stock-panel-checkout>/backend <existing-python> -m pytest <trusted-tick-stock-panel-checkout>/backend/tests/test_etf_monitor_stale_snapshot.py <trusted-tick-stock-panel-checkout>/backend/tests/test_monitor_hit_message.py -q. These upstream tests are implementation checks, not the future Familiar demo, and do not establish live delivery.",
+    "future_adapter_validation_interface": "Proposed only, not an existing command: timestamped fixture input plus rules, fixed clock and no-send evaluator. This interface must be implemented and verified before advertised as runnable.",
+    "source_command_read_only": "gh api 'repos/shy3130/tick-stock-panel/contents/backend/tests/test_etf_monitor_stale_snapshot.py' --jq '.content' | base64 -d",
+    "commands_executed": false
+  },
+  "record_conflicts": ["Frozen prerequisite says no matching existing GIF and no approved demo fixture. Synthetic unit-test values are not promoted as a public dataset or as a real notification."],
+  "blocked": ["No permitted timestamped quote fixture selected", "No provider entitlement or notification destination authorization", "No current run, real alert receipt, Familiar adapter or recording", "Rate/freshness/scheduling contract needs final selection from allowed provider"]
+}

@@ -1,0 +1,71 @@
+{
+  "catalog_id": "a-264",
+  "display_name": "经营流水看板",
+  "review_date": "2026-11-04",
+  "scope": "source_review_only",
+  "status": "source_inputs_located_adapter_and_recording_pending",
+  "frozen_requirements": {
+    "root": "~/Documents/familiar-capability-research",
+    "entries_read_in_full": ["additional-review/phase1-skill-manifest.json#skills[id=a-264]", "additional-review/phase1-skill-contracts.json#skills[id=a-264]", "additional-review/phase1-prerequisites.json#skills[id=a-264]", "additional-review/phase1-display-names.json#names[id=a-264]"],
+    "file_sha256": {
+      "additional-review/development-batches.json": "653268535a4818ed0efe9b1a4a4a2468fe835ed6c0154ea92bd8daecd33f4869",
+      "additional-review/phase1-skill-manifest.json": "33a7980168625a373d6c9ad180f4d30494cb2b6f2087f010ee875c77aa51aeff",
+      "additional-review/phase1-skill-contracts.json": "2d5af3f46ec8268297344d5eff55e21f9501965c47bfe0c01854d33ddf1f6478",
+      "additional-review/phase1-prerequisites.json": "1dcb2bbed428adc5ebc8008f4c876df406c8ae7e033e4e6bd9fa0a1222cd96b5",
+      "additional-review/phase1-display-names.json": "06490fd4280caa21a995abd78599c7e8727c334cd6fb683d654f1acd7defad4a",
+      "PHASE1_PRODUCT_PLAN.md": "b01db654580663f23741bdb0c03dc0bf25aea72f8219fef83dec9abbe701ed40",
+      "PHASE1_ENGINEERING_PLAN.md": "d85db04942d1bf6cc9b38356c926787ae309253496a778e0cd9d4b690597946e"
+    },
+    "acceptance": ["总额与底表一致", "筛选联动指标同步", "导出数据等于当前筛选", "离线可用"]
+  },
+  "source_root": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-sales-dashboard",
+  "files_read": [
+    {"relative_to_source_root": "entry.json", "sha256": "75df708f73f9d2803f2dff065b91a3efb994bf33deb86caf5046dcab19ed2138", "role": "historical_contract", "finding": "定义输入CSV、筛选、导出及结果范围，原status verified只属于历史记录"},
+    {"relative_to_source_root": "provenance.md", "sha256": "56b4e919aed8dcb6e76fb04f28dcdeef88fc596dd42fc34e0bb625c86b597a32", "role": "rights_and_origin", "finding": "流水/门店/单品/需求记为自制可对外，明确品牌人名虚构。answer_key和_make_materials记为内部。wireframe注明系统字体条款待确认"},
+    {"relative_to_source_root": "_make_materials.py", "sha256": "0d43b8740182690553d064b119ce4751cfd53bd4b57160fbc739ba7b8b4c60d2", "role": "input_generation_evidence_only", "finding": "读过源码但未执行，numpy seed=20260701，生成POS行与整数分答案。当前绘线框用Noto子集，和provenance旧系统字体说明不一致，不能未经核实推定现有PNG版权"},
+    {"relative_to_source_root": "materials/requirements.md", "sha256": "09546e3f6b3b9572cd433eecc910915778fca0c2b53eb79411a43b7864b66ff5", "role": "actual_business_requirement", "finding": "明确虚构青檐烘焙，当前筛选全量导出、UTF-8 BOM，金额按元两位，小票去重，不作目标/同比"},
+    {"relative_to_source_root": "materials/products.csv", "sha256": "88aba3c6aeaa68dd197a90d0a9ad029bb5b5cb671af7282f84b3c0e34a2f12bf", "role": "actual_input", "inspection": "全部24行已读，4列：编号/品类/单品/单价，6品类"},
+    {"relative_to_source_root": "materials/stores.csv", "sha256": "3d1a6386b079b8f310bb44ec4f548c40117243eb7d04e8e5c953a65c89255b54", "role": "actual_input", "inspection": "全部5行已读，5列：编号/门店/商圈/开业日期/备注，南门店3月9至15日装修"},
+    {"relative_to_source_root": "materials/sales-2026h1.csv", "sha256": "f73e125ea2f1f0b9695e5e3899c4b4dcf619dd02769699a613ad22e3cc9095f3", "role": "actual_input", "inspection": "Python -I读完整CSV，54,449行9列，2026-01-01到2026-06-30，整数分合计132765150，33,800个小票号。并非来自README或HTML截图"},
+    {"relative_to_source_root": "output/_scripts/build.py", "sha256": "fc718598d0b84f690c36efd7182de699f4a3e8d6f03c42c176b8273475976579", "role": "narrow_reusable_builder", "finding": "支持--materials DIR和--out DIR。标准库，读3个CSV压成6整数行，拼template/app。固定2026-01-01/2026-06-30，固定小票regex与单价等式断言，不处理通用任意流水"},
+    {"relative_to_source_root": "output/_scripts/template.html", "sha256": "0474d90fa4b691cd02a8bd108968a9bf472a25183386e200e3749e7e399b434a", "role": "html_template", "finding": "需与build.py及app.js作为三文件单元复用，固定青檐标题，META/ROWS/APP占位"},
+    {"relative_to_source_root": "output/_scripts/app.js", "sha256": "b15788fec588778bb208b787f8ff14a7a21c453bec741075079661880b3f7335", "role": "runtime_source", "finding": "整数分累计、去重小票、筛选、SVG、当前筛选CSV导出。固定NDAY=181、MONTHS 1..6、Uint8日序/数量、Uint32金额和S1..S5类编号假设。导出直接join逗号且DOM插值不转义，只适合已知可信样例，不可直接接受任意用户文本/负值/超范围"},
+    {"relative_to_source_root": "output/dashboard.html", "sha256": "c342b0898157901ec5d5ecb4dd6b0a46f3cb5946888921263b728212309a72fd", "role": "actual_historical_output", "inspection": "953,212字节，读META和内嵌ROWS及脚本，54449行内联，2段script，图表手写SVG，未采用d3。未在浏览器重跑，不作为当前 Familiar 验收"},
+    {"relative_to_source_root": "output/check.py", "sha256": "8a8195270a60f79fea4c761b41108ca803a2a3a80363666f2debebcec72f61a4", "role": "validation_source", "finding": "--materials/--out，pandas现算+Playwright读页面和下载对照，阻止HTTP。自测依赖DOM data属性，且固定4种筛选、1902导出行和日期标签。脚本打印失败但未设置非零退出码，不能只看进程exit=0"},
+    {"relative_to_source_root": "output/check.csv", "sha256": "19538c6290cf29eb4281b7a536a776067f6fbdbf1d3dc33acc432e2f49c68c46", "role": "historical_check_result", "finding": "49项通过为历史结果，不是本次测试。数据部分与本轮只读CSV合计一致"},
+    {"relative_to_source_root": "answer_key.json", "sha256": "753444a9b958c124e03f08bcc2499fb2f79c5c748abfc087779446a5f83e9ade", "role": "internal_expected", "finding": "固定7种筛选的expected，单独保留为核对依据，不给执行者当生成答案"},
+    {"relative_to_source_root": "run.md", "sha256": "6cd3a4ee9263dde43c0a87a2ddb5ef438835ba614a1f1575c81b2761af8bc146", "role": "historical_execution_record"},
+    {"relative_to_source_root": "verify.md", "sha256": "e61fbe447e28a22c9404ca6a55e7f82c84d27aab57da2ee243d072a4ec34f9cf", "role": "historical_independent_review", "finding": "历史85项通过，另记部分周趋势误读、toast残留等问题，不能转换为当前通过"},
+    {"relative_to_source_root": "quality.md", "sha256": "ecf7e32c9314e5f2a9160f4477dc4ed6f9c3a2b77767a4257c07dee2002655c6", "role": "historical_review", "finding": "评分依赖旧文档且明确未观看GIF，不采信其4.75分为当前能力证据"},
+    {"relative_to_source_root": "output/_scripts/make_preview.py", "sha256": "56078c8c1462882b14353ec0f51c3511d84921201b989c5282f4d17fb9622873", "role": "preview_origin_evidence", "finding": "Playwright逐状态截图后ffmpeg concat按设定duration拼GIF，无连续输入→执行→成果录像。第52行月份data-k用index未+1，不能据此认定所显示状态正确"},
+    {"relative_to_source_root": "preview/demo.gif", "sha256": "604f3843fb6bde6b404b95052735c652aadc705db9fe6eda58703f4d2f1ae868", "role": "historical_preview_only", "inspection": "只核hash和制作脚本，没有连续观看。不得标当前实录"},
+    {"relative_to_source_root": "materials/d3-LICENSE.txt", "sha256": "3e6849627f74ff73c257a3ae1efb574015d94fc1035c05ec3c15805165efcbc4", "role": "third_party_code_license"},
+    {"relative_to_source_root": "materials/d3.min.js", "sha256": "f2094bbf6141b359722c4fe454eb6c4b0f0e42cc10cc7af921fc158fceb86539", "role": "optional_dependency", "inspection": "hash/size checked, not executed. Not used in historical dashboard"}
+  ],
+  "license_review": {
+    "own_materials": {"basis": "provenance.md:5-9,15 calls products/stores/sales/requirements self-made, fictional and 可对外. Generator corroborates synthetic source", "permitted_scope_from_record": "既有3个CSV和需求文本可作为对外demo素材候选，保留虚构和日期标记。此项不是本轮新造替代数据", "limitation": "不是通用开源许可证。未证明历史源码、字体/图片及内部answer_key的公开分发权；需与数据分开审定"},
+    "d3": {"license": "ISC", "exact_evidence": "Copyright 2010-2023 Mike Bostock. Permission to use, copy, modify, and/or distribute this software for any purpose with or without fee is hereby granted, provided that the above copyright notice and this permission notice appear in all copies.", "allowed_distribution": "如迁移d3，附版权和许可全文。历史看板未使用d3，不需要为保持功能打包该库"},
+    "own_source_code": {"status": "no_explicit_open_source_license_found_in_reviewed_demo_files", "allowed_distribution": "本机开发复用候选，不能把自制素材可对外的声明扩大为所有脚本、系统字体或其他插件原文的再分发许可"},
+    "reference_implementations": {"finding": "provenance记Codex visualize/templates为Proprietary，Qoder/WorkBuddy方法许可未核清。只作历史方法参考，生产不搬这些私有插件或整个工程"},
+    "wireframe": {"status": "rights_and_current_font_origin_unresolved", "action": "不作为必需公开输入，保留requirements文字业务要求即可；现有PNG不在本轮确认可公开范围"},
+    "gif": {"status": "screenshot_sequence_not_accepted_as_execution_recording", "action": "生产Run通过后新录真实操作，本轮不制作"}
+  },
+  "specified_actual_inputs": {
+    "directory": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-sales-dashboard/materials",
+    "required_files": ["requirements.md", "sales-2026h1.csv", "products.csv", "stores.csv"],
+    "optional_files": ["wireframe.png", "d3.min.js with d3-LICENSE.txt"],
+    "expected_current_input_baseline": {"rows": 54449, "amount_yuan": "1327651.50", "tickets": 33800, "march_south_amount_yuan": "46517.50", "march_south_tickets": 1179, "march_south_rows": 1901, "march_south_mom": "-13.4%"},
+    "verification_scope": "本轮只重算全量行数、整数分总额、去重小票数；筛选预期来自已读answer_key/旧check，未声称本轮浏览器交互验证"
+  },
+  "production_reuse_recommendation": {
+    "entrypoint": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-sales-dashboard/output/_scripts/build.py",
+    "minimal_reuse_unit": ["build.py", "template.html", "app.js"],
+    "method": "先用原有CSV副本复现离线看板；以--materials/--out隔离源与运行输出。生产适配仅抽取日期、订单号、金额、筛选维度的映射，保留原始订单号，不假定T日期S店序号格式。去掉固定半年、品牌和输出名。后续用户数据须明确退款、重复、缺失口径，并正确转义HTML/CSV",
+    "suggested_build_command_not_executed": "python3 -I ~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-sales-dashboard/output/_scripts/build.py --materials ~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-sales-dashboard/materials --out \"$RUN_OUTPUT\"",
+    "suggested_validation_command_not_executed": "\"$PYTHON_WITH_PANDAS_PLAYWRIGHT\" -I ~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-sales-dashboard/output/check.py --materials ~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-sales-dashboard/materials --out \"$RUN_OUTPUT\"",
+    "result_validation_command_not_executed": "python3 -I -c 'import csv,sys; r=list(csv.DictReader(open(sys.argv[1],encoding=\"utf-8-sig\"))); assert r and all(x[\"结果\"]==\"通过\" for x in r)' \"$RUN_OUTPUT/check.csv\"",
+    "validation_limit": "现有check写报告且不因失败非零退出，必须读check.csv。日期/门店/品类变更后固定案例和1902行须按新输入重新派生。UI正确性还要读可见文字、逐行导出、零结果和上月无销售的边界；不复用旧报告为当前运行"
+  },
+  "blockers": ["未写 Familiar 适配，未做本次运行或浏览器验收", "任意新流水不满足固定日期/票号/编码宽度假设，需最小参数化", "内部源代码公开分发许可缺确切声明，wireframe字体来源记录有差异", "旧GIF由截图序列拼接，无当前实录"],
+  "actions_performed": "只读研究与少量CSV基准重算，写本JSON。未运行下载数据内脚本，未执行build/check/preview，未生成新素材、产物或GIF，未安装，未提交git。"
+}

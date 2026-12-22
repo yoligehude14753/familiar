@@ -1,0 +1,42 @@
+# persona 领域参数（B:persona）。代码只经 pam.design.policy("persona").get(键, 默认值) 读；heyi 上 ~/.pam/design/policies/persona.toml 只写要改的键。
+# 说明见 docs/design/persona.md。
+
+[signature_emoji]
+cooldown_replies = 6        # 最近几条助理回复里用过签名 emoji，就追加冷却指令，入库前也去掉；0 = 关（陪伴层 design §1.3：≥6 条）
+cooldown_scope = "visible"  # visible：用户能看到的全部会话（主聊天、旁聊、动态、点子、目标）一起算 | session：只算本会话
+enforce = "cooldown"        # cooldown（冷却期内去掉签名 emoji，否则只留第一个）| strip_extra（只留第一个）| strip_all | off
+                            # 10-30 F40 复现：只靠提示时同一轮后几步、点子会话、相处总结里的"带 ✨"都管不住，改为代码兜底
+
+[change_notice]
+enabled = true              # 常驻文件在对话之外被改，下一轮注入说明加 diff
+files = ["SOUL.md", "IDENTITY.md", "USER.md", "AGENTS.md", "TOOLS.md", "dreams/alignment/derived/ALIGNMENT_SYNTHESIS.md"]
+max_diff_chars = 1200       # 每个文件的 diff 截断长度（diff 按去掉注释后的内容算）
+keep_sessions = 50          # 最多保留多少个会话的基线快照（persona_snap:<sid>），超出删最旧的
+
+[model_display]
+# "谁做了你"里说的模型名（P-WHO-5）：内部模型 id -> 给用户看的名字；没列的按 id 去掉 -next 及之后的后缀
+names = { "qwen3.8-flash-next-gyro-gyro-s" = "Qwen3.8-Flash" }
+
+[standing]
+strip_html_comments = true  # 常驻文件注入前去掉 <!-- --> 注释（模板说明和出处只写在注释里）
+
+# ---------- 陪伴层（companion/design.md §1.2、§1.6）----------
+[dials]
+# IDENTITY.md frontmatter 的性格旋钮；frontmatter 缺的键按 preset 再按 default 补。每轮按值选 persona_dials.md 的一行（不给模型数字）。
+default = { warmth = 0.6, playfulness = 0.4, directness = 0.7, verbosity = 0.3, initiative = 1.0 }
+range = { warmth = [0.3, 0.9], playfulness = [0.1, 0.8], directness = [0.4, 0.9], verbosity = [0.1, 0.7], initiative = [0.3, 1.5] }
+low_below = 0.35            # < 低档
+high_above = 0.65           # > 高档；其余中档
+
+[preset]                    # 首启三套预设（onboarding 页本期不做，只认 IDENTITY.md 的 preset 字段）
+names = ["default", "quiet", "lively"]
+quiet = { verbosity = 0.2, playfulness = 0.2, initiative = 0.5 }
+lively = { warmth = 0.75, playfulness = 0.65, initiative = 1.2 }
+
+[grow]                      # 夜间成长（steps/align_grow.md）：换不换档、凭什么换由写手判断，代码只核对证据追得到、是他那一侧的
+enabled = true
+soul_line_chars = 80        # 单行增补字数上限（英文 ×3）
+changelog_tail = 10         # 给写手看最近几行调整记录、最近几条他撤销过的调整
+
+[revert]                    # 人设改动一键撤销（persona_changes.py，陪伴层 §1.6）
+keep = 200                  # PERSONA_CHANGES.yaml 最多留几条

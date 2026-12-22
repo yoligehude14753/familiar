@@ -1,0 +1,3 @@
+# U23 → pam/compute_share/（X14）。键 = 旧模块（相对 pam），值 = 新模块。
+[map]
+free_compute = "compute_share.free_compute"

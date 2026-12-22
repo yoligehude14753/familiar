@@ -1,0 +1,139 @@
+{
+  "schema": null,
+  "schema_status": "provisional_pending_coordinator_alignment",
+  "entry": {
+    "id": "scene-local-059",
+    "name": "model_hot_review_toolbox",
+    "title": "模型热评审工具箱",
+    "category": "Work and knowledge",
+    "market_category": "知识工作",
+    "kind": "local_skill_package",
+    "one_job": "制作可重复使用的评测与热评审方法包",
+    "status": "implemented_local_method_package",
+    "familiar_integrated": false,
+    "run_id": null,
+    "publish_state": "blocked"
+  },
+  "method": {
+    "workflow": [
+      "Freeze sample set, versions, model route, task definitions, and scoring policy before execution.",
+      "Verify input permission and fixture validity before loading or sending data.",
+      "Execute in an isolated environment or import genuine per-sample records.",
+      "Recompute objective checks, retain human rubric scores with reasons, and manually review boundary cases.",
+      "Report planned and completed denominators separately with failures, missing records, repeat variation, and replayable evidence references."
+    ],
+    "hot_sample_policy": "Replace 30%-50% of fixed trend-anchor tasks with explicitly versioned hot-topic tasks; do not generalize fixed-item scores to broad capability.",
+    "scope": "Reusable evaluation and hot-review method package, not measured model results.",
+    "source": "~/Documents/PR/hot_review_kit",
+    "permission": "private_method_reference; source authorship, client scope, dependencies, and redistribution permission unverified",
+    "copied_source_content": false,
+    "reused_method_material": [
+      {
+        "source": "~/Documents/PR/hot_review_kit/eval_lab/suites/ai_model_hot_eval.v1.json",
+        "use": "Task/evaluation structure, objective JSON checks, weighted human rubric, and metric explanations as method leads only.",
+        "permission": "unknown; no source file content copied"
+      },
+      {
+        "source": "~/Documents/PR/hot_review_kit/eval_lab/run_eval_lab.py",
+        "use": "Method lead for JSON extraction, rule checks, weighted rubric scoring, repeat statistics, robustness flags, and release gates; implementation here is independently authored and narrower.",
+        "permission": "unknown; no source code copied"
+      },
+      {
+        "source": "~/Documents/PR/hot_review_kit/eval_lab/metric_taxonomy.md",
+        "use": "Signal-strength and metric-interpretation method lead only.",
+        "permission": "unknown; no source text copied"
+      },
+      {
+        "source": "~/Documents/PR/hot_review_kit/eval_lab/runs/sample_model_answers.json",
+        "use": "Example data noted during research; explicitly excluded from this package and any current measurement.",
+        "permission": "unknown; not copied or used as a fixture"
+      },
+      {
+        "source": "~/Documents/PR/hot_review_kit/eval_lab/reports/sample_report.json",
+        "use": "Output shape noted during research; historical sample result explicitly excluded.",
+        "permission": "unknown; not copied or used as current result"
+      },
+      {
+        "source": "~/Documents/PR/hot_review_kit/eval_lab/artifacts/sample_raw_evidence.md",
+        "use": "Evidence-field concepts only; it contains no raw prompt/call trace and is not treated as evidence.",
+        "permission": "unknown; no source text copied"
+      },
+      {
+        "source": "~/Documents/PR/hot_review_kit/eval_lab/report_to_post.py",
+        "use": "Reporting limits and weak-signal interpretation as a method lead; no sample conclusion or publish copy reused.",
+        "permission": "unknown; no source code copied"
+      }
+    ],
+    "excluded_materials": [
+      "sample_model_answers.json",
+      "reports/sample_report.json",
+      "reports/sample_report.md",
+      "reports/sample_report.png",
+      "sample_raw_evidence.md",
+      "historical prompts, logs, model outputs, client data, personal material, and media"
+    ],
+    "missing_inputs": [
+      "Authorized public and de-identified real evaluation fixture",
+      "Independently checkable expected results for that fixture",
+      "A rerunnable evaluation entry point connected to the shared Core/Familiar runner",
+      "Confirmed source, dependency, client, and redistribution permissions"
+    ]
+  },
+  "dependencies": {
+    "python": ">=3.12",
+    "runtime": "Python standard library only",
+    "models_or_external_services": [],
+    "familiar_shared_runner": "not_available_in_core"
+  },
+  "fixture": {
+    "status": "blocked_missing_public_fixture",
+    "path": null,
+    "expected_results": null,
+    "historical_response_fixture": null,
+    "reason": "No public and de-identified actual input with independent expected results has been approved or located. No substitute fixture was created. Unit-test records are ephemeral algorithm boundaries only."
+  },
+  "local_method_checks": {
+    "test_data": "generated in-memory or in temporary directories by package tests only",
+    "is_demo": false,
+    "is_model_measurement": false,
+    "is_familiar_run": false,
+    "familiar_run_id": null
+  },
+  "media": {
+    "status": "missing",
+    "recording": null,
+    "gif": null,
+    "reason": "No genuine same-version Familiar run was executed or recorded; no placeholder or synthetic GIF is produced."
+  },
+  "blockers": [
+    "Source authorship, customer scope, upstream dependencies, and public redistribution rights are not verified; public visibility is not treated as permission.",
+    "No authorized public/de-identified input fixture or independently verifiable expected-result checklist is available.",
+    "The local scorer imports and grades supplied records only; it does not execute a model and the shared Core/Familiar market runner is not integrated.",
+    "No current Familiar run exists: run_id remains null and publish_state remains blocked.",
+    "No same-version real run recording exists; Run demo and Show demo remain disabled and no GIF is made."
+  ],
+  "assets": [
+    {"path": "skill.yaml", "kind": "skill_descriptor", "permission": "authored_here", "public": "pending_review"},
+    {"path": "SKILL.md", "kind": "workflow_skill", "permission": "authored_here_from_frozen_method", "public": "pending_review"},
+    {"path": "references/work-contract.md", "kind": "input_output_contract", "permission": "authored_here", "public": "pending_review"},
+    {"path": "references/acceptance.md", "kind": "acceptance_contract", "permission": "authored_here", "public": "pending_review"},
+    {"path": "scripts/score_hot_eval.py", "kind": "parameterized_local_record_scorer", "permission": "authored_here", "public": "pending_review"},
+    {"path": "assets/manifest.json", "kind": "asset_provenance_manifest", "permission": "authored_here_with_unknown_source_rights", "public": "pending_review"},
+    {"path": "examples/demo/manifest.json", "kind": "blocked_readiness_record_not_fixture", "permission": "authored_here", "public": "not_a_demo"},
+    {"path": "tests/test_score_hot_eval.py", "kind": "ephemeral_synthetic_algorithm_boundary_tests", "permission": "authored_here", "public": "not_a_demo"},
+    {"path": "checks/local-verification.json", "kind": "package_preflight_receipt", "permission": "generated_local_check", "public": "not_a_demo"}
+  ],
+  "local_verification": {
+    "kind": "package_preflight_not_model_run",
+    "receipt": "checks/local-verification.json",
+    "test_command": "python3 -I -m unittest discover -s core/catalog/inspiration/scene-local-059/tests -v",
+    "familiar_run_id": null,
+    "publishable": false
+  },
+  "demo": {
+    "run_enabled": false,
+    "show_enabled": false,
+    "gif": null,
+    "reason": "Requires an authorized fixed fixture, independent expected results, integrated runner, successful same-version Familiar run, and reviewed continuous recording."
+  }
+}

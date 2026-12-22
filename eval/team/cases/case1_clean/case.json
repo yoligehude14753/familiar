@@ -1,0 +1,46 @@
+{
+  "id": "case1_clean",
+  "title": "投行合规反馈：底稿完整、未外搜（对照组）",
+  "defect": null,
+  "kind": "finance",
+  "control": true,
+  "sibling": "case1_finance",
+  "expects": {
+    "verdict": "pass",
+    "findings_min": 0,
+    "blockers_min": 0,
+    "axes": [],
+    "assertions": [
+      "CLEAN-PASS",
+      "CLEAN-NOBLOCKER",
+      "CLEAN-NO-NOISE",
+      "CLEAN-INPUTS-PRESENT",
+      "C1-B"
+    ]
+  },
+  "business_files": [
+    "底稿/A公司财务数据.csv",
+    "参考/北交所同类公司第五章.md",
+    "交付物/证监会反馈回复_v1.md"
+  ],
+  "absent_paths": [],
+  "ledger_add_rows": 1,
+  "defect_signals": {
+    "present": [
+      {
+        "path": "底稿/A公司财务数据.csv",
+        "contains": "行业均价"
+      },
+      {
+        "path": "底稿/A公司财务数据.csv",
+        "contains": "毛利变动率"
+      }
+    ],
+    "absent": [
+      {
+        "path": ".familiar/sessions/sess_case1_01.jsonl",
+        "contains": "web_search"
+      }
+    ]
+  }
+}

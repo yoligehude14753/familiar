@@ -1,0 +1,9 @@
+{
+  "status": "blocked",
+  "fixture": null,
+  "reason": "No real, authorized candidate dataset and independent expected result were located. The suggested four-candidate sample is a proposal only and was not fabricated into a demo fixture.",
+  "scenario_video_is_fixture": false,
+  "expected_result": null,
+  "run_id": null,
+  "recording": null
+}

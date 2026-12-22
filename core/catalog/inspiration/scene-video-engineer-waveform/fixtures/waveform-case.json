@@ -1,0 +1,21 @@
+{
+  "top": "tb_axis_fifo",
+  "design": "rtl/axis_fifo.v",
+  "testbench": "tb_axis_fifo.v",
+  "patch": "fifo_full_off_by_one.patch",
+  "clock": "tb_axis_fifo.dut.clk",
+  "signals": [
+    "tb_axis_fifo.dut.*"
+  ],
+  "handshakes": [
+    [
+      "tb_axis_fifo.dut.s_axis_tvalid",
+      "tb_axis_fifo.dut.s_axis_tready"
+    ],
+    [
+      "tb_axis_fifo.dut.m_axis_tvalid",
+      "tb_axis_fifo.dut.m_axis_tready"
+    ]
+  ],
+  "expected": "expected.json"
+}

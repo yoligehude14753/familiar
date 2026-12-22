@@ -1,0 +1,77 @@
+{
+  "rows": [
+    {
+      "from_step": 1,
+      "to_step": 2,
+      "denominator": 1000,
+      "users": 200,
+      "lost": 800,
+      "conversion_pct": "20.0",
+      "loss_pct": "80.0",
+      "sample_insufficient": false,
+      "most_lost": true,
+      "highest_loss_rate": true
+    },
+    {
+      "from_step": 2,
+      "to_step": 3,
+      "denominator": 200,
+      "users": 80,
+      "lost": 120,
+      "conversion_pct": "40.0",
+      "loss_pct": "60.0",
+      "sample_insufficient": false,
+      "most_lost": false,
+      "highest_loss_rate": false
+    },
+    {
+      "from_step": 3,
+      "to_step": 4,
+      "denominator": 80,
+      "users": 20,
+      "lost": 60,
+      "conversion_pct": "25.0",
+      "loss_pct": "75.0",
+      "sample_insufficient": false,
+      "most_lost": false,
+      "highest_loss_rate": false
+    }
+  ],
+  "overall_pct": "2.0",
+  "warnings": [],
+  "interpretation": "Counts show associations, not causes. Small samples require more observations; no significance or causal claims.",
+  "context": {
+    "start": "2026-10-01",
+    "end": "2026-10-31",
+    "cohort": "同期店铺去重访客封闭人群",
+    "kind": "closed_deduplicated_users",
+    "minimum_sample": 30
+  },
+  "stages": [
+    {
+      "step": "1",
+      "metric": "访客数",
+      "users": "1000",
+      "note": "店铺所有商品页去重访客"
+    },
+    {
+      "step": "2",
+      "metric": "加购人数",
+      "users": "200",
+      "note": "把任一商品加入购物车的去重访客"
+    },
+    {
+      "step": "3",
+      "metric": "下单买家数",
+      "users": "80",
+      "note": "提交订单的去重买家（含未付款）"
+    },
+    {
+      "step": "4",
+      "metric": "支付买家数",
+      "users": "20",
+      "note": "完成付款的去重买家"
+    }
+  ],
+  "input_sha256": "25262d24c90e579472f3ff8cd8eefde97527a473e09be521dcdeb59a74c1aa88"
+}

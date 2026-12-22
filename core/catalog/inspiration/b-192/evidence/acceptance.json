@@ -1,0 +1,82 @@
+{
+  "id": "b-192",
+  "commands": [
+    {
+      "command": "python3 -I core/catalog/inspiration/b-192/scripts/run.py --help",
+      "exit_code": 0,
+      "stdout": "usage: run.py [-h] --scope SCOPE [--export EXPORT] --out OUT\noptions:\n  -h, --help       show this help message and exit\n  --scope SCOPE\n  --export EXPORT\n  --out OUT\n"
+    },
+    {
+      "command": "~/Documents/personal-ai-muse/core/.venv/bin/python -m unittest discover -s ~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/tests -p 'test_inspiration_productivity_b_192.py' -v",
+      "exit_code": 0,
+      "stdout": "test_required_package_records_and_scope (test_inspiration_productivity_b_192.FeishuPackageContract.test_required_package_records_and_scope) ... ok\ntest_scope_and_export_inputs_change_outputs (test_inspiration_productivity_b_192.FeishuPackageContract.test_scope_and_export_inputs_change_outputs) ... ok\ntest_skill_validates_and_script_is_syntax_loadable (test_inspiration_productivity_b_192.FeishuPackageContract.test_skill_validates_and_script_is_syntax_loadable) ... ok\n\n----------------------------------------------------------------------\nRan 3 tests in 0.095s\n\nOK\n"
+    }
+  ],
+  "outputs": [],
+  "familiar_receipt": {
+    "run_id": null,
+    "status": "not_run",
+    "artifacts": []
+  },
+  "passed_checks": [
+    "Core Skills.validate passed",
+    "package metadata and licensing block tests passed",
+    "adapter import/loadability test passed",
+    "read-only scope and concrete chat ID checks implemented"
+  ],
+  "blockers": [
+    "No user-authorized Feishu chat export",
+    "No connected Lark account or permission scope",
+    "No Familiar agent run or actual demo recording"
+  ],
+  "unverified": [
+    "Compatible lark-cli version and current authorization",
+    "Real Lark response shape and thread replies",
+    "Familiar model path",
+    "Message-grounded conclusions"
+  ],
+  "audit_rerun": {
+    "performed_at": "2026-11-04",
+    "skills_validate": "pass for b-192, m-calendar-extract, a-223 and b-183",
+    "input_sensitivity": "pass in-memory scope/export variation test only; no business fixture files",
+    "familiar_execution": "not_run",
+    "run_id": null,
+    "media": "missing",
+    "upstream_check": "gh read current larksuite/cli SKILL.md blob 5e1a3398932f64d4e7140e623931fb78c591a3ce and MIT LICENSE blob 2b8bbb5e9c46b1abc3a5ac68ee190baf046ba968; no upstream code copied"
+  },
+  "catalog_v1_migration": {
+    "contract": "proto/CONTRACT.md 内容包schema冻结v1（2026-11-04读取）",
+    "source_records": [
+      "references/source-review.json",
+      "references/work-contract.json",
+      "evidence/acceptance.json"
+    ],
+    "previous_publish_state": "blocked",
+    "previous_skill_ref": "core/catalog/inspiration/b-192",
+    "result_publish_state": "blocked",
+    "inspiration_run_id": null,
+    "inspiration_verified": false,
+    "media": null,
+    "fixture_selection": "null_no_trustworthy_frozen_task_fixture",
+    "public_policy": "仅REA上游MIT源码文件标public:true；可对外的本地素材未明确公开下载范围，保守标public:false。",
+    "duration_policy": "estimated_seconds=0为未估计标记，不声称实测零耗时。",
+    "acceptance_result": "3项既有测试及内存scope/export变化通过；无实际Lark授权会话、兼容返回或 Familiar 运行。",
+    "legacy_catalog_metadata": {
+      "contract_ref": "references/work-contract.json"
+    },
+    "validation": {
+      "frozen_core_catalog_validate": [],
+      "skills_validate": "included in frozen validator; passed",
+      "frozen_display_name_match": true,
+      "top_level_keys": [
+        "schema_version",
+        "entry",
+        "prerequisites",
+        "fixture",
+        "media",
+        "evidence"
+      ],
+      "checked_packages": 20
+    }
+  }
+}

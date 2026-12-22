@@ -1,0 +1,183 @@
+{
+  "schema_version": 1,
+  "scope": "local_algorithm_only",
+  "input_sha256": "541548f7f5501a504a2846e8092bdb960620d042029588f6aabd1d5a05803514",
+  "requirements_sha256": "a908984e606f84b350179eda841ef2f48f30d8bf7bc523fa06344a1cad03e35f",
+  "consistency": {
+    "passed": true,
+    "failures": [],
+    "traces": [
+      {
+        "kind": "facts",
+        "id": "f_prices",
+        "traceable": true,
+        "refs": [
+          {
+            "source_id": "p8",
+            "start": 145,
+            "end": 174,
+            "quote": "increased agricultural prices"
+          }
+        ],
+        "at": "1900-1930"
+      },
+      {
+        "kind": "facts",
+        "id": "f_cultivation",
+        "traceable": true,
+        "refs": [
+          {
+            "source_id": "p8",
+            "start": 176,
+            "end": 243,
+            "quote": "this demand encouraged farmers to dramatically increase cultivation"
+          }
+        ],
+        "at": "1900-1930"
+      },
+      {
+        "kind": "facts",
+        "id": "f_deep_plowing",
+        "traceable": true,
+        "refs": [
+          {
+            "source_id": "p6",
+            "start": 62,
+            "end": 169,
+            "quote": "farmers had conducted extensive deep plowing of the Great Plains' virgin topsoil during the previous decade"
+          }
+        ],
+        "at": "1920s-1930s"
+      },
+      {
+        "kind": "facts",
+        "id": "f_grass_displaced",
+        "traceable": true,
+        "refs": [
+          {
+            "source_id": "p6",
+            "start": 171,
+            "end": 303,
+            "quote": "this displaced the native, deep-rooted grasses that normally trapped soil and moisture even during periods of drought and high winds"
+          }
+        ],
+        "at": "1920s-1930s"
+      },
+      {
+        "kind": "facts",
+        "id": "f_dry_era",
+        "traceable": true,
+        "refs": [
+          {
+            "source_id": "p10",
+            "start": 180,
+            "end": 228,
+            "quote": "an unusually dry era began in the summer of 1930"
+          }
+        ],
+        "at": "1930s"
+      },
+      {
+        "kind": "facts",
+        "id": "f_dust_storms",
+        "traceable": true,
+        "refs": [
+          {
+            "source_id": "p10",
+            "start": 789,
+            "end": 865,
+            "quote": "the plains' high winds picked up the topsoil and created massive dust storms"
+          }
+        ],
+        "at": "1930s"
+      },
+      {
+        "kind": "facts",
+        "id": "f_crops_fail",
+        "traceable": true,
+        "refs": [
+          {
+            "source_id": "p10",
+            "start": 867,
+            "end": 966,
+            "quote": "The persistent dry weather caused crops to fail, leaving the plowed fields exposed to wind erosion."
+          }
+        ],
+        "at": "1930s"
+      },
+      {
+        "kind": "edges",
+        "id": "e_prices_to_cultivation",
+        "traceable": true,
+        "refs": [
+          {
+            "source_id": "p8",
+            "start": 0,
+            "end": 244,
+            "quote": "The combined effects of World War I and the disruption of the Russian Revolution, which decreased the supply of wheat and other commodity crops, increased agricultural prices; this demand encouraged farmers to dramatically increase cultivation."
+          }
+        ],
+        "at": null
+      },
+      {
+        "kind": "edges",
+        "id": "e_plowing_to_grass_loss",
+        "traceable": true,
+        "refs": [
+          {
+            "source_id": "p6",
+            "start": 0,
+            "end": 304,
+            "quote": "With insufficient understanding of the ecology of the plains, farmers had conducted extensive deep plowing of the Great Plains' virgin topsoil during the previous decade; this displaced the native, deep-rooted grasses that normally trapped soil and moisture even during periods of drought and high winds."
+          }
+        ],
+        "at": null
+      },
+      {
+        "kind": "edges",
+        "id": "e_grass_loss_to_storms",
+        "traceable": true,
+        "refs": [
+          {
+            "source_id": "p10",
+            "start": 752,
+            "end": 866,
+            "quote": "Without indigenous grasses in place, the plains' high winds picked up the topsoil and created massive dust storms."
+          }
+        ],
+        "at": null
+      },
+      {
+        "kind": "edges",
+        "id": "e_dry_era_to_crop_failure",
+        "traceable": true,
+        "refs": [
+          {
+            "source_id": "p10",
+            "start": 867,
+            "end": 966,
+            "quote": "The persistent dry weather caused crops to fail, leaving the plowed fields exposed to wind erosion."
+          }
+        ],
+        "at": null
+      }
+    ]
+  },
+  "retention": {
+    "facts": {
+      "required": 7,
+      "present": 7
+    },
+    "edges": {
+      "required": 4,
+      "present": 4
+    }
+  },
+  "size": {
+    "unit": "utf8_bytes_canonical_json",
+    "original_bytes": 11191,
+    "replay_bytes": 4142,
+    "reduction_fraction": 0.6298811544991512,
+    "used_for_consistency": false
+  }
+}

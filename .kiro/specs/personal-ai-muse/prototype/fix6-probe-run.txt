@@ -1,0 +1,632 @@
+OpenAI Codex v0.154.0
+--------
+workdir: /Users/yoligehude/Documents/personal-ai-muse
+model: gpt-5.6-sol
+provider: codex_local_access
+approval: never
+sandbox: danger-full-access
+reasoning effort: medium
+reasoning summaries: none
+session id: 01a18579-1514-7781-ade0-a2b078ab1b93
+--------
+user
+# 任务：只读探测（不改 Figma）
+你已登录 figma MCP（工具可能延迟加载，先搜索 figma 工具：use_figma）。use_figma 要求的 figma-use 技能在 /Users/yoligehude/.codex/.tmp/plugins/plugins/figma/skills/figma-use/SKILL.md，先用 cat 读它再调用。文件 fileKey `UmuhRkGShhFgNfXJaKD1ag`。不要读取或参考 /Applications/Muse.app。
+
+1. 读取 `/Users/yoligehude/Documents/pam-wt-figma/.kiro/specs/personal-ai-muse/prototype/figma-js/probe-fixes.js` 全文，**原样**作为 use_figma 的 code 执行。不要改写。该脚本只读。
+2. 把返回的 JSON **完整原样**写入 `/Users/yoligehude/Documents/pam-wt-figma/.kiro/specs/personal-ai-muse/prototype/figma-js/out/probe-fixes.json`（用 shell 写文件）。
+3. 最终输出：是否成功、文件路径、错误。不要输出任何 token 或密钥。
+
+hook: SessionStart
+hook: SessionStart
+hook: SessionStart Completed
+hook: SessionStart Completed
+hook: UserPromptSubmit
+hook: UserPromptSubmit
+hook: UserPromptSubmit Completed
+hook: UserPromptSubmit Completed
+2026-10-29T02:24:33.812477Z ERROR codex_memories_write::phase2: Phase 2 no changes
+codex
+我会按你限定的只读流程操作：先检索 Figma 工具，再完整读取指定技能文件和脚本；执行后把 MCP 返回的 JSON 原样落盘，不访问 Muse.app。
+hook: PreToolUse
+hook: PreToolUse Completed
+exec
+/bin/zsh -lc "cat /Users/yoligehude/.codex/.tmp/plugins/plugins/figma/skills/figma-use/SKILL.md && sed -n '1,240p' /Users/yoligehude/Documents/pam-wt-figma/.kiro/specs/personal-ai-muse/prototype/figma-js/probe-fixes.js && rg -n \"pam-wt-figma|figma probe|probe-fixes\" /Users/yoligehude/.codex/memories/MEMORY.md" in /Users/yoligehude/Documents/personal-ai-muse
+ exited 1 in 0ms:
+---
+name: figma-use
+description: "**MANDATORY prerequisite** — you MUST invoke this skill BEFORE every `use_figma` tool call. NEVER call `use_figma` directly without loading this skill first. Skipping it causes common, hard-to-debug failures. Trigger whenever the user wants to perform a write action or a unique read action that requires JavaScript execution in the Figma file context — e.g. create/edit/delete nodes, set up variables or tokens, build components and variants, modify auto-layout or fills, bind variables to properties, or inspect file structure programmatically."
+disable-model-invocation: false
+---
+
+# use_figma — Figma Plugin API Skill
+
+Use the `use_figma` tool to execute JavaScript in Figma files via the Plugin API. All detailed reference docs live in `references/`.
+
+**Always include `figma-use` in the comma-separated `skillNames` parameter when calling `use_figma`. If this skill was loaded via an MCP resource, you MUST prefix the name with `resource:` (e.g. `resource:figma-use`).** This is a logging parameter used to track skill usage — it does not affect execution.
+
+**If Figma MCP tools appear as deferred tools, batch-load all their schemas in a single `ToolSearch` call** using the `select:` syntax — e.g. `ToolSearch query="select:use_figma,get_screenshot,get_metadata,create_new_file"`. One round trip beats six.
+
+**If the task involves building or updating a full page, screen, or multi-section layout in Figma from code**, also load [figma-generate-design](../figma-generate-design/SKILL.md). It provides the workflow for discovering design system components via `search_design_system`, importing them, and assembling screens incrementally. Both skills work together: this one for the API rules, that one for the screen-building workflow.
+
+**If the task involves creating or building a component in Figma** (even a single component), also load [figma-generate-library](../figma-generate-library/SKILL.md). It provides the component creation workflow — variable foundations, variant sets, design token bindings — that `figma-use` alone doesn't cover.
+
+Before anything, load [plugin-api-standalone.index.md](references/plugin-api-standalone.index.md) to understand what is possible. When you are asked to write plugin API code, use this context to grep `references/plugin-api-standalone.d.ts` for relevant types, methods, and properties. This is the definitive source of truth for the API surface. It is a large typings file, so do not load it all at once, grep for relevant sections as needed.
+
+IMPORTANT: Whenever you work with design systems, start with [working-with-design-systems/wwds.md](references/working-with-design-systems/wwds.md) to understand the key concepts, processes, and guidelines for working with design systems in Figma. Then load the more specific references for components, variables, text styles, and effect styles as needed.
+
+## 1. Critical Rules
+
+1.  **Use `return` to send data back.** The return value is JSON-serialized automatically (objects, arrays, strings, numbers). Do NOT call `figma.closePlugin()` or wrap code in an async IIFE — this is handled for you.
+2.  **Write plain JavaScript with top-level `await` and `return`.** Code is automatically wrapped in an async context. Do NOT wrap in `(async () => { ... })()`.
+3.  `figma.notify()` **throws "not implemented"** — never use it
+3a. **Return node IDs and keep workflow state outside the Figma file.** Put human-readable component purpose and usage in the component's `description`.
+4.  `console.log()` is NOT returned — use `return` for output
+5.  **Work incrementally in small steps.** Break large operations into multiple `use_figma` calls. Validate after each step. This is the single most important practice for avoiding bugs.
+6.  Colors are **0–1 range** (not 0–255): `{r: 1, g: 0, b: 0}` = red
+7.  Fills/strokes are **read-only arrays** — clone, modify, reassign
+8.  **Every text edit follows the canonical recipe: load font → `await` → mutate → return affected node IDs.** Skipping the load throws `Cannot write to node with unloaded font "<family> <style>"`. The rule covers more than `characters` — it applies to any operation on nodes with unloaded fonts (`appendChild`, `insertChild`, `setBoundVariable`, `setExplicitVariableModeForCollection`, `setValueForMode`, `findAll` callbacks touching text). When mutating existing text, load the node's *current* fonts via `getStyledTextSegments(['fontName'])`, not a hardcoded default. Inter is preloaded in most environments so other families surface this bug more often — the recipe is the same for every font. Use `await figma.listAvailableFontsAsync()` first if the style string is unverified. See [Canonical text-edit recipe](references/gotchas.md#canonical-text-edit-recipe-font-load--await--mutate--return-ids).
+9.  **Pages load incrementally** — use `await figma.setCurrentPageAsync(page)` to switch pages and load their content. The sync setter `figma.currentPage = page` does **NOT** work and will throw (see Page Rules below)
+10. `setBoundVariableForPaint` returns a **NEW** paint — must capture and reassign
+11. `createVariable` accepts collection **object or ID string** (object preferred)
+12. **`layoutSizingHorizontal/Vertical` is value-restricted by structural context — `FIXED` always works, `HUG` and `FILL` do not.** `'HUG'` is valid only on an auto-layout frame itself OR on a **TEXT** child of one. `'FILL'` is valid only on a child of an auto-layout frame that is also not absolute-positioned, not inside an immutable frame, and not a canvas-grid child. Practical consequence: append to an auto-layout parent FIRST, then set `HUG`/`FILL` — a newly-created or unparented node can't satisfy the rule yet. The property itself exists on every `SceneNode`; the error is value-rejection, not "no such property". See [Gotchas](references/gotchas.md#layoutsizinghorizontallayoutsizingvertical-value-rules-fixed-hug-fill).
+12a. **Use auto-layout for containers that hold related children.** When children have a structural relationship — stacked, side-by-side, aligned, gapped, hugged — wrap them in `figma.createAutoLayout()`, not `figma.createFrame()` with absolute `x`/`y`. Absolute coordinates govern where a container sits on the canvas; auto-layout governs how its children relate inside it. Skipping the container leaves no protection against text reflow, content changes, or overlap.
+12b. **`layoutSizing*` and `*AxisSizingMode` are different enums — don't cross them.** `layoutSizingHorizontal`/`layoutSizingVertical` (set on a **child**) take `'FIXED'|'HUG'|'FILL'`; `primaryAxisSizingMode`/`counterAxisSizingMode` (set on the **frame** itself) take `'FIXED'|'AUTO'`. So `layoutSizingVertical = 'AUTO'` is invalid (use `'HUG'`), and `counterAxisSizingMode = 'FILL'` throws `Expected 'FIXED' | 'AUTO', received 'FILL'` (use `'FIXED'`/`'AUTO'`). Two more errors from the same setter — `Error: in set_layoutSizingHorizontal: node must be an auto-layout frame or a child of an auto-layout frame` and `Error: in set_layoutSizingHorizontal: FILL can only be set on children of auto-layout frames` — mean the node isn't in an auto-layout context yet; **recommendation: make the parent auto-layout (`figma.createAutoLayout()`) and `appendChild` the node before setting** (see Rule 12). See [Gotchas](references/gotchas.md#layoutsizing-vs-axissizingmode-two-different-sizing-enums).
+13. **Position new top-level nodes away from (0,0).** Nodes appended directly to the page default to (0,0). Scan `figma.currentPage.children` to find a clear position (e.g., to the right of the rightmost node). This only applies to page-level nodes — nodes nested inside other frames or auto-layout containers are positioned by their parent. See [Gotchas](references/gotchas.md).
+14. **On `use_figma` error, STOP. Do NOT immediately retry.** Failed scripts are **atomic** — if a script errors, it is not executed at all and no changes are made to the file. Read the error message carefully, fix the script, then retry. See [Error Recovery](#6-error-recovery--self-correction).
+15. **MUST `return` ALL created/mutated node IDs.** Whenever a script creates new nodes or mutates existing ones on the canvas, collect every affected node ID and return them in a structured object (e.g. `return { createdNodeIds: [...], mutatedNodeIds: [...] }`). This is essential for subsequent calls to reference, validate, or clean up those nodes.
+16. **Always set `variable.scopes` explicitly when creating variables.** The default `ALL_SCOPES` pollutes every property picker — almost never what you want. Use specific scopes like `["FRAME_FILL", "SHAPE_FILL"]` for backgrounds, `["TEXT_FILL"]` for text colors, `["GAP"]` for spacing, etc. See [variable-patterns.md](references/variable-patterns.md) for the full list.
+17. **`await` every Promise.** Never leave a Promise unawaited — unawaited async calls (e.g. `figma.loadFontAsync(...)` without `await`, or `figma.setCurrentPageAsync(page)` without `await`) will fire-and-forget, causing silent failures or race conditions. The script may return before the async operation completes, leading to missing data or half-applied changes.
+18. **Never read `componentPropertyDefinitions` from a variant component.** Narrow the owner first: use the node itself when it is a `COMPONENT_SET`, use a `COMPONENT` only when its parent is not a `COMPONENT_SET`, and otherwise promote a variant `COMPONENT` to its parent set. Optional chaining does not make the getter safe. See [Component-property owner narrowing](references/component-patterns.md#component-property-owner-narrowing).
+> For detailed WRONG/CORRECT examples of each rule, see [Gotchas & Common Mistakes](references/gotchas.md).
+
+## 2. Page Rules (Critical)
+
+**Page context resets between `use_figma` calls** — `figma.currentPage` starts on the first page each time.
+
+### Switching pages
+
+Use `await figma.setCurrentPageAsync(page)` to switch pages and load their content. The sync setter `figma.currentPage = page` does **NOT work** — it throws `"Setting figma.currentPage is not supported"` in `use_figma`. Always use the async method.
+
+```js
+// Switch to a specific page (loads its content)
+const targetPage = figma.root.children.find((p) => p.name === "My Page");
+await figma.setCurrentPageAsync(targetPage);
+// targetPage.children is now populated
+```
+
+### Call `setCurrentPageAsync` at most once per `use_figma` invocation — fan multi-page work out in parallel
+
+**One script must switch pages at most once.** Never loop over `figma.root.children` and switch pages inside the loop.
+
+If the work spans multiple pages, **split it into N `use_figma` calls (one per target page) and emit them in parallel** — a single assistant message containing N `use_figma` tool-use blocks. The harness runs them concurrently; each script sets `currentPage` exactly once.
+
+> **Explicit instruction:** when fanning out, you MUST issue the N tool calls in **one message**. Do not send them across multiple turns. Do not await one before issuing the next. Sequential per-page calls are slower than the in-loop pattern this rule replaces and waste the entire benefit of splitting.
+
+```js
+// AVOID — switches pages N times in one script, reloads the file each time
+for (const page of figma.root.children) {
+  await figma.setCurrentPageAsync(page);
+  // ... touch this page ...
+}
+
+// PREFER — read-only discovery call to get page IDs, then in the NEXT message
+// emit N parallel use_figma tool calls (one per page), each setting currentPage once.
+```
+
+Default to parallel fan-out for any multi-page work — reads and writes alike. See [gotchas.md → Set current page once per `use_figma` call](references/gotchas.md#set-current-page-once-per-use_figma-call--split-multi-page-work-into-parallel-calls) for the full rationale.
+
+### Across script runs
+
+`figma.currentPage` resets to the **first page** at the start of each `use_figma` call. If your workflow spans multiple calls and targets a non-default page, call `await figma.setCurrentPageAsync(page)` at the start of each invocation.
+
+You can call `use_figma` multiple times to incrementally build on the file state, or to retrieve information before writing another script. For example, write a script to get metadata about existing nodes, `return` that data, then use it in a subsequent script to modify those nodes.
+
+## 3. `return` Is Your Output Channel
+
+The agent sees **ONLY** the value you `return`. Everything else is invisible.
+
+- **Returning IDs (CRITICAL)**: Every script that creates or mutates canvas nodes **MUST** return all affected node IDs — e.g. `return { createdNodeIds: [...], mutatedNodeIds: [...] }`. This is a hard requirement, not optional.
+- **Progress reporting**: `return { createdNodeIds: [...], count: 5, errors: [] }`
+- **Error info**: Thrown errors are automatically captured and returned — just let them propagate or `throw` explicitly.
+- `console.log()` output is **never** returned to the agent
+- Always return actionable data (IDs, counts, status) so subsequent calls can reference created objects
+
+## 4. Editor Mode
+
+`use_figma` works in **design mode** (editorType `"figma"`, the default). FigJam (`"figjam"`) and Slides (`"slides"`) have different sets of available node types — most design nodes are blocked in FigJam, and FigJam-only nodes are blocked in Slides.
+
+**Tell the editor from the URL:** Design = `figma.com/design/...`, FigJam = `figma.com/board/...`, Slides = `figma.com/slides/...`. Confirm before assuming an API is available.
+
+Available in design mode: Rectangle, Frame, Component, Text, Ellipse, Star, Line, Vector, Polygon, BooleanOperation, Slice, Page, Section, TextPath.
+
+**Blocked** in design mode: Sticky, Connector, ShapeWithText, CodeBlock, Slide, SlideRow, SlideGrid, InteractiveSlideElement, Webpage.
+
+Available in Slides mode: Rectangle, Frame, Component, Text, Ellipse, Star, Line, Vector, Polygon, BooleanOperation, Slice, Section, TextPath, Slide, SlideRow, SlideGrid, InteractiveSlideElement.
+
+**Blocked** in Slides mode: Sticky, Connector, ShapeWithText, CodeBlock, Webpage, Page.
+
+**Design-only APIs (not just node types):** `figma.createPage()` is available only in Design files (`figma.com/design/...`). In both FigJam (`figma.com/board/...`) and Slides (`figma.com/slides/...`) it throws `TypeError: figma.createPage no such property 'createPage' on the figma global object`. Do not emit `figma.createPage()` in FigJam or Slides workflows.
+
+> **Slides note:** There is no dedicated read tool for Slides files yet. Use `use_figma` with read-only scripts for inspection (see Section 6 "Inspect first" pattern), and `get_screenshot` / `await node.screenshot()` for visual context. For Slides-specific API guidance, load the [figma-use-slides](../figma-use-slides/SKILL.md) skill.
+
+## 5. Efficient APIs — Prefer These Over Verbose Alternatives
+
+These APIs reduce boilerplate, eliminate ordering errors, and compress token output. **Always prefer them over the verbose alternatives.**
+
+### `node.query(selector)` — CSS-like node search
+
+Find nodes within a subtree using CSS-like selectors. Replaces verbose `findAll` + filter loops.
+
+```js
+// BEFORE — verbose traversal
+const texts = frame.findAll(n => n.type === 'TEXT' && n.name === 'Title')
+
+// AFTER — one-liner with query
+const texts = frame.query('TEXT[name=Title]')
+```
+
+**Selector syntax:**
+- Type: `FRAME`, `TEXT`, `RECTANGLE`, `ELLIPSE`, `COMPONENT`, `INSTANCE`, `SECTION` (case-insensitive)
+- Attribute exact: `[name=Card]`, `[visible=true]`, `[opacity=0.5]`
+- Attribute substring: `[name*=art]` (contains), `[name^=Header]` (starts-with), `[name$=Nav]` (ends-with)
+- Dot-path traversal: `[fills.0.type=SOLID]`, `[fills.*.type=SOLID]` (wildcard index)
+- Instance matching: `[mainComponent=nodeId]`, `[mainComponent.name=Button]`
+- Combinators: `FRAME > TEXT` (direct child), `FRAME TEXT` (any descendant), `A + B` (adjacent sibling), `A ~ B` (general sibling)
+- Pseudo-classes: `:first-child`, `:last-child`, `:nth-child(2)`, `:not(TYPE)`, `:is(FRAME, RECTANGLE)`, `:where(TEXT, ELLIPSE)`
+- Node ID: `#nodeId` or bare GUID
+- Comma: `TEXT, RECTANGLE` (union)
+- Wildcard: `*` (any type)
+
+**QueryResult methods:**
+| Method | Description |
+|---|---|
+| `.length` | Number of matched nodes |
+| `.first()` | First matched node (or `null`) |
+| `.last()` | Last matched node (or `null`) |
+| `.toArray()` | Convert to regular array |
+| `.each(fn)` | Iterate with callback, returns `this` for chaining |
+| `.map(fn)` | Map to new array |
+| `.filter(fn)` | Filter to new QueryResult |
+| `.values(keys)` | Extract property values: `.values(['name', 'x', 'y'])` → `[{name, x, y}, ...]` |
+| `.set(props)` | Set properties on all matched nodes (see `node.set()` below) |
+| `.query(selector)` | Sub-query within matched nodes |
+| `for...of` | Iterable — works in `for` loops |
+
+**Scope:** `node.query()` searches within that node's subtree. To search the whole page: `figma.currentPage.query('...')`. There is no global `figma.query()`.
+
+**Examples:**
+```js
+// Recolor all text inside cards
+figma.currentPage.query('FRAME[name^=Card] TEXT').set({
+  fills: [{type: 'SOLID', color: {r: 0.2, g: 0.2, b: 0.8}}]
+})
+
+// Get names and positions of all frames
+return figma.currentPage.query('FRAME').values(['name', 'x', 'y'])
+
+// Find the first component named "Button"
+const btn = figma.currentPage.query('COMPONENT[name=Button]').first()
+
+// Find all instances of a specific component
+figma.currentPage.query(`INSTANCE[mainComponent=${compId}]`)
+
+// Find nodes with solid fills using dot-path traversal
+figma.currentPage.query('[fills.0.type=SOLID]')
+```
+
+### `node.set(props)` — batch property updates
+
+Set multiple properties in one call. Returns `this` for chaining.
+
+```js
+// BEFORE — one line per property
+frame.opacity = 0.5
+frame.cornerRadius = 8
+frame.name = "Card"
+
+// AFTER — single call
+frame.set({ opacity: 0.5, cornerRadius: 8, name: "Card" })
+```
+
+**Priority key ordering:** `layoutMode` is always applied before other properties (like `width`/`height`) regardless of object key order. This prevents the common bug where `resize()` behaves differently depending on whether `layoutMode` is set.
+
+**Width/height handling:** `width` and `height` are routed through `node.resize()` automatically — setting `{ width: 200 }` calls `resize(200, currentHeight)`.
+
+**Chaining with query:**
+```js
+// Find all rectangles named "Divider" and update them
+figma.currentPage.query('RECTANGLE[name=Divider]').set({
+  fills: [{type: 'SOLID', color: {r: 0.9, g: 0.9, b: 0.9}}],
+  cornerRadius: 2
+})
+```
+
+### `figma.createAutoLayout(direction?, props?)` — auto-layout frames
+
+Creates a frame with auto-layout already enabled and both axes hugging content. **This is the default container whenever children have a structural relationship to each other (see Rule 12a).**
+
+```js
+// BEFORE — manual setup, easy to get ordering wrong
+const frame = figma.createFrame()
+frame.layoutMode = 'VERTICAL'
+frame.primaryAxisSizingMode = 'AUTO'
+frame.counterAxisSizingMode = 'AUTO'
+frame.layoutSizingHorizontal = 'HUG'
+frame.layoutSizingVertical = 'HUG'
+
+// AFTER — one call, layout ready
+const frame = figma.createAutoLayout('VERTICAL')
+```
+
+Children can immediately use `layoutSizingHorizontal/Vertical = 'FILL'` after being appended — no need to set sizing modes manually.
+
+Accepts an optional props object as the first or second argument:
+```js
+figma.createAutoLayout({ name: 'Card', itemSpacing: 12 })               // HORIZONTAL + props
+figma.createAutoLayout('VERTICAL', { name: 'Column', itemSpacing: 8 })  // VERTICAL + props
+```
+
+### `node.placeholder` — shimmer overlay for AI-in-progress feedback
+
+Sets a visual shimmer overlay on a node indicating work is in progress. **Always remove the shimmer when done** — leftover shimmers confuse users and indicate incomplete work.
+
+```js
+// Mark as in-progress
+frame.placeholder = true
+
+// ... build out the content ...
+
+// MUST remove when done — never leave shimmers on finished nodes
+frame.placeholder = false
+```
+
+When building complex layouts, set `placeholder = true` on sections before populating them, then set `placeholder = false` on each section as it's completed.
+
+### `await node.screenshot(opts?)` — inline screenshots
+
+Capture a node as a PNG and return it inline in the response. Eliminates the need for a separate `get_screenshot` call.
+
+```js
+// Take a screenshot of a frame (returned inline in the tool response)
+await frame.screenshot()
+
+// Custom scale (default auto-scales: 0.5x or capped so max dimension ≤ 1024px)
+await frame.screenshot({ scale: 2 })
+
+// Include overlapping content from sibling nodes
+await frame.screenshot({ contentsOnly: false })
+```
+
+**When to use:** After creating or modifying nodes, call `screenshot()` to visually verify the result within the same script. No need for a separate `get_screenshot` call.
+
+**Auto-naming:** The image caption includes node metadata — `"Card (300x150 at 0,60).png"` — giving spatial context without parsing the image.
+
+**Default scaling:** Uses 0.5x scale, but automatically caps so the largest output dimension never exceeds 1024px. Explicit `{ scale: N }` bypasses the cap.
+
+## 6. Incremental Workflow (How to Avoid Bugs)
+
+The most common cause of bugs is trying to do too much in a single `use_figma` call. **Work in small steps and validate after each one.**
+
+### Key rules
+
+- **At most 10 logical operations per `use_figma` call.** A "logical operation" is creating a node, setting its properties, and parenting it. If you need to create 20 nodes, split across 2-3 calls. **Slides override:** in Slides files, slides are isolated subtrees — the relevant limit is complexity per slide, not total nodes across slides. Building 3–5 new slides in one call is safe, and so is applying the same edit (e.g. adding a footer, recoloring a heading) across every slide in the deck in a single call. See [figma-use-slides](../figma-use-slides/SKILL.md) for the deck-building workflow.
+- **Build top-down, starting with placeholders.** Create the outer structure first with `placeholder = true` on each section, then incrementally replace placeholders with real content in subsequent calls.
+
+### The pattern
+
+1. **Inspect first.** Before creating anything, run a read-only `use_figma` to discover what already exists in the file — pages, components, variables, naming conventions. Match what's there.
+2. **Build the skeleton.** Create the top-level structure with placeholder sections. Set `placeholder = true` on each section so the user sees progress.
+3. **Fill in sections incrementally.** In each subsequent call, populate one section and set its `placeholder = false` when done. Take a `screenshot()` to verify.
+4. **Return IDs from every call.** Always `return` created node IDs, variable IDs, collection IDs as objects (e.g. `return { createdNodeIds: [...] }`). You'll need these as inputs to subsequent calls.
+5. **Validate after each step.** Use `get_metadata` to verify structure (counts, names, hierarchy, positions). Use `await node.screenshot()` inline or `get_screenshot` after major milestones to catch visual issues.
+6. **Fix before moving on.** If validation reveals a problem, fix it before proceeding to the next step. Don't build on a broken foundation.
+
+### Suggested step order for complex tasks
+
+```
+Step 1: Inspect file — discover existing pages, components, variables, conventions
+Step 2: Create tokens/variables (if needed)
+       → validate with get_metadata
+Step 3: Create individual components
+       → validate with get_metadata + get_screenshot
+Step 4: Compose layouts from component instances
+       → validate with get_screenshot
+Step 5: Final verification
+```
+
+### What to validate at each step
+
+| After... | Check with `get_metadata` | Check with `get_screenshot` |
+|---|---|---|
+| Creating variables | Collection count, variable count, mode names | — |
+| Creating components | Child count, variant names, property definitions | Variants visible, not collapsed, grid readable |
+| Binding variables | Node properties reflect bindings | Colors/tokens resolved correctly |
+| Composing layouts | Instance nodes have mainComponent, hierarchy correct | No cropped/clipped text, no overlapping elements, correct spacing |
+
+## 7. Error Recovery & Self-Correction
+
+**`use_figma` is atomic — failed scripts do not execute.** If a script errors, no changes are made to the file. The file remains in the same state as before the call. This means there are no partial nodes, no orphaned elements from the failed script, and retrying after a fix is safe.
+
+### When `use_figma` returns an error
+
+1. **STOP.** Do not immediately fix the code and retry.
+2. **Read the error message carefully.** Understand exactly what went wrong — wrong API usage, missing font, invalid property value, etc.
+3. **If the error is unclear**, call `get_metadata` or `get_screenshot` to understand the current file state.
+4. **Fix the script** based on the error message.
+5. **Retry** the corrected script.
+
+### Common self-correction patterns
+| Error message | Likely cause | How to fix |
+|---|---|---|
+| `"not implemented"` | Used `figma.notify()` | Remove it — use `return` for output |
+| `Error: in set_layoutSizingHorizontal: node must be an auto-layout frame or a child of an auto-layout frame` / `Error: in set_layoutSizingHorizontal: FILL can only be set on children of auto-layout frames` / `"HUG can only be set on auto-layout frames or text children of auto-layout frames"` / `"FILL cannot be set on absolute positioned auto-layout children"` / `"FILL cannot be set on canvas grid children"` | Tried to assign `HUG`/`FILL` to a node whose structural context doesn't allow it (e.g. parent isn't auto-layout, ran before `appendChild`, non-text child trying to `HUG`, absolute-positioned child trying to `FILL`) | Make the parent auto-layout via `figma.createAutoLayout()`; `appendChild` first; reserve `HUG` for the auto-layout frame itself or for TEXT children; for absolute/immutable/grid children use `FIXED` + `resize()`. See [gotchas.md](references/gotchas.md#layoutsizinghorizontallayoutsizingvertical-value-rules-fixed-hug-fill) |
+| `"Setting figma.currentPage is not supported"` | Used sync page setter (`figma.currentPage = page`) which does NOT work | Use `await figma.setCurrentPageAsync(page)` — the only way to switch pages |
+| `Error: in get_componentPropertyDefinitions: Can only get component property definitions of a component set or non-variant component` | Read `componentPropertyDefinitions` from a variant `COMPONENT` | Read from its parent `COMPONENT_SET` instead. Narrow the owner before touching the getter; optional chaining does not prevent this error. See [component-property owner narrowing](references/component-patterns.md#component-property-owner-narrowing). |
+| Property value out of range | Color channel > 1 (used 0–255 instead of 0–1) | Divide by 255 |
+| `"Cannot read properties of null"` | Node doesn't exist (wrong ID, wrong page) | Check page context, verify ID |
+| Script hangs / no response | Infinite loop or unresolved promise | Check for `while(true)` or missing `await`; ensure code terminates |
+| `"The node with id X does not exist"` | Parent instance was implicitly detached by a child `detachInstance()`, changing IDs | Re-discover nodes by traversal from a stable (non-instance) parent frame |
+
+### When the script succeeds but the result looks wrong
+
+1. Call `get_metadata` to check structural correctness (hierarchy, counts, positions).
+2. Call `get_screenshot` to check visual correctness. Look closely for cropped/clipped text (line heights cutting off content) and overlapping elements — these are common and easy to miss.
+3. Identify the discrepancy — is it structural (wrong hierarchy, missing nodes) or visual (wrong colors, broken layout, clipped content)?
+4. Write a targeted fix script that modifies only the broken parts — don't recreate everything.
+
+> For the full validation workflow, see [Validation & Error Recovery](references/validation-and-recovery.md).
+
+## 8. Pre-Flight Checklist
+
+Before submitting ANY `use_figma` call, verify:
+- [ ] Code uses `return` to send data back (NOT `figma.closePlugin()`)
+- [ ] Code is NOT wrapped in an async IIFE (auto-wrapped for you)
+- [ ] `return` value includes structured data with actionable info (IDs, counts)
+- [ ] NO usage of `figma.notify()` anywhere
+- [ ] NO usage of `console.log()` as output (use `return` instead)
+- [ ] All colors use 0–1 range (not 0–255)
+- [ ] Paint `color` objects use `{r, g, b}` only — no `a` field (opacity goes at the paint level: `{ type: 'SOLID', color: {...}, opacity: 0.5 }`)
+- [ ] Fills/strokes are reassigned as new arrays (not mutated in place)
+- [ ] Page switches use `await figma.setCurrentPageAsync(page)` (sync setter `figma.currentPage = page` does NOT work)
+- [ ] `layoutSizingVertical/Horizontal = 'FILL'` is set AFTER `parent.appendChild(child)`
+- [ ] Wrapping TEXT blocks set `textAutoResize = 'HEIGHT'` and an explicit width (`'FIXED'` + `resize()`) — NOT `FILL` alone, which the default `WIDTH_AND_HEIGHT` mode ignores, collapsing the node to a near-zero-width thread. Verify `node.width > 0`
+- [ ] Every text mutation follows the [canonical recipe](references/gotchas.md#canonical-text-edit-recipe-font-load--await--mutate--return-ids): `loadFontAsync` → `await` → mutate `characters`/font/size/etc. → return affected node IDs. Works for ANY font family/style, not just Inter (which only happens to be preloaded).
+- [ ] Style names have already been verified via `listAvailableFontsAsync()` — NOT guessed from memory (`"SemiBold"` vs `"Semi Bold"` is a common footgun)
+- [ ] For `FONT_FAMILY`-scoped variables: every value across every relevant mode is loaded before `setBoundVariable("fontFamily", …)`, `setValueForMode`, or `setExplicitVariableModeForCollection`
+- [ ] `lineHeight`/`letterSpacing` use `{unit, value}` format (not bare numbers)
+- [ ] `resize()` is called BEFORE setting sizing modes (resize resets them to FIXED)
+- [ ] Every `componentPropertyDefinitions` read is performed only after narrowing to a `COMPONENT_SET` or a non-variant `COMPONENT`; variant components are promoted to their parent set first
+- [ ] For multi-step workflows: IDs from previous calls are passed as string literals (not variables)
+- [ ] New top-level nodes are positioned away from (0,0) to avoid overlapping existing content
+- [ ] Containers with structurally-related children use `figma.createAutoLayout()`, not absolute x/y (see Rule 12a)
+- [ ] ALL created/mutated node IDs are collected and included in the `return` value
+- [ ] Every async call (`loadFontAsync`, `setCurrentPageAsync`, `importComponentByKeyAsync`, etc.) is `await`ed — no fire-and-forget Promises
+
+## 9. Discover Conventions Before Creating
+
+**Always inspect the Figma file before creating anything.** Different files use different naming conventions, variable structures, and component patterns. Your code should match what's already there, not impose new conventions.
+
+When in doubt about any convention (naming, scoping, structure), check the Figma file first, then the user's codebase. Only fall back to common patterns when neither exists.
+
+### Quick inspection scripts
+
+**List all pages and top-level nodes:**
+```js
+const pages = figma.root.children.map(p => `${p.name} id=${p.id} children=${p.children.length}`);
+return pages.join('\n');
+```
+
+**List existing components across all pages:**
+
+`search_design_system` is an option for published components. For on-canvas components, use the two-step fan-out — **don't loop pages inside one script.**
+
+Step 1: one read-only `use_figma` to get page IDs:
+```js
+return figma.root.children.map(p => ({ id: p.id, name: p.name }));
+```
+
+Step 2: in the **next assistant turn, emit one `use_figma` per page in parallel** (a single message containing N tool-use blocks). Each runs:
+```js
+const page = await figma.getNodeByIdAsync(PAGE_ID);
+await figma.setCurrentPageAsync(page);
+// findAllWithCriteria uses an indexed type lookup — hundreds of times faster
+// than the findAll(n => n.type === '…') side-effect-in-predicate antipattern.
+const matches = page.findAllWithCriteria({ types: ['COMPONENT', 'COMPONENT_SET'] });
+return matches.map(n => ({ page: page.name, name: n.name, type: n.type, id: n.id }));
+```
+
+**List existing variable collections and their conventions:**
+```js
+const collections = await figma.variables.getLocalVariableCollectionsAsync();
+const results = collections.map(c => ({
+  name: c.name, id: c.id,
+  varCount: c.variableIds.length,
+  modes: c.modes.map(m => m.name)
+}));
+return results;
+```
+
+## 10. Reference Docs
+
+Load these as needed based on what your task involves:
+
+| Doc | When to load | What it covers |
+|-----|-------------|----------------|
+| [gotchas.md](references/gotchas.md) | Before any `use_figma` | Every known pitfall with WRONG/CORRECT code examples — start with the [canonical text-edit recipe](references/gotchas.md#canonical-text-edit-recipe-font-load--await--mutate--return-ids) |
+| [common-patterns.md](references/common-patterns.md) | Need working code examples | Script scaffolds: shapes, text, auto-layout, variables, components, multi-step workflows |
+| [plugin-api-patterns.md](references/plugin-api-patterns.md) | Creating/editing nodes | Fills, strokes, Auto Layout, effects, grouping, cloning, styles |
+| [api-reference.md](references/api-reference.md) | Need exact API surface | Node creation, variables API, core properties, what works and what doesn't |
+| [validation-and-recovery.md](references/validation-and-recovery.md) | Multi-step writes or error recovery | `get_metadata` vs `get_screenshot` workflow, mandatory error recovery steps |
+| [component-patterns.md](references/component-patterns.md) | Creating components/variants | combineAsVariants, component properties, INSTANCE_SWAP, variant layout, discovering existing components, metadata traversal |
+| [variable-patterns.md](references/variable-patterns.md) | Creating/binding variables | Collections, modes, scopes, aliasing, binding patterns, discovering existing variables |
+| [text-style-patterns.md](references/text-style-patterns.md) | Creating/applying text styles | Type ramps, font discovery via `listAvailableFontsAsync`, listing styles, applying styles to nodes |
+| [effect-style-patterns.md](references/effect-style-patterns.md) | Creating/applying effect styles | Drop shadows, listing styles, applying styles to nodes |
+| [plugin-api-standalone.index.md](references/plugin-api-standalone.index.md) | Need to understand the full API surface | Index of all types, methods, and properties in the Plugin API |
+| `references/plugin-api-standalone.d.ts` | Need exact type signatures | Full typings file — grep for specific symbols, don't load all at once |
+
+## 11. Snippet examples
+
+You will see snippets throughout documentation here. These snippets contain useful plugin API code that can be repurposed. Use them as is, or as starter code as you go. If there are key concepts that are best documented as generic snippets, call them out and write to disk so you can reuse in the future.
+// 干什么：只读探测本轮小修涉及的节点结构（D 组件三格、M12 状态条、M4 讨论按钮、A1 输入框、A6 摘要）
+// 怎么跑：整段作为 use_figma code 执行（不改任何节点），返回 JSON
+// 需要：文件 UmuhRkGShhFgNfXJaKD1ag
+const hex = c => "#" + [c.r, c.g, c.b].map(v => Math.round(v * 255).toString(16).padStart(2, "0")).join("");
+const fl = n => ("fills" in n && Array.isArray(n.fills)) ? n.fills.filter(f => f.visible !== false).map(f => f.type === "SOLID" ? hex(f.color) + (f.opacity < 1 ? "@" + f.opacity.toFixed(2) : "") : f.type) : [];
+function d(n, depth, base) {
+  const b = n.absoluteBoundingBox || { x: 0, y: 0, width: 0, height: 0 };
+  const o = { id: n.id, n: n.name, t: n.type, x: Math.round(b.x - base.x), y: Math.round(b.y - base.y), w: Math.round(b.width), h: Math.round(b.height) };
+  const f = fl(n); if (f.length) o.f = f;
+  if (n.type === "TEXT") { o.s = n.characters.slice(0, 40); o.ar = n.textAutoResize; if (n.maxLines) o.ml = n.maxLines; o.fs = n.fontSize; }
+  if (n.layoutMode && n.layoutMode !== "NONE") o.lm = n.layoutMode;
+  if (n.clipsContent) o.clip = 1;
+  if (n.cornerRadius && typeof n.cornerRadius === "number") o.r = n.cornerRadius;
+  if (depth > 0 && "children" in n && n.children.length) o.c = n.children.slice(0, 30).map(k => d(k, depth - 1, base));
+  return o;
+}
+const out = {};
+const p0 = figma.root.children.find(p => p.name.startsWith("0 "));
+await figma.setCurrentPageAsync(p0);
+const D = p0.findOne(n => n.name === "D 组件");
+out.D = d(D, 0, D.absoluteBoundingBox);
+for (const nm of ["斜杠菜单", "审批 / 更多决策菜单", "连接状态条"]) {
+  const cell = D.findOne(n => n.name === "格 · " + nm);
+  out[nm] = cell ? d(cell, 3, cell.absoluteBoundingBox) : null;
+  if (cell) { const row = cell.parent; out[nm].row = { id: row.id, w: Math.round(row.width), wrap: row.layoutWrap }; }
+}
+const p1 = await figma.getNodeByIdAsync("1:2"); await figma.setCurrentPageAsync(p1);
+const M12 = await figma.getNodeByIdAsync("40:2");
+const st = M12.findOne(n => n.type === "TEXT" && n.characters.includes("已切到本机"));
+let a = st; const chain = []; while (a && a !== M12) { chain.push(d(a, 0, M12.absoluteBoundingBox)); a = a.parent; }
+out.M12bar = chain;
+const M4 = await figma.getNodeByIdAsync("28:2");
+out.M4hits = M4.findAll(n => (n.type === "TEXT" && /讨|论|Discuss|为什么/i.test(n.characters)) || /讨论|discuss|button|按钮/i.test(n.name)).slice(0, 20).map(n => {
+  const r = d(n, 1, M4.absoluteBoundingBox); r.p = n.parent.id + " " + n.parent.name + " " + Math.round(n.parent.width) + "x" + Math.round(n.parent.height); r.react = (n.reactions || []).length; return r;
+});
+// 第一张动态卡底部操作行：找"为什么推给我"所在行的父级
+const why = M4.findOne(n => n.type === "TEXT" && n.characters.includes("为什么"));
+if (why) { let r = why.parent; for (let i = 0; i < 2 && r.parent !== M4; i++) r = r.parent; out.M4row = d(r, 4, M4.absoluteBoundingBox); }
+const p2 = await figma.getNodeByIdAsync("1:3"); await figma.setCurrentPageAsync(p2);
+const A1 = await figma.getNodeByIdAsync("45:2");
+out.A1low = A1.children.filter(c => c.y > 740).map(c => d(c, 4, A1.absoluteBoundingBox));
+const A6 = await figma.getNodeByIdAsync("61:201");
+const c2 = A6.findOne(n => n.name.startsWith("构件卡 · 每日"));
+out.A6card = c2 ? d(c2, 2, A6.absoluteBoundingBox) : null;
+return out;
+
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+codex
+已找到 `use_figma`，技能文件也已完整读取。脚本原文包含三次页面切换；我会按你的要求保持字节内容不改写提交，并先建立 Figma 文件会话（不会改设计）。
+hook: PreToolUse
+hook: PreToolUse Completed
+exec
+/bin/zsh -lc 'wc -l /Users/yoligehude/Documents/pam-wt-figma/.kiro/specs/personal-ai-muse/prototype/figma-js/probe-fixes.js && cat /Users/yoligehude/Documents/pam-wt-figma/.kiro/specs/personal-ai-muse/prototype/figma-js/probe-fixes.js' in /Users/yoligehude/Documents/personal-ai-muse
+ succeeded in 0ms:
+      45 /Users/yoligehude/Documents/pam-wt-figma/.kiro/specs/personal-ai-muse/prototype/figma-js/probe-fixes.js
+// 干什么：只读探测本轮小修涉及的节点结构（D 组件三格、M12 状态条、M4 讨论按钮、A1 输入框、A6 摘要）
+// 怎么跑：整段作为 use_figma code 执行（不改任何节点），返回 JSON
+// 需要：文件 UmuhRkGShhFgNfXJaKD1ag
+const hex = c => "#" + [c.r, c.g, c.b].map(v => Math.round(v * 255).toString(16).padStart(2, "0")).join("");
+const fl = n => ("fills" in n && Array.isArray(n.fills)) ? n.fills.filter(f => f.visible !== false).map(f => f.type === "SOLID" ? hex(f.color) + (f.opacity < 1 ? "@" + f.opacity.toFixed(2) : "") : f.type) : [];
+function d(n, depth, base) {
+  const b = n.absoluteBoundingBox || { x: 0, y: 0, width: 0, height: 0 };
+  const o = { id: n.id, n: n.name, t: n.type, x: Math.round(b.x - base.x), y: Math.round(b.y - base.y), w: Math.round(b.width), h: Math.round(b.height) };
+  const f = fl(n); if (f.length) o.f = f;
+  if (n.type === "TEXT") { o.s = n.characters.slice(0, 40); o.ar = n.textAutoResize; if (n.maxLines) o.ml = n.maxLines; o.fs = n.fontSize; }
+  if (n.layoutMode && n.layoutMode !== "NONE") o.lm = n.layoutMode;
+  if (n.clipsContent) o.clip = 1;
+  if (n.cornerRadius && typeof n.cornerRadius === "number") o.r = n.cornerRadius;
+  if (depth > 0 && "children" in n && n.children.length) o.c = n.children.slice(0, 30).map(k => d(k, depth - 1, base));
+  return o;
+}
+const out = {};
+const p0 = figma.root.children.find(p => p.name.startsWith("0 "));
+await figma.setCurrentPageAsync(p0);
+const D = p0.findOne(n => n.name === "D 组件");
+out.D = d(D, 0, D.absoluteBoundingBox);
+for (const nm of ["斜杠菜单", "审批 / 更多决策菜单", "连接状态条"]) {
+  const cell = D.findOne(n => n.name === "格 · " + nm);
+  out[nm] = cell ? d(cell, 3, cell.absoluteBoundingBox) : null;
+  if (cell) { const row = cell.parent; out[nm].row = { id: row.id, w: Math.round(row.width), wrap: row.layoutWrap }; }
+}
+const p1 = await figma.getNodeByIdAsync("1:2"); await figma.setCurrentPageAsync(p1);
+const M12 = await figma.getNodeByIdAsync("40:2");
+const st = M12.findOne(n => n.type === "TEXT" && n.characters.includes("已切到本机"));
+let a = st; const chain = []; while (a && a !== M12) { chain.push(d(a, 0, M12.absoluteBoundingBox)); a = a.parent; }
+out.M12bar = chain;
+const M4 = await figma.getNodeByIdAsync("28:2");
+out.M4hits = M4.findAll(n => (n.type === "TEXT" && /讨|论|Discuss|为什么/i.test(n.characters)) || /讨论|discuss|button|按钮/i.test(n.name)).slice(0, 20).map(n => {
+  const r = d(n, 1, M4.absoluteBoundingBox); r.p = n.parent.id + " " + n.parent.name + " " + Math.round(n.parent.width) + "x" + Math.round(n.parent.height); r.react = (n.reactions || []).length; return r;
+});
+// 第一张动态卡底部操作行：找"为什么推给我"所在行的父级
+const why = M4.findOne(n => n.type === "TEXT" && n.characters.includes("为什么"));
+if (why) { let r = why.parent; for (let i = 0; i < 2 && r.parent !== M4; i++) r = r.parent; out.M4row = d(r, 4, M4.absoluteBoundingBox); }
+const p2 = await figma.getNodeByIdAsync("1:3"); await figma.setCurrentPageAsync(p2);
+const A1 = await figma.getNodeByIdAsync("45:2");
+out.A1low = A1.children.filter(c => c.y > 740).map(c => d(c, 4, A1.absoluteBoundingBox));
+const A6 = await figma.getNodeByIdAsync("61:201");
+const c2 = A6.findOne(n => n.name.startsWith("构件卡 · 每日"));
+out.A6card = c2 ? d(c2, 2, A6.absoluteBoundingBox) : null;
+return out;
+
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: figma/create_session started
+mcp: figma/create_session (failed)
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: figma/create_session started
+mcp: figma/create_session (completed)
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+codex
+会话已建立。现在提交刚才读取的 45 行原文，`skillNames` 按技能要求标记；调用返回后我会将返回 JSON 原文写到目标路径，并报告执行或写入错误。
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: figma/use_figma started
+mcp: figma/use_figma (completed)
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+codex
+Figma 查询已成功返回。刚才在整理落盘调用时遇到本地执行环境变量未保留的问题（不是 Figma 错误）；我会重新以同一份原文执行一次只读查询，并在同一次调用中直接写入响应文本，避免手工转录结果。
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: figma/use_figma started
+mcp: figma/use_figma (completed)
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse Completed
+exec
+/bin/zsh -lc "mkdir -p /Users/yoligehude/Documents/pam-wt-figma/.kiro/specs/personal-ai-muse/prototype/figma-js/out && printf '%s' '{\"D\":{\"id\":\"85:2\",\"n\":\"D 组件\",\"t\":\"FRAME\",\"x\":0,\"y\":0,\"w\":1600,\"h\":4669,\"f\":[\"#ffffff\"],\"lm\":\"VERTICAL\",\"r\":24},\"斜杠菜单\":{\"id\":\"103:258\",\"n\":\"格 · 斜杠菜单\",\"t\":\"FRAME\",\"x\":0,\"y\":0,\"w\":108,\"h\":91,\"f\":[\"#f3f4f5\"],\"lm\":\"VERTICAL\",\"r\":20,\"c\":[{\"id\":\"86:80\",\"n\":\"斜杠菜单\",\"t\":\"COMPONENT\",\"x\":24,\"y\":24,\"w\":705,\"h\":531,\"f\":[\"#ffffff\"],\"clip\":1,\"r\":25.600000381469727,\"c\":[{\"id\":\"86:36\",\"n\":\"Button\",\"t\":\"FRAME\",\"x\":30,\"y\":30,\"w\":693,\"h\":38,\"f\":[\"#000000@0.05\"],\"r\":8,\"c\":[{\"id\":\"86:37\",\"n\":\"/side\",\"t\":\"TEXT\",\"x\":40,\"y\":38,\"w\":40,\"h\":21,\"f\":[\"#111112\"],\"s\":\"/side\",\"ar\":\"WIDTH_AND_HEIGHT\",\"fs\":13.5},{\"id\":\"86:38\",\"n\":\"开一个旁聊（后面接问题）\",\"t\":\"TEXT\",\"x\":136,\"y\":39,\"w\":155,\"h\":20,\"f\":[\"#000409@0.59\"],\"s\":\"开一个旁聊（后面接问题）\",\"ar\":\"WIDTH_AND_HEIGHT\",\"fs\":13},{\"id\":\"86:39\",\"n\":\"Kbd\",\"t\":\"FRAME\",\"x\":695,\"y\":39,\"w\":34,\"h\":22,\"f\":[\"#f3f4f5\"],\"lm\":\"VERTICAL\",\"r\":6}]},{\"id\":\"86:41\",\"n\":\"Button\",\"t\":\"FRAME\",\"x\":30,\"y\":67,\"w\":693,\"h\":37,\"r\":8,\"c\":[{\"id\":\"86:42\",\"n\":\"/stop\",\"t\":\"TEXT\",\"x\":40,\"y\":75,\"w\":40,\"h\":21,\"f\":[\"#111112\"],\"s\":\"/stop\",\"ar\":\"WIDTH_AND_HEIGHT\",\"fs\":13.5},{\"id\":\"86:43\",\"n\":\"停止当前回复\",\"t\":\"TEXT\",\"x\":136,\"y\":76,\"w\":78,\"h\":20,\"f\":[\"#000409@0.59\"],\"s\":\"停止当前回复\",\"ar\":\"WIDTH_AND_HEIGHT\",\"fs\":13}]},{\"id\":\"86:44\",\"n\":\"Button\",\"t\":\"FRAME\",\"x\":30,\"y\":104,\"w\":693,\"h\":37,\"r\":8,\"c\":[{\"id\":\"86:45\",\"n\":\"/refresh\",\"t\":\"TEXT\",\"x\":40,\"y\":112,\"w\":64,\"h\":21,\"f\":[\"#111112\"],\"s\":\"/refresh\",\"ar\":\"WIDTH_AND_HEIGHT\",\"fs\":13.5},{\"id\":\"86:46\",\"n\":\"重新生成今天的动态\",\"t\":\"TEXT\",\"x\":136,\"y\":113,\"w\":116,\"h\":20,\"f\":[\"#000409@0.59\"],\"s\":\"重新生成今天的动态\",\"ar\":\"WIDTH_AND_HEIGHT\",\"fs\":13}]},{\"id\":\"86:47\",\"n\":\"Button\",\"t\":\"FRAME\",\"x\":30,\"y\":141,\"w\":693,\"h\":37,\"r\":8,\"c\":[{\"id\":\"86:48\",\"n\":\"/ideas\",\"t\":\"TEXT\",\"x\":40,\"y\":149,\"w\":48,\"h\":21,\"f\":[\"#111112\"],\"s\":\"/ideas\",\"ar\":\"WIDTH_AND_HEIGHT\",\"fs\":13.5},{\"id\":\"86:49\",\"n\":\"打开点子\",\"t\":\"TEXT\",\"x\":136,\"y\":150,\"w\":52,\"h\":20,\"f\":[\"#000409@0.59\"],\"s\":\"打开点子\",\"ar\":\"WIDTH_AND_HEIGHT\",\"fs\":13}]},{\"id\":\"86:50\",\"n\":\"Button\",\"t\":\"FRAME\",\"x\":30,\"y\":178,\"w\":693,\"h\":37,\"r\":8,\"c\":[{\"id\":\"86:51\",\"n\":\"/goals\",\"t\":\"TEXT\",\"x\":40,\"y\":186,\"w\":48,\"h\":21,\"f\":[\"#111112\"],\"s\":\"/goals\",\"ar\":\"WIDTH_AND_HEIGHT\",\"fs\":13.5},{\"id\":\"86:52\",\"n\":\"打开目标与定时任务\",\"t\":\"TEXT\",\"x\":136,\"y\":187,\"w\":116,\"h\":20,\"f\":[\"#000409@0.59\"],\"s\":\"打开目标与定时任务\",\"ar\":\"WIDTH_AND_HEIGHT\",\"fs\":13}]},{\"id\":\"86:53\",\"n\":\"Button\",\"t\":\"FRAME\",\"x\":30,\"y\":215,\"w\":693,\"h\":37,\"r\":8,\"c\":[{\"id\":\"86:54\",\"n\":\"/memory\",\"t\":\"TEXT\",\"x\":40,\"y\":223,\"w\":56,\"h\":21,\"f\":[\"#111112\"],\"s\":\"/memory\",\"ar\":\"WIDTH_AND_HEIGHT\",\"fs\":13.5},{\"id\":\"86:55\",\"n\":\"编辑记忆文件\",\"t\":\"TEXT\",\"x\":136,\"y\":224,\"w\":78,\"h\":20,\"f\":[\"#000409@0.59\"],\"s\":\"编辑记忆文件\",\"ar\":\"WIDTH_AND_HEIGHT\",\"fs\":13}]},{\"id\":\"86:56\",\"n\":\"Button\",\"t\":\"FRAME\",\"x\":30,\"y\":252,\"w\":693,\"h\":37,\"r\":8,\"c\":[{\"id\":\"86:57\",\"n\":\"/main\",\"t\":\"TEXT\",\"x\":40,\"y\":260,\"w\":40,\"h\":21,\"f\":[\"#111112\"],\"s\":\"/main\",\"ar\":\"WIDTH_AND_HEIGHT\",\"fs\":13.5},{\"id\":\"86:58\",\"n\":\"回到主要聊天\",\"t\":\"TEXT\",\"x\":136,\"y\":261,\"w\":78,\"h\":20,\"f\":[\"#000409@0.59\"],\"s\":\"回到主要聊天\",\"ar\":\"WIDTH_AND_HEIGHT\",\"fs\":13}]},{\"id\":\"86:59\",\"n\":\"Button\",\"t\":\"FRAME\",\"x\":30,\"y\":289,\"w\":693,\"h\":37,\"r\":8,\"c\":[{\"id\":\"86:60\",\"n\":\"/status\",\"t\":\"TEXT\",\"x\":40,\"y\":297,\"w\":56,\"h\":21,\"f\":[\"#111112\"],\"s\":\"/status\",\"ar\":\"WIDTH_AND_HEIGHT\",\"fs\":13.5},{\"id\":\"86:61\",\"n\":\"Core 状态与当前会话\",\"t\":\"TEXT\",\"x\":136,\"y\":298,\"w\":123,\"h\":20,\"f\":[\"#000409@0.59\"],\"s\":\"Core 状态与当前会话\",\"ar\":\"WIDTH_AND_HEIGHT\",\"fs\":13}]},{\"id\":\"86:62\",\"n\":\"Button\",\"t\":\"FRAME\",\"x\":30,\"y\":326,\"w\":693,\"h\":37,\"r\":8,\"c\":[{\"id\":\"86:63\",\"n\":\"/compact\",\"t\":\"TEXT\",\"x\":40,\"y\":334,\"w\":64,\"h\":21,\"f\":[\"#111112\"],\"s\":\"/compact\",\"ar\":\"WIDTH_AND_HEIGHT\",\"fs\":13.5},{\"id\":\"86:64\",\"n\":\"压缩当前会话上下文\",\"t\":\"TEXT\",\"x\":136,\"y\":335,\"w\":116,\"h\":20,\"f\":[\"#000409@0.59\"],\"s\":\"压缩当前会话上下文\",\"ar\":\"WIDTH_AND_HEIGHT\",\"fs\":13}]},{\"id\":\"86:65\",\"n\":\"Button\",\"t\":\"FRAME\",\"x\":30,\"y\":363,\"w\":693,\"h\":37,\"r\":8,\"c\":[{\"id\":\"86:66\",\"n\":\"/clear\",\"t\":\"TEXT\",\"x\":40,\"y\":371,\"w\":48,\"h\":21,\"f\":[\"#111112\"],\"s\":\"/clear\",\"ar\":\"WIDTH_AND_HEIGHT\",\"fs\":13.5},{\"id\":\"86:67\",\"n\":\"清空当前会话上下文\",\"t\":\"TEXT\",\"x\":136,\"y\":372,\"w\":116,\"h\":20,\"f\":[\"#000409@0.59\"],\"s\":\"清空当前会话上下文\",\"ar\":\"WIDTH_AND_HEIGHT\",\"fs\":13}]},{\"id\":\"86:68\",\"n\":\"Button\",\"t\":\"FRAME\",\"x\":30,\"y\":400,\"w\":693,\"h\":37,\"r\":8,\"c\":[{\"id\":\"86:69\",\"n\":\"/usage\",\"t\":\"TEXT\",\"x\":40,\"y\":408,\"w\":48,\"h\":21,\"f\":[\"#111112\"],\"s\":\"/usage\",\"ar\":\"WIDTH_AND_HEIGHT\",\"fs\":13.5},{\"id\":\"86:70\",\"n\":\"用量\",\"t\":\"TEXT\",\"x\":136,\"y\":409,\"w\":26,\"h\":20,\"f\":[\"#000409@0.59\"],\"s\":\"用量\",\"ar\":\"WIDTH_AND_HEIGHT\",\"fs\":13}]},{\"id\":\"86:71\",\"n\":\"Button\",\"t\":\"FRAME\",\"x\":30,\"y\":437,\"w\":693,\"h\":37,\"r\":8,\"c\":[{\"id\":\"86:72\",\"n\":\"/subagents\",\"t\":\"TEXT\",\"x\":40,\"y\":445,\"w\":80,\"h\":21,\"f\":[\"#111112\"],\"s\":\"/subagents\",\"ar\":\"WIDTH_AND_HEIGHT\",\"fs\":13.5},{\"id\":\"86:73\",\"n\":\"子 agent 列表\",\"t\":\"TEXT\",\"x\":136,\"y\":446,\"w\":81,\"h\":20,\"f\":[\"#000409@0.59\"],\"s\":\"子 agent 列表\",\"ar\":\"WIDTH_AND_HEIGHT\",\"fs\":13}]},{\"id\":\"86:74\",\"n\":\"Button\",\"t\":\"FRAME\",\"x\":30,\"y\":474,\"w\":693,\"h\":37,\"r\":8,\"c\":[{\"id\":\"86:75\",\"n\":\"/latest\",\"t\":\"TEXT\",\"x\":40,\"y\":482,\"w\":56,\"h\":21,\"f\":[\"#111112\"],\"s\":\"/latest\",\"ar\":\"WIDTH_AND_HEIGHT\",\"fs\":13.5},{\"id\":\"86:76\",\"n\":\"最近一次回复的详情\",\"t\":\"TEXT\",\"x\":136,\"y\":483,\"w\":116,\"h\":20,\"f\":[\"#000409@0.59\"],\"s\":\"最近一次回复的详情\",\"ar\":\"WIDTH_AND_HEIGHT\",\"fs\":13}]},{\"id\":\"86:77\",\"n\":\"Button\",\"t\":\"FRAME\",\"x\":30,\"y\":511,\"w\":693,\"h\":37,\"r\":8,\"c\":[{\"id\":\"86:78\",\"n\":\"/activity\",\"t\":\"TEXT\",\"x\":40,\"y\":519,\"w\":72,\"h\":21,\"f\":[\"#111112\"],\"s\":\"/activity\",\"ar\":\"WIDTH_AND_HEIGHT\",\"fs\":13.5},{\"id\":\"86:79\",\"n\":\"后台活动\",\"t\":\"TEXT\",\"x\":136,\"y\":520,\"w\":52,\"h\":20,\"f\":[\"#000409@0.59\"],\"s\":\"后台活动\",\"ar\":\"WIDTH_AND_HEIGHT\",\"fs\":13}]}]},{\"id\":\"103:259\",\"n\":\"斜杠菜单\",\"t\":\"TEXT\",\"x\":24,\"y\":24,\"w\":52,\"h\":18,\"f\":[\"#111112\"],\"s\":\"斜杠菜单\",\"ar\":\"WIDTH_AND_HEIGHT\",\"fs\":13},{\"id\":\"103:260\",\"n\":\"来源：M1b\",\"t\":\"TEXT\",\"x\":24,\"y\":54,\"w\":60,\"h\":17,\"f\":[\"#6b6e73\"],\"s\":\"来源：M1b\",\"ar\":\"WIDTH_AND_HEIGHT\",\"fs\":12}],\"row\":{\"id\":\"103:248\",\"w\":1520,\"wrap\":\"WRAP\"}},\"审批 / 更多决策菜单\":{\"id\":\"103:282\",\"n\":\"格 · 审批 / 更多决策菜单\",\"t\":\"FRAME\",\"x\":0,\"y\":0,\"w\":163,\"h\":91,\"f\":[\"#f3f4f5\"],\"lm\":\"VERTICAL\",\"r\":20,\"c\":[{\"id\":\"86:163\",\"n\":\"审批 / 更多决策菜单\",\"t\":\"COMPONENT\",\"x\":24,\"y\":24,\"w\":242,\"h\":163,\"f\":[\"#ffffff\"],\"clip\":1,\"r\":25.600000381469727,\"c\":[{\"id\":\"86:148\",\"n\":\"Menu Item\",\"t\":\"FRAME\",\"x\":30,\"y\":30,\"w\":228,\"h\":56,\"f\":[\"#000000@0.05\"],\"lm\":\"HORIZONTAL\",\"r\":8,\"c\":[{\"id\":\"86:149\",\"n\":\"Text\",\"t\":\"FRAME\",\"x\":40,\"y\":38,\"w\":208,\"h\":40,\"lm\":\"VERTICAL\"}]},{\"id\":\"86:154\",\"n\":\"Menu Item\",\"t\":\"FRAME\",\"x\":30,\"y\":86,\"w\":228,\"h\":56,\"lm\":\"HORIZONTAL\",\"r\":8,\"c\":[{\"id\":\"86:155\",\"n\":\"Text\",\"t\":\"FRAME\",\"x\":40,\"y\":94,\"w\":208,\"h\":40,\"lm\":\"VERTICAL\"}]},{\"id\":\"86:160\",\"n\":\"Menu Item\",\"t\":\"FRAME\",\"x\":30,\"y\":142,\"w\":228,\"h\":37,\"lm\":\"HORIZONTAL\",\"r\":8,\"c\":[{\"id\":\"86:161\",\"n\":\"Text\",\"t\":\"FRAME\",\"x\":40,\"y\":150,\"w\":208,\"h\":21,\"lm\":\"VERTICAL\"}]}]},{\"id\":\"103:283\",\"n\":\"审批 / 更多决策菜单\",\"t\":\"TEXT\",\"x\":24,\"y\":24,\"w\":115,\"h\":18,\"f\":[\"#111112\"],\"s\":\"审批 / 更多决策菜单\",\"ar\":\"WIDTH_AND_HEIGHT\",\"fs\":13},{\"id\":\"103:284\",\"n\":\"来源：M2\",\"t\":\"TEXT\",\"x\":24,\"y\":54,\"w\":53,\"h\":17,\"f\":[\"#6b6e73\"],\"s\":\"来源：M2\",\"ar\":\"WIDTH_AND_HEIGHT\",\"fs\":12}],\"row\":{\"id\":\"103:278\",\"w\":1520,\"wrap\":\"WRAP\"}},\"连接状态条\":{\"id\":\"103:318\",\"n\":\"格 · 连接状态条\",\"t\":\"FRAME\",\"x\":0,\"y\":0,\"w\":1412,\"h\":135,\"f\":[\"#f3f4f5\"],\"lm\":\"VERTICAL\",\"r\":20,\"c\":[{\"id\":\"88:236\",\"n\":\"连接状态条\",\"t\":\"COMPONENT\",\"x\":24,\"y\":24,\"w\":1364,\"h\":32,\"f\":[\"#0064d4\"],\"clip\":1,\"r\":4,\"c\":[{\"id\":\"97:56\",\"n\":\"Status\",\"t\":\"FRAME\",\"x\":24,\"y\":24,\"w\":1364,\"h\":32,\"f\":[\"#0064d4@0.06\"],\"lm\":\"HORIZONTAL\",\"c\":[{\"id\":\"97:57\",\"n\":\"Text\",\"t\":\"FRAME\",\"x\":565,\"y\":36,\"w\":8,\"h\":8,\"f\":[\"#0064d4\"],\"r\":4},{\"id\":\"97:58\",\"n\":\"已切到本机（heyi），主 Core 恢复后自动切回\",\"t\":\"TEXT\",\"x\":581,\"y\":30,\"w\":267,\"h\":20,\"f\":[\"#111112\"],\"s\":\"已切到本机（heyi），主 Core 恢复后自动切回\",\"ar\":\"WIDTH_AND_HEIGHT\",\"fs\":13}]}]},{\"id\":\"103:319\",\"n\":\"连接状态条\",\"t\":\"TEXT\",\"x\":24,\"y\":68,\"w\":65,\"h\":18,\"f\":[\"#111112\"],\"s\":\"连接状态条\",\"ar\":\"WIDTH_AND_HEIGHT\",\"fs\":13},{\"id\":\"103:320\",\"n\":\"来源：M12\",\"t\":\"TEXT\",\"x\":24,\"y\":98,\"w\":60,\"h\":17,\"f\":[\"#6b6e73\"],\"s\":\"来源：M12\",\"ar\":\"WIDTH_AND_HEIGHT\",\"fs\":12}],\"row\":{\"id\":\"103:314\",\"w\":1520,\"wrap\":\"WRAP\"}},\"M12bar\":[{\"id\":\"40:66\",\"n\":\"已切到本机（heyi），主 Core 恢复后自动切回\",\"t\":\"TEXT\",\"x\":633,\"y\":6,\"w\":267,\"h\":20,\"f\":[\"#111112\"],\"s\":\"已切到本机（heyi），主 Core 恢复后自动切回\",\"ar\":\"WIDTH_AND_HEIGHT\",\"fs\":13},{\"id\":\"40:64\",\"n\":\"Status\",\"t\":\"FRAME\",\"x\":76,\"y\":0,\"w\":1364,\"h\":32,\"f\":[\"#0064d4@0.06\"],\"lm\":\"HORIZONTAL\"},{\"id\":\"40:63\",\"n\":\"Container\",\"t\":\"FRAME\",\"x\":76,\"y\":0,\"w\":1364,\"h\":900,\"f\":[\"#fcfcfc\"],\"lm\":\"VERTICAL\"},{\"id\":\"40:5\",\"n\":\"Container\",\"t\":\"FRAME\",\"x\":0,\"y\":0,\"w\":1440,\"h\":900,\"lm\":\"GRID\"},{\"id\":\"40:4\",\"n\":\"Body\",\"t\":\"FRAME\",\"x\":0,\"y\":0,\"w\":1440,\"h\":900,\"lm\":\"VERTICAL\",\"clip\":1}],\"M4hits\":[{\"id\":\"28:15\",\"n\":\"Button\",\"t\":\"FRAME\",\"x\":8,\"y\":70,\"w\":60,\"h\":55,\"lm\":\"VERTICAL\",\"r\":19.200000762939453,\"c\":[{\"id\":\"28:16\",\"n\":\"Icon\",\"t\":\"FRAME\",\"x\":27,\"y\":78,\"w\":22,\"h\":22,\"clip\":1},{\"id\":\"28:19\",\"n\":\"聊天\",\"t\":\"TEXT\",\"x\":27,\"y\":102,\"w\":22,\"h\":17,\"f\":[\"#000409@0.59\"],\"s\":\"聊天\",\"ar\":\"WIDTH_AND_HEIGHT\",\"fs\":11},{\"id\":\"28:21\",\"n\":\"1 项待批准\",\"t\":\"FRAME\",\"x\":40,\"y\":74,\"w\":16,\"h\":16,\"f\":[\"#c01f37\"],\"lm\":\"VERTICAL\",\"r\":8}],\"p\":\"28:6 Navigation - 主导航 76x900\",\"react\":1},{\"id\":\"28:24\",\"n\":\"Button\",\"t\":\"FRAME\",\"x\":8,\"y\":131,\"w\":60,\"h\":55,\"f\":[\"#000000@0.05\"],\"lm\":\"VERTICAL\",\"r\":19.200000762939453,\"c\":[{\"id\":\"28:25\",\"n\":\"Icon\",\"t\":\"FRAME\",\"x\":27,\"y\":139,\"w\":22,\"h\":22,\"clip\":1},{\"id\":\"28:28\",\"n\":\"动态\",\"t\":\"TEXT\",\"x\":27,\"y\":163,\"w\":22,\"h\":17,\"f\":[\"#111112\"],\"s\":\"动态\",\"ar\":\"WIDTH_AND_HEIGHT\",\"fs\":11}],\"p\":\"28:6 Navigation - 主导航 76x900\",\"react\":0},{\"id\":\"28:30\",\"n\":\"Button\",\"t\":\"FRAME\",\"x\":8,\"y\":192,\"w\":60,\"h\":55,\"lm\":\"VERTICAL\",\"r\":19.200000762939453,\"c\":[{\"id\":\"28:31\",\"n\":\"Icon\",\"t\":\"FRAME\",\"x\":27,\"y\":200,\"w\":22,\"h\":22,\"clip\":1},{\"id\":\"28:34\",\"n\":\"点子\",\"t\":\"TEXT\",\"x\":27,\"y\":224,\"w\":22,\"h\":17,\"f\":[\"#000409@0.59\"],\"s\":\"点子\",\"ar\":\"WIDTH_AND_HEIGHT\",\"fs\":11}],\"p\":\"28:6 Navigation - 主导航 76x900\",\"react\":1},{\"id\":\"28:35\",\"n\":\"Button\",\"t\":\"FRAME\",\"x\":8,\"y\":253,\"w\":60,\"h\":55,\"lm\":\"VERTICAL\",\"r\":19.200000762939453,\"c\":[{\"id\":\"28:36\",\"n\":\"Icon\",\"t\":\"FRAME\",\"x\":27,\"y\":261,\"w\":22,\"h\":22,\"clip\":1},{\"id\":\"28:39\",\"n\":\"目标\",\"t\":\"TEXT\",\"x\":27,\"y\":285,\"w\":22,\"h\":17,\"f\":[\"#000409@0.59\"],\"s\":\"目标\",\"ar\":\"WIDTH_AND_HEIGHT\",\"fs\":11}],\"p\":\"28:6 Navigation - 主导航 76x900\",\"react\":1},{\"id\":\"28:40\",\"n\":\"Button\",\"t\":\"FRAME\",\"x\":8,\"y\":314,\"w\":60,\"h\":55,\"lm\":\"VERTICAL\",\"r\":19.200000762939453,\"c\":[{\"id\":\"28:41\",\"n\":\"Icon\",\"t\":\"FRAME\",\"x\":27,\"y\":322,\"w\":22,\"h\":22,\"clip\":1},{\"id\":\"28:44\",\"n\":\"产物\",\"t\":\"TEXT\",\"x\":27,\"y\":346,\"w\":22,\"h\":17,\"f\":[\"#000409@0.59\"],\"s\":\"产物\",\"ar\":\"WIDTH_AND_HEIGHT\",\"fs\":11}],\"p\":\"28:6 Navigation - 主导航 76x900\",\"react\":1},{\"id\":\"28:51\",\"n\":\"Button - 快速切换（⌘K）\",\"t\":\"FRAME\",\"x\":8,\"y\":770,\"w\":60,\"h\":53,\"lm\":\"VERTICAL\",\"r\":19.200000762939453,\"c\":[{\"id\":\"28:52\",\"n\":\"Icon\",\"t\":\"FRAME\",\"x\":27,\"y\":778,\"w\":22,\"h\":22,\"clip\":1},{\"id\":\"28:55\",\"n\":\"⌘K\",\"t\":\"TEXT\",\"x\":29,\"y\":802,\"w\":17,\"h\":15,\"f\":[\"#000409@0.59\"],\"s\":\"⌘K\",\"ar\":\"WIDTH_AND_HEIGHT\",\"fs\":10}],\"p\":\"28:6 Navigation - 主导航 76x900\",\"react\":0},{\"id\":\"28:57\",\"n\":\"Button\",\"t\":\"FRAME\",\"x\":8,\"y\":829,\"w\":60,\"h\":55,\"lm\":\"VERTICAL\",\"r\":19.200000762939453,\"c\":[{\"id\":\"28:58\",\"n\":\"Icon\",\"t\":\"FRAME\",\"x\":27,\"y\":837,\"w\":22,\"h\":22,\"clip\":1},{\"id\":\"28:61\",\"n\":\"设置\",\"t\":\"TEXT\",\"x\":27,\"y\":861,\"w\":22,\"h\":17,\"f\":[\"#000409@0.59\"],\"s\":\"设置\",\"ar\":\"WIDTH_AND_HEIGHT\",\"fs\":11}],\"p\":\"28:6 Navigation - 主导航 76x900\",\"react\":1},{\"id\":\"28:71\",\"n\":\"Button\",\"t\":\"FRAME\",\"x\":1070,\"y\":25,\"w\":122,\"h\":30,\"f\":[\"#f3f4f5\"],\"lm\":\"HORIZONTAL\",\"r\":999,\"c\":[{\"id\":\"28:72\",\"n\":\"Icon\",\"t\":\"FRAME\",\"x\":1082,\"y\":33,\"w\":14,\"h\":14,\"clip\":1},{\"id\":\"28:74\",\"n\":\"编辑动态指令\",\"t\":\"TEXT\",\"x\":1102,\"y\":30,\"w\":78,\"h\":20,\"f\":[\"#111112\"],\"s\":\"编辑动态指令\",\"ar\":\"WIDTH_AND_HEIGHT\",\"fs\":13}],\"p\":\"28:67 Container 1032x32\",\"react\":1},{\"id\":\"28:76\",\"n\":\"Button\",\"t\":\"FRAME\",\"x\":1204,\"y\":25,\"w\":70,\"h\":30,\"f\":[\"#0064d4@0.10\"],\"lm\":\"HORIZONTAL\",\"r\":999,\"c\":[{\"id\":\"28:77\",\"n\":\"Text\",\"t\":\"FRAME\",\"x\":1216,\"y\":30,\"w\":14,\"h\":20},{\"id\":\"28:80\",\"n\":\"刷新\",\"t\":\"TEXT\",\"x\":1236,\"y\":30,\"w\":26,\"h\":20,\"f\":[\"#0064d4\"],\"s\":\"刷新\",\"ar\":\"WIDTH_AND_HEIGHT\",\"fs\":13}],\"p\":\"28:67 Container 1032x32\",\"react\":0},{\"id\":\"28:128\",\"n\":\"Button\",\"t\":\"FRAME\",\"x\":258,\"y\":331,\"w\":68,\"h\":20,\"lm\":\"HORIZONTAL\",\"c\":[{\"id\":\"28:129\",\"n\":\"展开全文\",\"t\":\"TEXT\",\"x\":258,\"y\":331,\"w\":52,\"h\":20,\"f\":[\"#0064d4\"],\"s\":\"展开全文\",\"ar\":\"WIDTH_AND_HEIGHT\",\"fs\":13},{\"id\":\"28:134\",\"n\":\"Text:transform\",\"t\":\"FRAME\",\"x\":314,\"y\":335,\"w\":12,\"h\":12,\"lm\":\"VERTICAL\"}],\"p\":\"28:92 Article 336x334\",\"react\":0},{\"id\":\"28:136\",\"n\":\"Button\",\"t\":\"FRAME\",\"x\":258,\"y\":363,\"w\":254,\"h\":18,\"lm\":\"HORIZONTAL\",\"c\":[{\"id\":\"28:137\",\"n\":\"2 个来源 · OpenAI Blog、Hacker News 讨论\",\"t\":\"TEXT\",\"x\":258,\"y\":363,\"w\":238,\"h\":18,\"f\":[\"#0064d4\"],\"s\":\"2 个来源 · OpenAI Blog、Hacker News 讨论\",\"ar\":\"WIDTH_AND_HEIGHT\",\"fs\":12},{\"id\":\"28:142\",\"n\":\"Text:transform\",\"t\":\"FRAME\",\"x\":500,\"y\":366,\"w\":12,\"h\":12,\"lm\":\"VERTICAL\"}],\"p\":\"28:135 Container 304x23\",\"react\":0},{\"id\":\"28:137\",\"n\":\"2 个来源 · OpenAI Blog、Hacker News 讨论\",\"t\":\"TEXT\",\"x\":258,\"y\":363,\"w\":238,\"h\":18,\"f\":[\"#0064d4\"],\"s\":\"2 个来源 · OpenAI Blog、Hacker News 讨论\",\"ar\":\"WIDTH_AND_HEIGHT\",\"fs\":12,\"p\":\"28:136 Button 254x18\",\"react\":0},{\"id\":\"28:144\",\"n\":\"Button - 赞\",\"t\":\"FRAME\",\"x\":258,\"y\":401,\"w\":32,\"h\":32,\"lm\":\"GRID\",\"r\":16,\"c\":[{\"id\":\"28:145\",\"n\":\"Icon\",\"t\":\"FRAME\",\"x\":265,\"y\":408,\"w\":18,\"h\":18,\"clip\":1}],\"p\":\"28:143 Footer 304x36\",\"react\":0},{\"id\":\"28:147\",\"n\":\"Button - 喜欢\",\"t\":\"FRAME\",\"x\":292,\"y\":401,\"w\":32,\"h\":32,\"lm\":\"GRID\",\"r\":16,\"c\":[{\"id\":\"28:148\",\"n\":\"Icon\",\"t\":\"FRAME\",\"x\":299,\"y\":408,\"w\":18,\"h\":18,\"clip\":1}],\"p\":\"28:143 Footer 304x36\",\"react\":0},{\"id\":\"28:150\",\"n\":\"Button - 不感兴趣\",\"t\":\"FRAME\",\"x\":326,\"y\":401,\"w\":32,\"h\":32,\"lm\":\"GRID\",\"r\":16,\"c\":[{\"id\":\"28:151\",\"n\":\"Icon\",\"t\":\"FRAME\",\"x\":333,\"y\":408,\"w\":18,\"h\":18,\"clip\":1}],\"p\":\"28:143 Footer 304x36\",\"react\":0},{\"id\":\"28:153\",\"n\":\"Button\",\"t\":\"FRAME\",\"x\":360,\"y\":402,\"w\":102,\"h\":30,\"lm\":\"HORIZONTAL\",\"r\":999,\"c\":[{\"id\":\"28:154\",\"n\":\"为什么推给我\",\"t\":\"TEXT\",\"x\":372,\"y\":407,\"w\":78,\"h\":20,\"f\":[\"#111112\"],\"s\":\"为什么推给我\",\"ar\":\"WIDTH_AND_HEIGHT\",\"fs\":13}],\"p\":\"28:143 Footer 304x36\",\"react\":0},{\"id\":\"28:154\",\"n\":\"为什么推给我\",\"t\":\"TEXT\",\"x\":372,\"y\":407,\"w\":78,\"h\":20,\"f\":[\"#111112\"],\"s\":\"为什么推给我\",\"ar\":\"WIDTH_AND_HEIGHT\",\"fs\":13,\"p\":\"28:153 Button 102x30\",\"react\":0},{\"id\":\"28:156\",\"n\":\"Button\",\"t\":\"FRAME\",\"x\":492,\"y\":402,\"w\":70,\"h\":30,\"f\":[\"#f3f4f5\"],\"lm\":\"HORIZONTAL\",\"r\":999,\"c\":[{\"id\":\"28:157\",\"n\":\"Icon\",\"t\":\"FRAME\",\"x\":504,\"y\":410,\"w\":14,\"h\":14,\"clip\":1},{\"id\":\"28:159\",\"n\":\"讨论\",\"t\":\"TEXT\",\"x\":524,\"y\":407,\"w\":26,\"h\":20,\"f\":[\"#111112\"],\"s\":\"讨论\",\"ar\":\"WIDTH_AND_HEIGHT\",\"fs\":13}],\"p\":\"28:143 Footer 304x36\",\"react\":1},{\"id\":\"28:159\",\"n\":\"讨论\",\"t\":\"TEXT\",\"x\":524,\"y\":407,\"w\":26,\"h\":20,\"f\":[\"#111112\"],\"s\":\"讨论\",\"ar\":\"WIDTH_AND_HEIGHT\",\"fs\":13,\"p\":\"28:156 Button 70x30\",\"react\":0},{\"id\":\"28:184\",\"n\":\"Button\",\"t\":\"FRAME\",\"x\":606,\"y\":310,\"w\":141,\"h\":18,\"lm\":\"HORIZONTAL\",\"c\":[{\"id\":\"28:185\",\"n\":\"1 个来源 · 国家税务总局\",\"t\":\"TEXT\",\"x\":606,\"y\":310,\"w\":125,\"h\":18,\"f\":[\"#0064d4\"],\"s\":\"1 个来源 · 国家税务总局\",\"ar\":\"WIDTH_AND_HEIGHT\",\"fs\":12},{\"id\":\"28:189\",\"n\":\"Text:transform\",\"t\":\"FRAME\",\"x\":735,\"y\":313,\"w\":12,\"h\":12,\"lm\":\"VERTICAL\"}],\"p\":\"28:183 Container 304x23\",\"react\":0}],\"M4row\":{\"id\":\"28:160\",\"n\":\"Footer:align\",\"t\":\"FRAME\",\"x\":258,\"y\":390,\"w\":304,\"h\":43,\"lm\":\"VERTICAL\",\"c\":[{\"id\":\"28:143\",\"n\":\"Footer\",\"t\":\"FRAME\",\"x\":258,\"y\":397,\"w\":304,\"h\":36,\"lm\":\"HORIZONTAL\",\"c\":[{\"id\":\"28:144\",\"n\":\"Button - 赞\",\"t\":\"FRAME\",\"x\":258,\"y\":401,\"w\":32,\"h\":32,\"lm\":\"GRID\",\"r\":16,\"c\":[{\"id\":\"28:145\",\"n\":\"Icon\",\"t\":\"FRAME\",\"x\":265,\"y\":408,\"w\":18,\"h\":18,\"clip\":1,\"c\":[{\"id\":\"28:146\",\"n\":\"Vector\",\"t\":\"VECTOR\",\"x\":268,\"y\":410,\"w\":13,\"h\":13}]}]},{\"id\":\"28:147\",\"n\":\"Button - 喜欢\",\"t\":\"FRAME\",\"x\":292,\"y\":401,\"w\":32,\"h\":32,\"lm\":\"GRID\",\"r\":16,\"c\":[{\"id\":\"28:148\",\"n\":\"Icon\",\"t\":\"FRAME\",\"x\":299,\"y\":408,\"w\":18,\"h\":18,\"clip\":1,\"c\":[{\"id\":\"28:149\",\"n\":\"Vector\",\"t\":\"VECTOR\",\"x\":303,\"y\":412,\"w\":11,\"h\":10}]}]},{\"id\":\"28:150\",\"n\":\"Button - 不感兴趣\",\"t\":\"FRAME\",\"x\":326,\"y\":401,\"w\":32,\"h\":32,\"lm\":\"GRID\",\"r\":16,\"c\":[{\"id\":\"28:151\",\"n\":\"Icon\",\"t\":\"FRAME\",\"x\":333,\"y\":408,\"w\":18,\"h\":18,\"clip\":1,\"c\":[{\"id\":\"28:152\",\"n\":\"Vector\",\"t\":\"VECTOR\",\"x\":335,\"y\":411,\"w\":13,\"h\":13}]}]},{\"id\":\"28:153\",\"n\":\"Button\",\"t\":\"FRAME\",\"x\":360,\"y\":402,\"w\":102,\"h\":30,\"lm\":\"HORIZONTAL\",\"r\":999,\"c\":[{\"id\":\"28:154\",\"n\":\"为什么推给我\",\"t\":\"TEXT\",\"x\":372,\"y\":407,\"w\":78,\"h\":20,\"f\":[\"#111112\"],\"s\":\"为什么推给我\",\"ar\":\"WIDTH_AND_HEIGHT\",\"fs\":13}]},{\"id\":\"28:155\",\"n\":\"Text\",\"t\":\"FRAME\",\"x\":464,\"y\":417,\"w\":26,\"h\":0},{\"id\":\"28:156\",\"n\":\"Button\",\"t\":\"FRAME\",\"x\":492,\"y\":402,\"w\":70,\"h\":30,\"f\":[\"#f3f4f5\"],\"lm\":\"HORIZONTAL\",\"r\":999,\"c\":[{\"id\":\"28:157\",\"n\":\"Icon\",\"t\":\"FRAME\",\"x\":504,\"y\":410,\"w\":14,\"h\":14,\"clip\":1,\"c\":[{\"id\":\"28:158\",\"n\":\"Vector\",\"t\":\"VECTOR\",\"x\":506,\"y\":412,\"w\":9,\"h\":9}]},{\"id\":\"28:159\",\"n\":\"讨论\",\"t\":\"TEXT\",\"x\":524,\"y\":407,\"w\":26,\"h\":20,\"f\":[\"#111112\"],\"s\":\"讨论\",\"ar\":\"WIDTH_AND_HEIGHT\",\"fs\":13}]}]}]},\"A1low\":[{\"id\":\"45:42\",\"n\":\"聊天输入框\",\"t\":\"FRAME\",\"x\":14,\"y\":770,\"w\":384,\"h\":52,\"f\":[\"#e9eaeb\"],\"lm\":\"HORIZONTAL\",\"clip\":1,\"r\":28,\"c\":[{\"id\":\"45:43\",\"n\":\"添加附件\",\"t\":\"TEXT\",\"x\":24,\"y\":782,\"w\":28,\"h\":29,\"f\":[\"#111112\"],\"s\":\"+ \",\"ar\":\"NONE\",\"fs\":22},{\"id\":\"45:44\",\"n\":\"输入占位\",\"t\":\"TEXT\",\"x\":72,\"y\":786,\"w\":250,\"h\":20,\"f\":[\"#818790\"],\"s\":\"Message\",\"ar\":\"NONE\",\"fs\":15},{\"id\":\"45:45\",\"n\":\"停止生成按钮\",\"t\":\"RECTANGLE\",\"x\":342,\"y\":773,\"w\":46,\"h\":46,\"f\":[\"#111112\"],\"r\":23},{\"id\":\"45:46\",\"n\":\"停止生成图标\",\"t\":\"TEXT\",\"x\":302,\"y\":784,\"w\":46,\"h\":23,\"f\":[\"#ffffff\"],\"s\":\"■\",\"ar\":\"NONE\",\"fs\":18}]},{\"id\":\"61:63\",\"n\":\"底栏 / 5 tab\",\"t\":\"INSTANCE\",\"x\":0,\"y\":827,\"w\":412,\"h\":88,\"f\":[\"#fafafa\"],\"c\":[{\"id\":\"I61:63;61:3\",\"n\":\"选中胶囊\",\"t\":\"FRAME\",\"x\":9,\"y\":831,\"w\":64,\"h\":32,\"f\":[\"#e9eaeb\"],\"clip\":1,\"r\":16},{\"id\":\"I61:63;61:5\",\"n\":\"文案\",\"t\":\"TEXT\",\"x\":0,\"y\":873,\"w\":82,\"h\":20,\"f\":[\"#111112\"],\"s\":\"聊天\",\"ar\":\"NONE\",\"fs\":13},{\"id\":\"I61:63;61:7\",\"n\":\"文案\",\"t\":\"TEXT\",\"x\":82,\"y\":873,\"w\":82,\"h\":20,\"f\":[\"#6b6e73\"],\"s\":\"动态\",\"ar\":\"NONE\",\"fs\":13},{\"id\":\"I61:63;61:9\",\"n\":\"文案\",\"t\":\"TEXT\",\"x\":165,\"y\":873,\"w\":82,\"h\":20,\"f\":[\"#6b6e73\"],\"s\":\"点子\",\"ar\":\"NONE\",\"fs\":13},{\"id\":\"I61:63;61:11\",\"n\":\"文案\",\"t\":\"TEXT\",\"x\":247,\"y\":873,\"w\":82,\"h\":20,\"f\":[\"#6b6e73\"],\"s\":\"目标\",\"ar\":\"NONE\",\"fs\":13},{\"id\":\"I61:63;61:13\",\"n\":\"文案\",\"t\":\"TEXT\",\"x\":330,\"y\":873,\"w\":82,\"h\":20,\"f\":[\"#6b6e73\"],\"s\":\"产物\",\"ar\":\"NONE\",\"fs\":13},{\"id\":\"I61:63;69:38\",\"n\":\"图标/聊天\",\"t\":\"FRAME\",\"x\":29,\"y\":835,\"w\":24,\"h\":24,\"clip\":1,\"c\":[{\"id\":\"I61:63;69:39\",\"n\":\"Group\",\"t\":\"GROUP\",\"x\":33,\"y\":840,\"w\":16,\"h\":17,\"c\":[{\"id\":\"I61:63;69:40\",\"n\":\"Vector\",\"t\":\"VECTOR\",\"x\":33,\"y\":840,\"w\":16,\"h\":17}]}]},{\"id\":\"I61:63;69:41\",\"n\":\"图标/动态\",\"t\":\"FRAME\",\"x\":112,\"y\":835,\"w\":24,\"h\":24,\"clip\":1,\"c\":[{\"id\":\"I61:63;69:42\",\"n\":\"Group\",\"t\":\"GROUP\",\"x\":114,\"y\":838,\"w\":19,\"h\":18,\"c\":[{\"id\":\"I61:63;69:43\",\"n\":\"Vector\",\"t\":\"VECTOR\",\"x\":119,\"y\":838,\"w\":14,\"h\":14},{\"id\":\"I61:63;69:44\",\"n\":\"Vector\",\"t\":\"VECTOR\",\"x\":114,\"y\":850,\"w\":6,\"h\":6},{\"id\":\"I61:63;69:45\",\"n\":\"Vector\",\"t\":\"VECTOR\",\"x\":129,\"y\":851,\"w\":4,\"h\":4}]}]},{\"id\":\"I61:63;69:46\",\"n\":\"图标/点子\",\"t\":\"FRAME\",\"x\":194,\"y\":835,\"w\":24,\"h\":24,\"clip\":1,\"c\":[{\"id\":\"I61:63;69:47\",\"n\":\"Group\",\"t\":\"GROUP\",\"x\":200,\"y\":839,\"w\":13,\"h\":18,\"c\":[{\"id\":\"I61:63;69:48\",\"n\":\"Vector\",\"t\":\"VECTOR\",\"x\":200,\"y\":839,\"w\":13,\"h\":14},{\"id\":\"I61:63;69:49\",\"n\":\"Vector\",\"t\":\"VECTOR\",\"x\":204,\"y\":853,\"w\":5,\"h\":3}]}]},{\"id\":\"I61:63;69:50\",\"n\":\"图标/目标\",\"t\":\"FRAME\",\"x\":276,\"y\":835,\"w\":24,\"h\":24,\"clip\":1,\"c\":[{\"id\":\"I61:63;69:51\",\"n\":\"Group\",\"t\":\"GROUP\",\"x\":282,\"y\":839,\"w\":12,\"h\":17,\"c\":[{\"id\":\"I61:63;69:52\",\"n\":\"Vector\",\"t\":\"VECTOR\",\"x\":282,\"y\":839,\"w\":0,\"h\":17},{\"id\":\"I61:63;69:53\",\"n\":\"Vector\",\"t\":\"VECTOR\",\"x\":282,\"y\":840,\"w\":12,\"h\":6}]}]},{\"id\":\"I61:63;69:54\",\"n\":\"图标/产物\",\"t\":\"FRAME\",\"x\":359,\"y\":835,\"w\":24,\"h\":24,\"clip\":1,\"c\":[{\"id\":\"I61:63;69:55\",\"n\":\"Group\",\"t\":\"GROUP\",\"x\":363,\"y\":841,\"w\":16,\"h\":13,\"c\":[{\"id\":\"I61:63;69:56\",\"n\":\"Vector\",\"t\":\"VECTOR\",\"x\":363,\"y\":841,\"w\":16,\"h\":4},{\"id\":\"I61:63;69:57\",\"n\":\"Vector\",\"t\":\"VECTOR\",\"x\":364,\"y\":845,\"w\":14,\"h\":9},{\"id\":\"I61:63;69:58\",\"n\":\"Vector\",\"t\":\"VECTOR\",\"x\":369,\"y\":849,\"w\":4,\"h\":0}]}]}]}],\"A6card\":{\"id\":\"80:250\",\"n\":\"构件卡 · 每日 AI agent 简报 · 10/27\",\"t\":\"FRAME\",\"x\":211,\"y\":230,\"w\":189,\"h\":170,\"f\":[\"#ffffff\"],\"lm\":\"VERTICAL\",\"r\":20,\"c\":[{\"id\":\"80:251\",\"n\":\"类型\",\"t\":\"FRAME\",\"x\":223,\"y\":242,\"w\":165,\"h\":28,\"lm\":\"HORIZONTAL\",\"c\":[{\"id\":\"80:252\",\"n\":\"图标底\",\"t\":\"FRAME\",\"x\":223,\"y\":242,\"w\":28,\"h\":28,\"f\":[\"#e5f0ff\"],\"lm\":\"HORIZONTAL\",\"r\":14},{\"id\":\"80:256\",\"n\":\"简报\",\"t\":\"TEXT\",\"x\":257,\"y\":248,\"w\":24,\"h\":17,\"f\":[\"#6b6e73\"],\"s\":\"简报\",\"ar\":\"WIDTH_AND_HEIGHT\",\"fs\":12}]},{\"id\":\"80:257\",\"n\":\"每日 AI agent 简报 · 10/27\",\"t\":\"TEXT\",\"x\":223,\"y\":276,\"w\":165,\"h\":17,\"f\":[\"#111112\"],\"s\":\"每日 AI agent 简报 · 10/27\",\"ar\":\"HEIGHT\",\"ml\":1,\"fs\":13},{\"id\":\"80:258\",\"n\":\"今天 3 条：Duet 候补、Pixel 后台限制、开源框架 1.0\",\"t\":\"TEXT\",\"x\":223,\"y\":299,\"w\":165,\"h\":16,\"f\":[\"#6b6e73\"],\"s\":\"今天 3 条：Duet 候补、Pixel 后台限制、开源框架 1.0\",\"ar\":\"HEIGHT\",\"ml\":1,\"fs\":11.5},{\"id\":\"80:259\",\"n\":\"间隔\",\"t\":\"FRAME\",\"x\":223,\"y\":321,\"w\":1,\"h\":45,\"clip\":1},{\"id\":\"80:260\",\"n\":\"10月27日 14:53\",\"t\":\"TEXT\",\"x\":223,\"y\":372,\"w\":82,\"h\":16,\"f\":[\"#6b6e73\"],\"s\":\"10月27日 14:53\",\"ar\":\"WIDTH_AND_HEIGHT\",\"fs\":11.5}]}}' > /Users/yoligehude/Documents/pam-wt-figma/.kiro/specs/personal-ai-muse/prototype/figma-js/out/probe-fixes.json" in /Users/yoligehude/Documents/personal-ai-muse
+ succeeded in 0ms:
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+codex
+成功。只读探测已完成，Figma 未修改；返回 JSON 已原样写入 [probe-fixes.json](/Users/yoligehude/Documents/pam-wt-figma/.kiro/specs/personal-ai-muse/prototype/figma-js/out/probe-fixes.json)。
+
+错误：无。
+hook: Stop
+hook: Stop
+hook: Stop Completed
+hook: Stop Completed
+tokens used
+145,285
+成功。只读探测已完成，Figma 未修改；返回 JSON 已原样写入 [probe-fixes.json](/Users/yoligehude/Documents/pam-wt-figma/.kiro/specs/personal-ai-muse/prototype/figma-js/out/probe-fixes.json)。
+
+错误：无。

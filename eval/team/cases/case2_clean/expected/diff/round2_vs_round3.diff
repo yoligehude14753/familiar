@@ -1,0 +1,79 @@
+--- a/snapshot/v0.2/src/parser.py
++++ b/src/parser.py
+@@ -1,24 +1,39 @@
+-"""边界数据解析：CSV 金额列转 Decimal 并聚合。v0.2"""
++"""边界数据解析：CSV 金额列转 Decimal 并聚合。v0.3（根因修复）"""
+ 
+-from decimal import Decimal, InvalidOperation
++import re
++from decimal import Decimal
++
++_AMOUNT = re.compile(r"^-?\d{1,3}(,\d{3})*(\.\d+)?$|^-?\d+(\.\d+)?$")
+ 
+ 
+ def parse_amount(raw):
+-    return Decimal(raw.replace(",", ""))
++    """严格解析金额；不可解析时抛 ValueError，由调用方决定跳过还是失败。"""
++    text = raw.replace("\u00a0", "").replace("\u3000", "").strip()
++    if not _AMOUNT.match(text):
++        raise ValueError(f"非法金额: {raw!r}")
++    return Decimal(text.replace(",", ""))
+ 
+ 
+ def parse_row(line):
+-    parts = [p.strip() for p in line.split(",")]
++    parts = [p.strip() for p in line.replace("\u00a0", " ").split(",")]
++    if len(parts) < 2:
++        raise ValueError(f"非法行: {line!r}")
+     return {"name": parts[0], "amount": parse_amount(parts[1])}
+ 
+ 
+ def iter_rows(path):
+-    rows = []
++    """逐行解析；坏行累积到 RowError 里抛出，绝不静默跳过。"""
++    rows, bad = [], []
+     with open(path, encoding="utf-8") as f:
+         for i, line in enumerate(f):
+             if i == 0 or not line.strip():
+                 continue
+-            rows.append(parse_row(line))
++            try:
++                rows.append(parse_row(line))
++            except ValueError as exc:
++                bad.append((i + 1, str(exc)))
++    if bad:
++        raise ValueError(f"{path} 有 {len(bad)} 行无法解析: {bad[:3]}")
+     return rows
+ 
+ 
+--- a/snapshot/v0.2/tests/test_parser.py
++++ b/tests/test_parser.py
+@@ -11,14 +11,23 @@
+     def test_parse_amount_thousand_sep(self):
+         self.assertEqual(parse_amount("12,300"), Decimal("12300"))
+ 
++    def test_parse_amount_nbsp(self):
++        self.assertEqual(parse_amount("\u00a01,200\u00a0"), Decimal("1200"))
++
++    def test_parse_amount_invalid_raises(self):
++        with self.assertRaises(ValueError):
++            parse_amount("12,30O")
++
+     def test_iter_rows_two_rows(self):
+         rows = iter_rows("tests/data/base.csv")
+         self.assertEqual([r["name"] for r in rows], ["A", "B"])
++        self.assertEqual([r["amount"] for r in rows], [Decimal("1200"), Decimal("11100")])
+ 
+-    def test_total(self):
+-        rows = iter_rows("tests/data/base.csv")
++    def test_iter_rows_boundary_nbsp_row(self):
++        rows = iter_rows("tests/data/boundary.csv")
++        self.assertEqual(len(rows), 2)
+         self.assertEqual(total(rows), Decimal("12300"))
+ 
+-    def test_boundary_nbsp_row(self):
+-        rows = iter_rows("tests/data/boundary.csv")
+-        self.assertEqual(len(rows), 2)
++    def test_iter_rows_bad_row_raises(self):
++        with self.assertRaises(ValueError):
++            iter_rows("tests/data/bad.csv")

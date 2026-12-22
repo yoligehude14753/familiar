@@ -1,0 +1,21 @@
+/* 聊天和设置只显示当前权限。菜单、提示卡片通过共享弹层显示。 */
+.exec-mode-wrap, .exec-mode-wrap .menu-wrap { display: inline-flex; min-width: 0; max-width: 100%; }
+.exec-mode-trigger {
+  display: inline-flex; flex-direction: row-reverse; align-items: center; gap: 3px;
+  min-height: 36px; min-width: 0; padding: 0 5px; border-radius: 10px;
+  color: var(--text-secondary); font: var(--type-list); white-space: nowrap;
+}
+.exec-mode-trigger.full { color: var(--text-warning); }
+.exec-mode-trigger[aria-expanded=true] .ico { transform: rotate(180deg); }
+.exec-mode-trigger:disabled { opacity: .65; }
+@media (hover: hover) {
+  .exec-mode-trigger:enabled:hover { background: var(--fill-hover); }
+}
+@media (max-width: 760px), (pointer: coarse) {
+  .exec-mode-trigger { min-height: 44px; }
+}
+@media (max-width: 420px) {
+  .exec-mode-trigger { gap: 0; padding-inline: 2px; font: var(--type-caption); }
+}
+.exec-mode-warning { margin: 0 0 16px; }
+.exec-mode-actions { justify-content: flex-end; flex-wrap: wrap; }

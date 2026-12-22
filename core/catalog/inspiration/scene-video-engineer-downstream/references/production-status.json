@@ -1,0 +1,26 @@
+{
+  "package": "ready",
+  "execution": "local_graph_trace_passed",
+  "generalization": "partial",
+  "familiar_run": "blocked_no_familiar_run_recorded",
+  "recording": "blocked_no_familiar_run",
+  "checks": {
+    "dependency_source_verified": true,
+    "elaboration_cross_check": "picosoc, picorv32_axi, picorv32_wb",
+    "synchronization_attempted": false,
+    "public_fixture": true,
+    "unit_tests": "passed",
+    "skills_validator": "passed"
+  },
+  "evidence": {
+    "run_record": "references/local-run/run-record.json",
+    "impact_report": "references/local-run/impact-report.json"
+  },
+  "blockers": [
+    "No Familiar run id or recording exists, the coordinator must run the demo and record it.",
+    "hx8kdemo and icebreaker cannot be elaborated here because SB_IO and ice40up5k_spram are vendor or board files not in the fixture.",
+    "Verilog parsing is regex based and covers plain module instantiation and macro instantiation only, no SystemVerilog packages or interfaces.",
+    "No engineering change connector exists, receipt stays unconfirmed."
+  ],
+  "last_updated": "2026-11-04"
+}

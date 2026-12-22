@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Chat page "couldn't load" now says why + "View connection path" (ui/ChatScreen.kt LoadFailedPage, ui/ConnIssueUi.kt NetworkPathDialog); zh lives in main, en in global, same names -->
+<resources>
+    <string name="cl_fail_switching">Switching to another connection. This will load automatically once it\'s back.</string>
+    <string name="cl_fail_no_network">This network can\'t reach your Familiar. Check your phone\'s connection or try another network.</string>
+    <string name="cl_fail_slow">The online service isn\'t responding right now. Try again in a moment, or check the connection path.</string>
+    <string name="cl_view_path">View connection path</string>
+    <string name="np_title">Connection path</string>
+    <string name="np_current_fmt">Connected via: %1$s (%2$s)</string>
+    <string name="np_not_connected">Not connected right now.</string>
+</resources>

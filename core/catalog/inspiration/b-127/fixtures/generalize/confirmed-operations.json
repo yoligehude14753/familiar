@@ -1,0 +1,77 @@
+[
+  {
+    "op": "add_task",
+    "task": {
+      "id": "h-meditate",
+      "name": "冥想",
+      "category": "其他",
+      "target": "10 分钟",
+      "createdOn": "2026-12-08"
+    }
+  },
+  {
+    "op": "check",
+    "taskId": "h-water",
+    "date": "2026-12-07"
+  },
+  {
+    "op": "check",
+    "taskId": "h-water",
+    "date": "2026-12-08"
+  },
+  {
+    "op": "check",
+    "taskId": "h-water",
+    "date": "2026-12-09"
+  },
+  {
+    "op": "check",
+    "taskId": "h-water",
+    "date": "2026-12-10"
+  },
+  {
+    "op": "check",
+    "taskId": "h-walk",
+    "date": "2026-12-07"
+  },
+  {
+    "op": "check",
+    "taskId": "h-walk",
+    "date": "2026-12-09"
+  },
+  {
+    "op": "check",
+    "taskId": "h-walk",
+    "date": "2026-12-10"
+  },
+  {
+    "op": "check",
+    "taskId": "h-words",
+    "date": "2026-12-07"
+  },
+  {
+    "op": "check",
+    "taskId": "h-words",
+    "date": "2026-12-08"
+  },
+  {
+    "op": "check",
+    "taskId": "h-words",
+    "date": "2026-12-09"
+  },
+  {
+    "op": "check",
+    "taskId": "h-meditate",
+    "date": "2026-12-08"
+  },
+  {
+    "op": "check",
+    "taskId": "h-meditate",
+    "date": "2026-12-09"
+  },
+  {
+    "op": "check",
+    "taskId": "h-meditate",
+    "date": "2026-12-10"
+  }
+]

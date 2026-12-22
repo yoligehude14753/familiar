@@ -1,0 +1,9 @@
+name: communication_tone_drafts
+title: 沟通措辞顾问
+description: 在事实诉求不变前提下，为明确的读者和文种起草直接、温和与正式三种消息；不代发消息。
+category: Writing
+include_in_prompt: false
+ui_title_zh: 沟通措辞顾问
+ui_title_en: Message tone drafts
+ui_summary_zh: 我会保留事实和诉求，为你写出几种可选语气的消息草稿。
+ui_summary_en: I preserve your facts and request while drafting message options in distinct tones.

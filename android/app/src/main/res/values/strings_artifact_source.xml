@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 产物出处（T-146）：预览页「来自…」、目标页「做出的文件」。文案同 Web lib/artifactSource.ts -->
+<resources>
+    <string name="src_goal_fmt">来自目标「%1$s」</string>
+    <string name="src_goal">来自一个目标</string>
+    <string name="src_goal_gone">来源目标已删除</string>
+    <string name="src_main">来自主聊天</string>
+    <string name="src_session_fmt">来自对话「%1$s」</string>
+    <string name="src_session">来自一段对话</string>
+    <string name="src_session_gone">来源对话已删除</string>
+    <string name="gd_made_files">做出的文件</string>
+</resources>

@@ -1,0 +1,19 @@
+{
+  "catalog_id": "scene-video-engineer-rest",
+  "run_id": "insrun_96df30d3584c",
+  "session_id": "ses_e8e2c7c96e41",
+  "recorded_at": "2026-11-04T11:50:57+00:00",
+  "recording_kind": "actual_run",
+  "source": "Familiar web chat page of this run's session, recorded after the run finished",
+  "edit": "完整会话页从任务说明滚到产物卡片，未剪辑内容；GIF 等比加速到 6 秒，首帧为结果画面",
+  "bytes": {
+    "demo.mp4": 583980,
+    "demo.gif": 1237993,
+    "poster.png": 136780
+  },
+  "sha256": {
+    "demo.mp4": "0de5b110f34ed36ef3af75cb177a9aba87d53305f1252a1a2d44d545df21f441",
+    "demo.gif": "4491b0e48a9e432816893e1020703bf0d02772cd1531a22e08b09bdcf6b29dd1",
+    "poster.png": "48e339130fe0b0d90713c4d5811d63577789717083867cda16486fa785f20645"
+  }
+}

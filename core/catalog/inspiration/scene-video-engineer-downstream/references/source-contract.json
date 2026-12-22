@@ -1,0 +1,290 @@
+{
+  "phase1-skill-manifest.json": {
+    "source": "file://~/Documents/familiar-capability-research/additional-review/phase1-skill-manifest.json",
+    "source_sha256": "33a7980168625a373d6c9ad180f4d30494cb2b6f2087f010ee875c77aa51aeff",
+    "record": {
+      "id": "scene-video-engineer-downstream",
+      "name": "工程变更追踪器",
+      "summary": "受影响模块和修正版交付状态",
+      "market_category": "多模态",
+      "source_category": "建模与工程",
+      "one_job": "追踪工程变更影响并同步修正版",
+      "inputs": "工程变更、依赖关系与下游模块",
+      "outputs": "受影响模块和修正版交付状态",
+      "phase": "一期",
+      "target": "complete_this_phase",
+      "publish_state": "planning_only",
+      "source_ids": [
+        "scene::video-engineer-downstream"
+      ],
+      "validity": "evidence",
+      "evidence_boundary": "保留为历史/场景证据，不作为经验证工作skill；原视频数字是剧情设定，非能力实测。",
+      "source_paths": [
+        "file://~/Downloads/%E5%9C%BA%E6%99%AF%E6%BC%94%E7%A4%BA%E8%A7%86%E9%A2%91/%E5%B7%A5%E7%A8%8B%E5%B8%88.mp4"
+      ],
+      "previous_display_name": "追踪工程变更影响并同步修正版"
+    }
+  },
+  "phase1-skill-contracts.json": {
+    "source": "file://~/Documents/familiar-capability-research/additional-review/phase1-skill-contracts.json",
+    "source_sha256": "2d5af3f46ec8268297344d5eff55e21f9501965c47bfe0c01854d33ddf1f6478",
+    "record": {
+      "id": "scene-video-engineer-downstream",
+      "name": "工程变更追踪器",
+      "one_job": "追踪模型变更对下游交付的影响",
+      "creation_strategy": "research_gate",
+      "reuse_sources": [
+        "file://~/Downloads/%E5%9C%BA%E6%99%AF%E6%BC%94%E7%A4%BA%E8%A7%86%E9%A2%91/%E5%B7%A5%E7%A8%8B%E5%B8%88.mp4"
+      ],
+      "package_contents": [
+        "SKILL.md：触发条件与单一工作「追踪模型变更对下游交付的影响」、输入契约、停点、完整流程、交付格式及失败边界",
+        "references/work-contract.md：工程变更、依赖关系与下游模块 → 受影响模块和修正版交付状态；记录引用、时点和不确定项",
+        "references/acceptance.md：影响路径可追溯；未知依赖标待确认；未签收不显示已同步",
+        "examples/demo/manifest.json：固定案例、素材清单、版本、期望结果与授权来源",
+        "research/feasibility.md：先证明必要工具、输入契约与最小用例；未通过前不得打包成可运行技能",
+        "assets/manifest.json：逐素材记录来源/许可/用途/脱敏变换/公开状态，只有public-approved资产进入外部展示包",
+        "examples/demo/：优先引用已核准既有素材和对应expected/check；Run与Show绑定同一任务版本，不复制未授权材料"
+      ],
+      "workflow": [
+        "确认输入可形式化及工具边界",
+        "建立最小可运行基准和正确答案",
+        "实现该单一目标的解析/求解或调用",
+        "对故障和正常样例分别验证",
+        "输出可追溯结果与未覆盖范围"
+      ],
+      "effect": {
+        "deliverable": "受影响模块和修正版交付状态",
+        "observable_acceptance": [
+          "影响路径可追溯",
+          "未知依赖标待确认",
+          "未签收不显示已同步"
+        ],
+        "not_promised": [
+          "原片1073/12/8分钟/1个模块/40分钟等数字均为剧情，不是本技能验收指标；依赖真实工程环境后才能开放Run。",
+          "现有源码/历史材料不代表本次 Familiar 集成已完成或效果已通过。"
+        ]
+      },
+      "materials": {
+        "user_inputs": [
+          {
+            "name": "工程变更、依赖关系与下游模块",
+            "format": "实际格式由所选来源/项目输入契约确定；未知处在连接准备中确认",
+            "purpose": "完成本项单一工作所需原始输入；不从用户未授权位置采集"
+          }
+        ],
+        "demo_fixture": [
+          "原片只作目标参考；本任务真实工程输入待定位：工程变更、依赖关系与下游模块"
+        ],
+        "production": [
+          "优先复用reuse_assets中已有输入、模板与方法；按逐项transformations去标识、裁切或参数化，不默认新造素材。",
+          "核对公开再分发授权与来源归属；公开可访问不等于可下载再发布。",
+          "检查并去除姓名、账号、公司/客户标识、电话号码、地址、订单号、内部文件路径、浏览器身份、token和声音身份；私密原件不放外部页。",
+          "去标识化后复查事实/计算/画面是否仍能说明本技能效果，保留原始私密材料与公开衍生件的映射但不对外暴露。",
+          "仅缺失且无可复用素材时，再采用proposed_new_materials的候选方案；本轮不生产或发布。"
+        ],
+        "reuse_assets": [
+          {
+            "exact_source": "~/Downloads/场景演示视频/工程师.mp4",
+            "asset_type": "剧情演示原片",
+            "reuse_part": "只复用该场景的任务目标/输入执行输出关系，不把画面里显示的数字当真实工程数据",
+            "transformations": [
+              "用成片清单定位片段；若只作内部参考不复制原片，公开素材另核权利"
+            ],
+            "usage_stage": "method_reference",
+            "audience": "private",
+            "permission_basis": "用户提供的本机剧情演示；未确认对外视频再发布和人物/声音权利。",
+            "prohibited_or_unverified": "不得作为Run demo输入数据或Show a demo实际执行录屏；不得复制人物脸/音色。",
+            "missing_decision": "是否可公开引用原片片段；默认只内部参考。"
+          }
+        ],
+        "proposed_new_materials": {
+          "status": "仅作无可复用素材时的候选，需用户确认后才能生产",
+          "candidates": [
+            "自制5模块依赖DAG，改一个接口，设置一条无法确认依赖"
+          ]
+        },
+        "available_example_formats": [
+          "尚未定位可公开演示输入格式；先按reuse_sources中的实际契约核定"
+        ]
+      },
+      "demo": {
+        "run_scenario": "优先加载materials.reuse_assets中已获准公开的demo_fixture，在隔离会话按workflow完成；没有可用且可公开输入时禁用Run，显示待准备。",
+        "expected_output": "受影响模块和修正版交付状态",
+        "recording_plan": "先审核可复用历史preview/demo.gif是否有原始连续运行录像、是否符合本技能当前版本与公开许可；可用则裁切/去标识后Show。否则先完成材料和接入，实际Run通过本项验收后录屏，保存原始录像再转GIF；本轮不新制。",
+        "show_release_gate": [
+          "来源许可与可公开范围确认",
+          "已完成去标识且复查无个人/客户身份",
+          "是对应版本实际执行录屏，不是剧情或模板动画",
+          "Run使用的demo输入、任务和期望产出可追溯",
+          "没有敏感账号/支付/桌面通知泄露"
+        ],
+        "run_release_gate": [
+          "该项必备材料和连接已满足",
+          "固定demo样例可重置且不会改真实用户数据",
+          "该项observable_acceptance全部可检查",
+          "需要研究关的项已通过最小可行性验证",
+          "产生外部写入/付费动作时已有独立确认点和允许的演示方式"
+        ]
+      },
+      "readiness": "research_only",
+      "blockers": [
+        "必要引擎/规则/适配或夹具未在本轮确认可执行，先过最小可行性关",
+        "外部网页面向公众：每个输入、输出、图片、声音与GIF必须先完成许可和去标识审核；未知状态不能公开。",
+        "剧情影片不是库存/BOM/SystemC/波形等真实输入；需先定位可公开且可复现的工程数据或获用户批准的简化基准。"
+      ],
+      "shared_execution_package": "共用工程输入版本、仿真运行与证据引用包；本项保留专门模型、规则或时序判据；必要引擎未核实则Run不可用。",
+      "previous_display_name": "追踪工程变更影响并同步修正版"
+    }
+  },
+  "phase1-prerequisites.json": {
+    "source": "file://~/Documents/familiar-capability-research/additional-review/phase1-prerequisites.json",
+    "source_sha256": "1dcb2bbed428adc5ebc8008f4c876df406c8ae7e033e4e6bd9fa0a1222cd96b5",
+    "record": {
+      "connections": [
+        "工程文档/版本库及下游通知渠道；当前连接未知"
+      ],
+      "runtime": [
+        "工程依赖图",
+        "修正版标识与影响范围计算",
+        "交付状态回执"
+      ],
+      "execution_location": "mixed",
+      "demo_mode": "not_ready",
+      "development_actions": [
+        "准备小型真实依赖工程与两个版本",
+        "限定变更影响分析和修正版投递的职责",
+        "先验证下游接收证据，再录屏；不能只用邮件发送成功替代工程交付"
+      ],
+      "id": "scene-video-engineer-downstream",
+      "name": "工程变更追踪器",
+      "materials": [
+        "工程变更、依赖关系与下游模块",
+        "预置示例必须与个人真实材料分离，固定预期输出：受影响模块和修正版交付状态"
+      ],
+      "gif": {
+        "status": "missing",
+        "path": null,
+        "verification": "未找到匹配本条契约的现有运行GIF；原片/项目演示视频不是当前 Familiar 技能运行录屏。"
+      },
+      "blockers": [
+        "当前只有场景/历史材料或缺执行连接，Run a demo在真实夹具跑通前不能声称可用。",
+        "一期优先是范围排期；有效性初评仍为evidence，须落实可复用步骤/执行证据。",
+        "Show a demo缺实际运行录屏GIF，需与Run demo验收后同版本录制；原型仅标缺失占位。"
+      ],
+      "source_refs": [
+        "file://~/Downloads/%E5%9C%BA%E6%99%AF%E6%BC%94%E7%A4%BA%E8%A7%86%E9%A2%91/%E5%B7%A5%E7%A8%8B%E5%B8%88.mp4"
+      ],
+      "requirement_state": "planning_only",
+      "demo_recording_plan": {
+        "fixture": "优先从material_reuse_records准确源选择可复用材料/片段，按许可和保密要求处理；缺失先列待补，不自动生造样例。",
+        "capture": "录制准备完成→提交Run a demo→真实关键操作→结果打开；保持可辨识，不用伪造进度或成品动画代替。",
+        "publish_gate": "同版本技能与复用材料实跑通过、结果核对、去标识化、代码与模板/人物音色/示例片分别核权、连续看听后才能公开Show a demo。",
+        "gif_delivery": "每条独立小图标和运行GIF；GIF不是执行入口，悬停/点击只播放，停止/离开停止播放。"
+      },
+      "material_reuse_records": [
+        {
+          "source": "~/Downloads/场景演示视频/工程师.mp4",
+          "file_role": "scenario_reference",
+          "reusable_part": "完整文件；保持原材料的行列、时序或文档层级",
+          "purpose": "仅复用该原片的任务关系/场景定位，不用剧情成片作为Run demo输入或实际运行录屏",
+          "change_scope": "只进行经过确认的去标识化、显示适配及必要账号链接替换；不擅改任务逻辑/公式/正确答案/时序/原结论",
+          "permission": "unknown",
+          "permission_basis": "本机历史素材；文件存在及用户同意公开demo不替代客户/第三方授权。当前未逐件证明可公开再分发。",
+          "redaction_needed": [
+            "逐页/逐帧核姓名、客户、联系人、账号、地址和标志；文字替换与截图遮挡保持一致；人物/声音/音乐无明确许可不公开，先取得授权或列待替换"
+          ],
+          "transformation": "逐页/逐帧核姓名、客户、联系人、账号、地址和标志；文字替换与截图遮挡保持一致；人物/声音/音乐无明确许可不公开，先取得授权或列待替换",
+          "runtime_input_usage": "从原片所指剧情提取需要的真实工程/业务材料清单；BOM、库存、SystemC工程等尚未定位，必须补齐后才可Run demo",
+          "expected_result": "对照本条工作交付：受影响模块和修正版交付状态；输入替换后按verify规则检查，不机械要求文本逐字相同",
+          "usage_steps": [
+            "先读同目录entry/run/verify确认该文件角色",
+            "核权、去标识化并建立替换对照",
+            "加入受控示例材料包；原件不修改",
+            "运行同一工作并核对具体结果后录屏"
+          ],
+          "unknowns": [
+            "是否含真实个人/客户数据及第三方素材权属待核；未核清不发布",
+            "本场业务原始输入文件未取得；原片数字是剧情设定，不能当真实基准"
+          ],
+          "existence_checked": true
+        }
+      ],
+      "material_policy": "先复用公开项目中已获许可的资产与用户旧材料；旧材料需去标识化并核第三方许可；缺素材先列缺口，不默认重新生成。",
+      "public_demo_requirements": [
+        "外部网页为对外展示；卡片和Show Demo不能暴露私有输入/客户信息",
+        "公开录屏与Run demo材料需单独确认是否允许下载/复制",
+        "小Lin式项目仅借用获许可的工作流/模板；不默认复用或克隆小Lin本人形象/音色/成片",
+        "外部公开页登录后可Run demo；不将私有客户素材或账号凭据自动作为公开示例输入。"
+      ],
+      "method_reference_records": [],
+      "specific_material_files": [
+        {
+          "source": "~/Downloads/场景演示视频/工程师.mp4",
+          "file_role": "scenario_reference",
+          "reusable_part": "完整文件；保持原材料的行列、时序或文档层级",
+          "purpose": "仅复用该原片的任务关系/场景定位，不用剧情成片作为Run demo输入或实际运行录屏",
+          "change_scope": "只进行经过确认的去标识化、显示适配及必要账号链接替换；不擅改任务逻辑/公式/正确答案/时序/原结论",
+          "permission": "unknown",
+          "permission_basis": "本机历史素材；文件存在及用户同意公开demo不替代客户/第三方授权。当前未逐件证明可公开再分发。",
+          "redaction_needed": [
+            "逐页/逐帧核姓名、客户、联系人、账号、地址和标志；文字替换与截图遮挡保持一致；人物/声音/音乐无明确许可不公开，先取得授权或列待替换"
+          ],
+          "transformation": "逐页/逐帧核姓名、客户、联系人、账号、地址和标志；文字替换与截图遮挡保持一致；人物/声音/音乐无明确许可不公开，先取得授权或列待替换",
+          "runtime_input_usage": "从原片所指剧情提取需要的真实工程/业务材料清单；BOM、库存、SystemC工程等尚未定位，必须补齐后才可Run demo",
+          "expected_result": "对照本条工作交付：受影响模块和修正版交付状态；输入替换后按verify规则检查，不机械要求文本逐字相同",
+          "usage_steps": [
+            "先读同目录entry/run/verify确认该文件角色",
+            "核权、去标识化并建立替换对照",
+            "加入受控示例材料包；原件不修改",
+            "运行同一工作并核对具体结果后录屏"
+          ],
+          "unknowns": [
+            "是否含真实个人/客户数据及第三方素材权属待核；未核清不发布",
+            "本场业务原始输入文件未取得；原片数字是剧情设定，不能当真实基准"
+          ],
+          "existence_checked": true
+        }
+      ],
+      "material_gaps": [
+        {
+          "required_material": "工程变更、依赖关系与下游模块",
+          "exact_file": "待定位，不用README或项目宣传页代替",
+          "action": "优先在用户既有工程/公开项目示例中选定这一具体输入，确认文件与权属；缺口要在一期完成，不能发布为准备中",
+          "acceptance": "取得可公开且去标识化的实际输入文件、可独立核对的期望结果和可重跑入口"
+        }
+      ],
+      "completion_required_in_phase1": true,
+      "phase1_required_work": [
+        {
+          "type": "materials",
+          "action": "按specific_material_files复用真实材料；material_gaps逐项补齐，权属不明先确认",
+          "acceptance": "每条可下载或可挂载的公开示例输入、版本对应的输出检查表，不以方法链接代替材料"
+        },
+        {
+          "type": "execution",
+          "action": "完成该条全部connections/runtime准备与真实执行封装；not_ready只是当前规划事实，不允许作为一期交付状态",
+          "acceptance": "在Mac内置网页、外部公开登录页和Android可发起同一任务，真实结果读回；失败有明确原因，成功须满足本条输出契约"
+        },
+        {
+          "type": "demo",
+          "action": "使用上述真实材料录制同版本运行，去标识化并核素材许可",
+          "acceptance": "Show a demo播放真实可辨GIF；Run a demo使用同材料重新执行；三个动作的结果互不冒充"
+        }
+      ],
+      "product_terms": {
+        "item": "灵感",
+        "added_items": "我的灵感"
+      },
+      "previous_display_name": "追踪工程变更影响并同步修正版"
+    }
+  },
+  "phase1-display-names.json": {
+    "source": "file://~/Documents/familiar-capability-research/additional-review/phase1-display-names.json",
+    "source_sha256": "06490fd4280caa21a995abd78599c7e8727c334cd6fb683d654f1acd7defad4a",
+    "record": {
+      "id": "scene-video-engineer-downstream",
+      "old_name": "追踪工程变更影响并同步修正版",
+      "name": "工程变更追踪器"
+    }
+  }
+}

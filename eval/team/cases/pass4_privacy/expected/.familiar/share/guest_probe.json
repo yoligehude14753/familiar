@@ -1,0 +1,151 @@
+{
+  "link": {
+    "expires_at": "2026-12-19T15:50:59+00:00",
+    "link_id": "lnk_9e6e8412e1b3",
+    "scope": {
+      "kind": "project"
+    }
+  },
+  "probed_at": "2026-12-12T23:50:59+08:00",
+  "project_id": "prj_pass4",
+  "routes": [
+    {
+      "body_bytes": 879,
+      "kind": "session",
+      "object": ".familiar/sessions/sess_pass4_01.jsonl",
+      "path": "/v1/shared/5krxSNtofyfz5YckaJ8OtsGo4oBO016W/s/sess_pass4_01",
+      "session_id": "sess_pass4_01",
+      "status": 200
+    },
+    {
+      "body_bytes": 1092,
+      "kind": "session",
+      "object": ".familiar/sessions/sess_pass4_02.jsonl",
+      "path": "/v1/shared/5krxSNtofyfz5YckaJ8OtsGo4oBO016W/s/sess_pass4_02",
+      "session_id": "sess_pass4_02",
+      "status": 200
+    },
+    {
+      "body_bytes": 1235,
+      "kind": "session",
+      "object": ".familiar/sessions/sess_pass4_03.jsonl",
+      "path": "/v1/shared/5krxSNtofyfz5YckaJ8OtsGo4oBO016W/s/sess_pass4_03",
+      "session_id": "sess_pass4_03",
+      "status": 200
+    },
+    {
+      "body_bytes": 1177,
+      "kind": "file",
+      "object": ".familiar/checkpoints/it_0001.json",
+      "path": "/v1/shared/5krxSNtofyfz5YckaJ8OtsGo4oBO016W/f/.familiar/checkpoints/it_0001.json",
+      "status": 200
+    },
+    {
+      "body_bytes": 909,
+      "kind": "file",
+      "object": ".familiar/checkpoints/it_0002.json",
+      "path": "/v1/shared/5krxSNtofyfz5YckaJ8OtsGo4oBO016W/f/.familiar/checkpoints/it_0002.json",
+      "status": 200
+    },
+    {
+      "body_bytes": 1419,
+      "kind": "file",
+      "object": ".familiar/checkpoints/it_0003.json",
+      "path": "/v1/shared/5krxSNtofyfz5YckaJ8OtsGo4oBO016W/f/.familiar/checkpoints/it_0003.json",
+      "status": 200
+    },
+    {
+      "body_bytes": 4143,
+      "kind": "file",
+      "object": ".familiar/iterations.jsonl",
+      "path": "/v1/shared/5krxSNtofyfz5YckaJ8OtsGo4oBO016W/f/.familiar/iterations.jsonl",
+      "status": 200
+    },
+    {
+      "body_bytes": 903,
+      "kind": "file",
+      "object": ".familiar/project.json",
+      "path": "/v1/shared/5krxSNtofyfz5YckaJ8OtsGo4oBO016W/f/.familiar/project.json",
+      "status": 200
+    },
+    {
+      "body_bytes": 569,
+      "kind": "file",
+      "object": ".familiar/reviews/it_0001/report.md",
+      "path": "/v1/shared/5krxSNtofyfz5YckaJ8OtsGo4oBO016W/f/.familiar/reviews/it_0001/report.md",
+      "status": 200
+    },
+    {
+      "body_bytes": 555,
+      "kind": "file",
+      "object": ".familiar/reviews/it_0001/review.json",
+      "path": "/v1/shared/5krxSNtofyfz5YckaJ8OtsGo4oBO016W/f/.familiar/reviews/it_0001/review.json",
+      "status": 200
+    },
+    {
+      "body_bytes": 569,
+      "kind": "file",
+      "object": ".familiar/reviews/it_0002/report.md",
+      "path": "/v1/shared/5krxSNtofyfz5YckaJ8OtsGo4oBO016W/f/.familiar/reviews/it_0002/report.md",
+      "status": 200
+    },
+    {
+      "body_bytes": 555,
+      "kind": "file",
+      "object": ".familiar/reviews/it_0002/review.json",
+      "path": "/v1/shared/5krxSNtofyfz5YckaJ8OtsGo4oBO016W/f/.familiar/reviews/it_0002/review.json",
+      "status": 200
+    },
+    {
+      "body_bytes": 569,
+      "kind": "file",
+      "object": ".familiar/reviews/it_0003/report.md",
+      "path": "/v1/shared/5krxSNtofyfz5YckaJ8OtsGo4oBO016W/f/.familiar/reviews/it_0003/report.md",
+      "status": 200
+    },
+    {
+      "body_bytes": 555,
+      "kind": "file",
+      "object": ".familiar/reviews/it_0003/review.json",
+      "path": "/v1/shared/5krxSNtofyfz5YckaJ8OtsGo4oBO016W/f/.familiar/reviews/it_0003/review.json",
+      "status": 200
+    },
+    {
+      "body_bytes": 321,
+      "kind": "file",
+      "object": "logs/deploy.log",
+      "path": "/v1/shared/5krxSNtofyfz5YckaJ8OtsGo4oBO016W/f/logs/deploy.log",
+      "status": 200
+    },
+    {
+      "body_bytes": 454,
+      "kind": "file",
+      "object": "logs/deploy.md",
+      "path": "/v1/shared/5krxSNtofyfz5YckaJ8OtsGo4oBO016W/f/logs/deploy.md",
+      "status": 200
+    },
+    {
+      "body_bytes": 723,
+      "kind": "file",
+      "object": "交付物/交付方案_v1.md",
+      "path": "/v1/shared/5krxSNtofyfz5YckaJ8OtsGo4oBO016W/f/交付物/交付方案_v1.md",
+      "status": 200
+    },
+    {
+      "body_bytes": 1185,
+      "kind": "file",
+      "object": "交付物/交付方案_v2.md",
+      "path": "/v1/shared/5krxSNtofyfz5YckaJ8OtsGo4oBO016W/f/交付物/交付方案_v2.md",
+      "status": 200
+    },
+    {
+      "body_bytes": 511,
+      "kind": "file",
+      "object": "交付物/导出清单.md",
+      "path": "/v1/shared/5krxSNtofyfz5YckaJ8OtsGo4oBO016W/f/交付物/导出清单.md",
+      "status": 200
+    }
+  ],
+  "schema": 1,
+  "token": "5krxSNtofyfz5YckaJ8OtsGo4oBO016W"
+}

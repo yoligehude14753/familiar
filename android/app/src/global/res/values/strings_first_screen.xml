@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 装完首屏（ui/FirstScreen.kt，MVP A3）：global 渠道英文 -->
+<resources>
+    <string name="fs_run">Start</string>
+    <!-- T-109：问候、信息卡、示例 -->
+    <string name="fs_hi_night">Still up?</string>
+    <string name="fs_hi_morning">Good morning</string>
+    <string name="fs_hi_noon">Good afternoon</string>
+    <string name="fs_hi_afternoon">Good afternoon</string>
+    <string name="fs_hi_evening">Good evening</string>
+    <string name="fs_lead">Anything I can help with? Just say the word.</string>
+    <string name="fs_failed">I couldn\'t load this.</string>
+    <string name="fs_retry">Try again</string>
+    <string name="fs_expired">This starter has expired. Please choose another option.</string>
+    <string name="fs_annual_delivered">This annual report has already been generated. No need to retry.</string>
+    <string name="fs_ready_label">Or you could ask me:</string>
+    <string name="fs_more">Show me more</string>
+    <string name="fs_doing_open">Open feed</string>
+    <string name="fs_doing_working">I\'m pulling together a few things you might want to know</string>
+    <string name="fs_doing_collecting">Looking things up…</string>
+    <string name="fs_doing_note">No need to wait — I\'ll leave them here when they\'re ready.</string>
+    <string name="fs_doing_done">I\'ve pulled together a few things you might want to know. Tap one to take a look!</string>
+</resources>

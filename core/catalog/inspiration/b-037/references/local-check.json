@@ -1,0 +1,22 @@
+{
+  "checked_at": "2026-11-03T20:37:59.057052+00:00",
+  "validator": "pam.skills.Skills.validate",
+  "errors": [],
+  "adapter_ast_parse": {
+    "scripts/run_hook.py": "passed"
+  },
+  "scope": "local package verification only, no Familiar run",
+  "reproduction_attempt": {
+    "command": "python3 -I scripts/run_hook.py --source <reviewed headphone_hook.py> --desk 25 --fit -0.4",
+    "status": "blocked",
+    "observed": "Current available interpreters do not provide numpy; adapter now reports the missing dependency without a traceback.",
+    "dependency": "numpy (and trimesh for geometry inspection)",
+    "exit_code": 2
+  },
+  "package_tests": {
+    "command": "python3 -I -m unittest discover -s core/catalog/inspiration/b-037/tests -v",
+    "tests_run": 2,
+    "result": "OK",
+    "exit_code": 0
+  }
+}

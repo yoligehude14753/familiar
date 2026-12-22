@@ -1,0 +1,17 @@
+# U21 → pam/tasking/（X14）。键 = 旧模块（相对 pam），值 = 新模块。
+[map]
+approval_decide = "tasking.approval_decide"
+background = "tasking.background"
+bg_guard = "tasking.bg_guard"
+bg_paid = "tasking.bg_paid"
+danger = "tasking.danger"
+forget_card = "tasking.forget_card"
+goals = "tasking.goals"
+goals_bookkeeping = "tasking.goals_bookkeeping"
+lan_guard = "tasking.lan_guard"
+loop_display = "tasking.loop_display"
+loops = "tasking.loops"
+sentinel = "tasking.sentinel"
+task_done = "tasking.task_done"
+task_grants = "tasking.task_grants"
+tasks = "tasking.tasks"

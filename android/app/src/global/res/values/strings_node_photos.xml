@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Photos node commands (node/PhotosCommands.kt) -->
+<resources>
+    <string name="nd_photos_perm">Photos</string>
+    <string name="nd_usage_denied">Turn on Usage access for Familiar in phone Settings › Apps › Special app access › Usage access to read app usage time</string>
+</resources>

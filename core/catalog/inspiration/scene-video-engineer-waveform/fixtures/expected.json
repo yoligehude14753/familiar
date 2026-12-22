@@ -1,0 +1,10 @@
+{
+  "derivation": "Computed by hand from upstream axis_fifo.v with DEPTH=8 (ADDR_WIDTH=3) and RAM_PIPELINE=1, before any simulation. The read side keeps pulling words into its RAM_PIPELINE+1=2 output stages while the sink holds m_axis_tready low, so the reference accepts 8 RAM words plus 2 pipeline words. The injected patch asserts full at 7 stored words, so it accepts one word fewer. The clock toggles every 5 ns from 0, so rising edges sit at 5 ns + k*10 ns. The source starts at testbench cycle 3, so accepted beats land on edges 5..14. The reference stalls after 10 beats, its s_axis_tready falls right after edge 14 at 135000 ps. The injected design stalls after 9 beats, at edge 13, 125000 ps. Once the sink opens at cycle 20 both drain all 12 words in the same order, so m_axis_tdata output sequence is identical.",
+  "timescale": "1ps",
+  "first_divergence_time": 125000,
+  "first_divergence_signal_includes": ["tb_axis_fifo.dut.s_axis_tready", "tb_axis_fifo.dut.full"],
+  "s_axis_beats_before_first_ready_fall": {"expected": 10, "actual": 9},
+  "s_axis_beats_total": {"expected": 12, "actual": 12},
+  "m_axis_beats_total": {"expected": 12, "actual": 12},
+  "output_sequence_identical": true
+}

@@ -1,0 +1,14 @@
+{
+  "id": "a-222",
+  "version": 1,
+  "status": "blocked",
+  "input_manifest": "../../catalog.json#/fixture/inputs",
+  "expected": ["可编辑PRD或技术文档", "需求来源索引", "待确认事项", "可观察验收条件"],
+  "acceptance": "../../references/acceptance.md",
+  "authorization_source": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/sc-idea-to-spec/provenance.md:7-11",
+  "run_id": null,
+  "run_enabled": false,
+  "show_enabled": false,
+  "missing": ["Familiar 运行与实际产出", "第二套材料授权与真实泛化验收", "同版本连续运行录像及公开许可"],
+  "note": "Source references only. No generated substitutes or historical outputs included."
+}

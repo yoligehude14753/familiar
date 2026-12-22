@@ -1,0 +1,65 @@
+{
+  "status": "ok",
+  "video": "rehearsal.mp4",
+  "frames": 108,
+  "fps": 24,
+  "checks": {
+    "has_video_and_audio": true,
+    "frame_count": true,
+    "no_dropped_or_repeated_frames": true,
+    "camera_per_frame_matches_edit": true,
+    "prop_visible_every_frame": true,
+    "prop_moves_continuously": true,
+    "prop_continuous_across_cuts": true,
+    "audio_length_matches_video": true,
+    "every_sound_at_its_time": true,
+    "no_extra_sounds": true,
+    "picture_and_sound_in_sync": true
+  },
+  "detail": {
+    "frame_gaps": [],
+    "cuts_seen": [],
+    "max_prop_step_m": 0.085,
+    "prop_step_at_cuts_m": [],
+    "visual_events_s": {
+      "contact": 2.0,
+      "placed": 3.25
+    },
+    "audio_onsets_s": [
+      1.0,
+      2.0,
+      2.5,
+      3.25
+    ],
+    "sounds": [
+      {
+        "kind": "voice",
+        "t": 1.0,
+        "heard": 1.0,
+        "offset_ms": 0.0
+      },
+      {
+        "kind": "contact",
+        "t": 2.0,
+        "heard": 2.0,
+        "offset_ms": 0.0
+      },
+      {
+        "kind": "voice",
+        "t": 2.5,
+        "heard": 2.5,
+        "offset_ms": 0.0
+      },
+      {
+        "kind": "thud",
+        "t": 3.25,
+        "heard": 3.25,
+        "offset_ms": 0.0
+      }
+    ],
+    "av_offset_ms": {
+      "contact": 0.0,
+      "placed": 0.0
+    }
+  }
+}

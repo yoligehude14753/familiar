@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 版本跟上（docs/design/ota-sync.md）：新版本下好时的系统通知、用流量时等 Wi-Fi、版本落后的提示 -->
+<resources>
+    <string name="ch_update">新版本</string>
+    <string name="ch_update_desc">新版本下好、等你点安装时提醒一次</string>
+    <string name="ota_notif_title">新版本准备好了</string>
+    <string name="ota_notif_body_fmt">我已经把 %1$s 下好了，点一下就能安装。</string>
+    <string name="update_download_now">现在下载</string>
+    <string name="update_behind_fmt">这台手机还不是最新版，最新是 %1$s。</string>
+    <string name="update_wait_wifi_fmt">这台手机还不是最新版，最新是 %1$s，安装包约 %2$s。连上 Wi-Fi 我会在后台下好，也可以现在用流量下。</string>
+    <string name="update_wait_wifi_nosize_fmt">这台手机还不是最新版，最新是 %1$s。连上 Wi-Fi 我会在后台下好，也可以现在用流量下。</string>
+    <string name="dev_behind">不是最新版</string>
+    <string name="dev_behind_latest_fmt">不是最新版（最新是 %1$s）</string>
+    <string name="ota_rejected_title">没装成：系统没让装</string>
+    <string name="ota_rejected_body">这台手机的系统拒绝了这次安装，新版本已经下好。可以再试一次，或者用浏览器下载安装包，下好后点开安装，聊天记录和授权都会保留。</string>
+    <string name="ota_open_browser">用浏览器下载安装包</string>
+    <string name="ota_view_hint">点「安装更新」没出安装确认页的话，可以用浏览器下载安装包，下好后点开安装。</string>
+    <string name="ota_rejected_ok">知道了</string>
+    <string name="ota_retry">再试一次</string>
+    <string name="ota_cancelled">没装成：你取消了安装。想装的时候，再点「安装更新」就行。</string>
+    <string name="ota_link_copied">打不开浏览器，下载地址已复制，粘到浏览器里就能下。</string>
+</resources>

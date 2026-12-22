@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- browser-ui（specs/browser-ui.md §3）：浏览器任务卡、列表页、查看器、运行中横幅 -->
+<resources>
+    <string name="browser_lang" translatable="false">zh</string>
+    <string name="br_kind">浏览器</string>
+    <string name="br_stop">停止任务</string>
+    <string name="br_open">打开浏览器</string>
+    <string name="br_take_over">我来操作</string>
+    <string name="br_hand_back">交还给 Familiar</string>
+    <string name="br_close">关闭浏览器</string>
+    <string name="br_new">新浏览器</string>
+    <string name="br_st_queued">排队中</string>
+    <string name="br_st_starting">正在启动</string>
+    <string name="br_st_working">进行中</string>
+    <string name="br_st_waiting">等你处理</string>
+    <string name="br_st_paused">已暂停</string>
+    <string name="br_st_completed">已完成</string>
+    <string name="br_st_failed">失败</string>
+    <string name="br_st_preparing">正在准备</string>
+    <string name="br_st_stopped">已停止</string>
+    <string name="br_getting_ready">正在准备…</string>
+    <string name="br_controlling">你在控制，Familiar 已暂停</string>
+    <string name="br_takeover_ok">你在控制这个浏览器</string>
+    <string name="br_release_fail">没能交还控制权</string>
+    <string name="br_conflict">别处正在控制这个浏览器</string>
+    <string name="br_lost">控制时间已到，已交还给 Familiar</string>
+    <string name="br_stopped_ok">已停止任务</string>
+    <string name="br_error">没能完成，请稍后再试</string>
+    <string name="br_unavailable_cause">（%1$s）</string>
+    <string name="br_connecting">正在连接…</string>
+    <string name="br_reconnecting">正在重新连接…</string>
+    <string name="br_disconnected">连接已断开</string>
+    <string name="br_reconnect">重新连接</string>
+    <string name="br_no_live">暂时看不到实时画面，先显示截图</string>
+    <string name="br_shot_only">实时画面没连上，现在只能看截图、不能操作</string>
+    <string name="br_slow">实时画面还没传过来，先显示截图…</string>
+    <string name="br_no_frame">实时画面一直没传过来，可能是网络太慢</string>
+    <string name="br_empty_title">现在没有在用的浏览器。</string>
+    <string name="br_empty_body">我用浏览器替你办事时，会显示在这里。</string>
+    <string name="br_banner_one">浏览器 · %1$s</string>
+    <string name="br_banner_need">浏览器需要你处理</string>
+    <string name="br_banner_many">%1$d 个浏览器任务进行中</string>
+    <string name="br_keyboard">键盘</string>
+    <string name="br_more">更多</string>
+    <string name="br_remove">从列表移除</string>
+    <string name="br_gone">这个浏览器已经关闭</string>
+    <string name="br_ended">任务已结束，这是最后的画面</string>
+    <string name="br_builtin">内置</string>
+    <string name="br_file_waiting">网页在等你选文件</string>
+    <string name="br_choose_file">选择文件</string>
+    <string name="br_clip_paste">粘贴到云端</string>
+    <string name="br_clip_copy">复制到本机</string>
+    <string name="br_clip_copied">已复制到本机</string>
+    <string name="br_clip_empty">本机剪贴板是空的</string>
+    <string name="br_clip_pasted">已粘贴到云端</string>
+    <string name="br_clip_paste_fail">没能粘贴到云端</string>
+    <string name="br_clip_copy_empty">云端剪贴板是空的</string>
+    <string name="br_clip_copy_fail">没能从云端复制</string>
+    <string name="br_dl_label">已下载：</string>
+    <string name="br_dl_saved_fmt">已保存到「下载」：%s</string>
+    <string name="br_dl_failed">下载失败</string>
+    <string name="br_new_tab">新标签页</string>
+    <string name="br_close_tab">关闭标签页</string>
+</resources>

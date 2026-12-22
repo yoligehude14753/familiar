@@ -1,0 +1,103 @@
+{
+  "schema_version": 1,
+  "entry": {
+    "id": "scene-local-052",
+    "version": "1.0.0",
+    "name": "上下文图回放验证台",
+    "summary": "压缩一致性和严格复测结果",
+    "market_category": "知识工作",
+    "tags": [
+      "上下文图",
+      "回放一致性",
+      "因果保留"
+    ],
+    "icon": "git-branch",
+    "skill_ref": "context_graph_replay_check",
+    "source": [
+      {
+        "url": "https://en.wikipedia.org/wiki/Dust_Bowl",
+        "license": "CC BY-SA 4.0"
+      }
+    ],
+    "publish_state": "published"
+  },
+  "prerequisites": [
+    {
+      "id": "context_graph",
+      "type": "material",
+      "required": true,
+      "description": "原文段落（sources）及带精确引用的原始上下文图（facts、edges）",
+      "accepts": [
+        ".json"
+      ],
+      "setup": "上传按 references/work-contract.md 标注的原文与原始图 JSON"
+    },
+    {
+      "id": "retention_requirements",
+      "type": "material",
+      "required": true,
+      "description": "在压缩前独立冻结的必须保留事实与因果边 ID",
+      "accepts": [
+        ".json"
+      ],
+      "setup": "上传独立保留判据 JSON"
+    },
+    {
+      "id": "python",
+      "type": "runtime",
+      "required": true,
+      "description": "Python 3.10+ 标准库",
+      "command": "python3",
+      "setup": "配置 Python 运行环境"
+    }
+  ],
+  "fixture": {
+    "id": "wiki-dust-bowl-causes",
+    "version": "1",
+    "prompt": "附件 dust-bowl-context-graph.json 是维基百科 Dust Bowl 条目 4 个原文段落（sources）及其原始上下文图（original：12 条事实、5 条因果边，均带原文精确引用）；retention-requirements.json 是压缩前独立冻结的必须保留因果边。请：1) 自己把原始图压缩成回放图 replay：同一 checkpoint，删去你认为可省的事实和边，但保留下来的记录必须与原始记录逐字段完全相同（不得改写引用或文字），回放图体积尽量小。2) 按技能包 references/work-contract.md 组装检查输入（schema_version、sources、original、replay、requirements 只取 facts 和 edges 两个 ID 列表），保存为 replay-input.json，用技能包 scripts/check_replay.py --input 运行检查，报告保存为 replay-report.json。3) 再做一次严格复测：从你的回放图删去一条必须保留的因果边，存为 replay-input-dropped.json，同样运行检查，报告存为 replay-report-dropped.json，确认检查器返回失败。把这 4 个文件都保存为产物，并说明一致性结果、保留分母与体积变化。",
+    "files": [
+      {
+        "path": "fixtures/dust-bowl-context-graph.json",
+        "prerequisite_id": "context_graph",
+        "source": "https://en.wikipedia.org/wiki/Dust_Bowl 修订 1382150609（2026-10-26）第 6/8/10/13 段原文；事实与因果边由目录维护者按原句标注，字符偏移由脚本计算",
+        "license": "CC BY-SA 4.0（维基百科文本，署名并以相同方式共享）",
+        "public": true
+      },
+      {
+        "path": "fixtures/retention-requirements.json",
+        "prerequisite_id": "retention_requirements",
+        "source": "目录维护者依条目导言所述成因，在任何回放图生成前冻结的 4 条主因果边",
+        "license": "CC BY-SA 4.0（衍生标注）",
+        "public": true
+      }
+    ],
+    "expected": [
+      "回放图通过检查：consistency.passed=true，retention edges required=4 present=4，facts required=7 present=7（关键边端点自动纳入）",
+      "回放图 replay_bytes 小于 original_bytes，reduction_fraction 单独报告，不参与一致性",
+      "删除一条必需边的复测报告 consistency.passed=false 且含 missing_required_edge"
+    ],
+    "acceptance": "两份报告必须由 check_replay.py 对本次 agent 自己构造的回放图计算得出；input 中 sources/original/requirements 与附件一致；回放保留记录与原始记录逐字段相等；删边复测必须失败。",
+    "restrictions": [
+      "只使用附件材料，不联网",
+      "不得修改原文、原始图或保留判据",
+      "不得改写保留记录来通过检查"
+    ],
+    "estimated_seconds": 240,
+    "cost_note": "调用一次对话模型，本机运行标准库脚本"
+  },
+  "media": {
+    "gif": "media/demo.gif",
+    "poster": "media/poster.png",
+    "source_video": "media/demo.mp4",
+    "run_id": "insrun_77f363678726",
+    "recorded_at": "2026-11-04T04:06:11+00:00",
+    "recording_kind": "actual_run",
+    "public": true
+  },
+  "evidence": {
+    "run_id": "insrun_77f363678726",
+    "verified": true,
+    "license_verified": true,
+    "acceptance_result": "独立核对：replay-input 的 sources/original/requirements 与附件逐字节一致；agent 回放图保留 7 事实 4 边且均与原始记录相等；check_replay.py 独立重算与产物报告完全相同：passed=true，facts 7/7，edges 4/4，original_bytes=11191，replay_bytes=4142，reduction 0.630；删去 e_grass_loss_to_storms 的复测 exit=1，passed=false，missing_required_edge，edges 3/4，reduction 0.666 但仍判失败"
+  }
+}

@@ -1,0 +1,64 @@
+/* 主聊天中的主动发现卡和已处理记录。
+   由 ProactiveCard.tsx 引入。颜色和字号沿用全局主题。
+   CardFrame 的菜单只占第一行，正文与按钮使用完整内容宽度。 */
+.msg.assistant .bubble.card-host:has(> .pw-card) { background: transparent; }
+.card-slot .card-host > .pcard.pw-card, .pcard.pw-card {
+  min-width: 0; gap: 8px; padding: var(--pw-padding-block, 12px) 12px;
+  background: var(--chat-panel, var(--fill-primary)); border: 1px solid var(--chat-line, var(--fill-divider));
+  border-radius: var(--r-16); corner-shape: round; overflow-wrap: anywhere;
+}
+.card-frame.has-dots .pcard.pw-card { padding-inline-end: 12px; }
+.pcard.pw-card:has(> .pw-done-wrap) { --pw-padding-block: 6px; }
+.card-frame:has(> .card-host > .pw-card) > .card-dots { top: 6px; right: 6px; }
+.card-frame.has-dots .pw-card > .pc-head,
+.card-frame.has-dots .pw-card > .pw-body > :first-child,
+.card-frame.has-dots .pw-card > .pw-done-wrap > .pw-done { padding-inline-end: 40px; }
+.pw-card .pc-head { gap: 8px; align-items: center; }
+.pw-card .pc-icon { width: 20px; height: 20px; color: var(--text-link); background: none; }
+.pw-card .pw-body { gap: 6px; }
+.pw-card .pw-heading, .pw-card .pw-done-toggle > .grow {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px;
+}
+.card-frame.has-dots .pw-card > .pw-body > .pw-heading { min-height: 32px; align-content: center; }
+.pw-card .pw-done-toggle .pc-extra { margin: 0; }
+.pw-card .pw-heading > *, .pw-card .pw-done-toggle .grow > * { min-width: 0; max-width: 100%; }
+.pw-card .pw-topic, .pw-card .pc-title, .pw-card .pc-item-title {
+  margin: 0; font: var(--type-card-title); color: var(--text-primary);
+}
+.pw-card .pw-topic-open { display: flex; align-items: center; gap: 8px; min-height: 24px; white-space: normal; }
+.pw-card .pw-topic-open > span { min-width: 0; }
+.pw-card .pw-topic-open .ico { color: var(--text-link); }
+.pw-card .pw-lines { gap: 6px; }
+.pw-card .pw-line { font: var(--type-list); font-weight: 400; line-height: 1.57; }
+.pw-card .pw-summary { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.pw-card .pw-source, .pw-card .pw-more, .pw-card .pw-actions .ghost { color: var(--text-secondary); }
+/* 来源行（ProactiveCard 展开后的「来源：…」）：整行可选中复制，长 URL 在原处换行不撑破卡片 */
+.pw-card .pw-src { display: block; min-width: 0; max-width: 100%; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.pw-card .pw-src-tag { color: var(--text-tertiary); }
+.pw-card .pw-src-a { color: var(--text-link); text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.pw-card .pw-src-a:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: 4px; }
+.pw-card .pw-error { color: var(--text-destructive); }
+.pw-card .pw-actions { gap: 4px 8px; margin: 0; }
+.pw-card .pw-actions:empty { display: none; }
+.pw-card .pw-actions .btn {
+  border: 1px solid transparent; border-radius: var(--r-12);
+  min-width: 0; min-height: 36px; height: auto; max-width: 100%; padding: 6px 12px;
+  white-space: normal; overflow-wrap: anywhere;
+}
+.pw-card .pw-actions .pw-primary { background: var(--accent-bg); color: var(--text-link); }
+.pw-card .pw-more {
+  display: inline-flex; align-items: center; gap: 4px; min-height: 36px;
+  margin-inline-start: auto; font: var(--type-caption);
+}
+.pw-card .pw-more[aria-expanded=true] .ico { transform: rotate(180deg); }
+.pw-card .pw-done { flex-wrap: wrap; gap: 4px 12px; }
+.pw-card .pw-done-toggle { flex: 1 1 max-content; min-height: 40px; overflow-wrap: anywhere; }
+.pw-card .pw-done .link-btn { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+@media (hover: hover) {
+  .pw-card .pw-actions .pw-primary:enabled:hover { background: var(--fill-pressed); }
+  .pw-card .pw-topic-open:enabled:hover, .pw-card .pw-more:hover { color: var(--text-link); }
+}
+@media (max-width: 760px), (pointer: coarse) {
+  .pw-card .pw-actions .btn, .pw-card .pw-more, .pw-card .pw-done .link-btn,
+  .pw-card .pw-done-toggle, .pw-card .pw-topic-open { min-height: 44px; min-width: 44px; }
+}

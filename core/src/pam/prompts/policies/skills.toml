@@ -1,0 +1,29 @@
+# skills 领域参数（B:relationships-skills）。代码只经 pam.design.policy("skills").get(键, 默认值) 读；
+# heyi 上 ~/.pam/design/policies/skills.toml 只写要改的键。说明见 docs/design/skills.md。
+
+[prompt_list]
+budget_chars = 2400         # 常驻 skill 列表的字符预算（R-SK-10，参照 Cursor 2% / grok-build 1% 上下文，自定）
+description_chars = 120     # 每条短描述最多放多少字符
+catalog_chars = 0           # 列表后面「灵感库里还没装的」那一行（名称+catalog_id）最多多少字符；0 = 不列（默认，2026-11-12：每轮常驻的内容收短，
+                            # 没装的做法由 skill_search 的 catalog 带出来）；灵感库关着也不列
+# 超预算时：先保名字和路径，再用剩下的预算放描述；连名字都放不下时只列前几条并提示用 skill_search
+
+[search]
+default_top_k = 5           # skill_search 默认返回几条（R-SK-12，OpenClaw 默认 5）
+max_top_k = 20              # 上限（OpenClaw 最多 20）
+catalog_top_k = 3           # 灵感库开着时另带几个还没装的候选（installed=false）；0 = 不带
+
+[install]
+max_per_turn = 2            # skill_install 一轮最多新装几个（参照 Auto Skill Hunter --max-install 默认 2，少量装、用过再留）
+
+[seeds]
+auto_upgrade = true         # 自带 skill 按种子哈希自动升级（R-SK-05）；false = 只补缺，不升级
+
+[authoring]
+max_skill_bytes = 40000     # SKILL.md 上限（R-SK-19，OpenClaw maxSkillBytes 40000）
+description_max_chars = 160 # skill.yaml 的 description 上限（R-SK-19，OpenClaw 约 160 字节，中文按字符算）
+
+[audit]
+evidence_chars = 12000      # 给审计看的运行证据 JSON 截断长度
+subagent_tail_messages = 6  # 失败子 agent 附最后几条消息（R-SK-17）
+tail_chars = 400            # 每条截断

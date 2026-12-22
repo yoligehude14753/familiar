@@ -1,0 +1,12 @@
+01	zh:list	298:4168
+02	zh:search	298:4230
+03	zh:nomatch	298:4271
+04	zh:loading	298:4305
+05	zh:failed	298:4335
+06	zh:empty	298:4360
+07	zh:detail:mail	298:4383
+08	zh:detail:cal	298:4420
+09	zh:detail:drive	298:4459
+10	en:list	298:4495
+11	en:detail:mail	298:4556
+12	en:detail:drive	298:4592

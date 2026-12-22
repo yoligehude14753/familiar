@@ -1,0 +1,97 @@
+{
+ "pairs": [
+  {
+   "name": "数据源状态",
+   "core": "core/src/pam/ingest/__init__.py:STATES",
+   "web": {
+    "file": "web/src/lib/sources.ts",
+    "alias": "SourceState"
+   }
+  },
+  {
+   "name": "连接器检查状态",
+   "core": "core/src/pam/tools/connectors/connectors.py:CHECK_STATUSES",
+   "web": {
+    "file": "web/src/lib/types.ts",
+    "in": "Connector",
+    "prop": "status"
+   },
+   "extra_client": [
+    "unconfirmed"
+   ]
+  },
+  {
+   "name": "系统权限状态",
+   "core": "core/src/pam/entry/nodes_rpc.py:PERMISSION_STATES",
+   "web": {
+    "file": "web/src/lib/bridge.ts",
+    "alias": "SysState"
+   },
+   "extra_client": [
+    "unknown"
+   ],
+   "extra_core": [
+    "not_running"
+   ]
+  },
+  {
+   "name": "主动出口卡状态",
+   "core": "core/src/pam/initiative/proactive_exits.py:STATUSES",
+   "web": {
+    "file": "web/src/lib/discovery.ts",
+    "in": "ExitItem",
+    "prop": "status"
+   }
+  },
+  {
+   "name": "主动卡出口",
+   "core": "core/src/pam/initiative/proactive_exits.py:EXITS",
+   "web": {
+    "file": "web/src/lib/discovery.ts",
+    "alias": "Exit"
+   },
+   "extra_core": [
+    "notice"
+   ]
+  },
+  {
+   "name": "主动卡按钮动作",
+   "core": "core/src/pam/initiative/proactive_exits.py:ACTIONS",
+   "web": {
+    "file": "web/src/lib/discovery.ts",
+    "alias": "ButtonAction"
+   }
+  },
+  {
+   "name": "主动卡确认后进度",
+   "core": "core/src/pam/initiative/proactive_exits.py:RUN_LABEL",
+   "web": {
+    "file": "web/src/lib/discovery.ts",
+    "in": "ExitItem",
+    "prop": "state"
+   }
+  },
+  {
+   "name": "手机卡统一状态词",
+   "core": "core/src/pam/phone/phone_card.py:TASK_STATE",
+   "values": true,
+   "web": {
+    "file": "web/src/lib/phoneCard.ts",
+    "alias": "PhoneTaskState"
+   },
+   "extra_client": [
+    "paused",
+    "failed",
+    "cancelled"
+   ]
+  },
+  {
+   "name": "手机卡没做成的结局",
+   "core": "core/src/pam/phone/phone_card.py:OUTCOME_KINDS",
+   "web": {
+    "file": "web/src/lib/phoneCard.ts",
+    "alias": "PhoneOutcomeKind"
+   }
+  }
+ ]
+}

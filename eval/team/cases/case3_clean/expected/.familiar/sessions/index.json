@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "project_id": "prj_case3c",
+  "sessions": [
+    {
+      "id": "sess_case3_01",
+      "it_id": "it_0001",
+      "visibility": "team",
+      "summary": "初稿撰写",
+      "bytes": 841
+    },
+    {
+      "id": "sess_case3_02",
+      "it_id": "it_0002",
+      "visibility": "team",
+      "summary": "润色第二章",
+      "bytes": 813
+    },
+    {
+      "id": "sess_case3_03",
+      "it_id": "it_0003",
+      "visibility": "team",
+      "summary": "统稿与术语统一",
+      "bytes": 810
+    }
+  ]
+}

@@ -1,0 +1,36 @@
+{
+  "id": "scene-local-035",
+  "reviewed_at": "2026-11-04",
+  "reviewer": "independent_static_review",
+  "verdict": "blocked",
+  "findings": [],
+  "checks": [
+    {
+      "exact_command_record": "~/Documents/personal-ai-muse/.claude/worktrees/charming-rosalind-b02b2c/core/catalog/inspiration/b-394/references/independent-review.json#/checks/0/command",
+      "scope": "The exact combined command is preserved once at that JSON pointer and covers all three assigned IDs.",
+      "result": "exit 0; Skills.validate returned no errors for all three assigned packages; each contained exactly 10 files; blocked/disabled/null states were consistent; all recorded source files existed and hashes matched."
+    },
+    {
+      "command": "Compared references/sources.json frozen phase1-skill-contracts.json digest with the actual frozen contract file.",
+      "result": "Matched sha256 2d5af3f46ec8268297344d5eff55e21f9501965c47bfe0c01854d33ddf1f6478."
+    }
+  ],
+  "review": {
+    "contract_and_scope": "Matches frozen ID, name, one-job requirement and staged workflow. Documents task/product/run evidence, native-versus-adapter boundaries, media/engineering inspection, stage status and denominator calculations. No duplicate execution framework is introduced.",
+    "validator_boundary": "Skills.validate checks descriptor and Markdown format, not video product behavior, business acceptance, integration or generalization. Its pass is not presented as those results.",
+    "catalog_truthfulness": "Catalog states publish_state=blocked, registration=not_integrated, selected fixtures empty, candidate permission unknown, Run disabled, GIF/recording null, Show disabled and Familiar run_id null. No Familiar acceptance, generalization or displayable media is claimed.",
+    "genericity": "Historical build_strict_audit.py is explicitly identified as a report assembler with fixed product paths/classification and is not run or copied. The new method directs classification from evidence, does not ship a product-name answer table or scoring script, and identifies historical report/media as non-fixture evidence.",
+    "permission_and_fixture": "Historical report/script permissions and rights for source media, logs, model outputs and public redistribution remain unknown. Demo manifest has no inputs or oracle; asset manifest is empty and blocked. No public fixture or media right is implied.",
+    "business_and_generalization": "Not run. The required two licensed task records, native execution traces, media/projects and independent criteria are absent. No fake records, media or output were created."
+  },
+  "unverified": [
+    "Two licensed real task records with native run traces and accessible media/project artifacts",
+    "Independent stage criteria and repeatability/generalization on a second product or input",
+    "Rights to process and publicly redistribute reports, scripts, logs, media, sound, model outputs and product marks",
+    "Familiar registration, actual execution/readback and demo Run acceptance",
+    "Same-version continuous recording and public Show rights"
+  ],
+  "common_json_reference_check": "~/Documents/personal-ai-muse/.claude/worktrees/charming-rosalind-b02b2c/core/catalog/inspiration/scene-local-019/references/independent-review.json#/checks/1",
+  "source_inspection": "Independently read STRICT_END_TO_END_PRODUCT_AUDIT.md:1-105 and build_strict_audit.py:1-170. Fixed CLASSIFICATION table at lines 50-58 and default classification at line 146 confirm this is not a general scorer. Candidate strict_manifest.json and media_qc.json paths exist but were not imported as current fixtures or scored results. Scoped root license filename search returned no matches.",
+  "corrections": []
+}

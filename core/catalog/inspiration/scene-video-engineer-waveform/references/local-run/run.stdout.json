@@ -1,0 +1,72 @@
+{
+  "status": "different",
+  "timescale": "1ps",
+  "end_time": 455000,
+  "clock": "tb_axis_fifo.dut.clk",
+  "clock_period": 10000,
+  "compared_signals": 93,
+  "only_in_actual": [],
+  "only_in_expected": [],
+  "first_divergence_time": 125000,
+  "first_divergence_cycle": 13,
+  "first_divergence_signals": [
+    "tb_axis_fifo.dut.full",
+    "tb_axis_fifo.dut.s_axis_tready"
+  ],
+  "handshakes": [
+    {
+      "valid": "tb_axis_fifo.dut.s_axis_tvalid",
+      "ready": "tb_axis_fifo.dut.s_axis_tready",
+      "actual": {
+        "total": 12,
+        "before_first_ready_fall": 9,
+        "first_ready_fall_time": 125000
+      },
+      "expected": {
+        "total": 12,
+        "before_first_ready_fall": 10,
+        "first_ready_fall_time": 135000
+      }
+    },
+    {
+      "valid": "tb_axis_fifo.dut.m_axis_tvalid",
+      "ready": "tb_axis_fifo.dut.m_axis_tready",
+      "actual": {
+        "total": 12,
+        "before_first_ready_fall": null,
+        "first_ready_fall_time": null
+      },
+      "expected": {
+        "total": 12,
+        "before_first_ready_fall": null,
+        "first_ready_fall_time": null
+      }
+    }
+  ],
+  "unknown_policy": "x and z are compared as literal states",
+  "input_sha256": {
+    "actual": "6f5077876688343c675b62bb8080e2897ee441f0c96ef04819d11dc9406c55db",
+    "expected": "e144167d4b9e43eb653fbf451adb9c3067d27a656c6f3337fb7088f3d920eae1"
+  },
+  "viewer_recheck_required": true,
+  "actual": "injected.vcd",
+  "expected": "reference.vcd",
+  "outputs_sha256": {
+    "injected.vcd": "6f5077876688343c675b62bb8080e2897ee441f0c96ef04819d11dc9406c55db",
+    "reference.vcd": "e144167d4b9e43eb653fbf451adb9c3067d27a656c6f3337fb7088f3d920eae1"
+  },
+  "acceptance": {
+    "passed": true,
+    "checks": {
+      "timescale": true,
+      "first_divergence_time": true,
+      "first_divergence_signals": true,
+      "s_axis_beats_before_first_ready_fall": true,
+      "s_axis_beats_total": true,
+      "m_axis_beats_total": true,
+      "output_sequence_identical": true
+    }
+  },
+  "operation": "waveform_diff_run",
+  "familiar_run": false
+}

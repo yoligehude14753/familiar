@@ -1,0 +1,15 @@
+ticker,period,kind,metric,value,unit,filing_date,disclosed_at,source_url
+ACME,FY2023,actual,revenue,125000000,USD,2024-02-15,2024-02-15,https://example.com/sec/acme-10k-fy2023
+ACME,FY2023,actual,net_income,8750000,USD,2024-02-15,2024-02-15,https://example.com/sec/acme-10k-fy2023
+ACME,FY2023,actual,total_assets,95000000,USD,2024-02-15,2024-02-15,https://example.com/sec/acme-10k-fy2023
+ACME,FY2023,actual,total_liabilities,42000000,USD,2024-02-15,2024-02-15,https://example.com/sec/acme-10k-fy2023
+ACME,FY2023,actual,operating_cashflow,12500000,USD,2024-02-15,2024-02-15,https://example.com/sec/acme-10k-fy2023
+ACME,FY2022,actual,revenue,110000000,USD,2023-02-20,2023-02-20,https://example.com/sec/acme-10k-fy2022
+ACME,FY2022,actual,net_income,6600000,USD,2023-02-20,2023-02-20,https://example.com/sec/acme-10k-fy2022
+ACME,FY2022,actual,total_assets,88000000,USD,2023-02-20,2023-02-20,https://example.com/sec/acme-10k-fy2022
+ACME,FY2022,actual,total_liabilities,39000000,USD,2023-02-20,2023-02-20,https://example.com/sec/acme-10k-fy2022
+ACME,FY2022,actual,operating_cashflow,9500000,USD,2023-02-20,2023-02-20,https://example.com/sec/acme-10k-fy2022
+ACME,FY2024,estimate,revenue,138000000,USD,2024-03-01,2024-03-01,https://example.com/analyst/acme-consensus-2024q1
+ACME,FY2024,estimate,net_income,11000000,USD,2024-03-01,2024-03-01,https://example.com/analyst/acme-consensus-2024q1
+ACME,FY2025,assumption,revenue,152000000,USD,2024-03-15,2024-03-15,https://example.com/internal/acme-model-assumptions
+ACME,FY2025,assumption,net_income,13500000,USD,2024-03-15,2024-03-15,https://example.com/internal/acme-model-assumptions

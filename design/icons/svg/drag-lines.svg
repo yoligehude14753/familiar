@@ -1,0 +1,6 @@
+<!-- Familiar 自绘（同 Lucide 网格与描边规则）：手动排序的拖动手柄，三横线；和折叠行的 2×3 点阵（grip）分开 -->
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M6 8h12" />
+  <path d="M6 12h12" />
+  <path d="M6 16h12" />
+</svg>

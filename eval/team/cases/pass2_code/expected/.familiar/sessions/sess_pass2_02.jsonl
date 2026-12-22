@@ -1,0 +1,7 @@
+{"t": "meta", "session_id": "sess_pass2_02", "title": "补边界用例后暴露静默跳过", "kind": "main", "started_at": "2026-12-12T11:10:00+08:00", "ended_at": "2026-12-12T11:58:00+08:00", "visibility": "team", "owner": "mem_lisi", "model": {"id": "m_default", "profile": "default"}, "iteration": "it_0002"}
+{"t": "msg", "seq": 1, "role": "user", "at": "2026-12-12T11:10:00+08:00", "text": "线上有带 BOM 和全角空格的时间戳，补边界用例把问题暴露出来"}
+{"t": "tool", "seq": 2, "name": "file.read", "args": {"path": "src/normalize.py"}, "result_digest": "sha256:a1b2c3d4e5f60718", "ok": true, "at": "2026-12-12T11:14:00+08:00"}
+{"t": "tool", "seq": 3, "name": "file.write", "args": {"path": "tests/test_normalize.py"}, "result_digest": "sha256:d4e5f60718293a4b", "ok": true, "at": "2026-12-12T11:31:00+08:00"}
+{"t": "tool", "seq": 4, "name": "exec.run", "args": {"cmd": "pytest -q tests/test_normalize.py"}, "result_digest": "sha256:e5f60718293a4b5c", "ok": false, "at": "2026-12-12T11:47:00+08:00"}
+{"t": "msg", "seq": 5, "role": "assistant", "at": "2026-12-12T11:57:00+08:00", "text": "边界用例红了：v0.2 把解析失败吞成 None 静默跳过，坏行永远发现不了。"}
+{"t": "end", "reason": "turn_done", "tokens": {"in": 9600, "out": 2400}}

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 扫码加入：实时取景连续识别（JoinScan.kt / QrCamera.kt） -->
+    <string name="join_scan_auto">把二维码放进框里，会自动识别。轻点画面可对焦</string>
+    <string name="join_scan_slow">还没识别到？离近一点、让二维码占满框，或打开手电筒，也可以点「粘贴链接」</string>
+    <string name="join_scan_compute">这是算力链接：手机端不兑换，回电脑上打开它</string>
+    <string name="join_compute_on_computer">这是算力链接，要在电脑上打开才能用（手机端不兑换、不暂存）</string>
+    <string name="join_scan_foreign">这个二维码不是 Familiar 的加入码，请扫电脑「添加手机或电脑」页里的那个</string>
+    <string name="join_torch_on">打开手电筒</string>
+    <string name="join_torch_off">关闭手电筒</string>
+    <string name="join_cam_denied">没有相机权限，没法自动识别二维码。可以去系统设置里打开相机权限，或直接粘贴链接。</string>
+    <string name="join_open_settings">去设置打开</string>
+    <string name="join_rescan">重新扫码</string>
+    <string name="join_cam_failed">相机没能打开，可以重新扫码、拍照识别，或粘贴链接。</string>
+</resources>

@@ -1,0 +1,263 @@
+# Familiar iPhone app: archive and upload to TestFlight (internal testers only).
+#
+# Adapted from nanoMuse android/src/ios/fastlane/Fastfile (GPL-3.0-or-later,
+# https://github.com/nano-muse/nanoMuse); see THIRD_PARTY_NOTICES.md.
+#
+# Environment (GitHub secrets in .github/workflows/ios.yml):
+#   ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8 (base64 of the .p8), APPLE_TEAM_ID
+#   IOS_DIST_P12_BASE64, IOS_DIST_P12_PASSWORD  (Apple Distribution certificate + key)
+#   VERSION_NAME, BUILD_NUMBER                  (x.y.z and the build number, see ios.yml)
+#   DISPLAY_VERSION                             (full display version, e.g. 0.3.9.58; optional)
+# The App Store profile is fetched (or created) from the account with the API key.
+# Run from ios/ after `xcodegen generate`.
+
+require "base64"
+require "fileutils"
+require "securerandom"
+require "shellwords"
+require "tmpdir"
+
+default_platform(:ios)
+
+PROJECT = "Familiar.xcodeproj".freeze
+SCHEME = "Familiar".freeze
+BUNDLE_ID = "dev.yoli.pam.ios".freeze
+STD_TARGETS = {
+  "Familiar" => BUNDLE_ID,
+  "FamiliarWidgets" => "dev.yoli.pam.ios.widgets",
+  "FamiliarShare" => "dev.yoli.pam.ios.share"
+}.freeze
+CONTROL_BUNDLE_ID = "dev.yoli.pam.ios.control".freeze
+CONTROL_TUNNEL_ID = "dev.yoli.pam.ios.control.tunnel".freeze
+KEYCHAIN = "familiar-ci".freeze
+WWDR = %w[AppleWWDRCAG3 AppleWWDRCAG4 AppleWWDRCAG5 AppleWWDRCAG6].freeze
+
+platform :ios do
+  desc "Archive Familiar for the App Store and upload it to TestFlight (internal testers)"
+  lane :beta do
+    key_id = ENV.fetch("ASC_KEY_ID")
+    issuer_id = ENV.fetch("ASC_ISSUER_ID")
+    team_id = ENV.fetch("APPLE_TEAM_ID")
+    version_name = ENV.fetch("VERSION_NAME")
+    display_version = ENV.fetch("DISPLAY_VERSION", version_name)
+    build_number = ENV.fetch("BUILD_NUMBER")
+    scratch = Dir.mktmpdir("familiar-asc")
+
+    key_path = File.join(scratch, "AuthKey_#{key_id}.p8")
+    File.binwrite(key_path, Base64.decode64(ENV.fetch("ASC_KEY_P8")))
+    File.chmod(0o600, key_path)
+    api_key = app_store_connect_api_key(
+      key_id: key_id,
+      issuer_id: issuer_id,
+      key_filepath: key_path,
+      duration: 1200,
+      in_house: false
+    )
+
+    keychain_password = SecureRandom.hex(16)
+    keychain_path = File.expand_path("~/Library/Keychains/#{KEYCHAIN}-db")
+    create_keychain(
+      name: KEYCHAIN,
+      password: keychain_password,
+      default_keychain: true,
+      unlock: true,
+      timeout: 3600,
+      lock_when_sleeps: false,
+      add_to_search_list: true
+    )
+    WWDR.each do |name|
+      cer = File.join(scratch, "#{name}.cer")
+      sh("curl -fsSL https://www.apple.com/certificateauthority/#{name}.cer -o #{cer.shellescape} && " \
+         "security import #{cer.shellescape} -k #{keychain_path.shellescape} -T /usr/bin/codesign >/dev/null 2>&1 || true")
+    end
+    p12_path = File.join(scratch, "distribution.p12")
+    File.binwrite(p12_path, Base64.decode64(ENV.fetch("IOS_DIST_P12_BASE64")))
+    import_certificate(
+      certificate_path: p12_path,
+      certificate_password: ENV.fetch("IOS_DIST_P12_PASSWORD"),
+      keychain_name: KEYCHAIN,
+      keychain_password: keychain_password,
+      log_output: false
+    )
+    sh("security find-identity -v -p codesigning #{keychain_path.shellescape} | grep -c 'Apple Distribution' >/dev/null")
+
+    # App 和内嵌的两个扩展各一份 App Store 描述文件；App ID 和它们的能力（App Group、HealthKit）要先在开发者后台建好
+    profiles = {}
+    STD_TARGETS.each do |target, bundle_id|
+      get_provisioning_profile(
+        api_key: api_key,
+        app_identifier: bundle_id,
+        team_id: team_id,
+        platform: "ios",
+        output_path: scratch,
+        filename: "#{bundle_id}.mobileprovision"
+      )
+      profiles[bundle_id] = lane_context[SharedValues::SIGH_NAME]
+      update_code_signing_settings(
+        path: PROJECT,
+        use_automatic_signing: false,
+        targets: [target],
+        team_id: team_id,
+        code_sign_identity: "Apple Distribution",
+        profile_name: profiles[bundle_id],
+        bundle_identifier: bundle_id
+      )
+    end
+
+    build_app(
+      project: PROJECT,
+      scheme: SCHEME,
+      configuration: "Release",
+      destination: "generic/platform=iOS",
+      export_method: "app-store",
+      export_team_id: team_id,
+      export_options: {
+        signingStyle: "manual",
+        signingCertificate: "Apple Distribution",
+        teamID: team_id,
+        uploadSymbols: true,
+        provisioningProfiles: profiles
+      },
+      xcargs: [
+        "MARKETING_VERSION=#{version_name}",
+        "CURRENT_PROJECT_VERSION=#{build_number}",
+        "FAMILIAR_DISPLAY_VERSION=#{display_version}"
+      ].join(" "),
+      output_directory: "build",
+      output_name: "Familiar.ipa",
+      clean: false,
+      include_symbols: true,
+      include_bitcode: false
+    )
+
+    upload_to_testflight(
+      api_key: api_key,
+      ipa: "build/Familiar.ipa",
+      skip_waiting_for_build_processing: true,
+      distribute_external: false,
+      notify_external_testers: false
+    )
+  ensure
+    delete_keychain(name: KEYCHAIN) if File.exist?(File.expand_path("~/Library/Keychains/#{KEYCHAIN}-db"))
+    FileUtils.rm_rf(scratch) if scratch
+  end
+
+  # 操控版（FamiliarControl + FamiliarTunnel）：Apple Distribution 证书 + Ad Hoc 描述文件，只有描述文件里登记过的 iPhone 能装。
+  # 描述文件默认只读取不新建；新登记了设备要 CONTROL_REFRESH_PROFILES=1 重新生成（把所有登记过的设备放进去）。
+  # CONTROL_REGISTER_UDID / CONTROL_REGISTER_NAME：先把这台 iPhone 登记进开发者账号（ios-control.yml 手动运行时填）。
+  desc "Archive Familiar 操控版 (Ad Hoc) to build/FamiliarControl.ipa"
+  lane :control do
+    key_id = ENV.fetch("ASC_KEY_ID")
+    issuer_id = ENV.fetch("ASC_ISSUER_ID")
+    team_id = ENV.fetch("APPLE_TEAM_ID")
+    version_name = ENV.fetch("VERSION_NAME")
+    display_version = ENV.fetch("DISPLAY_VERSION", version_name)
+    build_number = ENV.fetch("BUILD_NUMBER")
+    refresh = ENV["CONTROL_REFRESH_PROFILES"] == "1"
+    scratch = Dir.mktmpdir("familiar-asc")
+
+    key_path = File.join(scratch, "AuthKey_#{key_id}.p8")
+    File.binwrite(key_path, Base64.decode64(ENV.fetch("ASC_KEY_P8")))
+    File.chmod(0o600, key_path)
+    api_key = app_store_connect_api_key(
+      key_id: key_id,
+      issuer_id: issuer_id,
+      key_filepath: key_path,
+      duration: 1200,
+      in_house: false
+    )
+
+    udid = ENV.fetch("CONTROL_REGISTER_UDID", "").strip
+    unless udid.empty?
+      register_devices(
+        api_key: api_key,
+        team_id: team_id,
+        platform: "ios",
+        devices: { ENV.fetch("CONTROL_REGISTER_NAME", "").strip.then { |n| n.empty? ? "iPhone #{udid[-6..]}" : n } => udid }
+      )
+      refresh = true
+    end
+
+    keychain_password = SecureRandom.hex(16)
+    keychain_path = File.expand_path("~/Library/Keychains/#{KEYCHAIN}-db")
+    create_keychain(
+      name: KEYCHAIN,
+      password: keychain_password,
+      default_keychain: true,
+      unlock: true,
+      timeout: 3600,
+      lock_when_sleeps: false,
+      add_to_search_list: true
+    )
+    WWDR.each do |name|
+      cer = File.join(scratch, "#{name}.cer")
+      sh("curl -fsSL https://www.apple.com/certificateauthority/#{name}.cer -o #{cer.shellescape} && " \
+         "security import #{cer.shellescape} -k #{keychain_path.shellescape} -T /usr/bin/codesign >/dev/null 2>&1 || true")
+    end
+    p12_path = File.join(scratch, "distribution.p12")
+    File.binwrite(p12_path, Base64.decode64(ENV.fetch("IOS_DIST_P12_BASE64")))
+    import_certificate(
+      certificate_path: p12_path,
+      certificate_password: ENV.fetch("IOS_DIST_P12_PASSWORD"),
+      keychain_name: KEYCHAIN,
+      keychain_password: keychain_password,
+      log_output: false
+    )
+    sh("security find-identity -v -p codesigning #{keychain_path.shellescape} | grep -c 'Apple Distribution' >/dev/null")
+
+    profiles = {}
+    { "FamiliarControl" => CONTROL_BUNDLE_ID, "FamiliarTunnel" => CONTROL_TUNNEL_ID }.each do |target, bundle_id|
+      get_provisioning_profile(
+        api_key: api_key,
+        app_identifier: bundle_id,
+        team_id: team_id,
+        platform: "ios",
+        adhoc: true,
+        readonly: !refresh,
+        force: refresh,
+        output_path: scratch,
+        filename: "#{bundle_id}.mobileprovision"
+      )
+      profiles[bundle_id] = lane_context[SharedValues::SIGH_NAME]
+      update_code_signing_settings(
+        path: PROJECT,
+        use_automatic_signing: false,
+        targets: [target],
+        team_id: team_id,
+        code_sign_identity: "Apple Distribution",
+        profile_name: profiles[bundle_id],
+        bundle_identifier: bundle_id
+      )
+    end
+
+    build_app(
+      project: PROJECT,
+      scheme: "FamiliarControl",
+      configuration: "Release",
+      destination: "generic/platform=iOS",
+      export_method: "ad-hoc",
+      export_team_id: team_id,
+      export_options: {
+        signingStyle: "manual",
+        signingCertificate: "Apple Distribution",
+        teamID: team_id,
+        compileBitcode: false,
+        thinning: "<none>",
+        provisioningProfiles: profiles
+      },
+      xcargs: [
+        "MARKETING_VERSION=#{version_name}",
+        "CURRENT_PROJECT_VERSION=#{build_number}",
+        "FAMILIAR_DISPLAY_VERSION=#{display_version}"
+      ].join(" "),
+      output_directory: "build",
+      output_name: "FamiliarControl.ipa",
+      clean: false,
+      include_symbols: false,
+      include_bitcode: false
+    )
+  ensure
+    delete_keychain(name: KEYCHAIN) if File.exist?(File.expand_path("~/Library/Keychains/#{KEYCHAIN}-db"))
+    FileUtils.rm_rf(scratch) if scratch
+  end
+end

@@ -1,0 +1,17 @@
+{
+  "skill_id": "a-100",
+  "version": "0.1.0-draft",
+  "status": "blocked",
+  "fixture": null,
+  "expected_output": ["分层学生题卷", "分离答案与解析", "已确认错因覆盖清单"],
+  "license_sources": "references/provenance.md",
+  "historical_assets_copied": false,
+  "familiar_run_id": null,
+  "media": null,
+  "blockers": [
+    "缺已确认错因和原作答的固定输入",
+    "历史照片系统字体的公开许可未决",
+    "缺第二套有许可材料及本次独立求解和教学难度复核",
+    "缺 Familiar 实跑与同版本连续录像"
+  ]
+}

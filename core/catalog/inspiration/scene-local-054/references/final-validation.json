@@ -1,0 +1,41 @@
+{
+  "id": "scene-local-054",
+  "checked_at": "2026-11-04T01:52:10.123890+00:00",
+  "schema_validation": {
+    "status": "passed",
+    "errors": [],
+    "validator": "pam.inspiration_catalog.Catalog.validate",
+    "validator_sha256": "2254b7df91cbe9deb2c6a1c70b2e72d9642000ec9a703757413edba2cd99c181"
+  },
+  "local_tests": {
+    "command": [
+      "/opt/homebrew/opt/python@3.14/bin/python3.14",
+      "-I",
+      "-B",
+      "-m",
+      "unittest",
+      "discover",
+      "-s",
+      "core/catalog/inspiration/scene-local-054/tests",
+      "-q"
+    ],
+    "passed": true,
+    "count": 24,
+    "exit_code": 0,
+    "output": "----------------------------------------------------------------------\nRan 24 tests in 0.177s\n\nOK\n"
+  },
+  "execution": {
+    "status": "blocked",
+    "run_id": null,
+    "fixture": null,
+    "media": null,
+    "reason": "历史 Yunwu 文档与 canary 材料的再分发权未核实；尚无获准固定视频节点输入及版本绑定的独立预期结果，本地评分入口未接入 Familiar 运行。 材料的正式许可及公开再分发范围尚未核实，缺获准公开的固定 fixture 与独立预期结果；本包尚未完成共享运行接入、同版本真实 Familiar run 验收及连续实录，因此无可发布 GIF。旧 catalog 仅保存在 references/catalog-development.json 供查阅开发来源与方法细节，不作为运行契约或运行证据。"
+  },
+  "publish_state": "blocked",
+  "file_sha256": {
+    "catalog.json": "4ea9053c3eaa20423d65eae1cfe16982067ea636cccebfbcedcbbae698795afb",
+    "scripts/compare_routes.py": "4a4b24c8177a2bebc1ffd034528c0bfb41b56e20dc8c35706409d7c14061a3d7",
+    "skill.yaml": "a1057687d037d69303c546db6800860c1041d95fb3a11016a0d2809ba508869f",
+    "tests/test_compare_routes.py": "7324ad21bc3e921fe75ae4455a891ea427048a471b931246b6b617a260077819"
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "videoUrl": "https://example.com/videos/output-arm1.mp4",
+  "durationSeconds": 12,
+  "resolution": {
+    "width": 1920,
+    "height": 1080
+  },
+  "format": "mp4"
+}

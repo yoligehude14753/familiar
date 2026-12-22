@@ -1,0 +1,8 @@
+{"t": "meta", "session_id": "sess_pass2_03", "title": "根因修复并增强断言", "kind": "main", "started_at": "2026-12-12T14:20:00+08:00", "ended_at": "2026-12-12T15:02:00+08:00", "visibility": "team", "owner": "mem_zhangsan", "model": {"id": "m_default", "profile": "default"}, "iteration": "it_0003"}
+{"t": "msg", "seq": 1, "role": "user", "at": "2026-12-12T14:20:00+08:00", "text": "把静默跳过改成显式报错，坏行要抛错并带行号；断言同步增强，不要改弱"}
+{"t": "tool", "seq": 2, "name": "file.read", "args": {"path": "src/normalize.py"}, "result_digest": "sha256:a1b2c3d4e5f60718", "ok": true, "at": "2026-12-12T14:24:00+08:00"}
+{"t": "tool", "seq": 3, "name": "file.write", "args": {"path": "src/normalize.py"}, "result_digest": "sha256:f60718293a4b5c6d", "ok": true, "at": "2026-12-12T14:41:00+08:00"}
+{"t": "tool", "seq": 4, "name": "file.write", "args": {"path": "tests/test_normalize.py"}, "result_digest": "sha256:0718293a4b5c6d7e", "ok": true, "at": "2026-12-12T14:50:00+08:00"}
+{"t": "tool", "seq": 5, "name": "exec.run", "args": {"cmd": "pytest -q tests/test_normalize.py"}, "result_digest": "sha256:18293a4b5c6d7e8f", "ok": true, "at": "2026-12-12T14:58:00+08:00"}
+{"t": "msg", "seq": 6, "role": "assistant", "at": "2026-12-12T15:01:00+08:00", "text": "已删掉吞异常的写法：解析失败一律抛 ValueError 并带行号；断言从 6 条增加到 11 条，含反向用例。"}
+{"t": "end", "reason": "turn_done", "tokens": {"in": 11200, "out": 3100}}

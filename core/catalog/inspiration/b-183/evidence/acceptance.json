@@ -1,0 +1,130 @@
+{
+  "id": "b-183",
+  "commands": [
+    {
+      "command": "python3 -I core/catalog/inspiration/b-183/scripts/run.py --help",
+      "exit_code": 0,
+      "stdout": "usage: run.py [-h] state {validate,report,set-status} ...\nValidate and append project task-state events. Run: python3 -I run.py STATE.json validate|report|set-status. Python 3.10+, standard library only.\npositional arguments:\n  state                 user-provided state JSON\n  {validate,report,set-status}\noptions:\n  -h, --help            show this help message and exit\n"
+    },
+    {
+      "command": "~/Documents/personal-ai-muse/core/.venv/bin/python -m unittest discover -s ~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/tests -p 'test_inspiration_productivity_b_183.py' -v",
+      "exit_code": 0,
+      "stdout": "test_business_material_and_license_blocks_are_explicit (test_inspiration_productivity_b_183.ProjectTrackerPackageContract.test_business_material_and_license_blocks_are_explicit) ... ok\ntest_skill_validation_and_graph_validator_exist (test_inspiration_productivity_b_183.ProjectTrackerPackageContract.test_skill_validation_and_graph_validator_exist) ... ok\ntest_task_dependencies_change_graph_and_cycles_are_rejected (test_inspiration_productivity_b_183.ProjectTrackerPackageContract.test_task_dependencies_change_graph_and_cycles_are_rejected) ... ok\n\n----------------------------------------------------------------------\nRan 3 tests in 1.150s\n\nOK\n"
+    }
+  ],
+  "outputs": [],
+  "familiar_receipt": {
+    "run_id": "insrun_b402de31b18f",
+    "status": "succeeded",
+    "artifacts": [
+      "会员积分小程序 v2 · 整理后的项目状态（project-state.json）",
+      "会员积分小程序 v2 · 进度报告（progress-report.md）"
+    ]
+  },
+  "passed_checks": [
+    "Core Skills.validate passed",
+    "metadata and Task Master license boundary tests passed",
+    "adapter import/loadability test passed",
+    "implementation includes dependency existence/cycle checks and hash-linked status events"
+  ],
+  "blockers": [
+    "No actual user-authorized project task file",
+    "No confirmed commercial integration rights for Task Master Commons-Clause",
+    "No Familiar run or actual demo recording"
+  ],
+  "unverified": [
+    "No project task graph execution",
+    "No status update against real project data",
+    "No Familiar model path",
+    "No downstream consumer validation of the generated report"
+  ],
+  "audit_rerun": {
+    "performed_at": "2026-11-04",
+    "skills_validate": "pass for b-192, m-calendar-extract, a-223 and b-183",
+    "input_sensitivity": "pass for dependency graph variation; cycle rejected; in-memory test vectors only, no fixture files",
+    "familiar_execution": "not_run",
+    "run_id": null,
+    "media": "missing",
+    "source_licenses": "BuildWithClaude MIT method reference; Task Master MIT WITH Commons-Clause commercial restriction remains unresolved; no Task Master dependency or code copied",
+    "business_materials": "no user-authorized task graph present"
+  },
+  "catalog_v1_migration": {
+    "contract": "proto/CONTRACT.md 内容包schema冻结v1（2026-11-04读取）",
+    "source_records": [
+      "references/source-review.json",
+      "references/work-contract.json",
+      "evidence/acceptance.json"
+    ],
+    "previous_publish_state": "blocked",
+    "previous_skill_ref": "core/catalog/inspiration/b-183",
+    "result_publish_state": "blocked",
+    "inspiration_run_id": null,
+    "inspiration_verified": false,
+    "media": null,
+    "fixture_selection": "null_no_trustworthy_frozen_task_fixture",
+    "public_policy": "仅REA上游MIT源码文件标public:true；可对外的本地素材未明确公开下载范围，保守标public:false。",
+    "duration_policy": "estimated_seconds=0为未估计标记，不声称实测零耗时。",
+    "acceptance_result": "3项既有测试及依赖变化/环拒绝通过；没有授权真实任务图、状态业务执行或 Familiar 运行。",
+    "legacy_catalog_metadata": {
+      "contract_ref": "references/work-contract.json"
+    },
+    "validation": {
+      "frozen_core_catalog_validate": [],
+      "skills_validate": "included in frozen validator; passed",
+      "frozen_display_name_match": true,
+      "top_level_keys": [
+        "schema_version",
+        "entry",
+        "prerequisites",
+        "fixture",
+        "media",
+        "evidence"
+      ],
+      "checked_packages": 20
+    }
+  },
+  "demo_run_2026_11_04": {
+    "materials": "新造：本机无任何 b-183 历史输入（source-review.json actual_input_files 为空，各 worktree 与 /tmp 均无 fixtures/examples），按需求自造去标识虚构数据 fixtures/demo/{project-brief.md,tasks.csv,status-feedback.md}，含重复导入、未知依赖、依赖环、缺负责人/日期、冲突反馈、未知任务",
+    "accept_self_test": {
+      "command": "python3 -I scripts/accept.py --outputs <dir>",
+      "hand_built_correct": "exit 0, 106/106",
+      "wrong_cases": {
+        "T05 conflict ignored": "exit 1",
+        "event history tampered": "exit 1",
+        "cycle edge kept": "exit 1",
+        "report missing": "exit 1"
+      }
+    },
+    "attempts": [
+      {
+        "command": "cd core && PW_MODULE=~/.npm/_npx/e41f203b7505f1fb/node_modules/playwright .venv/bin/python scripts/inspiration_demo_run.py b-183 --port 18927 --timeout 1200",
+        "run_id": "insrun_e26d4fb9cdaf",
+        "status": "failed",
+        "acceptance_exit": 1,
+        "seconds": 957,
+        "failure": "[FAIL] issue unknown_task covers T13：报告提到 T13，但状态文件 issues 未记 unknown_task。修 SKILL.md（反馈问题须在 set-status 前写入 issues、报告问题须在 issues 中有对应项）与 prompt，未放宽验收"
+      },
+      {
+        "command": "cd core && PW_MODULE=~/.npm/_npx/e41f203b7505f1fb/node_modules/playwright .venv/bin/python scripts/inspiration_demo_run.py b-183 --port 18927 --timeout 1200",
+        "run_id": "insrun_b402de31b18f",
+        "status": "succeeded",
+        "acceptance_exit": 0,
+        "seconds": 1795,
+        "model": "qwen3.8-flash-next-gyro-gyro-s",
+        "outputs": [
+          "会员积分小程序 v2 · 整理后的项目状态（project-state.json）",
+          "会员积分小程序 v2 · 进度报告（progress-report.md）"
+        ],
+        "media": {
+          "duration_s": 1026.0,
+          "gif_speed": 25.65
+        },
+        "acceptance_summary": "SUMMARY 106/106 checks passed"
+      }
+    ],
+    "catalog_validate": "[]",
+    "tests": "core/.venv/bin/python -m pytest -q tests/test_inspiration_productivity_b_183.py -> 4 passed",
+    "restrictions": "只读写本地工作区文件，未写入任何外部项目系统，未安装或调用 Task Master",
+    "pending_reason": null
+  }
+}

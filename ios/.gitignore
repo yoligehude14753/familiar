@@ -1,0 +1,15 @@
+Familiar.xcodeproj/
+Familiar/Info.plist
+build/
+fastlane/report.xml
+fastlane/README.md
+fastlane/test_output/
+*.ipa
+*.dSYM.zip
+*.mobileprovision
+*.p8
+*.p12
+FamiliarControl/Info.plist
+FamiliarTunnel/Info.plist
+FamiliarWidgets/Info.plist
+FamiliarShare/Info.plist

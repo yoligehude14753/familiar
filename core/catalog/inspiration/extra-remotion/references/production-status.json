@@ -1,0 +1,35 @@
+{
+  "package": {
+    "status": "ready",
+    "publish_state": "package_ready"
+  },
+  "execution": {
+    "status": "local_run_passed",
+    "actual_output": "references/local-run/running-2026.mp4 与 running-2026-dec-edit.mp4，由同一 Remotion 合成渲染，见 run.json",
+    "blockers": []
+  },
+  "generalization": {
+    "status": "partial",
+    "evidence": "同一合成通过 props 换 CSV 重渲，第一名从 10月 变为 12月",
+    "blockers": [
+      "只覆盖单列数值排行这一种模板"
+    ]
+  },
+  "familiar_run": {
+    "status": "verified",
+    "run_id": "insrun_f16172a3a162",
+    "run_record": "media/run.json",
+    "notes": [
+      "Familiar 运行机首次渲染需联网执行 npm ci，约 250MB",
+      "商用公司超过 3 人需要 Remotion 公司许可"
+    ]
+  },
+  "recording": {
+    "status": "actual_run",
+    "media": "media/demo.gif"
+  },
+  "known_deviations": [
+    "本地验证按轻量要求用 --scale=0.5 输出 540x960，--scale=1 为 1080x1920",
+    "Remotion 输出 yuvj420p，brief 写 yuv420p"
+  ]
+}

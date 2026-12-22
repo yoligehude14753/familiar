@@ -1,0 +1,18 @@
+{
+  "fixtures/process-policy.md": {
+    "source": "pam-wt-inspiration/inspiration/catalog/demos/cx-mermaid-flowchart/materials/流程制度说明.md（自制，青梧设计为虚构公司）",
+    "sha256": "273b1ae4659cfff7b1209d3cdc6d4e0773487c77311e7ccb0fe0b3dcb3f2f7dd",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)"
+  },
+  "fixtures/*.graph.json, fixtures/expected.json": {
+    "source": "本包依据 process-policy.md 手工逐行整理的审阅图与期望值",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)"
+  },
+  "scripts/vendor/mermaid-11.17.2.min.js.gz": {
+    "source": "pam-wt-inspiration/inspiration/catalog/demos/cx-mermaid-flowchart/materials/vendor/mermaid.min.js，原为 npm mermaid@11.17.2 dist/mermaid.min.js，gzip -9 -n 压缩",
+    "upstream": "https://www.npmjs.com/package/mermaid/v/11.17.2",
+    "original_sha256": "581ed7d74bd9048d0e3a91363927d72ef22942d7722546b27f7cc29e35390eb8",
+    "license": "MIT（scripts/vendor/mermaid-LICENSE.txt）"
+  },
+  "runtime": "Google Chrome 156.0.8078.80 位于 /Applications，headless 渲染，未安装任何包"
+}

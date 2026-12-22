@@ -1,0 +1,5 @@
+name: agent_long_task_bench
+title: Agent长任务试验台
+description: 导入多轮Agent真实运行记录，分别核对工具调用、任务终态、独立判据与自报，并保留缺项和证据引用。
+category: Work and knowledge
+include_in_prompt: false

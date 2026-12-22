@@ -1,0 +1,436 @@
+# LLM 任务配置（docs/design/llm-kinds.md）：每一种会调模型的事（kind，名字「域.用途」）用哪个模型、什么参数、能用哪些工具、输出什么格式、失败怎么重试。
+# 代码读法：pam.llm_kinds.kind_cfg(app, "proactive.judge")，每次调用现取；改这个文件（或运行时覆盖 ~/.pam/design/policies/llm_kinds.toml，只写要改的键）下一次就生效，不用重启。
+# 默认值 = 现状行为：留空 / 不写 = 沿用调用点现在的做法，所以不改这个文件时什么行为都不变。写了才覆盖；某个字段不合法只忽略那个字段，整份语法错回退到登记的默认值。
+# 没登记的 kind 写在这里也认，但会记警告（名字多半写错了）；新增 kind 先在代码里 register。pam.llm_kinds.BUILTIN 与本文件的一致性由 tests/test_llm_kinds.py 守着。
+#
+# 字段（每个 kind 一张表 [kinds."域.用途"]）：
+#   model          空 = 沿用现状的默认选择（config [models] 的角色模型 → 角色回退 → 来源顺序）；写模型别名（同 llm.chat(model=...)，可以是 src:<id>）= 这一种事固定用它。
+#   params         temperature（0–2）、max_tokens（正整数）、timeout_s（秒，这一次调用最多等多久）；不写 = 调用点自己的值。
+#   allowed_tools  不写 = 不另加限制；[] = 一个工具都不给；["file.read", ...] = 白名单（工具显示名）。
+#   output         mode = free（自由文本）/ json（要 JSON，不带 schema）/ schema（带 schema 的结构化输出）；schema_name 是调用点找自己 schema 的名字，空 = 调用点逐步骤自己定。
+#   retry          形状重问：解析 / 校验失败后带着错误再问同一个模型（pam.llm_json.parse_with_retry、管线读）。max（再问几次，0 = 不再问，不写 = 沿用调用点）、
+#                  backoff_s（每次重问前等多久，之后翻倍）、feedback（true = 重问时带上上一次的输出和错误让它改）、switch_model（true = 同一个模型修完还不行，换回退模型从头再来一遍；只在 max ≥ 1 时有意义）。
+#   call_retry     整次调用重试：调用抛错后整个再来（pam.kind_call.attempts 读）。max（失败后再来几次，默认 0 = 不重试）、backoff_s（第一次重试前等多久，之后翻倍）、
+#                  on（只对这些错误类型重试，见 pam.model_errors.KINDS；不写 = timeout / rate / upstream / network / connect；auth / quota / context / paid_fallback_needs_ok 写了也不重试）。
+#                  写法：[kinds."域.用途".call_retry] 或行内表 call_retry = { max = 2, on = ["timeout"] }。旧的 retry.on 已取消，写了不识别。
+#   fallback       本类别的回退模型别名列表（管线「同一个模型修不好就换模型」读）：取第一个有可用来源的；不写 / 都没有来源 = 按角色链；再没有就不换模型。
+#   thinking       "off" = 这一种事不要思考，不管设置 › 模型的思考模式开没开（按这家模型自己的关法发，认不出怎么关的照旧发）；不写 = 跟着思考模式开关。现在只有 chat_json 这条路读它。
+#   apply_params   true = chat_json 把 params 里写的 temperature / max_tokens / timeout_s 真的带进请求；不写 / false = 不带（走 chat_json 的 kind 里写了参数的很多，从来没生效过，逐个打开，别整批开）。
+#   require        这类调用必须具备的能力，只有 json_schema / vision / tools（其他值丢掉）：pam.kind_call.plan 据此选模型、定带 schema 还是用提示词方式；都不满足时用第一个候选并记日志。
+
+# ---------- chat ----------
+
+# 用户当面一轮（打字 / 语音 / 排队消息 / 重启续跑 / 点卡片按钮 / 旁聊 / 动态讨论 / 灵感里的当面一轮），agent.run_turn 的主循环；没带类别的回合按来源落到这里或 ORIGIN_KIND 里写的类别  （现状 role = chat）
+[kinds."chat.main"]
+model = ""
+
+# 交回回合：手机 / 浏览器 / 子任务 / 工作流派出去的事做完，把结果交回主聊天的一轮（agent.py 交回，缓冲回合）  （现状 role = chat）
+[kinds."chat.handoff"]
+model = ""
+
+# 清单续跑：他说的事还没做完，接着做的一轮（agent.py 清单续跑，缓冲回合）  （现状 role = chat）
+[kinds."chat.todo"]
+model = ""
+
+# 回复核对：回复里对「做了什么 / 成没成 / 交付了什么」的说法和事实表一致吗（vet.py check；问不到就照常发，不重试）  （现状 role = subagent）
+[kinds."chat.vet"]
+model = ""
+allowed_tools = []
+params = { temperature = 0.0, max_tokens = 1800, timeout_s = 25.0 }
+output = { mode = "json", schema_name = "vet" }
+retry = { max = 0 }
+require = ["json_schema"]
+
+# 子任务 / 工作流里 agent 的回合（subagents.py）  （现状 role = subagent）
+[kinds."chat.subagent"]
+model = ""
+
+# 会话太长时压成摘要（agent.py 压缩）  （现状 role = compaction）
+[kinds."chat.compaction"]
+model = ""
+params = { timeout_s = 120.0 }
+
+# ---------- proactive ----------
+
+# 触发（事实）进来后判断要不要打扰他，一次一条（proactive_triggers.py 判断）  （现状 role = proactive_writer）
+[kinds."proactive.judge"]
+model = ""
+output = { mode = "schema", schema_name = "JUDGE" }
+require = ["json_schema"]
+
+# 动手前的只读核实：后台 worker 会话里查（手机 / 搜索，proactive_work.py _check）  （现状 role = tasks）
+[kinds."proactive.research"]
+model = ""
+
+# 主动产出工作单的研究步骤：researcher 子 agent 查资料、收材料（proactive_work.py _research，经 subagents.run_step；role 是 subagent）  （现状 role = subagent）
+[kinds."proactive.work_research"]
+model = ""
+
+# 核实完后写给他看的提议文字与「好 / 不」按钮文字（proactive_work offer 步骤）  （现状 role = proactive_writer）
+[kinds."proactive.offer"]
+model = ""
+output = { mode = "schema", schema_name = "offer" }
+require = ["json_schema"]
+
+# 生成要给他看的内容 / 卡片（proactive_work.py _make）  （现状 role = proactive_writer）
+[kinds."proactive.card_gen"]
+model = ""
+output = { mode = "schema", schema_name = "MAKE" }
+require = ["json_schema"]
+
+# 他点了「好，去办」之前系统自己做的那份工作（proactive_work.py _act，worker 会话，一小时上限在 proactive_work.toml）  （现状 role = tasks）
+[kinds."proactive.act"]
+model = ""
+
+# 出卡之后的收口判断：他说的话指的是哪张卡（proactive_exits side_card）  （现状 role = proactive_judge）
+[kinds."proactive.exit"]
+model = ""
+output = { mode = "schema", schema_name = "side_card" }
+require = ["json_schema"]
+
+# 他点了「好，去办」后排的那一轮：主模型按卡上的事去办（proactive_exits.py _claim 认领后的回合）  （现状 role = chat）
+[kinds."proactive.exit_turn"]
+model = ""
+
+# 主动投递回合：主 agent 用自己的口吻把要说的话写进主聊天，或判断没什么可说（proactive_deliver.py，缓冲回合）  （现状 role = chat）
+[kinds."proactive.delivery"]
+model = ""
+
+# ---------- option ----------
+
+# 回复没带选项时单独补一次：按回复原文出选项（option_agent.py propose；失败就不出选项，不重试）  （现状 role = subagent）
+[kinds."option.supply"]
+model = ""
+allowed_tools = []
+params = { temperature = 0.1, max_tokens = 300, timeout_s = 20.0 }
+output = { mode = "json", schema_name = "option_supply" }
+require = ["json_schema"]
+
+# 审批卡选项文字：选项有哪几个由代码定，文字与普通选项卡走同一个出选项入口（option_agent.py label_approval；失败或超时就不下发 label，不重试）  （现状 role = subagent）
+[kinds."approval.options"]
+model = ""
+allowed_tools = []
+params = { temperature = 0.1, max_tokens = 1200, timeout_s = 12.0 }
+output = { mode = "json", schema_name = "approval_options" }
+require = ["json_schema"]
+
+# ---------- phone ----------
+
+# 手机端规划循环经 Core 调模型（llm_proxy llm.proxy；操作器回复不合规时退回重问也算，phone_knowledge.py _reask）。max_tokens 由手机那端按任务给，默认不覆盖  （现状 role = subagent）
+[kinds."phone.operator"]
+model = ""
+
+# 截图模式：看着整屏决定下一步动作（phone_vision.py；模型是能看图的来源，由 phone_vision.status 选，model 留空保持这个选法）  （现状 role = subagent）
+[kinds."phone.vision"]
+model = ""
+params = { temperature = 0.1, max_tokens = 2048 }
+
+# 「这张图里有什么」：描述一张图 / 一屏（phone_vision.py、vision_route.py）  （现状 role = subagent）
+[kinds."phone.vision_look"]
+model = ""
+params = { temperature = 0.1, max_tokens = 1500 }
+
+# 读这一屏的页面类型 / 金额 / 商家（phone_pay 读页）；付款授权只比数字不比文字，事实由这一步提取  （现状 role = subagent）
+[kinds."phone.pay_facts"]
+model = ""
+allowed_tools = []
+params = { temperature = 0.1, max_tokens = 900, timeout_s = 30.0 }
+output = { mode = "json", schema_name = "pay_facts" }
+
+# 操作器报 outbound 的点按，Core 再核一次点下去会发生什么（phone_risk.harmless_tap）；判成纯选择才免卡，调不通一律出卡
+[kinds."phone.tap_effect"]
+model = ""
+allowed_tools = []
+params = { temperature = 0, max_tokens = 512, timeout_s = 12.0 }
+output = { mode = "json" }
+
+# 手机任务做完后拿最后一屏核实结果（phone_knowledge 核实）  （现状 role = subagent）
+[kinds."phone.verify"]
+model = ""
+allowed_tools = []
+output = { mode = "json", schema_name = "verify" }
+
+# 把这次手机任务学到的 App 用法起草成笔记（app_knowledge 起草）  （现状 role = subagent）
+[kinds."phone.app_notes"]
+model = ""
+params = { max_tokens = 1200 }
+
+# ---------- browser ----------
+
+# 浏览器任务里模型一步一调（browser/agent.py）  （现状 role = subagent）
+[kinds."browser.agent"]
+model = ""
+
+# 浏览器步数用完后的收尾：只让它把已经看到的结果用 browser.report 交回（browser/agent.py）；工具固定只有 browser.report，不受 allowed_tools 影响  （现状 role = subagent）
+[kinds."browser.wrapup"]
+model = ""
+
+# ---------- memory ----------
+
+# 整理记忆：从聊天 / 导入材料里提取、冷启动提取、任务做完摘要（memory.py extract / extract_import、coldstart、task_done 的写手步骤）  （现状 role = memory_writer）
+[kinds."memory.digest"]
+model = ""
+output = { mode = "schema" }
+require = ["json_schema"]
+
+# 归并记忆：对账（reconcile）和复核没过后的修复（repair），memory.py 的写手步骤；复核步骤算 memory.judge  （现状 role = memory_writer）
+[kinds."memory.consolidate"]
+model = ""
+output = { mode = "schema" }
+require = ["json_schema"]
+
+# 记忆画像：把常用记忆写成一段画像（memory_portrait.py）  （现状 role = memory_writer）
+[kinds."memory.portrait"]
+model = ""
+output = { mode = "schema" }
+require = ["json_schema"]
+
+# 关于你：每天按记忆和近期对话写一小段自述（about_you.py）  （现状 role = memory_writer）
+[kinds."memory.about_you"]
+model = ""
+output = { mode = "schema" }
+require = ["json_schema"]
+
+# 记忆去重用的向量（memory.py _embed，直连 /embeddings 但过模型门）；model 空 = 用 policies/memory.toml 的 dedup.embed_model，那边也没配就不调、退回字符相似度  （现状 role = memory_writer）
+[kinds."memory.embed"]
+model = ""
+
+# 记忆核对与复核（verify_claims / review / preservation_review / memory_review，judge 步骤）  （现状 role = memory_judge）
+[kinds."memory.judge"]
+model = ""
+output = { mode = "schema" }
+require = ["json_schema"]
+
+# 压缩前把还没记下的写进记忆（memory.py flush 步骤）  （现状 role = flush）
+[kinds."memory.flush"]
+model = ""
+output = { mode = "schema" }
+require = ["json_schema"]
+
+# 删消息时判断连带忘掉哪些记忆和人物（cascade.py judge_forget）  （现状 role = memory_judge）
+[kinds."memory.forget_judge"]
+model = ""
+allowed_tools = []
+params = { temperature = 0.1, max_tokens = 800 }
+output = { mode = "json", schema_name = "forget" }
+
+# ---------- ingest ----------
+
+# 导入 / 摄入数据的摘要（ingest/summarize.py）  （现状 role = memory_writer）
+[kinds."ingest.summarize"]
+model = ""
+output = { mode = "schema", schema_name = "ROWS" }
+require = ["json_schema"]
+
+# 读图（ingest/images.py；不许走朋友分享的来源，no_share 由调用点保证）  （现状 role = memory_writer）
+[kinds."ingest.image"]
+model = ""
+output = { mode = "schema", schema_name = "SCHEMA" }
+require = ["json_schema"]
+
+# ---------- feed ----------
+
+# 动态：口味总结、计划、写一期、单条、打标、策展、导语、读反应（feed.py / feed_gen.py / feed_stream.py 写手步骤）  （现状 role = feed_writer）
+[kinds."feed.write"]
+model = ""
+output = { mode = "schema" }
+require = ["json_schema"]
+
+# 动态：审稿（feed / feed_gen 的 judge 步骤）  （现状 role = feed_judge）
+[kinds."feed.judge"]
+model = ""
+output = { mode = "schema" }
+require = ["json_schema"]
+
+# ---------- ideas ----------
+
+# 点子：计划、起草、修（ideas.py 写手步骤）  （现状 role = ideas_writer）
+[kinds."ideas.write"]
+model = ""
+output = { mode = "schema" }
+require = ["json_schema"]
+
+# 点子：核对与复核（ideas.py judge 步骤）  （现状 role = ideas_judge）
+[kinds."ideas.judge"]
+model = ""
+output = { mode = "schema" }
+require = ["json_schema"]
+
+# ---------- relationships ----------
+
+# 人物关系页（relationships.py 写手步骤）  （现状 role = relationships_writer）
+[kinds."relationships.write"]
+model = ""
+output = { mode = "schema" }
+require = ["json_schema"]
+
+# 人物关系页的核对与排序（relationships.py judge / ranker 步骤）  （现状 role = relationships_judge）
+[kinds."relationships.judge"]
+model = ""
+output = { mode = "schema" }
+require = ["json_schema"]
+
+# ---------- alignment ----------
+
+# 夜间复盘与安静时刻小结（alignment.py / quiet_moment.py 写手步骤）  （现状 role = alignment_writer）
+[kinds."alignment.write"]
+model = ""
+output = { mode = "schema" }
+require = ["json_schema"]
+
+# 夜间复盘核对（alignment.py judge 步骤）  （现状 role = alignment_judge）
+[kinds."alignment.judge"]
+model = ""
+output = { mode = "schema" }
+require = ["json_schema"]
+
+# ---------- studying ----------
+
+# 夜间学习：选题、研究、写简报、找线索（studying.py 写手步骤）  （现状 role = studying_writer）
+[kinds."studying.write"]
+model = ""
+output = { mode = "schema" }
+require = ["json_schema"]
+
+# 夜间学习核对（studying.py judge 步骤）  （现状 role = studying_judge）
+[kinds."studying.judge"]
+model = ""
+output = { mode = "schema" }
+require = ["json_schema"]
+
+# ---------- skills ----------
+
+# Skill 审计与修订提议（skill_audit.py 写手步骤）  （现状 role = skills_writer）
+[kinds."skills.write"]
+model = ""
+output = { mode = "schema" }
+require = ["json_schema"]
+
+# Skill 审计核对（skill_audit.py judge 步骤）  （现状 role = skills_judge）
+[kinds."skills.judge"]
+model = ""
+output = { mode = "schema" }
+require = ["json_schema"]
+
+# ---------- diary ----------
+
+# 每日日记正文（diary.py）  （现状 role = diary_writer）
+[kinds."diary.write"]
+model = ""
+params = { temperature = 0.7 }
+
+# ---------- goal ----------
+
+# 目标记账：提议、评估、脉搏（goals_bookkeeping.py）  （现状 role = goals）
+[kinds."goal.bookkeeping"]
+model = ""
+output = { mode = "schema" }
+require = ["json_schema"]
+
+# 目标页「一句话建目标」给目标起标题（goals.py make_title；起不出来回落到原话截断）  （现状 role = tasks）
+[kinds."goal.title"]
+model = ""
+output = { mode = "schema", schema_name = "goal_title" }
+require = ["json_schema"]
+
+# 目标 loop 的一圈（loops.py run_turn，没人在场的 worker 会话）  （现状 role = tasks）
+[kinds."goal.round"]
+model = ""
+
+# 历史回读推出目标（history_loop，chat_json）  （现状 role = tasks）
+[kinds."goal.history"]
+model = ""
+output = { mode = "json" }
+thinking = "off"
+apply_params = true
+
+# 接过来的目标停在最后一步：判断替他做还是不要（last_step，chat_json）  （现状 role = tasks）
+[kinds."goal.last_step"]
+model = ""
+output = { mode = "json" }
+
+# 目标页按项目分组（work_graph，chat_json）  （现状 role = tasks）
+[kinds."goal.grouping"]
+model = ""
+output = { mode = "json" }
+thinking = "off"
+apply_params = true
+
+# ---------- idea ----------
+
+# 点「就这么办」后执行点子的回合（ideas.py do → user_input.run，来源 idea 经 ORIGIN_KIND 落到这里）  （现状 role = chat）
+[kinds."idea.execute"]
+model = ""
+
+# ---------- task ----------
+
+# 定时任务一次运行 / 事件钩子触发的回合（tasks.py、hooks.py run_turn）  （现状 role = tasks）
+[kinds."task.schedule"]
+model = ""
+
+# 会话之间互发消息后，对方会话的那一轮（comm.py pump，来源 comm 经 ORIGIN_KIND 落到这里；按来源落的类别不改调用点传的 role，目标是子任务会话时 role 仍是 subagent）  （现状 role = chat）
+[kinds."comm.reply"]
+model = ""
+
+# 桌面混合执行：桌面中断恢复 / 桌面交回的一轮（hybrid/__init__.py，隐藏输入）  （现状 role = chat）
+[kinds."hybrid.turn"]
+model = ""
+
+# 工作流做完，把结果交回主聊天的一轮（workflows/__init__.py 做完通知，缓冲回合）  （现状 role = chat）
+[kinds."workflow.done"]
+model = ""
+
+# 工作流里 agent 步骤：子任务的回合（workflows/__init__.py run_step → subagents.run_step）  （现状 role = subagent）
+[kinds."workflow.agent_step"]
+model = ""
+
+# 工作流 agent 步骤交回的文字，按 schema 整理成结构化结果（workflows/__init__.py _structured）  （现状 role = subagent）
+[kinds."workflow.structure"]
+model = ""
+output = { mode = "schema" }
+require = ["json_schema"]
+
+# ---------- annual_report（年终总结三段生成；宿主内经 kind_call 各调各的，独立模式落到 annual_report/llm.py）----------
+# 三段都要 ≥ 2048：认不出怎么关思考的模型（自建网关上的 deepseek* 之类）会把额度全花在思考链上、正文 0 字，
+# finish_reason = length；关思考是主路（thinking = off），这个下限是关不掉时的兜底，别往下调。
+
+# 年终总结的语义抽取：给他的项目命名、找最忙的一天、挑出凌晨那一句（annual_report/semantics.py，chat_json）  （现状 role = subagent）
+[kinds."annual_report.semantics"]
+model = ""
+params = { temperature = 0.2, max_tokens = 2048, timeout_s = 45.0 }
+thinking = "off"
+apply_params = true
+
+# 年终总结的年度主题与高频 prompt：这一年反复在问什么、反复在做什么（annual_report/themes.py，chat_json）  （现状 role = subagent）
+[kinds."annual_report.themes"]
+model = ""
+params = { temperature = 0.4, max_tokens = 2048, timeout_s = 45.0 }
+thinking = "off"
+apply_params = true
+
+# 年终总结第 5 屏：皮肤、专属称号与三条洞察（annual_report/angles.py；skin 只控视觉、不上屏）  （现状 role = subagent）
+[kinds."annual_report.angles"]
+model = ""
+params = { temperature = 0.7, max_tokens = 2048, timeout_s = 45.0 }
+thinking = "off"
+apply_params = true
+
+# ---------- source / engine（设置里的模型自检，被测的模型由调用方指定，model 不起作用）----------
+
+# 设置 › 模型「测试」的普通回复 / 工具调用 / json_schema / 看图四项真实请求（model_sources.py test；被测来源由调用方指定，model 不起作用；timeout_s 非空时代替测试的总超时）  （现状 role = test）
+[kinds."source.test"]
+model = ""
+params = { max_tokens = 400 }
+
+# 模型来源探活：真实短问答，答案里要有 42（llm.py probe；被测模型由调用方指定）  （现状 role = chat）
+[kinds."source.probe"]
+model = ""
+params = { max_tokens = 400 }
+
+# 替朋友转发的一次模型调用（compute_share/forward.py）：只登记用于记账，参数全由朋友的请求带来，不开放配置  （现状 role = share）
+[kinds."share.forward"]
+model = ""
+
+# 引擎自检里直连引擎的流式请求（engine_probe.py 的 tool call 后超时取消探测；被测引擎由调用方指定，model 不起作用；params.timeout_s 非空时代替这条流的超时，请求本身的输出长度是测试设计、不开放）  （现状 role = test）
+[kinds."engine.probe"]
+model = ""

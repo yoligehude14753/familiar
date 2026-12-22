@@ -1,0 +1,8 @@
+# 关停（SIGTERM / 升级重启）的收尾参数（runtime/shutdown.py，U08-runtime-exec）。
+# 代码读法：pam.design.policy("shutdown").get("handoff_grace_s", 30)。运行时覆盖：<数据目录>/design/policies/shutdown.toml 只写要改的键。
+# 整个关停的总上限仍是 runtime/shutdown.py 的 LIMIT_S（15 s）：这里的时间会被「关停预算还剩多少」夹短，到点照样取消，不让进程被强杀。
+
+# 给「交回回合」（origin=handoff：正在把子 agent / 后台命令 / 手机任务的结果写进回复的那一轮）留的收尾时间（秒）。
+# 为什么留：交回回合常常是唯一把结果写进工作区（研究/整理、outputs/）的一轮，一收到停止就取消它 = 结果 0 产物（Familiar147 A2）。
+# 0 = 不留（旧行为：所有在途回合立刻取消）。其余来源（chat / proactive / task …）永远是 0，照旧立刻取消。
+handoff_grace_s = 30

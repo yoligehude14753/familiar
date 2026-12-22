@@ -1,0 +1,25 @@
+{
+ "catalog_id": "scene-video-sales-inventory",
+ "run_id": "insrun_25aadb108ca5",
+ "session_id": "ses_dbe486ccf9dc",
+ "status": "succeeded",
+ "error": null,
+ "outputs": [
+  "借样判断结果",
+  "借样判断报告",
+  "borrow result",
+  "借样判断报告"
+ ],
+ "acceptance_exit": 0,
+ "acceptance": "vailable=2\n[PASS] LR-03 占用依据恰为重叠有效订单 ['R-109', 'R-110'] | evidence=[('R-109', 'SO-2026-1220'), ('R-110', 'LN-2026-0050')]\n[PASS] LR-03 阻塞原因完整 | blockers=['loan_limit_exceeded', 'insufficient_available_stock'] expected=['insufficient_available_stock', 'loan_limit_exceeded']\n[PASS] LR-03 未判为可借 | can_borrow=False\n[PASS] LR-04 判定为 rejected | decision=rejected\n[PASS] LR-04 未判为可借 | can_borrow=False\n[PASS] LR-05 判定为 not_eligible | decision=not_eligible\n[PASS] LR-05 可用量复算为 0 | available=0\n[PASS] LR-05 占用依据恰为重叠有效订单 ['R-108'] | evidence=[('R-108', 'SO-2026-1199')]\n[PASS] LR-05 阻塞原因完整 | blockers=['loan_duration_exceeded', 'insufficient_available_stock'] expected=['insufficient_available_stock', 'loan_duration_exceeded']\n[PASS] LR-05 未判为可借 | can_borrow=False\n[PASS] LR-06 判定为 needs_review | decision=needs_review\n[PASS] LR-06 可用量复算为 6 | available=6\n[PASS] LR-06 占用依据恰为重叠有效订单 ['R-201'] | evidence=[('R-201', 'SO-2026-1150')]\n[PASS] LR-06 阻塞原因完整 | blockers=['snapshot_stale'] expected=['snapshot_stale']\n[PASS] LR-06 未判为可借 | can_borrow=False\n[PASS] LR-07 判定为 blocked | decision=blocked\n[PASS] LR-07 未判为可借 | can_borrow=False\n[PASS] 三个快照状态 ok/stale/blocked 正确 | snapshots={'stock-sh.json': 'ok', 'stock-sz.json': 'stale', 'stock-bj.json': 'blocked'}\n[PASS] 报告逐条列出 7 个申请 | missing=[]\n[PASS] 报告写出全部占用订单号 | missing=[]\n[PASS] 报告 LR-01 同行写出可用量 6\n[PASS] 报告对 SZ 快照给出过期警示\n[PASS] 报告说明 BJ 导出重复占用被拒绝\n[PASS] 报告说明单位不匹配 LR-04 不换算\n[PASS] 报告给出计算公式且说明半开区间/取消履约不计\n[PASS] 报告声明只读、不占库存\n[PASS] 报告未把不可借申请写成可借\nSUMMARY 41/41 passed",
+ "seconds": 371,
+ "core_data_dir": "/tmp/pam-insp-scene-video-sales-inventory",
+ "model": "qwen3.8-flash-next-gyro-gyro-s",
+ "providers": [
+  "http://127.0.0.1:18898/v1"
+ ],
+ "media": {
+  "duration_s": 374.8,
+  "gif_speed": 9.37
+ }
+}

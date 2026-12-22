@@ -1,0 +1,73 @@
+{
+  "schema": 1,
+  "bundle_id": "b_0001",
+  "project_id": "prj_case1c",
+  "team_id": "tm_eval01",
+  "built_at": "2026-12-11T22:20:00+08:00",
+  "ledger_upto": "it_0001",
+  "ledger_rows_sha": "0c0b60826e8e031eef9d6df5270258586183649878756303dfa9b7c514d3a622",
+  "objects": [
+    {
+      "path": "底稿/A公司财务数据.csv",
+      "sha256": "9f176422d98e1e5e2a96bfa934fd9c5b34de6c2731c57e6292a28dba9378ed01",
+      "bytes": 187
+    },
+    {
+      "path": "参考/北交所同类公司第五章.md",
+      "sha256": "d09865a8bce94d48410b1ac1cc912b17dc777760ff71aa3c0097b4581c216ec2",
+      "bytes": 984
+    },
+    {
+      "path": "交付物/证监会反馈回复_v1.md",
+      "sha256": "dbfbbb5dfc97eba86a7c16be228b4c6c2c76ba1fcb52e1c5e76186d607c78bb1",
+      "bytes": 1382
+    },
+    {
+      "path": ".familiar/project.json",
+      "sha256": "a5c5e48923b9ec0fcddc4a23febfcb2d9e19c8f2d5472964835e5cf94a1a12b7",
+      "bytes": 865
+    },
+    {
+      "path": ".familiar/iterations.jsonl",
+      "sha256": "0c0b60826e8e031eef9d6df5270258586183649878756303dfa9b7c514d3a622",
+      "bytes": 1089
+    },
+    {
+      "path": ".familiar/checkpoints/it_0001.json",
+      "sha256": "e45f83a1763b00ca30e0feeab995cd28e5e1fda20d8874d599500c3b22844cf2",
+      "bytes": 782
+    },
+    {
+      "path": ".familiar/sessions/sess_case1_01.jsonl",
+      "sha256": "78f22002102e881418a3c09010d4e23f810f169cba5bf098aa873e02b8df65ec",
+      "bytes": 1172
+    },
+    {
+      "path": ".familiar/sessions/index.json",
+      "sha256": "01fe404da6872d5027f140284f57f6b65d0e34de662233a5a589d01e64835fbb",
+      "bytes": 235
+    },
+    {
+      "path": ".familiar/reviews/it_0001/review.json",
+      "sha256": "cefd450004849430a29d380f021e483f6d7cdb5d37a29115ce49bb99591fdac5",
+      "bytes": 559
+    },
+    {
+      "path": ".familiar/reviews/it_0001/report.md",
+      "sha256": "67525674b8a7f97fe9d55cf6395e63c80ce6e8f44f8ceffb06aa9227b1e3dedf",
+      "bytes": 343
+    }
+  ],
+  "excluded": [
+    {
+      "path": ".familiar/ITERATION.md",
+      "why": "generated_view"
+    },
+    {
+      "path": ".familiar/bundles/",
+      "why": "sync_intermediate"
+    }
+  ],
+  "private_sessions": [],
+  "signature": "c2lnbmF0dXJlLXBsYWNlaG9sZGVyLWVkMjU1MTktcGtfdGVhbV8wMQ"
+}

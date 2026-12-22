@@ -1,0 +1,134 @@
+{
+  "version": "video-node-route-audit@1",
+  "frozen": {
+    "node": "video-gen-001",
+    "promptVersion": "prompt@2024-11-04",
+    "schemaVersion": "schema@2024-11-04",
+    "evaluatorVersion": "video-node-route-audit@1",
+    "targetDuration": 12,
+    "input": {
+      "path": "input-snapshot.json",
+      "sha256": "e163fba3cd3b3b4e0552ea8ba6d08ca8dc995744c99d5d97bc42594435bc8277"
+    },
+    "prompt": {
+      "path": "prompt.txt",
+      "sha256": "5d894483b8a4ccc41e464533183973c83b8642845adc08fccf3d830a9b9973d0"
+    },
+    "nodeSchema": {
+      "path": "node-schema.json",
+      "sha256": "4f4eab78bc3e48deee0855a2a155647b4dbbf876bdbd4e81b411b79c702f502e"
+    },
+    "checks": {
+      "path": "checks.json",
+      "sha256": "a5df18045e88175b93dc34167fb5400829822efefb0d6f31bcc402f1de5e4d8d"
+    }
+  },
+  "arms": [
+    {
+      "id": "arm-runway",
+      "requestedModel": "runway-gen3-turbo",
+      "params": {
+        "temperature": 0.7,
+        "seed": 42
+      },
+      "allowFallback": false,
+      "fallbackRequestedModels": [],
+      "catalog": {
+        "path": "catalog-arm1.json",
+        "sha256": "d1e9459b1cf0265ed4230f7cac74a7554699cd559181cc4676ea160302cdbd9d"
+      },
+      "attempts": [
+        {
+          "attempt": 1,
+          "requestedModel": "runway-gen3-turbo",
+          "resolvedModel": "runway-gen3-turbo",
+          "context": {
+            "node": "video-gen-001",
+            "promptVersion": "prompt@2024-11-04",
+            "schemaVersion": "schema@2024-11-04",
+            "evaluatorVersion": "video-node-route-audit@1",
+            "targetDuration": 12,
+            "inputHash": "e163fba3cd3b3b4e0552ea8ba6d08ca8dc995744c99d5d97bc42594435bc8277",
+            "promptHash": "5d894483b8a4ccc41e464533183973c83b8642845adc08fccf3d830a9b9973d0",
+            "nodeSchemaHash": "4f4eab78bc3e48deee0855a2a155647b4dbbf876bdbd4e81b411b79c702f502e",
+            "checksHash": "a5df18045e88175b93dc34167fb5400829822efefb0d6f31bcc402f1de5e4d8d"
+          },
+          "paramsHash": "0500f10f0021aaa1e9d733f636154d38972c621ba2dfbe65d33ab8b5cb96665f",
+          "status": "success",
+          "cache": "miss",
+          "httpStatus": 200,
+          "finishReason": "completed",
+          "errorCode": null,
+          "tokens": {
+            "prompt": 150,
+            "completion": 50,
+            "total": 200
+          },
+          "latencyMs": 45000,
+          "costMicros": 125000,
+          "routeEvidence": {
+            "path": "route-arm1-attempt1.json",
+            "sha256": "b9cbc508c73d12a222fed0c905fac9a05384d4ec09e6b7439b95965b53d1387d"
+          },
+          "output": {
+            "path": "output-arm1-attempt1.json",
+            "sha256": "a7fe7b54a4c42952af7f7ee7fe92b9832f675aa691474fd44184a79f398e4df7"
+          }
+        }
+      ]
+    },
+    {
+      "id": "arm-luma",
+      "requestedModel": "luma-ray",
+      "params": {
+        "temperature": 0.8,
+        "seed": 42
+      },
+      "allowFallback": false,
+      "fallbackRequestedModels": [],
+      "catalog": {
+        "path": "catalog-arm2.json",
+        "sha256": "d282403cd5c16e5d92d97cd66bc5d2feacf1cda134a50e8bbc3ed081c1d03f66"
+      },
+      "attempts": [
+        {
+          "attempt": 1,
+          "requestedModel": "luma-ray",
+          "resolvedModel": "luma-ray",
+          "context": {
+            "node": "video-gen-001",
+            "promptVersion": "prompt@2024-11-04",
+            "schemaVersion": "schema@2024-11-04",
+            "evaluatorVersion": "video-node-route-audit@1",
+            "targetDuration": 12,
+            "inputHash": "e163fba3cd3b3b4e0552ea8ba6d08ca8dc995744c99d5d97bc42594435bc8277",
+            "promptHash": "5d894483b8a4ccc41e464533183973c83b8642845adc08fccf3d830a9b9973d0",
+            "nodeSchemaHash": "4f4eab78bc3e48deee0855a2a155647b4dbbf876bdbd4e81b411b79c702f502e",
+            "checksHash": "a5df18045e88175b93dc34167fb5400829822efefb0d6f31bcc402f1de5e4d8d"
+          },
+          "paramsHash": "de4af94a5398dc980169fc1a9a3083b74dcef73e6f9d238ebdcbd9db60169c1a",
+          "status": "success",
+          "cache": "miss",
+          "httpStatus": 200,
+          "finishReason": "completed",
+          "errorCode": null,
+          "tokens": {
+            "prompt": 150,
+            "completion": 50,
+            "total": 200
+          },
+          "latencyMs": 38000,
+          "costMicros": 95000,
+          "routeEvidence": {
+            "path": "route-arm2-attempt1.json",
+            "sha256": "3d5eec27e23ddf266d245cceb39d0ce657a0b279101b3d34ac25ebb13d0a7fcd"
+          },
+          "output": {
+            "path": "output-arm2-attempt1.json",
+            "sha256": "f9c2299af22f8a103f7796adb89d39a3b455d33b76bbc75e4b6f5601fab08d84"
+          }
+        }
+      ]
+    }
+  ]
+}

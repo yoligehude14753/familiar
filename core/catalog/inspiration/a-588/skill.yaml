@@ -1,0 +1,9 @@
+name: inspiration_a_588
+title: GIF表情工坊
+description: 生成符合尺寸体积限制的循环GIF表情，并报告编码检查结果。
+category: Media
+include_in_prompt: false
+ui_title_zh: GIF表情工坊
+ui_title_en: GIF Sticker Workshop
+ui_summary_zh: 我会把授权帧编码成可检查的循环 GIF，并报告尺寸、帧数和体积。
+ui_summary_en: I encode authorized frames into a checkable looping GIF and report its technical constraints.

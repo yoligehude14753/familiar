@@ -1,0 +1,60 @@
+{
+  "catalog_id": "scene-video-engineer-requirements",
+  "run_id": "insrun_b322fcf349e8",
+  "session_id": "ses_43ba5470b05f",
+  "status": "succeeded",
+  "error": "产物已生成，尚未按 fixture.acceptance 验收",
+  "outputs": [
+    {
+      "artifact_id": "art_9b5cb022bd7f",
+      "title": "PicoRV32 需求对比：Vivado 2017.2 → 2017.3",
+      "kind": "markdown",
+      "created_at": 1793793612585,
+      "file": {
+        "name": "picorv32-需求对比-vivado-2017-2-2017-3.md",
+        "ext": "md",
+        "mime": "text/markdown",
+        "size": 2752,
+        "mtime": 1793793611830,
+        "url": "/v1/artifacts/art_9b5cb022bd7f/file",
+        "viewer": ""
+      }
+    },
+    {
+      "artifact_id": "art_e8de1954e939",
+      "title": "requirements diff",
+      "kind": "json",
+      "created_at": 1793793631413,
+      "file": {
+        "name": "requirements-diff.json",
+        "ext": "json",
+        "mime": "application/json",
+        "size": 9568,
+        "mtime": 1793793524299,
+        "url": "/v1/artifacts/art_e8de1954e939/file",
+        "viewer": ""
+      }
+    }
+  ],
+  "elapsed_seconds": 730,
+  "recorded_at": "2026-11-04T20:08:29+0800",
+  "recording_kind": "actual_run",
+  "video": "demo.mp4",
+  "model": [
+    "qwen3.8-flash-next-gyro-gyro-s"
+  ],
+  "gif": "demo.gif",
+  "poster": "poster.png",
+  "edit": {
+    "segments_seconds": [
+      [
+        0.0,
+        262.9
+      ]
+    ],
+    "kept_seconds": 262.9,
+    "gif_speedup": 52.58,
+    "gif_bytes": 318375,
+    "edit": "只剪掉模型处理中的静止等待段，画面未改动"
+  }
+}

@@ -1,0 +1,958 @@
+{
+  "schema_version": 1,
+  "change": {
+    "sha": "de92ce54e8a3f24f2adc6b5d04de35e4edb873e5",
+    "html_url": "https://github.com/YosysHQ/picorv32/commit/de92ce54e8a3f24f2adc6b5d04de35e4edb873e5",
+    "hunks": [
+      {
+        "file": "picorv32.v",
+        "new_start": 652,
+        "new_length": 8,
+        "module": "picorv32"
+      }
+    ]
+  },
+  "modules": {
+    "picorv32": {
+      "file": "picorv32.v",
+      "start_line": 56,
+      "end_line": 2167
+    },
+    "picorv32_regs": {
+      "file": "picorv32.v",
+      "start_line": 2168,
+      "end_line": 2190
+    },
+    "picorv32_pcpi_mul": {
+      "file": "picorv32.v",
+      "start_line": 2191,
+      "end_line": 2316
+    },
+    "picorv32_pcpi_fast_mul": {
+      "file": "picorv32.v",
+      "start_line": 2317,
+      "end_line": 2413
+    },
+    "picorv32_pcpi_div": {
+      "file": "picorv32.v",
+      "start_line": 2414,
+      "end_line": 2510
+    },
+    "picorv32_axi": {
+      "file": "picorv32.v",
+      "start_line": 2511,
+      "end_line": 2724
+    },
+    "picorv32_axi_adapter": {
+      "file": "picorv32.v",
+      "start_line": 2725,
+      "end_line": 2808
+    },
+    "picorv32_wb": {
+      "file": "picorv32.v",
+      "start_line": 2809,
+      "end_line": 3049
+    },
+    "picosoc": {
+      "file": "picosoc.v",
+      "start_line": 35,
+      "end_line": 220
+    },
+    "picosoc_regs": {
+      "file": "picosoc.v",
+      "start_line": 221,
+      "end_line": 241
+    },
+    "picosoc_mem": {
+      "file": "picosoc.v",
+      "start_line": 242,
+      "end_line": 261
+    },
+    "simpleuart": {
+      "file": "simpleuart.v",
+      "start_line": 1,
+      "end_line": 137
+    },
+    "spimemio": {
+      "file": "spimemio.v",
+      "start_line": 1,
+      "end_line": 376
+    },
+    "spimemio_xfer": {
+      "file": "spimemio.v",
+      "start_line": 377,
+      "end_line": 579
+    },
+    "hx8kdemo": {
+      "file": "hx8kdemo.v",
+      "start_line": 1,
+      "end_line": 139
+    },
+    "icebreaker": {
+      "file": "icebreaker.v",
+      "start_line": 25,
+      "end_line": 151
+    }
+  },
+  "instantiations": [
+    {
+      "parent": "picorv32",
+      "child": "picorv32_pcpi_fast_mul",
+      "file": "picorv32.v",
+      "line": 273
+    },
+    {
+      "parent": "picorv32",
+      "child": "picorv32_pcpi_mul",
+      "file": "picorv32.v",
+      "line": 286
+    },
+    {
+      "parent": "picorv32",
+      "child": "picorv32_pcpi_div",
+      "file": "picorv32.v",
+      "line": 306
+    },
+    {
+      "parent": "picorv32",
+      "child": "picosoc_regs",
+      "file": "picorv32.v",
+      "line": 1376,
+      "via_macro": "PICORV32_REGS"
+    },
+    {
+      "parent": "picorv32_axi",
+      "child": "picorv32_axi_adapter",
+      "file": "picorv32.v",
+      "line": 2619
+    },
+    {
+      "parent": "picorv32_axi",
+      "child": "picorv32",
+      "file": "picorv32.v",
+      "line": 2648
+    },
+    {
+      "parent": "picorv32_wb",
+      "child": "picorv32",
+      "file": "picorv32.v",
+      "line": 2912
+    },
+    {
+      "parent": "picosoc",
+      "child": "picorv32",
+      "file": "picosoc.v",
+      "line": 134
+    },
+    {
+      "parent": "picosoc",
+      "child": "spimemio",
+      "file": "picosoc.v",
+      "line": 159
+    },
+    {
+      "parent": "picosoc",
+      "child": "simpleuart",
+      "file": "picosoc.v",
+      "line": 190
+    },
+    {
+      "parent": "picosoc",
+      "child": "ice40up5k_spram",
+      "file": "picosoc.v",
+      "line": 211,
+      "via_macro": "PICOSOC_MEM"
+    },
+    {
+      "parent": "picosoc",
+      "child": "picosoc_mem",
+      "file": "picosoc.v",
+      "line": 211,
+      "via_macro": "PICOSOC_MEM"
+    },
+    {
+      "parent": "spimemio",
+      "child": "spimemio_xfer",
+      "file": "spimemio.v",
+      "line": 174
+    },
+    {
+      "parent": "hx8kdemo",
+      "child": "SB_IO",
+      "file": "hx8kdemo.v",
+      "line": 57
+    },
+    {
+      "parent": "hx8kdemo",
+      "child": "picosoc",
+      "file": "hx8kdemo.v",
+      "line": 93
+    },
+    {
+      "parent": "icebreaker",
+      "child": "SB_IO",
+      "file": "icebreaker.v",
+      "line": 73
+    },
+    {
+      "parent": "icebreaker",
+      "child": "picosoc",
+      "file": "icebreaker.v",
+      "line": 109
+    }
+  ],
+  "macro_instantiations": [
+    {
+      "parent": "picorv32",
+      "child": "`PICORV32_REGS",
+      "file": "picorv32.v",
+      "line": 1376,
+      "macro": "PICORV32_REGS",
+      "definitions": [
+        {
+          "file": "picosoc.v",
+          "value": "picosoc_regs"
+        }
+      ]
+    },
+    {
+      "parent": "picosoc",
+      "child": "`PICOSOC_MEM",
+      "file": "picosoc.v",
+      "line": 211,
+      "macro": "PICOSOC_MEM",
+      "definitions": [
+        {
+          "file": "picosoc.v",
+          "value": "picosoc_mem"
+        },
+        {
+          "file": "icebreaker.v",
+          "value": "ice40up5k_spram"
+        }
+      ]
+    }
+  ],
+  "make_rules": [
+    {
+      "target": "hx8ksim",
+      "prereqs": [
+        "hx8kdemo_tb.vvp",
+        "hx8kdemo_fw.hex"
+      ],
+      "line": 7
+    },
+    {
+      "target": "hx8ksynsim",
+      "prereqs": [
+        "hx8kdemo_syn_tb.vvp",
+        "hx8kdemo_fw.hex"
+      ],
+      "line": 10
+    },
+    {
+      "target": "hx8kdemo.json",
+      "prereqs": [
+        "hx8kdemo.v",
+        "spimemio.v",
+        "simpleuart.v",
+        "picosoc.v",
+        "picorv32.v"
+      ],
+      "line": 13
+    },
+    {
+      "target": "hx8kdemo_tb.vvp",
+      "prereqs": [
+        "hx8kdemo_tb.v",
+        "hx8kdemo.v",
+        "spimemio.v",
+        "simpleuart.v",
+        "picosoc.v",
+        "picorv32.v",
+        "spiflash.v"
+      ],
+      "line": 16
+    },
+    {
+      "target": "hx8kdemo_syn_tb.vvp",
+      "prereqs": [
+        "hx8kdemo_tb.v",
+        "hx8kdemo_syn.v",
+        "spiflash.v"
+      ],
+      "line": 19
+    },
+    {
+      "target": "hx8kdemo_syn.v",
+      "prereqs": [
+        "hx8kdemo.json"
+      ],
+      "line": 22
+    },
+    {
+      "target": "hx8kdemo.asc",
+      "prereqs": [
+        "hx8kdemo.pcf",
+        "hx8kdemo.json"
+      ],
+      "line": 25
+    },
+    {
+      "target": "hx8kdemo.bin",
+      "prereqs": [
+        "hx8kdemo.asc"
+      ],
+      "line": 28
+    },
+    {
+      "target": "hx8kprog",
+      "prereqs": [
+        "hx8kdemo.bin",
+        "hx8kdemo_fw.bin"
+      ],
+      "line": 32
+    },
+    {
+      "target": "hx8kprog_fw",
+      "prereqs": [
+        "hx8kdemo_fw.bin"
+      ],
+      "line": 36
+    },
+    {
+      "target": "hx8kdemo_sections.lds",
+      "prereqs": [
+        "sections.lds"
+      ],
+      "line": 39
+    },
+    {
+      "target": "hx8kdemo_fw.elf",
+      "prereqs": [
+        "hx8kdemo_sections.lds",
+        "start.s",
+        "firmware.c"
+      ],
+      "line": 42
+    },
+    {
+      "target": "hx8kdemo_fw.hex",
+      "prereqs": [
+        "hx8kdemo_fw.elf"
+      ],
+      "line": 45
+    },
+    {
+      "target": "hx8kdemo_fw.bin",
+      "prereqs": [
+        "hx8kdemo_fw.elf"
+      ],
+      "line": 48
+    },
+    {
+      "target": "icebsim",
+      "prereqs": [
+        "icebreaker_tb.vvp",
+        "icebreaker_fw.hex"
+      ],
+      "line": 53
+    },
+    {
+      "target": "icebsynsim",
+      "prereqs": [
+        "icebreaker_syn_tb.vvp",
+        "icebreaker_fw.hex"
+      ],
+      "line": 56
+    },
+    {
+      "target": "icebreaker.json",
+      "prereqs": [
+        "icebreaker.v",
+        "ice40up5k_spram.v",
+        "spimemio.v",
+        "simpleuart.v",
+        "picosoc.v",
+        "picorv32.v"
+      ],
+      "line": 59
+    },
+    {
+      "target": "icebreaker_tb.vvp",
+      "prereqs": [
+        "icebreaker_tb.v",
+        "icebreaker.v",
+        "ice40up5k_spram.v",
+        "spimemio.v",
+        "simpleuart.v",
+        "picosoc.v",
+        "picorv32.v",
+        "spiflash.v"
+      ],
+      "line": 62
+    },
+    {
+      "target": "icebreaker_syn_tb.vvp",
+      "prereqs": [
+        "icebreaker_tb.v",
+        "icebreaker_syn.v",
+        "spiflash.v"
+      ],
+      "line": 65
+    },
+    {
+      "target": "icebreaker_syn.v",
+      "prereqs": [
+        "icebreaker.json"
+      ],
+      "line": 68
+    },
+    {
+      "target": "icebreaker.asc",
+      "prereqs": [
+        "icebreaker.pcf",
+        "icebreaker.json"
+      ],
+      "line": 71
+    },
+    {
+      "target": "icebreaker.bin",
+      "prereqs": [
+        "icebreaker.asc"
+      ],
+      "line": 74
+    },
+    {
+      "target": "icebprog",
+      "prereqs": [
+        "icebreaker.bin",
+        "icebreaker_fw.bin"
+      ],
+      "line": 78
+    },
+    {
+      "target": "icebprog_fw",
+      "prereqs": [
+        "icebreaker_fw.bin"
+      ],
+      "line": 82
+    },
+    {
+      "target": "icebreaker_sections.lds",
+      "prereqs": [
+        "sections.lds"
+      ],
+      "line": 85
+    },
+    {
+      "target": "icebreaker_fw.elf",
+      "prereqs": [
+        "icebreaker_sections.lds",
+        "start.s",
+        "firmware.c"
+      ],
+      "line": 88
+    },
+    {
+      "target": "icebreaker_fw.hex",
+      "prereqs": [
+        "icebreaker_fw.elf"
+      ],
+      "line": 91
+    },
+    {
+      "target": "icebreaker_fw.bin",
+      "prereqs": [
+        "icebreaker_fw.elf"
+      ],
+      "line": 94
+    },
+    {
+      "target": "spiflash_tb",
+      "prereqs": [
+        "spiflash_tb.vvp",
+        "icebreaker_fw.hex"
+      ],
+      "line": 99
+    },
+    {
+      "target": "spiflash_tb.vvp",
+      "prereqs": [
+        "spiflash.v",
+        "spiflash_tb.v"
+      ],
+      "line": 102
+    },
+    {
+      "target": "cmos.log",
+      "prereqs": [
+        "spimemio.v",
+        "simpleuart.v",
+        "picosoc.v",
+        "picorv32.v"
+      ],
+      "line": 107
+    },
+    {
+      "target": "clean",
+      "prereqs": [],
+      "line": 112
+    }
+  ],
+  "elaboration_checks": [
+    {
+      "top": "picosoc",
+      "status": "elaborated",
+      "edges": [
+        [
+          "picorv32",
+          "picorv32_pcpi_div"
+        ],
+        [
+          "picorv32",
+          "picorv32_pcpi_mul"
+        ],
+        [
+          "picorv32",
+          "picosoc_regs"
+        ],
+        [
+          "picosoc",
+          "picorv32"
+        ],
+        [
+          "picosoc",
+          "picosoc_mem"
+        ],
+        [
+          "picosoc",
+          "simpleuart"
+        ],
+        [
+          "picosoc",
+          "spimemio"
+        ],
+        [
+          "spimemio",
+          "spimemio_xfer"
+        ]
+      ]
+    },
+    {
+      "top": "picorv32_axi",
+      "status": "elaborated",
+      "edges": [
+        [
+          "picorv32_axi",
+          "picorv32"
+        ],
+        [
+          "picorv32_axi",
+          "picorv32_axi_adapter"
+        ]
+      ]
+    },
+    {
+      "top": "picorv32_wb",
+      "status": "elaborated",
+      "edges": [
+        [
+          "picorv32_wb",
+          "picorv32"
+        ]
+      ]
+    },
+    {
+      "top": "hx8kdemo",
+      "status": "not_elaborated",
+      "missing_modules": [
+        "SB_IO"
+      ]
+    },
+    {
+      "top": "icebreaker",
+      "status": "not_elaborated",
+      "missing_modules": [
+        "SB_IO",
+        "ice40up5k_spram"
+      ]
+    }
+  ],
+  "graph": {
+    "changed_ids": [
+      "file:picorv32.v",
+      "module:picorv32"
+    ],
+    "edges": [
+      {
+        "upstream": "module:picorv32_pcpi_fast_mul",
+        "downstream": "module:picorv32"
+      },
+      {
+        "upstream": "module:picorv32_pcpi_mul",
+        "downstream": "module:picorv32"
+      },
+      {
+        "upstream": "module:picorv32_pcpi_div",
+        "downstream": "module:picorv32"
+      },
+      {
+        "upstream": "module:picosoc_regs",
+        "downstream": "module:picorv32"
+      },
+      {
+        "upstream": "module:picorv32_axi_adapter",
+        "downstream": "module:picorv32_axi"
+      },
+      {
+        "upstream": "module:picorv32",
+        "downstream": "module:picorv32_axi"
+      },
+      {
+        "upstream": "module:picorv32",
+        "downstream": "module:picorv32_wb"
+      },
+      {
+        "upstream": "module:picorv32",
+        "downstream": "module:picosoc"
+      },
+      {
+        "upstream": "module:spimemio",
+        "downstream": "module:picosoc"
+      },
+      {
+        "upstream": "module:simpleuart",
+        "downstream": "module:picosoc"
+      },
+      {
+        "upstream": "module:ice40up5k_spram",
+        "downstream": "module:picosoc"
+      },
+      {
+        "upstream": "module:picosoc_mem",
+        "downstream": "module:picosoc"
+      },
+      {
+        "upstream": "module:spimemio_xfer",
+        "downstream": "module:spimemio"
+      },
+      {
+        "upstream": "module:SB_IO",
+        "downstream": "module:hx8kdemo"
+      },
+      {
+        "upstream": "module:picosoc",
+        "downstream": "module:hx8kdemo"
+      },
+      {
+        "upstream": "module:SB_IO",
+        "downstream": "module:icebreaker"
+      },
+      {
+        "upstream": "module:picosoc",
+        "downstream": "module:icebreaker"
+      },
+      {
+        "upstream": "target:hx8kdemo_tb.vvp",
+        "downstream": "target:hx8ksim"
+      },
+      {
+        "upstream": "target:hx8kdemo_fw.hex",
+        "downstream": "target:hx8ksim"
+      },
+      {
+        "upstream": "target:hx8kdemo_syn_tb.vvp",
+        "downstream": "target:hx8ksynsim"
+      },
+      {
+        "upstream": "target:hx8kdemo_fw.hex",
+        "downstream": "target:hx8ksynsim"
+      },
+      {
+        "upstream": "file:hx8kdemo.v",
+        "downstream": "target:hx8kdemo.json"
+      },
+      {
+        "upstream": "file:spimemio.v",
+        "downstream": "target:hx8kdemo.json"
+      },
+      {
+        "upstream": "file:simpleuart.v",
+        "downstream": "target:hx8kdemo.json"
+      },
+      {
+        "upstream": "file:picosoc.v",
+        "downstream": "target:hx8kdemo.json"
+      },
+      {
+        "upstream": "file:picorv32.v",
+        "downstream": "target:hx8kdemo.json"
+      },
+      {
+        "upstream": "target:hx8kdemo_tb.v",
+        "downstream": "target:hx8kdemo_tb.vvp"
+      },
+      {
+        "upstream": "file:hx8kdemo.v",
+        "downstream": "target:hx8kdemo_tb.vvp"
+      },
+      {
+        "upstream": "file:spimemio.v",
+        "downstream": "target:hx8kdemo_tb.vvp"
+      },
+      {
+        "upstream": "file:simpleuart.v",
+        "downstream": "target:hx8kdemo_tb.vvp"
+      },
+      {
+        "upstream": "file:picosoc.v",
+        "downstream": "target:hx8kdemo_tb.vvp"
+      },
+      {
+        "upstream": "file:picorv32.v",
+        "downstream": "target:hx8kdemo_tb.vvp"
+      },
+      {
+        "upstream": "target:spiflash.v",
+        "downstream": "target:hx8kdemo_tb.vvp"
+      },
+      {
+        "upstream": "target:hx8kdemo_tb.v",
+        "downstream": "target:hx8kdemo_syn_tb.vvp"
+      },
+      {
+        "upstream": "target:hx8kdemo_syn.v",
+        "downstream": "target:hx8kdemo_syn_tb.vvp"
+      },
+      {
+        "upstream": "target:spiflash.v",
+        "downstream": "target:hx8kdemo_syn_tb.vvp"
+      },
+      {
+        "upstream": "target:hx8kdemo.json",
+        "downstream": "target:hx8kdemo_syn.v"
+      },
+      {
+        "upstream": "target:hx8kdemo.pcf",
+        "downstream": "target:hx8kdemo.asc"
+      },
+      {
+        "upstream": "target:hx8kdemo.json",
+        "downstream": "target:hx8kdemo.asc"
+      },
+      {
+        "upstream": "target:hx8kdemo.asc",
+        "downstream": "target:hx8kdemo.bin"
+      },
+      {
+        "upstream": "target:hx8kdemo.bin",
+        "downstream": "target:hx8kprog"
+      },
+      {
+        "upstream": "target:hx8kdemo_fw.bin",
+        "downstream": "target:hx8kprog"
+      },
+      {
+        "upstream": "target:hx8kdemo_fw.bin",
+        "downstream": "target:hx8kprog_fw"
+      },
+      {
+        "upstream": "target:sections.lds",
+        "downstream": "target:hx8kdemo_sections.lds"
+      },
+      {
+        "upstream": "target:hx8kdemo_sections.lds",
+        "downstream": "target:hx8kdemo_fw.elf"
+      },
+      {
+        "upstream": "target:start.s",
+        "downstream": "target:hx8kdemo_fw.elf"
+      },
+      {
+        "upstream": "target:firmware.c",
+        "downstream": "target:hx8kdemo_fw.elf"
+      },
+      {
+        "upstream": "target:hx8kdemo_fw.elf",
+        "downstream": "target:hx8kdemo_fw.hex"
+      },
+      {
+        "upstream": "target:hx8kdemo_fw.elf",
+        "downstream": "target:hx8kdemo_fw.bin"
+      },
+      {
+        "upstream": "target:icebreaker_tb.vvp",
+        "downstream": "target:icebsim"
+      },
+      {
+        "upstream": "target:icebreaker_fw.hex",
+        "downstream": "target:icebsim"
+      },
+      {
+        "upstream": "target:icebreaker_syn_tb.vvp",
+        "downstream": "target:icebsynsim"
+      },
+      {
+        "upstream": "target:icebreaker_fw.hex",
+        "downstream": "target:icebsynsim"
+      },
+      {
+        "upstream": "file:icebreaker.v",
+        "downstream": "target:icebreaker.json"
+      },
+      {
+        "upstream": "target:ice40up5k_spram.v",
+        "downstream": "target:icebreaker.json"
+      },
+      {
+        "upstream": "file:spimemio.v",
+        "downstream": "target:icebreaker.json"
+      },
+      {
+        "upstream": "file:simpleuart.v",
+        "downstream": "target:icebreaker.json"
+      },
+      {
+        "upstream": "file:picosoc.v",
+        "downstream": "target:icebreaker.json"
+      },
+      {
+        "upstream": "file:picorv32.v",
+        "downstream": "target:icebreaker.json"
+      },
+      {
+        "upstream": "target:icebreaker_tb.v",
+        "downstream": "target:icebreaker_tb.vvp"
+      },
+      {
+        "upstream": "file:icebreaker.v",
+        "downstream": "target:icebreaker_tb.vvp"
+      },
+      {
+        "upstream": "target:ice40up5k_spram.v",
+        "downstream": "target:icebreaker_tb.vvp"
+      },
+      {
+        "upstream": "file:spimemio.v",
+        "downstream": "target:icebreaker_tb.vvp"
+      },
+      {
+        "upstream": "file:simpleuart.v",
+        "downstream": "target:icebreaker_tb.vvp"
+      },
+      {
+        "upstream": "file:picosoc.v",
+        "downstream": "target:icebreaker_tb.vvp"
+      },
+      {
+        "upstream": "file:picorv32.v",
+        "downstream": "target:icebreaker_tb.vvp"
+      },
+      {
+        "upstream": "target:spiflash.v",
+        "downstream": "target:icebreaker_tb.vvp"
+      },
+      {
+        "upstream": "target:icebreaker_tb.v",
+        "downstream": "target:icebreaker_syn_tb.vvp"
+      },
+      {
+        "upstream": "target:icebreaker_syn.v",
+        "downstream": "target:icebreaker_syn_tb.vvp"
+      },
+      {
+        "upstream": "target:spiflash.v",
+        "downstream": "target:icebreaker_syn_tb.vvp"
+      },
+      {
+        "upstream": "target:icebreaker.json",
+        "downstream": "target:icebreaker_syn.v"
+      },
+      {
+        "upstream": "target:icebreaker.pcf",
+        "downstream": "target:icebreaker.asc"
+      },
+      {
+        "upstream": "target:icebreaker.json",
+        "downstream": "target:icebreaker.asc"
+      },
+      {
+        "upstream": "target:icebreaker.asc",
+        "downstream": "target:icebreaker.bin"
+      },
+      {
+        "upstream": "target:icebreaker.bin",
+        "downstream": "target:icebprog"
+      },
+      {
+        "upstream": "target:icebreaker_fw.bin",
+        "downstream": "target:icebprog"
+      },
+      {
+        "upstream": "target:icebreaker_fw.bin",
+        "downstream": "target:icebprog_fw"
+      },
+      {
+        "upstream": "target:sections.lds",
+        "downstream": "target:icebreaker_sections.lds"
+      },
+      {
+        "upstream": "target:icebreaker_sections.lds",
+        "downstream": "target:icebreaker_fw.elf"
+      },
+      {
+        "upstream": "target:start.s",
+        "downstream": "target:icebreaker_fw.elf"
+      },
+      {
+        "upstream": "target:firmware.c",
+        "downstream": "target:icebreaker_fw.elf"
+      },
+      {
+        "upstream": "target:icebreaker_fw.elf",
+        "downstream": "target:icebreaker_fw.hex"
+      },
+      {
+        "upstream": "target:icebreaker_fw.elf",
+        "downstream": "target:icebreaker_fw.bin"
+      },
+      {
+        "upstream": "target:spiflash_tb.vvp",
+        "downstream": "target:spiflash_tb"
+      },
+      {
+        "upstream": "target:icebreaker_fw.hex",
+        "downstream": "target:spiflash_tb"
+      },
+      {
+        "upstream": "target:spiflash.v",
+        "downstream": "target:spiflash_tb.vvp"
+      },
+      {
+        "upstream": "target:spiflash_tb.v",
+        "downstream": "target:spiflash_tb.vvp"
+      },
+      {
+        "upstream": "file:spimemio.v",
+        "downstream": "target:cmos.log"
+      },
+      {
+        "upstream": "file:simpleuart.v",
+        "downstream": "target:cmos.log"
+      },
+      {
+        "upstream": "file:picosoc.v",
+        "downstream": "target:cmos.log"
+      },
+      {
+        "upstream": "file:picorv32.v",
+        "downstream": "target:cmos.log"
+      }
+    ],
+    "unknown_dependency_ids": [
+      "module:SB_IO",
+      "module:ice40up5k_spram"
+    ]
+  }
+}

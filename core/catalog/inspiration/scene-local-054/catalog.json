@@ -1,0 +1,159 @@
+{
+  "schema_version": 1,
+  "entry": {
+    "id": "scene-local-054",
+    "version": "1.0.0",
+    "name": "视频节点路由评测台",
+    "summary": "节点及模型路由A/B结果",
+    "market_category": "知识工作",
+    "tags": [
+      "模型路由",
+      "视频节点",
+      "评测"
+    ],
+    "icon": "route",
+    "skill_ref": "video_node_route_audit",
+    "source": [
+      {
+        "url": "fixtures/bundle.json",
+        "license": "CC0-1.0（本包自编合成路由证据，非真实供应商调用记录）"
+      }
+    ],
+    "publish_state": "published"
+  },
+  "prerequisites": [
+    {
+      "id": "route_bundle",
+      "type": "material",
+      "required": true,
+      "description": "视频节点路由证据包（含冻结配置、2+ 臂、逐次尝试记录）",
+      "accepts": [
+        ".json",
+        ".txt"
+      ],
+      "setup": "上传符合 references/work-contract.md 的路由证据包"
+    },
+    {
+      "id": "python",
+      "type": "runtime",
+      "required": true,
+      "description": "Python 3.12 或更新版本",
+      "command": "python3",
+      "setup": "配置指定版本的 Python 运行环境。"
+    }
+  ],
+  "fixture": {
+    "id": "video-route-2arms",
+    "version": "2",
+    "prompt": "附件是一个视频节点路由证据包：bundle.json 及其引用的 10 个文件（冻结输入、提示、节点 schema、独立检查、两臂模型目录、逐次路由证据与输出）。请把所有附件放在同一目录，用技能包 scripts/compare_routes.py 运行：python3 scripts/compare_routes.py --input bundle.json --output scene-local-054-route-report.json。不要修改任何输入文件，不要发起真实模型调用。运行后读取报告，用中文说明两臂（arm-runway / arm-luma）各自的 capabilityState、counts、modelOnlyComparisonAllowed 及 parameterDifferences。最后必须用 artifact 发布工具把报告显式保存为产物，文件名固定为 scene-local-054-route-report.json。",
+    "files": [
+      {
+        "path": "fixtures/bundle.json",
+        "prerequisite_id": "route_bundle",
+        "source": "本包自编合成视频节点路由证据包（两臂 runway-gen3-turbo vs luma-ray，temperature 不同）",
+        "license": "CC0-1.0",
+        "public": true
+      },
+      {
+        "path": "fixtures/input-snapshot.json",
+        "prerequisite_id": "route_bundle",
+        "source": "bundle.json 引用的冻结/逐次证据文件 input-snapshot.json（本包自编合成）",
+        "license": "CC0-1.0",
+        "public": true
+      },
+      {
+        "path": "fixtures/prompt.txt",
+        "prerequisite_id": "route_bundle",
+        "source": "bundle.json 引用的冻结/逐次证据文件 prompt.txt（本包自编合成）",
+        "license": "CC0-1.0",
+        "public": true
+      },
+      {
+        "path": "fixtures/node-schema.json",
+        "prerequisite_id": "route_bundle",
+        "source": "bundle.json 引用的冻结/逐次证据文件 node-schema.json（本包自编合成）",
+        "license": "CC0-1.0",
+        "public": true
+      },
+      {
+        "path": "fixtures/checks.json",
+        "prerequisite_id": "route_bundle",
+        "source": "bundle.json 引用的冻结/逐次证据文件 checks.json（本包自编合成）",
+        "license": "CC0-1.0",
+        "public": true
+      },
+      {
+        "path": "fixtures/catalog-arm1.json",
+        "prerequisite_id": "route_bundle",
+        "source": "bundle.json 引用的冻结/逐次证据文件 catalog-arm1.json（本包自编合成）",
+        "license": "CC0-1.0",
+        "public": true
+      },
+      {
+        "path": "fixtures/catalog-arm2.json",
+        "prerequisite_id": "route_bundle",
+        "source": "bundle.json 引用的冻结/逐次证据文件 catalog-arm2.json（本包自编合成）",
+        "license": "CC0-1.0",
+        "public": true
+      },
+      {
+        "path": "fixtures/route-arm1-attempt1.json",
+        "prerequisite_id": "route_bundle",
+        "source": "bundle.json 引用的冻结/逐次证据文件 route-arm1-attempt1.json（本包自编合成）",
+        "license": "CC0-1.0",
+        "public": true
+      },
+      {
+        "path": "fixtures/route-arm2-attempt1.json",
+        "prerequisite_id": "route_bundle",
+        "source": "bundle.json 引用的冻结/逐次证据文件 route-arm2-attempt1.json（本包自编合成）",
+        "license": "CC0-1.0",
+        "public": true
+      },
+      {
+        "path": "fixtures/output-arm1-attempt1.json",
+        "prerequisite_id": "route_bundle",
+        "source": "bundle.json 引用的冻结/逐次证据文件 output-arm1-attempt1.json（本包自编合成）",
+        "license": "CC0-1.0",
+        "public": true
+      },
+      {
+        "path": "fixtures/output-arm2-attempt1.json",
+        "prerequisite_id": "route_bundle",
+        "source": "bundle.json 引用的冻结/逐次证据文件 output-arm2-attempt1.json（本包自编合成）",
+        "license": "CC0-1.0",
+        "public": true
+      }
+    ],
+    "expected": [
+      "报告的 version=video-node-route-audit@1",
+      "arms 数组含 2 个元素（arm-runway 和 arm-luma）",
+      "每臂有 1 次 attempt，capabilityState=NODE_QUALIFIED",
+      "modelOnlyComparisonAllowed=false（因参数 temperature 不同）",
+      "parameterDifferences 列出 temperature",
+      "counts.attempts=2, counts.eligible=2"
+    ],
+    "acceptance": "报告必须由 compare_routes.py 对附件 bundle.json 真实运行生成；两臂模型不同、参数不同、均通过全部检查；正确识别参数差异导致不能做纯模型比较。",
+    "restrictions": [
+      "只处理附件中的离线证据包，不发起真实模型调用",
+      "不修改输入的路由证据"
+    ],
+    "estimated_seconds": 30,
+    "cost_note": "纯本地计算，无 API 调用"
+  },
+  "media": {
+    "gif": "media/demo.gif",
+    "poster": "media/poster.png",
+    "source_video": "media/demo.mp4",
+    "run_id": "insrun_16351336ec66",
+    "recorded_at": "2026-11-04T10:39:47+00:00",
+    "recording_kind": "actual_run",
+    "public": true
+  },
+  "evidence": {
+    "run_id": "insrun_16351336ec66",
+    "verified": true,
+    "license_verified": true,
+    "acceptance_result": "会话 ses_2b34cf21bf13 内真实执行 compare_routes.py（exit 0, status=replayed）；产物 art_65b7ffa45690 与本地独立重算报告逐字段完全一致：version=video-node-route-audit@1，2 臂 arm-runway/arm-luma 各 1 次 attempt 均 NODE_QUALIFIED，counts attempts=2 eligible=2 failed=0 cacheHit=0，modelOnlyComparisonAllowed=false，parameterDifferences=[temperature]，inputHash e163fba3cd3b 对应本次 fixtures/bundle.json"
+  }
+}

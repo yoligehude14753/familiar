@@ -1,0 +1,65 @@
+{
+  "stage": "sliced_awaiting_confirmation",
+  "model": "fixtures/hook_t18.stl",
+  "model_sha256": "741b4385406f07df419a864b6ccfd32b42d09c8ba4caaafd8d7376b3784c7156",
+  "model_bytes": 22284,
+  "unit": "mm",
+  "printer_model": "Bambu Lab A1 0.4 nozzle",
+  "material": "Bambu PETG Basic @BBL A1",
+  "slicer_profile": "0.20mm Strength @BBL A1",
+  "authorization_scope": "slice and prepare only, no device submission",
+  "geometry_checked": true,
+  "sliced": true,
+  "submitted": false,
+  "device_status": "unknown",
+  "execution_blockers": [
+    "No printer device or verified job protocol is configured on this machine",
+    "Submission needs a separate confirmation of this exact job after a device is chosen"
+  ],
+  "triangles": 444,
+  "extents": [
+    75.4,
+    59.8,
+    30.0
+  ],
+  "extents_match_request": true,
+  "slicer_exit_code": 0,
+  "project_3mf": "job.3mf",
+  "project_3mf_sha256": "ced90afbd7f23b0fadbaa00ff570b8c12107b9f1b24ca6ba349725d93d36c817",
+  "slice_status": {
+    "client_version": "02.07.01.62",
+    "prediction_s": 2678,
+    "weight_g": 23.83,
+    "outside_plate": false,
+    "support_used": false,
+    "filament": {
+      "type": "PETG",
+      "used_g": 23.83,
+      "used_m": 7.93
+    },
+    "warnings": [
+      "bed_temperature_too_high_than_filament"
+    ],
+    "gcode_md5_matches": true,
+    "gcode_header": {
+      "model printing time": "44m 19s; total estimated time: 44m 38s",
+      "total layer number": "150",
+      "max_z_height": "30.00"
+    },
+    "gcode_config": {
+      "printer_model": "Bambu Lab A1",
+      "filament_type": "PETG",
+      "nozzle_diameter": "0.4",
+      "curr_bed_type": "Textured PEI Plate",
+      "enable_support": "0",
+      "layer_height": "0.2"
+    }
+  },
+  "confirmation_needed": {
+    "model_sha256": "741b4385406f07df419a864b6ccfd32b42d09c8ba4caaafd8d7376b3784c7156",
+    "printer": "Bambu Lab A1 0.4 nozzle",
+    "material": "Bambu PETG Basic @BBL A1",
+    "process": "0.20mm Strength @BBL A1",
+    "plate": "Textured PEI Plate"
+  }
+}

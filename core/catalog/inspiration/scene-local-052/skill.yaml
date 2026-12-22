@@ -1,0 +1,5 @@
+name: context_graph_replay_check
+title: 上下文图回放验证台
+description: 核对上下文图压缩后保留的事实引用、时间与关键因果边，单独报告体积变化和一致性失败。
+category: Work and knowledge
+include_in_prompt: false

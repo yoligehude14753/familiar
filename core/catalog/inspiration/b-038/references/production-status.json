@@ -1,0 +1,78 @@
+{
+  "package": {
+    "status": "package_ready",
+    "validator": "Catalog.validate + Skills.validate",
+    "errors": []
+  },
+  "local_run": {
+    "status": "passed",
+    "checked_at": "2026-11-04",
+    "command": "uv run --no-project --with numpy==2.1.3 --with trimesh==4.5.3 --with manifold3d==3.0.0 python -I -B scripts/build_scene.py --spec fixtures/scene-spec.json --out-dir references/local-run/cabin",
+    "exit_code": 0,
+    "checks": {
+      "all_named_nodes": true,
+      "all_parts_watertight": true,
+      "triangle_budget": true,
+      "colors_match": true,
+      "non_metallic": true,
+      "roof_pitch_in_range": true,
+      "chimney_clears_ridge": true,
+      "print_single_watertight_body": true,
+      "print_plate_about_120x100": true
+    },
+    "triangles_total": 1708,
+    "roof_pitch_deg": 30.0,
+    "ridge_top_m": 3.5046,
+    "chimney_above_ridge_m": 0.7,
+    "print_stl": {
+      "bounds_mm": [
+        120.0,
+        44.046,
+        100.0
+      ],
+      "watertight": true,
+      "bodies": 1,
+      "triangles": 7160,
+      "volume_mm3": 63662.1
+    },
+    "print_changes": [
+      "door min feature 0.50 -> 1.00 mm x1",
+      "fence min feature 0.15 -> 1.00 mm x10",
+      "fence min feature 0.30 -> 1.00 mm x120",
+      "ground thickness 1.0 -> 2.0 mm (downwards) x1",
+      "window_1 min feature 0.50 -> 1.00 mm x1",
+      "window_2 min feature 0.50 -> 1.00 mm x1"
+    ],
+    "preview": "glb-readback-preview.png drawn from the written GLB by scripts/preview_glb.py (Pillow 11.0.0 painter render), visually checked",
+    "outputs_sha256": {
+      "cabin.glb": "6b2ee52c0b8b1d045c2ed344418e98bc04684d102a536c3d32e4e66da14a4603",
+      "cabin_print_1to100.stl": "fc1382f7bc56eba6267810f7dcbd03acb0f3fcffcdd4f493bf54b7ee542fdf34",
+      "glb-readback-preview.png": "6ddecc52deb2ab3e53466c437fe1daa1376e05b4e1565da581342878618785d5",
+      "report.json": "6e4abb4d626b070d0e4c8248db2646f9f352f26a4bc27a66cd32375ce514419c"
+    }
+  },
+  "chosen_values": [
+    "chimney top 0.1 m above the requested 0.6 m minimum",
+    "chimney base 0.5 m below wall top, hidden inside the roof",
+    "fence rail section 0.06 x 0.03 m",
+    "gable top raised 0.05 m into the roof slab so the print union overlaps",
+    "fence gate centred on the door at x = -0.9 m"
+  ],
+  "not_produced": {
+    "viewer": "no three.js viewer or Playwright check",
+    "turntable": "no 36-frame GIF"
+  },
+  "familiar_run": {
+    "status": "verified",
+    "run_id": "insrun_2f68dcf370c8",
+    "run_record": "media/run.json"
+  },
+  "recording": {
+    "status": "actual_run",
+    "media": "media/demo.gif"
+  },
+  "blockers": [
+    "Viewer and turntable need a node three.js plus Playwright toolchain run, not done here",
+    "Scene builder only knows this brief's part types"
+  ]
+}

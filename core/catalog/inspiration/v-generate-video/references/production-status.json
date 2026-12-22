@@ -1,0 +1,32 @@
+{
+  "package": {
+    "status": "validated",
+    "validator": "pam.skills.Skills.validate plus frozen catalog v1 structural checks",
+    "errors": [],
+    "local_checks": "references/local-checks.json"
+  },
+  "execution": {
+    "status": "blocked",
+    "reason": "当前 Core 未发现视频生成入口，本任务没有可访问的 H3 FL2VA I2VA GPU 运行时或已验证提交接口。",
+    "local_checks": "references/local-checks.json"
+  },
+  "generalization": {
+    "status": "not_verified",
+    "reason": "历史来源只证明单个 H3 I2VA 案例，不证明当前模型参数、通用生成能力或其他候选服务。"
+  },
+  "familiar_run": {
+    "status": "not_run",
+    "reason": "未调用 Familiar runtime 或模型服务。"
+  },
+  "recording": {
+    "status": "blocked",
+    "reason": "没有本包版本的真实 Familiar 运行录屏，也没有可公开使用的授权 fixture。"
+  },
+  "blockers": [
+    "配置并验证获准使用的 H3 FL2VA I2VA 执行环境、模型版本和任务状态查询入口。",
+    "确认输入参考图、模型输出及第三方素材的使用和公开许可。",
+    "在本包版本上运行真实请求，保留服务任务标识和实际输出。",
+    "读取并连续检查实际成片，记录人工验收结果。",
+    "取得当前运行的真实录屏和公开授权后，才考虑提供 media 或公开 fixture。"
+  ]
+}

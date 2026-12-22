@@ -1,0 +1,66 @@
+{
+  "catalog_id": "b-007",
+  "display_name": "公司投研分析师",
+  "review_date": "2026-11-04",
+  "review_scope": "source research only; no market fetch, model generation, investment advice, or Familiar execution",
+  "status": "local_historical_method_found_public_demo_not_cleared",
+  "planning_source_sha256": {
+    "additional-review/development-batches.json": "653268535a4818ed0efe9b1a4a4a2468fe835ed6c0154ea92bd8daecd33f4869",
+    "additional-review/phase1-skill-manifest.json": "33a7980168625a373d6c9ad180f4d30494cb2b6f2087f010ee875c77aa51aeff",
+    "additional-review/phase1-skill-contracts.json": "2d5af3f46ec8268297344d5eff55e21f9501965c47bfe0c01854d33ddf1f6478",
+    "additional-review/phase1-prerequisites.json": "1dcb2bbed428adc5ebc8008f4c876df406c8ae7e033e4e6bd9fa0a1222cd96b5",
+    "additional-review/phase1-display-names.json": "06490fd4280caa21a995abd78599c7e8727c334cd6fb683d654f1acd7defad4a",
+    "PHASE1_PRODUCT_PLAN.md": "b01db654580663f23741bdb0c03dc0bf25aea72f8219fef83dec9abbe701ed40",
+    "PHASE1_ENGINEERING_PLAN.md": "d85db04942d1bf6cc9b38356c926787ae309253496a778e0cd9d4b690597946e"
+  },
+  "frozen_scope": {
+    "directory": "~/Documents/familiar-capability-research/additional-review",
+    "batch": "生产力24项",
+    "records_read": ["development-batches.json", "phase1-skill-manifest.json", "phase1-skill-contracts.json", "phase1-prerequisites.json", "phase1-display-names.json"],
+    "contract": "按指定标的与时点生成有来源的公司研究报告",
+    "acceptance": ["指标可重算", "预测与历史分开", "每条事实标披露时间"],
+    "plans_read": ["~/Documents/familiar-capability-research/PHASE1_PRODUCT_PLAN.md", "~/Documents/familiar-capability-research/PHASE1_ENGINEERING_PLAN.md"]
+  },
+  "sources": [
+    {"url": "https://docs.bigdata.com", "finding": "Contract identifies only the platform and method scope; no specific copyable plugin file, output sample, or distribution license was located in this local review. Page visibility is not permission to reproduce database output."},
+    {"url": "https://www.linqalpha.com", "finding": "Contract describes a financial data connector that requires an account. No actual enabled connector, permitted dataset, sample file, API agreement or public-output license is established here."},
+    {"absolute_path": "~/.workbuddy/plugins/marketplaces/cb_teams_marketplace/plugins/equity-research", "finding": "Opened initiating-coverage/SKILL.md, references/task1-company-research.md and references/task2-financial-modeling.md. Task 1 specifies public/company filings, investor relations and secondary sources. Task 2 requires SEC filings or user financials, historical model workbook, 6 tabs and 3-5 years. The plugin's instructions demand separate task execution; do not wholesale copy its bodies or imply their proprietary license permits distribution."},
+    {"absolute_path": "~/WorkBuddy/2026-10-20-14-14-42/投研系统", "finding": "Opened scripts/fetch_fin.py and scripts/make_report.py. Historical local pipeline fetches Eastmoney financial statements and renders ratings JSON to HTML. Full source paths and actual outputs below."}
+  ],
+  "actual_local_materials": [
+    {"path": "~/WorkBuddy/2026-10-20-14-14-42/投研系统/scripts/fetch_fin.py", "sha256": "b4f0d78881702ec271efce87618a0bf686b0c004f425bd4346d1d2de92cd0f15", "content": "Reads data/today-<RDATE>.json picks and holdings. DATE is environment RDATE default 20261023. Requests Eastmoney reportName RPT_LICO_FN_CPD, RPT_DMSK_FN_BALANCE, RPT_DMSK_FN_CASHFLOW with SECURITY_CODE; extracts latest revenue/profit, balance and cashflow reports; writes data/fin-<DATE>.json. It sets ssl._create_default_https_context to unverified, swallows fetch failures and writes fetched source data. Do not re-run without separate authorization; reuse only as an inspected pointer, not an approved Familiar adapter."},
+    {"path": "~/WorkBuddy/2026-10-20-14-14-42/投研系统/scripts/make_report.py", "sha256": "7e218c09e3336942c9deaebc0d758912f88f2f834f1fa7d1c94bfe59742395f5", "content": "CLI accepts ratings.json, out.html, optional date and top10 analysis JSON. Reads ratings list and optional analysis, renders a specialized daily stock/position/recommendation HTML report. Its semantics are market selection and trade prices, not an initiating company report; only HTML rendering structure and source traceability patterns are candidates for method study."},
+    {"path": "~/WorkBuddy/2026-10-20-14-14-42/投研系统/data/today-20261023.json", "sha256": "37659f6a26961452d09dc5e882409e050e03cd329dc375de72894d40c4d4957a", "observed_shape": "JSON object with meta, bench, holdings, picks. Personal watchlists/holdings are not public demo input."},
+    {"path": "~/WorkBuddy/2026-10-20-14-14-42/投研系统/data/fin-20261023.json", "sha256": "893d64ff7aa33313bc80160e8697dd9cf494294e9bccaa44bc9315a5b9946aa7", "observed_shape": "777995 bytes, JSON keyed by 21 stock tickers, obtained/created as historical local data; source data and redistribution terms not cleared."},
+    {"path": "~/WorkBuddy/2026-10-20-14-14-42/投研系统/data/ratings-20261021.json", "sha256": "6eff5a4d9de2d7f9292976e74b667cb1272d631f881d1039340c482ff5dfd22e", "observed_shape": "598-row stock ratings JSON, market/account strategy content; not matched to named 10/23 HTML outputs and not suitable for public fixture."},
+    {"path": "~/WorkBuddy/2026-10-20-14-14-42/投研系统/data/top10-analysis-20261021.json", "sha256": "38eb20e1ad43022d097e4a7fb176a55a2b1be8a8ea68d3454fef5f5276ded13f", "observed_shape": "14,634 bytes, 18 ticker-keyed analysis records; sensitive investment analysis, no redistribution authorization."},
+    {"path": "~/WorkBuddy/2026-10-20-14-14-42/投研系统/reports/2026-10-23-午盘定稿-今日推荐.html", "sha256": "cd867a2f8d3c7eb017ab6d5ad6fd20375f5bd19b6fdadca0779302cca5899cd7", "observed_shape": "Historical strategy report, not a current run and not an initiating coverage report."},
+    {"path": "~/WorkBuddy/2026-10-20-14-14-42/投研系统/reports/2026-10-23-唯一标的-汇嘉时代-尾盘全仓.html", "sha256": "9a58c322b84c63beb8a801e20307a9c9c55bfa93a8a7556f0b5c7d0681e2f16b", "observed_shape": "Historical single-stock trade decision report. Private strategy artifact, not suitable as public demo."}
+  ],
+  "local_skill_content_hashes": {
+    "~/.workbuddy/plugins/marketplaces/cb_teams_marketplace/plugins/equity-research/skills/initiating-coverage/SKILL.md": "8c6ee05ea42bd28b077095d5f3aa68fec490d95e436e08266668dbb2f63f7830",
+    "~/.workbuddy/plugins/marketplaces/cb_teams_marketplace/plugins/equity-research/skills/initiating-coverage/references/task1-company-research.md": "00ec47ca64c1cfdf6e1b74fa8c693633b5e12e98264667b40f2d7dea90b48227",
+    "~/.workbuddy/plugins/marketplaces/cb_teams_marketplace/plugins/equity-research/skills/initiating-coverage/references/task2-financial-modeling.md": "8e2d203984b37953fd0dc0e9b2dd23ed5aadafd68037e8ff29a0f86d3d3cecc0",
+    "~/.workbuddy/plugins/marketplaces/cb_teams_marketplace/plugins/equity-research/.codebuddy-plugin/plugin.json": "ce65e226807e7e4258a4a58752de2d5994f02cc6bcb6a6cecaa91090fbbe3b74"
+  },
+  "license_evidence": {
+    "local_code": {"spdx": null, "evidence": "The inspected .codebuddy-plugin/plugin.json identifies CodeBuddy Teams, version 1.0.0, and literally contains an empty license string. No relevant LICENSE, NOTICE or COPYING was located at the equity-research plugin root or local 投研系统 root. This is not permission to redistribute either codebase."},
+    "public_code": {"status": "not_obtained", "evidence": "GitHub calls are not relevant to these sources; Bigdata/LinqAlpha pages were not verified as code repositories. No license is claimed."},
+    "research_assets_and_market_data": {"status": "private_or_unknown", "evidence": "Local ticker selection, strategy files, reports and Eastmoney-derived statement data have no located permission record permitting public redistribution. Platform public access does not grant rights to database rows or rendered reports."},
+    "methods": "Reuse only abstract workflow observations after adaptation: pin security identifier and as-of/disclosure date; preserve source URL and retrieval time; derive ratios reproducibly; separate reported actuals, estimates and analyst assumptions. No exact report/client data, plugin text, screenshots or strategy outputs approved for the public demo."
+  },
+  "historical_runtime_status": "Existing private analytical scripts and outputs exist, but no package-adapted Familiar call, run_id, report generated from authorized public sample, or continuous recording was verified.",
+  "public_demo_gif": {"status": "missing", "path": null, "evidence": "Prerequisite record marks GIF missing. No historical market-strategy report may stand in for an initiating-coverage run."},
+  "recommended_reuse": {
+    "preferred_input": "Public-company filings directly from SEC EDGAR for one explicitly selected ticker and fixed filing period, subject to checking SEC API fair-access/user-agent policy and source citation; or user-supplied/cleared financial statements.",
+    "do_not_use_as_public_input": ["data/today-20261023.json", "data/fin-20261023.json", "data/ratings-20261021.json", "data/top10-analysis-20261021.json", "historical HTML research/trade reports"],
+    "workflow_suggestion": "Keep the initiating-coverage package to one task per run. For a financial model, bind 3-5 years of identified filings to raw-data cells, record filing dates and line-item provenance, derive each ratio in visible formulas, separate historical values from projections/assumptions, then test an assumption change and recompute the displayed outputs. Public sample filings and any extracted table may be cited but not copied wholesale unless source terms allow it.",
+    "minimal_input_contract": ["ticker/legal entity", "as-of date and fiscal periods", "filing URLs/accession and filing dates", "historical financial statements or user's authorized workbook", "units/currency and any analyst assumptions"],
+    "validation_command_suggestion": "python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); assert all(k in d for k in [\"meta\",\"bench\",\"holdings\",\"picks\"]); print(\"historical input shape only\")' ~/WorkBuddy/2026-10-20-14-14-42/投研系统/data/today-20261023.json",
+    "historical_renderer_command_suggestion": "python3 -I ~/WorkBuddy/2026-10-20-14-14-42/投研系统/scripts/make_report.py ~/WorkBuddy/2026-10-20-14-14-42/投研系统/data/ratings-20261021.json <new-output.html> 2026-10-21 ~/WorkBuddy/2026-10-20-14-14-42/投研系统/data/top10-analysis-20261021.json. Private-method reproduction only, does not satisfy the company-report contract and was not run.",
+    "future_report_validation": "After actual adapter implementation, check source/date coverage, formulas after one assumption mutation, historical/projection boundary, formula error scan, and factual citations. No package validator currently exists in this task.",
+    "execution_note": "Do not execute the old fetch_fin.py as-is: it uses unverified TLS, live API requests, external data persistence and error suppression. Replace with a trust-validated, explicit-source adapter only after permission and access method are resolved.",
+    "commands_executed": false
+  },
+  "blockers": ["No source-authorized downloadable fixture, public report sample or current Familiar output selected", "No license or public distribution permission for historical local research materials", "No confirmed SEC data adapter or user-authorized source workbook", "No actual run_id or current execution evidence", "No verified run-specific recording/GIF"]
+}

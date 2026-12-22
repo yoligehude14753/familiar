@@ -1,0 +1,3 @@
+01	soul-avatar/avatar/model	270:3377
+02	soul-avatar/avatar/params	270:3576
+03	soul-avatar/avatar/tap	270:3642

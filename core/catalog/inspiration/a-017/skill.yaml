@@ -1,0 +1,5 @@
+name: file_archive_manager
+title: 文件归档管家
+description: 在用户确认后按内容规则整理指定目录并留下可核对、可撤销的移动记录
+category: Personal planning
+include_in_prompt: false

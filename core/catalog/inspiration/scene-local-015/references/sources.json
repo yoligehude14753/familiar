@@ -1,0 +1,69 @@
+{
+  "candidate_id": "matrix-game-3.0",
+  "lane_id": "wm_action_intervention",
+  "method_sources": [
+    {
+      "path": "~/Documents/wllm/benchmarks/embodied-ctrl-v1/protocol.md",
+      "sha256": "c5e0fb3a8c46bbe16cb9f5378f2e4593be608ec8ba840a08bc5c362bc38d30af",
+      "reuse": "freeze experiment unit, controls, lane-specific interpretation and per-sample evidence requirements",
+      "permission": "private_research_source",
+      "redistribution": "unverified_not_copied"
+    },
+    {
+      "path": "~/Documents/wllm/benchmarks/embodied-ctrl-v1/matrix-game-3.0-action-control/configs/matrix-game3-wasd-control.template.json",
+      "sha256": "8323b63246a1f071d8551cb0e71ea9ca262143d955e6b4369a90092b0a1c629f",
+      "reuse": "interface facts for lane, u mouse input, w/a/d/q actions, 57/40 action frames and unresolved freeze controls",
+      "permission": "private_research_source",
+      "redistribution": "unverified_not_copied"
+    },
+    {
+      "path": "~/Documents/wllm/benchmarks/embodied-ctrl-v1/matrix-game-3.0-action-control/tools/validate_matrix_game3_action_plan.py",
+      "sha256": "53cbc19172ff29bf5991da032d9036a102f92d865ebdbae74a890c7de3eca331",
+      "reuse": "behavioral reference for static-only checking; implementation authored independently for this package",
+      "permission": "private_research_source",
+      "redistribution": "unverified_not_copied"
+    },
+    {
+      "path": "~/Documents/wllm/benchmarks/embodied-ctrl-v1/matrix-game-3.0-action-control/provenance/upstream-interface-audit.json",
+      "sha256": "f12379566096b6cb5efe9204a84d92f98c37e8f35d07d2ab2e6feaced5f9655e",
+      "reuse": "caller-supplied expected source hashes and interface summary; not source authentication",
+      "permission": "private_research_source",
+      "redistribution": "unverified_not_copied"
+    },
+    {
+      "path": "~/Documents/wllm/benchmarks/embodied-ctrl-v1/configs/result-record.template.yaml",
+      "sha256": "c3eafa5abb4e741219976776f36b6ba27eef501ee702341b3c6918572559330c",
+      "reuse": "field-level guidance for a not_run evidence record; no result data copied",
+      "permission": "private_research_source",
+      "redistribution": "unverified_not_copied"
+    },
+    {
+      "path": "~/Documents/wllm/deploy/world_model_lab/run_matrix_smoke.sh",
+      "sha256": null,
+      "reuse": "historical run-method clue only; not executed",
+      "permission": "private_research_source",
+      "redistribution": "unverified_not_copied"
+    },
+    {
+      "path": "~/Documents/wllm/results/matrix-game-3.0/20260716T074428Z/matrix_smoke.mp4",
+      "sha256": "35ce88abe693a3382d176633c40ddd6efc9ed5634d6fb610f712e724af34a795",
+      "reuse": "historical deployment visualization clue; excluded from demo and benchmark evidence",
+      "permission": "private",
+      "redistribution": "unknown_do_not_copy"
+    },
+    {
+      "path": "~/Documents/wllm/results/matrix-game-3.0/20260716T074428Z/contact_sheet.png",
+      "sha256": null,
+      "reuse": "historical research clue; excluded from demo and benchmark evidence",
+      "permission": "private",
+      "redistribution": "unknown_do_not_copy"
+    }
+  ],
+  "source_snapshot": {
+    "audited_path": "/home/ai/world-model-lab/repos/matrix-game/Matrix-Game-3",
+    "availability": "missing_in_current_readable_environment",
+    "source_files_checked": 0,
+    "source_code_license": "unknown"
+  },
+  "claim_boundary": "Historical smoke supports deployment visualization only. It provides no independent action-following score, frozen benchmark record, or permission to redistribute."
+}

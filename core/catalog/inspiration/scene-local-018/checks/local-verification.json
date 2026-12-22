@@ -1,0 +1,34 @@
+{
+  "schema": "gradebook-local-check-receipt.v1",
+  "checked_at": "2026-11-03T20:24:13.440249+00:00",
+  "check": "historical native JSON import; no model call and no evaluator execution",
+  "input_sha256": "7363a6874c81c018e5cdbb8574925c466a0f5c507026ba454e7b2f586f7edc18",
+  "checker_sha256": "035651840bc39e12c836d8666cfd2446f6918fdd01b48c5b773ab3ce8c5df5de",
+  "process_exit_code": 2,
+  "expected_blocked_import_exit": true,
+  "report_created": true,
+  "report_summary_without_metrics": {
+    "benchmark_count": 18,
+    "row_validation_counts": {
+      "blocked": 18
+    },
+    "issue_code_counts": {
+      "selection_version_missing": 18,
+      "permission_unknown": 18,
+      "count_unit_unknown": 48,
+      "selection_unavailable": 18,
+      "evidence_hash_unpinned": 10,
+      "evidence_unavailable": 26,
+      "csv_not_independently_reconstructed": 1,
+      "evaluator_revision_missing": 17,
+      "native_mapping_required": 10,
+      "metrics_unmapped": 13,
+      "native_evidence_unavailable": 8
+    },
+    "run_id": null,
+    "publish_state": "blocked",
+    "execution_kind": "local_import_only"
+  },
+  "stderr_category": "empty",
+  "receipt_is_familiar_run": false
+}

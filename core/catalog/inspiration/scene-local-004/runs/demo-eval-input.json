@@ -1,0 +1,572 @@
+{
+  "schema_version": 1,
+  "samples": [
+    {
+      "id": "eiffel",
+      "source": "The Eiffel Tower (  EYE-fəl; French: Tour Eiffel [tuʁ ɛfɛl] ) is a lattice tower on the Champ de Mars in Paris, France. It is named after the engineer Gustave Eiffel, whose company designed and built the tower from 1887 to 1889.\n\nLocally nicknamed \"La dame de fer\" (French for \"Iron Lady\") for its use of wrought iron, it was constructed as the centrepiece of the 1889 World's Fair, and to crown the centennial anniversary of the French Revolution. Although initially criticised by some of France's leading artists and intellectuals for its design, it has since become a global cultural icon of France and one of the most recognisable structures in the world. The tower received 5,889,000 visitors in 2022. The Eiffel Tower is the most visited monument with an entrance fee in the world: 6.91 million people ascended it in 2015. It was designated a monument historique in 1964, and was named part of a UNESCO World Heritage Site (\"Paris, Banks of the Seine\") in 1991.\nThe tower is 330 metres (1,083 ft) tall, about the same height as an 81-storey building, and the tallest structure in Paris. Its base is square, measuring 125 metres (410 ft) on each side. During its construction, the Eiffel Tower surpassed the Washington Monument to become by far the tallest human-made structure in the world, a title it held for 41 years until the Chrysler Building in New York City was finished in 1930. It was the first structure in the world to surpass both the 200-metre and 300-metre mark in height. Due to the addition of a broadcasting aerial at the top of the tower in 1957, it is now taller than the Chrysler Building by 11 metres (36 ft). Excluding transmitters, the Eiffel Tower is the second tallest free-standing structure in France after the Millau Viaduct.\nThe tower has three levels for visitors, with restaurants on the first and second levels. The top level's upper platform is 276 m (906 ft) above the ground—the highest public observation deck in the European Union. Tickets can be purchased to ascend by stairs or lift to the first and second levels. The climb from ground level to the first level is over 300 steps, as is the climb from the first level to the second, making the entire ascent a 600-step climb. Although there is a staircase to the top level, it is usually accessible only by lift. On this top, third level, is a private apartment built for Gustave Eiffel, who decorated it with furniture made by Jean Lachaise and invited friends such as Thomas Edison.\n\n",
+      "fields": {
+        "city": {
+          "type": "text",
+          "description": "所在城市",
+          "state": "present",
+          "value": "Paris",
+          "citations": [
+            {
+              "start": 88,
+              "end": 110,
+              "quote": "Champ de Mars in Paris"
+            }
+          ]
+        },
+        "engineer": {
+          "type": "text",
+          "description": "以其命名的工程师全名",
+          "state": "present",
+          "value": "Gustave Eiffel",
+          "citations": [
+            {
+              "start": 142,
+              "end": 165,
+              "quote": "engineer Gustave Eiffel"
+            }
+          ]
+        },
+        "height": {
+          "type": "number",
+          "description": "塔的高度",
+          "unit": "metres",
+          "unit_factors": {
+            "m": "1",
+            "km": "1000"
+          },
+          "state": "present",
+          "value": "330",
+          "citations": [
+            {
+              "start": 981,
+              "end": 991,
+              "quote": "330 metres"
+            }
+          ]
+        },
+        "base_side": {
+          "type": "number",
+          "description": "方形底座每边长度",
+          "unit": "metres",
+          "unit_factors": {
+            "m": "1",
+            "km": "1000"
+          },
+          "state": "present",
+          "value": "125",
+          "citations": [
+            {
+              "start": 1123,
+              "end": 1133,
+              "quote": "125 metres"
+            }
+          ]
+        },
+        "top_platform_height": {
+          "type": "number",
+          "description": "顶层上平台离地高度",
+          "unit": "m",
+          "unit_factors": {
+            "metres": "1",
+            "km": "1000"
+          },
+          "state": "present",
+          "value": "276",
+          "citations": [
+            {
+              "start": 1884,
+              "end": 1889,
+              "quote": "276 m"
+            }
+          ]
+        },
+        "elevator_count": {
+          "type": "number",
+          "description": "电梯数量（台）",
+          "unit": "lifts",
+          "unit_factors": {
+            "elevators": "1"
+          },
+          "state": "absent"
+        }
+      },
+      "prediction": {
+        "city": {
+          "value": "Paris",
+          "citations": [
+            {
+              "start": 88,
+              "end": 118,
+              "quote": "Champ de Mars in Paris, France"
+            }
+          ]
+        },
+        "engineer": {
+          "value": "Gustave Eiffel",
+          "citations": [
+            {
+              "start": 126,
+              "end": 165,
+              "quote": "named after the engineer Gustave Eiffel"
+            }
+          ]
+        },
+        "height": {
+          "value": "330",
+          "unit": "metres",
+          "citations": [
+            {
+              "start": 968,
+              "end": 1007,
+              "quote": "The tower is 330 metres (1,083 ft) tall"
+            }
+          ]
+        },
+        "base_side": {
+          "value": "125",
+          "unit": "metres",
+          "citations": [
+            {
+              "start": 1113,
+              "end": 1155,
+              "quote": "measuring 125 metres (410 ft) on each side"
+            }
+          ]
+        },
+        "top_platform_height": {
+          "value": "276",
+          "unit": "m",
+          "citations": [
+            {
+              "start": 1850,
+              "end": 1915,
+              "quote": "The top level's upper platform is 276 m (906 ft) above the ground"
+            }
+          ]
+        },
+        "elevator_count": {
+          "value": null
+        }
+      },
+      "status": "ok"
+    },
+    {
+      "id": "burj",
+      "source": "The Burj Khalifa (previously known as Burj Dubai prior to inauguration) is a megatall skyscraper in Dubai, United Arab Emirates. Designed by Skidmore, Owings & Merrill, it is the world's tallest structure, with a total height of 829.8 m (2,722 ft, or just over half a mile) and a roof height (excluding the antenna, but including a 242.6 m spire) of 828 m (2,717 ft). It has been the tallest building in the world since its complete inauguration in 2011, surpassing Taipei 101, which had held the record since 2004.\nConstruction of the Burj Khalifa began in 2004; the exterior was completed five years later. The primary structure is reinforced concrete. Some of the structural steel for the building was salvaged from the demolished Palace of the Republic in East Berlin. The building was opened in 2010 as part of a new development called Downtown Dubai. It was designed to be the centrepiece of large-scale, mixed-use development. The building became fully operational with the opening of its last major facility in 2011.\nThe building is named after the former president of the United Arab Emirates (UAE), Sheikh Khalifa bin Zayed Al Nahyan. The United Arab Emirates government provided Dubai with financial support as the developer, Emaar Properties, experienced financial problems during the Great Recession. Then-president of the United Arab Emirates, Khalifa bin Zayed, organised federal financial support. For his support, Mohammed bin Rashid, Ruler of Dubai, changed the name from \"Burj Dubai\" to \"Burj Khalifa\" during inauguration.\nThe design is derived from the Islamic architecture of the region, such as the Great Mosque of Samarra. The Y-shaped tripartite floor geometry is designed to optimise residential and hotel space. A buttressed central core and wings support the height of the building. Its central core houses all vertical transportation except egress stairs within each of the wings. The structure also features a cladding system which is designed to withstand Dubai's hot summer temperatures. The Burj Khalifa has 57 elevators and 8 escalators.\n\n",
+      "fields": {
+        "city": {
+          "type": "text",
+          "description": "所在城市",
+          "state": "present",
+          "value": "Dubai",
+          "citations": [
+            {
+              "start": 86,
+              "end": 105,
+              "quote": "skyscraper in Dubai"
+            }
+          ]
+        },
+        "designer": {
+          "type": "text",
+          "description": "设计公司",
+          "state": "present",
+          "value": "Skidmore, Owings & Merrill",
+          "citations": [
+            {
+              "start": 129,
+              "end": 167,
+              "quote": "Designed by Skidmore, Owings & Merrill"
+            }
+          ]
+        },
+        "total_height": {
+          "type": "number",
+          "description": "总高度",
+          "unit": "m",
+          "unit_factors": {
+            "metres": "1",
+            "km": "1000"
+          },
+          "state": "present",
+          "value": "829.8",
+          "citations": [
+            {
+              "start": 229,
+              "end": 236,
+              "quote": "829.8 m"
+            }
+          ]
+        },
+        "roof_height": {
+          "type": "number",
+          "description": "屋顶高度（不含天线）",
+          "unit": "m",
+          "unit_factors": {
+            "metres": "1",
+            "km": "1000"
+          },
+          "state": "present",
+          "value": "828",
+          "citations": [
+            {
+              "start": 350,
+              "end": 355,
+              "quote": "828 m"
+            }
+          ]
+        },
+        "spire_height": {
+          "type": "number",
+          "description": "尖顶长度",
+          "unit": "m",
+          "unit_factors": {
+            "metres": "1",
+            "km": "1000"
+          },
+          "state": "present",
+          "value": "242.6",
+          "citations": [
+            {
+              "start": 332,
+              "end": 339,
+              "quote": "242.6 m"
+            }
+          ]
+        },
+        "elevator_count": {
+          "type": "number",
+          "description": "电梯数量（台）",
+          "unit": "elevators",
+          "unit_factors": {
+            "lifts": "1"
+          },
+          "state": "present",
+          "value": "57",
+          "citations": [
+            {
+              "start": 2040,
+              "end": 2052,
+              "quote": "57 elevators"
+            }
+          ]
+        }
+      },
+      "prediction": {
+        "city": {
+          "value": "Dubai",
+          "citations": [
+            {
+              "start": 77,
+              "end": 127,
+              "quote": "megatall skyscraper in Dubai, United Arab Emirates"
+            }
+          ]
+        },
+        "designer": {
+          "value": "Skidmore, Owings & Merrill",
+          "citations": [
+            {
+              "start": 129,
+              "end": 167,
+              "quote": "Designed by Skidmore, Owings & Merrill"
+            }
+          ]
+        },
+        "total_height": {
+          "value": "829.8",
+          "unit": "m",
+          "citations": [
+            {
+              "start": 206,
+              "end": 246,
+              "quote": "with a total height of 829.8 m (2,722 ft"
+            }
+          ]
+        },
+        "roof_height": {
+          "value": "828",
+          "unit": "m",
+          "citations": [
+            {
+              "start": 347,
+              "end": 366,
+              "quote": "of 828 m (2,717 ft)"
+            }
+          ]
+        },
+        "spire_height": {
+          "value": "242.6",
+          "unit": "m",
+          "citations": [
+            {
+              "start": 320,
+              "end": 345,
+              "quote": "including a 242.6 m spire"
+            }
+          ]
+        },
+        "elevator_count": {
+          "value": "57",
+          "unit": "elevators",
+          "citations": [
+            {
+              "start": 2019,
+              "end": 2069,
+              "quote": "The Burj Khalifa has 57 elevators and 8 escalators"
+            }
+          ]
+        }
+      },
+      "status": "ok"
+    },
+    {
+      "id": "pisa",
+      "source": "The Leaning Tower of Pisa (Italian: torre pendente di Pisa [ˈtorre penˈdɛnte di ˈpiːza, - ˈpiːsa]), or simply the Tower of Pisa (torre di Pisa), is the campanile, or freestanding bell tower, of Pisa Cathedral. It is known for its nearly four-degree lean, the result of an unstable foundation. The tower is one of three structures in Pisa's Cathedral Square (Piazza del Duomo), which includes the cathedral and Pisa Baptistry. Over time, the flawed tower has become one of the most visited tourist attractions in the world as well as an architectural icon of Italy, receiving over 5 million visitors each year.\nThe height of the tower is 55.86 metres (183 feet 3 inches) from the ground on the low side and 56.67 m (185 ft 11 in) on the high side. The width of the walls at the base is 2.44 m (8 ft 0 in). Its weight is estimated at 14,500 tonnes (16,000 short tons). The tower has 296 or 294 steps; the seventh floor has two fewer steps on the north-facing staircase.\nThe tower began to lean during construction in the 12th century, due to soft ground which could not properly support the structure's weight. It worsened through the completion of construction in the 14th century. By 1990, the tilt had reached 5.5 degrees. The structure was stabilized by remedial work between 1993 and 2001, which reduced the tilt to 3.97 degrees.\n\n",
+      "fields": {
+        "height_low_side": {
+          "type": "number",
+          "description": "低侧离地高度",
+          "unit": "metres",
+          "unit_factors": {
+            "m": "1",
+            "km": "1000"
+          },
+          "state": "present",
+          "value": "55.86",
+          "citations": [
+            {
+              "start": 637,
+              "end": 649,
+              "quote": "55.86 metres"
+            }
+          ]
+        },
+        "height_high_side": {
+          "type": "number",
+          "description": "高侧离地高度",
+          "unit": "m",
+          "unit_factors": {
+            "metres": "1",
+            "km": "1000"
+          },
+          "state": "present",
+          "value": "56.67",
+          "citations": [
+            {
+              "start": 706,
+              "end": 713,
+              "quote": "56.67 m"
+            }
+          ]
+        },
+        "wall_width_base": {
+          "type": "number",
+          "description": "底部墙体宽度",
+          "unit": "m",
+          "unit_factors": {
+            "metres": "1",
+            "km": "1000"
+          },
+          "state": "present",
+          "value": "2.44",
+          "citations": [
+            {
+              "start": 785,
+              "end": 791,
+              "quote": "2.44 m"
+            }
+          ]
+        },
+        "tilt_1990": {
+          "type": "number",
+          "description": "1990 年倾斜角度",
+          "unit": "degrees",
+          "state": "present",
+          "value": "5.5",
+          "citations": [
+            {
+              "start": 1211,
+              "end": 1222,
+              "quote": "5.5 degrees"
+            }
+          ]
+        },
+        "tilt_after_2001": {
+          "type": "number",
+          "description": "2001 年加固后倾斜角度",
+          "unit": "degrees",
+          "state": "present",
+          "value": "3.97",
+          "citations": [
+            {
+              "start": 1319,
+              "end": 1331,
+              "quote": "3.97 degrees"
+            }
+          ]
+        },
+        "architect": {
+          "type": "text",
+          "description": "设计建筑师姓名",
+          "state": "absent"
+        }
+      },
+      "prediction": {
+        "height_low_side": {
+          "value": "55.86",
+          "unit": "metres",
+          "citations": [
+            {
+              "start": 610,
+              "end": 669,
+              "quote": "The height of the tower is 55.86 metres (183 feet 3 inches)"
+            }
+          ]
+        },
+        "height_high_side": {
+          "value": "56.67",
+          "unit": "m",
+          "citations": [
+            {
+              "start": 706,
+              "end": 745,
+              "quote": "56.67 m (185 ft 11 in) on the high side"
+            }
+          ]
+        },
+        "wall_width_base": {
+          "value": "2.44",
+          "unit": "m",
+          "citations": [
+            {
+              "start": 747,
+              "end": 803,
+              "quote": "The width of the walls at the base is 2.44 m (8 ft 0 in)"
+            }
+          ]
+        },
+        "tilt_1990": {
+          "value": "5.5",
+          "unit": "degrees",
+          "citations": [
+            {
+              "start": 1181,
+              "end": 1222,
+              "quote": "By 1990, the tilt had reached 5.5 degrees"
+            }
+          ]
+        },
+        "tilt_after_2001": {
+          "value": "3.97",
+          "unit": "degrees",
+          "citations": [
+            {
+              "start": 1293,
+              "end": 1331,
+              "quote": "which reduced the tilt to 3.97 degrees"
+            }
+          ]
+        },
+        "architect": {
+          "value": null
+        }
+      },
+      "status": "ok"
+    },
+    {
+      "id": "baikal",
+      "source": "Lake Baikal is a rift lake and the deepest lake in the world. It is situated in southern Siberia, Russia, between the federal subjects of Irkutsk Oblast to the northwest and the Republic of Buryatia to the southeast.\nAt 31,722 km2 (12,248 sq mi)—slightly larger than Belgium—Lake Baikal is the world's seventh-largest lake by surface area, as well as the second-largest lake in Eurasia after the Caspian Sea. However, because it is also the deepest lake, with a maximum depth of 1,642 metres (5,387 feet), Lake Baikal is the world's largest freshwater lake by volume, containing 23,615.39 km3 (5,670 cu mi) of water or 22–23% of the world's fresh surface water, more than all of the North American Great Lakes combined. It is also the world's oldest lake at 25–30 million years, and among the clearest. It is estimated that the lake contains around 19% of the unfrozen fresh water on the planet.\nLake Baikal is home to thousands of species of plants and animals, many of them endemic to the region. It is also home to Buryat tribes, who raise goats, camels, cattle, sheep, and horses, on the eastern side of the lake within Buryatia, where the mean temperature varies from a winter minimum of −19 °C (−2 °F) to a summer maximum of 14 °C (57 °F). The region to the east of Lake Baikal is referred to as Transbaikalia or as the Transbaikal, and the loosely defined region around the lake itself is sometimes known as Baikalia. UNESCO declared Baikal a World Heritage Site in 1996.",
+      "fields": {
+        "country": {
+          "type": "text",
+          "description": "所在国家",
+          "state": "present",
+          "value": "Russia",
+          "citations": [
+            {
+              "start": 89,
+              "end": 104,
+              "quote": "Siberia, Russia"
+            }
+          ]
+        },
+        "unesco_year": {
+          "type": "text",
+          "description": "列入世界遗产的年份",
+          "state": "present",
+          "value": "1996",
+          "citations": [
+            {
+              "start": 1450,
+              "end": 1477,
+              "quote": "World Heritage Site in 1996"
+            }
+          ]
+        },
+        "summer_max_temperature": {
+          "type": "number",
+          "description": "布里亚特一侧夏季最高平均气温",
+          "unit": "°C",
+          "state": "present",
+          "value": "14",
+          "citations": [
+            {
+              "start": 1231,
+              "end": 1236,
+              "quote": "14 °C"
+            }
+          ]
+        },
+        "elevator_count": {
+          "type": "number",
+          "description": "电梯数量（台）",
+          "unit": "elevators",
+          "state": "absent"
+        }
+      },
+      "prediction": {
+        "country": {
+          "value": "Russia",
+          "citations": [
+            {
+              "start": 68,
+              "end": 104,
+              "quote": "situated in southern Siberia, Russia"
+            }
+          ]
+        },
+        "unesco_year": {
+          "value": "1996",
+          "citations": [
+            {
+              "start": 1425,
+              "end": 1477,
+              "quote": "UNESCO declared Baikal a World Heritage Site in 1996"
+            }
+          ]
+        },
+        "summer_max_temperature": {
+          "value": "14",
+          "unit": "°C",
+          "citations": [
+            {
+              "start": 1213,
+              "end": 1244,
+              "quote": "summer maximum of 14 °C (57 °F)"
+            }
+          ]
+        },
+        "elevator_count": {
+          "value": null
+        }
+      },
+      "status": "ok"
+    }
+  ]
+}

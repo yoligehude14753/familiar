@@ -1,0 +1,132 @@
+{
+ "schema_version": 1,
+ "entry": {
+  "id": "b-357",
+  "version": "1.0.0",
+  "name": "长视频切片器",
+  "summary": "从长视频截取的片段文件与原片起止时间",
+  "market_category": "多模态",
+  "tags": [
+   "长视频",
+   "切片",
+   "字幕"
+  ],
+  "icon": "scissors",
+  "skill_ref": "inspiration_b_357",
+  "source": [
+   {
+    "url": "references/historical-sources.json",
+    "license": "用户授权内部与公开demo使用 (2026-11-04); 自制演示素材，旁白为 macOS say -v Tingting 合成，字幕字体为 Hiragino Sans GB，系统语音与字体的再分发条款未单独审查"
+   },
+   {
+    "url": "scripts/long_video.py",
+    "license": "用户授权内部与公开demo使用 (2026-11-04); 本包自写的按字幕句子边界选段与流复制切片脚本"
+   }
+  ],
+  "publish_state": "published"
+ },
+ "prerequisites": [
+  {
+   "id": "long_video",
+   "type": "material",
+   "required": true,
+   "description": "授权长视频、转写和切片目标",
+   "accepts": [
+    ".mp4",
+    ".mov",
+    ".srt",
+    ".vtt",
+    ".json",
+    ".md"
+   ],
+   "setup": "提供材料并确认可编辑范围"
+  },
+  {
+   "id": "ffmpeg",
+   "type": "runtime",
+   "required": true,
+   "description": "ffmpeg 流复制切片",
+   "command": "ffmpeg",
+   "setup": "安装 ffmpeg"
+  },
+  {
+   "id": "ffprobe",
+   "type": "runtime",
+   "required": true,
+   "description": "ffprobe 读取源片与切片时长",
+   "command": "ffprobe",
+   "setup": "随 ffmpeg 安装"
+  },
+  {
+   "id": "python",
+   "type": "runtime",
+   "required": true,
+   "description": "Python 3 运行切片适配器",
+   "command": "python3",
+   "setup": "配置 Python 3"
+  }
+ ],
+ "fixture": {
+  "id": "b-357-lecture-window",
+  "version": "1.0.0",
+  "prompt": "从这段学习方法直播回放里切出一条 5 到 15 秒、能独立看懂的方法片段，按字幕句子边界给出原片起止时间、片段文件和片段字幕。",
+  "files": [
+   {
+    "path": "fixtures/lecture-window.mp4",
+    "prerequisite_id": "long_video",
+    "public": true,
+    "source": "b2-long-video-clips 自制演示素材 materials/lecture.mp4 与 lecture.srt (make_materials.py, macOS say -v Tingting, Hiragino Sans GB), 截取源片 25.0s 起 41.77s 窗口, 虚构账号名不含真实身份",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)"
+   },
+   {
+    "path": "fixtures/lecture-window.srt",
+    "prerequisite_id": "long_video",
+    "public": true,
+    "source": "b2-long-video-clips 自制演示素材 materials/lecture.mp4 与 lecture.srt (make_materials.py, macOS say -v Tingting, Hiragino Sans GB), 截取源片 25.0s 起 41.77s 窗口, 虚构账号名不含真实身份",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)"
+   },
+   {
+    "path": "fixtures/selection.json",
+    "prerequisite_id": "long_video",
+    "public": true,
+    "source": "本包自制选段说明, 依据源 build.py 的 9-11 句选段理由改写到本窗口的第3-4句",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)"
+   }
+  ],
+  "expected": [
+   "clip-01.mp4 原片起止 6.858s 到 13.798s, 时长 6.940s",
+   "clip-01.srt 两条字幕 0.200-2.286 与 2.586-6.740",
+   "第1-2句因指代上文被列为落选"
+  ],
+  "acceptance": "片段起止等于首句开始减 0.2 秒与末句结束加 0.2 秒, 字幕时间相对片段起点, 片段文件可被 ffprobe 读取且音频时长约 6.94 秒。",
+  "restrictions": [
+   "只切用户授权的视频",
+   "不改写台词",
+   "不把候选段当成已编码竖屏成片"
+  ],
+  "estimated_seconds": 10,
+  "cost_note": "本地 ffmpeg 流复制, 无模型或 GPU 调用。"
+ },
+ "media": {
+  "gif": "media/demo.gif",
+  "poster": "media/poster.png",
+  "icon": "media/icon.gif",
+  "source_video": "media/demo.mp4",
+  "run_id": "insrun_b7facf799f28",
+  "recorded_at": "2026-11-05T02:31:05+08:00",
+  "recording_kind": "actual_run",
+  "public": true
+ },
+ "evidence": {
+  "run_id": "insrun_b7facf799f28",
+  "verified": true,
+  "license_verified": true,
+  "acceptance_result": "通过：独立复核 agent 原样运行包内 long_video.py。按 fixture 字幕手算，第 3 句 7.058s 减 0.2 得 6.858s，第 4 句 13.598s 加 0.2 得 13.798s，时长 6.940s，与 clips.json 一致。clip-01.srt 两条字幕 0.200-2.286 与 2.586-6.740 相对片段起点。clip-01.mp4 能被 ffprobe 读取并完整解码，音频 6.947s（流复制，视频流到下一关键帧为 7.109s）。第 1-2 句按 selection 列为落选。",
+  "run_record": "media/run.json",
+  "verified_at": "2026-11-05T02:51:23+08:00",
+  "model": [
+   "qwen3.8-flash-next-gyro-gyro-s"
+  ],
+  "execution": "隔离 Familiar Core（本分支源码，模型 qwen3.8-flash-next-gyro-gyro-s 经 heyi Qwen 直连隧道），inspiration.demo.run → agent 回合 → inspiration.demo.verify"
+ }
+}

@@ -1,0 +1,3 @@
+# Acceptance
+
+Verify each subtitle against the spoken audio, check there are no omissions or timing drift, and inspect the full mix for clear speech and intelligible music ducking. Confirm the output duration against the original footage duration and record any intentional trim. Inspect the entire render with sound and review technical metadata. Do not treat a prior GIF or old output as current-version evidence or as a Familiar run.

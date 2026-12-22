@@ -1,0 +1,84 @@
+{
+  "schema": "scene-local-002.verification.v1",
+  "checked_at": "2026-11-03",
+  "package_id": "scene-local-002",
+  "method": "本地确定性答案评分器；从首个 #### 标记后的第一个完整数值提取预测，并以 Decimal 精确比较；failed、missing、invalid 单独计数且排除在 accuracy 分母外。",
+  "local_verification": {
+    "unit_tests": {
+      "command": "python3 -I -m unittest discover -s core/catalog/inspiration/scene-local-002/tests -v",
+      "result": "passed",
+      "passed": 12,
+      "failed": 0,
+      "added_boundary_coverage": [
+        "未在自检中出现的负数和小数值可按相同解析规则评分",
+        "前导零和小数尾零按数值等价处理",
+        "首个 #### 决定抽取位置，不跳到后续标记找答案",
+        "相近但不相等的数值不使用容差判对",
+        "JSON数值gold先转换为定点文本，极小值和大值不因Python科学计数显示变成invalid；NaN/Infinity拒绝"
+      ]
+    },
+    "self_check": {
+      "command": "python3 -I core/catalog/inspiration/scene-local-002/scripts/evaluate_math.py --self-check",
+      "result": "passed",
+      "cases": 6,
+      "summary": {
+        "total": 6,
+        "scored": 3,
+        "correct": 2,
+        "incorrect": 1,
+        "failed": 1,
+        "missing": 1,
+        "invalid": 1,
+        "accuracy": 0.6666666666666666
+      },
+      "is_demo": false,
+      "is_model_measurement": false,
+      "is_familiar_run": false
+    },
+    "core_skill_validation": {
+      "validator": "pam.skills.Skills.validate",
+      "result": "passed",
+      "problems": []
+    },
+    "package_json_manifests": {
+      "result": "passed",
+      "files": [
+        "catalog.json",
+        "assets/manifest.json",
+        "examples/demo/manifest.json",
+        "verification/local-check.json"
+      ]
+    }
+  },
+  "generalization_boundary": {
+    "local_numeric_boundary_checks": "passed",
+    "basis": "Independent ephemeral numeric values in unit tests; not copied from GSM8K or historical records.",
+    "model_or_familiar_generalization": "not tested",
+    "claim": "These checks support only the local parser/scorer's declared numeric boundary behavior. They do not establish that a model solves unseen math or multi-hop problems, that the scorer is calibrated against an authorized real dataset, or that Familiar integration works."
+  },
+  "familiar_verification": {
+    "result": "not_run",
+    "run_id": null,
+    "shared_runner": "unavailable_in_core",
+    "model_calls": 0,
+    "recording": "none",
+    "gif": null,
+    "run_enabled": false,
+    "show_enabled": false
+  },
+  "publish_state": "blocked",
+  "blockers": [
+    "GSM8K data redistribution permission and permission to redistribute local historical inputs, model responses, and reports remain unverified; no source material is included.",
+    "No approved de-identified public fixture or independent expected-results file is available.",
+    "No Core/Familiar shared runner or result storage is available, so no real Familiar/model execution was performed and run_id remains null.",
+    "No same-version real Familiar execution or reviewed continuous recording exists; Run and Show remain disabled and no GIF was created."
+  ],
+  "catalog_claim_audit": {
+    "result": "consistent_with_blocked_state",
+    "run_id": null,
+    "familiar_integrated": false,
+    "publish_state": "blocked",
+    "synthetic_media_or_fixture": false,
+    "model_success_claim": false
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "fixture": "catalog.json#fixture (b-317-nvda-fy2026 v1)",
+  "files": [
+    "fixtures/demo/research-brief.json",
+    "fixtures/demo/nvda-sec-financials.csv",
+    "fixtures/demo/legacy-draft.json",
+    "fixtures/demo/ib_master.pptx"
+  ],
+  "reuse": {
+    "ib_master.pptx": "原样复制 ~/.agents/skills/ppt_ib_deck/ib_master.pptx，sha256 1d39849ca3b769ef56edf60df12f16ef69362a49ccbccdb82e16b2a1192b95ae",
+    "legacy-draft.json": "原样复制 ~/.agents/skills/ppt_ib_deck/example_data.json，sha256 67418b471cb797466aeef98eacb0b41f72677e24965559a8d89f03a6f734f5ee"
+  },
+  "new": {
+    "nvda-sec-financials.csv": "由 https://data.sec.gov/api/xbrl/companyfacts/CIK0001045810.json（2026-11-04 下载，sha256 19ef503a…）抽取10-K年度5个指标FY2020–FY2026共87行，含重复申报行",
+    "research-brief.json": "本包为 demo 编写的研究要求"
+  },
+  "license_decision": "用户决定：开源项目，许可与再分发不再阻塞；SEC 数据为美国联邦政府公开数据",
+  "acceptance": "scripts/accept.py --outputs <dir>",
+  "status": "ready"
+}

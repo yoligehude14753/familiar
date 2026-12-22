@@ -1,0 +1,32 @@
+# 装 Core 的 Python 依赖去哪里下（docs/design/deps-mirror.md）。读的地方：core/scripts/core_env.py（Mac / Windows 本机核）、
+# core/scripts/uv_sync_mirrors.sh（自装服务器 install_core.sh、deploy_core.sh）。运行时覆盖：<数据目录>/design/policies/deps.toml 只写要改的键。
+# 顺序：安装包里带的这一版 wheel（构建选项，发版默认不带；有才用、不联网）→ 下面的索引按实测速度排：
+# 各取一次 <files>/<speed_probe> 的前 speed_probe_bytes 字节（同时测，最多 probe_timeout_s 秒），快的先用，一个字节都取不到的跳过。
+# 不按语言 / 渠道写死国内源：国内 PyPI 常是「通但很慢」，只看通不通会一直慢慢下（0.3.9.51 Windows 实机 20 分钟 0 个包）。
+# 每个索引一行（脚本按行取，别拆行）：simple 是 PEP 503 索引，files 是锁文件里 files.pythonhosted.org/packages 在这个镜像上的对应地址。
+indexes = [
+  { name = "PyPI", simple = "https://pypi.org/simple", files = "https://files.pythonhosted.org/packages" },
+  { name = "清华镜像", simple = "https://pypi.tuna.tsinghua.edu.cn/simple", files = "https://pypi.tuna.tsinghua.edu.cn/packages" },
+  { name = "阿里云镜像", simple = "https://mirrors.aliyun.com/pypi/simple", files = "https://mirrors.aliyun.com/pypi/packages" },
+]
+# 第一次装要下 Python 3.12：空串 = uv 默认（python_default，GitHub）。同样按实测速度排（取 <源>/<python_speed_probe> 的前 speed_probe_bytes 字节），
+# 快的先用，下不动换下一个（macos/scripts/run_core.sh、windows/src/local-core.ts）
+python_mirrors = ["", "https://registry.npmmirror.com/-/binary/python-build-standalone"]
+python_default = "https://github.com/astral-sh/python-build-standalone/releases/download"
+python_speed_probe = "20241016/cpython-3.12.7+20241016-x86_64-pc-windows-msvc-install_only_stripped.tar.gz"
+probe_timeout_s = 5         # 测一个源的速度最多等多久
+# 测速文件：锁文件里的一个 wheel，相对 files（PyPI 和各镜像同一路径，以后锁文件换了它也一直在）
+speed_probe = "71/46/17f022dd3e953bf20a04a028a21ec746d942f8d2af30fa0f124fa0e6a684/pygments-2.21.0-py3-none-any.whl"
+speed_probe_bytes = 262144  # 每个源取这么多字节算速度
+# 装的过程中：每 slow_window_s 秒看一次 uv 缓存涨了多少，涨不到 slow_min_kbps KB/s 就停下换下一个源（下好的包在缓存里不重下）；最后一个源不因为慢被停
+slow_window_s = 60
+slow_min_kbps = 30
+http_timeout_s = 60         # 下载单个文件的超时（UV_HTTP_TIMEOUT）
+# 本机核的浏览器（Playwright 的 Chromium，core/src/pam/browser/install.py）：各源是同一棵目录树（Playwright 的 builds/... 路径），
+# 同样按测速排、慢了换（上面 speed_probe_bytes / slow_* 几个键），断了接着下。用户设了 PLAYWRIGHT_DOWNLOAD_HOST 就只用它
+browser_mirrors = ["https://cdn.playwright.dev", "https://cdn.npmmirror.com/binaries/playwright"]
+keep_envs = 2               # 本机核留几套装好的环境（这一版 + 上一版，新的装不上时用上一版起）
+# 新依赖没装上、Core 用上一版环境起之后（core/src/pam/datalife/deps_status.py）：每隔 retry_interval_s 秒后台重装一次（先探索引，不通就等下一次）；
+# 装好后每 idle_poll_s 秒看一次 Core 闲不闲（没有在跑的回合和后台任务），闲了就计划内重启，切到新环境
+retry_interval_s = 300
+idle_poll_s = 30

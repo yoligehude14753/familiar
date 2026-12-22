@@ -1,0 +1,277 @@
+{
+  "app": "study-checkin",
+  "version": 1,
+  "exportedAt": "2026-12-06T22:30:00+08:00",
+  "nickname": "阿禾",
+  "tasks": [
+    {
+      "id": "h-water",
+      "name": "喝水",
+      "category": "其他",
+      "target": "8 杯",
+      "createdOn": "2026-11-23"
+    },
+    {
+      "id": "h-walk",
+      "name": "散步",
+      "category": "运动",
+      "target": "30 分钟",
+      "createdOn": "2026-11-23"
+    },
+    {
+      "id": "h-words",
+      "name": "背单词",
+      "category": "学习",
+      "target": "20 个",
+      "createdOn": "2026-11-23"
+    }
+  ],
+  "records": [
+    {
+      "date": "2026-11-23",
+      "taskId": "h-water",
+      "late": false,
+      "checkedAt": "2026-11-23T21:00:00+08:00"
+    },
+    {
+      "date": "2026-11-23",
+      "taskId": "h-walk",
+      "late": false,
+      "checkedAt": "2026-11-23T19:40:00+08:00"
+    },
+    {
+      "date": "2026-11-23",
+      "taskId": "h-words",
+      "late": false,
+      "checkedAt": "2026-11-23T22:10:00+08:00"
+    },
+    {
+      "date": "2026-11-24",
+      "taskId": "h-water",
+      "late": false,
+      "checkedAt": "2026-11-24T21:00:00+08:00"
+    },
+    {
+      "date": "2026-11-24",
+      "taskId": "h-walk",
+      "late": false,
+      "checkedAt": "2026-11-24T19:40:00+08:00"
+    },
+    {
+      "date": "2026-11-24",
+      "taskId": "h-words",
+      "late": false,
+      "checkedAt": "2026-11-24T22:10:00+08:00"
+    },
+    {
+      "date": "2026-11-25",
+      "taskId": "h-water",
+      "late": false,
+      "checkedAt": "2026-11-25T21:00:00+08:00"
+    },
+    {
+      "date": "2026-11-25",
+      "taskId": "h-walk",
+      "late": false,
+      "checkedAt": "2026-11-25T19:40:00+08:00"
+    },
+    {
+      "date": "2026-11-25",
+      "taskId": "h-words",
+      "late": false,
+      "checkedAt": "2026-11-25T22:10:00+08:00"
+    },
+    {
+      "date": "2026-11-26",
+      "taskId": "h-water",
+      "late": false,
+      "checkedAt": "2026-11-26T21:00:00+08:00"
+    },
+    {
+      "date": "2026-11-26",
+      "taskId": "h-walk",
+      "late": false,
+      "checkedAt": "2026-11-26T19:40:00+08:00"
+    },
+    {
+      "date": "2026-11-26",
+      "taskId": "h-words",
+      "late": false,
+      "checkedAt": "2026-11-26T22:10:00+08:00"
+    },
+    {
+      "date": "2026-11-27",
+      "taskId": "h-water",
+      "late": false,
+      "checkedAt": "2026-11-27T21:00:00+08:00"
+    },
+    {
+      "date": "2026-11-27",
+      "taskId": "h-walk",
+      "late": false,
+      "checkedAt": "2026-11-27T19:40:00+08:00"
+    },
+    {
+      "date": "2026-11-27",
+      "taskId": "h-words",
+      "late": false,
+      "checkedAt": "2026-11-27T22:10:00+08:00"
+    },
+    {
+      "date": "2026-11-28",
+      "taskId": "h-water",
+      "late": false,
+      "checkedAt": "2026-11-28T21:00:00+08:00"
+    },
+    {
+      "date": "2026-11-28",
+      "taskId": "h-words",
+      "late": false,
+      "checkedAt": "2026-11-28T22:10:00+08:00"
+    },
+    {
+      "date": "2026-11-29",
+      "taskId": "h-water",
+      "late": false,
+      "checkedAt": "2026-11-29T21:00:00+08:00"
+    },
+    {
+      "date": "2026-11-29",
+      "taskId": "h-walk",
+      "late": false,
+      "checkedAt": "2026-11-29T19:40:00+08:00"
+    },
+    {
+      "date": "2026-11-29",
+      "taskId": "h-words",
+      "late": false,
+      "checkedAt": "2026-11-29T22:10:00+08:00"
+    },
+    {
+      "date": "2026-11-30",
+      "taskId": "h-water",
+      "late": false,
+      "checkedAt": "2026-11-30T21:00:00+08:00"
+    },
+    {
+      "date": "2026-11-30",
+      "taskId": "h-walk",
+      "late": false,
+      "checkedAt": "2026-11-30T19:40:00+08:00"
+    },
+    {
+      "date": "2026-11-30",
+      "taskId": "h-words",
+      "late": false,
+      "checkedAt": "2026-11-30T22:10:00+08:00"
+    },
+    {
+      "date": "2026-12-01",
+      "taskId": "h-water",
+      "late": false,
+      "checkedAt": "2026-12-01T21:00:00+08:00"
+    },
+    {
+      "date": "2026-12-01",
+      "taskId": "h-walk",
+      "late": false,
+      "checkedAt": "2026-12-01T19:40:00+08:00"
+    },
+    {
+      "date": "2026-12-01",
+      "taskId": "h-words",
+      "late": false,
+      "checkedAt": "2026-12-01T22:10:00+08:00"
+    },
+    {
+      "date": "2026-12-02",
+      "taskId": "h-water",
+      "late": false,
+      "checkedAt": "2026-12-02T21:00:00+08:00"
+    },
+    {
+      "date": "2026-12-02",
+      "taskId": "h-walk",
+      "late": false,
+      "checkedAt": "2026-12-02T19:40:00+08:00"
+    },
+    {
+      "date": "2026-12-02",
+      "taskId": "h-words",
+      "late": false,
+      "checkedAt": "2026-12-02T22:10:00+08:00"
+    },
+    {
+      "date": "2026-12-03",
+      "taskId": "h-water",
+      "late": false,
+      "checkedAt": "2026-12-03T21:00:00+08:00"
+    },
+    {
+      "date": "2026-12-03",
+      "taskId": "h-walk",
+      "late": false,
+      "checkedAt": "2026-12-03T19:40:00+08:00"
+    },
+    {
+      "date": "2026-12-03",
+      "taskId": "h-words",
+      "late": false,
+      "checkedAt": "2026-12-03T22:10:00+08:00"
+    },
+    {
+      "date": "2026-12-04",
+      "taskId": "h-water",
+      "late": false,
+      "checkedAt": "2026-12-04T21:00:00+08:00"
+    },
+    {
+      "date": "2026-12-04",
+      "taskId": "h-walk",
+      "late": false,
+      "checkedAt": "2026-12-04T19:40:00+08:00"
+    },
+    {
+      "date": "2026-12-04",
+      "taskId": "h-words",
+      "late": true,
+      "checkedAt": "2026-12-05T08:15:00+08:00"
+    },
+    {
+      "date": "2026-12-05",
+      "taskId": "h-water",
+      "late": false,
+      "checkedAt": "2026-12-05T21:00:00+08:00"
+    },
+    {
+      "date": "2026-12-05",
+      "taskId": "h-walk",
+      "late": false,
+      "checkedAt": "2026-12-05T19:40:00+08:00"
+    },
+    {
+      "date": "2026-12-05",
+      "taskId": "h-words",
+      "late": false,
+      "checkedAt": "2026-12-05T22:10:00+08:00"
+    },
+    {
+      "date": "2026-12-06",
+      "taskId": "h-water",
+      "late": false,
+      "checkedAt": "2026-12-06T21:00:00+08:00"
+    },
+    {
+      "date": "2026-12-06",
+      "taskId": "h-walk",
+      "late": false,
+      "checkedAt": "2026-12-06T19:40:00+08:00"
+    },
+    {
+      "date": "2026-12-06",
+      "taskId": "h-words",
+      "late": false,
+      "checkedAt": "2026-12-06T22:10:00+08:00"
+    }
+  ]
+}

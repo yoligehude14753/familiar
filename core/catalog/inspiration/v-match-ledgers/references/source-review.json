@@ -1,0 +1,131 @@
+{
+  "schema_version": "source-review-v1",
+  "catalog_id": "v-match-ledgers",
+  "display_name": "账簿流水对账员",
+  "review_date": "2026-11-04",
+  "scope": "source research only",
+  "status": "historical_receivables_inputs_found_partial_method_reuse_requires_corrections",
+  "frozen_records": {
+    "root": "~/Documents/familiar-capability-research/additional-review",
+    "development_batch": "development-batches.json#/batches/生产力",
+    "manifest": "phase1-skill-manifest.json#/skills[id=v-match-ledgers]",
+    "contract": "phase1-skill-contracts.json#/skills[id=v-match-ledgers]",
+    "prerequisites": "phase1-prerequisites.json#/skills[id=v-match-ledgers]",
+    "display_names": "phase1-display-names.json#/names[id=v-match-ledgers]",
+    "read_all_corresponding_entries": true,
+    "contract_job": "按可解释规则逐笔匹配两份账簿流水"
+  },
+  "read_files": [
+    {"path":"~/Documents/familiar-capability-research/additional-review/development-batches.json","sha256":"653268535a4818ed0efe9b1a4a4a2468fe835ed6c0154ea92bd8daecd33f4869","read_scope":"production batch membership"},
+    {"path":"~/Documents/familiar-capability-research/PHASE1_PRODUCT_PLAN.md","sha256":"b01db654580663f23741bdb0c03dc0bf25aea72f8219fef83dec9abbe701ed40","read_scope":"materials reuse and license requirements"},
+    {"path":"~/Documents/familiar-capability-research/PHASE1_ENGINEERING_PLAN.md","sha256":"d85db04942d1bf6cc9b38356c926787ae309253496a778e0cd9d4b690597946e","read_scope":"source/package and current engine boundaries"},
+    {"path":"~/Documents/familiar-capability-research/additional-review/phase1-skill-manifest.json","sha256":"33a7980168625a373d6c9ad180f4d30494cb2b6f2087f010ee875c77aa51aeff","read_scope":"v-match-ledgers full entry"},
+    {"path":"~/Documents/familiar-capability-research/additional-review/phase1-skill-contracts.json","sha256":"2d5af3f46ec8268297344d5eff55e21f9501965c47bfe0c01854d33ddf1f6478","read_scope":"v-match-ledgers full entry"},
+    {"path":"~/Documents/familiar-capability-research/additional-review/phase1-prerequisites.json","sha256":"1dcb2bbed428adc5ebc8008f4c876df406c8ae7e033e4e6bd9fa0a1222cd96b5","read_scope":"v-match-ledgers full entry"},
+    {"path":"~/Documents/familiar-capability-research/additional-review/phase1-display-names.json","sha256":"06490fd4280caa21a995abd78599c7e8727c334cd6fb683d654f1acd7defad4a","read_scope":"v-match-ledgers display name entry"},
+    {"path":"~/Documents/pam-wt-inspiration/inspiration/catalog/_backlog/sc-office.json","sha256":"95e7b3c60154e191c093dc6fed0403302f9dcd64b4aac09b709906971e008b44","read_scope":"sc-reconciliation method entry around lines 762-813"},
+    {"path":"~/Documents/familiar-capability-research/muse-framework.md","sha256":"3508d02e9f7c11b493d45379305d3006c6906c813a3a3d6ef27bd95b9b9929a0","read_scope":"targeted rg for business_finance and finance context, not a full read"},
+    {"path":"~/Documents/familiar-capability-research/additional-review/local-scenes.json","sha256":"5d884c9e0243cdc92ca6469a5c18223237d1814c97be17e1d2fb9fed4b458f8c","read_scope":"local-005 reconciliation record"},
+    {"path":"~/Documents/familiar-capability-research/additional-review/phase1-skill-manifest.json#/skills[id=v-match-ledgers]","sha256":"33a7980168625a373d6c9ad180f4d30494cb2b6f2087f010ee875c77aa51aeff","read_scope":"manifest entry"}
+  ],
+  "historical_source": {
+    "root": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-invoice-chaser",
+    "entry_path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-invoice-chaser/entry.json",
+    "entry_sha256": "40fd0f8831457ab8fdced86d8759f0a14349f6e3043b1a9e692f1adb34ed8d5e",
+    "scope_difference": "Existing implementation reconciles receivables to income rows and drafts collection emails. Frozen v-match-ledgers promises ledger/transaction matching only. Reuse input parsing, exact/combined payment logic and conservation checks, exclude email drafting and overdue debt collection",
+    "actual_inputs": [
+      {"path":"~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-invoice-chaser/materials/invoices.csv","sha256":"f34a7d87bfccae8c78b00ecfd952a53696e095f0a75b21e8b139c2d875b6e16d","size_bytes":1795,"inspection":"Opened via isolated Python CSV reader: 12 rows with invoice ID, customer, contact/email, project, issue date, payment term, due date and amount; sample IDs TEST-2026-001 to TEST-2026-012"},
+      {"path":"~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-invoice-chaser/materials/bank-2026.csv","sha256":"fc4a120b4882094601da9e8e01f6acfc298fd8d4460da50371c5ca45018dc240","size_bytes":1260,"inspection":"Opened via isolated Python CSV reader: 13 rows with transaction date, summary, payer, income, expense, balance and memo. 7 income rows and 6 expense rows; all historical source data"},
+      {"path":"~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-invoice-chaser/materials/terms.md","sha256":"2db55e8b99a128d08157822c1e65845a9b05f51433999817e5f5b92879fc4318","size_bytes":2068,"inspection":"Full text read. Self-declared fictional designer/customer/account data. Fixes base date 2026-10-31 and excludes treating unexplained difference as collected money"}
+    ],
+    "actual_outputs": [
+      {"path":"~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-invoice-chaser/output/ar-ledger.xlsx","sha256":"74f65f0a1b4888c73720b3f9a544191344356eb1edb283843e19b02a42d68bb6","size_bytes":18613,"inspection":"Opened as ZIP/XML using Python -I. Five sheets: 汇总, 台账, 入账匹配, 待人工确认, 参数. Cached B3=40100, B4=26300, balance G9/G10=一致. Invoice total 64800=24700+40100 and income 29073.21=24700+3170+1203.21. This inspected stored output, did not recalculate formulas"},
+      {"path":"~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-invoice-chaser/output/summary.md","sha256":"a71bad0317c0015c48c0b988aed62153ff37aafc361465a3a910fa6216cbd234","inspection":"Full text read. Explicitly says drafts unsent. Contains case-specific fixed prose and therefore cannot be copied as a fresh task result"}
+    ],
+    "method_files_read": [
+      {"path":"~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-invoice-chaser/output/_scripts/match.py","sha256":"7fc53be0700e05888b7ffc6fec0d50ebc0722b45d5e799b679c92ba067aab48c","read_scope":"complete file"},
+      {"path":"~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-invoice-chaser/output/_scripts/build_ledger.py","sha256":"3aa1839c734ac27228a486526f5bae1548b621561d5d9fff257b93bf19a9c38d","read_scope":"first 150 lines including build(base,out,mat), formula logic and input mapping"},
+      {"path":"~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-invoice-chaser/output/_scripts/run_all.sh","sha256":"ea423201de9409f2a8d9c92c6304c5d5e5b1bff6b966c4d824087d5dc7059e8e","read_scope":"complete file; supports --base, --materials, --out; invokes build_drafts.py as well, so not the correct production entrypoint for this frozen ID"},
+      {"path":"~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-invoice-chaser/_make_materials.py","sha256":"ecb8279c03766fcfb76ba973e4394fd944c97116f7e313eb68e2e272d38d5f9e","read_scope":"first 110 lines; confirms fictional rows and values, not executed"},
+      {"path":"~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-invoice-chaser/verify.md","sha256":"6bfcbd1204bf81fe98d3c1327f30340570c7f93f481d23e4ce09e639d4c485a3","read_scope":"complete historical verification record; 18 old checks claimed passed on 2026-11-01, not current acceptance"},
+      {"path":"~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-invoice-chaser/run.md","sha256":"23a01ec936bb42c865c8feb82171d6368e43552fe6a3ca4669bde480eafc3650","read_scope":"complete historical run record. It contains obsolete positional base-date syntax which differs from current --base CLI"}
+    ],
+    "script_boundaries_found": [
+      "match.py load(mat=MAT) accepts --materials DIR but fixed filenames invoices.csv and bank-2026.csv",
+      "match.py uses Decimal and returns allocs, pending, unmatched, paid",
+      "Only income rows participate. This cannot handle general two-sided ledger expense reconciliation without adapting direction handling",
+      "Invoice memo regex is fixed to TEST-\\d{4}-\\d{3}; cannot recognize arbitrary IDs",
+      "Same-customer combination search accepts the first matching subset. It does not prove uniqueness. This violates the frozen acceptance '未唯一匹配不强配' on ambiguous new input",
+      "Date tolerance, currency/tax normalization, duplicate identity and stable original row references are not explicit in the current matcher",
+      "Workbook formulas include fixed row ranges through 100 and collection-only fields. Keep only matching output and conservation method for this ID"
+    ],
+    "historical_media": {
+      "path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-invoice-chaser/preview/demo.gif",
+      "sha256": "882b6913be6e3b8acfec72251dd334c0ad08716bba75593f37a3616741244c40",
+      "generator": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-invoice-chaser/output/_scripts/make_preview.py",
+      "generator_sha256": "99e59a0d7a34f51a4b3f780a1927f6015c42163cc4e413375ddd5e2bbff3ba5f",
+      "inspection": "Complete generator read. Crops verify/r3/page-1.png, builds a card from a prewritten .eml, then crossfades. Not continuous execution screen capture",
+      "accepted_as_run_recording": false
+    }
+  },
+  "license_review": {
+    "fixture_provenance": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-invoice-chaser/provenance.md",
+    "fixture_provenance_sha256": "65f94fbad243bc276c7378bbf2d6401e8d40e709525bd4a981b038ca2d410b41",
+    "exact_material_permission_evidence": "provenance.md rows 5-9 label the original 12 PDFs, invoices.csv, bank-2026.csv, terms.md and _make_materials.py self-authored and 可对外. Generator confirms fictional clients, example.com mail and example accounts",
+    "allowed_material_scope": "Prefer existing main materials invoices.csv, bank-2026.csv and terms.md as the public demo input candidates. These are actual files, not README. Do not create replacement accounting data under this research assignment",
+    "source_code_permission": "Local method scripts have no separate public SPDX license established in this review. They are historical first-party implementation, not third-party Apache/MIT code. Preserve authorship provenance and confirm release licensing before publicly redistributing source",
+    "third_party_reference_rights": "Grok Bot and WorkBuddy prompt text are not approved for redistribution. Proprietary xlsx references must not be copied. Font files/third-party packages need their own license checks if later copied",
+    "new_outputs": "No new result exists. Stored output is a comparison artifact and its public export still needs preflight",
+    "media": "Historic GIF cannot pass Show demo's real-recording requirement even if its input assets are cleared"
+  },
+  "other_frozen_sources_reviewed": [
+    {
+      "path": "~/Documents/pam-wt-inspiration/inspiration/catalog/_backlog/sc-office.json",
+      "entry": "sc-reconciliation",
+      "read_scope": "Full entry around lines 762-813",
+      "finding": "A method specification: normalize date/amount/direction/payer/memo/ID, match exact ID then amount+date within 3 days+payer, leave amount-only as tentative and handle combinations. Its bank.csv/ledger.csv and expected adjustment amounts are proposed demo values, not located actual files"
+    },
+    {
+      "path": "~/Documents/familiar-capability-research/additional-review/local-scenes.json",
+      "entry": "local-005",
+      "sha256": "5d884c9e0243cdc92ca6469a5c18223237d1814c97be17e1d2fb9fed4b458f8c",
+      "finding": "Historically marked evaluation task without standalone executable demo. Generic benchmark directory is not selected as an input"
+    },
+    {
+      "path": "~/WorkBuddy/2026-10-21-11-06-25/地图对账-框架13只与短线78只-20261022.csv",
+      "sha256": "b8d8a457d2a22c545ccb683b399609468b28db2af25d168363bc60e5fe64670b",
+      "finding": "Opened actual CSV: 91 rows with stock code, stock name, map membership and industry node columns. It is stock-list reconciliation, not monetary ledger data. Rejected as this task's business input"
+    },
+    {
+      "path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-invoice-chaser/generalize/test_generalization.py",
+      "sha256": "3afc6289896dca9dd59e5843ba673ba22afc2d253acbd4549c24cc113e568ece",
+      "read_scope": "First 250 lines; generator not run",
+      "finding": "Uses different DEV-2026-Axx IDs, alternative base date and 14/45/90-day thresholds, but writes plain UTF-8 text to files named .pdf. Those files must not be described as valid PDFs. generalize/test_results.json does not exist. No generalized run output was found and no success may be inferred"
+    }
+  ],
+  "production_reuse_recommendation": {
+    "exact_reusable_path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-invoice-chaser/output/_scripts/match.py",
+    "reuse_methods": ["load(mat)", "match(inv, bank)"],
+    "read_only_validation_command": "python3 -I ~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-invoice-chaser/output/_scripts/match.py --materials ~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-invoice-chaser/materials",
+    "command_status": "Suggested for historical baseline only, not run in this review; prints matching result without writing and needs no remote dependencies",
+    "new_adapter_parameters": ["ledger path", "transactions path", "output directory", "field mapping", "currency and sign convention", "ID extraction rule", "date tolerance", "amount tolerance", "payer aliases only if approved", "combination cardinality bound", "as_of=2026-10-31 for historical baseline"],
+    "adaptation_required": "Keep stdlib CSV/Decimal loading and allocation bookkeeping. Replace TEST-only regex, preserve input row IDs, detect all alternative exact/combination candidates, reject ambiguity and generate difference rows with explicit rule/tolerance evidence. Avoid importing build_drafts.py or source-specific summary prose",
+    "baseline_checks": [
+      "Invoice total 64800 equals allocated 24700 plus outstanding 40100",
+      "Income 29073.21 equals matched 24700 plus pending 3170 plus unmatched 1203.21",
+      "TEST-2026-005 allocated 9000 with 6000 remaining",
+      "TEST-2026-007 and 008 share one 7300 transfer, not counted twice",
+      "TEST-2026-004 is pending with 30 difference and no allocated amount",
+      "No ambiguous candidate is force-matched; every result links original rows"
+    ],
+    "minimum_production_context": "Only selected input rows, explicit reconciliation rules, matching result schema and conservation checks. Do not inject the benchmark project, finance expert prompts or email workflow"
+  },
+  "gaps": [
+    "Main historical fixture is receivables versus income, not a full two-sided expense/general-ledger demo",
+    "Ambiguity detection, row provenance, configurable IDs/date/currency/tax normalization must be adapted before new input can meet frozen acceptance",
+    "No current Familiar run or screen recording",
+    "Historic generalization set has text files with .pdf extensions and no saved run results, so cannot be accepted as verified fixture",
+    "Public script/output licensing is not established by the input fixture's self-authored 可对外 declaration"
+  ],
+  "execution_evidence": {"run_id": null, "new_run_performed": false, "new_outputs_created": false, "historical_workbook_inspected_without_recalculation": true, "gif_accepted_as_recording": false}
+}

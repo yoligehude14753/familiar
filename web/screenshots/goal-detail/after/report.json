@@ -1,0 +1,342 @@
+{
+ "w1280__light": {
+  "list": {
+   "overflowX": 0,
+   "rows": 9,
+   "titleLines": [
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1
+   ],
+   "stateLines": 4
+  },
+  "detail": {
+   "overflowX": 0,
+   "titleLines": [
+    1
+   ],
+   "blurbLines": [
+    1
+   ],
+   "cardTitleLines": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "cards": 4,
+   "cta": {
+    "text": "替我做最后一步",
+    "top": 728,
+    "bottom": 772,
+    "vh": 800,
+    "clickable": true
+   },
+   "ctaAtEnd": {
+    "text": "替我做最后一步",
+    "top": 680,
+    "bottom": 724,
+    "vh": 800,
+    "clickable": true
+   }
+  },
+  "05-detail-long-title": {
+   "overflowX": 0,
+   "titleLines": [
+    1
+   ],
+   "cta": null
+  },
+  "06-detail-done": {
+   "overflowX": 0,
+   "titleLines": [
+    1
+   ],
+   "cta": null
+  },
+  "07-detail-plain": {
+   "overflowX": 0,
+   "titleLines": [
+    1
+   ],
+   "cta": null
+  }
+ },
+ "w768__light": {
+  "list": {
+   "overflowX": 0,
+   "rows": 9,
+   "titleLines": [
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1
+   ],
+   "stateLines": 4
+  },
+  "detail": {
+   "overflowX": 0,
+   "titleLines": [
+    1
+   ],
+   "blurbLines": [
+    1
+   ],
+   "cardTitleLines": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "cards": 4,
+   "cta": {
+    "text": "替我做最后一步",
+    "top": 728,
+    "bottom": 772,
+    "vh": 1024,
+    "clickable": true
+   },
+   "ctaAtEnd": {
+    "text": "替我做最后一步",
+    "top": 728,
+    "bottom": 772,
+    "vh": 1024,
+    "clickable": true
+   }
+  },
+  "05-detail-long-title": {
+   "overflowX": 0,
+   "titleLines": [
+    1
+   ],
+   "cta": null
+  },
+  "06-detail-done": {
+   "overflowX": 0,
+   "titleLines": [
+    1
+   ],
+   "cta": null
+  },
+  "07-detail-plain": {
+   "overflowX": 0,
+   "titleLines": [
+    1
+   ],
+   "cta": null
+  }
+ },
+ "m375__light": {
+  "list": {
+   "overflowX": 0,
+   "rows": 9,
+   "titleLines": [
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1
+   ],
+   "stateLines": 4
+  },
+  "detail": {
+   "overflowX": 0,
+   "titleLines": [
+    1
+   ],
+   "blurbLines": [
+    1
+   ],
+   "cardTitleLines": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "cards": 4,
+   "cta": {
+    "text": "替我做最后一步",
+    "top": 700,
+    "bottom": 744,
+    "vh": 812,
+    "clickable": true
+   },
+   "ctaAtEnd": {
+    "text": "替我做最后一步",
+    "top": 644,
+    "bottom": 688,
+    "vh": 812,
+    "clickable": true
+   }
+  },
+  "05-detail-long-title": {
+   "overflowX": 0,
+   "titleLines": [
+    1
+   ],
+   "cta": null
+  },
+  "06-detail-done": {
+   "overflowX": 0,
+   "titleLines": [
+    1
+   ],
+   "cta": null
+  },
+  "07-detail-plain": {
+   "overflowX": 0,
+   "titleLines": [
+    1
+   ],
+   "cta": null
+  }
+ },
+ "w1280__dark": {
+  "list": {
+   "overflowX": 0,
+   "rows": 9,
+   "titleLines": [
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1
+   ],
+   "stateLines": 4
+  },
+  "detail": {
+   "overflowX": 0,
+   "titleLines": [
+    1
+   ],
+   "blurbLines": [
+    1
+   ],
+   "cardTitleLines": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "cards": 4,
+   "cta": {
+    "text": "替我做最后一步",
+    "top": 728,
+    "bottom": 772,
+    "vh": 800,
+    "clickable": true
+   },
+   "ctaAtEnd": {
+    "text": "替我做最后一步",
+    "top": 680,
+    "bottom": 724,
+    "vh": 800,
+    "clickable": true
+   }
+  },
+  "05-detail-long-title": {
+   "overflowX": 0,
+   "titleLines": [
+    1
+   ],
+   "cta": null
+  },
+  "06-detail-done": {
+   "overflowX": 0,
+   "titleLines": [
+    1
+   ],
+   "cta": null
+  },
+  "07-detail-plain": {
+   "overflowX": 0,
+   "titleLines": [
+    1
+   ],
+   "cta": null
+  }
+ },
+ "m375__dark": {
+  "list": {
+   "overflowX": 0,
+   "rows": 9,
+   "titleLines": [
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1
+   ],
+   "stateLines": 4
+  },
+  "detail": {
+   "overflowX": 0,
+   "titleLines": [
+    1
+   ],
+   "blurbLines": [
+    1
+   ],
+   "cardTitleLines": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "cards": 4,
+   "cta": {
+    "text": "替我做最后一步",
+    "top": 700,
+    "bottom": 744,
+    "vh": 812,
+    "clickable": true
+   },
+   "ctaAtEnd": {
+    "text": "替我做最后一步",
+    "top": 644,
+    "bottom": 688,
+    "vh": 812,
+    "clickable": true
+   }
+  },
+  "05-detail-long-title": {
+   "overflowX": 0,
+   "titleLines": [
+    1
+   ],
+   "cta": null
+  },
+  "06-detail-done": {
+   "overflowX": 0,
+   "titleLines": [
+    1
+   ],
+   "cta": null
+  },
+  "07-detail-plain": {
+   "overflowX": 0,
+   "titleLines": [
+    1
+   ],
+   "cta": null
+  }
+ }
+}

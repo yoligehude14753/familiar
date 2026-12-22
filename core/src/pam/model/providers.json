@@ -1,0 +1,15 @@
+[
+  {"id": "openai", "name": "OpenAI", "name_en": "OpenAI", "base_url": "https://api.openai.com/v1", "model": "gpt-5.5",
+   "key_url": "https://platform.openai.com/api-keys", "capability": "chat", "region": "global"},
+  {"id": "anthropic", "name": "Anthropic", "name_en": "Anthropic", "base_url": "https://api.anthropic.com/v1", "model": "claude-sonnet-5-5",
+   "key_url": "https://console.anthropic.com/settings/keys", "capability": "chat", "region": "global"},
+  {"id": "bailian", "name": "百炼", "name_en": "Alibaba Model Studio", "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1", "model": "qwen-plus",
+   "key_url": "https://bailian.console.aliyun.com/?apiKey=1", "capability": "chat", "region": "cn"},
+  {"id": "deepseek", "name": "DeepSeek", "name_en": "DeepSeek", "base_url": "https://api.deepseek.com/v1", "model": "deepseek-chat",
+   "key_url": "https://platform.deepseek.com/api_keys", "capability": "chat", "region": "cn"},
+  {"id": "kimi", "name": "Kimi", "name_en": "Kimi", "base_url": "https://api.moonshot.cn/v1", "model": "kimi-k2-0905-preview",
+   "key_url": "https://platform.moonshot.cn/console/api-keys", "capability": "chat", "region": "cn"},
+  {"id": "openrouter", "name": "OpenRouter", "name_en": "OpenRouter", "base_url": "https://openrouter.ai/api/v1", "model": "openai/gpt-5.5",
+   "key_url": "https://openrouter.ai/keys", "capability": "chat", "region": "global"},
+  {"id": "custom", "name": "自定义", "name_en": "Custom", "base_url": "", "model": "", "key_url": "", "capability": "chat", "region": ""}
+]

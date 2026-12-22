@@ -1,0 +1,1770 @@
+{
+  "currency": "CNY",
+  "as_of": "2026-10-08",
+  "refund_cutoff": "退款为源导出快照，缺退款日期，不能重建历史退款时点",
+  "periods": {
+    "current": [
+      "2026-04-01",
+      "2026-06-30"
+    ],
+    "prior": [
+      "2025-04-01",
+      "2025-06-30"
+    ]
+  },
+  "cleaning": {
+    "raw_rows": 3117,
+    "duplicates": 42,
+    "test_rows": 2,
+    "clean_rows": 3073,
+    "orders": 2672
+  },
+  "current": {
+    "sales": "98138.00",
+    "refunds": "5418.00",
+    "net_sales": "92720.00",
+    "orders": 379,
+    "lines": 432,
+    "refund_order_rate": "0.06068601583113456464379947230",
+    "refund_amount_rate": "0.05520797244696244064480629318"
+  },
+  "prior": {
+    "sales": "86772.00",
+    "refunds": "2643.00",
+    "net_sales": "84129.00",
+    "orders": 320,
+    "lines": 381,
+    "refund_order_rate": "0.053125",
+    "refund_amount_rate": "0.03045913428294841653989766284"
+  },
+  "sales_yoy": "0.130986954317060803024016964",
+  "dimensions": {
+    "商品": {
+      "云南普洱熟茶": {
+        "current": {
+          "sales": "4536.00",
+          "refunds": "168.00",
+          "net_sales": "4368.00",
+          "orders": 22,
+          "lines": 22,
+          "refund_order_rate": "0.04545454545454545454545454545",
+          "refund_amount_rate": "0.03703703703703703703703703704"
+        },
+        "prior": {
+          "sales": "5880.00",
+          "refunds": "168.00",
+          "net_sales": "5712.00",
+          "orders": 26,
+          "lines": 26,
+          "refund_order_rate": "0.03846153846153846153846153846",
+          "refund_amount_rate": "0.02857142857142857142857142857"
+        },
+        "sales_change": "-1344.00"
+      },
+      "凤凰单丛": {
+        "current": {
+          "sales": "6162.00",
+          "refunds": "504.00",
+          "net_sales": "5658.00",
+          "orders": 26,
+          "lines": 26,
+          "refund_order_rate": "0.1153846153846153846153846154",
+          "refund_amount_rate": "0.08179162609542356377799415774"
+        },
+        "prior": {
+          "sales": "6004.00",
+          "refunds": "316.00",
+          "net_sales": "5688.00",
+          "orders": 29,
+          "lines": 29,
+          "refund_order_rate": "0.06896551724137931034482758621",
+          "refund_amount_rate": "0.05263157894736842105263157895"
+        },
+        "sales_change": "158.00"
+      },
+      "四季茶礼盒": {
+        "current": {
+          "sales": "13248.00",
+          "refunds": "2591.00",
+          "net_sales": "10657.00",
+          "orders": 36,
+          "lines": 36,
+          "refund_order_rate": "0.2222222222222222222222222222",
+          "refund_amount_rate": "0.1955766908212560386473429952"
+        },
+        "prior": {
+          "sales": "4048.00",
+          "refunds": "0",
+          "net_sales": "4048.00",
+          "orders": 11,
+          "lines": 11,
+          "refund_order_rate": "0",
+          "refund_amount_rate": "0E+2"
+        },
+        "sales_change": "9200.00"
+      },
+      "安溪铁观音": {
+        "current": {
+          "sales": "7632.00",
+          "refunds": "0",
+          "net_sales": "7632.00",
+          "orders": 38,
+          "lines": 38,
+          "refund_order_rate": "0",
+          "refund_amount_rate": "0E+2"
+        },
+        "prior": {
+          "sales": "7132.00",
+          "refunds": "15.00",
+          "net_sales": "7117.00",
+          "orders": 40,
+          "lines": 40,
+          "refund_order_rate": "0.025",
+          "refund_amount_rate": "0.002103196859226023555804823331"
+        },
+        "sales_change": "500.00"
+      },
+      "明前西湖龙井": {
+        "current": {
+          "sales": "35900.00",
+          "refunds": "1000.00",
+          "net_sales": "34900.00",
+          "orders": 144,
+          "lines": 150,
+          "refund_order_rate": "0.02777777777777777777777777778",
+          "refund_amount_rate": "0.02785515320334261838440111421"
+        },
+        "prior": {
+          "sales": "35686.00",
+          "refunds": "910.00",
+          "net_sales": "34776.00",
+          "orders": 129,
+          "lines": 133,
+          "refund_order_rate": "0.03875968992248062015503875969",
+          "refund_amount_rate": "0.02550019615535504119262455865"
+        },
+        "sales_change": "214.00"
+      },
+      "桂花乌龙冷泡茶": {
+        "current": {
+          "sales": "649.00",
+          "refunds": "59.00",
+          "net_sales": "590.00",
+          "orders": 8,
+          "lines": 8,
+          "refund_order_rate": "0.125",
+          "refund_amount_rate": "0.09090909090909090909090909091"
+        },
+        "prior": {
+          "sales": "0",
+          "refunds": "0",
+          "net_sales": "0",
+          "orders": 0,
+          "lines": 0,
+          "refund_order_rate": null,
+          "refund_amount_rate": null
+        },
+        "sales_change": "649.00"
+      },
+      "正山小种": {
+        "current": {
+          "sales": "10626.00",
+          "refunds": "426.00",
+          "net_sales": "10200.00",
+          "orders": 57,
+          "lines": 58,
+          "refund_order_rate": "0.03508771929824561403508771930",
+          "refund_amount_rate": "0.04009034443817052512704686618"
+        },
+        "prior": {
+          "sales": "7018.00",
+          "refunds": "462.00",
+          "net_sales": "6556.00",
+          "orders": 46,
+          "lines": 47,
+          "refund_order_rate": "0.08695652173913043478260869565",
+          "refund_amount_rate": "0.06583072100313479623824451411"
+        },
+        "sales_change": "3608.00"
+      },
+      "洞庭碧螺春": {
+        "current": {
+          "sales": "7728.00",
+          "refunds": "552.00",
+          "net_sales": "7176.00",
+          "orders": 39,
+          "lines": 39,
+          "refund_order_rate": "0.07692307692307692307692307692",
+          "refund_amount_rate": "0.07142857142857142857142857143"
+        },
+        "prior": {
+          "sales": "7176.00",
+          "refunds": "0",
+          "net_sales": "7176.00",
+          "orders": 34,
+          "lines": 34,
+          "refund_order_rate": "0",
+          "refund_amount_rate": "0E+2"
+        },
+        "sales_change": "552.00"
+      },
+      "福鼎白牡丹": {
+        "current": {
+          "sales": "10874.00",
+          "refunds": "118.00",
+          "net_sales": "10756.00",
+          "orders": 50,
+          "lines": 50,
+          "refund_order_rate": "0.02",
+          "refund_amount_rate": "0.01085157255839617436086076881"
+        },
+        "prior": {
+          "sales": "13672.00",
+          "refunds": "772.00",
+          "net_sales": "12900.00",
+          "orders": 57,
+          "lines": 58,
+          "refund_order_rate": "0.07017543859649122807017543860",
+          "refund_amount_rate": "0.05646576945582211819777647747"
+        },
+        "sales_change": "-2798.00"
+      },
+      "茉莉花茶": {
+        "current": {
+          "sales": "195.00",
+          "refunds": "0",
+          "net_sales": "195.00",
+          "orders": 4,
+          "lines": 4,
+          "refund_order_rate": "0",
+          "refund_amount_rate": "0E+2"
+        },
+        "prior": {
+          "sales": "156.00",
+          "refunds": "0",
+          "net_sales": "156.00",
+          "orders": 3,
+          "lines": 3,
+          "refund_order_rate": "0",
+          "refund_amount_rate": "0E+2"
+        },
+        "sales_change": "39.00"
+      },
+      "陈年老白茶": {
+        "current": {
+          "sales": "588.00",
+          "refunds": "0",
+          "net_sales": "588.00",
+          "orders": 1,
+          "lines": 1,
+          "refund_order_rate": "0",
+          "refund_amount_rate": "0E+2"
+        },
+        "prior": {
+          "sales": "0",
+          "refunds": "0",
+          "net_sales": "0",
+          "orders": 0,
+          "lines": 0,
+          "refund_order_rate": null,
+          "refund_amount_rate": null
+        },
+        "sales_change": "588.00"
+      }
+    },
+    "地区": {
+      "上海": {
+        "current": {
+          "sales": "10891.00",
+          "refunds": "0",
+          "net_sales": "10891.00",
+          "orders": 36,
+          "lines": 46,
+          "refund_order_rate": "0",
+          "refund_amount_rate": "0E+2"
+        },
+        "prior": {
+          "sales": "8656.00",
+          "refunds": "436.00",
+          "net_sales": "8220.00",
+          "orders": 25,
+          "lines": 35,
+          "refund_order_rate": "0.08",
+          "refund_amount_rate": "0.05036968576709796672828096118"
+        },
+        "sales_change": "2235.00"
+      },
+      "云南": {
+        "current": {
+          "sales": "2546.00",
+          "refunds": "0",
+          "net_sales": "2546.00",
+          "orders": 10,
+          "lines": 10,
+          "refund_order_rate": "0",
+          "refund_amount_rate": "0E+2"
+        },
+        "prior": {
+          "sales": "1006.00",
+          "refunds": "0",
+          "net_sales": "1006.00",
+          "orders": 4,
+          "lines": 5,
+          "refund_order_rate": "0",
+          "refund_amount_rate": "0E+2"
+        },
+        "sales_change": "1540.00"
+      },
+      "北京": {
+        "current": {
+          "sales": "5160.00",
+          "refunds": "0",
+          "net_sales": "5160.00",
+          "orders": 24,
+          "lines": 25,
+          "refund_order_rate": "0",
+          "refund_amount_rate": "0E+2"
+        },
+        "prior": {
+          "sales": "5024.00",
+          "refunds": "118.00",
+          "net_sales": "4906.00",
+          "orders": 19,
+          "lines": 21,
+          "refund_order_rate": "0.05263157894736842105263157895",
+          "refund_amount_rate": "0.02348726114649681528662420382"
+        },
+        "sales_change": "136.00"
+      },
+      "四川": {
+        "current": {
+          "sales": "6622.00",
+          "refunds": "428.00",
+          "net_sales": "6194.00",
+          "orders": 25,
+          "lines": 25,
+          "refund_order_rate": "0.04",
+          "refund_amount_rate": "0.06463304137722742373905164603"
+        },
+        "prior": {
+          "sales": "3830.00",
+          "refunds": "118.00",
+          "net_sales": "3712.00",
+          "orders": 19,
+          "lines": 21,
+          "refund_order_rate": "0.05263157894736842105263157895",
+          "refund_amount_rate": "0.03080939947780678851174934726"
+        },
+        "sales_change": "2792.00"
+      },
+      "天津": {
+        "current": {
+          "sales": "3052.00",
+          "refunds": "368.00",
+          "net_sales": "2684.00",
+          "orders": 8,
+          "lines": 9,
+          "refund_order_rate": "0.125",
+          "refund_amount_rate": "0.1205766710353866317169069463"
+        },
+        "prior": {
+          "sales": "2402.00",
+          "refunds": "0",
+          "net_sales": "2402.00",
+          "orders": 9,
+          "lines": 10,
+          "refund_order_rate": "0",
+          "refund_amount_rate": "0E+2"
+        },
+        "sales_change": "650.00"
+      },
+      "安徽": {
+        "current": {
+          "sales": "4123.00",
+          "refunds": "0",
+          "net_sales": "4123.00",
+          "orders": 16,
+          "lines": 19,
+          "refund_order_rate": "0",
+          "refund_amount_rate": "0E+2"
+        },
+        "prior": {
+          "sales": "3216.00",
+          "refunds": "198.00",
+          "net_sales": "3018.00",
+          "orders": 13,
+          "lines": 16,
+          "refund_order_rate": "0.07692307692307692307692307692",
+          "refund_amount_rate": "0.06156716417910447761194029851"
+        },
+        "sales_change": "907.00"
+      },
+      "山东": {
+        "current": {
+          "sales": "6580.00",
+          "refunds": "564.00",
+          "net_sales": "6016.00",
+          "orders": 27,
+          "lines": 29,
+          "refund_order_rate": "0.07407407407407407407407407407",
+          "refund_amount_rate": "0.08571428571428571428571428571"
+        },
+        "prior": {
+          "sales": "6914.00",
+          "refunds": "720.00",
+          "net_sales": "6194.00",
+          "orders": 28,
+          "lines": 35,
+          "refund_order_rate": "0.1785714285714285714285714286",
+          "refund_amount_rate": "0.1041365345675441133931154180"
+        },
+        "sales_change": "-334.00"
+      },
+      "广东": {
+        "current": {
+          "sales": "8617.00",
+          "refunds": "306.00",
+          "net_sales": "8311.00",
+          "orders": 40,
+          "lines": 44,
+          "refund_order_rate": "0.05",
+          "refund_amount_rate": "0.03551119879308343971219682024"
+        },
+        "prior": {
+          "sales": "7830.00",
+          "refunds": "276.00",
+          "net_sales": "7554.00",
+          "orders": 33,
+          "lines": 37,
+          "refund_order_rate": "0.06060606060606060606060606061",
+          "refund_amount_rate": "0.03524904214559386973180076628"
+        },
+        "sales_change": "787.00"
+      },
+      "未填": {
+        "current": {
+          "sales": "978.00",
+          "refunds": "398.00",
+          "net_sales": "580.00",
+          "orders": 5,
+          "lines": 5,
+          "refund_order_rate": "0.4",
+          "refund_amount_rate": "0.4069529652351738241308793456"
+        },
+        "prior": {
+          "sales": "624.00",
+          "refunds": "0",
+          "net_sales": "624.00",
+          "orders": 2,
+          "lines": 2,
+          "refund_order_rate": "0",
+          "refund_amount_rate": "0E+2"
+        },
+        "sales_change": "354.00"
+      },
+      "江苏": {
+        "current": {
+          "sales": "11384.00",
+          "refunds": "565.00",
+          "net_sales": "10819.00",
+          "orders": 44,
+          "lines": 52,
+          "refund_order_rate": "0.06818181818181818181818181818",
+          "refund_amount_rate": "0.04963106113843991567111735770"
+        },
+        "prior": {
+          "sales": "10100.00",
+          "refunds": "0",
+          "net_sales": "10100.00",
+          "orders": 35,
+          "lines": 44,
+          "refund_order_rate": "0",
+          "refund_amount_rate": "0E+2"
+        },
+        "sales_change": "1284.00"
+      },
+      "河南": {
+        "current": {
+          "sales": "4432.00",
+          "refunds": "138.00",
+          "net_sales": "4294.00",
+          "orders": 21,
+          "lines": 23,
+          "refund_order_rate": "0.04761904761904761904761904762",
+          "refund_amount_rate": "0.03113718411552346570397111913"
+        },
+        "prior": {
+          "sales": "3832.00",
+          "refunds": "443.00",
+          "net_sales": "3389.00",
+          "orders": 11,
+          "lines": 12,
+          "refund_order_rate": "0.1818181818181818181818181818",
+          "refund_amount_rate": "0.1156054279749478079331941545"
+        },
+        "sales_change": "600.00"
+      },
+      "浙江": {
+        "current": {
+          "sales": "11307.00",
+          "refunds": "632.00",
+          "net_sales": "10675.00",
+          "orders": 43,
+          "lines": 52,
+          "refund_order_rate": "0.06976744186046511627906976744",
+          "refund_amount_rate": "0.05589457857964093039709914212"
+        },
+        "prior": {
+          "sales": "10644.00",
+          "refunds": "0",
+          "net_sales": "10644.00",
+          "orders": 39,
+          "lines": 43,
+          "refund_order_rate": "0",
+          "refund_amount_rate": "0E+2"
+        },
+        "sales_change": "663.00"
+      },
+      "湖北": {
+        "current": {
+          "sales": "4068.00",
+          "refunds": "0",
+          "net_sales": "4068.00",
+          "orders": 15,
+          "lines": 16,
+          "refund_order_rate": "0",
+          "refund_amount_rate": "0E+2"
+        },
+        "prior": {
+          "sales": "4452.00",
+          "refunds": "0",
+          "net_sales": "4452.00",
+          "orders": 19,
+          "lines": 21,
+          "refund_order_rate": "0",
+          "refund_amount_rate": "0E+2"
+        },
+        "sales_change": "-384.00"
+      },
+      "湖南": {
+        "current": {
+          "sales": "4874.00",
+          "refunds": "922.00",
+          "net_sales": "3952.00",
+          "orders": 15,
+          "lines": 17,
+          "refund_order_rate": "0.2",
+          "refund_amount_rate": "0.1891670086171522363561756258"
+        },
+        "prior": {
+          "sales": "3356.00",
+          "refunds": "0",
+          "net_sales": "3356.00",
+          "orders": 10,
+          "lines": 10,
+          "refund_order_rate": "0",
+          "refund_amount_rate": "0E+2"
+        },
+        "sales_change": "1518.00"
+      },
+      "福建": {
+        "current": {
+          "sales": "4491.00",
+          "refunds": "398.00",
+          "net_sales": "4093.00",
+          "orders": 16,
+          "lines": 18,
+          "refund_order_rate": "0.125",
+          "refund_amount_rate": "0.08862168782008461367178802049"
+        },
+        "prior": {
+          "sales": "4362.00",
+          "refunds": "158.00",
+          "net_sales": "4204.00",
+          "orders": 17,
+          "lines": 20,
+          "refund_order_rate": "0.05882352941176470588235294118",
+          "refund_amount_rate": "0.03622191655204034846400733608"
+        },
+        "sales_change": "129.00"
+      },
+      "辽宁": {
+        "current": {
+          "sales": "2108.00",
+          "refunds": "316.00",
+          "net_sales": "1792.00",
+          "orders": 9,
+          "lines": 10,
+          "refund_order_rate": "0.1111111111111111111111111111",
+          "refund_amount_rate": "0.1499051233396584440227703985"
+        },
+        "prior": {
+          "sales": "5038.00",
+          "refunds": "0",
+          "net_sales": "5038.00",
+          "orders": 16,
+          "lines": 20,
+          "refund_order_rate": "0",
+          "refund_amount_rate": "0E+2"
+        },
+        "sales_change": "-2930.00"
+      },
+      "重庆": {
+        "current": {
+          "sales": "3035.00",
+          "refunds": "368.00",
+          "net_sales": "2667.00",
+          "orders": 13,
+          "lines": 16,
+          "refund_order_rate": "0.07692307692307692307692307692",
+          "refund_amount_rate": "0.1212520593080724876441515651"
+        },
+        "prior": {
+          "sales": "2827.00",
+          "refunds": "0",
+          "net_sales": "2827.00",
+          "orders": 12,
+          "lines": 15,
+          "refund_order_rate": "0",
+          "refund_amount_rate": "0E+2"
+        },
+        "sales_change": "208.00"
+      },
+      "陕西": {
+        "current": {
+          "sales": "3870.00",
+          "refunds": "15.00",
+          "net_sales": "3855.00",
+          "orders": 13,
+          "lines": 16,
+          "refund_order_rate": "0.07692307692307692307692307692",
+          "refund_amount_rate": "0.003875968992248062015503875969"
+        },
+        "prior": {
+          "sales": "2659.00",
+          "refunds": "176.00",
+          "net_sales": "2483.00",
+          "orders": 11,
+          "lines": 14,
+          "refund_order_rate": "0.1818181818181818181818181818",
+          "refund_amount_rate": "0.06619029710417450169236555096"
+        },
+        "sales_change": "1211.00"
+      }
+    },
+    "渠道": {
+      "微信小店": {
+        "current": {
+          "sales": "12123.00",
+          "refunds": "59.00",
+          "net_sales": "12064.00",
+          "orders": 46,
+          "lines": 49,
+          "refund_order_rate": "0.02173913043478260869565217391",
+          "refund_amount_rate": "0.004866782149632929142951414666"
+        },
+        "prior": {
+          "sales": "14814.00",
+          "refunds": "196.00",
+          "net_sales": "14618.00",
+          "orders": 48,
+          "lines": 59,
+          "refund_order_rate": "0.04166666666666666666666666667",
+          "refund_amount_rate": "0.01323072769002295126231942757"
+        },
+        "sales_change": "-2691.00"
+      },
+      "抖音": {
+        "current": {
+          "sales": "38085.00",
+          "refunds": "3105.00",
+          "net_sales": "34980.00",
+          "orders": 134,
+          "lines": 154,
+          "refund_order_rate": "0.08955223880597014925373134328",
+          "refund_amount_rate": "0.08152816069318629381646317448"
+        },
+        "prior": {
+          "sales": "13966.00",
+          "refunds": "414.00",
+          "net_sales": "13552.00",
+          "orders": 48,
+          "lines": 59,
+          "refund_order_rate": "0.0625",
+          "refund_amount_rate": "0.02964341973363883717599885436"
+        },
+        "sales_change": "24119.00"
+      },
+      "拼多多": {
+        "current": {
+          "sales": "12666.00",
+          "refunds": "1022.00",
+          "net_sales": "11644.00",
+          "orders": 56,
+          "lines": 64,
+          "refund_order_rate": "0.07142857142857142857142857143",
+          "refund_amount_rate": "0.08068845728722564345491867993"
+        },
+        "prior": {
+          "sales": "19414.00",
+          "refunds": "1248.00",
+          "net_sales": "18166.00",
+          "orders": 73,
+          "lines": 84,
+          "refund_order_rate": "0.08219178082191780821917808219",
+          "refund_amount_rate": "0.06428350674770783970330689193"
+        },
+        "sales_change": "-6748.00"
+      },
+      "淘宝": {
+        "current": {
+          "sales": "35264.00",
+          "refunds": "1232.00",
+          "net_sales": "34032.00",
+          "orders": 143,
+          "lines": 165,
+          "refund_order_rate": "0.04195804195804195804195804196",
+          "refund_amount_rate": "0.03493647912885662431941923775"
+        },
+        "prior": {
+          "sales": "38578.00",
+          "refunds": "785.00",
+          "net_sales": "37793.00",
+          "orders": 151,
+          "lines": 179,
+          "refund_order_rate": "0.03973509933774834437086092715",
+          "refund_amount_rate": "0.02034838508994763855046917933"
+        },
+        "sales_change": "-3314.00"
+      }
+    }
+  },
+  "monthly": {
+    "2024-10": {
+      "sales": "27077.00",
+      "refunds": "1531.00",
+      "net_sales": "25546.00",
+      "orders": 94,
+      "lines": 114,
+      "refund_order_rate": "0.09574468085106382978723404255",
+      "refund_amount_rate": "0.05654245300439487387819920966"
+    },
+    "2024-11": {
+      "sales": "40929.00",
+      "refunds": "1776.00",
+      "net_sales": "39153.00",
+      "orders": 158,
+      "lines": 179,
+      "refund_order_rate": "0.06329113924050632911392405063",
+      "refund_amount_rate": "0.04339221578831635270834860368"
+    },
+    "2024-12": {
+      "sales": "21762.00",
+      "refunds": "1109.00",
+      "net_sales": "20653.00",
+      "orders": 97,
+      "lines": 106,
+      "refund_order_rate": "0.08247422680412371134020618557",
+      "refund_amount_rate": "0.05096038967006708942192813161"
+    },
+    "2025-01": {
+      "sales": "31863.00",
+      "refunds": "2400.00",
+      "net_sales": "29463.00",
+      "orders": 123,
+      "lines": 141,
+      "refund_order_rate": "0.07317073170731707317073170732",
+      "refund_amount_rate": "0.07532247434328217681950852085"
+    },
+    "2025-02": {
+      "sales": "17962.00",
+      "refunds": "246.00",
+      "net_sales": "17716.00",
+      "orders": 74,
+      "lines": 81,
+      "refund_order_rate": "0.05405405405405405405405405405",
+      "refund_amount_rate": "0.01369557955684222246965816724"
+    },
+    "2025-03": {
+      "sales": "36336.00",
+      "refunds": "1353.00",
+      "net_sales": "34983.00",
+      "orders": 150,
+      "lines": 171,
+      "refund_order_rate": "0.07333333333333333333333333333",
+      "refund_amount_rate": "0.03723579920739762219286657860"
+    },
+    "2025-04": {
+      "sales": "35220.00",
+      "refunds": "808.00",
+      "net_sales": "34412.00",
+      "orders": 123,
+      "lines": 147,
+      "refund_order_rate": "0.04878048780487804878048780488",
+      "refund_amount_rate": "0.02294151050539466212379329926"
+    },
+    "2025-05": {
+      "sales": "23782.00",
+      "refunds": "118.00",
+      "net_sales": "23664.00",
+      "orders": 92,
+      "lines": 112,
+      "refund_order_rate": "0.01086956521739130434782608696",
+      "refund_amount_rate": "0.004961735766546127323185602557"
+    },
+    "2025-06": {
+      "sales": "27770.00",
+      "refunds": "1717.00",
+      "net_sales": "26053.00",
+      "orders": 105,
+      "lines": 122,
+      "refund_order_rate": "0.09523809523809523809523809524",
+      "refund_amount_rate": "0.06182931220741807706157724163"
+    },
+    "2025-07": {
+      "sales": "16805.00",
+      "refunds": "954.00",
+      "net_sales": "15851.00",
+      "orders": 67,
+      "lines": 83,
+      "refund_order_rate": "0.05970149253731343283582089552",
+      "refund_amount_rate": "0.05676881880392740255876227313"
+    },
+    "2025-08": {
+      "sales": "15646.00",
+      "refunds": "376.00",
+      "net_sales": "15270.00",
+      "orders": 70,
+      "lines": 78,
+      "refund_order_rate": "0.02857142857142857142857142857",
+      "refund_amount_rate": "0.02403170139332736801738463505"
+    },
+    "2025-09": {
+      "sales": "30532.00",
+      "refunds": "626.00",
+      "net_sales": "29906.00",
+      "orders": 112,
+      "lines": 129,
+      "refund_order_rate": "0.02678571428571428571428571429",
+      "refund_amount_rate": "0.02050307873706275383204506747"
+    },
+    "2025-10": {
+      "sales": "19690.00",
+      "refunds": "288.00",
+      "net_sales": "19402.00",
+      "orders": 84,
+      "lines": 94,
+      "refund_order_rate": "0.02380952380952380952380952381",
+      "refund_amount_rate": "0.01462671406805485017775520569"
+    },
+    "2025-11": {
+      "sales": "43136.00",
+      "refunds": "1278.00",
+      "net_sales": "41858.00",
+      "orders": 166,
+      "lines": 191,
+      "refund_order_rate": "0.03614457831325301204819277108",
+      "refund_amount_rate": "0.02962722551928783382789317507"
+    },
+    "2025-12": {
+      "sales": "28886.00",
+      "refunds": "1334.00",
+      "net_sales": "27552.00",
+      "orders": 112,
+      "lines": 131,
+      "refund_order_rate": "0.0625",
+      "refund_amount_rate": "0.04618154123104618154123104618"
+    },
+    "2026-01": {
+      "sales": "38875.00",
+      "refunds": "489.00",
+      "net_sales": "38386.00",
+      "orders": 130,
+      "lines": 150,
+      "refund_order_rate": "0.03076923076923076923076923077",
+      "refund_amount_rate": "0.01257877813504823151125401929"
+    },
+    "2026-02": {
+      "sales": "19304.00",
+      "refunds": "103.00",
+      "net_sales": "19201.00",
+      "orders": 80,
+      "lines": 90,
+      "refund_order_rate": "0.025",
+      "refund_amount_rate": "0.005335681723995026937422295897"
+    },
+    "2026-03": {
+      "sales": "37618.00",
+      "refunds": "632.00",
+      "net_sales": "36986.00",
+      "orders": 149,
+      "lines": 165,
+      "refund_order_rate": "0.04026845637583892617449664430",
+      "refund_amount_rate": "0.01680046786113030995799883035"
+    },
+    "2026-04": {
+      "sales": "37241.00",
+      "refunds": "1224.00",
+      "net_sales": "36017.00",
+      "orders": 138,
+      "lines": 160,
+      "refund_order_rate": "0.04347826086956521739130434783",
+      "refund_amount_rate": "0.03286700142316264332321903279"
+    },
+    "2026-05": {
+      "sales": "25721.00",
+      "refunds": "770.00",
+      "net_sales": "24951.00",
+      "orders": 114,
+      "lines": 129,
+      "refund_order_rate": "0.04385964912280701754385964912",
+      "refund_amount_rate": "0.02993662765833365732281015513"
+    },
+    "2026-06": {
+      "sales": "35176.00",
+      "refunds": "3424.00",
+      "net_sales": "31752.00",
+      "orders": 127,
+      "lines": 143,
+      "refund_order_rate": "0.09448818897637795275590551181",
+      "refund_amount_rate": "0.09733909483738912895155788037"
+    },
+    "2026-07": {
+      "sales": "18640.00",
+      "refunds": "555.00",
+      "net_sales": "18085.00",
+      "orders": 80,
+      "lines": 92,
+      "refund_order_rate": "0.05",
+      "refund_amount_rate": "0.02977467811158798283261802575"
+    },
+    "2026-08": {
+      "sales": "18750.00",
+      "refunds": "1143.00",
+      "net_sales": "17607.00",
+      "orders": 87,
+      "lines": 99,
+      "refund_order_rate": "0.08045977011494252873563218391",
+      "refund_amount_rate": "0.06096"
+    },
+    "2026-09": {
+      "sales": "39199.00",
+      "refunds": "1313.00",
+      "net_sales": "37886.00",
+      "orders": 140,
+      "lines": 166,
+      "refund_order_rate": "0.03571428571428571428571428571",
+      "refund_amount_rate": "0.03349575244266435368249190030"
+    }
+  },
+  "refund_groups": [
+    {
+      "sku_channel": [
+        "正山小种",
+        "250g",
+        "淘宝"
+      ],
+      "sales": "2376.00",
+      "refunds": "0",
+      "net_sales": "2376.00",
+      "orders": 8,
+      "lines": 8,
+      "refund_order_rate": "0",
+      "refund_amount_rate": "0E+2"
+    },
+    {
+      "sku_channel": [
+        "明前西湖龙井",
+        "100g",
+        "抖音"
+      ],
+      "sales": "7896.00",
+      "refunds": "188.00",
+      "net_sales": "7708.00",
+      "orders": 26,
+      "lines": 26,
+      "refund_order_rate": "0.03846153846153846153846153846",
+      "refund_amount_rate": "0.02380952380952380952380952381"
+    },
+    {
+      "sku_channel": [
+        "明前西湖龙井",
+        "100g",
+        "微信小店"
+      ],
+      "sales": "2632.00",
+      "refunds": "0",
+      "net_sales": "2632.00",
+      "orders": 11,
+      "lines": 11,
+      "refund_order_rate": "0",
+      "refund_amount_rate": "0E+2"
+    },
+    {
+      "sku_channel": [
+        "明前西湖龙井",
+        "100g",
+        "淘宝"
+      ],
+      "sales": "5264.00",
+      "refunds": "188.00",
+      "net_sales": "5076.00",
+      "orders": 22,
+      "lines": 22,
+      "refund_order_rate": "0.04545454545454545454545454545",
+      "refund_amount_rate": "0.03571428571428571428571428571"
+    },
+    {
+      "sku_channel": [
+        "云南普洱熟茶",
+        "357g饼",
+        "抖音"
+      ],
+      "sales": "1512.00",
+      "refunds": "0",
+      "net_sales": "1512.00",
+      "orders": 8,
+      "lines": 8,
+      "refund_order_rate": "0",
+      "refund_amount_rate": "0E+2"
+    },
+    {
+      "sku_channel": [
+        "洞庭碧螺春",
+        "100g",
+        "抖音"
+      ],
+      "sales": "2484.00",
+      "refunds": "138.00",
+      "net_sales": "2346.00",
+      "orders": 14,
+      "lines": 14,
+      "refund_order_rate": "0.07142857142857142857142857143",
+      "refund_amount_rate": "0.05555555555555555555555555556"
+    },
+    {
+      "sku_channel": [
+        "福鼎白牡丹",
+        "100g",
+        "拼多多"
+      ],
+      "sales": "1062.00",
+      "refunds": "0",
+      "net_sales": "1062.00",
+      "orders": 8,
+      "lines": 8,
+      "refund_order_rate": "0",
+      "refund_amount_rate": "0E+2"
+    },
+    {
+      "sku_channel": [
+        "明前西湖龙井",
+        "50g",
+        "淘宝"
+      ],
+      "sales": "4900.00",
+      "refunds": "196.00",
+      "net_sales": "4704.00",
+      "orders": 34,
+      "lines": 34,
+      "refund_order_rate": "0.02941176470588235294117647059",
+      "refund_amount_rate": "0.04"
+    },
+    {
+      "sku_channel": [
+        "福鼎白牡丹",
+        "100g",
+        "微信小店"
+      ],
+      "sales": "944.00",
+      "refunds": "0",
+      "net_sales": "944.00",
+      "orders": 6,
+      "lines": 6,
+      "refund_order_rate": "0",
+      "refund_amount_rate": "0E+2"
+    },
+    {
+      "sku_channel": [
+        "安溪铁观音",
+        "100g",
+        "拼多多"
+      ],
+      "sales": "648.00",
+      "refunds": "0",
+      "net_sales": "648.00",
+      "orders": 5,
+      "lines": 5,
+      "refund_order_rate": "0",
+      "refund_amount_rate": "0E+2"
+    },
+    {
+      "sku_channel": [
+        "安溪铁观音",
+        "250g",
+        "微信小店"
+      ],
+      "sales": "714.00",
+      "refunds": "0",
+      "net_sales": "714.00",
+      "orders": 2,
+      "lines": 2,
+      "refund_order_rate": "0",
+      "refund_amount_rate": "0E+2"
+    },
+    {
+      "sku_channel": [
+        "福鼎白牡丹",
+        "250g",
+        "微信小店"
+      ],
+      "sales": "1608.00",
+      "refunds": "0",
+      "net_sales": "1608.00",
+      "orders": 3,
+      "lines": 3,
+      "refund_order_rate": "0",
+      "refund_amount_rate": "0E+2"
+    },
+    {
+      "sku_channel": [
+        "安溪铁观音",
+        "100g",
+        "抖音"
+      ],
+      "sales": "1296.00",
+      "refunds": "0",
+      "net_sales": "1296.00",
+      "orders": 10,
+      "lines": 10,
+      "refund_order_rate": "0",
+      "refund_amount_rate": "0E+2"
+    },
+    {
+      "sku_channel": [
+        "正山小种",
+        "100g",
+        "抖音"
+      ],
+      "sales": "1056.00",
+      "refunds": "30.00",
+      "net_sales": "1026.00",
+      "orders": 9,
+      "lines": 9,
+      "refund_order_rate": "0.1111111111111111111111111111",
+      "refund_amount_rate": "0.02840909090909090909090909091"
+    },
+    {
+      "sku_channel": [
+        "正山小种",
+        "100g",
+        "拼多多"
+      ],
+      "sales": "1320.00",
+      "refunds": "0",
+      "net_sales": "1320.00",
+      "orders": 11,
+      "lines": 11,
+      "refund_order_rate": "0",
+      "refund_amount_rate": "0E+2"
+    },
+    {
+      "sku_channel": [
+        "明前西湖龙井",
+        "50g",
+        "抖音"
+      ],
+      "sales": "2352.00",
+      "refunds": "0",
+      "net_sales": "2352.00",
+      "orders": 16,
+      "lines": 16,
+      "refund_order_rate": "0",
+      "refund_amount_rate": "0E+2"
+    },
+    {
+      "sku_channel": [
+        "正山小种",
+        "100g",
+        "微信小店"
+      ],
+      "sales": "264.00",
+      "refunds": "0",
+      "net_sales": "264.00",
+      "orders": 3,
+      "lines": 3,
+      "refund_order_rate": "0",
+      "refund_amount_rate": "0E+2"
+    },
+    {
+      "sku_channel": [
+        "洞庭碧螺春",
+        "100g",
+        "淘宝"
+      ],
+      "sales": "2484.00",
+      "refunds": "414.00",
+      "net_sales": "2070.00",
+      "orders": 11,
+      "lines": 11,
+      "refund_order_rate": "0.1818181818181818181818181818",
+      "refund_amount_rate": "0.1666666666666666666666666667"
+    },
+    {
+      "sku_channel": [
+        "凤凰单丛",
+        "100g",
+        "抖音"
+      ],
+      "sales": "1264.00",
+      "refunds": "158.00",
+      "net_sales": "1106.00",
+      "orders": 7,
+      "lines": 7,
+      "refund_order_rate": "0.1428571428571428571428571429",
+      "refund_amount_rate": "0.125"
+    },
+    {
+      "sku_channel": [
+        "洞庭碧螺春",
+        "100g",
+        "拼多多"
+      ],
+      "sales": "1932.00",
+      "refunds": "0",
+      "net_sales": "1932.00",
+      "orders": 10,
+      "lines": 10,
+      "refund_order_rate": "0",
+      "refund_amount_rate": "0E+2"
+    },
+    {
+      "sku_channel": [
+        "明前西湖龙井",
+        "250g",
+        "拼多多"
+      ],
+      "sales": "2140.00",
+      "refunds": "428.00",
+      "net_sales": "1712.00",
+      "orders": 5,
+      "lines": 5,
+      "refund_order_rate": "0.2",
+      "refund_amount_rate": "0.2"
+    },
+    {
+      "sku_channel": [
+        "明前西湖龙井",
+        "100g",
+        "拼多多"
+      ],
+      "sales": "2068.00",
+      "refunds": "0",
+      "net_sales": "2068.00",
+      "orders": 9,
+      "lines": 9,
+      "refund_order_rate": "0",
+      "refund_amount_rate": "0E+2"
+    },
+    {
+      "sku_channel": [
+        "明前西湖龙井",
+        "250g",
+        "抖音"
+      ],
+      "sales": "3424.00",
+      "refunds": "0",
+      "net_sales": "3424.00",
+      "orders": 8,
+      "lines": 8,
+      "refund_order_rate": "0",
+      "refund_amount_rate": "0E+2"
+    },
+    {
+      "sku_channel": [
+        "福鼎白牡丹",
+        "250g",
+        "抖音"
+      ],
+      "sales": "2144.00",
+      "refunds": "0",
+      "net_sales": "2144.00",
+      "orders": 7,
+      "lines": 7,
+      "refund_order_rate": "0",
+      "refund_amount_rate": "0E+2"
+    },
+    {
+      "sku_channel": [
+        "四季茶礼盒",
+        "礼盒",
+        "淘宝"
+      ],
+      "sales": "3312.00",
+      "refunds": "0",
+      "net_sales": "3312.00",
+      "orders": 9,
+      "lines": 9,
+      "refund_order_rate": "0",
+      "refund_amount_rate": "0E+2"
+    },
+    {
+      "sku_channel": [
+        "明前西湖龙井",
+        "250g",
+        "淘宝"
+      ],
+      "sales": "3424.00",
+      "refunds": "0",
+      "net_sales": "3424.00",
+      "orders": 8,
+      "lines": 8,
+      "refund_order_rate": "0",
+      "refund_amount_rate": "0E+2"
+    },
+    {
+      "sku_channel": [
+        "安溪铁观音",
+        "250g",
+        "抖音"
+      ],
+      "sales": "952.00",
+      "refunds": "0",
+      "net_sales": "952.00",
+      "orders": 2,
+      "lines": 2,
+      "refund_order_rate": "0",
+      "refund_amount_rate": "0E+2"
+    },
+    {
+      "sku_channel": [
+        "云南普洱熟茶",
+        "357g饼",
+        "淘宝"
+      ],
+      "sales": "1680.00",
+      "refunds": "0",
+      "net_sales": "1680.00",
+      "orders": 9,
+      "lines": 9,
+      "refund_order_rate": "0",
+      "refund_amount_rate": "0E+2"
+    },
+    {
+      "sku_channel": [
+        "安溪铁观音",
+        "100g",
+        "淘宝"
+      ],
+      "sales": "1296.00",
+      "refunds": "0",
+      "net_sales": "1296.00",
+      "orders": 11,
+      "lines": 11,
+      "refund_order_rate": "0",
+      "refund_amount_rate": "0E+2"
+    },
+    {
+      "sku_channel": [
+        "正山小种",
+        "250g",
+        "抖音"
+      ],
+      "sales": "1980.00",
+      "refunds": "0",
+      "net_sales": "1980.00",
+      "orders": 8,
+      "lines": 8,
+      "refund_order_rate": "0",
+      "refund_amount_rate": "0E+2"
+    },
+    {
+      "sku_channel": [
+        "福鼎白牡丹",
+        "100g",
+        "淘宝"
+      ],
+      "sales": "2242.00",
+      "refunds": "118.00",
+      "net_sales": "2124.00",
+      "orders": 15,
+      "lines": 15,
+      "refund_order_rate": "0.06666666666666666666666666667",
+      "refund_amount_rate": "0.05263157894736842105263157895"
+    },
+    {
+      "sku_channel": [
+        "正山小种",
+        "100g",
+        "淘宝"
+      ],
+      "sales": "1848.00",
+      "refunds": "0",
+      "net_sales": "1848.00",
+      "orders": 15,
+      "lines": 15,
+      "refund_order_rate": "0",
+      "refund_amount_rate": "0E+2"
+    },
+    {
+      "sku_channel": [
+        "凤凰单丛",
+        "100g",
+        "拼多多"
+      ],
+      "sales": "632.00",
+      "refunds": "30.00",
+      "net_sales": "602.00",
+      "orders": 2,
+      "lines": 2,
+      "refund_order_rate": "0.5",
+      "refund_amount_rate": "0.04746835443037974683544303797"
+    },
+    {
+      "sku_channel": [
+        "福鼎白牡丹",
+        "100g",
+        "抖音"
+      ],
+      "sales": "1534.00",
+      "refunds": "0",
+      "net_sales": "1534.00",
+      "orders": 8,
+      "lines": 8,
+      "refund_order_rate": "0",
+      "refund_amount_rate": "0E+2"
+    },
+    {
+      "sku_channel": [
+        "明前西湖龙井",
+        "50g",
+        "微信小店"
+      ],
+      "sales": "882.00",
+      "refunds": "0",
+      "net_sales": "882.00",
+      "orders": 5,
+      "lines": 5,
+      "refund_order_rate": "0",
+      "refund_amount_rate": "0E+2"
+    },
+    {
+      "sku_channel": [
+        "明前西湖龙井",
+        "50g",
+        "拼多多"
+      ],
+      "sales": "490.00",
+      "refunds": "0",
+      "net_sales": "490.00",
+      "orders": 5,
+      "lines": 5,
+      "refund_order_rate": "0",
+      "refund_amount_rate": "0E+2"
+    },
+    {
+      "sku_channel": [
+        "茉莉花茶",
+        "50g",
+        "抖音"
+      ],
+      "sales": "78.00",
+      "refunds": "0",
+      "net_sales": "78.00",
+      "orders": 2,
+      "lines": 2,
+      "refund_order_rate": "0",
+      "refund_amount_rate": "0E+2"
+    },
+    {
+      "sku_channel": [
+        "洞庭碧螺春",
+        "100g",
+        "微信小店"
+      ],
+      "sales": "828.00",
+      "refunds": "0",
+      "net_sales": "828.00",
+      "orders": 4,
+      "lines": 4,
+      "refund_order_rate": "0",
+      "refund_amount_rate": "0E+2"
+    },
+    {
+      "sku_channel": [
+        "凤凰单丛",
+        "100g",
+        "微信小店"
+      ],
+      "sales": "1896.00",
+      "refunds": "0",
+      "net_sales": "1896.00",
+      "orders": 6,
+      "lines": 6,
+      "refund_order_rate": "0",
+      "refund_amount_rate": "0E+2"
+    },
+    {
+      "sku_channel": [
+        "正山小种",
+        "250g",
+        "拼多多"
+      ],
+      "sales": "792.00",
+      "refunds": "396.00",
+      "net_sales": "396.00",
+      "orders": 2,
+      "lines": 2,
+      "refund_order_rate": "0.5",
+      "refund_amount_rate": "0.5"
+    },
+    {
+      "sku_channel": [
+        "凤凰单丛",
+        "100g",
+        "淘宝"
+      ],
+      "sales": "2370.00",
+      "refunds": "316.00",
+      "net_sales": "2054.00",
+      "orders": 11,
+      "lines": 11,
+      "refund_order_rate": "0.09090909090909090909090909091",
+      "refund_amount_rate": "0.1333333333333333333333333333"
+    },
+    {
+      "sku_channel": [
+        "明前西湖龙井",
+        "250g",
+        "微信小店"
+      ],
+      "sales": "428.00",
+      "refunds": "0",
+      "net_sales": "428.00",
+      "orders": 1,
+      "lines": 1,
+      "refund_order_rate": "0",
+      "refund_amount_rate": "0E+2"
+    },
+    {
+      "sku_channel": [
+        "云南普洱熟茶",
+        "357g饼",
+        "拼多多"
+      ],
+      "sales": "672.00",
+      "refunds": "168.00",
+      "net_sales": "504.00",
+      "orders": 3,
+      "lines": 3,
+      "refund_order_rate": "0.3333333333333333333333333333",
+      "refund_amount_rate": "0.25"
+    },
+    {
+      "sku_channel": [
+        "四季茶礼盒",
+        "礼盒",
+        "抖音"
+      ],
+      "sales": "9936.00",
+      "refunds": "2591.00",
+      "net_sales": "7345.00",
+      "orders": 27,
+      "lines": 27,
+      "refund_order_rate": "0.2962962962962962962962962963",
+      "refund_amount_rate": "0.2607689210950080515297906602"
+    },
+    {
+      "sku_channel": [
+        "安溪铁观音",
+        "250g",
+        "淘宝"
+      ],
+      "sales": "1904.00",
+      "refunds": "0",
+      "net_sales": "1904.00",
+      "orders": 5,
+      "lines": 5,
+      "refund_order_rate": "0",
+      "refund_amount_rate": "0E+2"
+    },
+    {
+      "sku_channel": [
+        "茉莉花茶",
+        "50g",
+        "拼多多"
+      ],
+      "sales": "78.00",
+      "refunds": "0",
+      "net_sales": "78.00",
+      "orders": 1,
+      "lines": 1,
+      "refund_order_rate": "0",
+      "refund_amount_rate": "0E+2"
+    },
+    {
+      "sku_channel": [
+        "安溪铁观音",
+        "100g",
+        "微信小店"
+      ],
+      "sales": "108.00",
+      "refunds": "0",
+      "net_sales": "108.00",
+      "orders": 1,
+      "lines": 1,
+      "refund_order_rate": "0",
+      "refund_amount_rate": "0E+2"
+    },
+    {
+      "sku_channel": [
+        "安溪铁观音",
+        "250g",
+        "拼多多"
+      ],
+      "sales": "714.00",
+      "refunds": "0",
+      "net_sales": "714.00",
+      "orders": 2,
+      "lines": 2,
+      "refund_order_rate": "0",
+      "refund_amount_rate": "0E+2"
+    },
+    {
+      "sku_channel": [
+        "桂花乌龙冷泡茶",
+        "10袋",
+        "抖音"
+      ],
+      "sales": "177.00",
+      "refunds": "0",
+      "net_sales": "177.00",
+      "orders": 2,
+      "lines": 2,
+      "refund_order_rate": "0",
+      "refund_amount_rate": "0E+2"
+    },
+    {
+      "sku_channel": [
+        "茉莉花茶",
+        "50g",
+        "微信小店"
+      ],
+      "sales": "39.00",
+      "refunds": "0",
+      "net_sales": "39.00",
+      "orders": 1,
+      "lines": 1,
+      "refund_order_rate": "0",
+      "refund_amount_rate": "0E+2"
+    },
+    {
+      "sku_channel": [
+        "云南普洱熟茶",
+        "357g饼",
+        "微信小店"
+      ],
+      "sales": "672.00",
+      "refunds": "0",
+      "net_sales": "672.00",
+      "orders": 2,
+      "lines": 2,
+      "refund_order_rate": "0",
+      "refund_amount_rate": "0E+2"
+    },
+    {
+      "sku_channel": [
+        "福鼎白牡丹",
+        "250g",
+        "淘宝"
+      ],
+      "sales": "1340.00",
+      "refunds": "0",
+      "net_sales": "1340.00",
+      "orders": 3,
+      "lines": 3,
+      "refund_order_rate": "0",
+      "refund_amount_rate": "0E+2"
+    },
+    {
+      "sku_channel": [
+        "陈年老白茶",
+        "礼盒",
+        "淘宝"
+      ],
+      "sales": "588.00",
+      "refunds": "0",
+      "net_sales": "588.00",
+      "orders": 1,
+      "lines": 1,
+      "refund_order_rate": "0",
+      "refund_amount_rate": "0E+2"
+    },
+    {
+      "sku_channel": [
+        "桂花乌龙冷泡茶",
+        "10袋",
+        "微信小店"
+      ],
+      "sales": "118.00",
+      "refunds": "59.00",
+      "net_sales": "59.00",
+      "orders": 2,
+      "lines": 2,
+      "refund_order_rate": "0.5",
+      "refund_amount_rate": "0.5"
+    },
+    {
+      "sku_channel": [
+        "桂花乌龙冷泡茶",
+        "10袋",
+        "淘宝"
+      ],
+      "sales": "236.00",
+      "refunds": "0",
+      "net_sales": "236.00",
+      "orders": 3,
+      "lines": 3,
+      "refund_order_rate": "0",
+      "refund_amount_rate": "0E+2"
+    },
+    {
+      "sku_channel": [
+        "正山小种",
+        "250g",
+        "微信小店"
+      ],
+      "sales": "990.00",
+      "refunds": "0",
+      "net_sales": "990.00",
+      "orders": 2,
+      "lines": 2,
+      "refund_order_rate": "0",
+      "refund_amount_rate": "0E+2"
+    },
+    {
+      "sku_channel": [
+        "桂花乌龙冷泡茶",
+        "10袋",
+        "拼多多"
+      ],
+      "sales": "118.00",
+      "refunds": "0",
+      "net_sales": "118.00",
+      "orders": 1,
+      "lines": 1,
+      "refund_order_rate": "0",
+      "refund_amount_rate": "0E+2"
+    }
+  ],
+  "limits": [
+    "无成本，不能算毛利",
+    "无访客和库存，不能算转化或库存",
+    "活动和渠道变动不证明因果"
+  ],
+  "inputs": {
+    "orders_2024-10_2026-09.csv": "b5a60906abcae4be595043fcf34c6bf6295403e18ce6eb869cd8a8306e017c2b",
+    "products.csv": "d122deae2e86cd022caeb8decf55104fe3d903cd52a2aee5b6a1d68564dd4dc4",
+    "shop_notes.md": "fa76f2fc5af5bc8f63cfacc92f8f26c446ba379e158561a00cdc20deea9acb7d"
+  }
+}

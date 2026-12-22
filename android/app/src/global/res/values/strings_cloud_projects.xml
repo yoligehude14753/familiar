@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 云电脑页「项目与网页」（ui/CloudProjects.kt）英文；文案同 web en.ts -->
+<resources>
+    <string name="cp_title">Projects &amp; web pages</string>
+    <string name="cp_where_fmt">Built on the %1$s. Links open on your phone too.</string>
+    <string name="cp_load_failed">Projects didn\'t load</string>
+    <string name="cp_empty">No web pages or projects yet. Ask me to build a small game or tool and it will show up here.</string>
+    <string name="cp_kind_app">Web app</string>
+    <string name="cp_kind_web">Web page</string>
+    <string name="cp_kind_project">Project</string>
+    <string name="cp_versions_one">1 version</string>
+    <string name="cp_versions_fmt">%1$d versions</string>
+    <string name="cp_edited_fmt">edited %1$s</string>
+    <string name="cp_copy_link">Copy link</string>
+    <string name="cp_link_copied">Link copied</string>
+    <string name="cp_share">Share</string>
+    <string name="cp_versions_btn_fmt">Versions %1$d</string>
+    <string name="cp_versions_of_fmt">Versions of %1$s</string>
+    <string name="cp_versions_failed">Versions didn\'t load</string>
+    <string name="cp_open_version_fmt">Open version %1$d</string>
+    <string name="cp_copy_version_fmt">Copy link to version %1$d</string>
+    <string name="cp_preview_versions">Preview versions or restore one</string>
+</resources>

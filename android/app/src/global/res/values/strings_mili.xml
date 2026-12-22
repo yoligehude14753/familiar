@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- mili 小窝与蛋壳衣橱 -->
+<resources>
+    <string name="mili_bond">Closeness</string>
+    <string name="mili_bond_new">Just met, still a bit shy</string>
+    <string name="mili_bond_mid">Getting along</string>
+    <string name="mili_bond_close">Clingy</string>
+    <string name="mili_hint">Pat my head, tickle my cheeks or press and hold to pick me up. Six taps make me dizzy.</string>
+    <!-- Lines I say when touched (Den.kt tap/tapShy/tickle/pet/dizzy/lifted/land) -->
+    <string-array name="mili_say_tap"><item>Huh?</item><item>Hm?</item><item>I\'m here</item><item>Looking for me?</item><item>Hey</item></string-array>
+    <string-array name="mili_say_tap_shy"><item>…!</item><item>(shrinks)</item></string-array>
+    <string-array name="mili_say_tickle"><item>Haha, that tickles!</item><item>Stop it!</item><item>Haha</item></string-array>
+    <string-array name="mili_say_pet"><item>Purrr…</item><item>Again, please</item><item>So nice~</item></string-array>
+    <string-array name="mili_say_dizzy"><item>So dizzy…</item><item>\@_\@</item></string-array>
+    <string-array name="mili_say_lifted"><item>Put me down!</item><item>So high!</item></string-array>
+    <string-array name="mili_say_land"><item>Nn.</item><item>Landed</item></string-array>
+
+    <string name="mili_wardrobe">Shell wardrobe</string>
+    <string name="mili_change">Change</string>
+    <string name="mili_collapse">Collapse</string>
+    <string name="mili_wearing_fmt">Today · %1$s</string>
+    <string name="mili_bare">No shell today</string>
+    <string name="mili_hint_wardrobe">A fresh look every day to match my mood. Your pick stays on until tomorrow.</string>
+    <string name="mili_local_only">Saved only on this device</string>
+    <string name="mili_offline">Reconnect to change outfits.</string>
+    <string name="mili_failed">Couldn’t save this outfit. Try again later.</string>
+    <!-- Keep the order of MILI_OUTFITS and MOODS -->
+    <string-array name="mili_outfits">
+        <item>Original</item><item>No shell</item><item>Rainbow</item><item>Sprinkles</item>
+        <item>Gingham</item><item>Four stars</item><item>Candy plaid</item><item>Starry sky</item>
+        <item>Ink dots</item><item>Stickers</item><item>Leopard</item><item>Argyle</item><item>Gold waves</item>
+    </string-array>
+    <string-array name="mili_moods">
+        <item>At ease</item><item>All ears</item><item>Curious</item><item>Ready to work</item>
+        <item>Sleepy</item><item>Feeling happy</item><item>Excited</item><item>Surprised</item>
+        <item>A little worried</item><item>Feeling quiet</item><item>Feeling proud</item><item>Feeling playful</item>
+    </string-array>
+</resources>

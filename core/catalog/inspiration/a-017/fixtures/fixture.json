@@ -1,0 +1,8 @@
+{
+  "prompt": null,
+  "files": ["qd-authorized-input/"],
+  "expected": ["Local adapter safety exercise only, not the frozen user task", "plan SHA256 confirmation is required", "11 sample files retain count and hashes", "source stays unchanged and undo restores paths"],
+  "source": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/qd-desktop-operate/materials/下载",
+  "source_permission": "本机 provenance.md 标明该目录自制、内容虚构且可对外；此次严格挑出11个Office、文本与归档文件，不含PDF及系统字体嵌入材料。",
+  "redistribution": "Fixture用于本包本地核验，不代表公开页面许可；公共材料和代码分别核权。"
+}

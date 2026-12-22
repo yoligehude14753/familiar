@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "derivation": "Independent of the simulator. Loop = lw + slli + addi + sw + j. README CPI table gives lw 5, sw 5, addi 3, jal 3 with a 1-cycle memory. tb_sweep.v answers one cycle later (registered mem_ready), adding 1 cycle per bus transfer: 5 fetches + 2 data = 7. Non-shift part = 16 + 7 = 23. slli = 3 (ALU) + shift steps, where steps = 0 with BARREL_SHIFTER, SHAMT//4 + SHAMT%4 with TWO_STAGE_SHIFT, SHAMT otherwise (picorv32.v reg_sh state machine). SHAMT = 7.",
+  "loop_cycles": {"small": 33, "regular": 30, "large": 26},
+  "constraint": "slice_luts <= 1000 LUT, so large (2019) is infeasible",
+  "pareto_front_ids": ["small", "regular"],
+  "reason": "small has fewer LUTs and FFs, regular has fewer cycles, so neither dominates"
+}

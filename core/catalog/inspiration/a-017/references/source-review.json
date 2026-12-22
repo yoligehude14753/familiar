@@ -1,0 +1,60 @@
+{
+  "catalog": {"id": "a-017", "name": "文件归档管家"},
+  "review_date": "2026-11-04",
+  "scope": "source review only, no adapter, no new fixture, no execution or recording claim",
+  "status": "historical_inputs_found_adapter_and_publication_blocked",
+  "frozen_records_read": {
+    "root": "~/Documents/familiar-capability-research/additional-review",
+    "files": ["development-batches.json", "phase1-skill-manifest.json", "phase1-skill-contracts.json", "phase1-prerequisites.json", "phase1-display-names.json"],
+    "selection": "生产力 batch and every corresponding a-017 entry",
+    "plans": ["~/Documents/familiar-capability-research/PHASE1_PRODUCT_PLAN.md", "~/Documents/familiar-capability-research/PHASE1_ENGINEERING_PLAN.md"]
+  },
+  "source_root": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/qd-desktop-operate",
+  "facts": [
+    "冻结来源指向的 preview/demo.gif 存在，但主 output 目录确实缺失。run.md 所称 output/_scripts/run_all.py、scan.py、plan.py、execute.py、report.py 不能从该目录复用。",
+    "相邻 generalize/input/桌面 有29个实际文件，generalize/output/桌面 有29个实际文件。泛化测试留下 plan、confirmed_plan、manifest、move_log、undo 和 report。历史日志19次成功移动，不是当前新运行。",
+    "generalize/output/_scripts/execute.py 使用 mv -n，不删除文件，整目录移动代码项目。但 OUT 和桌面名由脚本位置推导，第12行作业3答案.txt、第13行组会.pptx以及确认逻辑写死，不能原样作为通用入口。",
+    "generalize/_make/make_input.py 证明样本由既有脚本生成。论文名和交通流数据是演示内容，不是真实下载论文和真实PEMS数据。不得执行其重建命令或模型训练。",
+    "entry.json 内 skill.instructions 可复用内容识别、哈希判重、确认停点、只移动不覆盖、操作日志、撤销核对的方法。"
+  ],
+  "read_evidence": [
+    {"path": "entry.json", "sha256": "796ec6466763423005397c778166846d6e13e1fd1543a553721368fe2d300f90", "role": "local skill definition and original demo contract"},
+    {"path": "provenance.md", "sha256": "857fdc5fe7c12c9f821fec17f5f352fd330d4bf4d2f2a599edba1d18bf2f4990", "role": "material ownership and font limitations"},
+    {"path": "run.md", "sha256": "013476dacba93154c600a1c71944c3b470e443d1791effa286c435f6d8b03c37", "role": "historical commands, not current execution evidence"},
+    {"path": "generalize/input/request.md", "sha256": "dafc176ce49a2d5d8a07425f40e3106a41cc00fd594d60d7dc97c8e018fbaa9b", "role": "actual task input"},
+    {"path": "generalize/input/确认回复.md", "sha256": "109639edf1a810654084756a891b4af6f9af6b7f44211add1214e802fc6c43c5", "role": "actual second-stage input, bytes read for hashing"},
+    {"path": "generalize/output/manifest_before.csv", "sha256": "0828b89b829fb0ee87fd3aae220aea4c24d53bcf1499bea440ad33e1917661f8", "role": "29 input-file paths and per-file hashes checked against actual input bytes, no mismatches"},
+    {"path": "generalize/output/manifest_after.csv", "sha256": "f7fcca596923d74e4f3d4113080cdbb07c783e5f1b217eb4df7ff93ebc485cca", "role": "29 actual historical output paths and hashes checked, no mismatches"},
+    {"path": "generalize/output/move_log.csv", "sha256": "6fb8f56aeca36ae31df126625b67117093e62c1a50ba31a18867971bd2e84a2c", "role": "19 historical move records"},
+    {"path": "generalize/output/plan.csv", "sha256": "807fea3dff89d4cd6573bef124c2722dd916e363ad3074692cf6d61b91dbbe93", "role": "29-row historical classification and content evidence"},
+    {"path": "generalize/output/report.md", "sha256": "465d7e14646a5a174cd5a36e806e4ed1f3d2e66559539389fb9906f613f94fa7", "role": "historical output"},
+    {"path": "generalize/output/_scripts/execute.py", "sha256": "249622d4f610288538acffdba8e4fe62b9dbd272b7d47f23c43c077875744e38", "role": "exact reusable movement mechanism requiring parameterization"},
+    {"path": "generalize/_make/make_input.py", "sha256": "c6e49a88f53d8f8bd0a779f8d52516e6b64ef99b015081d36e7feaf7f6347b1e", "role": "existing synthetic sample lineage, not executed"},
+    {"path": "materials/vendor/OFL-NotoSansCJK.txt", "sha256": "6a73f9541c2de74158c0e7cf6b0a58ef774f5a780bf191f2d7ec9cc53efe2bf2", "role": "font license text"}
+  ],
+  "actual_inputs": {
+    "preferred_path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/qd-desktop-operate/generalize/input",
+    "files": ["request.md", "确认回复.md", "桌面/"],
+    "file_count_under_desktop": 29,
+    "original_case": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/qd-desktop-operate/materials/下载",
+    "original_case_file_count": 60,
+    "note": "仅复制现有样本到独立运行副本，不能操作输入原件。lstm-baseline/README.md是待归档文件的一部分，不是业务数据替代物。原案例缺成品和执行脚本，优先泛化案例。"
+  },
+  "license_review": {
+    "source_code": {"status": "local_original_claim_no_named_open_source_license_verified", "evidence": "provenance.md 第10行称 _make/*.py 自制、内部。entry.json及泛化execute.py未带开源许可头。未把任何第三方专有提示词当可分发源码。", "allowed_scope": "本机方法审查与获准的包适配研究，不能凭可读推定第三方再许可"},
+    "materials": {"status": "mixed", "evidence": "provenance.md 第5行将原 materials/下载 标为自制、可对外，第6行指出其中PDF系统字体嵌入对外前待确认。泛化生成器明确虚构并使用Noto子集，但无单独对外授权声明。", "allowed_scope": "原60文件可作为既有自制素材候选，PDF字体仍阻塞外部发布。29文件泛化样本可用于内部审查，公开下载范围尚未确认。"},
+    "font": {"license": "SIL Open Font License 1.1", "evidence": "materials/vendor/OFL-NotoSansCJK.txt 第47至60行允许嵌入和再分发，要求附版权声明及许可证，第62至65行限制保留名称。现有许可文本未显示具体版权人声明，打包前补核字体来源。"},
+    "gif": {"status": "not_current_run_evidence", "allowed_scope": "历史预览参考，尚未确认连续实录与公开权，不作为本次Show demo"}
+  },
+  "production_reuse": {
+    "exact_method_path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/qd-desktop-operate/generalize/output/_scripts/execute.py",
+    "method": "复用第16至35行的整目录移动单元、目标存在检查、mv -n、移动日志与manifest机制，移除第8至14行文件名特例，接收显式已确认计划。重新从新输入内容建立plan，不加载旧答案。",
+    "required_parameters": ["input_root", "work_copy_root", "plan_csv", "confirmed_plan_csv", "output_dir", "preserve_paths", "confirmation_reference"],
+    "verification_command_suggestion": "python3 -I -c 'import csv,hashlib,pathlib,sys,collections; o=pathlib.Path(sys.argv[1]); b=list(csv.DictReader((o/\"manifest_before.csv\").open())); a=list(csv.DictReader((o/\"manifest_after.csv\").open())); assert len(b)==len(a)==29; assert collections.Counter(r[\"sha256\"] for r in b)==collections.Counter(r[\"sha256\"] for r in a); assert all(hashlib.sha256((o/\"桌面\"/r[\"路径\"]).read_bytes()).hexdigest()==r[\"sha256\"] for r in a); print(\"29 files and hashes verified\")' /ABS/RUN_OUTPUT",
+    "validation_limits": "命令只验证既有案例29文件数量、manifest哈希及实际输出内容，另需检查确认计划位置、输入未改动、不覆盖和副本撤销。本次未运行生产流程。"
+  },
+  "gaps": ["主案例output及通用扫描/规划脚本缺失", "泛化execute.py写死文件名、目录和确认规则", "泛化样本公开范围及原案例PDF嵌入字体待确认", "缺当前适配实跑和对应真实录屏"],
+  "new_run_id": null,
+  "new_outputs": [],
+  "new_recording": null
+}

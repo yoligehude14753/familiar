@@ -1,0 +1,9 @@
+name: rtl_verification_bench
+title: RTL Verification Bench
+description: Validate RTL task fixtures and compare DUT outputs against independent cycle-level expectations with explicit evidence limits.
+category: Work and knowledge
+include_in_prompt: false
+builtin: false
+status: active
+ui_title_zh: RTL验证台
+ui_summary_zh: 我会先核验夹具和独立判据，再定位RTL输出差异与证据边界。

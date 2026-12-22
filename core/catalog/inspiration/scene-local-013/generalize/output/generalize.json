@@ -1,0 +1,82 @@
+{
+  "catalog_id": "scene-local-013",
+  "session_id": "ses_36f9afb032c7",
+  "inputs": [
+    "task_spec.json",
+    "iris.csv",
+    "expected.json"
+  ],
+  "downloaded": [
+    {
+      "artifact_id": "art_c627cf2e97dd",
+      "path": "~/.pam-kb-demo/gen/scene-local-013/out/art_c627cf2e97dd-gradebook-report-llama-3.1-8b-instruct.md",
+      "bytes": 9393
+    },
+    {
+      "artifact_id": "art_3b0435e48433",
+      "path": "~/.pam-kb-demo/gen/scene-local-013/out/art_3b0435e48433-gradebook-report-llama-3.1-8b-instruct.json",
+      "bytes": 13075
+    },
+    {
+      "artifact_id": "art_6070967ca48b",
+      "path": "~/.pam-kb-demo/gen/scene-local-013/out/art_6070967ca48b-gradebook-input-llama-3.1-8b-instruct.json",
+      "bytes": 8101
+    },
+    {
+      "artifact_id": "art_7433c2a84084",
+      "path": "~/.pam-kb-demo/gen/scene-local-013/out/art_7433c2a84084-report.json",
+      "bytes": 17853
+    },
+    {
+      "artifact_id": "art_d42fe36ff96e",
+      "path": "~/.pam-kb-demo/gen/scene-local-013/out/art_d42fe36ff96e-eval-input.json",
+      "bytes": 12162
+    },
+    {
+      "artifact_id": "art_82a6f435161d",
+      "path": "~/.pam-kb-demo/gen/scene-local-013/out/art_82a6f435161d-predictions.json",
+      "bytes": 9390
+    },
+    {
+      "artifact_id": "art_3b4e40854ff1",
+      "path": "~/.pam-kb-demo/gen/scene-local-013/out/art_3b4e40854ff1-run.json",
+      "bytes": 10610
+    },
+    {
+      "artifact_id": "art_7f5129bfd8c3",
+      "path": "~/.pam-kb-demo/gen/scene-local-013/out/art_7f5129bfd8c3-ami-会议转写评分报告-meeting-asr-evaluation-repo.json",
+      "bytes": 5489
+    },
+    {
+      "artifact_id": "art_960b4e13c3d6",
+      "path": "~/.pam-kb-demo/gen/scene-local-013/out/art_960b4e13c3d6-ami-会议转写评测输入-meeting-asr-evaluation-v1.json",
+      "bytes": 4628
+    },
+    {
+      "artifact_id": "art_a24b2493ff48",
+      "path": "~/.pam-kb-demo/gen/scene-local-013/out/art_a24b2493ff48-max_petal.json",
+      "bytes": 75
+    },
+    {
+      "artifact_id": "art_cde9bca34691",
+      "path": "~/.pam-kb-demo/gen/scene-local-013/out/art_cde9bca34691-long_petal.csv",
+      "bytes": 1402
+    },
+    {
+      "artifact_id": "art_593c7b37a304",
+      "path": "~/.pam-kb-demo/gen/scene-local-013/out/art_593c7b37a304-Iris-virginica.csv",
+      "bytes": 1657
+    },
+    {
+      "artifact_id": "art_46a3ed6a546c",
+      "path": "~/.pam-kb-demo/gen/scene-local-013/out/art_46a3ed6a546c-Iris-versicolor.csv",
+      "bytes": 1707
+    },
+    {
+      "artifact_id": "art_a67b9e8945f5",
+      "path": "~/.pam-kb-demo/gen/scene-local-013/out/art_a67b9e8945f5-Iris-setosa.csv",
+      "bytes": 1507
+    }
+  ],
+  "final_reply": "评测完成。三个任务都用真实的一次 `pam.exec` 调用做完了，observed 值是从生成文件读回的，报告由技能包的脚本独立比对。\n\n结果：3/3 任务成功，评估全部接受；9 次工具调用全部成功，0 次策略违规；证据文件 SHA-256 全部校验通过（含 expected.json 与冻结规格里的哈希一致）。耗时、token、费用没有真实记录，按规矩填了 null，因此报告有一条 readiness blocker：\"3 条任务缺运行元数据\"，发布状态标为 blocked（公开分发需另行审批）。\n\n各文件已按原路径发布：\n\n[[widget:wgt_f083802627b1]]\n[[widget:wgt_a3aa162e8d8a]]\n[[widget:wgt_9fa0bd81eab4]]\n[[widget:wgt_398ab8860ff5]]\n[[widget:wgt_b8365f7f891c]]\n[[widget:wgt_fe4064c67079]]\n[[widget:wgt_2418dcd12112]]"
+}

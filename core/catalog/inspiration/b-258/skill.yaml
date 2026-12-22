@@ -1,0 +1,8 @@
+name: bedtime_story_house
+title: 睡前故事屋
+description: 根据用户提供的偏好和已讲日志编写新睡前故事，校验重复与边界后可合成本地语音并记录摘要。
+category: Home
+include_in_prompt: false
+builtin: false
+ui_title_zh: 睡前故事屋
+ui_summary_zh: 我按你提供的偏好和日志整理新故事，核对后可配成本地语音。

@@ -1,0 +1,63 @@
+{
+  "catalog": {"id": "b-273", "name": "供应商报价比较器"},
+  "review_date": "2026-11-04",
+  "scope": "source review only; no adapter, fixture copy, script run, or new execution claim",
+  "status": "historical_input_and_output_verified_generalization_blocked",
+  "frozen_records_read": {
+    "root": "~/Documents/familiar-capability-research/additional-review",
+    "files": ["development-batches.json", "phase1-skill-manifest.json", "phase1-skill-contracts.json", "phase1-prerequisites.json", "phase1-display-names.json"],
+    "selection": "生产力 batch and every corresponding b-273 entry",
+    "plans": ["~/Documents/familiar-capability-research/PHASE1_PRODUCT_PLAN.md", "~/Documents/familiar-capability-research/PHASE1_ENGINEERING_PLAN.md"]
+  },
+  "source_root": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/cl-quote-compare",
+  "facts": [
+    "The exact historical input set exists: one DOCX specification plus three three-page quote PDFs. I read the requirement document and all pages of all three PDFs; they explicitly mark Xinghe Tech and each supplier as fictional/demo data. The 2026-11-03 DOCX has the shared scope and material-expense ledger; the quote PDFs contain different pricing models and contractual fine print.",
+    "provenance.md says the DOCX/PDFs were locally authored for this demo and marks each as self-made and public-usable. Noto font subsets are separately licensed OFL 1.1. The sample quotes' data/media authorization is not inferred from the source-code license.",
+    "The historical output workbook exists with exactly four sheets and cached formulas for totals 143600, 155000 and 131796. check.md records formulas, term findings, and a prior recalculation/sensitivity check. These are historical output/evidence, not a Familiar run or generalized outcome.",
+    "The historical build_xlsx.py writes specific suppliers, values and workbook content into formulas; recalc_check.py hardcodes expected values and a 380-to-400 sensitivity case. These scripts cannot be treated as a data-driven adapter for arbitrary quotes. They are reusable as a template only after separating extraction, normalized line items, assumptions and expected values from the one-case script.",
+    "preview/_make_preview.py proves the old demo.gif is generated from PDF renders of the finished workbook: render_pages() converts XLSX to PDF, make_demo() crops/highlights three page images, gif() encodes those frames. It is a result slideshow, not screen recording of a task run. It cannot satisfy Show demo real execution evidence."
+  ],
+  "read_evidence": [
+    {"path": "entry.json", "sha256": "89d8a84ec4abdc7faf089efd71741f071379be02ffdb57341672ef6d5bf7050b", "role": "historical skill/use/demo contract and expected results"},
+    {"path": "provenance.md", "sha256": "bbc5b9e4e00c269a18988a859865bfc98c1a91f0345ed71ea3dd6ef502edad30", "role": "material origin and separate license assertions"},
+    {"path": "run.md", "sha256": "74e25c521fb8afe9656c693912df36c8210e6dca11e29a5755738988b447da5b", "role": "historical execution and command record; not rerun"},
+    {"path": "materials/保洁外包需求说明.docx", "sha256": "5a86b22129fac6db8659c8dabb41adf83d4582a66cdb64060e693859f61dd38a", "role": "actual demo input; read paragraphs and table content"},
+    {"path": "materials/报价-A-洁序物业.pdf", "sha256": "53e58c89598705651f666c8ad98bfb45455365642d64f7c42b390fb4c843d1fd", "role": "actual three-page demo input; all text extracted"},
+    {"path": "materials/报价-B-净朗清洁.pdf", "sha256": "206596116cd5f2d1aab8647e3734b9ca723ec5de7ff8df55ed50cf0cfcad37ab", "role": "actual three-page demo input; all text extracted, embedded subset fonts identified"},
+    {"path": "materials/报价-C-安澜楼宇.pdf", "sha256": "5d959b9ecd7824ac2a0b5ea7e5ab752338dcfdcbae11659e7a88e1a8f9c6c825", "role": "actual three-page demo input; all text extracted"},
+    {"path": "output/保洁报价对比.xlsx", "sha256": "d0f14cf56365a07b14f1fef9b80fa499231f404fcde74013ac2972440dc7d150", "role": "actual historical workbook output; zip XML sheet names and cached totals inspected"},
+    {"path": "output/check.md", "sha256": "d5d868ea442c91b0abceedfe303ee1d862deef4e90070a9bdca5b1414f3b1396", "role": "historical manual results and acceptance checklist"},
+    {"path": "output/_scripts/build_xlsx.py", "sha256": "d5fb78c000eb3e95ff45c6e2bb11e166702611f7e6505c839c9ced21b94339f9", "role": "case-specific workbook construction code, read"},
+    {"path": "output/_scripts/recalc_check.py", "sha256": "4d50ed683e3626f65e98fbf692408ebcb172d1fc1c3ab1324e4cf5ec720353f3", "role": "case-specific LibreOffice recalculation and assertions, read"},
+    {"path": "preview/demo.gif", "sha256": "e99a1c0e677287c99f79c72eedbe810f755fec2f56aa2a7c38376ba9f4fc33f2", "role": "historical preview only; not classified as new run evidence"},
+    {"path": "preview/_make_preview.py", "sha256": "6bf2f1cdb10280c8eed90c493422a88f395aef1b7db8e77c2cacea08ad491f1c", "role": "read source proves GIF is generated from finished workbook page crops, not task screen capture"},
+    {"path": "verify/verify_check.py", "sha256": "71343c5b582aa783ee7f9968a142b7635361ee4a17f6653c1a73b6702909df86", "role": "read historical verifier; source/output paths fixed and writes verify_check.txt, do not run in original source tree"},
+    {"path": "materials/vendor/OFL-NotoSansCJK.txt", "sha256": "6a73f9541c2de74158c0e7cf6b0a58ef774f5a780bf191f2d7ec9cc53efe2bf2", "role": "font redistribution license text"}
+  ],
+  "actual_inputs": {
+    "directory": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/cl-quote-compare/materials",
+    "files": ["保洁外包需求说明.docx", "报价-A-洁序物业.pdf", "报价-B-净朗清洁.pdf", "报价-C-安澜楼宇.pdf"],
+    "observed_business_facts": ["60 employees, 800 m2, 12-month 2027 period", "250 working days and 24 deep cleans", "four carpet cleans and four overtime events", "2026 Jan-Oct supplies average 2050 yuan per month", "A prices by staffing, B by area plus supplies, C by service instance plus 6% management fee"],
+    "public_fixture_basis": "provenance.md identifies the four files as self-made, fictional, and public-usable. Confirm source-file ownership remains intact when choosing to redistribute; keep font license with any redistributed font files."
+  },
+  "license_review": {
+    "source_code": {"status": "no standalone upstream open-source license evidenced for this historical local demo code", "evidence": "Read historical package entry, run scripts and provenance; no software license granting third-party reuse was identified. Publicly shareable sample documents do not license scripts, bundled display media or upstream referenced works.", "allowed_scope": "Method study and local adaptation planning. Do not redistribute copied historical code or upstream tutorial text without an applicable grant/owner confirmation."},
+    "demo_inputs": {"status": "authored_demo_materials_explicitly_public_usable", "evidence": "provenance.md rows 5-8 identify all four user-scenario documents as self-made, fictional, and '可对外'. No third-party documents were copied into materials.", "allowed_scope": "The four identified demo inputs may be used as public demo fixture under that provenance statement; keep them distinct from real customer data. This permission does not extend to source code or GIF."},
+    "font": {"license": "SIL Open Font License 1.1", "evidence": "materials/vendor/OFL-NotoSansCJK.txt section 2 permits bundled redistribution with copyright and license; section 3 restricts reserved names. Provenance says the used Noto subsets are OFL and reusable. Include the license if redistributing font files; document outputs made using the fonts are not required to be OFL."},
+    "third_party_methods": {"status": "reference_only", "evidence": "provenance.md distinguishes Claude Academy, Codex spreadsheets skill, Anthropic proprietary XLSX skill, and sources without observed license as methodology references not copied into materials.", "allowed_scope": "Do not copy protected instructional text or branding into this package; use only independently written task method."},
+    "gif": {"status": "redistribution_and_recording_origin_unverified", "allowed_scope": "Do not use as public Show demo until continuous review, original run/recording linkage and redistribution permission are established."}
+  },
+  "production_reuse": {
+    "exact_input_path": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/cl-quote-compare/materials",
+    "historical_method_paths": ["~/Documents/pam-wt-inspiration/inspiration/catalog/demos/cl-quote-compare/output/_scripts/build_xlsx.py", "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/cl-quote-compare/output/_scripts/recalc_check.py"],
+    "method": "Use the 4 authored demo files as fixed input. Extract DOCX and PDFs while preserving page references; normalize each rate, quantity, period, inclusion and unquoted amount into user-editable input cells; express totals and recommendations as formulas; recalculate with LibreOffice and compare to independently derived expected values. Do not copy the case-specific hardcoded builder/checker unchanged for new source documents.",
+    "parameters": ["materials_dir", "output_dir", "currency and tax basis", "comparison period", "scope quantities", "budget", "prior-use estimates and explicit estimate flags", "user priorities", "soffice executable/profile"],
+    "historical_case_reproduction_suggestion": "From the historical cl-quote-compare package directory only: python3 output/_scripts/build_xlsx.py --out /ABS/EMPTY_RUN/output && python3 output/_scripts/recalc_check.py --out /ABS/EMPTY_RUN/output. This reproduces the baked-in historical case; it is not an adapter run and the checker's expected values are not general-purpose.",
+    "validation_command_suggestion": "python3 -I -c 'import zipfile,xml.etree.ElementTree as E,sys; n={\"m\":\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"}; z=zipfile.ZipFile(sys.argv[1]); w=E.fromstring(z.read(\"xl/workbook.xml\")); assert [e.get(\"name\") for e in w.findall(\"m:sheets/m:sheet\",n)]==[\"总览推荐\",\"年总价换算\",\"隐藏费用\",\"合同坑条款\"]; t=E.fromstring(z.read(\"xl/worksheets/sheet2.xml\")); c={e.get(\"r\"):e for e in t.findall(\".//m:c\",n)}; assert all(c[k].find(\"m:f\",n) is not None and float(c[k].find(\"m:v\",n).text)==v for k,v in {\"B39\":143600,\"C39\":155000,\"D39\":131796}.items()); print(\"historical workbook formulas and cached totals verified\")' /ABS/RUN_OUTPUT/保洁报价对比.xlsx",
+    "validation_limits": "No builder, recalculation, verifier, materials generator or recording was run in this review. Historical check.md says prior run passed; this is not newly verified."
+  },
+  "gaps": ["Scripts and expected values are specific to the cleaning-quotes example and do not generalize to arbitrary suppliers", "Need a Familiar skill-to-runner path and a parameterized extraction and workbook pipeline", "Historical output GIF not cleared for public distribution and not evidenced as a current corresponding run"],
+  "new_run_id": null,
+  "new_outputs": [],
+  "new_recording": null
+}

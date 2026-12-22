@@ -1,0 +1,8 @@
+{
+  "id": "a-588",
+  "sources": [
+    {"url": "file://~/.workbuddy/plugins/marketplaces/codebuddy-plugins-official/external_plugins/slack-gif-creator", "inspected": ["core/gif_builder.py", "core/validators.py", "LICENSE.txt"], "license": "Apache-2.0", "reuse": "adapt interface only; no code copied"},
+    {"url": "file://~/Documents/pam-wt-inspiration/inspiration/catalog/demos/cl-gif-sticker", "inspected": ["provenance.md", "output/make_gif.py"], "license": "internal-only self-created materials", "reuse": "workflow constraints only; no fixture copied"}
+  ],
+  "missing": ["Familiar route and actual run identifier", "public-approved input frames", "continuous playback review"]
+}

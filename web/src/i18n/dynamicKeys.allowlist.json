@@ -1,0 +1,85 @@
+{
+  "$comment": "check_i18n.py 的孤儿 key 白名单：登记「没有 t() 字面量引用、但静态扫描不能证明它已死」的 en.ts 条目。每条必须有 reason 与 evidence，允许被清空（迁移完成后应尽量变短）。reason：non-literal-reference=源码里以普通字符串复用（查表/三元/切片）；format-only=纯占位排版；unit=单位词由格式化函数按数值拼 key（本轮无此类证据，未登记）。孤儿不在白名单里 → check_i18n 输出 warning，待人工确认后删字典或加白名单。",
+  "version": 1,
+  "generatedAt": "2026-12-10",
+  "generatedBy": "web/scripts/check_i18n.py 的初始盘点（3753 条字典 / 3445 个在用 key / 308 条孤儿）",
+  "entries": [
+    {
+      "key": "功能开关",
+      "reason": "non-literal-reference",
+      "enLine": 2138,
+      "note": "源码里以普通字符串出现（查表/三元/切片），静态扫描看不到 t('功能开关') 字面量",
+      "evidence": "web/src/lib/settingsRows.ts:204"
+    },
+    {
+      "key": "原消息不可用",
+      "reason": "non-literal-reference",
+      "enLine": 936,
+      "note": "源码里以普通字符串出现（查表/三元/切片），静态扫描看不到 t('原消息不可用') 字面量",
+      "evidence": "web/src/lib/reactions.ts:91"
+    },
+    {
+      "key": "想收到哪些",
+      "reason": "non-literal-reference",
+      "enLine": 1108,
+      "note": "源码里以普通字符串出现（查表/三元/切片），静态扫描看不到 t('想收到哪些') 字面量",
+      "evidence": "web/src/lib/settingsRows.ts:185"
+    },
+    {
+      "key": "文档",
+      "reason": "non-literal-reference",
+      "enLine": 270,
+      "note": "源码里以普通字符串出现（查表/三元/切片），静态扫描看不到 t('文档') 字面量",
+      "evidence": "web/src/lib/settingsRows.ts:186 / web/src/lib/settingsRows.ts:194"
+    },
+    {
+      "key": "日一二三四五六",
+      "reason": "non-literal-reference",
+      "enLine": 248,
+      "note": "源码里以普通字符串出现（查表/三元/切片），静态扫描看不到 t('日一二三四五六') 字面量",
+      "evidence": "web/src/lib/proactiveText.ts:84"
+    },
+    {
+      "key": "最近 30 天没有其他设备在线",
+      "reason": "non-literal-reference",
+      "enLine": 2375,
+      "note": "源码里以普通字符串出现（查表/三元/切片），静态扫描看不到 t('最近 30 天没有其他设备在线') 字面量",
+      "evidence": "web/src/pages/Devices.tsx:104"
+    },
+    {
+      "key": "每天",
+      "reason": "non-literal-reference",
+      "enLine": 2293,
+      "note": "源码里以普通字符串出现（查表/三元/切片），静态扫描看不到 t('每天') 字面量",
+      "evidence": "web/src/lib/settingsRows.ts:195"
+    },
+    {
+      "key": "没有其他设备",
+      "reason": "non-literal-reference",
+      "enLine": 1563,
+      "note": "源码里以普通字符串出现（查表/三元/切片），静态扫描看不到 t('没有其他设备') 字面量",
+      "evidence": "web/src/pages/Devices.tsx:104"
+    },
+    {
+      "key": "消息已删除",
+      "reason": "non-literal-reference",
+      "enLine": 935,
+      "note": "源码里以普通字符串出现（查表/三元/切片），静态扫描看不到 t('消息已删除') 字面量",
+      "evidence": "web/src/lib/reactions.ts:91"
+    },
+    {
+      "key": "选项卡",
+      "reason": "non-literal-reference",
+      "enLine": 552,
+      "note": "源码里以普通字符串出现（查表/三元/切片），静态扫描看不到 t('选项卡') 字面量",
+      "evidence": "web/src/lib/settingsRows.ts:204"
+    },
+    {
+      "key": "{0} {1}",
+      "reason": "format-only",
+      "enLine": 2132,
+      "note": "纯占位排版，不含任何文字；英文值 {0} {1}，调用方拼位序用",
+      "evidence": "—"
+    }
+  ]
+}

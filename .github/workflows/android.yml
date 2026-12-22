@@ -1,0 +1,62 @@
+# Android：单元测试只跑 cn 一个 variant（两渠道共用同一份 test 源码、R 类名集合一致、且无 Robolectric 读不到资源值，global 那遍不额外验证任何东西），但两个渠道的 release APK（发出去的就是它，签名同一把 debug keystore）都构建，APK 作为 artifact 上传。打 release 也是为了让发版命中这里热好的 build cache。
+# 触发：改动 android/ 或本文件时 push main 触发；PR 始终触发，由 changes 判断路径，无关改动时 job 为 skipped（满足必需检查）
+# 需要：无密钥。AGP 8.13 + jvmTarget 17；跑在 Mac 自托管 runner，JDK 用 Android Studio 自带 JBR，JAVA_HOME / ANDROID_HOME 在 runner 的 .env 里设（ops/ci/setup_runner_mac.sh）。
+name: android
+
+on:
+  push:
+    branches: [main]
+    paths: ["android/**", ".github/workflows/android.yml"]
+  pull_request:
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    runs-on: [self-hosted, macOS, pam]
+    outputs:
+      hit: ${{ steps.f.outputs.hit }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # 本地 git diff 判断改动路径（不调 GitHub API，网络抖动也不受影响）；出错一律当作命中，宁可多跑
+      - id: f
+        shell: bash
+        run: |
+          base="${{ github.event.pull_request.base.sha || github.event.before }}"
+          if [[ -z "$base" || "$base" =~ ^0+$ ]] || ! files=$(git diff --name-only "$base" HEAD 2>/dev/null); then echo "hit=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          hit=false
+          for f in $files; do for g in 'android/**' '.github/workflows/android.yml'; do [[ "$f" == $g ]] && hit=true; done; done
+          echo "hit=$hit" >> "$GITHUB_OUTPUT"; echo "hit=$hit"
+
+  android:
+    needs: changes
+    if: needs.changes.outputs.hit == 'true'
+    runs-on: [self-hosted, macOS, pam]
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+        # clean:false 保留 android/app/build，让下一次运行走 UP-TO-DATE / build cache 而不是冷构建
+        with:
+          clean: false
+      - run: |
+          # pamBuild 由 HEAD 提交时间推导：同一 commit 恒得同一个号，Gradle 才可能 UP-TO-DATE / 命中 build cache；
+          # 号仍随提交单调递增，覆盖安装照常。OTA 走 ops/release_ota.sh，自带另一个号，不受这里影响。
+          n=$(( ($(git log -1 --format=%ct) - 1767225600) / 60 )); [ "$n" -gt 0 ] || n=1
+          ./gradlew -PpamBuild="$n" testCnDebugUnitTest assembleCnRelease assembleGlobalRelease
+      # artifact 只留 cn 包（验证覆盖两渠道编译，但不占存储）；失败报红
+      - uses: actions/upload-artifact@v4
+        with:
+          retention-days: 1
+          name: pam-android-apks
+          path: android/app/build/outputs/apk/cn/release/app-cn-release.apk
+          if-no-files-found: error

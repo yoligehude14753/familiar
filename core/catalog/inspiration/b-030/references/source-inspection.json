@@ -1,0 +1,39 @@
+{
+  "inspected_sources": [
+    {
+      "source": "file://~/.agents/skills/ai-video-editor/SKILL.md",
+      "sha256": "cc798e9430474eda6bf410adc6a65fba8afb8211db9d7c28183bbbb107e74c7a",
+      "license": "unknown",
+      "copied": false,
+      "role": "implementation_or_method_reference",
+      "license_evidence": "No distribution grant for this exact local source or media has been verified in this task"
+    },
+    {
+      "source": "file://~/.agents/skills/ai-video-editor/references/local-routes.md",
+      "sha256": "d8490eb613915f5cad1a33a1ec08f5a0394fede2ff31cd7ffc5efc6a3a292c2e",
+      "license": "unknown",
+      "copied": false,
+      "role": "implementation_or_method_reference",
+      "license_evidence": "No distribution grant for this exact local source or media has been verified in this task"
+    },
+    {
+      "source": "file://~/Documents/h3/Pixelle-Video/automation/hyperframes_edit.py",
+      "sha256": "13e9461eb35a3830693064d79a3242b435491b4155722a08cb1c2b1598d30924",
+      "license": "unknown",
+      "copied": false,
+      "role": "implementation_or_method_reference",
+      "license_evidence": "No distribution grant for this exact local source or media has been verified in this task"
+    },
+    {
+      "source": "file://~/Documents/pam-wt-inspiration/inspiration/catalog/demos/cx-video-rough-cut/run.md",
+      "sha256": "dfb9d2bf738cce8cb1eecb1587e58a509995c99fadb1a818e438fdcf60764513",
+      "license": "unknown",
+      "copied": false,
+      "role": "implementation_or_method_reference",
+      "license_evidence": "No distribution grant for this exact local source or media has been verified in this task"
+    }
+  ],
+  "public_assets": [],
+  "synthetic_fixture_created": false,
+  "note": "Original adapters reference inspected interfaces only. No source code or media copied."
+}

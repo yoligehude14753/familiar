@@ -1,0 +1,10 @@
+id: b-160
+name: competitor_research
+title: 竞品研究台
+description: 按统一指标比较竞争产品并给出可复算差异；需要从同一组来源评估功能、方案或成本时使用。
+category: Work and knowledge
+include_in_prompt: false
+ui_title_zh: 竞品研究台
+ui_title_en: Competitor Research Desk
+ui_summary_zh: 我会按同一口径整理竞品差异、成本和证据，标出定位建议及适用条件。
+ui_summary_en: I compare competitors on consistent criteria, show cost evidence, and state positioning trade-offs.

@@ -1,0 +1,87 @@
+{
+  "rule": "chat-turn-end-note",
+  "contract": "回合结束 → 端上提示",
+  "note": "input.messages 是收到 delta.turn_done 时本地的消息（streaming 表示这一轮正在写的那条）；status / how / origin 来自 turn_done；note 是此前已挂着的提示（null = 没有）。expect.note 为 null 或 {kind, after}；expect.status 给出要被标上 interrupted / failed 的消息。web 读 web/test/chatSync.test.ts，Android 读 ChatSyncVectorsTest.kt。",
+  "cases": [
+    {
+      "name": "cancelled_without_text_shows_stopped",
+      "why": "r2 S09-F3：别的端点了停止、一个字都没写出来，用户消息下写「已停止」",
+      "input": {"status": "cancelled", "how": "user", "messages": [
+        {"id": "u1", "role": "user", "text": "写首诗"},
+        {"id": "a1", "role": "assistant", "text": "", "streaming": true}
+      ]},
+      "expect": {"note": {"kind": "stopped", "after": "u1"}, "status": {}}
+    },
+    {
+      "name": "follow_up_cancel_no_note",
+      "why": "因为发了新消息 / 立即发送停下的不是用户点的停止，不写「已停止」",
+      "input": {"status": "cancelled", "how": "follow_up", "messages": [
+        {"id": "u1", "role": "user", "text": "写首诗"},
+        {"id": "a1", "role": "assistant", "text": "", "streaming": true}
+      ]},
+      "expect": {"note": null, "status": {}}
+    },
+    {
+      "name": "cancelled_with_text_marks_interrupted",
+      "why": "正在写的那条有正文：就地标「已停止」的半截",
+      "input": {"status": "cancelled", "how": "user", "messages": [
+        {"id": "u1", "role": "user", "text": "写首诗"},
+        {"id": "a1", "role": "assistant", "text": "床前明月", "streaming": true}
+      ]},
+      "expect": {"note": null, "status": {"a1": "interrupted"}}
+    },
+    {
+      "name": "cancelled_keeps_existing_note",
+      "why": "本端点停止时已经挂了「已停止」，不重复挂",
+      "input": {"status": "cancelled", "how": "user", "note": {"kind": "stopped", "after": "u1"}, "messages": [
+        {"id": "u1", "role": "user", "text": "写首诗"}
+      ]},
+      "expect": {"note": {"kind": "stopped", "after": "u1"}, "status": {}}
+    },
+    {
+      "name": "error_without_text_note_failed",
+      "why": "出错且没正文：失败说明挂在用户消息下",
+      "input": {"status": "error", "messages": [
+        {"id": "u1", "role": "user", "text": "查天气"},
+        {"id": "a1", "role": "assistant", "text": "", "streaming": true}
+      ]},
+      "expect": {"note": {"kind": "failed", "after": "u1"}, "status": {}}
+    },
+    {
+      "name": "error_with_text_marks_failed",
+      "why": "出错时有正文的回复标 failed（不要求它还在流式）",
+      "input": {"status": "error", "messages": [
+        {"id": "u1", "role": "user", "text": "查天气"},
+        {"id": "a1", "role": "assistant", "text": "今天"}
+      ]},
+      "expect": {"note": null, "status": {"a1": "failed"}}
+    },
+    {
+      "name": "quiet_origin_untouched",
+      "why": "后台回合（主动投递、handoff 等）的收尾不动用户这一轮的提示",
+      "input": {"status": "cancelled", "how": "user", "origin": "proactive", "messages": [
+        {"id": "u1", "role": "user", "text": "写首诗"}
+      ]},
+      "expect": {"note": null, "status": {}}
+    },
+    {
+      "name": "max_steps_note_on_last_reply",
+      "why": "撞到步数上限：提示挂在最后一条有正文的回复下",
+      "input": {"status": "max_steps", "messages": [
+        {"id": "u1", "role": "user", "text": "整理文件"},
+        {"id": "a1", "role": "assistant", "text": "整理了一半"},
+        {"id": "a2", "role": "assistant", "text": ""}
+      ]},
+      "expect": {"note": {"kind": "max_steps", "after": "a1"}, "status": {}}
+    },
+    {
+      "name": "complete_no_note",
+      "why": "正常说完不挂提示",
+      "input": {"status": "complete", "messages": [
+        {"id": "u1", "role": "user", "text": "早"},
+        {"id": "a1", "role": "assistant", "text": "早上好", "streaming": true}
+      ]},
+      "expect": {"note": null, "status": {}}
+    }
+  ]
+}

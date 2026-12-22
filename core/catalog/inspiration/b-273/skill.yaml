@@ -1,0 +1,5 @@
+name: supplier_quote_comparator
+title: 供应商报价比较器
+description: 将供应商原始报价按统一数量与期间换算总成本并标注合同风险
+category: Business
+include_in_prompt: false

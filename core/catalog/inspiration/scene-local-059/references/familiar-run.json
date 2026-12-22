@@ -1,0 +1,59 @@
+{
+  "demo": {
+    "run_id": "insrun_63551b39de2a",
+    "session_id": "ses_b252881c24cc",
+    "status": "succeeded",
+    "created_at": "2026-11-04T10:34:23+00:00",
+    "verified_at": "2026-11-04T10:36:56+00:00",
+    "run_record": "runs/demo-run.json",
+    "outputs": {
+      "runs/demo-records.json": "2b00c73f9ab965e11524b834428b4cb296772583c872ce93e46d9b0fe2e7b7f9",
+      "runs/demo-score_report.json": "e7f70d7ad87af635be4b236664c90dd7041c2ee4dc936cf3452b37a6d6c419b0",
+      "runs/demo-review.md": "1292e48f64a3599871ecdb24d5794579fafde04a9f9080c390ef3a1efeeab183"
+    },
+    "independent_check": "独立核对通过：records/score_report 产物与工作目录 scene-local-059-hr-20261104T183432 文件逐字节一致；evaluation 与 fixtures/evaluation.json 完全相等（sample_set.sha256=470b3e76…d7a4 未变）；6 个 outputs 文件 sha256 与 evidence 登记一致，答案 540/104/4/78/43500/4400 各有逐步推理；prompt/config sha256 真实；用包脚本 score_hot_eval.py 独立重算结果与产物完全相同：counts planned=6 complete=6 failed=0 missing=0 invalid=0，planned 与 completed 两种分母均 600/600=100.0%"
+  },
+  "earlier_attempts": [
+    {
+      "run_id": "insrun_6079654aad53",
+      "session_id": "ses_5f18514b0c1f",
+      "fixture": "gsm8k-hot-review-6 v1",
+      "status": "failed",
+      "outputs_claimed_by_concurrent_sessions": true,
+      "reason": "Agent 完成评分（6/6, 600/600, sample_set.sha256 未能反推但保持冻结），但产物路径 outputs/hot_review/ 被并发会话抢先登记，本 run 判为无产物"
+    },
+    {
+      "run_id": "insrun_b477082f944d",
+      "session_id": "ses_235635e8e332",
+      "fixture": "gsm8k-hot-review-6 v2",
+      "status": "failed",
+      "partial_outputs": [
+        "records",
+        "review"
+      ],
+      "reason": "LLMError: 上游模型 ReadError 中途断开，已保存 records.json、review.md 两个产物"
+    },
+    {
+      "run_id": "insrun_32b368c58ca8",
+      "session_id": "ses_1e8d261a463a",
+      "fixture": "gsm8k-hot-review-6 v2",
+      "status": "failed",
+      "reason": "LLMError: 上游模型 ReadError（未响应），无产物"
+    }
+  ],
+  "generalization": {
+    "status": "not_run",
+    "reason": "本包未做泛化运行，只有 demo fixture 的实跑"
+  },
+  "recording": {
+    "file": "media/recording.json",
+    "run_id": "insrun_63551b39de2a",
+    "session_id": "ses_b252881c24cc",
+    "recording_kind": "actual_run",
+    "duration_seconds": 10.52
+  },
+  "environment": "隔离 Familiar Core（PAM_HOME=~/.pam-kb-demo，127.0.0.1:18877），本分支代码，模型经本机隧道",
+  "limits": [
+    "仅 6 题热评样本，满分结果不代表模型在更大题集上的能力"
+  ]
+}

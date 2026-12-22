@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Familiar 本机 main → GitHub origin main 后台备份：每分钟跑 main_sync.sh，失败下一分钟再推。安装：install_agent.sh dev.yoli.familiar-main-sync -->
+<plist version="1.0"><dict>
+  <key>Label</key><string>dev.yoli.familiar-main-sync</string>
+  <key>ProgramArguments</key><array>
+    <string>/bin/bash</string><string>/Users/yoligehude/Documents/pam-muse-ref/tools/main_sync.sh</string>
+  </array>
+  <key>StartInterval</key><integer>60</integer>
+  <key>RunAtLoad</key><true/>
+  <key>StandardOutPath</key><string>/Users/yoligehude/.pam/logs/main-sync.log</string>
+  <key>StandardErrorPath</key><string>/Users/yoligehude/.pam/logs/main-sync.log</string>
+  <key>ProcessType</key><string>Background</string>
+</dict></plist>

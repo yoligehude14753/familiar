@@ -1,0 +1,105 @@
+{
+  "catalog_id": "b-038",
+  "run_id": "insrun_2f68dcf370c8",
+  "session_id": "ses_88f9f782218d",
+  "status": "succeeded",
+  "error": "产物已生成，尚未按 fixture.acceptance 验收",
+  "outputs": [
+    {
+      "artifact_id": "art_6ed7fe85ddb5",
+      "title": "readback preview",
+      "kind": "png",
+      "created_at": 1793817884561,
+      "file": {
+        "name": "readback-preview.png",
+        "ext": "png",
+        "mime": "image/png",
+        "size": 21738,
+        "mtime": 1793817826972,
+        "url": "/v1/artifacts/art_6ed7fe85ddb5/file",
+        "viewer": "image"
+      }
+    },
+    {
+      "artifact_id": "art_4509fc0b6eb0",
+      "title": "草坪小木屋低模场景 · 生成与检查报告",
+      "kind": "markdown",
+      "created_at": 1793817916119,
+      "file": {
+        "name": "草坪小木屋低模场景-生成与检查报告.md",
+        "ext": "md",
+        "mime": "text/markdown",
+        "size": 2440,
+        "mtime": 1793817915945,
+        "url": "/v1/artifacts/art_4509fc0b6eb0/file",
+        "viewer": ""
+      }
+    },
+    {
+      "artifact_id": "art_b3f1caf1f201",
+      "title": "cabin",
+      "kind": "glb",
+      "created_at": 1793817943901,
+      "file": {
+        "name": "cabin.glb",
+        "ext": "glb",
+        "mime": "application/octet-stream",
+        "size": 39000,
+        "mtime": 1793817629143,
+        "url": "/v1/artifacts/art_b3f1caf1f201/file",
+        "viewer": ""
+      }
+    },
+    {
+      "artifact_id": "art_5daade278cd2",
+      "title": "cabin print 1to100",
+      "kind": "stl",
+      "created_at": 1793817943903,
+      "file": {
+        "name": "cabin_print_1to100.stl",
+        "ext": "stl",
+        "mime": "application/vnd.ms-pki.stl",
+        "size": 358084,
+        "mtime": 1793817629328,
+        "url": "/v1/artifacts/art_5daade278cd2/file",
+        "viewer": ""
+      }
+    },
+    {
+      "artifact_id": "art_0cb4987cc228",
+      "title": "report",
+      "kind": "json",
+      "created_at": 1793817943905,
+      "file": {
+        "name": "report.json",
+        "ext": "json",
+        "mime": "application/json",
+        "size": 4161,
+        "mtime": 1793817629383,
+        "url": "/v1/artifacts/art_0cb4987cc228/file",
+        "viewer": ""
+      }
+    }
+  ],
+  "elapsed_seconds": 490,
+  "recorded_at": "2026-11-05T02:45:50+0800",
+  "recording_kind": "actual_run",
+  "video": "demo.mp4",
+  "model": [
+    "qwen3.8-flash-next-gyro-gyro-s"
+  ],
+  "gif": "demo.gif",
+  "poster": "poster.png",
+  "edit": {
+    "segments_seconds": [
+      [
+        0.0,
+        493.5
+      ]
+    ],
+    "kept_seconds": 493.5,
+    "gif_speedup": 98.7,
+    "gif_bytes": 309282,
+    "edit": "只剪掉模型处理中的静止等待段，画面未改动"
+  }
+}

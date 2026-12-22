@@ -1,0 +1,11 @@
+{
+  "status": "blocked",
+  "fixture": null,
+  "task_version": null,
+  "expected_result": "多模型视频对照材料",
+  "source_path": "~/Desktop/worldcup-5model-shootout",
+  "license_status": "unknown",
+  "reason": "历史视频及拼图没有再分发许可或同题参数清单，不能作为公开 demo 输入或本轮 Familiar 输出。",
+  "run_id": null,
+  "recording": null
+}

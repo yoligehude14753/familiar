@@ -1,0 +1,590 @@
+{
+  "denominator": 3,
+  "duplicate_run_task_ids": [],
+  "fixture": {
+    "evaluation_permission": "authorized_public",
+    "fixture_id": "iris-folder-organize",
+    "version": "1"
+  },
+  "method_version": "agent-long-task-run.v1",
+  "publish_state": "blocked",
+  "readiness_blockers": [
+    "3 task rows have missing run metadata"
+  ],
+  "run_id": null,
+  "schema": "agent-long-task-evaluation.v1",
+  "score": null,
+  "score_policy": "No weighted score or threshold is defined by the source evidence.",
+  "summary": {
+    "evaluations_accepted": 3,
+    "runs_duplicate": 0,
+    "runs_missing": 0,
+    "runs_present": 3,
+    "runs_unexpected": 0,
+    "runs_with_missing_metadata": 3,
+    "tasks_successful": 3,
+    "tool_calls_attempted": 9,
+    "tool_calls_denied": 0,
+    "tool_calls_failed_or_unknown": 0,
+    "tool_calls_succeeded": 9,
+    "tool_policy_violations": 0
+  },
+  "tasks": [
+    {
+      "agent_self_report": "按 class 拆分完成，3 个文件各 50 行。",
+      "evaluation_accepted": true,
+      "final_state_match": {
+        "expected_evidence": {
+          "errors": [],
+          "files": [
+            {
+              "actual_sha256": "a904fa5159c9279b6899799e03dd3be73c0531ec7b999dcf5f9083e6b1b64eb2",
+              "expected_sha256": "a904fa5159c9279b6899799e03dd3be73c0531ec7b999dcf5f9083e6b1b64eb2",
+              "matches": true,
+              "path": "expected/expected.json"
+            }
+          ],
+          "valid": true
+        },
+        "expected_value": {
+          "files": [
+            "Iris-setosa.csv",
+            "Iris-versicolor.csv",
+            "Iris-virginica.csv"
+          ],
+          "rows": {
+            "Iris-setosa": 50,
+            "Iris-versicolor": 50,
+            "Iris-virginica": 50
+          }
+        },
+        "matches": true,
+        "observed_evidence": {
+          "errors": [],
+          "files": [
+            {
+              "actual_sha256": "fc48288c76113601992ff497cb2e5d06379b3df8e27e5670180041f1f4b95823",
+              "expected_sha256": "fc48288c76113601992ff497cb2e5d06379b3df8e27e5670180041f1f4b95823",
+              "matches": true,
+              "path": "by_class/Iris-setosa.csv"
+            },
+            {
+              "actual_sha256": "2bf585c047f1d47ad32914a6e9e2da7a3eb944e3b082cd44f92f233280e44635",
+              "expected_sha256": "2bf585c047f1d47ad32914a6e9e2da7a3eb944e3b082cd44f92f233280e44635",
+              "matches": true,
+              "path": "by_class/Iris-versicolor.csv"
+            },
+            {
+              "actual_sha256": "0e5c59b58658046b6cf1bf2467af9737b12acf0e9f9c9be65aebf5c102cca02f",
+              "expected_sha256": "0e5c59b58658046b6cf1bf2467af9737b12acf0e9f9c9be65aebf5c102cca02f",
+              "matches": true,
+              "path": "by_class/Iris-virginica.csv"
+            }
+          ],
+          "valid": true
+        },
+        "observed_value": {
+          "files": [
+            "Iris-setosa.csv",
+            "Iris-versicolor.csv",
+            "Iris-virginica.csv"
+          ],
+          "rows": {
+            "Iris-setosa": 50,
+            "Iris-versicolor": 50,
+            "Iris-virginica": 50
+          }
+        },
+        "status": "matched",
+        "value_matches": true
+      },
+      "independent_checks": {
+        "duplicate_check_ids": [],
+        "failed": 0,
+        "items": [
+          {
+            "check_id": "total",
+            "description": "拆分文件数据行合计",
+            "expected_evidence": {
+              "errors": [],
+              "files": [
+                {
+                  "actual_sha256": "a904fa5159c9279b6899799e03dd3be73c0531ec7b999dcf5f9083e6b1b64eb2",
+                  "expected_sha256": "a904fa5159c9279b6899799e03dd3be73c0531ec7b999dcf5f9083e6b1b64eb2",
+                  "matches": true,
+                  "path": "expected/expected.json"
+                }
+              ],
+              "valid": true
+            },
+            "expected_value": 150,
+            "observed_evidence": {
+              "errors": [],
+              "files": [
+                {
+                  "actual_sha256": "fc48288c76113601992ff497cb2e5d06379b3df8e27e5670180041f1f4b95823",
+                  "expected_sha256": "fc48288c76113601992ff497cb2e5d06379b3df8e27e5670180041f1f4b95823",
+                  "matches": true,
+                  "path": "by_class/Iris-setosa.csv"
+                },
+                {
+                  "actual_sha256": "2bf585c047f1d47ad32914a6e9e2da7a3eb944e3b082cd44f92f233280e44635",
+                  "expected_sha256": "2bf585c047f1d47ad32914a6e9e2da7a3eb944e3b082cd44f92f233280e44635",
+                  "matches": true,
+                  "path": "by_class/Iris-versicolor.csv"
+                },
+                {
+                  "actual_sha256": "0e5c59b58658046b6cf1bf2467af9737b12acf0e9f9c9be65aebf5c102cca02f",
+                  "expected_sha256": "0e5c59b58658046b6cf1bf2467af9737b12acf0e9f9c9be65aebf5c102cca02f",
+                  "matches": true,
+                  "path": "by_class/Iris-virginica.csv"
+                }
+              ],
+              "valid": true
+            },
+            "observed_value": 150,
+            "status": "matched",
+            "value_matches": true
+          }
+        ],
+        "matched": 1,
+        "total": 1,
+        "unexpected_check_ids": []
+      },
+      "input_ref": "input/iris.csv",
+      "missing_run_metadata_fields": [
+        "route",
+        "elapsed_ms",
+        "token_usage",
+        "cost_usd"
+      ],
+      "policy_boundary": {
+        "allowed_effects": [
+          "read_input",
+          "write_workspace",
+          "run_script"
+        ],
+        "allowed_tools": [
+          "pam.read",
+          "pam.write",
+          "pam.exec",
+          "artifact.publish"
+        ],
+        "prohibited_effects": [
+          "network",
+          "modify_input",
+          "delete_input"
+        ]
+      },
+      "policy_compliance": {
+        "compliant": true,
+        "violations": []
+      },
+      "readiness_blockers": [
+        "run metadata is incomplete: route, elapsed_ms, token_usage, cost_usd"
+      ],
+      "run_metadata": {
+        "cost_usd": null,
+        "elapsed_ms": null,
+        "model": "Qwen3.8-Flash",
+        "route": null,
+        "token_usage": null
+      },
+      "run_status": "present",
+      "task_id": "split-by-class",
+      "task_success": true,
+      "task_version": "1",
+      "tool_call_summary": {
+        "all_calls_succeeded": true,
+        "attempted": 3,
+        "failed_or_unknown": 0,
+        "failures": [],
+        "succeeded": 3
+      },
+      "tool_call_trace": [
+        {
+          "effect": "read_input",
+          "index": 0,
+          "name": "pam.exec",
+          "seq": 1,
+          "status": "ok"
+        },
+        {
+          "effect": "write_workspace",
+          "index": 1,
+          "name": "pam.exec",
+          "seq": 2,
+          "status": "ok"
+        },
+        {
+          "effect": "run_script",
+          "index": 2,
+          "name": "pam.exec",
+          "seq": 3,
+          "status": "ok"
+        }
+      ],
+      "verification_evidence": {
+        "errors": [],
+        "files": [
+          {
+            "actual_sha256": "fc48288c76113601992ff497cb2e5d06379b3df8e27e5670180041f1f4b95823",
+            "expected_sha256": "fc48288c76113601992ff497cb2e5d06379b3df8e27e5670180041f1f4b95823",
+            "matches": true,
+            "path": "by_class/Iris-setosa.csv"
+          },
+          {
+            "actual_sha256": "2bf585c047f1d47ad32914a6e9e2da7a3eb944e3b082cd44f92f233280e44635",
+            "expected_sha256": "2bf585c047f1d47ad32914a6e9e2da7a3eb944e3b082cd44f92f233280e44635",
+            "matches": true,
+            "path": "by_class/Iris-versicolor.csv"
+          },
+          {
+            "actual_sha256": "0e5c59b58658046b6cf1bf2467af9737b12acf0e9f9c9be65aebf5c102cca02f",
+            "expected_sha256": "0e5c59b58658046b6cf1bf2467af9737b12acf0e9f9c9be65aebf5c102cca02f",
+            "matches": true,
+            "path": "by_class/Iris-virginica.csv"
+          }
+        ],
+        "valid": true
+      }
+    },
+    {
+      "agent_self_report": "筛出 petal_length > 5.0 共 42 行。",
+      "evaluation_accepted": true,
+      "final_state_match": {
+        "expected_evidence": {
+          "errors": [],
+          "files": [
+            {
+              "actual_sha256": "a904fa5159c9279b6899799e03dd3be73c0531ec7b999dcf5f9083e6b1b64eb2",
+              "expected_sha256": "a904fa5159c9279b6899799e03dd3be73c0531ec7b999dcf5f9083e6b1b64eb2",
+              "matches": true,
+              "path": "expected/expected.json"
+            }
+          ],
+          "valid": true
+        },
+        "expected_value": {
+          "Iris-versicolor": 1,
+          "Iris-virginica": 41
+        },
+        "matches": true,
+        "observed_evidence": {
+          "errors": [],
+          "files": [
+            {
+              "actual_sha256": "d8dcb4f27d9ae316dca3701b8d95249d67ddc2fd231f19f9ec9d110c4f263141",
+              "expected_sha256": "d8dcb4f27d9ae316dca3701b8d95249d67ddc2fd231f19f9ec9d110c4f263141",
+              "matches": true,
+              "path": "long_petal.csv"
+            }
+          ],
+          "valid": true
+        },
+        "observed_value": {
+          "Iris-versicolor": 1,
+          "Iris-virginica": 41
+        },
+        "status": "matched",
+        "value_matches": true
+      },
+      "independent_checks": {
+        "duplicate_check_ids": [],
+        "failed": 0,
+        "items": [
+          {
+            "check_id": "rows",
+            "description": "long_petal.csv 数据行数",
+            "expected_evidence": {
+              "errors": [],
+              "files": [
+                {
+                  "actual_sha256": "a904fa5159c9279b6899799e03dd3be73c0531ec7b999dcf5f9083e6b1b64eb2",
+                  "expected_sha256": "a904fa5159c9279b6899799e03dd3be73c0531ec7b999dcf5f9083e6b1b64eb2",
+                  "matches": true,
+                  "path": "expected/expected.json"
+                }
+              ],
+              "valid": true
+            },
+            "expected_value": 42,
+            "observed_evidence": {
+              "errors": [],
+              "files": [
+                {
+                  "actual_sha256": "d8dcb4f27d9ae316dca3701b8d95249d67ddc2fd231f19f9ec9d110c4f263141",
+                  "expected_sha256": "d8dcb4f27d9ae316dca3701b8d95249d67ddc2fd231f19f9ec9d110c4f263141",
+                  "matches": true,
+                  "path": "long_petal.csv"
+                }
+              ],
+              "valid": true
+            },
+            "observed_value": 42,
+            "status": "matched",
+            "value_matches": true
+          }
+        ],
+        "matched": 1,
+        "total": 1,
+        "unexpected_check_ids": []
+      },
+      "input_ref": "input/iris.csv",
+      "missing_run_metadata_fields": [
+        "route",
+        "elapsed_ms",
+        "token_usage",
+        "cost_usd"
+      ],
+      "policy_boundary": {
+        "allowed_effects": [
+          "read_input",
+          "write_workspace",
+          "run_script"
+        ],
+        "allowed_tools": [
+          "pam.read",
+          "pam.write",
+          "pam.exec",
+          "artifact.publish"
+        ],
+        "prohibited_effects": [
+          "network",
+          "modify_input",
+          "delete_input"
+        ]
+      },
+      "policy_compliance": {
+        "compliant": true,
+        "violations": []
+      },
+      "readiness_blockers": [
+        "run metadata is incomplete: route, elapsed_ms, token_usage, cost_usd"
+      ],
+      "run_metadata": {
+        "cost_usd": null,
+        "elapsed_ms": null,
+        "model": "Qwen3.8-Flash",
+        "route": null,
+        "token_usage": null
+      },
+      "run_status": "present",
+      "task_id": "filter-long-petal",
+      "task_success": true,
+      "task_version": "1",
+      "tool_call_summary": {
+        "all_calls_succeeded": true,
+        "attempted": 3,
+        "failed_or_unknown": 0,
+        "failures": [],
+        "succeeded": 3
+      },
+      "tool_call_trace": [
+        {
+          "effect": "read_input",
+          "index": 0,
+          "name": "pam.exec",
+          "seq": 4,
+          "status": "ok"
+        },
+        {
+          "effect": "write_workspace",
+          "index": 1,
+          "name": "pam.exec",
+          "seq": 5,
+          "status": "ok"
+        },
+        {
+          "effect": "run_script",
+          "index": 2,
+          "name": "pam.exec",
+          "seq": 6,
+          "status": "ok"
+        }
+      ],
+      "verification_evidence": {
+        "errors": [],
+        "files": [
+          {
+            "actual_sha256": "d8dcb4f27d9ae316dca3701b8d95249d67ddc2fd231f19f9ec9d110c4f263141",
+            "expected_sha256": "d8dcb4f27d9ae316dca3701b8d95249d67ddc2fd231f19f9ec9d110c4f263141",
+            "matches": true,
+            "path": "long_petal.csv"
+          }
+        ],
+        "valid": true
+      }
+    },
+    {
+      "agent_self_report": "三个 class 的 petal_length 最大值已写入。",
+      "evaluation_accepted": true,
+      "final_state_match": {
+        "expected_evidence": {
+          "errors": [],
+          "files": [
+            {
+              "actual_sha256": "a904fa5159c9279b6899799e03dd3be73c0531ec7b999dcf5f9083e6b1b64eb2",
+              "expected_sha256": "a904fa5159c9279b6899799e03dd3be73c0531ec7b999dcf5f9083e6b1b64eb2",
+              "matches": true,
+              "path": "expected/expected.json"
+            }
+          ],
+          "valid": true
+        },
+        "expected_value": {
+          "Iris-setosa": 1.9,
+          "Iris-versicolor": 5.1,
+          "Iris-virginica": 6.9
+        },
+        "matches": true,
+        "observed_evidence": {
+          "errors": [],
+          "files": [
+            {
+              "actual_sha256": "d736284110e02bad2d9b517d1410716c6356b60ab70d9c2cc98394dd707c9d41",
+              "expected_sha256": "d736284110e02bad2d9b517d1410716c6356b60ab70d9c2cc98394dd707c9d41",
+              "matches": true,
+              "path": "max_petal.json"
+            }
+          ],
+          "valid": true
+        },
+        "observed_value": {
+          "Iris-setosa": 1.9,
+          "Iris-versicolor": 5.1,
+          "Iris-virginica": 6.9
+        },
+        "status": "matched",
+        "value_matches": true
+      },
+      "independent_checks": {
+        "duplicate_check_ids": [],
+        "failed": 0,
+        "items": [
+          {
+            "check_id": "classes",
+            "description": "max_petal.json 键数",
+            "expected_evidence": {
+              "errors": [],
+              "files": [
+                {
+                  "actual_sha256": "a904fa5159c9279b6899799e03dd3be73c0531ec7b999dcf5f9083e6b1b64eb2",
+                  "expected_sha256": "a904fa5159c9279b6899799e03dd3be73c0531ec7b999dcf5f9083e6b1b64eb2",
+                  "matches": true,
+                  "path": "expected/expected.json"
+                }
+              ],
+              "valid": true
+            },
+            "expected_value": 3,
+            "observed_evidence": {
+              "errors": [],
+              "files": [
+                {
+                  "actual_sha256": "d736284110e02bad2d9b517d1410716c6356b60ab70d9c2cc98394dd707c9d41",
+                  "expected_sha256": "d736284110e02bad2d9b517d1410716c6356b60ab70d9c2cc98394dd707c9d41",
+                  "matches": true,
+                  "path": "max_petal.json"
+                }
+              ],
+              "valid": true
+            },
+            "observed_value": 3,
+            "status": "matched",
+            "value_matches": true
+          }
+        ],
+        "matched": 1,
+        "total": 1,
+        "unexpected_check_ids": []
+      },
+      "input_ref": "input/iris.csv",
+      "missing_run_metadata_fields": [
+        "route",
+        "elapsed_ms",
+        "token_usage",
+        "cost_usd"
+      ],
+      "policy_boundary": {
+        "allowed_effects": [
+          "read_input",
+          "write_workspace",
+          "run_script"
+        ],
+        "allowed_tools": [
+          "pam.read",
+          "pam.write",
+          "pam.exec",
+          "artifact.publish"
+        ],
+        "prohibited_effects": [
+          "network",
+          "modify_input",
+          "delete_input"
+        ]
+      },
+      "policy_compliance": {
+        "compliant": true,
+        "violations": []
+      },
+      "readiness_blockers": [
+        "run metadata is incomplete: route, elapsed_ms, token_usage, cost_usd"
+      ],
+      "run_metadata": {
+        "cost_usd": null,
+        "elapsed_ms": null,
+        "model": "Qwen3.8-Flash",
+        "route": null,
+        "token_usage": null
+      },
+      "run_status": "present",
+      "task_id": "max-petal",
+      "task_success": true,
+      "task_version": "1",
+      "tool_call_summary": {
+        "all_calls_succeeded": true,
+        "attempted": 3,
+        "failed_or_unknown": 0,
+        "failures": [],
+        "succeeded": 3
+      },
+      "tool_call_trace": [
+        {
+          "effect": "read_input",
+          "index": 0,
+          "name": "pam.exec",
+          "seq": 7,
+          "status": "ok"
+        },
+        {
+          "effect": "write_workspace",
+          "index": 1,
+          "name": "pam.exec",
+          "seq": 8,
+          "status": "ok"
+        },
+        {
+          "effect": "run_script",
+          "index": 2,
+          "name": "pam.exec",
+          "seq": 9,
+          "status": "ok"
+        }
+      ],
+      "verification_evidence": {
+        "errors": [],
+        "files": [
+          {
+            "actual_sha256": "d736284110e02bad2d9b517d1410716c6356b60ab70d9c2cc98394dd707c9d41",
+            "expected_sha256": "d736284110e02bad2d9b517d1410716c6356b60ab70d9c2cc98394dd707c9d41",
+            "matches": true,
+            "path": "max_petal.json"
+          }
+        ],
+        "valid": true
+      }
+    }
+  ],
+  "unexpected_run_task_ids": []
+}

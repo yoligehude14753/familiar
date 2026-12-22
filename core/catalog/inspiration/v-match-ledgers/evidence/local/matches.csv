@@ -1,0 +1,9 @@
+﻿bank_row,invoice_row,invoice_id,amount,difference,status,rule
+3,2,TEST-2026-001,4800.00,,matched,unique invoice id in memo
+6,4,TEST-2026-003,3600.00,,matched,"unique payer, due date and amount"
+7,5,TEST-2026-004,0.00,30.00,pending_review,"unique payer and due date, amount within review ratio"
+9,6,TEST-2026-005,9000.00,,partial,unique invoice id in memo
+10,,,0.00,,unmatched,no unique evidence
+11,8,TEST-2026-007,4200.00,,matched,memo IDs and exact aggregate amount
+11,9,TEST-2026-008,3100.00,,matched,memo IDs and exact aggregate amount
+13,,,0.00,,unmatched,no unique evidence

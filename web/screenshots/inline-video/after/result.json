@@ -1,0 +1,182 @@
+[
+  {
+    "name": "d1200x800 card: 卡片内出现 <video> + 播放键，没有〔打开〕",
+    "ok": true,
+    "note": ""
+  },
+  {
+    "name": "d1200x800 card: 没点就读到首帧（海报），竖屏 1080x1920",
+    "ok": true,
+    "note": "{\"err\":null,\"w\":1080,\"h\":1920,\"rs\":4,\"d\":23.9,\"t\":0.001}"
+  },
+  {
+    "name": "d1200x800 card: 版式（完整在视口内、高度封顶、9:16、居中）",
+    "ok": true,
+    "note": "259x460 in 1200x800"
+  },
+  {
+    "name": "d1200x800 card: 点播放 → 原地播（currentTime 前进，不跳页 / 不开新页 / 不下载）",
+    "ok": true,
+    "note": "currentTime=0.63"
+  },
+  {
+    "name": "d1200x800 card: 视频请求都是 Range → 206，没有整文件 200",
+    "ok": true,
+    "note": "3 个请求 bytes=0- bytes=1179648- bytes=3833856- · 文件 33916600 B · 首个 bytes=0- → bytes 0-33916599/33916600"
+  },
+  {
+    "name": "d1200x800 card: 播过之后「已处理」在后台记了，重进页面卡上仍是播放器",
+    "ok": true,
+    "note": ""
+  },
+  {
+    "name": "d1200x800 chat: 成片内嵌，其余 7 个文件折叠成「过程文件 7 个」",
+    "ok": true,
+    "note": "过程文件 7 个"
+  },
+  {
+    "name": "d1200x800 chat: 成片版式（竖屏 9:16 居中不出界）",
+    "ok": true,
+    "note": "259x460 in 1200x800"
+  },
+  {
+    "name": "d1200x800 chat: 点开「过程文件」展开成 8 张文件卡，再点收起",
+    "ok": true,
+    "note": "卡点成片 15 秒版 | scan.json | 剪辑计划 | verify.json | 署名.txt | README.md | 接触表.jpg | 成片说明"
+  },
+  {
+    "name": "d1200x800 chat: 点播放 → 原地播，Range → 206，不跳页",
+    "ok": true,
+    "note": "currentTime=0.61 · 30 个请求 bytes=0- bytes=262144- bytes=393216- bytes=524288-"
+  },
+  {
+    "name": "d1200x800 control: 只有一个文件的消息不折叠（没有成片）",
+    "ok": true,
+    "note": ""
+  },
+  {
+    "name": "d1200x800 control: 横屏 webm 内嵌，16:9 居中",
+    "ok": true,
+    "note": "492x277 in 1200x800"
+  },
+  {
+    "name": "d1024x680 card: 卡片内出现 <video> + 播放键，没有〔打开〕",
+    "ok": true,
+    "note": ""
+  },
+  {
+    "name": "d1024x680 card: 没点就读到首帧（海报），竖屏 1080x1920",
+    "ok": true,
+    "note": "{\"err\":null,\"w\":1080,\"h\":1920,\"rs\":4,\"d\":23.9,\"t\":0.001}"
+  },
+  {
+    "name": "d1024x680 card: 版式（完整在视口内、高度封顶、9:16、居中）",
+    "ok": true,
+    "note": "230x408 in 1024x680"
+  },
+  {
+    "name": "d1024x680 card: 点播放 → 原地播（currentTime 前进，不跳页 / 不开新页 / 不下载）",
+    "ok": true,
+    "note": "currentTime=0.63"
+  },
+  {
+    "name": "d1024x680 card: 视频请求都是 Range → 206，没有整文件 200",
+    "ok": true,
+    "note": "8 个请求 bytes=0- bytes=753664- bytes=2850816- bytes=3112960- · 文件 33916600 B · 首个 bytes=0- → bytes 0-33916599/33916600"
+  },
+  {
+    "name": "d1024x680 card: 播过之后「已处理」在后台记了，重进页面卡上仍是播放器",
+    "ok": true,
+    "note": ""
+  },
+  {
+    "name": "d1024x680 chat: 成片内嵌，其余 7 个文件折叠成「过程文件 7 个」",
+    "ok": true,
+    "note": "过程文件 7 个"
+  },
+  {
+    "name": "d1024x680 chat: 成片版式（竖屏 9:16 居中不出界）",
+    "ok": true,
+    "note": "230x408 in 1024x680"
+  },
+  {
+    "name": "d1024x680 chat: 点开「过程文件」展开成 8 张文件卡，再点收起",
+    "ok": true,
+    "note": "卡点成片 15 秒版 | scan.json | 剪辑计划 | verify.json | 署名.txt | README.md | 接触表.jpg | 成片说明"
+  },
+  {
+    "name": "d1024x680 chat: 点播放 → 原地播，Range → 206，不跳页",
+    "ok": true,
+    "note": "currentTime=0.61 · 15 个请求 bytes=0- bytes=327680- bytes=458752- bytes=589824-"
+  },
+  {
+    "name": "d1024x680 control: 只有一个文件的消息不折叠（没有成片）",
+    "ok": true,
+    "note": ""
+  },
+  {
+    "name": "d1024x680 control: 横屏 webm 内嵌，16:9 居中",
+    "ok": true,
+    "note": "492x277 in 1024x680"
+  },
+  {
+    "name": "m390x844 card: 卡片内出现 <video> + 播放键，没有〔打开〕",
+    "ok": true,
+    "note": ""
+  },
+  {
+    "name": "m390x844 card: 没点就读到首帧（海报），竖屏 1080x1920",
+    "ok": true,
+    "note": "{\"err\":null,\"w\":1080,\"h\":1920,\"rs\":4,\"d\":23.9,\"t\":0.001}"
+  },
+  {
+    "name": "m390x844 card: 版式（完整在视口内、高度封顶、9:16、居中）",
+    "ok": true,
+    "note": "147x261 in 390x844"
+  },
+  {
+    "name": "m390x844 card: 点播放 → 原地播（currentTime 前进，不跳页 / 不开新页 / 不下载）",
+    "ok": true,
+    "note": "currentTime=0.63"
+  },
+  {
+    "name": "m390x844 card: 视频请求都是 Range → 206，没有整文件 200",
+    "ok": true,
+    "note": "4 个请求 bytes=0- bytes=786432- bytes=1048576- bytes=4096000- · 文件 33916600 B · 首个 bytes=0- → bytes 0-33916599/33916600"
+  },
+  {
+    "name": "m390x844 card: 播过之后「已处理」在后台记了，重进页面卡上仍是播放器",
+    "ok": true,
+    "note": ""
+  },
+  {
+    "name": "m390x844 chat: 成片内嵌，其余 7 个文件折叠成「过程文件 7 个」",
+    "ok": true,
+    "note": "过程文件 7 个"
+  },
+  {
+    "name": "m390x844 chat: 成片版式（竖屏 9:16 居中不出界）",
+    "ok": true,
+    "note": "161x286 in 390x844"
+  },
+  {
+    "name": "m390x844 chat: 点开「过程文件」展开成 8 张文件卡，再点收起",
+    "ok": true,
+    "note": "卡点成片 15 秒版 | scan.json | 剪辑计划 | verify.json | 署名.txt | README.md | 接触表.jpg | 成片说明"
+  },
+  {
+    "name": "m390x844 chat: 点播放 → 原地播，Range → 206，不跳页",
+    "ok": true,
+    "note": "currentTime=0.61 · 15 个请求 bytes=0- bytes=327680- bytes=458752- bytes=589824-"
+  },
+  {
+    "name": "m390x844 control: 只有一个文件的消息不折叠（没有成片）",
+    "ok": true,
+    "note": ""
+  },
+  {
+    "name": "m390x844 control: 横屏 webm 内嵌，16:9 居中",
+    "ok": true,
+    "note": "161x91 in 390x844"
+  }
+]

@@ -1,0 +1,9 @@
+name: business_model_benchmark_review
+title: 业务任务模型竞技场
+description: 按相同业务题和判据整理多模型逐题结果，核查缺失、重试与统计分母；用户提供模型回答和判分记录时使用。
+category: Work and knowledge
+include_in_prompt: false
+ui_title_zh: 业务任务模型竞技场
+ui_title_en: Business task model arena
+ui_summary_zh: 我会按统一题目和判据整理模型结果，并核对缺失与统计口径。
+ui_summary_en: I compare model outputs on matched business tasks and check coverage and denominators.

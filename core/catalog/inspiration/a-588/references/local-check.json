@@ -1,0 +1,45 @@
+{
+  "operation": "inspect_existing_gif",
+  "bytes": 113976,
+  "dimensions": [
+    128,
+    128
+  ],
+  "frames": 20,
+  "durations_ms": [
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120,
+    120
+  ],
+  "duration_ms": 2400,
+  "loop": 0,
+  "seam_mean_absolute_rgb_difference": 0.6314290364583334,
+  "checks": {
+    "dimensions": true,
+    "byte_limit": true,
+    "animated": true,
+    "positive_frame_delays": true,
+    "infinite_loop": true
+  },
+  "technical_pass": true,
+  "visual_loop_acceptance": "requires continuous human playback review",
+  "new_generation": false,
+  "familiar_run": false
+}

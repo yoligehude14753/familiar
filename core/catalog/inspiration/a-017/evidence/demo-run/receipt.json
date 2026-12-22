@@ -1,0 +1,43 @@
+{
+ "catalog_id": "a-017",
+ "run_id": "insrun_cf256da8d180",
+ "session_id": "ses_800228bee586",
+ "status": "succeeded",
+ "error": null,
+ "outputs": [
+  "archive report",
+  "plan",
+  "receipt",
+  "undo check",
+  "ColorPick mac",
+  "ColorPick mac",
+  "NDA signed",
+  "NDA signed",
+  "合同终版(2)",
+  "合同终版(2)",
+  "合同终版",
+  "合同终版",
+  "新建 Microsoft Word 文档",
+  "新建 Microsoft Word 文档",
+  "未命名文档",
+  "未命名文档",
+  "流水",
+  "流水",
+  "补充协议",
+  "补充协议",
+  "需求",
+  "需求"
+ ],
+ "acceptance_exit": 0,
+ "acceptance": "PASS 产物含核对清单、计划、回执、撤销验证四个文件 | 4/4\nPASS 回执里的确认 SHA256 等于交付的 plan.json | 3271b23b4253\nPASS 计划逐文件覆盖全部 11 个文件 | 11 个\nPASS 计划里每个文件的哈希与原件一致\nPASS 每个文件的去向符合确认回复\nPASS 每个文件都写了理由\nPASS notes.txt 与空的 新建文本文档.txt 留在原地\nPASS 整理前后都是 11 个文件，没有删除 | 11→11\nPASS 内容哈希守恒（同一组哈希）\nPASS 整理后路径与确认回复一致\nPASS 移动日志恰好 9 条 | 9\nPASS 两份合同终版都保留，没有合并或改名\nPASS 撤销在副本上验证：路径和哈希全部还原\nPASS 撤销验证没有动整理结果\nPASS 核对清单写出确认 SHA256 和整理后目录\nSUMMARY 15/15 passed",
+ "seconds": 367,
+ "core_data_dir": "/tmp/pam-insp-a-017",
+ "model": "qwen3.8-flash-next-gyro-gyro-s",
+ "providers": [
+  "http://127.0.0.1:18901/v1"
+ ],
+ "media": {
+  "duration_s": 77.0,
+  "gif_speed": 1.92
+ }
+}

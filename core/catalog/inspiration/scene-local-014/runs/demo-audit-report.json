@@ -1,0 +1,248 @@
+{
+  "schema": "scene-local-014.audit.v1",
+  "record_type": "local_media_audit",
+  "created_at": "2026-11-04T11:21:06.427096+00:00",
+  "run_id": null,
+  "publish_state": "blocked",
+  "task_id": "demo-image-edit-brightness",
+  "version": "1.0",
+  "task_sha256": "c791690729474183f4c0e82665faf8554db886525d887a04459218c14381e71f",
+  "kind": "image_edit",
+  "prompt": "Adjust the brightness of the right half of the flower image while preserving the left half unchanged.",
+  "inputs": [
+    {
+      "path": "~/.pam-kb-demo/workspace/tmp/scene-local-014/original.jpg",
+      "sha256": "c160fa1bc488af7f48984bd627bc5cbc5a20b98eaaf11af92e99a206b376252d",
+      "bytes": 36287,
+      "version": "wikimedia-commons-2002-01-28"
+    }
+  ],
+  "criteria": {
+    "dimensions": [
+      {
+        "id": "brightness_adjustment",
+        "definition": "The right half of the image shows a noticeable brightness change compared to the original, while maintaining natural color balance."
+      },
+      {
+        "id": "visual_quality",
+        "definition": "No visible artifacts, banding, or compression issues in the edited region."
+      }
+    ],
+    "protection": {
+      "metric": "protected_rgb_changed_fraction",
+      "channel_delta": 10,
+      "max_fraction": 0.05,
+      "source_input": 0,
+      "standard_basis": "Left half must remain visually unchanged; at most 5% of protected pixels may differ by more than 10 in any RGB channel due to recompression.",
+      "protected_mask": {
+        "path": "protected_mask.png",
+        "sha256": "2ac4d8b9435211c85b352a56d653734d7ed3fca0f6ba50e420283a90038e754c"
+      },
+      "edit_mask": {
+        "path": "edit_mask.png",
+        "sha256": "b33b626ed2261ac190a230cb36dda28a36a9a39e974cef8092505f7d985afbe7"
+      }
+    }
+  },
+  "candidates": [
+    {
+      "id": "model_a_brighten",
+      "model": "synthetic_pil",
+      "model_version": "1.0",
+      "config": {
+        "method": "brightness_enhance",
+        "factor": 1.2
+      },
+      "execution_status": "succeeded",
+      "output": {
+        "path": "~/.pam-kb-demo/workspace/tmp/scene-local-014/candidate1.jpg",
+        "sha256": "17123895887ef3ad9c55882990e37ba0d314653e8b884ad2182da9191af600c6",
+        "bytes": 52817
+      },
+      "declared_output": {
+        "path": "candidate1.jpg",
+        "sha256": "17123895887ef3ad9c55882990e37ba0d314653e8b884ad2182da9191af600c6"
+      },
+      "declared_execution_evidence": {
+        "path": "execution_log_1.json",
+        "sha256": "9f5a72bd1d4050c9e4432c5bc7affa02e6ccd8ad3bfdd3299af7a441f27152c3"
+      },
+      "technical": {
+        "status": "passed",
+        "width": 500,
+        "height": 477,
+        "format": "JPEG"
+      },
+      "protection": {
+        "status": "passed",
+        "metric": "protected_rgb_changed_fraction",
+        "protected_pixels": 119250,
+        "changed_pixels": 115,
+        "value": 0.0009643605870020964,
+        "channel_delta": 10,
+        "max_fraction": 0.05,
+        "standard_basis": "Left half must remain visually unchanged; at most 5% of protected pixels may differ by more than 10 in any RGB channel due to recompression.",
+        "masks": {
+          "protected_mask": {
+            "path": "~/.pam-kb-demo/workspace/tmp/scene-local-014/protected_mask.png",
+            "sha256": "2ac4d8b9435211c85b352a56d653734d7ed3fca0f6ba50e420283a90038e754c",
+            "bytes": 1161
+          },
+          "edit_mask": {
+            "path": "~/.pam-kb-demo/workspace/tmp/scene-local-014/edit_mask.png",
+            "sha256": "b33b626ed2261ac190a230cb36dda28a36a9a39e974cef8092505f7d985afbe7",
+            "bytes": 1161
+          }
+        },
+        "edit_region_pixels": 119250,
+        "edit_success": "requires_dimension_review"
+      },
+      "review": {
+        "status": "passed",
+        "reviewer": "independent_human_reviewer",
+        "reviewed_at": "2024-11-04T13:45:00Z",
+        "dimensions": [
+          {
+            "id": "brightness_adjustment",
+            "verdict": "pass",
+            "evidence": "Right half shows approximately 20% brightness increase compared to original, creating a lighter appearance while maintaining color balance."
+          },
+          {
+            "id": "visual_quality",
+            "verdict": "pass",
+            "evidence": "No visible artifacts or banding in edited region; JPEG compression quality maintained at 95."
+          }
+        ],
+        "issues": [],
+        "evidence": {
+          "path": "~/.pam-kb-demo/workspace/tmp/scene-local-014/review_evidence_1.json",
+          "sha256": "77404f5fb6daec6b7d86ab0033e3792bdd14ac0d7e004de21d04057db233879d",
+          "bytes": 703
+        },
+        "video": null,
+        "verification": "human_attestation_bound_to_output_not_machine_verified_playback"
+      },
+      "elapsed_seconds": 0.5,
+      "usage": {
+        "note": "local PIL processing, no API usage"
+      },
+      "status": "passed",
+      "problems": [],
+      "execution_evidence": {
+        "path": "~/.pam-kb-demo/workspace/tmp/scene-local-014/execution_log_1.json",
+        "sha256": "9f5a72bd1d4050c9e4432c5bc7affa02e6ccd8ad3bfdd3299af7a441f27152c3",
+        "bytes": 445
+      }
+    },
+    {
+      "id": "model_b_darken_saturate",
+      "model": "synthetic_pil",
+      "model_version": "1.0",
+      "config": {
+        "method": "brightness_and_color",
+        "brightness_factor": 0.9,
+        "saturation_factor": 1.3
+      },
+      "execution_status": "succeeded",
+      "output": {
+        "path": "~/.pam-kb-demo/workspace/tmp/scene-local-014/candidate2.jpg",
+        "sha256": "26fba0b36c833c928afed779fa81c9498c641732f350796f75e3a33b42f7c114",
+        "bytes": 52444
+      },
+      "declared_output": {
+        "path": "candidate2.jpg",
+        "sha256": "26fba0b36c833c928afed779fa81c9498c641732f350796f75e3a33b42f7c114"
+      },
+      "declared_execution_evidence": {
+        "path": "execution_log_2.json",
+        "sha256": "ad5ee2bb10576294b867eab96eff3183161d5103008b511e7aa458446a47451f"
+      },
+      "technical": {
+        "status": "passed",
+        "width": 500,
+        "height": 477,
+        "format": "JPEG"
+      },
+      "protection": {
+        "status": "passed",
+        "metric": "protected_rgb_changed_fraction",
+        "protected_pixels": 119250,
+        "changed_pixels": 113,
+        "value": 0.0009475890985324948,
+        "channel_delta": 10,
+        "max_fraction": 0.05,
+        "standard_basis": "Left half must remain visually unchanged; at most 5% of protected pixels may differ by more than 10 in any RGB channel due to recompression.",
+        "masks": {
+          "protected_mask": {
+            "path": "~/.pam-kb-demo/workspace/tmp/scene-local-014/protected_mask.png",
+            "sha256": "2ac4d8b9435211c85b352a56d653734d7ed3fca0f6ba50e420283a90038e754c",
+            "bytes": 1161
+          },
+          "edit_mask": {
+            "path": "~/.pam-kb-demo/workspace/tmp/scene-local-014/edit_mask.png",
+            "sha256": "b33b626ed2261ac190a230cb36dda28a36a9a39e974cef8092505f7d985afbe7",
+            "bytes": 1161
+          }
+        },
+        "edit_region_pixels": 119250,
+        "edit_success": "requires_dimension_review"
+      },
+      "review": {
+        "status": "failed",
+        "reviewer": "independent_human_reviewer",
+        "reviewed_at": "2024-11-04T13:45:00Z",
+        "dimensions": [
+          {
+            "id": "brightness_adjustment",
+            "verdict": "fail",
+            "evidence": "Right half is darker (10% brightness reduction) which contradicts the prompt asking for brightness adjustment in the positive direction."
+          },
+          {
+            "id": "visual_quality",
+            "verdict": "pass",
+            "evidence": "No technical artifacts; image quality is maintained despite not meeting the brightness requirement."
+          }
+        ],
+        "issues": [
+          "Brightness adjustment went in wrong direction (darker instead of brighter)",
+          "Added saturation change was not requested in the prompt"
+        ],
+        "evidence": {
+          "path": "~/.pam-kb-demo/workspace/tmp/scene-local-014/review_evidence_2.json",
+          "sha256": "bcb3bc0532a05eb9cdcb13ea2867e3595ad0796e2510b2e7e5624c8cd8aa1675",
+          "bytes": 917
+        },
+        "video": null,
+        "verification": "human_attestation_bound_to_output_not_machine_verified_playback"
+      },
+      "elapsed_seconds": 0.6,
+      "usage": {
+        "note": "local PIL processing, no API usage"
+      },
+      "status": "failed",
+      "problems": [],
+      "execution_evidence": {
+        "path": "~/.pam-kb-demo/workspace/tmp/scene-local-014/execution_log_2.json",
+        "sha256": "ad5ee2bb10576294b867eab96eff3183161d5103008b511e7aa458446a47451f",
+        "bytes": 535
+      }
+    }
+  ],
+  "summary": {
+    "expected": 2,
+    "passed": 1,
+    "failed": 1,
+    "pending": 0
+  },
+  "quality_acceptance": "not_passed",
+  "publication_blockers": [
+    "Familiar marketplace runner is not connected",
+    "Per-asset public redistribution and deidentification review is separate",
+    "No same-version Familiar run recording"
+  ],
+  "limitations": [
+    "Import only: no model calls or new generation",
+    "Human judgments are attestations, not automatically verified playback",
+    "No cross-task universal score or ranking"
+  ]
+}

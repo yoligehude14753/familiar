@@ -1,0 +1,130 @@
+{
+ "schema_version": 1,
+ "entry": {
+  "id": "b-038",
+  "version": "1.0.0",
+  "name": "低模场景工坊",
+  "summary": "根据尺寸和场景约束生成分部件低多边形三维场景、查看器与检查记录",
+  "market_category": "多模态",
+  "tags": [
+   "低多边形",
+   "3D场景",
+   "GLB",
+   "trimesh"
+  ],
+  "icon": "box",
+  "skill_ref": "inspiration_b_038",
+  "source": [
+   {
+    "url": "references/fixture-audit.json",
+    "license": "用户授权内部与公开demo使用 (2026-11-04); 自写建模、读回与预览脚本，虚构请求、自制草图与结构化场景规格"
+   },
+   {
+    "url": "https://github.com/mikedh/trimesh",
+    "license": "MIT; trimesh 4.5.3 运行时由 uv 安装，未随包分发"
+   },
+   {
+    "url": "https://github.com/elalish/manifold",
+    "license": "Apache-2.0; manifold3d 3.0.0 运行时由 uv 安装，用于打印体布尔合并，未随包分发"
+   }
+  ],
+  "publish_state": "published"
+ },
+ "prerequisites": [
+  {
+   "id": "scene_brief",
+   "type": "material",
+   "required": true,
+   "description": "场景用途、部件、尺寸、位置、颜色、方向约定及参考材料",
+   "accepts": [
+    ".md",
+    ".txt",
+    ".json",
+    ".png",
+    ".jpg",
+    ".webp"
+   ],
+   "setup": "标明实测值与允许自定项。用途为打印时补充比例、喷嘴与最薄壁要求"
+  },
+  {
+   "id": "scene_runtime",
+   "type": "runtime",
+   "required": true,
+   "description": "uv 临时环境运行 numpy 2.1.3、trimesh 4.5.3 与 manifold3d 3.0.0，从 JSON 场景规格建出分部件 GLB 和打印 STL",
+   "command": "uv",
+   "setup": "uv run --no-project --with numpy==2.1.3 --with trimesh==4.5.3 --with manifold3d==3.0.0 python -I scripts/build_scene.py --spec <规格.json> --out-dir <输出目录>"
+  },
+  {
+   "id": "viewer_runtime",
+   "type": "runtime",
+   "required": false,
+   "description": "交互式 GLB 查看器及转台录制工具链",
+   "command": "node",
+   "setup": "需要与查看器匹配的 three.js、Playwright 和 Chromium。本包未生成查看器和转台，缺少时不得声称已检查"
+  }
+ ],
+ "fixture": {
+  "id": "b-038-cabin-scene",
+  "version": "1.0.0",
+  "prompt": "按 fixtures/request.md、reference-sketch.png 与 scene-spec.json 建草坪小木屋低模场景，交付按英文名分节点的 GLB（米、Y 轴向上、门朝 +Z）和 1:100 毫米单体打印 STL，附检查报告。",
+  "files": [
+   {
+    "path": "fixtures/request.md",
+    "prerequisite_id": "scene_brief",
+    "source": "wb-3d-model/materials/request.md (self-made, fictional person and game)",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)",
+    "public": true
+   },
+   {
+    "path": "fixtures/reference-sketch.png",
+    "prerequisite_id": "scene_brief",
+    "source": "wb-3d-model/materials/reference-sketch.png (self-made matplotlib sketch)",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)",
+    "public": true
+   },
+   {
+    "path": "fixtures/scene-spec.json",
+    "prerequisite_id": "scene_brief",
+    "source": "structured restatement of fixtures/request.md parts table, written 2026-11-04",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)",
+    "public": true
+   }
+  ],
+  "expected": [
+   "GLB 读回有 ground、house_body、roof、chimney、door、window_1、window_2、fence 共 8 个命名节点，颜色与请求十六进制值一致，金属度 0",
+   "每个部件闭合，三角形总数不超过 5000",
+   "屋顶实测坡度 30 度落在 25 到 35 度，烟囱顶高出屋脊不少于 0.6m，独立算出屋脊高 2.5 + 1.5 tan30 + 0.12/cos30 = 3.505m",
+   "打印 STL 为单个闭合实体，底板 120 x 100mm，薄于 1mm 的部件加厚到 1mm，底板加厚到 2mm 并逐项记录"
+  ],
+  "acceptance": "所有尺寸、节点名、颜色和闭合性从导出的 GLB 与 STL 读回检查，与请求或独立计算一致才通过。查看器与转台未生成，不得声称已交付。",
+  "restrictions": [
+   "建模器只覆盖本规格的房体、人字顶、烟囱、门窗板和栅栏部件类型",
+   "不生成网页查看器与转台动图",
+   "未实物打印"
+  ],
+  "estimated_seconds": 60,
+  "cost_note": "本机 CPU 数秒，无GPU、无浏览器渲染。"
+ },
+ "media": {
+  "gif": "media/demo.gif",
+  "poster": "media/poster.png",
+  "icon": "media/icon.gif",
+  "source_video": "media/demo.mp4",
+  "run_id": "insrun_2f68dcf370c8",
+  "recorded_at": "2026-11-05T02:45:50+08:00",
+  "recording_kind": "actual_run",
+  "public": true
+ },
+ "evidence": {
+  "run_id": "insrun_2f68dcf370c8",
+  "verified": true,
+  "license_verified": true,
+  "acceptance_result": "通过：独立复核 agent 原样运行包内 build_scene.py 与 preview_glb.py。agent 手写还原的 scene-spec.json 与附件只有说明用的 source 字段不同，尺寸、颜色和预算逐项相同。用 trimesh 读回 cabin.glb：ground、house_body、roof、chimney、door、window_1、window_2、fence 共 8 个命名节点，颜色与请求十六进制值一致，金属度 0，各部件闭合，三角形 1708 不超过 5000。屋顶坡度 30 度，屋脊 3.5046m，与独立算出的 2.5 + 1.5 tan30 + 0.12/cos30 = 3.505m 一致，烟囱高出屋脊 0.7m。打印 STL 为单个闭合实体，120 x 44.05 x 100mm，门窗、栅栏薄件加厚到 1mm、底板加厚到 2mm，逐项记在 report.json。查看器与转台未生成，agent 如实说明未交付。",
+  "run_record": "media/run.json",
+  "verified_at": "2026-11-05T03:22:40+08:00",
+  "model": [
+   "qwen3.8-flash-next-gyro-gyro-s"
+  ],
+  "execution": "隔离 Familiar Core（本分支源码，模型 qwen3.8-flash-next-gyro-gyro-s 经 heyi Qwen 直连隧道），inspiration.demo.run → agent 回合 → inspiration.demo.verify"
+ }
+}

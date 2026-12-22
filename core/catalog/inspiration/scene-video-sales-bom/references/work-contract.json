@@ -1,0 +1,15 @@
+{
+  "id": "scene-video-sales-bom",
+  "one_job": "在性能硬约束下比较BOM替代及成本",
+  "entrypoint": "scripts/compare_bom.py",
+  "input_schema": {
+    "max_quote_age_days": "非负整数；以命令行as-of为基准",
+    "allowed_origins": "允许产地代码数组；国产替代应由用户明确限定",
+    "lines": [{"line_id": "唯一BOM行", "quantity": "正整数用量", "requirements": {"FIELD": {"op": "min/max/eq/contains", "value": "阈值或精确值，contains为必含列表", "unit": "明确单位，类别/认证可写literal"}}, "original": {"part": "原型号", "price": {"amount": "非负十进制单价", "currency": "三位币种", "tax_basis": "tax_included/tax_excluded", "unit": "计价单位，与该行quantity一致", "quoted_at": "ISO日期", "source": "报价出处"}}, "candidates": [{"part": "独立候选型号", "specs": {"FIELD": {"value": "规格原值", "unit": "与要求完全一致", "source": "数据手册出处/页码"}}, "origin": {"country": "产地代码", "source": "产地证明出处"}, "compatibility": {"status": "verified/unknown/failed", "source": "工程验证记录；verified必须非空"}, "price": "同original.price结构，币种税口径和计价单位必须相同"}]}]
+  },
+  "outputs": ["逐项硬约束pass/fail/unknown及原始依据", "每个候选价格可比性、产地与兼容性阻塞", "原成本与提议成本逐行合计、差额和比例"],
+  "acceptance": ["硬约束失败不能提议替代", "规格缺出处或单位不同只标unknown", "兼容性unknown必须待测不能通过", "过期/未来/无出处报价或混币种税口径不可比较", "无合格便宜候选则保留原器件，不把未知价格计为零", "成本采用十进制，所有总额可按用量乘单价复算"],
+  "boundaries": ["不保证降本15%或性能不变", "不采购、不联系供应商、不修改业务源", "只按提供的证据计算，不验证证据真实性或跨元件交互"],
+  "missing_materials": ["本项授权BOM", "候选手册和产地、兼容性记录", "同口径真实报价"],
+  "fixture_policy": "无实际授权输入，不生成业务夹具；原视频仅作场景参考，fixture和media均null，publish_state为blocked。"
+}

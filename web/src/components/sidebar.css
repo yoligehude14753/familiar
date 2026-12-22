@@ -1,0 +1,138 @@
+/* 搜索与设置固定，主导航和旁聊各自滚动。
+   由 Sidebar.tsx 引入，宽度、抽屉开关和安全区上沿交给外壳。
+   颜色跟随全局主题，触屏常显更多按钮。 */
+.side-wrap .sidebar {
+  --sb-target: 40px;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  overflow: clip;
+  background: var(--fill-sidebar);
+  padding-inline: 12px;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.sidebar :is(.sb-navigation, .sb-sides) {
+  min-height: 0;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  margin-inline: -8px;
+  padding: 4px 8px;
+  scroll-padding-block: 6px;
+  scrollbar-width: thin;
+}
+.sidebar .sb-navigation { flex: 0 1 auto; max-height: 54%; }
+/* 设置目录不是主导航：主导航只有几条 tab 加分组标题，封在 54% 才给下面的旁聊留出位置；
+   设置目录有 5 组、条目多，必须吃满剩余高度并自己滚，否则 54% 以下就是一整片空白。
+   多带一个 .sb-set-dir 把特异性抬到 (0,3,0) 压掉上一行的 max-height，.sb-navigation 本身不动，
+   主导航的行为保持原样。父级 .sidebar 是 column flex，滚动由上面 :is(.sb-navigation, .sb-sides) 那条的
+   overflow-y:auto + min-height:0 提供，矮屏下最后一项照样能滚进来。 */
+.sidebar .sb-navigation.sb-set-dir { flex: 1 1 auto; max-height: none; }
+.sidebar .sb-sides { flex: 1 0 min(15%, 100px); margin-block: 0; }
+/* 长列表在固定设置栏上方淡出。滚到首尾时，最前和最后一行恢复完整对比度。 */
+.sb-sides[data-above] { --sb-fade-top: min(20px, 20%); }
+.sb-sides[data-below] { --sb-fade-bottom: min(24px, 20%); }
+.sb-sides:is([data-above], [data-below]) {
+  --sb-mask: linear-gradient(transparent, #000 var(--sb-fade-top, 0px), #000 calc(100% - var(--sb-fade-bottom, 0px)), transparent);
+  -webkit-mask-image: var(--sb-mask);
+  mask-image: var(--sb-mask);
+}
+.sidebar .sb-bg-list { max-height: none; margin: 0; padding: 0; overflow: visible; }
+.sidebar > :is(.sb-top, .sb-side-head, .sb-bottom, .update-mark) { flex: none; }
+.sidebar > .sb-side-head { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--fill-divider); }
+.sidebar .sb-tabs .sb-row { touch-action: pan-y pinch-zoom; }
+.sidebar .sb-top { padding: 20px 0 12px; align-items: center; gap: 8px; }
+/* Mac 外壳的窗口按钮（红黄绿）压在左上：侧栏让出 52px 一行的位置；全屏后没有窗口按钮，收回 12px */
+.side-wrap .sidebar[data-mac] { padding-top: 52px; }
+html[data-mac-fullscreen] .side-wrap .sidebar[data-mac] { padding-top: 12px; }
+.sidebar[data-mac] .sb-top { padding-top: 0; }
+.sidebar .sb-search {
+  height: var(--sb-target);
+  gap: 8px;
+  border: 1px solid var(--fill-divider);
+  border-radius: 12px;
+  padding-inline: 12px;
+  background: var(--fill-secondary);
+}
+.sidebar .sb-close { margin-inline-start: auto; }
+.sidebar .sb-search > svg, .sidebar .sb-tabs .sb-row > svg, .sidebar .sb-settings > svg {
+  display: block;
+  flex: 0 0 20px;
+  width: 20px;
+  height: 20px;
+  color: inherit;
+}
+.sidebar .sb-row {
+  min-height: var(--sb-target);
+  height: auto;
+  padding: 6px 10px;
+  border-radius: 12px;
+  corner-shape: round;
+}
+.sidebar .sb-row .t-body, .sidebar .sb-row input, .sidebar .sb-search.t-body {
+  min-width: 0;
+  font: var(--type-list);
+  letter-spacing: 0;
+}
+.sidebar .sb-row .t-body { color: inherit; }
+.sidebar .sb-side-head .t-section { font: 500 12px/18px var(--font); }
+.sidebar .sb-side-head { padding-right: 0; }
+.sidebar .sb-side-head .icon-btn, .sidebar .sb-row-more .icon-btn, .sidebar .sb-close {
+  width: var(--sb-target);
+  height: var(--sb-target);
+  background: transparent;
+}
+.sidebar .sb-side-head .icon-btn svg, .sidebar .sb-row-more .icon-btn svg { width: 18px; height: 18px; }
+.sidebar .sb-sep { margin: 12px 8px 4px; }
+.sidebar .sb-bottom { padding-block: 8px; background: var(--fill-sidebar); }
+.sidebar .sb-bottom:last-child { border-top: 1px solid var(--fill-divider); }
+.sidebar .sb-settings { width: 100%; }
+.sidebar :is(.sb-bot-row, .sb-group-row) {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  column-gap: 8px;
+  align-items: center;
+}
+.sidebar .sb-group-text { gap: 2px; }
+.sidebar .sb-bot-label { max-width: 72px; }
+.sidebar .sb-group-row > .bot-stack { display: block; position: relative; width: 28px; height: 28px; }
+.sidebar .bot-stack > .bot-avatar:only-child { width: 28px; height: 28px; }
+.sidebar .bot-stack > .bot-avatar:not(:only-child) { position: absolute; margin: 0; width: 18px; height: 18px; font-size: 10px; }
+.sidebar .bot-stack > .bot-avatar:first-child { top: 0; left: 0; }
+.sidebar .bot-stack > .bot-avatar:nth-child(2) { bottom: 0; right: 0; }
+.sidebar .bot-stack > .bot-avatar:nth-child(3) { bottom: 0; left: 0; }
+/* 给更多操作预留整列，避免鼠标经过时挤动置顶标识和标题。 */
+.sidebar .sb-sides .sb-side-row > .sb-row { padding-right: calc(var(--sb-target) + 4px); }
+.sidebar .sb-side-row .t-body { font-size: 13px; font-weight: 400; }
+.sidebar .sb-side-row [aria-current=page] .t-body { font-weight: 500; }
+.sidebar .sb-unread { width: 6px; height: 6px; margin: 0; }
+.sidebar .sb-row-more { right: 0; height: var(--sb-target); transition: none; }
+.sidebar .sb-side-row:focus-within .sb-row-more { opacity: 1; pointer-events: auto; }
+.sidebar .sb-empty { overflow-wrap: anywhere; }
+.sb-load-more { flex: none; min-height: 44px; color: var(--text-link); border-radius: var(--r-12); }
+.sidebar .sb-load-more:focus-visible, .sidebar .sb-side-row :focus-visible { outline-offset: -2px; }
+.archived-retention { margin: 0 0 12px; color: var(--text-secondary); }
+.archived-page .archived-row { margin-inline: 0; border-radius: 12px; padding-right: 8px; }
+.archived-page .archived-row .icon-btn { flex: none; }
+.archived-page .archived-open .t-body { font: var(--type-list); }
+.sidebar :is(.sb-row, .sb-search) { transition: background-color 150ms ease-out, color 150ms ease-out; }
+@media (hover: hover) {
+  .sidebar :is(.sb-row, .sb-search):hover, .sidebar .sb-side-row:hover > .sb-row { background: var(--fill-hover); }
+  .sidebar .sb-row-more .icon-btn:hover { background: var(--sb-selected); color: var(--text-link); }
+  .sb-load-more:hover { background: var(--fill-hover); }
+}
+.sidebar :is(.sb-row, .sb-search, .icon-btn)[aria-current="page"], .sidebar .sb-side-row:hover > .sb-row[aria-current="page"] {
+  background: var(--sb-selected);
+  color: var(--text-link);
+}
+.sidebar :is(.sb-row, .sb-search):active { background: var(--ui-pressed, var(--accent-btn-bg)); }
+@media (max-width: 760px), (pointer: coarse), (hover: none) {
+  .side-wrap .sidebar { --sb-target: 44px; }
+  .sidebar .sb-top { padding-block: 12px 8px; }
+  .sidebar .sb-row-more { opacity: 1; pointer-events: auto; }
+  .sidebar .sb-edit input { font-size: 16px; }
+  .sidebar .sb-side-row .t-body { font-size: 14px; }
+  .archived-page .archived-row .icon-btn { width: 44px; height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sidebar :is(.sb-row, .sb-search) { transition: none; }
+}

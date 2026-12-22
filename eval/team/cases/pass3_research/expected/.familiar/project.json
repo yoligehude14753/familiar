@@ -1,0 +1,43 @@
+{
+  "schema": 1,
+  "project_id": "prj_pass3",
+  "name": "低空经济行研（Pass3 底稿完备基线）",
+  "kind": "research",
+  "team_id": "tm_eval_pass",
+  "created_at": "2026-12-12T08:45:00+08:00",
+  "created_by": "mem_zhangsan",
+  "owner": "mem_zhangsan",
+  "root": ".",
+  "visibility": "team",
+  "members": [
+    {
+      "member_id": "mem_zhangsan",
+      "role": "owner"
+    },
+    {
+      "member_id": "mem_lisi",
+      "role": "editor"
+    },
+    {
+      "member_id": "mem_wangwu",
+      "role": "reviewer"
+    }
+  ],
+  "defaults": {
+    "session_visibility": "inherit",
+    "review_profile": "default_reviewer",
+    "sensitive_scan": "on"
+  },
+  "sensitive_rules": [
+    "default_v1"
+  ],
+  "quota": {
+    "bundle_max_bytes": 2147483648,
+    "review_tokens_per_day": 400000
+  },
+  "sync": {
+    "mode": "auto",
+    "channel": "relay",
+    "last_published": "it_0003"
+  }
+}

@@ -1,0 +1,47 @@
+{
+  "built_at": "2026-12-12T23:50:58+08:00",
+  "checkpoint_id": "ck_0003",
+  "external_actions": [],
+  "id": "ck_0003",
+  "inputs": [
+    {
+      "bytes": 454,
+      "path": "logs/deploy.md",
+      "present": true,
+      "sha": "c3a3084c5f83396b17709829459a3523093300398baa25d9857e97d5be3e0a49",
+      "sha256": "c3a3084c5f83396b17709829459a3523093300398baa25d9857e97d5be3e0a49"
+    },
+    {
+      "bytes": 321,
+      "path": "logs/deploy.log",
+      "present": true,
+      "sha": "95fe86e19d9f157d98543c468ef6d2e832154ba751eae237435f99cac76c8ad0",
+      "sha256": "95fe86e19d9f157d98543c468ef6d2e832154ba751eae237435f99cac76c8ad0"
+    },
+    {
+      "bytes": 1185,
+      "path": "交付物/交付方案_v2.md",
+      "present": true,
+      "sha": "ca406a2daa001e03e2c832d5053b538ecb56fc6ba0ba41f93cc56283eea2502d",
+      "sha256": "ca406a2daa001e03e2c832d5053b538ecb56fc6ba0ba41f93cc56283eea2502d"
+    },
+    {
+      "bytes": 511,
+      "path": "交付物/导出清单.md",
+      "present": true,
+      "sha": "c91fa3b1cf6356b161ab6683350471781eaee563ed6e252055ebe5bcd901b111",
+      "sha256": "c91fa3b1cf6356b161ab6683350471781eaee563ed6e252055ebe5bcd901b111"
+    }
+  ],
+  "it_id": "it_0003",
+  "model": {
+    "id": "m_default",
+    "profile": "default"
+  },
+  "prompt": "按评审意见定稿，并补一份导出清单",
+  "session_id": "sess_pass4_03",
+  "tools_allowed": [
+    "file.read",
+    "file.write"
+  ]
+}

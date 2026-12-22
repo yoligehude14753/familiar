@@ -1,0 +1,15 @@
+{
+  "id": "a-099",
+  "status": "blocked",
+  "run_enabled": false,
+  "definition": "对作业逐题批改并把错因定位到题目证据",
+  "candidate_input_manifest": "../../assets/manifest.json",
+  "source_scope": "沿用原照片及家长要求中的逐行批改、尊重等价解法、划掉答案忽略、模糊数字不强判。错题本和变式生成超出本条单一批改工作，不将其作为已完成成果",
+  "expected_checks": "../../references/acceptance.md",
+  "fixture_copied": false,
+  "task_version": null,
+  "familiar_run_id": null,
+  "output": null,
+  "recording": null,
+  "blocked_by": ["原照片仅内部 demo，公开字体许可未定", "目标 Familiar 识图/批改/标注路由尚未验证", "缺第二套许可材料及真实运行", "缺当前版本连续录屏"]
+}

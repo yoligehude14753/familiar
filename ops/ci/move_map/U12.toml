@@ -1,0 +1,15 @@
+# U12 → pam/datalife/（X14）。键 = 旧模块（相对 pam），值 = 新模块。
+[map]
+app_latest = "datalife.app_latest"
+autostart = "datalife.autostart"
+cascade = "datalife.cascade"
+coldstart = "datalife.coldstart"
+data_confirm = "datalife.data_confirm"
+data_controls = "datalife.data_controls"
+deps_status = "datalife.deps_status"
+device_purge = "datalife.device_purge"
+install_hint = "datalife.install_hint"
+retire = "datalife.retire"
+selfupdate = "datalife.selfupdate"
+uninstall = "datalife.uninstall"
+uninstall_exec = "datalife.uninstall_exec"

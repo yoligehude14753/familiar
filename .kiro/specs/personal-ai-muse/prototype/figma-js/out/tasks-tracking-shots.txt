@@ -1,0 +1,20 @@
+tasks-tracking/Android · 中文 · 追踪分区 · 任务行（折叠）	/tmp/pam-figma-shots/tasks-tracking/Android_·_中文_·_追踪分区_·_任务行_折叠_.png
+tasks-tracking/Android · 中文 · 追踪分区 · 展开（任务行 + 留意清单）	/tmp/pam-figma-shots/tasks-tracking/Android_·_中文_·_追踪分区_·_展开_任务行_留意清单_.png
+tasks-tracking/Android · 中文 · 任务正在运行	/tmp/pam-figma-shots/tasks-tracking/Android_·_中文_·_任务正在运行.png
+tasks-tracking/Android · 中文 · 开关失败回滚	/tmp/pam-figma-shots/tasks-tracking/Android_·_中文_·_开关失败回滚.png
+tasks-tracking/Android · 中文 · 加载中	/tmp/pam-figma-shots/tasks-tracking/Android_·_中文_·_加载中.png
+tasks-tracking/Android · 中文 · 定时任务加载失败	/tmp/pam-figma-shots/tasks-tracking/Android_·_中文_·_定时任务加载失败.png
+tasks-tracking/Android · 中文 · 任务详情	/tmp/pam-figma-shots/tasks-tracking/Android_·_中文_·_任务详情.png
+tasks-tracking/Android · 中文 · 任务详情 · 正在运行	/tmp/pam-figma-shots/tasks-tracking/Android_·_中文_·_任务详情_·_正在运行.png
+tasks-tracking/Android · 中文 · 立即运行完成提示	/tmp/pam-figma-shots/tasks-tracking/Android_·_中文_·_立即运行完成提示.png
+tasks-tracking/Android · 中文 · 留意清单详情	/tmp/pam-figma-shots/tasks-tracking/Android_·_中文_·_留意清单详情.png
+tasks-tracking/Android · 中文 · 运行记录空	/tmp/pam-figma-shots/tasks-tracking/Android_·_中文_·_运行记录空.png
+tasks-tracking/Android · 中文 · 运行记录加载失败	/tmp/pam-figma-shots/tasks-tracking/Android_·_中文_·_运行记录加载失败.png
+tasks-tracking/Android · 中文 · 删除确认	/tmp/pam-figma-shots/tasks-tracking/Android_·_中文_·_删除确认.png
+tasks-tracking/Android · 中文 · 主聊天 · 定时任务结果消息	/tmp/pam-figma-shots/tasks-tracking/Android_·_中文_·_主聊天_·_定时任务结果消息.png
+tasks-tracking/Android · 中文 · 从「查看运行记录」打开 · 高亮这次	/tmp/pam-figma-shots/tasks-tracking/Android_·_中文_·_从_查看运行记录_打开_·_高亮这次.png
+tasks-tracking/Android · 中文 · 任务已删除时点「查看运行记录」	/tmp/pam-figma-shots/tasks-tracking/Android_·_中文_·_任务已删除时点_查看运行记录_.png
+tasks-tracking/Android · 中文 · 编辑 · 主聊天预填	/tmp/pam-figma-shots/tasks-tracking/Android_·_中文_·_编辑_·_主聊天预填.png
+tasks-tracking/Android · 中文 · 连续失败自动暂停 · 还会试运行	/tmp/pam-figma-shots/tasks-tracking/Android_·_中文_·_连续失败自动暂停_·_还会试运行.png
+tasks-tracking/Android · 中文 · 连续失败自动暂停 · 已停止试运行	/tmp/pam-figma-shots/tasks-tracking/Android_·_中文_·_连续失败自动暂停_·_已停止试运行.png
+tasks-tracking/Android · 中文 · 一次性任务已跑完 · 从「查看运行记录」打开	/tmp/pam-figma-shots/tasks-tracking/Android_·_中文_·_一次性任务已跑完_·_从_查看运行记录_打开.png

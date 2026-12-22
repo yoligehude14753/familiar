@@ -1,0 +1,94 @@
+{
+  "status": "blocked",
+  "local_state": "input_gate_and_schema_checks_reproduced",
+  "execution": {
+    "command": "core/.venv/bin/python -I core/catalog/inspiration/b-318/scripts/build.py --brief core/catalog/inspiration/b-318/fixtures/demo/brief.json --out /tmp/b318-independent-review-proposal.html",
+    "exit_code": 2,
+    "stdout_file": "evidence/build.stdout.txt",
+    "outputs": [],
+    "run_id": null,
+    "familiar_run_id": null
+  },
+  "passed_checks": [
+    "Skills.validate accepts this descriptor and SKILL.md",
+    "A missing brief blocks generation without creating output",
+    "Malformed pricing and ROI section types return blockers instead of raising exceptions",
+    "No customer or ROI fixture is packaged"
+  ],
+  "license_review": {
+    "upstream_code": "The package source review reports MIT for FluidDocs repository code only; this review's gh license API request timed out, so that claim was not independently revalidated",
+    "customer_materials": "No buyer/customer fixture is included; upstream code licensing does not grant rights to customer claims, media or marks"
+  },
+  "blockers": [
+    "No buyer brief, approved product scope, buyer evidence, price or ROI source data was found",
+    "No public customer case or mark redistribution authorization exists",
+    "The historical office scenario deck is not buyer input",
+    "PPTX editability and browser visual quality are unverified",
+    "Familiar agent was not run because the available model route requires a relay or SSH tunnel, prohibited for this task"
+  ],
+  "not_verified": [
+    "Buyer-specific factual claims and ROI outcomes",
+    "Visual review and buyer acceptance",
+    "PowerPoint editability",
+    "Familiar execution and same-run Show recording"
+  ],
+  "media": {
+    "status": "missing",
+    "run_id": null,
+    "reason": "No eligible current-version Familiar recording exists"
+  },
+  "catalog_v1_migration": {
+    "contract": "proto/CONTRACT.md 内容包schema冻结v1（2026-11-04读取）",
+    "source_records": [
+      "references/source-review.json",
+      "references/work-contract.json",
+      "evidence/acceptance.json"
+    ],
+    "previous_publish_state": "blocked",
+    "previous_skill_ref": "b-318/SKILL.md",
+    "result_publish_state": "blocked",
+    "inspiration_run_id": null,
+    "inspiration_verified": false,
+    "media": null,
+    "fixture_selection": "null_no_trustworthy_frozen_task_fixture",
+    "public_policy": "仅REA上游MIT源码文件标public:true；可对外的本地素材未明确公开下载范围，保守标public:false。",
+    "duration_policy": "estimated_seconds=0为未估计标记，不声称实测零耗时。",
+    "acceptance_result": "缺brief生成exit=2，畸形pricing/ROI类型拒绝通过；无买方事实输入、视觉/可编辑性或 Familiar 验收。",
+    "legacy_catalog_metadata": {
+      "prerequisites": [
+        {
+          "type": "material",
+          "required": true,
+          "description": "买方brief、获批产品范围、证据、价格范围、ROI输入、负责人和日期"
+        },
+        {
+          "type": "runtime",
+          "required": true,
+          "description": "本地HTML输出或已核验的PPTX渲染器及浏览器预览"
+        }
+      ],
+      "fixture": "references/fixture.json",
+      "media": {
+        "status": "missing",
+        "blockers": [
+          "无客户brief和授权客户证明",
+          "无对应 Familiar 运行的实录"
+        ]
+      }
+    },
+    "validation": {
+      "frozen_core_catalog_validate": [],
+      "skills_validate": "included in frozen validator; passed",
+      "frozen_display_name_match": true,
+      "top_level_keys": [
+        "schema_version",
+        "entry",
+        "prerequisites",
+        "fixture",
+        "media",
+        "evidence"
+      ],
+      "checked_packages": 20
+    }
+  }
+}

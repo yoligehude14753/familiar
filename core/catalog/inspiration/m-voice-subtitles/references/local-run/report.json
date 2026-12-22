@@ -1,0 +1,17 @@
+{
+  "operation": "voice_music_subtitles",
+  "video": "onboarding-excerpt.mp4",
+  "srt": "captions.srt",
+  "total": 21.908,
+  "video_duration": 21.908,
+  "cues": 7,
+  "integrated_lufs": -14.7,
+  "true_peak_dbfs": -1.9,
+  "ducking": {
+    "bed_under_speech_db": -41.61,
+    "bed_in_picture_gap_db": -32.54,
+    "voice_lufs": -22.3
+  },
+  "voice": "Reed (中文（中国大陆）)",
+  "familiar_run": false
+}

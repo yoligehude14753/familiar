@@ -1,0 +1,56 @@
+/* 浏览器与云电脑，随 Browser 页面加载，沿用应用主题。 */
+.browser-page :is(.browser-empty, .browser-row, .cp-row, .cp-sec > .cp-state, .content-col > .cp-state) {
+  padding: var(--card-pad);
+  border: 1px solid var(--fill-divider);
+  border-radius: var(--card-radius);
+  background: var(--fill-primary);
+  box-shadow: none;
+  overflow-wrap: anywhere;
+}
+.browser-page :is(.browser-rows, .cp-rows) { gap: 16px; }
+.browser-page .browser-row { padding: 0 12px 0 0; }
+.browser-page .browser-row-main { padding: var(--card-pad); padding-right: 0; border-radius: inherit; }
+.browser-page .browser-row.dim { opacity: 1; }
+.browser-page .browser-row.dim .thumb { opacity: .65; }
+.browser-page .browser-new .spin { width: 16px; height: 16px; }
+.browser-page .bt-kind { font: var(--type-list); font-weight: 600; }
+.browser-page .bt-act { font: var(--type-list); font-weight: 400; }
+.browser-page .cp-sec { margin-top: 32px; }
+.browser-page .cp-head { gap: 4px; margin-bottom: 12px; }
+.browser-page .cp-head .t-section { font: var(--type-group-title); color: var(--text-primary); }
+.browser-page .cp-row { gap: 12px; }
+.browser-page .cp-ic { color: var(--file-line); background: var(--file-surface); border: 1px solid var(--file-border); }
+.browser-page .cp-vbtn.on { color: var(--text-link); background: var(--sb-selected); }
+.browser-page .cp-vbtn svg:last-child { transition: none; }
+.browser-page .cp-vrow { flex-wrap: wrap; }
+.browser-page .cp-vrow .grow { flex-basis: 110px; }
+.browser-page .cp-vacts { margin-inline-start: auto; }
+.browser-page .cp-vrow .av-sub, .browser-page .cp-main .bt-cap { white-space: normal; overflow-wrap: anywhere; }
+.browser-page .cp-url { user-select: all; }
+@media (hover: hover) {
+  .browser-page .browser-row:hover { background: var(--fill-hover); border-color: var(--accent-border); }
+}
+.browser-viewer { padding-bottom: max(16px, env(safe-area-inset-bottom)); }
+.browser-viewer .bv-note { flex-wrap: wrap; overflow-wrap: anywhere; }
+.browser-viewer .bv-downloads { max-height: 25%; overflow-y: auto; }
+.browser-viewer .bv-downloads .btn { max-width: 100%; }
+.browser-viewer .bv-downloads .btn span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.browser-viewer .bv-tabs { flex: none; gap: 8px; padding: 4px 4px 8px; }
+.browser-viewer .bv-tab { padding: 0 4px; gap: 0; border-radius: var(--r-12); cursor: default; }
+.browser-viewer .bv-tab.on { color: var(--text-link); background: var(--sb-selected); box-shadow: none; }
+.browser-viewer .bv-tab-title {
+  min-width: 0; padding: 0 8px; min-height: 36px; color: inherit; background: none;
+  border: 0; border-radius: var(--r-8); font: var(--type-list); cursor: pointer;
+}
+.browser-viewer .bv-tab-x { width: 32px; height: 32px; font-size: 18px; }
+.browser-viewer .bv-tab button:focus-visible { outline-offset: -2px; }
+@media (max-width: 760px), (pointer: coarse) {
+  .browser-page .cp-sec :is(.btn, .link-btn), .browser-viewer :is(.bv-tab-x, .bv-tab-title, .btn.sm) { min-width: 44px; min-height: 44px; }
+}
+@media (max-width: 420px) {
+  .browser-page .cn-head .browser-new { min-width: 44px; padding-inline: 0; }
+  .browser-page .cn-head .browser-new .browser-new-label { display: none; }
+  .browser-viewer .bv-head { gap: 4px; }
+  .browser-viewer .bv-head .btn { max-width: 44%; white-space: normal; height: auto; padding: 4px 8px; }
+  .browser-page .browser-row .thumb { width: 44px; }
+}

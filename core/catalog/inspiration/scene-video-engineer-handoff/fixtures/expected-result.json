@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "derivation": "Hand-executed from the testbench_ez.v program (li x1,1020 then sw x0,0(x1) then a lw/addi/sw/j counter loop) and the bug macros. TESTBUG_001 writes li's result into x0 instead of x1, so x1 keeps its uninitialised value, sw x0,0(x1) presents an unknown address that the testbench memory never answers, and the bus stalls after the third fetch: no data write ever appears and trap stays low. TESTBUG_002 writes 1020 ^ 1 = 1021 into x1. The first store is still issued on the word-aligned bus address 0x3fc, then the load lw x2,0(x1) at the misaligned address 1021 raises trap through CATCH_MISALIGN, so exactly one write appears and trap goes high.",
+  "cases": {
+    "tc-golden": {"status": "pass", "trap": false, "data_writes_min": 40},
+    "tc-testbug-001": {"status": "fail", "trap": false, "data_writes": 0, "first_divergence_line": 4,
+                        "golden_line": "write  0x000003fc: 0x00000000 (wstrb=1111)"},
+    "tc-testbug-002": {"status": "fail", "trap": true, "data_writes": 1, "first_divergence_line": 5,
+                        "golden_line": "ifetch 0x0000000c: 0x00110113"}
+  },
+  "issue_ids": ["PV32-TB-001", "PV32-TB-002"]
+}

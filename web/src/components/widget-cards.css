@@ -1,0 +1,37 @@
+/* 网页卡与图片选择卡（WidgetCards.tsx）；外壳沿用 .pcard / .pc-title / .pc-extra / .pc-action / .img-cell */
+.pc-widget { padding: 10px 12px 12px; }
+.pc-widget-head { display: flex; align-items: center; gap: 8px; margin: 0 0 8px 4px; }
+.pc-widget-head .pc-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pc-widget-head .icon-btn { flex: none; color: var(--text-tertiary); }
+.pc-widget-frame { display: block; width: 100%; border: 0; border-radius: var(--r-12, 12px); background: var(--white, #fff); transition: height var(--dur) var(--ease-out); }
+
+.pc-picker-prompt { margin-bottom: 10px; }
+.pc-picker-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.pc-picker-grid.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.pc-pick { display: flex; flex-direction: column; gap: 4px; padding: 0; border: 0; background: none; color: inherit; text-align: left; cursor: pointer; font: inherit; min-width: 0; }
+.pc-pick:disabled { cursor: default; opacity: .4; }
+.pc-pick.sel:disabled { opacity: 1; }
+.pc-pick-img { width: 100%; aspect-ratio: 1; border-radius: 12px; cursor: inherit; box-shadow: inset 0 0 0 1px var(--fill-divider); }
+.pc-pick-img.bad { min-height: 0; display: grid; place-items: center; padding: 8px; }
+.pc-pick.sel .pc-pick-img { box-shadow: inset 0 0 0 3px var(--accent); }
+.pc-pick.sel .pc-pick-img img { padding: 3px; box-sizing: border-box; border-radius: 12px; }
+.pc-pick-mark { position: absolute; top: 6px; right: 6px; width: 24px; height: 24px; border-radius: 12px; display: grid; place-items: center; background: var(--accent); color: var(--on-accent); }
+.pc-pick-label { margin-top: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pc-picker-note { margin-top: 8px; }
+.pc-picker-note + .pc-action { margin-top: 8px; }
+.pc-picker .pc-action:disabled { cursor: default; opacity: .4; }
+
+.annual-share-dialog { display: grid; gap: 16px; min-width: 0; }
+.annual-share-dialog > .t-caption { margin: 0; color: var(--text-secondary); }
+.annual-share-field { display: grid; gap: 6px; min-width: 0; }
+.annual-share-url { min-width: 0; overflow-wrap: anywhere; word-break: break-all; }
+.annual-share-copy { min-height: 84px; resize: vertical; }
+.annual-share-actions { gap: 8px; }
+.annual-share-platforms { display: flex; flex-wrap: wrap; gap: 8px; }
+.annual-share-hint { color: var(--text-secondary); }
+/* 「这台还没有可分享链接」：明确状态，不是错误提示，也别画成报错红 */
+.annual-share-note { display: grid; gap: 6px; padding: 10px 12px; border-radius: var(--r-12, 12px); background: var(--fill-secondary); }
+.annual-share-note-title { font-weight: 600; }
+.annual-share-note .t-caption { margin: 0; color: var(--text-secondary); }
+/* 发不发、发到哪由你决定：这块永远在最后一行 */
+.annual-share-owner { margin: 0; color: var(--text-tertiary); }

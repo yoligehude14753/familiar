@@ -1,0 +1,37 @@
+{
+  "catalog_id": "b-008",
+  "run_id": "insrun_ca09022fb14f",
+  "session_id": "ses_beb3c7a8a32a",
+  "status": "needs_user",
+  "error": "产物已生成，尚未按 fixture.acceptance 验收",
+  "outputs": [
+    {
+      "artifact_id": "art_61e1ab4e081b",
+      "title": "社区团购在三四线城市还能做吗 · 秦记便民超市自提点调研报告",
+      "kind": "markdown",
+      "created_at": 1793788436595,
+      "file": {
+        "name": "社区团购在三四线城市还能做吗-秦记便民超市自提点调研报告.md",
+        "ext": "md",
+        "mime": "text/markdown",
+        "size": 12824,
+        "mtime": 1793788436559,
+        "url": "/v1/artifacts/art_61e1ab4e081b/file",
+        "viewer": ""
+      }
+    }
+  ],
+  "elapsed_seconds": 61,
+  "recorded_at": "2026-11-04T18:34:11+0800",
+  "recording_kind": "actual_run",
+  "video": "demo.mp4",
+  "gif": "demo.gif",
+  "poster": "poster.png",
+  "source_seconds": 64.5,
+  "gif_fast_segment_s": 53.0,
+  "gif_speedup": 4.25,
+  "gif_realtime_tail_s": 11.5,
+  "model": [
+    "qwen3.8-flash-next-gyro-gyro-s"
+  ]
+}

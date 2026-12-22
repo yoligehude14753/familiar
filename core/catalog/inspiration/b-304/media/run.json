@@ -1,0 +1,34 @@
+{
+  "catalog_id": "b-304",
+  "run_id": "insrun_b1b17c53f449",
+  "session_id": "ses_387d2926efd0",
+  "status": "needs_user",
+  "error": "产物已生成，尚未按 fixture.acceptance 验收",
+  "outputs": [
+    {
+      "artifact_id": "art_f3524edfd66d",
+      "title": "青禾官网改版：三条消息的三语气草稿（九稿逐稿核对）",
+      "kind": "markdown",
+      "created_at": 1793818607491,
+      "file": {
+        "name": "青禾官网改版-三条消息的三语气草稿-九稿逐稿核对.md",
+        "ext": "md",
+        "mime": "text/markdown",
+        "size": 19879,
+        "mtime": 1793818607246,
+        "url": "/v1/artifacts/art_f3524edfd66d/file",
+        "viewer": ""
+      }
+    }
+  ],
+  "elapsed_seconds": 426,
+  "recorded_at": "2026-11-05T02:57:08+0800",
+  "recording_kind": "actual_run",
+  "video": "demo.mp4",
+  "gif": "demo.gif",
+  "poster": "poster.png",
+  "source_seconds": 426.6,
+  "gif_fast_segment_s": 417.0,
+  "gif_speedup": 29.04,
+  "gif_realtime_tail_s": 9.6
+}

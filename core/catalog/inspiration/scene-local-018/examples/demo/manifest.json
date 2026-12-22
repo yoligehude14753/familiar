@@ -1,0 +1,26 @@
+{
+  "id": "scene-local-018",
+  "state": "blocked",
+  "fixture": null,
+  "version": null,
+  "task_version": null,
+  "source": null,
+  "permission": "unknown",
+  "authorized_input_files": [],
+  "expected_output": "各项结果汇总与阻塞说明",
+  "expected_checks": "../../references/acceptance.md",
+  "expected_checks_are_fixed_fixture_results": false,
+  "run_enabled": false,
+  "show_enabled": false,
+  "run_id": null,
+  "missing": [
+    "获授权、去标识且可固定版本的真实输入",
+    "与真实输入独立核对的期望结果及样本哈希",
+    "可提交并读回的Core共用执行入口",
+    "同版本真实 Familiar run及其连续录屏"
+  ],
+  "candidate_materials": {
+    "state": "unapproved_not_produced",
+    "description": "冻结记录的3个小基准各5例仅为候选，不作为fixture。"
+  }
+}

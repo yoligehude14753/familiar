@@ -1,0 +1,40 @@
+{
+  "input": {
+    "question": "用原话描述一个生活决策，提供可控变量、已知参数、单位、约束、目标和不确定条件。",
+    "source_per_condition": "用户消息位置或授权文件路径",
+    "confirmed_assumptions": [],
+    "decision_domain": "continuous | integer | finite_set",
+    "method_limits": "指定可用的数学知识范围"
+  },
+  "model": {
+    "variables": [
+      {
+        "symbol": "",
+        "meaning": "",
+        "unit": "",
+        "domain": "",
+        "source_or_assumption": ""
+      }
+    ],
+    "constraints": [
+      {
+        "expression": "",
+        "source": "",
+        "unit_check": ""
+      }
+    ],
+    "objective": {
+      "expression": "",
+      "direction": "maximize | minimize",
+      "unit": ""
+    }
+  },
+  "solution": {
+    "feasibility": "",
+    "derivation": [],
+    "candidate": {},
+    "substitution_checks": [],
+    "independent_check": "",
+    "limitations": []
+  }
+}

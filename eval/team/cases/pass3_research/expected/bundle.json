@@ -1,0 +1,138 @@
+{
+  "built_at": "2026-12-12T23:50:53+08:00",
+  "built_by": "mem_zhangsan",
+  "bundle_id": "bnd_c12bf5ab8c3562ef",
+  "bytes": 25422,
+  "excluded": [
+    {
+      "path": ".familiar/ITERATION.md",
+      "why": "ignored"
+    },
+    {
+      "path": "ITERATION.md",
+      "why": "ignored"
+    }
+  ],
+  "ledger_rows_sha": "9afc3dcee232a199ee879198b2670f820460d804d452e53aa153653b9a5d2c75",
+  "ledger_upto": "it_0003",
+  "mode": "full",
+  "objects": [
+    {
+      "bytes": 1503,
+      "path": ".familiar/checkpoints/it_0001.json",
+      "sha256": "9b5b941a8b6778dfbb7227a207b4b4609643890f97f5c7d5f800f9be2a0ad48d"
+    },
+    {
+      "bytes": 1494,
+      "path": ".familiar/checkpoints/it_0002.json",
+      "sha256": "390d3061234910b7eee83a1e3708385b8251551b739b9fcf56f30f3756e15257"
+    },
+    {
+      "bytes": 1500,
+      "path": ".familiar/checkpoints/it_0003.json",
+      "sha256": "a79407e2ac06ef3f347b145d5b3c158660df4573ae488d42071b49674c0a3da3"
+    },
+    {
+      "bytes": 4936,
+      "mode": "append",
+      "offset": 0,
+      "path": ".familiar/iterations.jsonl",
+      "sha256": "9afc3dcee232a199ee879198b2670f820460d804d452e53aa153653b9a5d2c75"
+    },
+    {
+      "bytes": 885,
+      "path": ".familiar/project.json",
+      "sha256": "4c469de7810e9105dd15799c10240d406a5a959420ee8f1747c9ddd09f8ad860"
+    },
+    {
+      "bytes": 569,
+      "path": ".familiar/reviews/it_0001/report.md",
+      "sha256": "093dbb5fc575a1528c11a0068b71bbdfabc49d6d1ac6147458c03f7e9c96a5ec"
+    },
+    {
+      "bytes": 555,
+      "path": ".familiar/reviews/it_0001/review.json",
+      "sha256": "eff00e3c7fb9adf99b1fb5c605308c12fa473b35737b71d67003ea7d28461672"
+    },
+    {
+      "bytes": 569,
+      "path": ".familiar/reviews/it_0002/report.md",
+      "sha256": "52be60e4566046d71cbfa82d43c63144166b42332fb3d1e10ede975c3ad11a70"
+    },
+    {
+      "bytes": 555,
+      "path": ".familiar/reviews/it_0002/review.json",
+      "sha256": "4cdd61776a3f0d4342508ad2ba2349e7daa92e586805e328645815a6a8f88c36"
+    },
+    {
+      "bytes": 569,
+      "path": ".familiar/reviews/it_0003/report.md",
+      "sha256": "928dec2ef28f8baad9782c956e3ac80fbe93ce0531fd0449db94c065a6b49ec8"
+    },
+    {
+      "bytes": 555,
+      "path": ".familiar/reviews/it_0003/review.json",
+      "sha256": "b2174f6217f8a1950129fb3bd00f0ef22d6360a183b89ba48ec5bfef3ed1a387"
+    },
+    {
+      "bytes": 583,
+      "path": ".familiar/sessions/index.json",
+      "sha256": "698a0d7cdf27eec3777ddfed113eeb00b2b3d75d57b7a36595685c31a628253f"
+    },
+    {
+      "bytes": 1696,
+      "path": ".familiar/sessions/sess_pass3_01.jsonl",
+      "sha256": "ea968214f53f2fced4f8e4201d4d52893d45891ec594153e41d7fd9626f5c2a4"
+    },
+    {
+      "bytes": 1664,
+      "path": ".familiar/sessions/sess_pass3_02.jsonl",
+      "sha256": "c590fa070ff51e17fd550abf5e1076533667fd3f8115271a46fd3f396afd9b64"
+    },
+    {
+      "bytes": 1699,
+      "path": ".familiar/sessions/sess_pass3_03.jsonl",
+      "sha256": "d5666b1510ab6b3183dc105fcbaf4d90dc656db56b82307745ed8e512bce67f5"
+    },
+    {
+      "bytes": 1504,
+      "path": "交付物/2026低空经济行研报告_v1.md",
+      "sha256": "e47201b603fa6862f0bc5e1de6009bc2cc736803947cef59c2e6a2b2eed73fc0"
+    },
+    {
+      "bytes": 1966,
+      "path": "交付物/2026低空经济行研报告_v2.md",
+      "sha256": "25054b3b1972d97d5a211574e3605ddd92e66dde7c3331c632f0d5e4421e64e8"
+    },
+    {
+      "bytes": 924,
+      "path": "交付物/数据来源与引用表.md",
+      "sha256": "6c32fbcddd2b35b3de995882d35385b6ddbc720b74020aa7113be59c16c41746"
+    },
+    {
+      "bytes": 697,
+      "path": "参考/行研写作规范.md",
+      "sha256": "977d12240a6fbe8a58003c4c5fa414a7943a1336c4d3302f6b0c7f81d455429b"
+    },
+    {
+      "bytes": 459,
+      "path": "底稿/政策汇编_2025_2026.md",
+      "sha256": "170f382eb0d2252832bac92400a4ff5ffac43165dcd852abeab9625c410b6ea5"
+    },
+    {
+      "bytes": 145,
+      "path": "底稿/竞品份额_2026.csv",
+      "sha256": "88826d7502495a4fb41e987ef9a3547ffabb7b1aac2a819c6a3174bddcbe2cec"
+    },
+    {
+      "bytes": 395,
+      "path": "底稿/规模测算_2026.csv",
+      "sha256": "919fbdec3516e7d1b4fdf6c848f6c147da0183bcf39adc3f2de0c3e9e92b574d"
+    }
+  ],
+  "private_sessions": [],
+  "project_id": "prj_pass3",
+  "schema": 1,
+  "signature": "",
+  "team_id": "tm_eval_pass"
+}

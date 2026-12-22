@@ -1,0 +1,238 @@
+#!/usr/bin/env python3
+"""查某天某航线的航班班表（班次、航司、计划起降时刻）。只读公开页面，不登录、不下单；只用标准库。
+
+用法：python3 -B -I flight query --from 北京 --to 三亚 --date 2026-11-21 [--depart-after 06:00] [--depart-before 12:00] [--out RESULT.json]
+退出码：0 查到；2 失败，stderr 一行 "flight-query: <类别>: 说明"，类别见 ERR_CLASSES。
+唯一来源：FlightStats 航线页（今天起约 3 天内有班表）。查不到就报错退出，不用别的来源凑数，不输出参考班次。
+没有价格、没有准点率：免密钥来源里拿不到，脚本不输出这两项，也不估算。
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import socket
+import sys
+import urllib.error
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+
+CN = timezone(timedelta(hours=8))
+UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
+ERR_CLASSES = ("bad_input", "network", "blocked", "parse", "no_flights", "out_of_window")
+WINDOW_BACK, WINDOW_AHEAD = 1, 2  # 主源班表窗口：今天往前 1 天、往后 2 天（2026-11-20 实测 11-22 有、11-23 没有）
+MAX_PAIRS = 4
+TIME_RE = re.compile(r"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$")
+
+# 机场：三字码 -> 中文名
+AIRPORTS = {
+    "PEK": "北京首都", "PKX": "北京大兴", "PVG": "上海浦东", "SHA": "上海虹桥",
+    "CAN": "广州白云", "SZX": "深圳宝安", "CTU": "成都双流", "TFU": "成都天府",
+    "CKG": "重庆江北", "XIY": "西安咸阳", "HGH": "杭州萧山", "NKG": "南京禄口",
+    "WUH": "武汉天河", "CSX": "长沙黄花", "KMG": "昆明长水", "XMN": "厦门高崎",
+    "TAO": "青岛胶东", "TSN": "天津滨海", "SHE": "沈阳桃仙", "DLC": "大连周水子",
+    "HRB": "哈尔滨太平", "CGO": "郑州新郑", "TYN": "太原武宿", "JNG": "济宁",
+    "TNA": "济南遥墙", "FOC": "福州长乐", "NNG": "南宁吴圩", "KWL": "桂林两江",
+    "SYX": "三亚凤凰", "HAK": "海口美兰", "URC": "乌鲁木齐地窝堡", "LHW": "兰州中川",
+    "HET": "呼和浩特白塔", "KHN": "南昌昌北", "HFE": "合肥新桥", "NGB": "宁波栎社",
+    "WNZ": "温州龙湾", "LJG": "丽江三义", "KWE": "贵阳龙洞堡", "LXA": "拉萨贡嘎",
+    "INC": "银川河东", "XNN": "西宁曹家堡", "ZUH": "珠海金湾", "SWA": "揭阳潮汕",
+    "HKG": "香港", "MFM": "澳门", "TPE": "台北桃园", "NRT": "东京成田",
+    "HND": "东京羽田", "ICN": "首尔仁川", "SIN": "新加坡", "BKK": "曼谷素万那普",
+}
+# 城市 -> 机场（同城多机场都查）
+CITIES = {
+    "北京": ["PEK", "PKX"], "上海": ["PVG", "SHA"], "广州": ["CAN"], "深圳": ["SZX"], "成都": ["TFU", "CTU"], "重庆": ["CKG"],
+    "西安": ["XIY"], "杭州": ["HGH"], "南京": ["NKG"], "武汉": ["WUH"], "长沙": ["CSX"], "昆明": ["KMG"], "厦门": ["XMN"],
+    "青岛": ["TAO"], "天津": ["TSN"], "沈阳": ["SHE"], "大连": ["DLC"], "哈尔滨": ["HRB"], "郑州": ["CGO"], "太原": ["TYN"],
+    "济南": ["TNA"], "福州": ["FOC"], "南宁": ["NNG"], "桂林": ["KWL"], "三亚": ["SYX"], "海口": ["HAK"], "乌鲁木齐": ["URC"],
+    "兰州": ["LHW"], "呼和浩特": ["HET"], "南昌": ["KHN"], "合肥": ["HFE"], "宁波": ["NGB"], "温州": ["WNZ"], "丽江": ["LJG"],
+    "贵阳": ["KWE"], "拉萨": ["LXA"], "银川": ["INC"], "西宁": ["XNN"], "珠海": ["ZUH"], "揭阳": ["SWA"], "汕头": ["SWA"],
+    "香港": ["HKG"], "澳门": ["MFM"], "台北": ["TPE"], "东京": ["HND", "NRT"], "首尔": ["ICN"], "新加坡": ["SIN"], "曼谷": ["BKK"],
+}
+AIRLINES = {"CA": "国航", "MU": "东航", "CZ": "南航", "HU": "海航", "3U": "川航", "MF": "厦航", "ZH": "深航", "SC": "山航", "9C": "春秋",
+            "HO": "吉祥", "JD": "首都航空", "PN": "西部航空", "GS": "天津航空", "FM": "上航", "8L": "祥鹏", "KN": "联航", "NS": "河北航空",
+            "EU": "成都航空", "GJ": "长龙", "TV": "西藏航空", "BK": "奥凯", "DR": "瑞丽航空", "G5": "华夏航空", "QW": "青岛航空"}
+
+
+class QueryError(Exception):
+    def __init__(self, klass: str, msg: str):
+        assert klass in ERR_CLASSES
+        super().__init__(msg)
+        self.klass = klass
+
+
+def fetch(url: str, timeout: float) -> str:
+    """GET 一个公开页面。HTTP 403/429/432 等归 blocked，连不上 / 超时归 network。走环境里的 HTTP(S)_PROXY（urllib 默认）。"""
+    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept-Language": "en,zh-CN;q=0.8"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return resp.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError as exc:
+        if exc.code in (401, 403, 405, 407, 418, 429, 432, 451):
+            raise QueryError("blocked", f"{url.split('/')[2]} 拒绝访问（HTTP {exc.code}）") from exc
+        raise QueryError("network", f"{url.split('/')[2]} 返回 HTTP {exc.code}") from exc
+    except (urllib.error.URLError, socket.timeout, TimeoutError, ConnectionError, OSError) as exc:
+        raise QueryError("network", f"连不上 {url.split('/')[2]}（{exc.__class__.__name__}）") from exc
+
+
+def resolve(place: str) -> list[str]:
+    p = place.strip()
+    if re.fullmatch(r"[A-Za-z]{3}", p):
+        return [p.upper()]
+    if p in CITIES:
+        return list(CITIES[p])
+    for code, name in AIRPORTS.items():  # 中文机场名，如「大兴」「虹桥」
+        if len(p) >= 2 and p in name:
+            return [code]
+    raise QueryError("bad_input", f"不认识「{place}」，请改用城市名（如北京）或机场三字码（如 PEK）")
+
+
+def airline_label(code: str, english: str = "") -> str:
+    return AIRLINES.get(code, english or code)
+
+
+def _next_data(html: str) -> dict:
+    i = html.find("__NEXT_DATA__ = ")
+    if i < 0:
+        raise QueryError("parse", "FlightStats 页面里没有班表数据（页面改版或被拦成了验证页）")
+    try:
+        return json.JSONDecoder().raw_decode(html[i + len("__NEXT_DATA__ = "):])[0]
+    except ValueError as exc:
+        raise QueryError("parse", "FlightStats 班表数据无法解析") from exc
+
+
+def parse_flightstats(html: str, origin: str, dest: str, day: str) -> list[dict]:
+    """把页面里的航班列表整理成「执飞航班 + 共享码」。时刻是机场当地时间。"""
+    try:
+        rows = _next_data(html)["props"]["initialState"]["flightTracker"]["route"]["flights"]
+    except (KeyError, TypeError) as exc:
+        raise QueryError("parse", "FlightStats 班表结构变了，找不到航班列表") from exc
+    main, shared = [], []
+    for r in rows:
+        try:
+            carrier = r["carrier"]
+            dep, arr = r["departureTime"]["time24"], r["arrivalTime"]["time24"]
+            item = {"flight": f"{carrier['fs']}{carrier['flightNumber']}", "airline_code": carrier["fs"],
+                    "airline": airline_label(carrier["fs"], carrier.get("name", "")), "origin": origin, "destination": dest,
+                    "date": day, "depart": dep, "arrive": arr, "arrive_next_day": arr < dep, "codeshares": []}
+        except (KeyError, TypeError):
+            continue
+        (shared if r.get("operatedBy") else main).append((item, r.get("operatedBy") or ""))
+    out = [m for m, _ in main]
+    for item, note in shared:
+        same = [m for m in out if m["depart"] == item["depart"] and m["arrive"] == item["arrive"]]
+        host = next((m for m in same if note.rstrip().endswith(m["flight"][2:])), None) or (same[0] if len(same) == 1 else None)
+        if host:
+            host["codeshares"].append(item["flight"])
+        else:  # 找不到执飞方：保留为单独一条并标明
+            item["codeshare_note"] = note
+            out.append(item)
+    return sorted(out, key=lambda x: x["depart"])
+
+
+def flightstats(origin: str, dest: str, day: str, timeout: float) -> list[dict]:
+    y, m, d = day.split("-")
+    url = f"https://www.flightstats.com/v2/flight-tracker/route/{origin}/{dest}/?year={int(y)}&month={int(m)}&date={int(d)}"
+    last = None
+    for _ in range(2):  # 只重试网络类错误一次
+        try:
+            return parse_flightstats(fetch(url, timeout), origin, dest, day)
+        except QueryError as exc:
+            if exc.klass != "network":
+                raise
+            last = exc
+    raise last
+
+
+def in_window(day: date, today: date) -> bool:
+    return today - timedelta(days=WINDOW_BACK) <= day <= today + timedelta(days=WINDOW_AHEAD)
+
+
+def one_pair(origin: str, dest: str, day: str, today: date, timeout: float) -> list[dict]:
+    d = date.fromisoformat(day)
+    if not in_window(d, today):
+        raise QueryError("out_of_window", f"{day} 超出能查到的班表范围（今天起约 3 天），查不到，请以购票 App 为准")
+    return flightstats(origin, dest, day, timeout)
+
+
+def apply_window(flights: list[dict], after: str | None, before: str | None) -> list[dict]:
+    return [f for f in flights if (not after or f["depart"] >= after) and (not before or f["depart"] <= before)]
+
+
+def query(args, today: date | None = None) -> dict:
+    today = today or datetime.now(CN).date()
+    try:
+        day = date.fromisoformat(args.date)
+    except ValueError as exc:
+        raise QueryError("bad_input", "日期要写成 YYYY-MM-DD") from exc
+    if day < today - timedelta(days=WINDOW_BACK):
+        raise QueryError("bad_input", "这个日期已经过去了")
+    for v in (args.depart_after, args.depart_before):
+        if v and not TIME_RE.match(v):
+            raise QueryError("bad_input", "时段要写成 HH:MM")
+    origins, dests = resolve(args.origin), resolve(args.destination)
+    if set(origins) & set(dests):
+        raise QueryError("bad_input", "出发地和目的地不能相同")
+    pairs = [(o, d) for o in origins for d in dests][:MAX_PAIRS]
+    with ThreadPoolExecutor(max_workers=len(pairs)) as pool:
+        futs = [(p, pool.submit(one_pair, p[0], p[1], args.date, today, args.timeout)) for p in pairs]
+        flights, errs = [], []
+        for p, fut in futs:
+            try:
+                flights += fut.result()
+            except QueryError as exc:
+                errs.append((p, exc))
+    if errs and not flights:
+        raise errs[0][1]  # 查不到就如实报错，不拿别的来源凑数
+    flights = apply_window(sorted(flights, key=lambda f: (f["depart"], f["flight"])), args.depart_after, args.depart_before)
+    if not flights:
+        raise QueryError("no_flights", "这条航线这一天没有查到直飞班次（可能不直飞，或时段内没有），请以购票 App 为准")
+    limits = ["不含价格和准点率：公开来源里拿不到，价格以购票 App 为准。", "只有直飞班次，中转方案要分段各查一次。"]
+    skipped = [f"{p[0]}-{p[1]} 这次没查到（{e}），上面不含它的班次" for p, e in errs]
+    return {"status": "ok", "queried_at": datetime.now(CN).isoformat(timespec="seconds"), "date": args.date, "source": "flightstats",
+            "route": f"{args.origin}→{args.destination}", "airports": {"origin": origins, "destination": dests},
+            "flights": flights, "limits": limits, **({"skipped_pairs": skipped} if skipped else {})}
+
+
+def summary(res: dict, limit: int = 3000) -> str:
+    name = lambda c: AIRPORTS.get(c, c)
+    lines = [f"{res['route']} {res['date']} 共 {len(res['flights'])} 班（来源 FlightStats，查询时间 {res['queried_at']}，时刻为机场当地时间）"]
+    for f in res["flights"]:
+        arr = f"{f['arrive']}{'(+1)' if f['arrive_next_day'] else ''}"
+        extra = f" 共享 {','.join(f['codeshares'])}" if f.get("codeshares") else ""
+        lines.append(f"{f['flight']} {f['airline']} {f['depart']}→{arr} {name(f['origin'])}→{name(f['destination'])}{extra}")
+    lines += res["limits"] + res.get("skipped_pairs", [])
+    out = "\n".join(lines)
+    return out if len(out.encode()) <= limit else out.encode()[:limit].decode("utf-8", "ignore") + "\n…（已截断，全量见 --out 文件）"
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    sub = ap.add_subparsers(dest="mode", required=True)
+    q = sub.add_parser("query", help="查某天某航线的航班")
+    q.add_argument("--from", dest="origin", required=True)
+    q.add_argument("--to", dest="destination", required=True)
+    q.add_argument("--date", required=True, help="YYYY-MM-DD，北京时间的日期")
+    q.add_argument("--depart-after")
+    q.add_argument("--depart-before")
+    q.add_argument("--timeout", type=float, default=12.0, help="每个请求的超时秒数")
+    q.add_argument("--out", type=Path)
+    args = ap.parse_args(argv)
+    try:
+        res = query(args)
+    except QueryError as exc:
+        tail = "" if exc.klass == "bad_input" or "请以购票 App 为准" in str(exc) else "。查不到，请以购票 App 为准"
+        print(f"flight-query: {exc.klass}: {exc}{tail}", file=sys.stderr)
+        return 2
+    if args.out:
+        args.out.write_text(json.dumps(res, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps({"status": "ok", "flights": len(res["flights"]), "source": res["source"]}, ensure_ascii=False))
+    print(summary(res))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

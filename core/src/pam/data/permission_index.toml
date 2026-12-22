@@ -1,0 +1,43 @@
+# 权限页底部的「其他权限」入口（M67，permissions.index 的数据）：用户能改、但不在 设置 › 权限 页上的几处。
+# 来源是权限登记表（permission_registry.toml）里 user_where 指向别的设置页的那些项；registry 列出这一组对应的登记项，
+# core/tests/test_settings_permissions.py 逐项核对它们都在登记表里、都有用户能改的入口。
+# id        稳定的英文标识
+# title_key 端上文案的键（Core 不出中文；每行标题沿用被跳转页面现有的名称）
+# where     端上的页面标识，必须在 proto/permission_wheres.json 的名单里（web 路由 / Android 导航目的地共用一套名字）
+# registry  对应的登记项 id
+# module    （可选）这个功能的模块关着时这一组不出现
+# count     （可选）「现在有几条」的算法名，见 pam/base/permission_index.py COUNTS；没有 = 一次简单查询算不出来，不带 count
+
+[[group]]
+id = "bg_paid"
+title_key = "perm_index.bg_paid"
+where = "model"
+registry = ["admission.bg_paid", "admission.cloud_cap"]
+
+[[group]]
+id = "features"
+title_key = "perm_index.features"
+where = "settings"
+registry = ["switch.module", "switch.assistant_toggle", "switch.features"]
+
+[[group]]
+id = "proactive"
+title_key = "perm_index.proactive"
+where = "proactive"
+registry = ["switch.proactive_dont"]
+module = "proactive"
+
+[[group]]
+id = "devices"
+title_key = "perm_index.devices"
+where = "devices"
+registry = ["device.login", "device.network_mode"]
+count = "devices"
+
+[[group]]
+id = "share"
+title_key = "perm_index.share"
+where = "share"
+registry = ["share.limits"]
+module = "compute_share"
+count = "shares"

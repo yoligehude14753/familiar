@@ -1,0 +1,139 @@
+{
+ "schema_version": 1,
+ "entry": {
+  "id": "b-037",
+  "version": "1.0.0",
+  "name": "3D打印建模师",
+  "summary": "按尺寸与制造约束生成可编辑参数模型并核对打印几何",
+  "market_category": "多模态",
+  "tags": [
+   "3D打印",
+   "参数化建模",
+   "几何检查"
+  ],
+  "icon": "box",
+  "skill_ref": "inspiration_b_037",
+  "source": [
+   {
+    "url": "references/provenance.json",
+    "license": "用户授权内部与公开demo使用 (2026-11-04); 自写参数模型、实测与切片脚本，虚构请求与草图，草图字形取自 Noto Sans CJK SC 子集 (SIL OFL 1.1)"
+   },
+   {
+    "url": "https://github.com/bambulab/BambuStudio",
+    "license": "AGPL-3.0; 本机安装的 BambuStudio 经命令行切片并使用其自带 BBL 配置，未随包分发"
+   },
+   {
+    "url": "https://github.com/mikedh/trimesh",
+    "license": "MIT; trimesh 4.5.3 运行时由 uv 安装，未随包分发"
+   }
+  ],
+  "publish_state": "published"
+ },
+ "prerequisites": [
+  {
+   "id": "dimensions",
+   "type": "material",
+   "required": true,
+   "description": "零件用途、尺寸及结构约束",
+   "accepts": [
+    ".md",
+    ".txt",
+    ".png",
+    ".jpg"
+   ],
+   "setup": "提供实测尺寸、允许公差和结构要求"
+  },
+  {
+   "id": "print_conditions",
+   "type": "material",
+   "required": true,
+   "description": "打印机、材料、喷嘴及装配条件",
+   "accepts": [
+    ".md",
+    ".json",
+    ".txt"
+   ],
+   "setup": "说明目标打印工艺与承载需求"
+  },
+  {
+   "id": "cad_runtime",
+   "type": "runtime",
+   "required": true,
+   "description": "uv 临时环境运行 numpy 2.1.3 与 trimesh 4.5.3，执行 scripts/headphone_hook.py 与 measure_hook.py",
+   "command": "uv",
+   "setup": "uv run --no-project --with numpy==2.1.3 --with trimesh==4.5.3 python -I scripts/slice_hook.py --out-dir <输出目录>"
+  },
+  {
+   "id": "slicer_runtime",
+   "type": "runtime",
+   "required": true,
+   "description": "BambuStudio 命令行切片器及其自带 BBL 系统预设",
+   "command": "/Applications/BambuStudio.app/Contents/MacOS/BambuStudio",
+   "setup": "安装 BambuStudio 02.07 或兼容版本，切片器只在本机运行，不连接打印机"
+  }
+ ],
+ "fixture": {
+  "id": "b-037-desk-headphone-hook",
+  "version": "1.0.0",
+  "prompt": "按 fixtures/request.md 与 reference-sketch.png 的实测尺寸，为 25mm 桌板生成桌边耳机挂钩参数模型，并按 fixtures/print-conditions.json 用拓竹 A1 0.4 喷嘴、PETG、纹理 PEI 板切片，交付 STL、3MF 切片工程和尺寸记录。",
+  "files": [
+   {
+    "path": "fixtures/request.md",
+    "prerequisite_id": "dimensions",
+    "source": "sc-printable-part/materials/request.md (self-made, fictional person and measurements)",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)",
+    "public": true
+   },
+   {
+    "path": "fixtures/reference-sketch.png",
+    "prerequisite_id": "dimensions",
+    "source": "sc-printable-part/materials/reference-sketch.png (self-made matplotlib sketch, Noto Sans CJK OFL glyphs)",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)",
+    "public": true
+   },
+   {
+    "path": "fixtures/print-conditions.json",
+    "prerequisite_id": "print_conditions",
+    "source": "structured restatement of fixtures/request.md printer and material section, written 2026-11-04",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)",
+    "public": true
+   }
+  ],
+  "expected": [
+   "夹口内宽 24.6mm，由 25 + (-0.4) 独立算出，网格射线实测误差不超过 0.05mm",
+   "钩子内宽 32mm（头梁厚 28 + 4 余量），桌板下沿以下深度 38mm 不超过 40mm，桌面上臂长 35mm 小于 60mm",
+   "STL 闭合且法向一致，体积为正，包围盒约 75.4 x 66.8 x 30mm",
+   "BambuStudio 以 Bambu Lab A1 0.4 nozzle、0.20mm Strength @BBL A1、Bambu PETG Basic @BBL A1、Textured PEI Plate 切片退出码 0，无支撑，最大高度 30mm"
+  ],
+  "acceptance": "从导出的 STL 读回实测关键尺寸并与请求逐项比对，切片器真实退出码为 0 且 3MF 内嵌 G-code 的打印机、材料、热床与支撑设置与请求一致。未实物打印，不验收松紧、承载与耐久。",
+  "restrictions": [
+   "只覆盖桌边耳机挂钩这一种零件",
+   "切片结果不代表已打印或已提交设备",
+   "夹紧余量为经验值，未试打"
+  ],
+  "estimated_seconds": 60,
+  "cost_note": "本机 CPU 运行，约数秒建模加数秒切片，无网络、无GPU、无打印机写入。"
+ },
+ "media": {
+  "gif": "media/demo.gif",
+  "poster": "media/poster.png",
+  "icon": "media/icon.gif",
+  "source_video": "media/demo.mp4",
+  "run_id": "insrun_140ab3c0c6f6",
+  "recorded_at": "2026-11-05T02:36:08+08:00",
+  "recording_kind": "actual_run",
+  "public": true
+ },
+ "evidence": {
+  "run_id": "insrun_140ab3c0c6f6",
+  "verified": true,
+  "license_verified": true,
+  "acceptance_result": "通过：独立复核 agent 原样运行包内 slice_hook.py。用包内 measure_hook.py 对导出的 hook_t25.stl 重新射线实测，夹口内宽 24.6mm（25 加 -0.4），钩子内宽 32.0mm，桌板下沿以下 38.0mm，桌面上臂 35.0mm，上下壁厚 4.2mm，网格闭合、法向一致、体积 21309.7mm3，包围盒 75.4 x 66.8 x 30mm。BambuStudio result.json 返回码 0，3MF 内嵌 G-code 读回 Bambu Lab A1 0.4 nozzle、0.20mm Strength @BBL A1、Bambu PETG Basic @BBL A1、Textured PEI Plate、enable_support=0、max_z_height 30.00。未实物打印，松紧、承载与耐久不在验收内。",
+  "run_record": "media/run.json",
+  "verified_at": "2026-11-05T03:05:12+08:00",
+  "model": [
+   "qwen3.8-flash-next-gyro-gyro-s"
+  ],
+  "execution": "隔离 Familiar Core（本分支源码，模型 qwen3.8-flash-next-gyro-gyro-s 经 heyi Qwen 直连隧道），inspiration.demo.run → agent 回合 → inspiration.demo.verify"
+ }
+}

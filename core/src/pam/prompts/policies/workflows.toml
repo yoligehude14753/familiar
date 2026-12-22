@@ -1,0 +1,14 @@
+# 工作流（workflows 模块）参数（负责：claude/mod-workflows）。说明见 docs/design/collab.md §4。
+# 代码读法：pam.design.policy("workflows").get("max_agents", 10)。运行时覆盖：~/.pam/design/policies/workflows.toml 只写要改的键。
+
+# 单次运行最多派多少个 agent（agent() 调用总数，续跑命中缓存的也算）；超了 agent() 抛错
+max_agents = 10
+# 同时在跑的 agent 最多几个：policies/runs.toml [runs] workflow_agents
+# 一次运行真正在跑的时间最长多少秒，超时停止并记失败（所有在跑的步骤都在排队 / 等确认时不算，pam.run_clock）
+max_runtime_s = 3600.0
+# 脚本最长多少字符（模型写的脚本超长多半是把数据塞进去了）
+max_script_chars = 20000
+# 一个 agent() 的结果交给脚本前最多保留多少字
+result_max_chars = 20000
+# 完成通知里结果摘要最多多少字
+notice_max_chars = 2000

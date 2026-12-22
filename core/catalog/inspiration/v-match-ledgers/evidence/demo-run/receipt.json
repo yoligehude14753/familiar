@@ -1,0 +1,20 @@
+{
+ "catalog_id": "v-match-ledgers",
+ "run_id": "insrun_0726b8fae36c",
+ "session_id": "ses_0995c62930a5",
+ "status": "succeeded",
+ "error": null,
+ "outputs": [
+  "reconciliation",
+  "matches"
+ ],
+ "acceptance_exit": 0,
+ "acceptance": "n.json\n✓ Field 'unallocated_income' present in reconciliation.json\n✓ Field 'allocation_conservation' present in reconciliation.json\n✓ Field 'invoice_conservation' present in reconciliation.json\n✓ Field 'allocations' present in reconciliation.json\n✓ Field 'outstanding' present in reconciliation.json\n✓ Invoice total is 64800.00 (got 64800.00)\n✓ Bank income is 29073.21 (got 29073.21)\n✓ Allocated amount is 24700.00 (got 24700.00)\n✓ Unallocated income is 4373.21 (got 4373.21)\n✓ Allocation conservation: allocated + unallocated = bank_income\n✓ Invoice conservation: allocated + outstanding = invoice_total\n✓ Recalculated bank conservation: 24700.00 + 4373.21 = 29073.21 (expected 29073.21)\n✓ Recalculated invoice conservation: 24700.00 + 40100.00 = 64800.00 (expected 64800.00)\n✓ Allocated does not exceed bank income: 24700.00 <= 29073.21\n✓ 4 matched allocations (got 4)\n✓ 1 partial allocation (got 1)\n✓ 1 pending_review allocation (got 1)\n✓ 2 unmatched allocations (got 2)\n✓ Pending review has zero allocation (got 0.00)\n✓ Pending review includes difference field\n✓ Pending review difference is 30.00 (got 30.00)\n✓ Partial payment is for TEST-2026-005 (got TEST-2026-005)\n✓ Partial payment allocated 9000.00 (got 9000.00)\n✓ Remaining balance is 6000.00 (got 6000.00)\n✓ Allocation has bank_row reference\n✓ matches.csv contains 8 rows\n✓ matches.csv row count matches allocations count\n✓ matches.csv has required columns\n\n============================================================\n✓ ALL CHECKS PASSED",
+ "seconds": 53,
+ "core_data_dir": "/tmp/pam-insp-v-match-ledgers",
+ "model": "claude-opus-5.5",
+ "media": {
+  "duration_s": 56.0,
+  "gif_speed": 1.4
+ }
+}

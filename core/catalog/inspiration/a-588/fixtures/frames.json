@@ -1,0 +1,28 @@
+{
+  "frames": [
+    "frames/f00.png",
+    "frames/f01.png",
+    "frames/f02.png",
+    "frames/f03.png",
+    "frames/f04.png",
+    "frames/f05.png",
+    "frames/f06.png",
+    "frames/f07.png",
+    "frames/f08.png",
+    "frames/f09.png",
+    "frames/f10.png",
+    "frames/f11.png",
+    "frames/f12.png",
+    "frames/f13.png",
+    "frames/f14.png",
+    "frames/f15.png",
+    "frames/f16.png",
+    "frames/f17.png",
+    "frames/f18.png",
+    "frames/f19.png"
+  ],
+  "size": 128,
+  "max_bytes": 204800,
+  "fps": 8,
+  "source": "cl-gif-sticker/output/goodnight-480.gif frames 0-19"
+}

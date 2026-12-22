@@ -1,0 +1,11 @@
+# U02 配置与开关 → pam/conf/（core_env 不搬：客户端按文件路径执行；modules 包不动）。键 = 旧模块（相对 pam），值 = 新模块。
+[map]
+client_config = "conf.client_config"
+config = "conf.config"
+config_check = "conf.config_check"
+config_table = "conf.config_table"
+deploy_config = "conf.deploy_config"
+hotcfg = "conf.hotcfg"
+module_switch = "conf.module_switch"
+familiar_env = "conf.familiar_env"
+switches = "conf.switches"

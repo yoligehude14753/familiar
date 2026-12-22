@@ -1,0 +1,12 @@
+# 群聊参数（可选模块 groups，docs/design/collab.md §3.4）。代码读法：pam.design.policy("groups").get("fanout_max", 4)。
+# 运行时覆盖：~/.pam/design/policies/groups.toml 只写要改的键。
+
+# 没 @ 时成员多于这个数，只交给最近发过言的 Bot 和主 Bot
+fanout_max = 4
+# 「最近发过言」看最近几条 Bot 发言
+recent_speakers = 3
+# 投给 Bot 的群里最近几条记录（含这条新消息）
+history_n = 20
+# 同一条用户消息每个 Bot 最多在群里发几条
+max_posts_per_turn = 2
+# hop 上限（Bot 之间 @ 的接力层数）用 policies/comm.toml 的 max_hop（comm.deliver 判），这里不另设

@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "note": "别名表：旧品牌在昵称/谐音里留下的联想（不是三种 ASCII 写法，正则抓不到）。每条必须写 reason。命中按 ops/ci/brand_binary_baseline.json 的 alias 段「只减不增」。",
+  "aliases": [
+    {
+      "text": "小噗",
+      "reason": "昵称候选表里的旧品牌联想品种，用户可见"
+    }
+  ]
+}

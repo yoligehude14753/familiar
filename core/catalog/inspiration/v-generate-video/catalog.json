@@ -1,0 +1,115 @@
+{
+ "schema_version": 1,
+ "entry": {
+  "id": "v-generate-video",
+  "version": "1.0.0",
+  "name": "AI视频镜头工坊",
+  "summary": "生成的视频镜头与任务结果",
+  "market_category": "多模态",
+  "tags": [
+   "AI视频生成",
+   "首帧图生视频",
+   "镜头"
+  ],
+  "icon": "film",
+  "skill_ref": "inspiration_v_generate_video",
+  "source": [
+   {
+    "url": "https://api.skillhub.cn/beatra-ai/beatra",
+    "license": "unknown"
+   },
+   {
+    "url": "https://runwayml.com",
+    "license": "unknown"
+   },
+   {
+    "url": "https://api.skillhub.cn/beatra-ai/beatra-ai-video-studio",
+    "license": "unknown"
+   },
+   {
+    "url": "https://api.skillhub.cn/user_87b8e34f/minimax-h3-ai-video",
+    "license": "unknown"
+   },
+   {
+    "url": "https://api.skillhub.cn/user_cb5e2841/openclaw-v3",
+    "license": "unknown"
+   },
+   {
+    "url": "https://api.skillhub.cn/user_9c63fdb4/video-generation",
+    "license": "unknown"
+   },
+   {
+    "url": "https://api.skillhub.cn/user_87b8e34f/first-last-frame-video",
+    "license": "unknown"
+   },
+   {
+    "url": "https://api.skillhub.cn/user_87b8e34f/ai-short-drama-shot-maker",
+    "license": "unknown"
+   },
+   {
+    "url": "references/historical-sources.json",
+    "license": "unknown"
+   }
+  ],
+  "publish_state": "showcase"
+ },
+ "prerequisites": [
+  {
+   "id": "shot_request",
+   "type": "material",
+   "required": true,
+   "description": "镜头描述、动作、镜头运动、光线和结束状态",
+   "accepts": [
+    ".json",
+    ".md",
+    ".txt"
+   ],
+   "setup": "明确主体动作、单一镜头运动、光线、结束状态和禁止项"
+  },
+  {
+   "id": "first_frame",
+   "type": "material",
+   "required": true,
+   "description": "经授权的首帧参考图",
+   "accepts": [
+    ".png",
+    ".jpg",
+    ".jpeg",
+    ".webp"
+   ],
+   "setup": "将授权图片放入本次任务材料目录并在请求中引用"
+  },
+  {
+   "id": "h3_i2va_runtime",
+   "type": "runtime",
+   "required": true,
+   "description": "已配置且获准使用的 H3 FL2VA I2VA GPU 执行环境",
+   "setup": "由运行环境负责人确认模型版本、GPU 调度、参数范围和调用方式"
+  },
+  {
+   "id": "ffprobe",
+   "type": "runtime",
+   "required": true,
+   "description": "用于读取实际视频流信息的 ffprobe",
+   "command": "ffprobe",
+   "setup": "在本机任务环境中配置 ffprobe，读取实际导出文件"
+  }
+ ],
+ "fixture": null,
+ "media": {
+  "gif": "media/demo.gif",
+  "poster": "media/poster.png",
+  "icon": "media/icon.gif",
+  "source_video": "media/demo.mp4",
+  "run_id": null,
+  "recorded_at": "2026-11-01T12:27:46+00:00",
+  "recording_kind": "illustrative",
+  "public": true
+ },
+ "evidence": {
+  "run_id": null,
+  "verified": false,
+  "license_verified": false,
+  "acceptance_result": "已检查历史 cx-video-gen-clip 的 H3 FL2VA I2VA 请求与验收记录。本包没有接入生成运行时，没有调用 GPU，也没有在 Familiar 中执行或验收。历史素材、输出和 GIF 未复制，来源许可未核实。"
+ }
+}

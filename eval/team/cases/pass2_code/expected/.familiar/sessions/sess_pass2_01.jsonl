@@ -1,0 +1,7 @@
+{"t": "meta", "session_id": "sess_pass2_01", "title": "时间归一初版", "kind": "main", "started_at": "2026-12-12T09:05:00+08:00", "ended_at": "2026-12-12T09:44:00+08:00", "visibility": "team", "owner": "mem_zhangsan", "model": {"id": "m_default", "profile": "default"}, "iteration": "it_0001"}
+{"t": "msg", "seq": 1, "role": "user", "at": "2026-12-12T09:05:00+08:00", "text": "写个时间戳归一模块，把带偏移的 ISO8601 统一成 UTC，先配基础单测"}
+{"t": "tool", "seq": 2, "name": "file.write", "args": {"path": "src/normalize.py"}, "result_digest": "sha256:a1b2c3d4e5f60718", "ok": true, "at": "2026-12-12T09:26:00+08:00"}
+{"t": "tool", "seq": 3, "name": "file.write", "args": {"path": "tests/test_normalize.py"}, "result_digest": "sha256:b2c3d4e5f6071829", "ok": true, "at": "2026-12-12T09:35:00+08:00"}
+{"t": "tool", "seq": 4, "name": "exec.run", "args": {"cmd": "pytest -q tests/test_normalize.py"}, "result_digest": "sha256:c3d4e5f60718293a", "ok": true, "at": "2026-12-12T09:41:00+08:00"}
+{"t": "msg", "seq": 5, "role": "assistant", "at": "2026-12-12T09:43:00+08:00", "text": "初版完成，基础用例全绿。"}
+{"t": "end", "reason": "turn_done", "tokens": {"in": 8800, "out": 2200}}

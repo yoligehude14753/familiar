@@ -1,0 +1,221 @@
+{
+ "note": "人工逐行对照 fixtures/ 原 PDF（pdftotext -layout 页文本）写成；只保留 brief.md 列出的12项；2025 第1页异常汇总与明细重复，按明细页登记；2023 血压一格 132/84 由人拆成两行。",
+ "method_default": "报告未注明方法（用户确认按同一方法比较）",
+ "alias_basis": "brief.md 列出的12项与各报告印刷名称的对应，由复核人逐项对照原文确认",
+ "aliases": {
+  "体重指数 BMI": "BMI",
+  "体重指数": "BMI",
+  "空腹血糖 GLU": "空腹血糖",
+  "Glucose, fasting": "空腹血糖",
+  "总胆固醇 TC": "总胆固醇",
+  "Cholesterol, total": "总胆固醇",
+  "甘油三酯 TG": "甘油三酯",
+  "Triglycerides": "甘油三酯",
+  "低密度脂蛋白胆固醇 LDL-C": "LDL-C",
+  "低密度脂蛋白胆固醇": "LDL-C",
+  "LDL Cholesterol": "LDL-C",
+  "高密度脂蛋白胆固醇 HDL-C": "HDL-C",
+  "高密度脂蛋白胆固醇": "HDL-C",
+  "HDL Cholesterol": "HDL-C",
+  "尿酸 UA": "尿酸",
+  "Uric Acid": "尿酸",
+  "谷丙转氨酶 ALT": "ALT",
+  "谷丙转氨酶": "ALT",
+  "ALT (SGPT)": "ALT",
+  "谷草转氨酶 AST": "AST",
+  "谷草转氨酶": "AST",
+  "AST (SGOT)": "AST",
+  "肌酐 Cr": "肌酐",
+  "Creatinine": "肌酐",
+  "收缩压 SBP": "收缩压",
+  "舒张压 DBP": "舒张压"
+ },
+ "reports": [
+  {
+   "source": "fixtures/report-2022-kangtai.pdf",
+   "kind": "pdf",
+   "report_id": "kt2022",
+   "date": "2022-04-16",
+   "keep": [
+    {
+     "loc": "page 1, line 14"
+    },
+    {
+     "loc": "page 1, line 15"
+    },
+    {
+     "loc": "page 1, line 16"
+    },
+    {
+     "loc": "page 2, line 8"
+    },
+    {
+     "loc": "page 2, line 9"
+    },
+    {
+     "loc": "page 2, line 10"
+    },
+    {
+     "loc": "page 2, line 11"
+    },
+    {
+     "loc": "page 2, line 12"
+    },
+    {
+     "loc": "page 2, line 13"
+    },
+    {
+     "loc": "page 2, line 14"
+    },
+    {
+     "loc": "page 2, line 15"
+    },
+    {
+     "loc": "page 2, line 16"
+    }
+   ]
+  },
+  {
+   "source": "fixtures/report-2023-harbour.pdf",
+   "kind": "pdf",
+   "report_id": "hm2023",
+   "date": "2023-05-20",
+   "keep": [
+    {
+     "loc": "page 1, line 12",
+     "manual": true,
+     "metric": "收缩压",
+     "value": "132",
+     "unit": "mmHg",
+     "reference": "<140"
+    },
+    {
+     "loc": "page 1, line 12",
+     "manual": true,
+     "metric": "舒张压",
+     "value": "84",
+     "unit": "mmHg",
+     "reference": "<90",
+     "reference_in_raw": false,
+     "review_note": "原文 <140/90 拆为收缩压 <140、舒张压 <90"
+    },
+    {
+     "loc": "page 1, line 13"
+    },
+    {
+     "loc": "page 1, line 20"
+    },
+    {
+     "loc": "page 1, line 21"
+    },
+    {
+     "loc": "page 1, line 22"
+    },
+    {
+     "loc": "page 1, line 23"
+    },
+    {
+     "loc": "page 2, line 8"
+    },
+    {
+     "loc": "page 2, line 9"
+    },
+    {
+     "loc": "page 2, line 10"
+    },
+    {
+     "loc": "page 2, line 11"
+    },
+    {
+     "loc": "page 2, line 12"
+    }
+   ]
+  },
+  {
+   "source": "fixtures/report-2024-anhe.pdf",
+   "kind": "pdf",
+   "report_id": "ah2024",
+   "date": "2024-04-27",
+   "keep": [
+    {
+     "loc": "page 1, line 12"
+    },
+    {
+     "loc": "page 1, line 13"
+    },
+    {
+     "loc": "page 1, line 14"
+    },
+    {
+     "loc": "page 1, line 21"
+    },
+    {
+     "loc": "page 1, line 22"
+    },
+    {
+     "loc": "page 1, line 23"
+    },
+    {
+     "loc": "page 1, line 24"
+    },
+    {
+     "loc": "page 1, line 25"
+    },
+    {
+     "loc": "page 2, line 8"
+    },
+    {
+     "loc": "page 2, line 9"
+    },
+    {
+     "loc": "page 2, line 10"
+    }
+   ],
+   "review_note": "第2页第12行注明肌酐当年未查，不补值"
+  },
+  {
+   "source": "fixtures/report-2025-kangtai.pdf",
+   "kind": "pdf",
+   "report_id": "kt2025",
+   "date": "2025-05-17",
+   "keep": [
+    {
+     "loc": "page 2, line 10"
+    },
+    {
+     "loc": "page 2, line 11"
+    },
+    {
+     "loc": "page 2, line 12"
+    },
+    {
+     "loc": "page 2, line 19"
+    },
+    {
+     "loc": "page 2, line 20"
+    },
+    {
+     "loc": "page 2, line 21"
+    },
+    {
+     "loc": "page 2, line 22"
+    },
+    {
+     "loc": "page 2, line 23"
+    },
+    {
+     "loc": "page 3, line 8"
+    },
+    {
+     "loc": "page 3, line 9"
+    },
+    {
+     "loc": "page 3, line 10"
+    },
+    {
+     "loc": "page 3, line 11"
+    }
+   ]
+  }
+ ]
+}

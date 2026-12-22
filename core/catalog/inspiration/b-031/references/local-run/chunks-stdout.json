@@ -1,0 +1,75 @@
+{
+  "operation": "chunk_plan_and_subtitle_rebuild",
+  "source_duration": 66.700998,
+  "chunks": 33,
+  "deleted": 11,
+  "keep_segments": [
+    [
+      1.1,
+      4.8
+    ],
+    [
+      6.6333,
+      9.4667
+    ],
+    [
+      10.1667,
+      14.0667
+    ],
+    [
+      15.8667,
+      19.5667
+    ],
+    [
+      20.6333,
+      24.4667
+    ],
+    [
+      27.9,
+      34.5667
+    ],
+    [
+      44.3667,
+      57.7
+    ],
+    [
+      58.7667,
+      63.8667
+    ],
+    [
+      64.4333,
+      66.0
+    ]
+  ],
+  "clean_duration": 44.6335,
+  "cues": 15,
+  "raw_cues_bisected": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    8,
+    9,
+    10
+  ],
+  "raw_crossings_explained": true,
+  "rebuilt_cues_crossing_cuts": [],
+  "video_encoded": false,
+  "familiar_run": false,
+  "verify": {
+    "audio_duration": 44.633333,
+    "video_frames": 1339,
+    "speech_spans_after_cut": 22,
+    "max_speech_end_drift": 0.0002000000000066393,
+    "kept_chunks": 22,
+    "checks": {
+      "audio_duration_matches_plan": true,
+      "video_frames_match_plan": true,
+      "only_kept_speech_remains": true,
+      "every_speech_span_has_a_cue": true
+    },
+    "pass": true
+  },
+  "pass": true
+}

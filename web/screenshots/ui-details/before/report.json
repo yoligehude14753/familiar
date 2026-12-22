@@ -1,0 +1,84 @@
+{
+ "side-menu-first": [
+  [
+   "置顶",
+   false
+  ],
+  [
+   "重命名",
+   false
+  ],
+  [
+   "标为未读",
+   false
+  ],
+  [
+   "归档",
+   false
+  ],
+  [
+   "删除",
+   false
+  ]
+ ],
+ "side-menu-last": [
+  [
+   "置顶",
+   false
+  ],
+  [
+   "重命名",
+   false
+  ],
+  [
+   "标为未读",
+   true
+  ],
+  [
+   "归档",
+   true
+  ],
+  [
+   "删除",
+   true
+  ]
+ ],
+ "longpress-last": {
+  "pop": [
+   [
+    410,
+    584
+   ]
+  ],
+  "pill": [
+   [
+    528,
+    580
+   ]
+  ]
+ },
+ "04-feed-w1280-title": {
+  "x": 280,
+  "size": "22px"
+ },
+ "05-inspiration-w1280-title": {
+  "x": 288,
+  "size": "22px"
+ },
+ "06-goals-w1280-title": {
+  "x": 388,
+  "size": "22px"
+ },
+ "04-feed-m375-title": {
+  "x": 21,
+  "size": "22px"
+ },
+ "05-inspiration-m375-title": {
+  "x": 16,
+  "size": "22px"
+ },
+ "06-goals-m375-title": {
+  "x": 21,
+  "size": "22px"
+ }
+}

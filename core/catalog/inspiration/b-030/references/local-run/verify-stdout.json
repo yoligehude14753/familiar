@@ -1,0 +1,78 @@
+{
+  "duration": 39.2,
+  "segments": 8,
+  "problems": [],
+  "speech_program": [
+    [
+      12.313,
+      16.027
+    ],
+    [
+      20.909,
+      24.383
+    ]
+  ],
+  "frame_mean_abs_diff": [
+    0.0,
+    1.77,
+    0.0,
+    0.46,
+    1.04,
+    1.3,
+    0.53,
+    0.79
+  ],
+  "caption_rows": [
+    [
+      1180,
+      1272
+    ],
+    [
+      200,
+      293
+    ],
+    [
+      200,
+      291
+    ],
+    [
+      150,
+      241
+    ],
+    [
+      640,
+      732
+    ],
+    [
+      150,
+      243
+    ],
+    [
+      420,
+      512
+    ],
+    [
+      190,
+      279
+    ]
+  ],
+  "black_ranges": [
+    [
+      38.566667,
+      39.166667
+    ]
+  ],
+  "bgm_duck_db": -14.0,
+  "expected_duck_db": -14.0,
+  "bgm_stem_sha256": "c8b80438c044c3d0227623f8eaba1b0b26a2a71d1e792f8f07db714939eee821",
+  "checks": {
+    "plan_problems_empty": true,
+    "duration_within_limit": true,
+    "frames_match_sources": true,
+    "captions_in_safe_zone": true,
+    "bgm_ducked_under_speech": true,
+    "no_black_before_fade": true
+  },
+  "pass": true,
+  "encoded_video": false
+}

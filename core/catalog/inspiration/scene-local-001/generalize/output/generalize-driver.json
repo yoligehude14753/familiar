@@ -1,0 +1,65 @@
+{
+  "catalog_id": "scene-local-001",
+  "session_id": "ses_024684af6f59",
+  "inputs": [
+    "ifeval_samples.jsonl"
+  ],
+  "downloaded": [
+    {
+      "artifact_id": "art_c627cf2e97dd",
+      "path": "~/.pam-kb-demo/gen/scene-local-001/out/art_c627cf2e97dd-gradebook-report-llama-3.1-8b-instruct.md",
+      "bytes": 13687
+    },
+    {
+      "artifact_id": "art_3b0435e48433",
+      "path": "~/.pam-kb-demo/gen/scene-local-001/out/art_3b0435e48433-gradebook-report-llama-3.1-8b-instruct.json",
+      "bytes": 18118
+    },
+    {
+      "artifact_id": "art_6070967ca48b",
+      "path": "~/.pam-kb-demo/gen/scene-local-001/out/art_6070967ca48b-gradebook-input-llama-3.1-8b-instruct.json",
+      "bytes": 8386
+    },
+    {
+      "artifact_id": "art_7433c2a84084",
+      "path": "~/.pam-kb-demo/gen/scene-local-001/out/art_7433c2a84084-report.json",
+      "bytes": 17853
+    },
+    {
+      "artifact_id": "art_d42fe36ff96e",
+      "path": "~/.pam-kb-demo/gen/scene-local-001/out/art_d42fe36ff96e-eval-input.json",
+      "bytes": 12162
+    },
+    {
+      "artifact_id": "art_82a6f435161d",
+      "path": "~/.pam-kb-demo/gen/scene-local-001/out/art_82a6f435161d-predictions.json",
+      "bytes": 9390
+    },
+    {
+      "artifact_id": "art_3b4e40854ff1",
+      "path": "~/.pam-kb-demo/gen/scene-local-001/out/art_3b4e40854ff1-run.json",
+      "bytes": 10610
+    },
+    {
+      "artifact_id": "art_7f5129bfd8c3",
+      "path": "~/.pam-kb-demo/gen/scene-local-001/out/art_7f5129bfd8c3-ami-会议转写评分报告-meeting-asr-evaluation-repo.json",
+      "bytes": 5489
+    },
+    {
+      "artifact_id": "art_960b4e13c3d6",
+      "path": "~/.pam-kb-demo/gen/scene-local-001/out/art_960b4e13c3d6-ami-会议转写评测输入-meeting-asr-evaluation-v1.json",
+      "bytes": 4628
+    },
+    {
+      "artifact_id": "art_46a3ed6a546c",
+      "path": "~/.pam-kb-demo/gen/scene-local-001/out/art_46a3ed6a546c-Iris-versicolor.csv",
+      "bytes": 1707
+    },
+    {
+      "artifact_id": "art_a67b9e8945f5",
+      "path": "~/.pam-kb-demo/gen/scene-local-001/out/art_a67b9e8945f5-Iris-setosa.csv",
+      "bytes": 1507
+    }
+  ],
+  "final_reply": "评测完成，结果如下：\n\n[[widget:wgt_4ef93c4e81e1]]\n[[widget:wgt_a37ef218d4a5]]"
+}

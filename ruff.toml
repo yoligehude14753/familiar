@@ -1,0 +1,29 @@
+# 从仓库根目录跑 ruff 时没有 core/pyproject.toml 可推断目标版本，会按 py39 把 BaseExceptionGroup 等内置名报成未定义；
+# 与 core/pyproject.toml 的 requires-python（>=3.12）对齐。只定目标版本，规则保持默认。
+target-version = "py312"
+
+# N19：文本模式读写必须显式写 encoding（Windows 默认 GBK，不写就按 GBK 读写 UTF-8 文件）。
+# PLW1514 还是 preview 规则，explicit-preview-rules 保证只开这一条、不连带打开别的 preview 规则；基线 0。
+# ruff 看不出没有类型标注的变量上的 read_text / open，所以另有 ops/ci/ratchet_misc.py 的 unspecified_encoding_calls 项按 ast 数一遍，两道互补。
+# 测试文件不查（它们只在开发机 / CI 上跑；要进一步收紧时去掉下面的 per-file-ignores）。
+[lint]
+preview = true
+explicit-preview-rules = true
+# 默认规则集（E4 / E7 / E9 / F）照旧，再加这一条
+select = ["E4", "E7", "E9", "F", "PLW1514", "BLE001", "RUF100"]
+
+[lint.per-file-ignores]
+"**/tests/**" = ["PLW1514"]
+"**/test_*.py" = ["PLW1514"]
+"**/conftest.py" = ["PLW1514"]
+"third_party/**" = ["PLW1514"]
+"tmp/**" = ["PLW1514"]
+"**/vendor/**" = ["PLW1514"]
+".kiro/**" = ["PLW1514"]
+# preview 模式的 F822 不认模块级 __getattr__ 懒加载（Jobs 是 __getattr__ 给的）；stable 模式下没有这条，等于保持原状
+"core/src/pam/jobs/__init__.py" = ["F822"]
+
+# 本批明确不修改遗忘代码：保留其原 noqa；BLE001 与吞错棘轮仍覆盖这些文件。
+"core/src/pam/mem/forget_archive.py" = ["RUF100"]
+"core/src/pam/mem/forget_run.py" = ["RUF100"]
+"core/src/pam/tasking/forget_card.py" = ["RUF100"]

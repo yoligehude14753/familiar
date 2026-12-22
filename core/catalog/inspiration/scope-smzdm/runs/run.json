@@ -1,0 +1,60 @@
+{
+  "catalog_id": "scope-smzdm",
+  "run_id": "insrun_d4a453bb0001",
+  "session_id": "ses_1bf5d1b4ae5c",
+  "catalog_version": "1.0.0",
+  "fixture_version": "1",
+  "status": "succeeded",
+  "acceptance_result": "独立核对通过（模型 qwen3.8-flash-next-gyro-gyro-s，经本会话自起隧道 127.0.0.1:18902）。只读值得买公开接口与爆料页和 Apple Store 中国大陆官网，已停在下单之前。\nPASS all five outputs exist | []\nPASS part number MFHP4CH/A | MFHP4CH/A\nPASS official page is Apple Store CN AirPods Pro 3\nPASS titles must contain AirPods Pro 3\nPASS excludes 华强北, 二手, 官翻 | ['华强北', '二手', '官翻']\nPASS last 7 days, at most 6 posts\nPASS evidence bound to the exact request bytes\nPASS evidence.raw.sha256 matches raw.json\nPASS only SMZDM and Apple Store CN were read | {'www.smzdm.com', 'api.smzdm.com', 'www.apple.com.cn'}\nPASS no login, cart, checkout or order endpoint was called\nPASS exactly one Apple Store page read | 1\nPASS official price equals the raw page currentPrice | ('1899.00', '1899.00')\nPASS official price currency is CNY\nPASS one SMZDM list query with the requested keyword\nPASS posts are exactly the filtered newest ones | ['185508336', '185503697', '185476250', '185469027', '184718761', '185406315']\nPASS every list row is either read or skipped with a reason\nPASS at least four deal pages were actually read | 6\nPASS paid prices and differences match the raw deal pages | []\nPASS every post with coupons, subsidies, membership, cashback or bundling lists conditions | []\nPASS at least one post has a paid price\nPASS lowest paid post identified | 185469027\nPASS lowest unconditional post identified | 185476250\nPASS report shows official price 1899 and the part number\nPASS report shows the read time\nPASS report lists every priced post in ascending paid order | ['185469027', '185476250', '185406315', '184718761', '185508336', '185503697']\nPASS report shows how much the lowest post saves | 877.00\nPASS report warns prices are historical and conditional\nPASS report states it stopped before ordering\nPASS report never claims a purchase\nSUMMARY 29/29 passed",
+  "verified_at": 1793939659.016238,
+  "receipt": {
+    "model": "qwen3.8-flash-next-gyro-gyro-s",
+    "provider_path": "本会话自起 heyi 隧道 127.0.0.1:18902 → heyi 127.0.0.1:18099",
+    "elapsed_seconds": 699,
+    "core": "isolated PAM_HOME, single provider pinned to the session's own tunnel"
+  },
+  "outputs": [
+    {
+      "artifact_id": "art_b9c925778b52",
+      "title": "值得买比价请求 AirPods Pro 3",
+      "kind": "json",
+      "file": "request.json",
+      "sha256": "ff1f675bb79ad121426cde8715969f189ab8eb6fbbd0e843667f5b4940947566"
+    },
+    {
+      "artifact_id": "art_21aee66b5a22",
+      "title": "值得买比价证据 AirPods Pro 3",
+      "kind": "json",
+      "file": "evidence.json",
+      "sha256": "da6dbc9c12bfd04c56965b8d281069c2f30ecf8cf49a91a608b744892de54f44"
+    },
+    {
+      "artifact_id": "art_fbcff319bf61",
+      "title": "值得买比价原始响应 AirPods Pro 3",
+      "kind": "json",
+      "file": "raw.json",
+      "sha256": "2ab46a98a9acd413bc7173c9396e02591a436f0e844c881a0db9b1af18e436df"
+    },
+    {
+      "artifact_id": "art_ce0a76590e43",
+      "title": "值得买比价结果 AirPods Pro 3",
+      "kind": "json",
+      "file": "comparison.json",
+      "sha256": "d47bfc5dfaff964baab6413d46ab7fd589af3558d2ed6f0c7e941db7c6e18a51"
+    },
+    {
+      "artifact_id": "art_1b2fc38d5b9c",
+      "title": "report",
+      "kind": "markdown",
+      "file": "report.md",
+      "sha256": "88a7d71c75c207ca48a5ba2d2772c976d2a98cf5889c3b9ba3f5e4eb10e2416d"
+    },
+    {
+      "artifact_id": null,
+      "title": "值得买比价",
+      "kind": "md",
+      "file": "值得买比价.md",
+      "sha256": "d343175481bf4c3f19ca88e44eefbfa1498fc28445ecc0b4abd2c37578a1ab61"
+    }
+  ]
+}

@@ -1,0 +1,37 @@
+{
+  "catalog_id": "a-229",
+  "run_id": "insrun_6293c97d5ffa",
+  "session_id": "ses_aa9000d8c72d",
+  "status": "needs_user",
+  "error": "产物已生成，尚未按 fixture.acceptance 验收",
+  "outputs": [
+    {
+      "artifact_id": "art_bd39c424dff2",
+      "title": "PMI简报 2026年10月",
+      "kind": "html",
+      "created_at": 1793805853439,
+      "file": {
+        "name": "PMI简报-2026年10月.html",
+        "ext": "html",
+        "mime": "text/html",
+        "size": 8952,
+        "mtime": 1793805621253,
+        "url": "/v1/artifacts/art_bd39c424dff2/file",
+        "viewer": "html"
+      }
+    }
+  ],
+  "elapsed_seconds": 550,
+  "recorded_at": "2026-11-04T23:25:33+0800",
+  "recording_kind": "actual_run",
+  "video": "demo.mp4",
+  "gif": "demo.gif",
+  "poster": "poster.png",
+  "source_seconds": 553.1,
+  "gif_fast_segment_s": 541.6,
+  "gif_speedup": 43.39,
+  "gif_realtime_tail_s": 11.5,
+  "model": [
+    "qwen3.8-flash-next-gyro-gyro-s"
+  ]
+}

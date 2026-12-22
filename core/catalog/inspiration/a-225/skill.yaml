@@ -1,0 +1,7 @@
+name: team_weekly_report
+title: 团队周报助手
+description: 把指定周期的工作记录、进度和安排整理成数字可复核、状态准确的团队周报。
+category: Work and knowledge
+include_in_prompt: false
+ui_title_zh: 团队周报助手
+ui_summary_zh: 我依据周期记录整理成果、进度、风险和下一步，并标出缺项。

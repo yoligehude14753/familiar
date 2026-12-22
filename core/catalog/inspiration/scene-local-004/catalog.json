@@ -1,0 +1,132 @@
+{
+  "schema_version": 1,
+  "entry": {
+    "id": "scene-local-004",
+    "version": "1.0.0",
+    "name": "信息抽取评测台",
+    "summary": "字段抽取对照及错误清单",
+    "market_category": "知识工作",
+    "tags": [
+      "信息抽取",
+      "字段评分",
+      "原文引用"
+    ],
+    "icon": "list-checks",
+    "skill_ref": "information_extraction_evaluator",
+    "source": [
+      {
+        "url": "https://en.wikipedia.org/w/index.php?title=Eiffel_Tower&oldid=1383208616",
+        "license": "CC BY-SA 4.0"
+      },
+      {
+        "url": "https://en.wikipedia.org/w/index.php?title=Burj_Khalifa&oldid=1383231170",
+        "license": "CC BY-SA 4.0"
+      },
+      {
+        "url": "https://en.wikipedia.org/w/index.php?title=Leaning_Tower_of_Pisa&oldid=1376152951",
+        "license": "CC BY-SA 4.0"
+      },
+      {
+        "url": "https://en.wikipedia.org/w/index.php?title=Lake_Baikal&oldid=1382990676",
+        "license": "CC BY-SA 4.0"
+      }
+    ],
+    "publish_state": "published"
+  },
+  "prerequisites": [
+    {
+      "id": "sources",
+      "type": "material",
+      "required": true,
+      "description": "待抽取的业务原文，JSON，samples[] 含 id 与 source 文本",
+      "accepts": [
+        ".json"
+      ],
+      "setup": "上传原文 JSON"
+    },
+    {
+      "id": "field_spec",
+      "type": "material",
+      "required": true,
+      "description": "目标字段定义，每个字段含 type、说明，数值字段含规范单位与显式换算因子",
+      "accepts": [
+        ".json"
+      ],
+      "setup": "上传字段定义 JSON"
+    },
+    {
+      "id": "gold",
+      "type": "material",
+      "required": true,
+      "description": "独立标注的字段答案，含 present/absent/unknown 状态、值与 Unicode 原文偏移",
+      "accepts": [
+        ".json"
+      ],
+      "setup": "上传独立参考答案 JSON"
+    },
+    {
+      "id": "python",
+      "type": "runtime",
+      "required": true,
+      "description": "Python 3.10 或更新版本，仅标准库",
+      "command": "python3",
+      "setup": "配置 Python 运行环境"
+    }
+  ],
+  "fixture": {
+    "id": "wikipedia-landmarks-4",
+    "version": "1",
+    "prompt": "用信息抽取评测台评测附件。先只读 sources.json 原文和 field_spec.json 字段定义，不看 gold.json，自己从原文抽取每个字段：原文没有的字段 value 写 null；数值字段写数字字符串和 field_spec 允许的单位；每个非空值给一条 citation，quote 取原文中包含该值（数值须连同单位）的一小段逐字片段，start/end 必须用 Python 对 source 执行 find(quote) 计算（Unicode 码点、左闭右开），不要手数。用 Python 把抽取结果写入工作区文件 outputs/scene-local-004/predictions.json。然后按技能包 references/work-contract.md 用 Python 把 field_spec、gold.json 和抽取结果按样本 id 合并成 schema_version=1 的评测输入 outputs/scene-local-004/eval-input.json（gold 原样使用，不得修改），运行技能包 scripts/evaluate_extraction.py --input outputs/scene-local-004/eval-input.json --output outputs/scene-local-004/report.json。三个文件都已在磁盘上，用 artifact.publish 按路径各发布一次即可，不要用 artifact.create 或 artifact.edit 粘贴 JSON 内容，也不要写占位内容。最后简述通过、错误与未知数量。",
+    "files": [
+      {
+        "path": "fixtures/sources.json",
+        "prerequisite_id": "sources",
+        "source": "英文维基百科 Eiffel Tower(oldid 1383208616)、Burj Khalifa(1383231170)、Leaning Tower of Pisa(1376152951)、Lake Baikal(1382990676) 导语段纯文本，经 MediaWiki API explaintext/exintro 获取",
+        "license": "CC BY-SA 4.0",
+        "public": true
+      },
+      {
+        "path": "fixtures/field_spec.json",
+        "prerequisite_id": "field_spec",
+        "source": "本包为上述原文自定义的 22 个目标字段（文本/数值，含单位和换算因子）",
+        "license": "CC BY-SA 4.0（随原文衍生）",
+        "public": true
+      },
+      {
+        "path": "fixtures/gold.json",
+        "prerequisite_id": "gold",
+        "source": "对冻结 revid 文本独立人工标注的字段答案与 Unicode 偏移，含 3 个 absent 字段，不来自任何模型输出",
+        "license": "CC BY-SA 4.0（随原文衍生）",
+        "public": true
+      }
+    ],
+    "expected": [
+      "predictions.json：模型独立从原文抽取的 4 个样本 22 个字段，含值、单位与原文偏移",
+      "eval-input.json：field_spec + gold + 抽取结果合并的 schema_version=1 评测输入，gold 与附件一致",
+      "report.json：evaluate_extraction.py 生成，fields_total=22，含通过、错误、未知数量与逐字段原因"
+    ],
+    "acceptance": "report.json 必须由 evaluate_extraction.py 对本次真实抽取结果计算；fields_total=22 且 pass+fail+unknown+execution_failed=22；eval-input 中的参考答案与 fixtures/gold.json 一致；absent 字段（埃菲尔铁塔电梯数、比萨斜塔建筑师、贝加尔湖电梯数）不得补造；每条 citation 满足 source[start:end]==quote。",
+    "restrictions": [
+      "只使用附件原文，不联网检索",
+      "抽取阶段不得读取或抄写 gold.json",
+      "不得修改参考答案或评分脚本"
+    ],
+    "estimated_seconds": 300,
+    "cost_note": "调用一次对话模型并执行本机 Python 脚本"
+  },
+  "media": {
+    "gif": "media/demo.gif",
+    "poster": "media/poster.png",
+    "source_video": "media/demo.mp4",
+    "run_id": "insrun_dafe9f744cf3",
+    "recorded_at": "2026-11-04T05:08:03+00:00",
+    "recording_kind": "actual_run",
+    "public": true
+  },
+  "evidence": {
+    "run_id": "insrun_dafe9f744cf3",
+    "verified": true,
+    "license_verified": true,
+    "acceptance_result": "独立核对通过：eval-input 中 4 段维基原文与 22 个 gold 字段与 fixtures 逐项一致；predictions 由模型在读取 gold 前写出，19 个非空值的引用均满足 source[start:end]==quote，其中 18 条与 gold 偏移不同（非抄写）；3 个 absent 字段均为 null；用 evaluate_extraction.py 独立重算 fields_total=22 pass=22 fail=0 unknown=0 accuracy=1.0，与产物 summary 和逐字段结果完全一致。"
+  }
+}

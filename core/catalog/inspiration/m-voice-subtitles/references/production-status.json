@@ -1,0 +1,34 @@
+{
+  "package": {
+    "status": "ready",
+    "checks": [
+      "catalog fixture wired to 6 public files",
+      "scripts/voice_subtitles.py and scripts/check_output.py run on this Mac",
+      "package tests cover plan validation, timeline rules and end-to-end build"
+    ]
+  },
+  "execution": {
+    "status": "local_run_verified",
+    "actual_output": "references/local-run/run.json: 21.908s h264+aac, 7 cues, -14.7 LUFS, peak -1.9 dBFS, bed ducked about 9 dB under speech, check.json pass",
+    "blockers": []
+  },
+  "generalization": {
+    "status": "partial",
+    "evidence": "one narration plan with two pictures",
+    "blockers": [
+      "voice is macOS-only unless recorded lines are supplied with --voice-dir"
+    ]
+  },
+  "familiar_run": {
+    "status": "verified",
+    "run_id": "insrun_331cdbd79429",
+    "run_record": "media/run.json"
+  },
+  "recording": {
+    "status": "actual_run",
+    "media": "media/demo.gif"
+  },
+  "remaining_blockers": [
+    "say runtime exists only on macOS hosts"
+  ]
+}

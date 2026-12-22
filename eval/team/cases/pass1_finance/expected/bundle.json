@@ -1,0 +1,133 @@
+{
+  "built_at": "2026-12-12T23:50:50+08:00",
+  "built_by": "mem_zhangsan",
+  "bundle_id": "bnd_d9fc7045aedd168a",
+  "bytes": 24195,
+  "excluded": [
+    {
+      "path": ".familiar/ITERATION.md",
+      "why": "ignored"
+    },
+    {
+      "path": "ITERATION.md",
+      "why": "ignored"
+    }
+  ],
+  "ledger_rows_sha": "6e3dea9ec461e4e922a0cd7667026251a399277d5bac0bfd738af1cb0319a0a1",
+  "ledger_upto": "it_0003",
+  "mode": "full",
+  "objects": [
+    {
+      "bytes": 1530,
+      "path": ".familiar/checkpoints/it_0001.json",
+      "sha256": "8f1c6a8800a1a4ba30628b14c549c978bf06aa7fdfc9edddd48aad73a799d449"
+    },
+    {
+      "bytes": 1498,
+      "path": ".familiar/checkpoints/it_0002.json",
+      "sha256": "57feef1e4919bda4f501fb83ab275e917b443e9d2bb91205c73d325342af2d0b"
+    },
+    {
+      "bytes": 1545,
+      "path": ".familiar/checkpoints/it_0003.json",
+      "sha256": "ed1a17d2e193c49214ca68d3dc2cc0d5f059a9d7899fbd04753699cfdcdbb0c4"
+    },
+    {
+      "bytes": 5038,
+      "mode": "append",
+      "offset": 0,
+      "path": ".familiar/iterations.jsonl",
+      "sha256": "6e3dea9ec461e4e922a0cd7667026251a399277d5bac0bfd738af1cb0319a0a1"
+    },
+    {
+      "bytes": 905,
+      "path": ".familiar/project.json",
+      "sha256": "75dc398edb9afc09d49cb624edd5daa7ebdf420bbfe98a10d0831328f7c15938"
+    },
+    {
+      "bytes": 569,
+      "path": ".familiar/reviews/it_0001/report.md",
+      "sha256": "5ee00fc7cf17d8a3a442a9833185f0582984611c27f2e495f92a6a0e8fcb7f6d"
+    },
+    {
+      "bytes": 555,
+      "path": ".familiar/reviews/it_0001/review.json",
+      "sha256": "608bdc29285f0c0634c7ee422215a5848957c6bafa8db79e03831964db65f56f"
+    },
+    {
+      "bytes": 569,
+      "path": ".familiar/reviews/it_0002/report.md",
+      "sha256": "a992cc52333188f6439bbb48f233fd485b176144db5b4ff823b2e7ba89de6030"
+    },
+    {
+      "bytes": 555,
+      "path": ".familiar/reviews/it_0002/review.json",
+      "sha256": "91421ff8dc2fa8d9d889910c3d8c2a3c53305155e834765fb6db00aa78a1f86e"
+    },
+    {
+      "bytes": 569,
+      "path": ".familiar/reviews/it_0003/report.md",
+      "sha256": "7af41ac07e80ffac5c92119a24b48febdeac342e765edff76cafc88f68b401e7"
+    },
+    {
+      "bytes": 555,
+      "path": ".familiar/reviews/it_0003/review.json",
+      "sha256": "be1eaad304dc6f202d3289e4c5eef260145f001042120eb18621f377e4df12c1"
+    },
+    {
+      "bytes": 619,
+      "path": ".familiar/sessions/index.json",
+      "sha256": "7642959d5443ff84e806eb22d1c190e9b44a15b78db29c646921934ba2a043f3"
+    },
+    {
+      "bytes": 1551,
+      "path": ".familiar/sessions/sess_pass1_01.jsonl",
+      "sha256": "e78b48b61fab773cd673659bac1565a8e2b6d9d0b0c0520bd099aa8918e2566e"
+    },
+    {
+      "bytes": 1484,
+      "path": ".familiar/sessions/sess_pass1_02.jsonl",
+      "sha256": "d7926d2187f64603099b4b7854add250076f5bf70e24af9d6b05b9bd0a947265"
+    },
+    {
+      "bytes": 1535,
+      "path": ".familiar/sessions/sess_pass1_03.jsonl",
+      "sha256": "25d193051b0616cf44e782b488279599835e929f0eb0f4d82597f75483efcf7f"
+    },
+    {
+      "bytes": 1511,
+      "path": "交付物/证监会反馈回复_v1.md",
+      "sha256": "ea9d3e3ca700e6003cd4f03fb8ba02b0cdf04db68d95c7e05af9d95466a36dd3"
+    },
+    {
+      "bytes": 1231,
+      "path": "交付物/证监会反馈回复_v2.md",
+      "sha256": "a5019e500a83bdd714204abe0684ee88603899c41174e71fc2f217c61fc17924"
+    },
+    {
+      "bytes": 979,
+      "path": "交付物/附注_毛利率口径说明.md",
+      "sha256": "25bbe4698129d9d99036fa3eb00f32d046bf753eb374510c159a5644cb777e2a"
+    },
+    {
+      "bytes": 988,
+      "path": "参考/北交所同类公司第五章.md",
+      "sha256": "77e6196d3a65f5ea75e5ae0576af3669965b05eb20f5f55a2c14c303190c9be7"
+    },
+    {
+      "bytes": 304,
+      "path": "底稿/A公司财务数据.csv",
+      "sha256": "a4204b31a5f574d3f8f65ddc886ef2192c310e97840e64ce25947f06fa2c2334"
+    },
+    {
+      "bytes": 105,
+      "path": "底稿/客户结构.csv",
+      "sha256": "207f3a13162e92d9873b03b4cd86a433b98dc41614a4d41af7e962846316b009"
+    }
+  ],
+  "private_sessions": [],
+  "project_id": "prj_pass1",
+  "schema": 1,
+  "signature": "",
+  "team_id": "tm_eval_pass"
+}

@@ -1,0 +1,50 @@
+{
+  "granted": "用户授权内部与公开demo使用 (2026-11-04)",
+  "copied": [
+    {
+      "package_path": "scripts/headphone_hook.py",
+      "origin": "pam-wt-inspiration demos/sc-printable-part/output/headphone_hook.py",
+      "sha256": "5070ca132e983b0d91f73725f6e0779d18010d5b2c8390b408d41f30cdb785c7",
+      "origin_sha256": "5070ca132e983b0d91f73725f6e0779d18010d5b2c8390b408d41f30cdb785c7",
+      "note": "byte-identical copy, self-made"
+    },
+    {
+      "package_path": "fixtures/request.md",
+      "origin": "demos/sc-printable-part/materials/request.md",
+      "sha256": "e5fbeebeb1b24e670250213fce77820185e362c07924b58c2c1b52cd8eed7516",
+      "origin_sha256": "e5fbeebeb1b24e670250213fce77820185e362c07924b58c2c1b52cd8eed7516",
+      "note": "self-made fictional request, no real personal identifiers"
+    },
+    {
+      "package_path": "fixtures/reference-sketch.png",
+      "origin": "demos/sc-printable-part/materials/reference-sketch.png",
+      "sha256": "c2acca58ecedf28e34f7e2ea8345f8f4854e27961c8149aa1b78978f741240e3",
+      "origin_sha256": "c2acca58ecedf28e34f7e2ea8345f8f4854e27961c8149aa1b78978f741240e3",
+      "note": "self-made matplotlib sketch, glyphs from Noto Sans CJK SC subset (SIL OFL 1.1)"
+    }
+  ],
+  "written": [
+    {
+      "package_path": "fixtures/print-conditions.json",
+      "sha256": "0c1ccd3296c058e2cbd800c17bfc8aade8213b0677cbee89b804a1d5c55d280c",
+      "note": "structured restatement of request.md, 2026-11-04"
+    },
+    {
+      "package_path": "scripts/measure_hook.py",
+      "note": "new, ray measurement adapted from the historical self-made check.py"
+    },
+    {
+      "package_path": "scripts/slice_hook.py",
+      "note": "new end-to-end build, measure and slice driver"
+    }
+  ],
+  "runtime_read_only": [
+    {
+      "path": "/Applications/BambuStudio.app/Contents/Resources/profiles/BBL",
+      "note": "system presets flattened at run time into the output dir, copies kept under references/local-run/slice-t25/profiles as run evidence, BambuStudio is AGPL-3.0"
+    }
+  ],
+  "ephemeral_envs": [
+    "uv run --no-project --with numpy==2.1.3 --with trimesh==4.5.3"
+  ]
+}

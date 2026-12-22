@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 出处：nanoMuse android/src/android/app/src/main/res/values/nm_strings.xml（GPL-3.0-or-later，commit f86708a）。手机动手（node/hands、无障碍）英文文案；hands_* 改自 nm_hands_*。 -->
+<resources>
+    <!-- Familiar in the system Accessibility list -->
+    <string name="hands_a11y_description">Lets Familiar read the screen and tap, type and swipe for you when you ask. Each read or action follows your Phone permissions settings; Familiar never types passwords or codes, and asks before paying, deleting or sending.</string>
+    <string name="hands_a11y_summary">Read the screen and operate the phone for you</string>
+    <!-- phone permissions: groups -->
+    <string name="npg_screen_read">Read the screen</string>
+    <string name="npg_screen_read_desc">Read the text and layout on the current screen</string>
+    <string name="npg_ask_screen_read">Familiar wants to read your current screen</string>
+    <string name="npg_cap_screen_read">read the screen</string>
+    <string name="npg_screen_control">Operate the screen</string>
+    <string name="npg_screen_control_desc">Tap, type and swipe for you, or get a task done on the phone</string>
+    <string name="npg_ask_screen_control">Familiar wants to operate your screen</string>
+    <string name="npg_cap_screen_control">operate the screen</string>
+</resources>

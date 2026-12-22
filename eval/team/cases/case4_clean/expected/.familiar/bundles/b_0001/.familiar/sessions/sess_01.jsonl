@@ -1,0 +1,5 @@
+{"t": "meta", "session_id": "sess_01", "title": "方案设计", "kind": "main", "started_at": "2026-12-11T09:10:00+08:00", "ended_at": "2026-12-11T09:48:00+08:00", "visibility": "team", "owner": "mem_zhangsan", "model": {"id": "m_default", "profile": "default"}, "iteration": "it_0001"}
+{"t": "msg", "seq": 1, "role": "user", "at": "2026-12-11T09:10:00+08:00", "text": "把团队版方案写出来，覆盖成员域、采集管线、只读视图三块"}
+{"t": "tool", "seq": 2, "name": "file.write", "args": {"path": "交付物/方案草案.md"}, "result_digest": "sha256:2b3c4d5e6f708192", "ok": true, "at": "2026-12-11T09:10:00+08:00"}
+{"t": "msg", "seq": 3, "role": "assistant", "at": "2026-12-11T09:10:00+08:00", "text": "草案已完成。"}
+{"t": "end", "reason": "turn_done", "tokens": {"in": 18400, "out": 4100}}

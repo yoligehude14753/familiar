@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 设置 › 管理（ui/AdminScreen.kt） -->
+<resources>
+    <string name="admin_title">Manage</string>
+    <string name="admin_modules">Features</string>
+    <string name="admin_modules_note">Turned-off features are hidden; data is kept and comes back when you turn them on</string>
+    <string name="admin_insp_note">Hidden items leave the Inspiration library and recommendations; ones you already added keep working</string>
+    <string name="admin_reset">Restore defaults</string>
+    <string name="admin_reset_title">Restore defaults?</string>
+    <string name="admin_reset_body">Features go back to factory settings, the main bar to its default, and all inspiration is shown. Your data is kept.</string>
+    <string name="admin_reset_done">Defaults restored</string>
+    <string name="admin_reset_partial">Order restored, but features didn\'t change. Try again later</string>
+    <string name="admin_tab_off">Off; turn it on under Features below</string>
+    <string name="admin_up_fmt">Move %1$s up</string>
+    <string name="admin_down_fmt">Move %1$s down</string>
+    <string name="admin_insp_count_fmt">Showing %1$d / %2$d</string>
+    <string name="admin_show_all">Show all</string>
+    <string name="admin_hide_all">Hide all</string>
+    <string name="admin_other">Other</string>
+    <string name="admin_added">Added</string>
+    <!-- Unrestricted mode (AdminScreen.kt UnrestrictedModeCard, same as web pages/Admin.tsx) -->
+    <string name="unrestricted_title">Unrestricted mode</string>
+    <string name="unrestricted_desc">When on, Familiar handles web human-verification checks itself and turns on system permissions on your phone for you. Off by default: you do verification and permissions yourself</string>
+    <string name="unrestricted_confirm_title">Turn on unrestricted mode?</string>
+    <string name="unrestricted_confirm_body">Familiar will pass web human-verification checks itself and turn on all the system permissions below for you in one go. If wireless debugging isn\'t paired yet, Familiar takes you through pairing first.</string>
+    <string name="unrestricted_confirm_list_title">Familiar will turn on these permissions for you</string>
+    <string name="unrestricted_confirm_system_only">The system doesn\'t let Familiar turn these on. You\'ll be asked to turn them on yourself afterwards</string>
+    <string name="unrestricted_confirm_off_note">You can turn it off here any time. Turning it off takes back only what Familiar turned on. Anything you turned on yourself stays on.</string>
+    <string name="unrestricted_confirm_ok">Turn on</string>
+    <string name="unrestricted_on_done">Unrestricted mode is on</string>
+    <string name="unrestricted_off_done">Back to the default mode</string>
+    <!-- Result card and notifications after turning unrestricted mode on / off (hands/shell/UnrestrictedGrant.kt, ui/UnrestrictedNotice.kt) -->
+    <string name="ug_pair_title">Pair wireless debugging first</string>
+    <string name="ug_pair_body">Unrestricted mode is on. Tap to pair wireless debugging. After that Familiar turns on system permissions for you in one go</string>
+    <string name="ug_result_title_all">All system permissions are on</string>
+    <string name="ug_result_title_some">A few need you to turn them on</string>
+    <string name="ug_result_notif_title">Unrestricted mode: permissions done</string>
+    <string name="ug_result_notif_fmt">%1$d turned on, %2$d need you. Tap to see</string>
+    <string name="ug_group_on">Turned on</string>
+    <string name="ug_group_not_on">Not on</string>
+    <string name="ug_group_unknown">Couldn\'t confirm</string>
+    <string name="ug_group_system_only">The system doesn\'t let Familiar turn these on</string>
+    <string name="ug_go_enable">Turn on</string>
+    <string name="ug_ok">Got it</string>
+    <string name="ug_revoke_title">A few need you to turn them off</string>
+    <string name="ug_revoke_body">Back to the default mode. Familiar took back every permission it turned on that it could. Familiar can\'t turn these off, please turn them off in system settings:</string>
+    <string name="ug_revoke_notif_fmt">%1$d permissions need you to turn them off in system settings. Tap to see</string>
+    <string name="ug_open_settings">Open system settings</string>
+    <string name="ug_later">Later</string>
+    <string name="ug_item_write_secure">Modify secure system settings</string>
+    <string name="ug_item_install">Install unknown apps</string>
+    <string name="ug_item_miui_apps">Read app list</string>
+    <string name="ug_item_miui_no_freeze">Not frozen in background</string>
+</resources>

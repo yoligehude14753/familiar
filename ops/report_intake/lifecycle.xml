@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- 问题报告对象生命周期：reports/ 前缀 30 天转低频（IA），90 天自动删除。
+     下发命令见同目录 README「对象键与 OSS 生命周期」。 -->
+<LifecycleConfiguration>
+  <Rule>
+    <ID>familiar-reports-30-90</ID>
+    <Prefix>reports/</Prefix>
+    <Status>Enabled</Status>
+    <Transition>
+      <Days>30</Days>
+      <StorageClass>IA</StorageClass>
+    </Transition>
+    <Expiration>
+      <Days>90</Days>
+    </Expiration>
+  </Rule>
+</LifecycleConfiguration>

@@ -1,0 +1,51 @@
+# 主动产出后台执行（C1'-2，core/src/pam/initiative/proactive_work.py；约定见 status/mvp/contracts/proactive-work.md）
+
+# 同时在做几张工单：和目标 loop 共用 policies/runs.toml [runs] background / background_share
+# 让路：这么多秒内用户在可见会话发过消息就不开新工单（0 = 只看正在跑的回合）
+yield_recent_seconds = 120
+# 前台忙时多久再看一次；研究与制作之间最多等多久（超过照常继续）
+yield_poll_seconds = 30
+yield_max_wait_seconds = 1800
+# 前台回合结束后过多久接着开工
+resume_delay_seconds = 5
+# 连续失败几张就整个队列暂停多久（不自动重试）
+fail_streak_max = 3
+fail_pause_minutes = 60
+# 被重启（发版、升级、崩溃）打断的工单：打断后这么多秒内重启的放回队列从头再做（R3-17），开工过 max_attempts 次的不再放回，记失败
+resume_within_seconds = 7200
+max_attempts = 3
+# 做完了、出口卡没出成（出卡时出错）的：例行检查（proactive_exits.housekeep）过这么多秒后补出，最多补 exit_retry_max 次
+exit_retry_after_seconds = 60
+exit_retry_max = 3
+# 提示里 USER.md 与研究报告的截取长度
+user_md_chars = 1500
+research_chars = 16000
+
+# 事件提议开口前的只读核实（_run_offer）：最多几步、最长多少秒（0 = 不限）。到了就带着已查到的先写提议，提议里明说哪些没核实到，不丢弃
+#（T3 实测没有上限时查了 9 分钟，约定好的事迟迟提不出来）。到时间上限时从会话里捡已拿到的工具结果，每条最多带这么多字
+offer_research_max_steps = 8
+offer_research_timeout_s = 300
+offer_research_partial_chars = 1500
+# 核实要看他手机时（phone.use，只读）的预算：一次最多几步、最多看几次（0 = 不限）。只读去 App 里找一件事，手机上每步要好几秒，
+# 不封顶会一路点下去（11-16 买水彩排：核实 153 秒，卡 168 秒才出）；到上限手机会把已经读到的交回，没读到的写「未确认」，真去办的时候还会再核对
+offer_research_phone_steps = 8
+offer_research_phone_runs = 1
+
+# 交付规则（proactive_deliver.py，design §6.16）：make 列出后续步骤且背景不是推测时自动转目标。
+# 0.3.9.8 起关掉（主动性设计 §3「只推一步」、§5 自建目标只给他答应了、有日期的事，由 proactive_exits.self_goal 建）；make 也不再要 next_steps
+auto_goal = false
+# 同时在进行的自动目标（计划）上限，满了只交一份
+auto_goal_max_active = 3
+# 一个计划最多几步（含已做的第一步；后续步骤追加也受此上限）
+goal_max_steps = 8
+# 自动建的目标归哪一组：assistant_tracking（目标页「追踪」）或 user_goal（「目标」）
+auto_goal_source = "assistant_tracking"
+
+# 动手做（_act）：这些来源的材料（相册新增的照片 / 视频，以及用户上传 / macOS 语音备忘 / 安卓录音转出来的音频材料）
+# 由一轮后台 worker 用工具按判断写下的「要做什么」动手做，不走研究 + 文档。音频三条 2026-12-15 放开：
+# 判断步一直看得见录音正文，只认相册时音频到「动手做」这步就退回研究 + 文档，主动判断链对音频等于瞎的。
+# 裸 `upload` 是 uploads 表收集器实际记的形态（proactive_triggers._collect_uploads 记 origin="upload"），
+# `ingest:upload` 是观察流那一路的叫法；两种都认。artifact / claims 不是材料，不放进来。
+act_origins = ["ingest:android.photos", "upload", "ingest:upload", "ingest:macos.voice_notes", "ingest:android.recordings"]
+# 一轮动手做最长多少秒（传素材 + 处理 + 放回手机；0 = 不限）
+act_timeout_s = 3600

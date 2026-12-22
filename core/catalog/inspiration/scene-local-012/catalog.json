@@ -1,0 +1,110 @@
+{
+  "schema_version": 1,
+  "entry": {
+    "id": "scene-local-012",
+    "version": "1.0.0",
+    "name": "RTL验证台",
+    "summary": "按规格写 RTL、iverilog 仿真并逐周期判定",
+    "market_category": "知识工作",
+    "tags": [
+      "RTL",
+      "逐周期验证"
+    ],
+    "icon": "cpu",
+    "skill_ref": "rtl_verification_bench",
+    "source": [
+      {
+        "url": "https://github.com/NVlabs/verilog-eval",
+        "license": "MIT"
+      }
+    ],
+    "publish_state": "published"
+  },
+  "prerequisites": [
+    {
+      "id": "rtl_spec",
+      "type": "material",
+      "required": true,
+      "description": "RTL 任务规格（模块接口与行为的自然语言描述）",
+      "accepts": [
+        ".txt"
+      ],
+      "setup": "上传 RTL 任务规格文本"
+    },
+    {
+      "id": "rtl_fixture",
+      "type": "material",
+      "required": true,
+      "description": "rtl-fixture.v1 夹具：复位、逐周期输入与独立于 DUT 的逐周期期望输出",
+      "accepts": [
+        ".json"
+      ],
+      "setup": "上传 rtl-fixture.v1 JSON"
+    },
+    {
+      "id": "python",
+      "type": "runtime",
+      "required": true,
+      "description": "Python 3.10 或更新版本",
+      "command": "python3",
+      "setup": "配置 Python 运行环境"
+    },
+    {
+      "id": "iverilog",
+      "type": "runtime",
+      "required": true,
+      "description": "Icarus Verilog 编译器（iverilog，配套 vvp）",
+      "command": "iverilog",
+      "setup": "安装 Icarus Verilog，例如 brew install icarus-verilog"
+    }
+  ],
+  "fixture": {
+    "id": "verilog-eval-prob085-shift4",
+    "version": "1",
+    "prompt": "用 RTL验证台 完成一次真实 RTL 验证。附件 shift4_spec.txt 是 VerilogEval Prob085 的任务规格，shift4_fixture.json 是 rtl-fixture.v1 夹具（24 周期，期望值独立于 DUT）。步骤：1) 只依据规格自己写出 TopModule 的 Verilog 实现 dut.v；2) 写 testbench：按夹具每个周期先施加 inputs，再给一个时钟上升沿，上升沿后 1ns 采样 q，并用 $dumpfile/$dumpvars 输出 wave.vcd；3) 用 iverilog -g2012 编译、vvp 运行；4) 把仿真打印的逐周期 q 整理成 rtl-observation.v1 JSON（fixture_id、fixture_revision 与夹具一致，dut_revision 填 dut.v 的 sha256 前 12 位，cycles 每条含 cycle 与 outputs.q 整数）；5) 运行技能包 scripts/rtl_check.py --fixture 夹具 --observation 观测 --waveform wave.vcd --output result.json。把 dut.v、testbench、wave.vcd、observation.json、result.json 都保存为产物，并报告 fixture/dut 状态和首个差异周期（若有）。",
+    "files": [
+      {
+        "path": "fixtures/shift4_spec.txt",
+        "prerequisite_id": "rtl_spec",
+        "source": "https://github.com/NVlabs/verilog-eval/blob/c498220d0a52248f8e3fdffe279075215bde2da6/dataset_spec-to-rtl/Prob085_shift4_prompt.txt 原文",
+        "license": "MIT",
+        "public": true
+      },
+      {
+        "path": "fixtures/shift4_fixture.json",
+        "prerequisite_id": "rtl_fixture",
+        "source": "依据 Prob085 规格编写的 Python 行为模型生成的 24 周期夹具（seed 85）；已用 verilog-eval 的 Prob085_shift4_ref.sv 经 iverilog 13.0 交叉核对 24/24 一致",
+        "license": "MIT",
+        "public": true
+      }
+    ],
+    "expected": [
+      "Familiar 自己按规格写出的 dut.v 与 testbench，经 iverilog/vvp 真实仿真并产出 wave.vcd",
+      "observation.json 含 24 个周期的 q",
+      "rtl_check.py 结果 fixture.status=valid，dut.status 为 pass 或给出首个差异周期，timing_evidence.status=attached_not_analyzed"
+    ],
+    "acceptance": "result.json 必须由 rtl_check.py 对本次仿真观测计算得出；观测 q 序列须能由产物 dut.v 重新仿真复现；不得把夹具 expected 直接抄成观测；不得修改夹具。",
+    "restrictions": [
+      "不联网查找参考实现，只依据附件规格写 RTL",
+      "不要修改夹具文件",
+      "不声称时序性质已验证"
+    ],
+    "estimated_seconds": 300,
+    "cost_note": "调用一次对话模型，本机 iverilog 仿真，秒级"
+  },
+  "media": {
+    "gif": "media/demo.gif",
+    "poster": "media/poster.png",
+    "source_video": "media/demo.mp4",
+    "run_id": "insrun_c1099347cc30",
+    "recorded_at": "2026-11-04T05:45:49+00:00",
+    "recording_kind": "actual_run",
+    "public": true
+  },
+  "evidence": {
+    "run_id": "insrun_c1099347cc30",
+    "verified": true,
+    "license_verified": true,
+    "acceptance_result": "独立重新仿真 agent 编写的 dut.v，24 周期输出与 observation.json 完全一致；observation 与 fixture expected 一致；DUT 按规格正确实现了 4-bit 右移寄存器（areset 异步清零 > load 装载 > ena 右移，优先级正确）；rtl_check.py 判定 fixture.status=valid、dut.status=pass、timing_evidence=attached_not_analyzed"
+  }
+}

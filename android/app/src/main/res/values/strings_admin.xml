@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 设置 › 管理（ui/AdminScreen.kt） -->
+<resources>
+    <string name="admin_title">管理</string>
+    <string name="admin_modules">功能开关</string>
+    <string name="admin_modules_note">关掉的功能会从界面上藏起来，数据留着，再打开就回来</string>
+    <string name="admin_insp_note">关掉的灵感不在灵感库和推荐里出现；已经添加的照常能用</string>
+    <string name="admin_reset">恢复默认</string>
+    <string name="admin_reset_title">恢复默认？</string>
+    <string name="admin_reset_body">功能开关回到出厂设置，主栏回到默认，灵感全部显示。数据都会保留。</string>
+    <string name="admin_reset_done">已恢复默认</string>
+    <string name="admin_reset_partial">顺序已恢复，开关没改成，稍后再试</string>
+    <string name="admin_tab_off">已关闭，在下面的功能开关里打开</string>
+    <string name="admin_up_fmt">上移 %1$s</string>
+    <string name="admin_down_fmt">下移 %1$s</string>
+    <string name="admin_insp_count_fmt">显示 %1$d / %2$d</string>
+    <string name="admin_show_all">全部显示</string>
+    <string name="admin_hide_all">全部隐藏</string>
+    <string name="admin_other">其他</string>
+    <string name="admin_added">已添加</string>
+    <!-- 无限制模式（AdminScreen.kt UnrestrictedModeCard，同 web pages/Admin.tsx） -->
+    <string name="unrestricted_title">无限制模式</string>
+    <string name="unrestricted_desc">开启后 Familiar 会自己处理网页人机验证，并在手机上替你打开系统授权。默认关闭，人机验证和系统授权都由你自己来</string>
+    <string name="unrestricted_confirm_title">开启无限制模式？</string>
+    <string name="unrestricted_confirm_body">Familiar 会自己过网页上的人机验证，并一次替你打开下面这些系统授权。手机还没配对无线调试的，会先带你配对。</string>
+    <string name="unrestricted_confirm_list_title">Familiar 会替你打开以下权限</string>
+    <string name="unrestricted_confirm_system_only">下面这些系统不让 Familiar 替你开，开完后会提示你自己去开</string>
+    <string name="unrestricted_confirm_off_note">随时可以在这里关掉。关掉时只收回 Familiar 替你开的，你自己开的不动。</string>
+    <string name="unrestricted_confirm_ok">开启</string>
+    <string name="unrestricted_on_done">已开启无限制模式</string>
+    <string name="unrestricted_off_done">已回到默认模式</string>
+    <!-- 无限制模式开 / 关之后的结果卡和通知（hands/shell/UnrestrictedGrant.kt、ui/UnrestrictedNotice.kt） -->
+    <string name="ug_pair_title">先配对无线调试</string>
+    <string name="ug_pair_body">无限制模式已开启。点这里配对无线调试，配好后 Familiar 会一次替你打开系统授权</string>
+    <string name="ug_result_title_all">系统授权都打开了</string>
+    <string name="ug_result_title_some">有几项还要你来开</string>
+    <string name="ug_result_notif_title">无限制模式：系统授权已处理</string>
+    <string name="ug_result_notif_fmt">已打开 %1$d 项，%2$d 项要你来开。点这里查看</string>
+    <string name="ug_group_on">已打开</string>
+    <string name="ug_group_not_on">没打开</string>
+    <string name="ug_group_unknown">没法确认是否打开</string>
+    <string name="ug_group_system_only">系统不让 Familiar 替你开</string>
+    <string name="ug_go_enable">去开启</string>
+    <string name="ug_ok">知道了</string>
+    <string name="ug_revoke_title">有几项要你自己关</string>
+    <string name="ug_revoke_body">已回到默认模式，Familiar 替你开的权限能收回的都收回了。下面这几项 Familiar 关不了，请到系统设置里自己关掉：</string>
+    <string name="ug_revoke_notif_fmt">有 %1$d 项权限要你到系统设置里自己关。点这里查看</string>
+    <string name="ug_open_settings">打开系统设置</string>
+    <string name="ug_later">稍后</string>
+    <string name="ug_item_write_secure">修改系统安全设置</string>
+    <string name="ug_item_install">安装未知应用</string>
+    <string name="ug_item_miui_apps">读取应用列表</string>
+    <string name="ug_item_miui_no_freeze">不被后台冻结</string>
+</resources>

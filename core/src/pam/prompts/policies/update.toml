@@ -1,0 +1,13 @@
+# 自己装服务器的 Core 跟上新版（docs/design/self-update.md）：只对 install_core.sh 从安装包装的 Core 生效，发布方自己的服务器（dist/ 有 ota-manifest.json）不查。
+# 代码读法：pam.design.policy("update").get(键)。运行时覆盖：<数据目录>/design/policies/update.toml 只写要改的键。
+# 公开站点的安装包入口不在这里：读 <数据目录>/familiar.env 的 PAM_DIST_URL（配置表 docs/config-table.md，install_core.sh 同一个变量）。
+enabled = true
+schedule = "daily@05:20"   # 多久查一次 Core 有没有新版（有就在主聊天说一次，点了才更新）
+cache_s = 3600             # 各端 App 问清单时转去公开站点，结果在内存里留这么久
+timeout_s = 10             # 每个站点等多久
+stale_min = 30             # 点了更新超过这么久还没换到新版本，就算没更新成
+
+[ios]
+# iPhone 标准版走 TestFlight。外部测试组过审后把公开链接（https://testflight.apple.com/join/…）填这里，
+# 下载页和 /v1/app/manifest?platform=ios&channel=testflight 就给这个链接；空着 = 只有受邀的人能装。
+testflight_url = ""

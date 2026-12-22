@@ -1,0 +1,58 @@
+{
+  "schema_version": 1,
+  "entry": {
+    "id": "b-192",
+    "version": "1",
+    "name": "飞书上下文助手",
+    "summary": "相关消息、附件与带上下文的结果",
+    "market_category": "生产力",
+    "tags": [
+      "飞书",
+      "消息"
+    ],
+    "icon": "briefcase",
+    "skill_ref": "b_192",
+    "source": [
+      {
+        "url": "references/source-review.json",
+        "license": "unknown"
+      },
+      {
+        "url": "https://github.com/larksuite/cli",
+        "license": "MIT"
+      }
+    ],
+    "publish_state": "blocked"
+  },
+  "prerequisites": [
+    {
+      "id": "lark",
+      "type": "connection",
+      "required": true,
+      "description": "用户授权Lark user/bot身份及消息搜索权限",
+      "setup": "连接兼容Lark CLI并确认应用、用户和群可见范围；不在catalog保存token"
+    },
+    {
+      "id": "scope",
+      "type": "material",
+      "required": true,
+      "description": "真实chat_id、检索问题和带时区的时间范围",
+      "setup": "提供授权会话及允许使用的消息导出；占位chat_id和README不是夹具"
+    },
+    {
+      "id": "runtime",
+      "type": "runtime",
+      "required": true,
+      "description": "兼容的lark-cli及 Familiar 只读文件适配器",
+      "setup": "核对实际版本与返回形状，保留分页截断和线程补读信息"
+    }
+  ],
+  "fixture": null,
+  "media": null,
+  "evidence": {
+    "run_id": null,
+    "verified": false,
+    "license_verified": false,
+    "acceptance_result": "3项既有测试及内存scope/export变化通过；无实际Lark授权会话、兼容返回或 Familiar 运行。 完整记录见evidence/acceptance.json。"
+  }
+}

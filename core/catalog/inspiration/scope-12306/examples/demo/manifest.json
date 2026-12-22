@@ -1,0 +1,16 @@
+{
+  "skill_id": "scope-12306",
+  "version": "1.0.0",
+  "status": "published",
+  "materials": [
+    "fixtures/trip-brief.md"
+  ],
+  "expected": "catalog.json fixture.expected",
+  "authorization_sources": [
+    "12306 public left-ticket and price query, no login, read only"
+  ],
+  "run_id": "insrun_10abb8d5a7f1",
+  "run_evidence": "runs/run.json",
+  "recording": "media/recording.json",
+  "acceptance_command": "python3 -B -I scripts/accept.py --brief fixtures/trip-brief.md --outputs runs"
+}

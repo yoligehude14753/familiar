@@ -1,0 +1,44 @@
+{
+  "checked_at": "2026-11-03T20:48:01.957952+00:00",
+  "scope": "Local CLI and package checks only. Not a Familiar run or capability acceptance.",
+  "skills_validator_errors": [],
+  "commands": [
+    {
+      "argv": [
+        "/opt/homebrew/opt/python@3.14/bin/python3.14",
+        "-I",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "~/Documents/personal-ai-muse/.claude/worktrees/reverent-easley-3fcaac/core/catalog/inspiration/b-034/tests",
+        "-v"
+      ],
+      "exit_code": 0,
+      "stdout": "",
+      "stderr": "test_missing_scene_is_not_rendered (test_adapter.PrevisBoundaries.test_missing_scene_is_not_rendered) ... ok\n\n----------------------------------------------------------------------\nRan 1 test in 0.046s\n\nOK\n"
+    },
+    {
+      "argv": [
+        "/opt/homebrew/opt/python@3.14/bin/python3.14",
+        "-I",
+        "-B",
+        "scripts/preflight.py",
+        "--project",
+        "~/Documents/ChatGPT/PMM/outputs/film-workflow-validation-20261008"
+      ],
+      "exit_code": 0,
+      "stdout": "{\"acceptance\": \"not_evaluated\", \"checks\": {\"base_environment\": true, \"blender_executable\": true, \"build_script\": true, \"event_timeline\": true, \"main_scene\": true, \"simplified_scene\": true}, \"rendered\": false, \"status\": \"preflight_ready\"}\n",
+      "stderr": ""
+    }
+  ],
+  "frozen_catalog_v1": {
+    "status": "pass",
+    "errors": [],
+    "display_name": "演出摄影预演室",
+    "fixture": null,
+    "media": null,
+    "publish_state": "blocked"
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "cases": [
+    {
+      "case_id": "C-01",
+      "customer": "岚山汽配（虚构）",
+      "result": "质检报告退回次数从每季度 9 次降到 1 次",
+      "quote": "以前一份报告做半天，现在核对一遍就能交。",
+      "quote_by": "岚山汽配质量主管（虚构）",
+      "redistribution_approved": true,
+      "approval_ref": "案例授权书 CASE-2026-014"
+    },
+    {
+      "case_id": "C-02",
+      "customer": "北辰电子（虚构）",
+      "result": "报告制作时间缩短 70%",
+      "quote": "效果超出预期。",
+      "quote_by": "北辰电子运营经理（虚构）",
+      "redistribution_approved": false,
+      "approval_ref": null
+    }
+  ]
+}

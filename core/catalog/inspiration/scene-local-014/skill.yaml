@@ -1,0 +1,6 @@
+name: multimodal_generation_bench
+id: scene-local-014
+title: 多模态生成评测台
+description: 比较带版本的图像或视频生成、编辑结果，核验技术完整性，按冻结标准记录逐候选判断与缺失证据。
+category: Creation
+include_in_prompt: false

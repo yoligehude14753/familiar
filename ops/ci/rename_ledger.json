@@ -1,0 +1,130 @@
+{
+  "schema": 1,
+  "note": "改名账目的唯一真相：由 ops/ci/rename_ledger.py 从 git 与仓库现算，不要手改。文档引用数字时写「见 ops/ci/rename_ledger.json」+ 关键数字，改了分支就 --write 重新生成，`--check` 一漂就红（rc=1）。字段口径见脚本顶部。",
+  "generated_by": "ops/ci/rename_ledger.py",
+  "base": "eba9524d",
+  "base_subject": "chore: 0.5.1.7",
+  "tip": "2cbc63a0a00a",
+  "renames": 168,
+  "files_changed": 4431,
+  "insertions": 240423,
+  "deletions": 33203,
+  "env_vars": 54,
+  "launchd_labels": 4,
+  "scheme_registration_points": 6,
+  "injects": {
+    "internal": 21,
+    "official-cn": 13,
+    "official-global": 13,
+    "open": 0,
+    "parallel": 0
+  },
+  "detail": {
+    "env_vars": [
+      "FAMILIAR_ADMIN_HOST",
+      "FAMILIAR_ADMIN_PORT",
+      "FAMILIAR_AGENT_TEXT",
+      "FAMILIAR_APP_DIR",
+      "FAMILIAR_BENCH_SOAK",
+      "FAMILIAR_BENCH_SOAK_SECONDS",
+      "FAMILIAR_CODES",
+      "FAMILIAR_CONTROL",
+      "FAMILIAR_CONTROL_APP_GROUP",
+      "FAMILIAR_DATA_DIR",
+      "FAMILIAR_DIR",
+      "FAMILIAR_DISPLAY_VERSION",
+      "FAMILIAR_DL_PROXY_RATE",
+      "FAMILIAR_EDITION",
+      "FAMILIAR_ENTERPRISE_POLICY",
+      "FAMILIAR_ENV",
+      "FAMILIAR_ENVVAR",
+      "FAMILIAR_ENV_FILE",
+      "FAMILIAR_ENV_FILE_UNSET",
+      "FAMILIAR_FIREWALL_DROP_BLOCK",
+      "FAMILIAR_FIXTURE_ONLY",
+      "FAMILIAR_FRONT",
+      "FAMILIAR_GROUP_RUNTIME",
+      "FAMILIAR_HEALTH_WAIT_S",
+      "FAMILIAR_HOOK_TOKEN",
+      "FAMILIAR_HOOK_URL",
+      "FAMILIAR_IDENTITY",
+      "FAMILIAR_INPROCESS_OWNED_SESSION",
+      "FAMILIAR_INSTALL_DIR",
+      "FAMILIAR_IPHONE_VENV",
+      "FAMILIAR_LANG",
+      "FAMILIAR_LOCAL_PORT",
+      "FAMILIAR_NPM_PACKAGE",
+      "FAMILIAR_OVERLAY_DIR",
+      "FAMILIAR_PAY",
+      "FAMILIAR_PORT",
+      "FAMILIAR_PROFILE",
+      "FAMILIAR_PROFILE_JSON",
+      "FAMILIAR_PROTOCOL",
+      "FAMILIAR_SCANS",
+      "FAMILIAR_SHARE_APP_GROUP",
+      "FAMILIAR_SHM",
+      "FAMILIAR_SIMULATOR_DEVELOPER_DIR",
+      "FAMILIAR_SYS_APPS",
+      "FAMILIAR_SYS_TMP",
+      "FAMILIAR_T",
+      "FAMILIAR_TEST_HOST_LOG",
+      "FAMILIAR_TEST_ONLINE_PORTS",
+      "FAMILIAR_TEST_STATE",
+      "FAMILIAR_TEST_TMP",
+      "FAMILIAR_TIMEOUTS",
+      "FAMILIAR_UPDATER_DIR",
+      "FAMILIAR_VAL",
+      "FAMILIAR_VARIANT_STRICT"
+    ],
+    "launchd_labels": [
+      "@inject:mac_gov_launchd_label",
+      "app.familiar.core",
+      "app.familiar.core.global",
+      "uk.yoliyoli.pam-solo"
+    ],
+    "scheme_registration": [
+      {
+        "platform": "android-manifest",
+        "file": "android/app/src/main/AndroidManifest.xml",
+        "needle": "android:scheme=\"${urlScheme}\"",
+        "hits": 3,
+        "why": "intent-filter 的 scheme 占位，构建时由 build.gradle.kts 的 manifestPlaceholders 填"
+      },
+      {
+        "platform": "android-gradle",
+        "file": "android/app/build.gradle.kts",
+        "needle": "manifestPlaceholders[\"urlScheme\"]",
+        "hits": 3,
+        "why": "每个变体（cn / global / gov）各填一次，与 BuildConfig.URL_SCHEME 同源"
+      },
+      {
+        "platform": "macos-info-plist",
+        "file": "macos/Resources/Info.plist",
+        "needle": "CFBundleURLSchemes",
+        "hits": 1,
+        "why": "模板里的默认 scheme，打包时被 build_app.sh 按档覆盖"
+      },
+      {
+        "platform": "macos-build-app",
+        "file": "macos/scripts/build_app.sh",
+        "needle": "CFBundleURLSchemes",
+        "hits": 1,
+        "why": "plutil 按档把 url_scheme 写进 Info.plist"
+      },
+      {
+        "platform": "windows-packaging",
+        "file": "windows/package.json",
+        "needle": "\"protocols\"",
+        "hits": 1,
+        "why": "electron-builder 的 protocols：安装时写注册表 HKCU\\Software\\Classes"
+      },
+      {
+        "platform": "site",
+        "file": "site/public/_site/identity.js",
+        "needle": "\"schemes\"",
+        "hits": 1,
+        "why": "站点拉起 App 用的 scheme（ops/ci/gen_site_assets.py 生成的 window.FAMILIAR_IDENTITY）"
+      }
+    ]
+  }
+}

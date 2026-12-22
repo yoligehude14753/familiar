@@ -1,0 +1,16 @@
+{
+  "rule": "ota-decide",
+  "contract": "地址 · GET /v1/app/manifest（OTA）· 更新判定",
+  "note": "input.manifest_build = null 表示清单读不到（连不上 / 404 / 返回不对）；ready_build = null 表示手上没有下好的包；current_build = 0 表示本机 build 读不到。expect.next 取 no_version / unreachable / latest / ready / download；keep_ready = 手上下好的包要不要留着。",
+  "cases": [
+    {"name": "本机 build 读不到：不升级，手上的包不动", "input": {"manifest_build": 12, "current_build": 0, "ready_build": null}, "expect": {"next": "no_version", "keep_ready": true}},
+    {"name": "清单读不到、手上有包：照旧可装", "input": {"manifest_build": null, "current_build": 10, "ready_build": 12}, "expect": {"next": "ready", "keep_ready": true}},
+    {"name": "清单读不到、手上没包", "input": {"manifest_build": null, "current_build": 10, "ready_build": null}, "expect": {"next": "unreachable", "keep_ready": true}},
+    {"name": "清单就是本机这一版：已是最新", "input": {"manifest_build": 10, "current_build": 10, "ready_build": null}, "expect": {"next": "latest", "keep_ready": false}},
+    {"name": "撤回到不比本机新的一版：删掉已下好的包", "input": {"manifest_build": 11, "current_build": 11, "ready_build": 12}, "expect": {"next": "latest", "keep_ready": false}},
+    {"name": "手上的包就是清单这一版", "input": {"manifest_build": 12, "current_build": 10, "ready_build": 12}, "expect": {"next": "ready", "keep_ready": true}},
+    {"name": "清单撤回到比手上的包旧、但仍比本机新：删掉手上的，下清单那一版", "input": {"manifest_build": 11, "current_build": 10, "ready_build": 12}, "expect": {"next": "download", "keep_ready": false}},
+    {"name": "出了更新的一版：旧包留到新包核过", "input": {"manifest_build": 13, "current_build": 10, "ready_build": 12}, "expect": {"next": "download", "keep_ready": true}},
+    {"name": "第一次发现新版", "input": {"manifest_build": 12, "current_build": 10, "ready_build": null}, "expect": {"next": "download", "keep_ready": true}}
+  ]
+}

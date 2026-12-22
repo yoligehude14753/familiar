@@ -1,0 +1,176 @@
+{
+  "package": {
+    "status": "package_ready",
+    "validator": "Catalog.validate + Skills.validate",
+    "errors": []
+  },
+  "local_run": {
+    "status": "passed",
+    "checked_at": "2026-11-04",
+    "command": "uv run --no-project --python 3.12 --with build123d==0.10.0 --with ocp_gordon==0.1.17 --with ezdxf==1.4.2 python -I -B scripts/build_drawing.py --spec fixtures/nema17-mount-plate.json --out-dir references/local-run/nema17-plate",
+    "exit_code": 0,
+    "step_check": {
+      "solids": 1,
+      "valid": true,
+      "volume_mm3": 15592.794,
+      "expected_volume_mm3": 15592.794,
+      "bbox_mm": [
+        60.0,
+        60.0,
+        5.0
+      ],
+      "holes_found": [
+        [
+          -24.0,
+          0.0,
+          5.5
+        ],
+        [
+          -15.5,
+          -15.5,
+          3.4
+        ],
+        [
+          -15.5,
+          15.5,
+          3.4
+        ],
+        [
+          0.0,
+          0.0,
+          22.5
+        ],
+        [
+          15.5,
+          -15.5,
+          3.4
+        ],
+        [
+          15.5,
+          15.5,
+          3.4
+        ],
+        [
+          24.0,
+          0.0,
+          5.5
+        ]
+      ],
+      "holes_expected": [
+        [
+          -24.0,
+          0.0,
+          5.5
+        ],
+        [
+          -15.5,
+          -15.5,
+          3.4
+        ],
+        [
+          -15.5,
+          15.5,
+          3.4
+        ],
+        [
+          0.0,
+          0.0,
+          22.5
+        ],
+        [
+          15.5,
+          -15.5,
+          3.4
+        ],
+        [
+          15.5,
+          15.5,
+          3.4
+        ],
+        [
+          24.0,
+          0.0,
+          5.5
+        ]
+      ],
+      "holes_match": true,
+      "volume_match": true
+    },
+    "dxf_summary": {
+      "dxf_version": "AC1027",
+      "units": 4,
+      "hole_circles_present": true,
+      "entities_by_layer": {
+        "DIMENSIONS": 380,
+        "NOTES": 1470,
+        "OUTLINE": 11
+      }
+    },
+    "dimensions": [
+      {
+        "name": "plate width",
+        "value_mm": 60.0
+      },
+      {
+        "name": "plate height",
+        "value_mm": 60.0
+      },
+      {
+        "name": "screw spacing x",
+        "value_mm": 31.0
+      },
+      {
+        "name": "screw spacing y",
+        "value_mm": 31.0
+      },
+      {
+        "name": "frame hole spacing",
+        "value_mm": 48.0
+      },
+      {
+        "name": "pilot diameter",
+        "value_mm": 22.5
+      },
+      {
+        "name": "screw diameter",
+        "value_mm": 3.4
+      },
+      {
+        "name": "frame hole diameter",
+        "value_mm": 5.5
+      }
+    ],
+    "outputs_sha256": {
+      "check.json": "6c198d58c89c6190280161a4f1b9a43b423e9f11574eea05ea1f95ce9f5701ec",
+      "dxf-readback.png": "8db9eed036c5bc9467d44c422371a956da4dfdefd2270a0de5c87adfebe75bb6",
+      "nema17-mount-plate.dxf": "ada1956d5c2590b518d7f452539c86201313c82ff83b43096b3001e986be3197",
+      "nema17-mount-plate.step": "0b2413a04810f3fa39beaed57b6c402939dbe491ac8a2a9405973901426cbafa",
+      "nema17-mount-plate.svg": "a33f95fdc07e1daa218cb81e5d89672ab6244dd6369b450add2a949627473a91"
+    },
+    "readback_render": "dxf-readback.png rendered from the written DXF with ezdxf drawing addon and matplotlib 3.9.2, visually checked: all dimensions sit outside the outline or on their hole"
+  },
+  "earlier_checker": {
+    "file": "scripts/check_step.py",
+    "status": "kept, needs a CADGenBench source checkout which is not configured"
+  },
+  "generalization": {
+    "status": "limited",
+    "reason": "Feature set is plate with round through holes, other geometry needs new builder code"
+  },
+  "engineering_review": {
+    "status": "not_done",
+    "reason": "No reviewer connector, self-check is not sign-off"
+  },
+  "familiar_run": {
+    "status": "not_run",
+    "run_id": null
+  },
+  "recording": {
+    "status": "missing",
+    "media": null
+  },
+  "blockers": [
+    "Coordinator Familiar demo run and recording",
+    "Independent engineering review before any manufacturing claim"
+  ]
+}

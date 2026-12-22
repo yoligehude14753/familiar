@@ -1,0 +1,21 @@
+{
+ "section": {
+  "id": "233:10020",
+  "x": 0,
+  "y": 27545,
+  "w": 4828,
+  "h": 1198
+ },
+ "fresh": false,
+ "frames": {
+  "settings/android/M1 模型": "329:4438",
+  "settings/android/M2 添加 API key": "329:4504",
+  "settings/android/M1b 模型 · 云主机没有可用模型": "329:4551",
+  "settings/android/M2b 添加 API key · 测试失败": "329:4642",
+  "settings/android/M3 通知": "329:4695",
+  "settings/android/M4 外观": "329:4725",
+  "settings/android/M5 声音和虚拟形象": "329:4816",
+  "settings/android/M6 应用锁": "329:4862",
+  "settings/android/M7 默认助手": "329:4928"
+ }
+}

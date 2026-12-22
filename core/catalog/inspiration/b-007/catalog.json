@@ -1,0 +1,95 @@
+{
+  "schema_version": 1,
+  "entry": {
+    "id": "b-007",
+    "version": "1.0.0",
+    "name": "公司投研分析师",
+    "summary": "按披露时点重算公司指标并交付带来源研究底稿",
+    "market_category": "生产力",
+    "tags": [
+      "公司研究",
+      "财务"
+    ],
+    "icon": "briefcase",
+    "skill_ref": "b_007",
+    "source": [
+      {
+        "url": "references/source-review.json",
+        "license": "MIT"
+      }
+    ],
+    "publish_state": "published"
+  },
+  "prerequisites": [
+    {
+      "id": "financials",
+      "type": "material",
+      "required": true,
+      "description": "单一公司带期间、kind、单位、披露日、来源URL的财务CSV",
+      "setup": "提供经授权CSV及研究as-of；历史策略持仓和数据库输出不得当公开夹具",
+      "accepts": [
+        ".csv"
+      ]
+    },
+    {
+      "id": "runtime",
+      "type": "runtime",
+      "required": true,
+      "description": "Python 3标准库研究底稿适配器",
+      "setup": "运行scripts/build_report.py前核对单位与截止日期；不连接历史抓取脚本",
+      "command": "python3"
+    },
+    {
+      "id": "data_access",
+      "type": "connection",
+      "required": false,
+      "description": "外部财务源的账号与数据使用权",
+      "setup": "仅在选定外部源时配置经授权连接；离线CSV模式无需外部连接"
+    }
+  ],
+  "fixture": {
+    "id": "b-007-fixture-v1",
+    "version": "1.0.0",
+    "prompt": "使用 b_007 技能处理附件中的公司财务数据，生成研究底稿。输入包含 ACME 公司 FY2022-2025 的财务数据（历史实绩、分析师估计、内部假设），研究截止日 2024-03-20。请按来源和披露日期整理事实，计算净利率等衍生指标，确保预测与历史分开，每条事实标注来源URL。输出研究报告和回执文件。",
+    "files": [
+      {
+        "path": "fixtures/sample_financials.csv",
+        "prerequisite_id": "financials",
+        "source": "本仓库为演示生成的示例数据（虚构公司 ACME Inc.），包含 FY2022-2023 历史数据、FY2024 分析师估计、FY2025 内部假设，体现真实研究场景中历史/估计/假设的分离要求",
+        "license": "MIT（本仓库示例数据）",
+        "public": true
+      }
+    ],
+    "expected": [
+      "research.md 包含 ACME 研究底稿，标题、as-of日期、衍生指标表（净利率及公式）、原始事实表",
+      "receipt.json 状态为 local_input_checked，ticker=ACME，包含 4 条净利率衍生指标（FY2022/2023 actual、FY2024 estimate、FY2025 assumption），每条保留公式、来源URL和披露日期",
+      "净利率计算正确：FY2023 actual = 0.07 (8.75M/125M)，FY2022 actual = 0.06 (6.6M/110M)",
+      "历史实绩、估计、假设在输出中保持分离，每条事实包含 source_url",
+      "所有披露日期不晚于研究截止日 2024-03-20",
+      "无网络抓取（network_fetch=false），无投资建议（investment_recommendation=false）"
+    ],
+    "acceptance": "运行 scripts/accept.py --outputs <输出目录>，验证：1) 必需文件存在；2) ticker=ACME；3) 净利率公式正确可重算；4) 来源URL和披露日期完整；5) 历史/估计/假设标签保留；6) 无网络抓取和投资建议。全部检查通过 exit 0，否则 exit 1。",
+    "restrictions": [
+      "仅处理用户提供的授权财务文件，不联网抓取实时行情或数据库",
+      "不提供买卖建议或投资判断",
+      "夹具为虚构公司示例数据，不代表真实公司财务状况"
+    ],
+    "estimated_seconds": 30,
+    "cost_note": "标准 LLM 调用成本，读取 CSV 并生成结构化研究底稿，约 30 秒"
+  },
+  "media": {
+    "gif": "media/demo.gif",
+    "poster": "media/poster.png",
+    "source_video": "media/demo.mp4",
+    "run_id": "insrun_2cb741cb54db",
+    "recorded_at": "2026-11-04T12:18:28+00:00",
+    "recording_kind": "actual_run",
+    "public": true
+  },
+  "evidence": {
+    "run_id": "insrun_2cb741cb54db",
+    "verified": true,
+    "license_verified": true,
+    "acceptance_result": "✓ research.md exists\n✓ receipt.json exists\n✓ Ticker matches (ACME)\n✓ Receipt status is local_input_checked\n✓ No network fetch\n✓ No investment recommendation\n✓ Found 4 derived metric(s)\n✓ Metric FY2022 has formula: net_income / revenue\n✓ Metric FY2022 has 2 source(s)\n✓ Net margin correct for actual FY2022: 0.06\n✓ Metric FY2023 has formula: net_income / revenue\n✓ Metric FY2023 has 2 source(s)\n✓ Net margin correct for actual FY2023: 0.07\n✓ Metric FY2025 has formula: net_income / revenue\n✓ Metric FY2025 has 2 source(s)\n✓ Net margin correct for assumption FY2025: 0.088815789\n✓ Metric FY2024 has formula: net_income / revenue\n✓ Metric FY2024 has 2 source(s)\n✓ Net margin correct for estimate FY2024: 0.079710145\n✓ Ticker ACME found in research.md\n✓ Source attribution found in research.md\n✓ Disclosure dates found in research.md\n✓ Found 3 kind label(s) in research.md\n\n✓ All acceptance checks passed"
+  }
+}

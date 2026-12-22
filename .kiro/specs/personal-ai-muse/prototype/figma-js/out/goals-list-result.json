@@ -1,0 +1,152 @@
+{
+ "bar": true,
+ "nav": true,
+ "avatar": true,
+ "n": 36,
+ "frames": [
+  {
+   "id": "280:4169",
+   "name": "goals-list/Android · 中文 · 空态"
+  },
+  {
+   "id": "280:4282",
+   "name": "goals-list/Android · 中文 · 有目标与追踪"
+  },
+  {
+   "id": "280:4449",
+   "name": "goals-list/Android · 中文 · 目标组展开（收起）"
+  },
+  {
+   "id": "280:4634",
+   "name": "goals-list/Android · 中文 · ⋯ 菜单展开"
+  },
+  {
+   "id": "280:4830",
+   "name": "goals-list/Android · 中文 · 分类引导对话框（健康）"
+  },
+  {
+   "id": "280:5005",
+   "name": "goals-list/Android · 中文 · 开始吧之后 · 新旁聊预填"
+  },
+  {
+   "id": "280:5021",
+   "name": "goals-list/Android · 中文 · 已完成的目标"
+  },
+  {
+   "id": "280:5214",
+   "name": "goals-list/Android · 中文 · 勾选完成后 toast"
+  },
+  {
+   "id": "280:5374",
+   "name": "goals-list/Android · 中文 · 加载中"
+  },
+  {
+   "id": "280:5508",
+   "name": "goals-list/Android · 中文 · 加载失败"
+  },
+  {
+   "id": "280:5622",
+   "name": "goals-list/Android · 中文 · 自动排序关闭 · 拖动重排"
+  },
+  {
+   "id": "280:5789",
+   "name": "goals-list/Android · 中文 · 优先显示目标 · 关闭副标题"
+  },
+  {
+   "id": "280:5951",
+   "name": "goals-list/Android · English · 空态"
+  },
+  {
+   "id": "280:6064",
+   "name": "goals-list/Android · English · 有目标与追踪"
+  },
+  {
+   "id": "280:6231",
+   "name": "goals-list/Android · English · ⋯ 菜单展开"
+  },
+  {
+   "id": "280:6427",
+   "name": "goals-list/Android · English · 分类引导对话框（健康）"
+  },
+  {
+   "id": "280:6602",
+   "name": "goals-list/Android · English · 已完成的目标"
+  },
+  {
+   "id": "280:6795",
+   "name": "goals-list/Android · English · 加载失败"
+  },
+  {
+   "id": "280:6910",
+   "name": "goals-list/桌面 · 中文 · 空态"
+  },
+  {
+   "id": "280:7042",
+   "name": "goals-list/桌面 · 中文 · 有目标与追踪"
+  },
+  {
+   "id": "280:7228",
+   "name": "goals-list/桌面 · 中文 · 目标组展开（收起）"
+  },
+  {
+   "id": "280:7432",
+   "name": "goals-list/桌面 · 中文 · ⋯ 菜单展开"
+  },
+  {
+   "id": "280:7647",
+   "name": "goals-list/桌面 · 中文 · 分类引导对话框（健康）"
+  },
+  {
+   "id": "280:7844",
+   "name": "goals-list/桌面 · 中文 · 开始吧之后 · 新旁聊预填"
+  },
+  {
+   "id": "280:7912",
+   "name": "goals-list/桌面 · 中文 · 已完成的目标"
+  },
+  {
+   "id": "280:8124",
+   "name": "goals-list/桌面 · 中文 · 勾选完成后 toast"
+  },
+  {
+   "id": "280:8303",
+   "name": "goals-list/桌面 · 中文 · 加载中"
+  },
+  {
+   "id": "280:8456",
+   "name": "goals-list/桌面 · 中文 · 加载失败"
+  },
+  {
+   "id": "280:8589",
+   "name": "goals-list/桌面 · 中文 · 自动排序关闭 · 拖动重排"
+  },
+  {
+   "id": "280:8775",
+   "name": "goals-list/桌面 · 中文 · 优先显示目标 · 关闭副标题"
+  },
+  {
+   "id": "280:8956",
+   "name": "goals-list/桌面 · English · 空态"
+  },
+  {
+   "id": "280:9088",
+   "name": "goals-list/桌面 · English · 有目标与追踪"
+  },
+  {
+   "id": "280:9274",
+   "name": "goals-list/桌面 · English · ⋯ 菜单展开"
+  },
+  {
+   "id": "280:9489",
+   "name": "goals-list/桌面 · English · 分类引导对话框（健康）"
+  },
+  {
+   "id": "280:9686",
+   "name": "goals-list/桌面 · English · 已完成的目标"
+  },
+  {
+   "id": "280:9898",
+   "name": "goals-list/桌面 · English · 加载失败"
+  }
+ ]
+}

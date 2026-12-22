@@ -1,0 +1,25 @@
+{
+  "built_at": "2026-12-13T15:47:32+08:00",
+  "checkpoint_id": "ck_0001",
+  "external_actions": [],
+  "id": "ck_0001",
+  "inputs": [
+    {
+      "bytes": 230,
+      "path": "交付物/方案草案.md",
+      "present": true,
+      "sha": "c1292181b90b47b6101634df942b9c11832246fa8b3cfd3dfab301254d9eb1ed",
+      "sha256": "c1292181b90b47b6101634df942b9c11832246fa8b3cfd3dfab301254d9eb1ed"
+    }
+  ],
+  "it_id": "it_0001",
+  "model": {
+    "id": "m_default",
+    "profile": "default"
+  },
+  "prompt": "把团队版方案写出来，覆盖成员域、采集管线、只读视图三块",
+  "session_id": "sess_01",
+  "tools_allowed": [
+    "file.write"
+  ]
+}

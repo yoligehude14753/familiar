@@ -1,0 +1,678 @@
+{
+  "version": 1,
+  "updated": "2026-12-16",
+  "entries": [
+    {
+      "id": "fli",
+      "order": 200,
+      "kind": "mcp",
+      "category": "travel",
+      "auth": "none",
+      "default": true,
+      "name": {
+        "zh": "Fli 航班",
+        "en": "Fli flights"
+      },
+      "summary": {
+        "zh": "查某天从哪飞到哪有哪几班：航班号、起降时刻、机型、经停，不用填 Key，装上就能问。",
+        "en": "Look up which flights run between two places on a day: flight numbers, times, aircraft and stops. No key needed."
+      },
+      "aliases": [
+        "航班",
+        "机票",
+        "班次",
+        "fli",
+        "flight",
+        "flights"
+      ],
+      "transport": "stdio",
+      "command": "uvx",
+      "args": [
+        "--from",
+        "flights[mcp]",
+        "fli-mcp"
+      ],
+      "icon": "plane"
+    },
+    {
+      "id": "routeanyday",
+      "order": 210,
+      "kind": "mcp",
+      "category": "travel",
+      "auth": "none",
+      "default": true,
+      "name": {
+        "zh": "RouteAnyDay 航线",
+        "en": "RouteAnyDay routes"
+      },
+      "summary": {
+        "zh": "查两地之间有哪些直飞和中转走法、大概票价区间，免 Key，装上就能问。",
+        "en": "Look up direct and connecting ways between two places and rough fare ranges. No key needed."
+      },
+      "aliases": [
+        "航线",
+        "中转",
+        "直飞",
+        "route",
+        "routeanyday"
+      ],
+      "transport": "http",
+      "url": "https://routeanyday.com/mcp",
+      "icon": "map-pin"
+    },
+    {
+      "id": "tavily",
+      "order": 300,
+      "kind": "search_provider",
+      "category": "search",
+      "auth": "api_key",
+      "backend": "tavily",
+      "name": {
+        "zh": "Tavily",
+        "en": "Tavily"
+      },
+      "summary": {
+        "zh": "联网搜索用 Tavily：填一次 Key，聊天里问到的实时消息、今日动态和配图都从这里来。",
+        "en": "Tavily for web search: paste one key and live answers, daily updates and images come from here."
+      },
+      "aliases": [
+        "tavily",
+        "联网搜索",
+        "搜索",
+        "search"
+      ],
+      "icon": "search",
+      "fields": [
+        {
+          "key": "PAM_TAVILY_API_KEY",
+          "label": {
+            "zh": "API Key",
+            "en": "API key"
+          },
+          "secret": true,
+          "required": true,
+          "placeholder": {
+            "zh": "tvly-...",
+            "en": "tvly-..."
+          }
+        }
+      ],
+      "key_guide": {
+        "zh": "在 Tavily 控制台用邮箱注册后，首页的 API Keys 里就能看到以 tvly- 开头的那串；免费额度每月够日常问答用。",
+        "en": "Sign up at the Tavily console with your email, then copy the key starting with tvly- from API Keys on the home page. The free tier is enough for everyday questions.",
+        "url": "https://app.tavily.com/home"
+      }
+    },
+    {
+      "id": "brave",
+      "order": 310,
+      "kind": "search_provider",
+      "category": "search",
+      "auth": "api_key",
+      "backend": "brave",
+      "name": {
+        "zh": "Brave 搜索",
+        "en": "Brave Search"
+      },
+      "summary": {
+        "zh": "联网搜索用 Brave：独立索引、结果干净，带缩略图；填一次 Key 就能用。",
+        "en": "Brave for web search: its own index, clean results with thumbnails. Paste one key and it works."
+      },
+      "aliases": [
+        "brave",
+        "联网搜索",
+        "搜索",
+        "search"
+      ],
+      "icon": "search",
+      "fields": [
+        {
+          "key": "PAM_BRAVE_API_KEY",
+          "label": {
+            "zh": "API Key",
+            "en": "API key"
+          },
+          "secret": true,
+          "required": true,
+          "placeholder": {
+            "zh": "BSA...",
+            "en": "BSA..."
+          }
+        }
+      ],
+      "key_guide": {
+        "zh": "在 Brave Search API 页面订阅免费档，进控制台新建一个 Key，复制过来就是。",
+        "en": "Subscribe to the free plan on the Brave Search API page, create a key in the dashboard and paste it here.",
+        "url": "https://api-dashboard.search.brave.com/app/keys"
+      }
+    },
+    {
+      "id": "exa",
+      "order": 320,
+      "kind": "search_provider",
+      "category": "search",
+      "auth": "api_key",
+      "backend": "exa",
+      "name": {
+        "zh": "Exa",
+        "en": "Exa"
+      },
+      "summary": {
+        "zh": "联网搜索用 Exa：按意思找页面，能顺手带回正文摘要和配图，适合查资料。",
+        "en": "Exa for web search: searches by meaning and brings back page excerpts and images, good for research."
+      },
+      "aliases": [
+        "exa",
+        "联网搜索",
+        "搜索",
+        "search"
+      ],
+      "icon": "search",
+      "fields": [
+        {
+          "key": "PAM_EXA_API_KEY",
+          "label": {
+            "zh": "API Key",
+            "en": "API key"
+          },
+          "secret": true,
+          "required": true,
+          "placeholder": {
+            "zh": "exa-...",
+            "en": "exa-..."
+          }
+        }
+      ],
+      "key_guide": {
+        "zh": "在 Exa 控制台注册后进 API Keys 页新建一个，复制回来；每月有免费额度。",
+        "en": "Sign up at the Exa console, create a key on the API Keys page and paste it here. There is a free monthly allowance.",
+        "url": "https://dashboard.exa.ai/api-keys"
+      }
+    },
+    {
+      "id": "searxng",
+      "order": 330,
+      "kind": "search_provider",
+      "category": "search",
+      "auth": "none",
+      "backend": "searxng",
+      "name": {
+        "zh": "SearXNG",
+        "en": "SearXNG"
+      },
+      "summary": {
+        "zh": "接自己那台 SearXNG：不用 Key，填实例地址就归你管，问什么都只经过你的机器。",
+        "en": "Point at your own SearXNG: no key, just the instance address, and every query stays on your machine."
+      },
+      "aliases": [
+        "searxng",
+        "元搜索",
+        "自建",
+        "搜索",
+        "search"
+      ],
+      "icon": "search",
+      "fields": [
+        {
+          "key": "PAM_SEARXNG_URL",
+          "label": {
+            "zh": "实例地址",
+            "en": "Instance address"
+          },
+          "secret": false,
+          "required": true,
+          "placeholder": {
+            "zh": "https://searxng.example.com",
+            "en": "https://searxng.example.com"
+          }
+        }
+      ],
+      "key_guide": {
+        "zh": "照 SearXNG 官方文档用 Docker 起一个实例（或找一台现成的公共实例），把首页地址填进来即可，不需要 Key。",
+        "en": "Run an instance with Docker following the SearXNG docs (or use a public one) and paste its home address. No key is needed.",
+        "url": "https://docs.searxng.org/admin/installation-docker.html"
+      }
+    },
+    {
+      "id": "grok",
+      "order": 340,
+      "kind": "search_provider",
+      "category": "search",
+      "auth": "api_key",
+      "backend": "grok",
+      "name": {
+        "zh": "Grok 搜索",
+        "en": "Grok search"
+      },
+      "summary": {
+        "zh": "联网搜索用 Grok：顺带能看见 X 上的讨论；填服务地址和 Key 就能用，如果联网搜索已经换成你本机自己的脚本，这张卡只显示状态。",
+        "en": "Grok for web search, including what people say on X. Fill the service address and key. If web search already runs from a script on this machine, this card only shows status."
+      },
+      "aliases": [
+        "grok",
+        "x",
+        "联网搜索",
+        "搜索",
+        "search"
+      ],
+      "icon": "search",
+      "fields": [
+        {
+          "key": "PAM_GROK_SEARCH_URL",
+          "label": {
+            "zh": "服务地址",
+            "en": "Service address"
+          },
+          "secret": false,
+          "required": true,
+          "placeholder": {
+            "zh": "https://grok.example.com/v1/search/jobs",
+            "en": "https://grok.example.com/v1/search/jobs"
+          }
+        },
+        {
+          "key": "PAM_GROK_API_KEY",
+          "label": {
+            "zh": "API Key",
+            "en": "API key"
+          },
+          "secret": true,
+          "required": true,
+          "placeholder": {
+            "zh": "sk-...",
+            "en": "sk-..."
+          }
+        }
+      ],
+      "key_guide": {
+        "zh": "两个值都要：服务地址是替你跑 Grok 搜索的那台服务（自建或团队给的）的交任务地址，Key 由它发给你。",
+        "en": "Both values are needed: the address is where the Grok search service you or your team run accepts jobs, and the key is issued by that service.",
+        "url": ""
+      }
+    },
+    {
+      "id": "firecrawl",
+      "order": 400,
+      "kind": "mcp",
+      "category": "workspace",
+      "auth": "api_key",
+      "name": {
+        "zh": "Firecrawl 抓网页",
+        "en": "Firecrawl"
+      },
+      "summary": {
+        "zh": "把整站或单个网页抓成干净的文字和结构化内容，填一次 Key 就能用。",
+        "en": "Crawl a whole site or a single page into clean text and structured content. Paste one key and it works."
+      },
+      "aliases": [
+        "firecrawl",
+        "抓取",
+        "爬取",
+        "crawl",
+        "scrape"
+      ],
+      "transport": "stdio",
+      "command": "npx",
+      "args": [
+        "-y",
+        "firecrawl-mcp"
+      ],
+      "icon": "globe",
+      "fields": [
+        {
+          "key": "FIRECRAWL_API_KEY",
+          "label": {
+            "zh": "API Key",
+            "en": "API key"
+          },
+          "secret": true,
+          "required": true,
+          "placeholder": {
+            "zh": "fc-...",
+            "en": "fc-..."
+          }
+        }
+      ],
+      "key_guide": {
+        "zh": "在 Firecrawl 控制台的 API Keys 页新建一个 Key 复制过来，免费档每月有一定页数。",
+        "en": "Create a key on the API Keys page of the Firecrawl dashboard and paste it here. The free plan includes a monthly page allowance.",
+        "url": "https://www.firecrawl.dev/app/api-keys"
+      }
+    },
+    {
+      "id": "apify",
+      "order": 410,
+      "kind": "mcp",
+      "category": "workspace",
+      "auth": "api_key",
+      "name": {
+        "zh": "Apify 现成采集器",
+        "en": "Apify actors"
+      },
+      "summary": {
+        "zh": "用 Apify 上现成的采集器抓电商、社交、地图这类站点，填一次 Key 就能用。",
+        "en": "Run ready-made Apify actors against shops, social sites and maps. Paste one token and it works."
+      },
+      "aliases": [
+        "apify",
+        "采集",
+        "爬虫",
+        "actor",
+        "scraper"
+      ],
+      "transport": "stdio",
+      "command": "npx",
+      "args": [
+        "-y",
+        "@apify/actors-mcp-server"
+      ],
+      "icon": "tool",
+      "fields": [
+        {
+          "key": "APIFY_TOKEN",
+          "label": {
+            "zh": "API Key",
+            "en": "API key"
+          },
+          "secret": true,
+          "required": true,
+          "placeholder": {
+            "zh": "apify_api_...",
+            "en": "apify_api_..."
+          }
+        }
+      ],
+      "key_guide": {
+        "zh": "登录 Apify 控制台，在 Settings 的 Integrations 页复制以 apify_api_ 开头的 Key。",
+        "en": "Sign in to the Apify console and copy the key starting with apify_api_ from Settings › Integrations.",
+        "url": "https://console.apify.com/account/integrations"
+      }
+    },
+    {
+      "id": "feishu",
+      "order": 100,
+      "name": {
+        "zh": "飞书",
+        "en": "Feishu"
+      },
+      "summary": {
+        "zh": "内置飞书服务：点一次连接，浏览器里确认你的飞书账号，之后就能读文档、群聊和消息。",
+        "en": "Built-in Feishu service: connect once in the browser, then read docs, group chats and messages."
+      },
+      "aliases": [
+        "飞书",
+        "lark",
+        "feishu",
+        "文档",
+        "群聊",
+        "docs"
+      ],
+      "icon": "discuss",
+      "login": "feishu_one_click"
+    },
+    {
+      "id": "slack",
+      "order": 110,
+      "name": {
+        "zh": "Slack",
+        "en": "Slack"
+      },
+      "summary": {
+        "zh": "搜 Slack 里的频道和消息，把内容找出来用。",
+        "en": "Search Slack channels and messages and use what it finds."
+      },
+      "aliases": [
+        "slack",
+        "频道",
+        "消息",
+        "channel",
+        "message"
+      ],
+      "transport": "http",
+      "url": "https://mcp.slack.com/mcp",
+      "auth": "oauth",
+      "icon": "discuss"
+    },
+    {
+      "id": "notion",
+      "order": 120,
+      "name": {
+        "zh": "Notion",
+        "en": "Notion"
+      },
+      "summary": {
+        "zh": "搜 Notion 里的页面和数据库，把记下的东西找出来。",
+        "en": "Search Notion pages and databases for what you've written down."
+      },
+      "aliases": [
+        "notion",
+        "笔记",
+        "页面",
+        "数据库",
+        "page",
+        "database"
+      ],
+      "transport": "http",
+      "url": "https://mcp.notion.com/mcp",
+      "auth": "oauth",
+      "icon": "file"
+    },
+    {
+      "id": "linear",
+      "order": 130,
+      "name": {
+        "zh": "Linear",
+        "en": "Linear"
+      },
+      "summary": {
+        "zh": "查 Linear 里的事项和进度，也能新建、更新。",
+        "en": "Look up Linear issues and progress, and create or update them."
+      },
+      "aliases": [
+        "linear",
+        "事项",
+        "工单",
+        "issue",
+        "任务"
+      ],
+      "transport": "http",
+      "url": "https://mcp.linear.app/mcp",
+      "auth": "oauth",
+      "icon": "list"
+    },
+    {
+      "id": "atlassian",
+      "order": 140,
+      "name": {
+        "zh": "Jira 和 Confluence",
+        "en": "Jira and Confluence"
+      },
+      "summary": {
+        "zh": "查 Jira 的事项、Confluence 的页面，也能改。",
+        "en": "Look up Jira issues and Confluence pages, and update them."
+      },
+      "aliases": [
+        "jira",
+        "confluence",
+        "atlassian",
+        "工单",
+        "文档"
+      ],
+      "transport": "http",
+      "url": "https://mcp.atlassian.com/v1/mcp",
+      "auth": "oauth",
+      "icon": "table"
+    },
+    {
+      "id": "sentry",
+      "order": 150,
+      "name": {
+        "zh": "Sentry",
+        "en": "Sentry"
+      },
+      "summary": {
+        "zh": "查线上报错和性能问题，定位是哪次改动引起的。",
+        "en": "Look up production errors and performance problems and find what caused them."
+      },
+      "aliases": [
+        "sentry",
+        "报错",
+        "异常",
+        "错误",
+        "error",
+        "crash"
+      ],
+      "transport": "http",
+      "url": "https://mcp.sentry.dev/mcp",
+      "auth": "oauth",
+      "icon": "warn"
+    },
+    {
+      "id": "stripe",
+      "order": 160,
+      "name": {
+        "zh": "Stripe",
+        "en": "Stripe"
+      },
+      "summary": {
+        "zh": "查 Stripe 的付款、订阅和客户记录。",
+        "en": "Look up Stripe payments, subscriptions and customer records."
+      },
+      "aliases": [
+        "stripe",
+        "付款",
+        "订阅",
+        "payment",
+        "subscription"
+      ],
+      "transport": "http",
+      "url": "https://mcp.stripe.com",
+      "auth": "oauth",
+      "icon": "wallet"
+    },
+    {
+      "id": "figma",
+      "order": 170,
+      "name": {
+        "zh": "Figma",
+        "en": "Figma"
+      },
+      "summary": {
+        "zh": "读 Figma 里的设计稿和组件，说明白页面长什么样。",
+        "en": "Read Figma designs and components to describe what a screen looks like."
+      },
+      "aliases": [
+        "figma",
+        "设计稿",
+        "组件",
+        "design",
+        "mockup"
+      ],
+      "transport": "http",
+      "url": "https://mcp.figma.com/mcp",
+      "auth": "oauth",
+      "icon": "palette"
+    },
+    {
+      "id": "github",
+      "order": 180,
+      "name": {
+        "zh": "GitHub",
+        "en": "GitHub"
+      },
+      "summary": {
+        "zh": "查仓库、议题和合并请求，也能留下评论。",
+        "en": "Look up repositories, issues and pull requests, and leave comments."
+      },
+      "aliases": [
+        "github",
+        "仓库",
+        "议题",
+        "合并请求",
+        "repo",
+        "issue",
+        "pr"
+      ],
+      "transport": "http",
+      "url": "https://api.githubcopilot.com/mcp/",
+      "auth": "oauth",
+      "icon": "code"
+    },
+    {
+      "id": "fetch",
+      "order": 10,
+      "name": {
+        "zh": "网页抓取",
+        "en": "Web fetch"
+      },
+      "summary": {
+        "zh": "让 Familiar 读取一个网址的内容，整理成文字再用。",
+        "en": "Lets Familiar read the content of a web address and turn it into text."
+      },
+      "aliases": [
+        "网页",
+        "网址",
+        "抓取",
+        "fetch",
+        "web",
+        "url"
+      ],
+      "transport": "stdio",
+      "command": "uvx",
+      "args": [
+        "mcp-server-fetch"
+      ],
+      "icon": "globe"
+    },
+    {
+      "id": "time",
+      "order": 20,
+      "name": {
+        "zh": "时间和时区",
+        "en": "Time and time zones"
+      },
+      "summary": {
+        "zh": "查各地现在几点，在不同时区之间换算时间。",
+        "en": "Check the current time anywhere and convert between time zones."
+      },
+      "aliases": [
+        "时间",
+        "时区",
+        "time",
+        "timezone"
+      ],
+      "transport": "stdio",
+      "command": "uvx",
+      "args": [
+        "mcp-server-time"
+      ],
+      "icon": "clock"
+    },
+    {
+      "id": "sequential_thinking",
+      "order": 30,
+      "name": {
+        "zh": "分步思考",
+        "en": "Step-by-step thinking"
+      },
+      "summary": {
+        "zh": "复杂的问题先拆成几步，一步步想清楚再回答。",
+        "en": "Breaks a hard problem into steps and works through them one at a time."
+      },
+      "aliases": [
+        "思考",
+        "推理",
+        "拆解",
+        "thinking",
+        "reasoning"
+      ],
+      "transport": "stdio",
+      "command": "npx",
+      "args": [
+        "-y",
+        "@modelcontextprotocol/server-sequential-thinking"
+      ],
+      "icon": "sparkle"
+    }
+  ]
+}

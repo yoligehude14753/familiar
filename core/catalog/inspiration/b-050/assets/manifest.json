@@ -1,0 +1,37 @@
+{
+  "skill_id": "b-050",
+  "assets": [
+    {
+      "source": "~/Documents/Qoder/2026-10-27/27f3a379/demo-PROMPT.md",
+      "sha256": "a75c8b6dbb7580485f93c9401296d13e89dec827815d823be037a30b202b4bf4",
+      "license": "unknown; local authorship and data rights not verified",
+      "purpose": "asset-boundary review only; no content, code, corpus, or result copied",
+      "redaction": "sensitive environment details intentionally excluded",
+      "public_state": "blocked"
+    },
+    {
+      "source": "https://docs.gc.ai/api-reference/mcp/overview",
+      "sha256": null,
+      "license": "publicly viewable per frozen contract; redistribution not granted or verified",
+      "purpose": "not used as evidence or copied",
+      "redaction": "not applicable",
+      "public_state": "blocked"
+    },
+    {
+      "source": "https://www.legalzoom.com/",
+      "sha256": null,
+      "license": "publicly viewable per frozen contract; redistribution not granted or verified",
+      "purpose": "not used as evidence or copied",
+      "redaction": "not applicable",
+      "public_state": "blocked"
+    },
+    {
+      "source": "https://api.skillhub.cn/user_378eb7ca/nathan-legal-os-pro",
+      "sha256": null,
+      "license": "publicly viewable per frozen contract; redistribution not granted or verified",
+      "purpose": "not used as evidence or copied",
+      "redaction": "not applicable",
+      "public_state": "blocked"
+    }
+  ]
+}

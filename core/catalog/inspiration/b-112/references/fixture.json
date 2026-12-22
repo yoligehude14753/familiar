@@ -1,0 +1,11 @@
+{
+  "prompt": "读取冻结的项目周报和进展表，核对计划与实际及未知值，制作管理层决策演示稿。",
+  "files": ["materials/work-log-w6.md","materials/progress.csv"],
+  "expected": {"slides": 8, "native_charts": 1, "notes": 8, "latest_actual_completion": "77%", "latest_plan": "85%", "future_actual_points": "W7/W8 remain empty"},
+  "source_license": {
+    "code": {"status": "blocked_for_redistribution", "reason": "本机历史生成器未见明确开放许可；不复制到包内"},
+    "materials": {"status": "self_made_fictional_public_demo", "basis": "provenance.md记录两份输入自制且可对外"},
+    "public_candidate": {"url": "https://github.com/addsumtech/slides_maker", "license": "MIT", "status": "未下载、未安装、未审完执行链"}
+  },
+  "status": "local_fixture_run_only_not_familiar_verified"
+}

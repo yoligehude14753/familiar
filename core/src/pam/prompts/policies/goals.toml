@@ -1,0 +1,120 @@
+# goals / tasks 领域参数（B:goals-tasks-prompts）。说明见 docs/design/goals.md。
+# heyi 上覆盖：~/.pam/design/policies/goals.toml，只写要改的键。
+
+[todo]
+max_items = 25              # todo.write 一次最多几项；todo 工具说明里的「最多 N 项」取这个值。出处：Muse active_work
+inject_finished = false     # 已完成/已取消项是否注入下一轮。false 照 Hermes（MIT）：完成项会让模型重做
+continue_unfinished = true  # 回合结束还有 pending/in_progress 项时，起一轮隐藏续跑（同一份没变的清单只提醒一次）。出处：Muse todo_continuation_handoff、todo_reconciliation
+continue_max_chain = 3      # 用户没开口时最多连着续跑几轮，防止本地模型来回打转。自定
+
+[goals]
+max_depth = 1               # 子目标层数上限，1 = 只有一层。出处：Muse docs/goals.md；与客户端档案冲突见 U1
+relevant_limit = 3          # 每轮带全文注入的目标最多几个（篇幅）：钉住的、话里对得上词的在前，目标少时全给
+brief_limit = 20            # 没带全文的其余进行中的目标各给一行（标题、进展、goal_id），最多列几个（篇幅）；和哪个有关由模型自己看
+relevant_stop_phrases = ["这个", "这件事", "这事", "那个", "进度", "进展", "情况", "怎么样了", "怎么样", "怎么", "咋样", "样了", "如何", "什么", "现在", "目前", "到哪了", "做到哪", "了吗", "一下", "帮我", "看看", "有没有"]  # 挑「谁带全文」时整段去掉的指代和泛词：它们字面命中谁都不说明用户在问谁（目标旁聊串味，0.4.0.1）
+thread_children = 12        # 目标讨论线程的「本聊天的目标」块里最多列几个子目标（各带状态、momentum、最近一次主动核实）
+verified_chars = 160        # 目标最近一次主动核实的结论在上下文里截多长
+scope_updates = 3           # 注入的每个目标带最近几条进展；goal.get 能看更多。自定
+momentum_logs_update = false  # 改 momentum 时是否自动记一条"进度更新"时间线。false 照 Muse；现行为相当于 true
+goal_file = true            # 用户目标建时在 goals/<slug>/GOAL.md 建工作文件（约束和偏好、了解到的情况、计划现状），注入的目标带它的路径。出处：Muse 工作区 goals/<slug>/GOAL.md
+
+[tracking]
+enabled = false             # 是否拼"追踪"块、是否允许模型开 assistant_tracking。前提见 P2-6
+inject_limit = 10           # "追踪"块里"正在追踪"最多列几项（全列，不按关键词挑）；主动推送的目标上下文同值。自定
+
+[pipeline]
+step_timeout_s = 1800       # 后台管线（pipeline.Workflow）每个模型步骤最多等多久，到点这一步记失败（超时回收，所有后台管线共用）；0 = 不限。自定
+run_timeout_s = 7200        # 一次管线运行（含各步）最多多久，超过由调度器每拍回收成 failed/timeout 并叫停跑它的任务；0 = 不限。自定
+
+[tasks]
+title_max_chars = 120       # 任务标题上限；提示词 {{task_title_max}} 同值。出处：Muse docs/scheduling-and-watching
+max_retries = 2             # 失败后自动重试次数；现值 tasks.MAX_RETRIES
+retry_base_delay_s = 60     # 第 n 次重试等 retry_base_delay_s × 2^n 秒；现值写死在 tasks._finish
+last_result_chars = 1500    # 注入 worker 的"上次发给用户的结果"截多长；自定
+worker_can_stay_silent = true  # worker 能否用 nothing_to_do 不发消息。出处：Muse、OpenClaw、Hermes 都允许
+run_timeout_s = 1800        # 一次运行最长多少秒，超时记 timeout，不自动重试（超时多半是确定性的，再来一次还是同样慢，docs/design/task-system.md）；0 = 不限。自定（A2:tasks-tracking F4）
+retry_on_timeout = false    # true = 超时也按 max_retries 自动重试（旧行为）；默认 false：超时当作这次没做成，照排程等下一次，提醒类任务照实告诉用户。重试（失败那种）是接着做：带上次做到哪，对外动作带幂等键不重复
+auto_pause_after_failures = 3  # 连续几次计划运行（重试用完）都失败 / 超时就自动暂停，恢复后重新计数；只管用户任务和留意清单，内置后台作业不暂停；0 = 不自动暂停。出处：Muse 被阻塞自动暂停，次数自定（G2）
+probe_interval_s = 21600     # 自动暂停后隔多少秒试运行一次（trigger=dependency_probe），成功就恢复；0 = 不试运行，只能手动恢复。出处：Muse 由 dependency_probe 恢复，间隔自定（G2）
+probe_max = 4               # 自动暂停后最多试几次，都失败就停止试运行，等用户手动恢复；0 = 不试运行；暂停期间手动运行不重置次数。自定（G2）
+# 后台自建的「跟一件事」任务（C4，tasks.track）：主动工作 / 计划步骤 / 投递回合建的。出处：Hermes cron.allow_agent_scheduling（默认关）+「watch X, tell me once, then stop」，数值自定
+background_min_interval_m = 5  # 后台建的、运行中自己改的 interval@ 最短间隔（分钟），更密的拒绝；只防把自己排成一直在跑，多久看一次由模型定
+finished_visible_days = 7   # 条件达成 / 到期结束的任务在列表里留几天（state=done，带 finished_reason），之后不再返回
+
+[bookkeeping]
+# 目标记账管线（P2-3，goals_bookkeeping.py；依据 Muse self_improvement/goals_bookkeeping 改写）
+enabled = true              # 关掉就不建内置作业（已建的停用），目标只在聊到时更新
+schedule = "hourly@50"      # 读新对话的频率；pulse 每天最多一次（记账有操作也不额外跑）。出处：Muse 每轮有新对话时跑（具体频率未取证），自定为每小时
+skip_after_failures = 3     # 同一段对话连着这么多次没记成账就跳过它（写 ERROR 日志、kv goals_bookkeeping.skipped），免得后面的对话永远记不上
+first_lookback_h = 48       # 第一次跑只往回读几小时，旧历史不补账。自定
+max_messages = 120          # 一次最多读几条消息，余下的下次接着读。自定
+chunk_messages = 40         # 每块几条消息、一块一次提议。出处：Muse 按块读；块大小自定
+message_chars = 800         # 每条消息截多长。自定
+session_kinds = ["main", "side", "goal"]  # 读哪些会话；task 运行会话不读（结果已发进主聊天）
+max_ops = 10                # 一次最多写几个操作（不含 pulse）。自定
+pulse_limit = 30            # pulse 最多看几个进行中的目标。自定
+ledger_limit = 40           # 提议、评估看到的账本最多几条（按最近更新）。自定
+description_chars = 200     # 账本里每条说明截多长。自定
+
+[loop]
+# 目标的 loop（pam.loops，docs/design/loop.md）。数值出处：Claude Code ScheduleWakeup（自定下次 1 分钟–1 小时，没定补一次约 20 分钟后）、循环任务 7 天过期；
+# nanoMuse 后台推进每次最多 30 步、目标间隔 60 分钟。其余自定
+steps = 24                  # 一圈最多几步；用完记 partial，下一圈从存下的状态接着做
+round_s = 900               # 一圈最多做多久（秒）；给前台让路、总暂停停着的时间不算
+yield_cap_s = 1800          # 一圈为前台 / 总暂停停着的时间累计到这么久（秒）就让出位子收工，前台空了从存下的状态接着做；0 = 不设
+phone_wait_s = 7200         # 这一圈派了手机任务、结果还没回来时下一圈的兜底时间（秒）；结果回来会提前起下一圈
+wake_default_s = 1800       # 这一圈没定下一次、目标也没有固定节奏时，多久后再来
+wake_min_s = 60             # 自己定的下一次最早多久以后（写 now 马上接着做的不受这条限）。最晚多久不设上限：等的事多久会变由它定
+continue_gap_s = 5          # 「马上接着做」两圈之间隔几秒
+# 用量按计费方式定，不按目标类型定：本机 / 自己的服务器 / 朋友分享的算力不设圈数和 token 上限（朋友那边的额度由分享方设，并发与让路由后台的闸管）
+cloud_daily_tokens = 2000000  # 只在按量计费的云端 key 上：所有 loop 一天合计最多用多少 token，到了明天再接着；用户在「后台在做什么」里可改、可关（0 = 不限）。一圈实测 5–18 万
+handoff_running_max = 3     # 从别的 AI 工具接过来的事同时建成目标在做的最多几个，其余是后台候选、不进目标页。出处：R3-34 + 用户 11-12 11:53，数值取增量审计建议
+handoff_asks_max = 10       # 接过来的目标发进聊天、要他回应的消息（最后一步的卡、停下来问他的那一条）他还没理的最多挂几条，满了后面的先攒着、他理了一条再放一条；归在同一个项目下面的合成一条说（last_step.project_say），按一条算。出处：用户 11-13 10:13「最多给用户推送三个，等用户回复了再发」；11-20 用户改为「只推前 10 个」：「等你定」的卡不过期，超出的不丢、目标页照常能点，有空位按停下的先后放
+stall_stop = 20             # 防打转的保险：状态连着这么多圈没变就停下（loop=stalled），告诉用户一次卡在哪。平时换做法、接着等、问他还是收尾由每一圈自己定（输入里写着连着几圈没变）
+fail_stop = 3               # 连续几圈出错就先歇一歇，过 fail_resume_s 自动恢复再试；用户目标自动恢复 fail_auto_resumes 次后还出错才停下（loop=failing「卡住」），告诉他一次
+fail_base_delay_s = 60      # 出错后第 n 次重来等 fail_base_delay_s × 2^(n-1) 秒
+fail_resume_s = 1800        # 连续出错歇下后第 n 次自动恢复等 fail_resume_s × 2^(n-1) 秒，最多 fail_resume_max_s
+fail_resume_max_s = 21600
+say_fail_give_up = 5        # 按项目说（last_step.project_say）连续没写成几次就放弃这一批：把它们记成看过了、留一条日志，不再每隔 fail_resume_s 无限重试；0 = 不放弃
+fail_auto_resumes = 1       # 用户目标自动恢复几次；系统预设目标一直自动恢复、从不往聊天里发
+quiet_max_s = 21600         # 连着几圈「查过了没有新东西」、自己又没定下次时间的，间隔每圈翻一倍（从 wake_default_s 起），最长这么久（秒）
+import_idle_retire_days = 14  # 从别的 AI 工具接来的目标，loop 停了（没进展 / 出错 / 做完）这么多天没有新的一圈、他也没提过，就收起来（放弃）；0 = 不收。停在「等你定」的不动
+state_max_chars = 6000      # 工作状态（JSON）上限；长内容写进目标工作文件
+tried_max = 12              # 「试过走不通的路」最多留几条
+recent_runs = 3             # 每圈输入里带最近几圈的记录
+new_data_poll_s = 60        # 等新数据的 loop 多久查一次来源（事件之外的兜底）；新数据到唤醒的约定时间 = 这个值 + 调度器一拍
+resume_delay_s = 30         # 进程重启后，被打断的那一圈过多久接着做
+resume_max = 3              # 连续被重启打断几圈后不再马上续，按 wake_default_s 再来
+runs_keep = 300             # 每个目标留最近几条运行记录
+sessions_keep = 20          # 每个目标留最近几圈的内部会话
+kick_delay_s = 2            # 有 loop 刚到期时，不等调度器下一拍，几秒后就看一眼
+preset_first_delay_s = 60   # 系统预设目标第一次开工前等多久（让启动先忙完）
+
+[history]
+# 系统预设目标「跟上你在做的事」（pam.history_loop，docs/design/loop.md「跟上你在做的事」）。口径待用户确认：只有用户还在乎、项目近期还在动的才接过来做
+pull = true                 # 理出来的事要不要进候选、开做；false = 只记项目现状，一件都不开做（已在做的照做）
+idle_hours = 24             # 会话最后活动超过这么多小时才算真停下、才去看有没有没做完的事；候选开工前项目也要停够这么久（他还在做的不接）
+items_max = 12              # 一个项目的候选里最多记几件事（同一项目的多件事并成一个候选）
+batch = 6                   # 一圈取几段会话（按项目分组，每组一次模型调用）
+backfill_days = 0           # 往前读历史读到多少天前为止；0 = 读完（入库的会话本身留 90 天）
+later_max = 3               # 核对用：同一项目更晚的会话带几段
+memory_hits = 5             # 核对用：带几条 Familiar 记得的相关内容
+goals_max = 40              # 去重用：带几个现有目标给模型对
+
+[graph]
+# 事情属于哪件更大的事（pam.work_graph，docs/design/work-graph.md）。都是容量，不是判断用的线：归到哪由模型定
+batch = 12                  # 闲时一次问几样（工作目录 / 目标），一批一次模型调用
+gap_minutes = 10            # 两批之间至少隔多久（存量慢慢补，不赶；只在闲时跑，有人等的事来了就让）
+max_depth = 4               # 大事最多几层
+nodes_max = 80              # 给模型看的现有大事最多几件
+branches_max = 5            # 每个目录带几个用过的分支名
+
+[background]
+# 后台的活过的同一个闸（pam.background）：loop、内置后台作业、主动产出、观察摘要、记忆整理都问它
+# 同时几个、共享算力留多少给对话：policies/runs.toml [runs] background / background_share / share_reserve_tokens
+yield_recent_s = 60         # 用户这么多秒内发过话算还在前台，不开新的一圈
+yield_max_wait_s = 600      # 内置后台作业到点时前台在忙，最多等多久；过了照跑（不饿死）
+yield_poll_s = 2            # 等前台时多久看一次
+step_poll_s = 0.5           # 一圈中途给前台让路时多久看一次
+polite_max_wait_s = 600     # 动态这类 polite 管线一次运行里累计给前台让路最多这么久，过了照跑（不饿死）
+# 进行中的后台模型调用他开口时撤不撤只由模型门定：名额满了才撤「后台」档，撤下的排回原位、最多重做 runs.toml model.max_redo 次

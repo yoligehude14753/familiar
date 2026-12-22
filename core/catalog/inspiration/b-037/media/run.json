@@ -1,0 +1,195 @@
+{
+  "catalog_id": "b-037",
+  "run_id": "insrun_140ab3c0c6f6",
+  "session_id": "ses_8d26411304d9",
+  "status": "succeeded",
+  "error": "产物已生成，尚未按 fixture.acceptance 验收",
+  "outputs": [
+    {
+      "artifact_id": "art_366ceee5379a",
+      "title": "桌边耳机挂钩：模型已生成并切片",
+      "kind": "markdown",
+      "created_at": 1793817225856,
+      "file": {
+        "name": "桌边耳机挂钩-模型已生成并切片.md",
+        "ext": "md",
+        "mime": "text/markdown",
+        "size": 1458,
+        "mtime": 1793817225700,
+        "url": "/v1/artifacts/art_366ceee5379a/file",
+        "viewer": ""
+      }
+    },
+    {
+      "artifact_id": "art_21c984722639",
+      "title": "hook t25",
+      "kind": "stl",
+      "created_at": 1793817362762,
+      "file": {
+        "name": "hook_t25.stl",
+        "ext": "stl",
+        "mime": "application/vnd.ms-pki.stl",
+        "size": 22284,
+        "mtime": 1793817109874,
+        "url": "/v1/artifacts/art_21c984722639/file",
+        "viewer": ""
+      }
+    },
+    {
+      "artifact_id": "art_7da421b30689",
+      "title": "machine",
+      "kind": "json",
+      "created_at": 1793817362763,
+      "file": {
+        "name": "machine.json",
+        "ext": "json",
+        "mime": "application/json",
+        "size": 11550,
+        "mtime": 1793817109884,
+        "url": "/v1/artifacts/art_7da421b30689/file",
+        "viewer": ""
+      }
+    },
+    {
+      "artifact_id": "art_79550085ad9c",
+      "title": "process",
+      "kind": "json",
+      "created_at": 1793817362764,
+      "file": {
+        "name": "process.json",
+        "ext": "json",
+        "mime": "application/json",
+        "size": 7037,
+        "mtime": 1793817109892,
+        "url": "/v1/artifacts/art_79550085ad9c/file",
+        "viewer": ""
+      }
+    },
+    {
+      "artifact_id": "art_f950e3423f17",
+      "title": "filament",
+      "kind": "json",
+      "created_at": 1793817362764,
+      "file": {
+        "name": "filament.json",
+        "ext": "json",
+        "mime": "application/json",
+        "size": 6773,
+        "mtime": 1793817109894,
+        "url": "/v1/artifacts/art_f950e3423f17/file",
+        "viewer": ""
+      }
+    },
+    {
+      "artifact_id": "art_62a5bde1b97b",
+      "title": "hook",
+      "kind": "3mf",
+      "created_at": 1793817362765,
+      "file": {
+        "name": "hook.3mf",
+        "ext": "3mf",
+        "mime": "application/octet-stream",
+        "size": 166796,
+        "mtime": 1793817111653,
+        "url": "/v1/artifacts/art_62a5bde1b97b/file",
+        "viewer": ""
+      }
+    },
+    {
+      "artifact_id": "art_56bce3118617",
+      "title": "result",
+      "kind": "json",
+      "created_at": 1793817362766,
+      "file": {
+        "name": "result.json",
+        "ext": "json",
+        "mime": "application/json",
+        "size": 2056,
+        "mtime": 1793817111666,
+        "url": "/v1/artifacts/art_56bce3118617/file",
+        "viewer": ""
+      }
+    },
+    {
+      "artifact_id": "art_f482b0f31674",
+      "title": "slicer",
+      "kind": "log",
+      "created_at": 1793817362767,
+      "file": {
+        "name": "slicer.log",
+        "ext": "log",
+        "mime": "text/plain",
+        "size": 211,
+        "mtime": 1793817111686,
+        "url": "/v1/artifacts/art_f482b0f31674/file",
+        "viewer": ""
+      }
+    },
+    {
+      "artifact_id": "art_188bbfe3c545",
+      "title": "run",
+      "kind": "json",
+      "created_at": 1793817362768,
+      "file": {
+        "name": "run.json",
+        "ext": "json",
+        "mime": "application/json",
+        "size": 3751,
+        "mtime": 1793817111702,
+        "url": "/v1/artifacts/art_188bbfe3c545/file",
+        "viewer": ""
+      }
+    },
+    {
+      "artifact_id": "art_7c0c2ad6b099",
+      "title": "headphone hook",
+      "kind": "py",
+      "created_at": 1793817362779,
+      "file": {
+        "name": "headphone_hook.py",
+        "ext": "py",
+        "mime": "text/x-python",
+        "size": 8729,
+        "mtime": 1793817187259,
+        "url": "/v1/artifacts/art_7c0c2ad6b099/file",
+        "viewer": ""
+      }
+    },
+    {
+      "artifact_id": "art_a14b0d742738",
+      "title": "dimensions record",
+      "kind": "markdown",
+      "created_at": 1793817362779,
+      "file": {
+        "name": "dimensions-record.md",
+        "ext": "md",
+        "mime": "text/markdown",
+        "size": 2684,
+        "mtime": 1793817187269,
+        "url": "/v1/artifacts/art_a14b0d742738/file",
+        "viewer": ""
+      }
+    }
+  ],
+  "elapsed_seconds": 434,
+  "recorded_at": "2026-11-05T02:36:08+0800",
+  "recording_kind": "actual_run",
+  "video": "demo.mp4",
+  "model": [
+    "qwen3.8-flash-next-gyro-gyro-s"
+  ],
+  "gif": "demo.gif",
+  "poster": "poster.png",
+  "edit": {
+    "segments_seconds": [
+      [
+        0.0,
+        438.5
+      ]
+    ],
+    "kept_seconds": 438.5,
+    "gif_speedup": 87.7,
+    "gif_bytes": 353465,
+    "edit": "只剪掉模型处理中的静止等待段，画面未改动"
+  }
+}

@@ -1,0 +1,5 @@
+name: b_183
+title: 项目进度管家
+description: 将项目目标组织为带负责人依赖和状态历史的任务图
+category: Business
+include_in_prompt: false

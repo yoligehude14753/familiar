@@ -1,0 +1,6 @@
+line_id,item,unit_price,unit,quantity_basis,billing,selected,note
+P-01,质检报告平台年度订阅,2400,元/账号/年,users,annual,yes,按确认账号数计费
+P-02,本地部署平台年费,30000,元/年,1,annual,yes,含本地部署许可与年度升级
+P-02,本地部署平台年费,30000,元/年,1,annual,yes,报价系统重复导出行
+P-03,实施与模板配置,45000,元/项,1,one_time,yes,含三台设备CSV映射与主机厂新版模板配置
+P-04,现场培训,8000,元/场,1,one_time,no,买方选择内部培训

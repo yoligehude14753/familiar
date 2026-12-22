@@ -1,0 +1,41 @@
+{
+  "id": "scene-local-003",
+  "checked_at": "2026-11-04T01:52:08.218462+00:00",
+  "schema_validation": {
+    "status": "passed",
+    "errors": [],
+    "validator": "pam.inspiration_catalog.Catalog.validate",
+    "validator_sha256": "2254b7df91cbe9deb2c6a1c70b2e72d9642000ec9a703757413edba2cd99c181"
+  },
+  "local_tests": {
+    "command": [
+      "/opt/homebrew/opt/python@3.14/bin/python3.14",
+      "-I",
+      "-B",
+      "-m",
+      "unittest",
+      "discover",
+      "-s",
+      "core/catalog/inspiration/scene-local-003/tests",
+      "-q"
+    ],
+    "passed": true,
+    "count": 26,
+    "exit_code": 0,
+    "output": "----------------------------------------------------------------------\nRan 26 tests in 0.099s\n\nOK\n"
+  },
+  "execution": {
+    "status": "blocked",
+    "run_id": null,
+    "fixture": null,
+    "media": null,
+    "reason": "26项本机临时合成算法边界测试通过，含CLI读写与来源核验。缺获准公开的长会话夹具及独立检查表、来源再分发授权、Familiar 真实运行及跨端读回、同版本连续实录，尚未完成发布验收。"
+  },
+  "publish_state": "blocked",
+  "file_sha256": {
+    "catalog.json": "809a1638187eed240955d2804a7c9ac11afc064db250d3d22bb4386dbe189908",
+    "scripts/evaluate_memory.py": "88532abaa0b9f19bb17760b1c0a42d035fabaefcd522e5991fbc49531b10defe",
+    "skill.yaml": "70071ee692e5ef6840a15433450e0ca6894268bc45490fbfaaa7088f5519ed27",
+    "tests/test_evaluate_memory.py": "8b54601e2b019595d39a7b51c748d184e4ad40f64bfbc8c8d4179a21f5a08f0d"
+  }
+}

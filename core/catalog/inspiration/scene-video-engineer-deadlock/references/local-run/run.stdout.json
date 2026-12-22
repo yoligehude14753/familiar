@@ -1,0 +1,121 @@
+{
+  "operation": "deadlock_trace_analysis",
+  "status": "analysed",
+  "familiar_run": false,
+  "cases": [
+    {
+      "id": "no_flow_control",
+      "deadlock": true,
+      "cycle_nodes": [
+        "r[0].arb",
+        "r[1].buffer",
+        "r[1].arb",
+        "r[2].buffer",
+        "r[2].arb",
+        "r[3].buffer",
+        "r[3].arb",
+        "r[0].buffer"
+      ],
+      "formed_cycle": 12,
+      "testbench": {
+        "bubble": 0,
+        "injected": 40,
+        "delivered": 0,
+        "last_progress_cycle": 12,
+        "depth": [
+          4,
+          4,
+          4,
+          4
+        ]
+      },
+      "acceptance": {
+        "passed": true,
+        "checks": {
+          "deadlock_verdict": true,
+          "testbench_injected": true,
+          "testbench_delivered": true,
+          "cycle_length": true,
+          "cycle_buffers_full": true,
+          "no_cycle_edge_transfer_after_formation": true,
+          "testbench_progress_stops_at_formation": true
+        }
+      }
+    },
+    {
+      "id": "bubble_free2",
+      "deadlock": true,
+      "cycle_nodes": [
+        "r[0].arb",
+        "r[1].buffer",
+        "r[1].arb",
+        "r[2].buffer",
+        "r[2].arb",
+        "r[3].buffer",
+        "r[3].arb",
+        "r[0].buffer"
+      ],
+      "formed_cycle": 12,
+      "testbench": {
+        "bubble": 1,
+        "injected": 36,
+        "delivered": 0,
+        "last_progress_cycle": 11,
+        "depth": [
+          4,
+          4,
+          4,
+          4
+        ]
+      },
+      "acceptance": {
+        "passed": true,
+        "checks": {
+          "deadlock_verdict": true,
+          "testbench_injected": true,
+          "testbench_delivered": true,
+          "cycle_length": true,
+          "cycle_buffers_full": true,
+          "no_cycle_edge_transfer_after_formation": true,
+          "testbench_progress_stops_at_formation": true
+        }
+      }
+    },
+    {
+      "id": "bubble_free3",
+      "deadlock": false,
+      "cycle_nodes": null,
+      "formed_cycle": null,
+      "testbench": {
+        "bubble": 1,
+        "injected": 64,
+        "delivered": 64,
+        "last_progress_cycle": 92,
+        "depth": [
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "acceptance": {
+        "passed": true,
+        "checks": {
+          "deadlock_verdict": true,
+          "testbench_injected": true,
+          "testbench_delivered": true,
+          "all_delivered": true
+        }
+      }
+    }
+  ],
+  "outputs_sha256": {
+    "bubble_free2.sim.log": "cfa78068616c3a4c199a16c6c9001f4e1d6b19ae0056e5644cc0619f07164b4b",
+    "bubble_free2.vcd": "96e705acda87526b1b69f87855cc4e83eca11543d30a2b52a887fa5259f1f8ba",
+    "bubble_free3.sim.log": "55d3bd804fe72ac943fb1b90837b05d807047dcd78e57dc6ed6cd86cdedaebf6",
+    "bubble_free3.vcd": "531da05abae3bb0f5da7c780c69b2ff2c71c4f5fb083f3437b6b290c3f9ffd40",
+    "deadlock-report.json": "515007e0a030d9c63d84313babc4bbc2a06929cc583a13b56f10e551cde24d4e",
+    "no_flow_control.sim.log": "8a294d68b071b1152e8c94d7f104fcc021ab36e89d6a92a40a77bfea4afab801",
+    "no_flow_control.vcd": "da1fcee29ef7e2efe88a42a1c7383ae2b286b2f35c5fdd58bf8148dd524a35fe"
+  }
+}

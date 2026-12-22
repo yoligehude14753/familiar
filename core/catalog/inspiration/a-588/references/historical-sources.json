@@ -1,0 +1,10 @@
+[
+ {
+  "url": "file://~/.workbuddy/plugins/marketplaces/codebuddy-plugins-official/external_plugins/slack-gif-creator",
+  "license": "Apache-2.0 (LICENSE.txt inspected)"
+ },
+ {
+  "url": "file://~/Documents/pam-wt-inspiration/inspiration/catalog/demos/cl-gif-sticker",
+  "license": "self-created internal-only materials; not redistributed"
+ }
+]

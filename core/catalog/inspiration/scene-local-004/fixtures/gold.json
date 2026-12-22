@@ -1,0 +1,244 @@
+{
+  "schema_version": 1,
+  "annotator": "independent manual annotation against the frozen revid text, not derived from any model output",
+  "samples": [
+    {
+      "id": "eiffel",
+      "fields": {
+        "city": {
+          "state": "present",
+          "value": "Paris",
+          "citations": [
+            {
+              "start": 88,
+              "end": 110,
+              "quote": "Champ de Mars in Paris"
+            }
+          ]
+        },
+        "engineer": {
+          "state": "present",
+          "value": "Gustave Eiffel",
+          "citations": [
+            {
+              "start": 142,
+              "end": 165,
+              "quote": "engineer Gustave Eiffel"
+            }
+          ]
+        },
+        "height": {
+          "state": "present",
+          "value": "330",
+          "citations": [
+            {
+              "start": 981,
+              "end": 991,
+              "quote": "330 metres"
+            }
+          ]
+        },
+        "base_side": {
+          "state": "present",
+          "value": "125",
+          "citations": [
+            {
+              "start": 1123,
+              "end": 1133,
+              "quote": "125 metres"
+            }
+          ]
+        },
+        "top_platform_height": {
+          "state": "present",
+          "value": "276",
+          "citations": [
+            {
+              "start": 1884,
+              "end": 1889,
+              "quote": "276 m"
+            }
+          ]
+        },
+        "elevator_count": {
+          "state": "absent"
+        }
+      }
+    },
+    {
+      "id": "burj",
+      "fields": {
+        "city": {
+          "state": "present",
+          "value": "Dubai",
+          "citations": [
+            {
+              "start": 86,
+              "end": 105,
+              "quote": "skyscraper in Dubai"
+            }
+          ]
+        },
+        "designer": {
+          "state": "present",
+          "value": "Skidmore, Owings & Merrill",
+          "citations": [
+            {
+              "start": 129,
+              "end": 167,
+              "quote": "Designed by Skidmore, Owings & Merrill"
+            }
+          ]
+        },
+        "total_height": {
+          "state": "present",
+          "value": "829.8",
+          "citations": [
+            {
+              "start": 229,
+              "end": 236,
+              "quote": "829.8 m"
+            }
+          ]
+        },
+        "roof_height": {
+          "state": "present",
+          "value": "828",
+          "citations": [
+            {
+              "start": 350,
+              "end": 355,
+              "quote": "828 m"
+            }
+          ]
+        },
+        "spire_height": {
+          "state": "present",
+          "value": "242.6",
+          "citations": [
+            {
+              "start": 332,
+              "end": 339,
+              "quote": "242.6 m"
+            }
+          ]
+        },
+        "elevator_count": {
+          "state": "present",
+          "value": "57",
+          "citations": [
+            {
+              "start": 2040,
+              "end": 2052,
+              "quote": "57 elevators"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "pisa",
+      "fields": {
+        "height_low_side": {
+          "state": "present",
+          "value": "55.86",
+          "citations": [
+            {
+              "start": 637,
+              "end": 649,
+              "quote": "55.86 metres"
+            }
+          ]
+        },
+        "height_high_side": {
+          "state": "present",
+          "value": "56.67",
+          "citations": [
+            {
+              "start": 706,
+              "end": 713,
+              "quote": "56.67 m"
+            }
+          ]
+        },
+        "wall_width_base": {
+          "state": "present",
+          "value": "2.44",
+          "citations": [
+            {
+              "start": 785,
+              "end": 791,
+              "quote": "2.44 m"
+            }
+          ]
+        },
+        "tilt_1990": {
+          "state": "present",
+          "value": "5.5",
+          "citations": [
+            {
+              "start": 1211,
+              "end": 1222,
+              "quote": "5.5 degrees"
+            }
+          ]
+        },
+        "tilt_after_2001": {
+          "state": "present",
+          "value": "3.97",
+          "citations": [
+            {
+              "start": 1319,
+              "end": 1331,
+              "quote": "3.97 degrees"
+            }
+          ]
+        },
+        "architect": {
+          "state": "absent"
+        }
+      }
+    },
+    {
+      "id": "baikal",
+      "fields": {
+        "country": {
+          "state": "present",
+          "value": "Russia",
+          "citations": [
+            {
+              "start": 89,
+              "end": 104,
+              "quote": "Siberia, Russia"
+            }
+          ]
+        },
+        "unesco_year": {
+          "state": "present",
+          "value": "1996",
+          "citations": [
+            {
+              "start": 1450,
+              "end": 1477,
+              "quote": "World Heritage Site in 1996"
+            }
+          ]
+        },
+        "summer_max_temperature": {
+          "state": "present",
+          "value": "14",
+          "citations": [
+            {
+              "start": 1231,
+              "end": 1236,
+              "quote": "14 °C"
+            }
+          ]
+        },
+        "elevator_count": {
+          "state": "absent"
+        }
+      }
+    }
+  ]
+}

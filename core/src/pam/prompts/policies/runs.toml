@@ -1,0 +1,428 @@
+# 运行与并发的唯一一份配置（docs/design/run-center.md）：模型门、任务中心、各类运行同时最多几个都从这里读，别处不再各写一份。
+# 代码读法：pam.design.policy("runs").get("model.own_default", 2)，用到时现取。运行时覆盖：~/.pam/design/policies/runs.toml 只写要改的键。
+
+[model]
+# 模型门（pam.model_gate）：所有模型调用按后端（provider）分别记名额。
+# 名额先看用户设的：设置 › 模型 里自己后端那一行的「同时能处理几个请求」（存进来源的 concurrency；平台组存在 prefs）、config.toml [[providers]] concurrency；
+# 朋友分享按对方的 limits.concurrency（按席位分享每人 1 个）。自己的后端没设时，按「最佳并发」排（pam.model_gate.best_estimate；只是建议，没有上限）：
+#   1. 显卡认得出（Strata /v1/status machine.gpu.name）：最佳 = 显存带宽 ÷ (bytes_per_token_gb × target_tok_s)，向下取整、至少 1。
+#      出处与校准：docs/compute-share-capacity.md「最佳并发怎么估」。daheng（RTX 5090 D 1792 GB/s）= 1792 ÷ (5.6 × 80) = 4。
+#   2. 认不出显卡、只知道引擎开了几路：estimate_from_backend = 1 时取 路数 // 2；默认（0）不认识这个事实，按第 3 条走。
+#   3. 都没有：按这一步走的是哪类算力（pam.model_gate.kind_of）取下面的默认。
+# 后端宣称的并行路数（llama.cpp /props total_slots = -np；Strata /v1/status concurrency.serving = --parallel）只是事实，不是这台机器同时喂得饱几路：
+# 实测单卡端点聚合解码封顶 ~110 tok/s、按并发路数严格摊薄（1 路 62–78 / 2 路 49 / 4 路 27.8 tok/s），引擎开 8 路不代表能用 8 路。
+# 所以默认（estimate_from_backend = 0）拿它当「最多能开几路」，不用来算最佳并发；要恢复旧口径写 1。
+# 建议的「最多」= 最佳 × max_factor，只显示在设置页（「建议同时处理 X 个，最多 Y 个」）；用户在设置里定的数优先，可以超过它。
+# 压不住时靠下面的自动降档兜底（报错 / 变慢减半）。daheng 11-12 两路长提示 OOM 重启过（当时的引擎设置没有记录）。
+estimate_from_backend = 0   # 估算最佳并发时信不信后端宣称的并行路数：0 = 不信（默认。路数只当事实：认不出显卡就按 own_default，显卡公式算出来是多少就是多少，
+                            # 不再拿路数去夹）；1 = 旧行为（认不出显卡按 路数 // 2 估，显卡公式的结果不超过路数）。只影响「没设过的后端」的名额
+own_default = 2             # 本机 / 局域网 / 自己的服务器、上面都读不到时：一块 GPU 同时撑几个请求，压多了会挂（11-11 两个会话同时压把推理服务压挂）
+bytes_per_token_gb = 5.6    # 每路每出一个 token 实际要从显存读多少 GB（权重中这一步用到的部分 + KV cache + 投机解码的草稿 / 校验）。按模型校准：
+                            # heyi 实测 4 路聊天总输出 305 tok/s，1792 GB/s ÷ 305 ≈ 5.9；取 5.6 使 daheng 估出 4。换了模型（参数量 / 量化不同）要按新模型重标
+target_tok_s = 80           # 每路想保住的出字速度（tok/s）：heyi 实测 4 路时每路 66–80，人读中文每秒 10–20，留足余量
+max_factor = 2              # 建议的「最多」= 最佳 × 这个数（用户 11-13：8 能上、16 也能上，只是更慢、更容易 OOM）
+gpu_extra_gain = 0.0        # 多卡时第二张起每张的带宽按几成叠加：按层切开时一个 token 依次走过每张卡，带宽不叠加（heyi 两张 5090 实测最佳也在 4 左右）
+# 认不出的显卡在这里补带宽（GB/s，按名字片段匹配，最长的那个优先），会盖掉代码里的同名项：gpu_bw_gbps = { "RTX 4060 Ti" = 288 }
+# 自己的后端撑不住时自动降档（pam.model_gate.step_down）：报错 / 连不上 / 首字超时（走到退避的那几种），或最近 adapt_samples 次出字速度的中位数
+# 掉到「只有它一个在途时」的 adapt_slow_ratio 以下，同时处理的数减半（报错至少 1；变慢至少 adapt_slow_floor，见下）；连续 adapt_calm_s 秒没再出事加回 1 个，直到回到设定的数。
+# 当面说话不受它管。几路同时出错只减一次（adapt_gap_s 内不再减）。输出少于 adapt_min_tokens 的调用不算速度
+adapt = true
+adapt_calm_s = 600
+adapt_gap_s = 30
+adapt_slow_ratio = 0.33
+adapt_samples = 5
+adapt_slow_floor = 2        # 变慢（不是报错）最多降到几个（用户 2026-11-19）：同一块 GPU 上别的进程占着算力会让出字变慢，那不是我并发太多，降到 1 只会把后台和交办挤成一路；用户在设置里手设的数不受它管
+adapt_min_tokens = 32
+paid_default = 8            # 按量计费的云端 key：服务商自己限流，这里只防一下子冲太多
+share_default = 1           # 朋友分享、对方没给 limits.concurrency 时
+poll_s = 0.5                # 排队时多久再看一次（有人放出名额会马上唤醒，这只是兜底）
+# 用户当面说话来了、名额满了时可以撤下哪几档的在途请求（这一档及更低）：撤下的稍后重做、不丢不报错。
+# 用户 11-11 定的是只撤「后台」（主动、整理、读图）；交办 / 定时不撤，当面照样放行（暂时多占一个名额，但不超 total_max）；
+# （交办的事排队时撤系统自己发起的活，见下面 delegated_preempt_from，2026-11-19 再拍板加的；当面这一条不变）
+# 朋友的分享不多占：名额满了当面在本机队头等，不把超额请求发过去被拒（并发策略 §4）
+preempt_from = "background"
+# 交办的事（手机、浏览器、子任务）排到队头、名额被这一档及更低的在途调用占满时，自动让其中最低档、最晚开始、还没吐字、能重做的那个让路（用户 2026-11-19 拍板：
+# 「不是让模型撤掉，而是它优先级高，后台任务得给它让路」，改了 11-11「交办不撤后台」）：撤下的排回原位、轮到了从头重做、同样受 max_redo 管（闲时档排多久都不往前挪，所以不会被饿死）。
+# 没有能让的就照常排队；朋友经中继来的请求最高按第 3 档排，不走这条。最高只能写到 scheduled（交办和当面之间不互撤）
+delegated_preempt_from = "scheduled"
+# 朋友的分享上另算（用户 11-13「后台不能挤掉当面那句」）：当面说话来了，这一档及更低的在途请求不看名额满没满全撤——朋友那边的中继按分享方所有朋友合计排队，
+# 本机名额没满也可能轮不上。默认 event：主动工单、他开的目标、闲时的都让；到点的、交办的不撤（最低只能写到 scheduled）
+share_preempt_from = "event"
+# 朋友经中继来的请求，在分享方本机最高按哪一档排（用户 11-15：系统 / 他人发起最高第 3 档，朋友分享不得挤占本机用户的 1、2 档）：
+# 朋友自报的 pam_tier 比这一档靠前的一律压到这一档（background 等更靠后的照旧）；写 "user" = 不设上限（旧行为）。可选 user / delegated / scheduled / event / goal / background
+share_max_tier = "scheduled"
+# 例外：只为首屏服务、可以重做的后台生成（管线的 workflow 名）。他一开口就撤、不看名额满没满，等他这一轮说完再重做（同样受 max_redo 管）。
+# 本机一块 GPU 能同时跑两个请求，名额没满也撤是因为并发时他的第一句回复会被拖慢（首屏写第一期动态时首字实测 31.9 s，撤掉 4.8 s）
+preempt_on_user = ["feed", "first_screen"]
+eager_wait_max_s = 600      # 这类生成等他说完最多等多久（他一直在聊也不把首屏饿死）
+# 同一次调用最多被撤几次：再轮到时不再能撤（用户连着说话也不会让一次后台调用一直白算）。撤下的排回原来的位置，不排到本档最后
+max_redo = 3
+# 总闸：所有后端加起来同时在途的请求最多几个，当面也受它管（名额满了当面可以多占，但不超这个数）；0 = 不设。要比 http_pool 小
+total_max = 24
+# 本机到各个模型服务的 HTTP 连接池最多几条（pam.llm）。等空位超时不算那条路故障、不冷却
+http_pool = 32
+# 六档见 pam.model_gate 开头（SCHED-IDLE）。闲时档（常驻目标、整理、摘要、回读…）最多占名额 − 1 个，留一个给有人等的事，也不往前挪。
+# 排太久的往前挪（R3-23）：事件和目标两档每排满这么多秒升一档，最多升到「到点」，不升到交办（积压时会排到手机、浏览器那一步前面）；0 = 不升
+age_promote_s = 120
+log_wait_s = 2.0            # 有人等的调用（闲时以外）在门前排了这么久以上，记一行：排了多久、进队时占着名额的是哪几档
+# 后端回 429 / 5xx 时整个后端一起退避（照 Mika RetryPolicy）：给了 Retry-After 就照它，最多 retry_after_cap_s；
+# 没给按 backoff_base_s × 2^连续出错次数、封顶 max_backoff_s，一半固定一半随机。退避期间后台的调用都在门口等，用户当面说话不等
+backoff_base_s = 1.0
+max_backoff_s = 8.0
+retry_after_cap_s = 30.0
+
+[runs]
+# 各类运行同时最多几个（任务中心 pam.run_center）。用户当面说话不设上限：同一个对话一次一轮，后来的话排在后面；它的模型调用受 model.total_max 管
+scheduled = 2               # 用户的定时任务：他建的定时任务、留意清单、答应过的定点提醒（Scheduler.yields 为假）
+scheduled_background = 2    # Familiar 自己的定时作业：内置后台作业、Familiar 自建的跟进；和上面分开排，长作业占满也不推后提醒
+# background 和 share_host 平时由自己后端的「同时能处理几个请求」N 推出（pam.concurrency）：background = max(3, N+1)，share_host = N≥2 时 N // 2、N = 1 时不分。
+# 下面两个数只在没有自己的后端时用；在运行时覆盖文件里写了就照写的（高级覆盖，优先于推出的数）
+background = 3              # 后台 agent 活：目标 loop 的一圈、主动产出的一张工单。用到时现取，改了下一次开工就按新的；谁先用位子见 pam.background 开头
+background_share = 1        # 后台走朋友分享的算力时，再和对方 limits.concurrency 取小
+share_reserve_tokens = 20000  # 朋友分享今天剩下不到这么多就留给对话，后台不再用
+workflow_agents = 4         # 一次工作流里同时在跑的 agent()
+summarize = 8               # 观察摘要同时调模型的组数
+subagents_per_session = 5   # 一个会话同时在跑的子 agent（OpenClaw maxChildrenPerAgent 默认值）
+subagents = 12              # 整个 Core 同时在跑的子 agent 合计
+bg_commands = 8             # 转到后台还在跑的命令（exec 超时转后台的、Mac 上没等完的）合计；满了只拦「转后台」：新命令照样在前台跑、等足 exec_timeout_s，还没完才停下
+background_search = 2       # 后台档（主动、整理、巡检、主动产出派的研究）同时几次网页搜索；用户和交办的不限
+share_host = 3              # 分享方这台所有分享合计同时最多几个朋友的请求（给自己留并发；config.toml [compute_share] max_shared_concurrency 可按机器改，最优先）。
+                            # share-bench 11-06 heyi 实测（docs/compute-share-capacity.md）：4 路同时每人仍 66–80 tok/s，分享方留 1 路、默认分 3 路
+images = 1                  # 读图同时几次：一张一张来（看图一次上千 token，最重；历史相册几千张也是这样从新到旧慢慢读，不和文字摘要抢）
+
+[activity]
+# 活跃并发（docs/design/task-system.md）：某一时刻已经发给推理端、还没结束的调用数。按后端分开记，每个后端里再分「我的」「朋友的」。
+# 预填充（已发出、还没收到首字）和流式生成（已收到首字）都占推理引擎；排队等名额的、等工具 / 等审批 / 等手机或浏览器任务的、已收尾的都不占（那时没有开着的上游请求）。
+count_prefill = true        # 预填充算不算活跃：算（引擎的 slot 已经被它占着，长提示的预填充还最吃算力）。写 false 只数流式生成中的
+window_s = 120              # 「最近平均 / 峰值」看多长（运行中心、设置页显示用；准入看的是此刻的数）
+start_grace_s = 30          # 刚放行的后台任务多久内还没开始调模型，先按占 1 个活跃名额算（过了就当它在等别的：工具、审批、手机、浏览器）
+borrow = true               # 朋友的名额没用满时自己的后台任务可以借用，自己的名额没用满时朋友的请求可以借用；当面说话和交办始终优先，在途的不为借用被撤
+# 自适应加回：平稳 adapt_calm_s 之后，只有这段时间里活跃并发顶到当前名额的 saturate_ratio 倍、且每个请求的速度还没掉到 adapt_slow_ratio 以下才加 1；没顶到不加
+raise_needs_saturation = true
+saturate_ratio = 0.8
+# 实测最佳并发：最近 best_window_s 里按活跃并发分档，每档至少 best_min_samples 个样本、至少两档；总吞吐离最高不到 best_gain_min 的最小并发 = 最佳。只是设置页的建议值
+best_window_s = 21600
+best_min_samples = 3
+best_gain_min = 0.1
+
+[admission]
+degraded_hold_s = 600   # 闸门自己出错放行后，「降级中」状态最多留多久（期间没再出错、或下一次问询走通就清掉）
+degraded_log_s = 60      # 降级中重复出错时，带完整堆栈的日志最少隔多久写一次（其余只写一行计数）
+# 任务准入闸门（pam.task_gate，docs/design/task-system.md）：在办的后台任务总数不超过「最大并发的两倍」，超出的新任务不丢、排队等位。
+# 容量全部从上面 [model] 同一处派生，这里只放闸门自己的系数和出口：
+#   最佳并发 N        = 这台机器的模型设定的名额（pam.concurrency.n_of，就是模型门的 N；设置页「同时能处理几个请求」）
+#   给朋友的名额      = 分享方合计名额（compute_share.max_shared_concurrency，没单独设时 = N // 2）
+#   best_own          = max(1, N − 给朋友的名额)
+#   最大并发          = best_own × model.max_factor（上面那个「最多 = 最佳 × 2」）
+#   总任务数上限      = 最大并发 × total_factor        例：N=4、朋友 2 → best_own 2 → 最大并发 4 → 上限 8
+# 总任务数上限只防堆积（在办的事有几件），不是「有几个请求能同时打模型」：后者由 model_gate 与下面的 max_background_concurrent 管。
+# 容量变小（8 → 6）时已经在办的不杀，只管新进来的；闸门自己出错一律放行并记警告（不让所有任务卡死）。
+enabled = true
+total_factor = 2            # 总任务数上限 = 最大并发 × 这个数（用户 11-15：总任务数不超过最大并发的两倍）
+friends_reserved = "always" # 给朋友留的名额什么时候从自己的并发里扣：always = 不管有没有开分享都扣（数稳定、跟用户公式一致）；when_sharing = 只在分享开着时扣
+delegated_bypass = true     # 用户交办的事（手机 / 浏览器 / 子任务 / 后台命令 / 提醒）不受闸门挡：照样计数，但永远不排队（它们各有自己的上限，且用户在等）
+# 用户优先 + 后台让路（实测：9M 的 qwen 线在有 2–3 件后台同时打模型时从 80.2 掉到 21.2 tok/s，回合被拖到 449 s 撞 420 s 的 turn 闸、产出空回复）。
+# 这两条只管「后台」——闸门登记的那些（主动工作单 / 判断 / 目标一圈 / 定时一次 / 摄入 / 管线一步）；用户交办和用户当面的不算，它们本来就在等你。
+user_priority = 1           # 1 = 用户当面的回合还在跑（亮着工作状态）时，后台一件也不许开（可用名额压到 0），这一轮说完立刻放；0 = 旧行为（不看用户在不在等）
+max_background_concurrent = 1  # 后台同时在调模型的上限（件 = 模型门里第 3 档及更低在途的）：0 = 不限（旧行为）。
+                               # 它和用户优先互斥：用户回合期间按上一条压到 0，回合结束按这一条放 1 件。准入按它拦新活（原因 bg），模型门按同一份口径拦已经放行的后台调用。
+                               # 用户交办（第 2 档）、用户当面（第 1 档）、朋友经中继来的请求都不受它管
+queue_counts_as_run = 0     # 1 = 排队等名额的时间也算进这件事的预算（RunClock.active）；默认 0 = 不算（等资源单记 queued，run_timeout_s 照旧只管真在跑的时间）
+# 排队的这一条多久没被它的主人再问一次就不算「排在前面」（主人被别的原因挡住时，不让它拦住后面能开工的）；更久没人认领当孤儿清掉
+stale_s = 120
+orphan_s = 21600
+# 「等算力」（模型暂时用不了：朋友额度用完、服务重启中、没网 …）也算在办的，运行中心显示「等算力」、用户可以取消；过期作废由 [jobs.wait] compute_expire_hours 管（不再有 72 小时降级）。
+poll_s = 2.0                # 需要原地等位的（定时任务）多久再看一次；有人释放会马上唤醒，这只是兜底
+failed_show_days = 7        # 运行中心列出最近几天「没处理成」的主动触发
+log_wait_s = 5.0            # 排队超过这么久才开工的，日志里记一行（排了多久、在办几件）
+# 同类任务同时在办的上限（0 / 不写 = 不限）：摄入一批批都是写库的活，一次放出 8 个会在事件循环上抢同一把写锁（11-20 11:35 一次放出 8 个摄入，随后 11:37 起 12–14 秒的卡顿，50/52 次栈卡在库里）
+[admission.kind_max]
+ingest = 2
+# 谁先出队（数字越小越先）：用户交办 > 主动工作单 / 强信号判断 > 目标 / 定时 > 摄入 / 闲时；同级先来先到，重启后保持原来的先后
+[admission.rank]
+proactive_work = "proactive"     # 主动工作单里「他这边的事引出的」（别人发来的消息、订单、日程、他的反应）；材料引出的按 proactive_work_weak
+proactive_work_weak = "idle"
+proactive_judge = "proactive"    # 主动触发的判断：强信号
+proactive_judge_weak = "idle"    # 弱信号（新材料、新背景、外部信息）
+loop = "routine"                 # 他开的目标的一圈
+loop_idle = "idle"               # Familiar 自己的常驻目标 / 从别的 AI 工具接来的目标
+scheduled = "routine"            # 定时任务（用户的提醒按交办）
+ingest = "idle"                  # 摄入管线：读图、转写、摘要、抽取
+pipeline_step = "idle"           # 整理管线里调模型的一步（调模型的一步过闸门；用户点的按交办计数不排队）
+option_completion = "delegated"        # 「选项补充」：用户当面的，最高一级；闸门对它永不排队（admission.USER_FACING_KINDS），这一行只是给调用方 rank_of 用
+default = "idle"
+
+[jobs]
+# LLM 任务管理器（docs/design/task-system.md，pam.jobs）：管「会调用大模型的事」的一本账和一套规则；不调模型的重活经 app.job_manager.heavy 进同一本账（单列名额池，见 [work]）；沙箱 / 云电脑 / 浏览器窗口不归这里（运行环境管理）。
+# M44：原来的 15 个分步开关（observe / gate_on_registry / pools.* / wait.* / card.* / delegated.root / ui.* / pipeline.register / option.register）已全部删除，功能一律在线；这里只剩真正的参数。
+reconcile = "off"           # off | report | enforce。启动与每小时对账：report 只写日志与报告；enforce 对重活类型和 replay = "never" 的类型动手（记 failed / 放回队列），其余类型仍只报告（读它的是 jobs/policy.py reconcile_mode）
+
+[jobs.wait]
+# 统一等待规则（§6.3）：queued 不过期（只清孤儿，沿用 [admission] orphan_s）；paused / awaiting_user 不过期；等算力到点作废并写明原因，起点是这一段等待真正开始的时刻（wait_since）。
+compute_expire_hours = 24   # 0 = 不过期
+
+[jobs.card]
+# 算力探针：模型来源判为「用不了」之后，等算力的不再各自去试，只由队首一条定时探路（指数退避），通了按队列顺序放行
+probe_min_s = 60            # 探路的最短间隔（秒）；每次还不通就翻倍
+probe_max_s = 1800          # 探路的最长间隔（秒）
+
+[work]
+# 重活执行器（pam.jobs.heavy，入口 app.job_manager.heavy）：不调模型的重活放独立进程跑，同一 (kind, key) 不重复跑，忙时先等一等，能取消，进同一本登记表、单列名额池，不占「在办任务」名额。
+scan_workers = 8            # 大表比对（forget_scan、备份包重写）一次最多开几个工作进程分段并行；实际 = min(CPU 核数的一半, 这个上限)，核数少的机器自动更少
+beat_heavy_ms = 200         # 拍式后台循环（jobs/bg.py loop）一拍占着事件循环超过这么多毫秒记 slow_beats 并写警告：重活要挪进 jobs.heavy / 登记线程；0 = 不记
+grace_s = 1.0               # 取消 / 超时后等子进程退出的秒数
+output_cap_bytes = 262144   # result = "inline" 的结果上限
+output_file_max_mb = 16     # result = "file" 的结果文件上限
+[work.resources]
+# 执行资源与容量（jobs/resources.py 唯一配额入口；池的身份只有资源名，容量是池的属性，改了就地生效）。任务类型在 [work.kinds.*] 里用 resource 引用这里的资源，
+# 几类共用一个资源就写同一个名字；定时运行的两组执行位（scheduled / scheduled_bg）容量沿用 [runs] scheduled / scheduled_background。
+heavy = 2                   # 进程类重活同时跑几个（where = process 缺省占它）
+thread = 8                  # 线程类同时跑几个（where = thread 且没写 resource 的类型共用它）
+inspiration = 2
+fts_scrub = 1
+inspiration_net = 4
+data_controls = 2
+device_purge = 1
+migration = 1
+agent_ingest = 2
+runtime_lease = 1
+db_checkpoint = 1
+db_maint = 1
+ingest_group = 1
+ingest_view = 4
+agent_ingest_view = 2
+agent_sessions = 2
+goal_read = 2
+history_read = 1
+media_prep = 2
+ingest_publish = 1
+runtime_release = 4
+runtime_flush = 1
+
+# 每类重活一条 [work.kinds.<名字>]，缺的字段用默认：where = process（loop / thread / process / exec）、resource（占哪个执行资源，容量在 [work.resources]；缺省按 where：process → heavy，thread → thread；"none" = 不占资源、只登记和计时）、timeout_s = 600、
+# grace_s、retries = 0、replay = "never"（safe / never / drop：上次启动没做完的怎么办）、result = "inline"（inline / file）、output_cap、counts = false、drain = "cancel"（wait / cancel / ignore：关停时）。
+# 重活（M41）：遗忘扫描 / 重建检索索引 / 备份包重写，各自的落脚函数在 pam/mem/heavy_workers.py。下面 heavy_selftest 只给测试和自检用。
+[work.kinds.heavy_selftest]
+where = "process"
+timeout_s = 30
+replay = "never"
+
+# 遗忘扫描：几十万行的大表（事件表）逐行比对，只回命中的行号。重启后不重做（replay = drop）：遗忘整次可重跑，由用户那一次操作重新触发。
+[work.kinds.forget_scan]
+where = "process"
+timeout_s = 900
+replay = "drop"
+drain = "cancel"
+
+# 重建检索索引：子进程里分块提交（持写锁一段只有一块；块大小 heavy_workers.REINDEX_CHUNK = 1000，依据见那里的实测）。幂等（只删改了的、补缺的），重启后放回排队，下一次 reindex 接上（replay = safe）。
+[work.kinds.memory_reindex]
+where = "process"
+timeout_s = 900
+replay = "safe"
+drain = "cancel"
+
+# 语音（V07）：线程只登记、不排队（resource = "none"：不占执行资源，直接起，只记账和超时）——听写是当面的，不能在名额池里等；识别线程数 num_threads 不动。
+[work.kinds.asr_load]
+where = "thread"
+resource = "none"
+timeout_s = 300       # 加载识别模型
+replay = "never"
+
+[work.kinds.asr_decode]
+where = "thread"
+resource = "none"
+timeout_s = 60        # 一块音频的解码
+replay = "never"
+
+[work.kinds.asr_probe]
+where = "thread"
+resource = "none"
+timeout_s = 120       # 启动时探测识别库（原生库首次导入）
+replay = "never"
+# 登记线程（jobs/bg.py 的 thread / start_thread，规则见 bg.py 顶上三档）：会跑很久的、不占默认线程池的，每一类自己的并发上限
+[work.kinds.inspiration]          # 灵感目录 / 索引同步（读盘 + 走网络）
+where = "thread"
+resource = "inspiration"
+timeout_s = 600
+[work.kinds.fts_scrub]            # 遗忘 / 删除之后全文索引旧词项的后台合并（db.py 的 _fts_run，由 App 装配时传给 DB 的起线程函数登记；一次一条，长跑、关库时 db.close 停它）
+where = "thread"
+resource = "fts_scrub"
+timeout_s = 3600
+replay = "never"
+[work.kinds.inspiration_net]      # 灵感库走网络的请求（inspiration_rpc）
+where = "thread"
+resource = "inspiration_net"
+timeout_s = 300
+[work.kinds.data_controls]        # 数据导出 / 清点（整库、整目录遍历）
+where = "thread"
+resource = "data_controls"
+timeout_s = 1800
+[work.kinds.device_purge]         # 清除设备数据（遍历删文件）
+where = "thread"
+resource = "device_purge"
+timeout_s = 1800
+[work.kinds.lan_probe]            # 局域网地址探测一拍（读网卡 / 解析主机名，可能阻塞几毫秒到几秒）：不排队，失败只是这一拍没地址
+where = "thread"
+resource = "none"
+timeout_s = 120
+replay = "never"
+[work.kinds.migration]          # 改名迁移的软阻塞处置（整目录快照 + os.replace 换库）
+where = "thread"
+resource = "migration"
+timeout_s = 1800
+[work.kinds.browser_start]        # 云浏览器启动里的小磁盘 / 端口探测（建目录、虚拟显示槽位、档案读取）：不排队，N 个窗口同时起不能互相等
+where = "thread"
+resource = "none"
+timeout_s = 120
+replay = "never"
+[work.kinds.agent_ingest]         # 其他 agent 会话的整盘扫描 / hook 对账 / 工具链清点（agent_ingest）
+where = "thread"
+resource = "agent_ingest"
+timeout_s = 3600
+[work.kinds.runtime_lease]        # 运行环境心跳巡检一拍（runtime/env.py lease_tick）
+where = "thread"
+resource = "runtime_lease"
+timeout_s = 120
+[work.kinds.db_checkpoint]        # 独立于长维护的 WAL 检查点
+where = "thread"
+resource = "db_checkpoint"
+timeout_s = 3600
+[work.kinds.db_maint]             # 库维护：事件保留、VACUUM / 分批归还空闲页（db_maint.py）
+where = "thread"
+resource = "db_maint"
+timeout_s = 3600
+[work.kinds.ingest_group]          # 摘要前的分组：查通讯录 / 浏览记录库 + 逐条正则 + 归并（ingest/summarize.py），一批可达秒级
+where = "thread"
+resource = "ingest_group"
+timeout_s = 600
+replay = "never"
+[work.kinds.ingest_view]           # 数据源页（sources.list / set / register）一次拼整页：整源计数、整表聚合、逐行解析 state（ingest/rpc.py），线上库上几百毫秒到几秒；多个客户端会同时轮询
+where = "thread"
+resource = "ingest_view"
+timeout_s = 120
+replay = "never"
+[work.kinds.agent_ingest_view]     # agents.ingest.status：每个工具一次进度聚合 + 文件 / 观察计数（agent_ingest/__init__.py）
+where = "thread"
+resource = "agent_ingest_view"
+timeout_s = 120
+replay = "never"
+[work.kinds.agent_sessions]        # context.agent_sessions 工具：最多 300 个候选会话逐个读 state + 原文区间 + 脱敏（ingest/agent_recent.py），自带 budget_s 时间预算
+where = "thread"
+resource = "agent_sessions"
+timeout_s = 60
+replay = "never"
+[work.kinds.goal_read]             # 目标页、归属图、目标轮次输入的聚合读取
+where = "thread"
+resource = "goal_read"
+timeout_s = 120
+replay = "never"
+[work.kinds.history_read]          # 会话历史一圈里读原文：一组最多 6 + 3 个 session_text 区间查库（mem/history_loop.py）
+where = "thread"
+resource = "history_read"
+timeout_s = 120
+replay = "never"
+[work.kinds.media_prep]            # 媒体识别送模型前的准备（ingest/recognition.py、images.py）：解码缩放一张图、读一段设备音频（最多几 MB），大图秒级
+where = "thread"
+resource = "media_prep"
+timeout_s = 120
+replay = "never"
+[work.kinds.ingest_publish]        # 端上上报入库（sources.publish → ingest.put_observations：去重查库、写事务、脱敏），一批图片可达秒级；一次一批，和原来在事件循环里串行入库的顺序一致
+where = "thread"
+resource = "ingest_publish"
+timeout_s = 600
+replay = "never"
+[work.kinds.runtime_release]      # 任务到终态时停它名下登记过的进程（runtime/env.py）
+where = "thread"
+resource = "runtime_release"
+timeout_s = 60
+[work.kinds.runtime_flush]        # 运行环境登记表的延迟补写（runtime/registry.py，每秒最多一条）
+where = "thread"
+resource = "runtime_flush"
+timeout_s = 10
+
+# 年度报告：扫盘 / 渲染都在工作线程里做（不占 heavy 进程池），一次生成允许 15 分钟。
+[work.kinds.annual_report]
+where = "thread"
+resource = "thread"
+timeout_s = 900
+replay = "never"
+
+[phone]
+# 一台手机上的任务（照 Mika ParallelCapability）：安卓 14+、内存够、第二块屏建得起来才并行
+default_max = 2             # 手机没报用户自设上限时同时操作几件
+max = 3                     # 最多几件
+max_live = 4                # 同时开着的后台屏（含等用户、做完待续、让路中的）最多几块，再多排队
+# 派之前先问一次手机（phone.task.status，不读屏）无障碍服务真在运行没有；不在就换下一台、卡上说一句
+probe_timeout_s = 3.0       # 这一问最多等多久；没问到照旧派，派了一步没做就报无障碍没开时再换
+a11y_down_s = 300           # 问到没在运行的那台，这么久内排在别的手机后面
+# 操作器在两个页面之间来回（点进去 → 返回 → 再点进去）：从第二圈起手机把「来回了几圈、每圈做了什么」写进它下一步的输入，怎么办它自己定；
+# 这里只是保险：超过这么多圈还在转才由程序停下交回，说清哪几件事打架（随 phone.task 发给手机）
+page_bounce_max = 5
+# 到了步数上限还没做完：在同一件任务里从当前页面接着做几次（不交回主聊天）；0 = 不接着做，交回主聊天
+# 下面是「保底次数」：调用方给了 max_steps 且 segment_inherit 开着时，段数由预算决定 ceil(max_steps / segment_steps)，取两者大的（见 segment_steps）
+auto_continue = 1
+# ---------- 分段步数（U12）----------
+# 病灶（9M 实测）：调用方给 max_steps 12 / 20，一件任务却被切成 4–6 段（V2-A01 9M：runs=4 / vision_steps=16；8L：runs=3 / steps=8），
+# 每段重新起截屏、重新进上下文；auto_continue 起的新段**不继承已走步数**，于是「接着做」每次按满预算重来，9M 里 4 条 run 全部撞步数上限。
+# 两条都默认开，各有 env（评测做前后对照 / 一键回退）：PAM_PHONE_SEGMENT_STEPS / PAM_PHONE_SEGMENT_INHERIT，优先于这里。
+# segment_steps：单段步数上限。单段走 min(调用方 max_steps, 这个数)，不再一律按满预算派。
+#   6 = 「一屏 2–3 步 + 一次换页」的常见形状（V2-A01 一段内 3–4 步就换屏）：预算 12 正好两段（6 + 6），预算 20 配段上限 12 是两段（12 + 8）。
+#   段上限永远受调用方预算夹（调用方说 3 步的只读核实仍是 3 步：check_budget 的主动核实、_verify_paid 的付款核实不受影响）；
+#   调用方没给 max_steps 时这里一个键都不加（那是手机自己的默认 40 / 30，一段跑得完，不存在切段问题）。
+#   取舍（段长 vs「一次派单多久没有反馈」）：段越长，用户和同步等结果的那一轮越久看不到中间进展、丢一段的代价越大；
+#   段越短，段数与重开成本（重截屏 + 重进上下文）越高。6 步 ≈ 6 × 单步 3–12 秒 = 20–70 秒一次反馈，
+#   远小于 phone_use.TASK_WAIT_S（1860 秒）与 MAX_RUN_S（3 小时），也远小于真机「一段 12–20 步」那种 1–4 分钟没有任何反馈的派单。
+#   0 = 不设段上限（这一段就走调用方的剩余预算）。
+#   回退到 9M 的口径（一段 3 步、每段从 0 计）：segment_steps = 3 + segment_inherit = 0。
+segment_steps = 6
+# segment_inherit：续跑继承本 run 已走步数。新段的段内上限按「剩余预算 = 调用方 max_steps − 已走」算，用尽即收尾（remaining_steps 到 0 就收，
+#   不许无限续跑）。每段的账（total / used / remaining_steps / segments / exhausted）落进结果 steps_budget、进展行的 remaining_steps
+#   和 phone-runs/<run_id>/trace.json，审计看得出「接着做」是真的接着算而不是从 0 重来。
+#   0 = 旧口径：每段重新按调用方预算开账（同一件任务最多用掉 auto_continue + 1 份满预算）。
+segment_inherit = 1
+# 段级付款闩（fix-pay-latch，phone/pay_latch.py）：这一段（app + intent + 店 / 商品 + 车次 / 日期 / 时段 / 席别）已经有一件停在
+#   付款确认前（出过付款卡 / 订单账里有这一单 / 已发起支付），之后同段的任何 run / reply 都不真派，回
+#   {paused, reason:"waiting_user_confirm", hint, resume_when:"user_confirmed"}，等用户本人说「确认支付 / 继续」才解除。
+#   判据落在段上、不落在 goal 原文上：五批 C 里 3 次是拿到 ask_user 回执之后又派一次、并把 goal 改写一遍绕过「同 goal 原文」那条去重。
+#   1 = 开（默认）；0 = 旧行为（同段可以一直重派，评测做前后对照用）。env PAM_PHONE_PAY_LATCH 优先。
+pay_latch = 1
+# 这一单已发起支付 / 已扣款后，任务终态时 Core 自己派的只读核实（打开订单页读状态）最多这么多步
+verify_steps = 12
+# 同一按钮（同页面、同位置）连点这么多次页面还没变化，停下并把页面交还用户（截图引擎）。依据：点同一处第 2~3 次可能是慢加载 / 动画，第 4 次起是卡住；
+# 11-20 美团选日期点日历图标 18 次没进展；0 = 不检测
+same_tap_max = 4
+# 用户点过「要占用你的屏幕，现在可以吗」的「现在可以」后，同一件事（同一目标，没有目标时同一对话）的后续手机任务这么多秒内不再问；超过了且他在用手机才重新问（付款批准另算，不受它影响）
+consent_ttl_s = 1800
+# 手机任务进行中、结束后这么多秒内，这台手机上新出现的截图 / 录屏 / 文件是任务过程里的画面，不当新材料、不读图记进记忆（phone_tasks.made_during_run）
+media_grace_s = 120
+# 起手看门狗（phone_use._watch_stall ①）：派出后手机一步都没报，这么多秒就对账（手机没接到先重发一次、再不行判没开工收掉），不干等 6 分钟的「没进展」看门狗。
+# 依据：11-20 真机一晚 26 步，第一步从派出到进展最长约 20 秒（读屏 + 模型 1.7–9.6 秒 + 上传）；45 秒 = 两倍多，又远短于卡住看门狗和断线重连等待（90 秒）
+start_stall_s = 45
+# 后台来源（主动 / 定时）的手机任务自己的总时长（秒，不含让路 / 扣着的时间，等用户也算）：11-20 prun_943c 的问句挂了 35 分钟没人收
+background_max_s = 1200
+# 买票 / 付款进行中（有要买的手机任务在途）：来自这些来源的主动卡只存着不弹，买完再发（initiative/proactive_exits._purchase_quiet）。origin 前缀；目标自己的一圈（goal_id）另算
+purchase_quiet_origins = ["ingest:agent.", "ingest:mac."]
+purchase_quiet_goal_loops = true
+
+[phone.vision]
+# 截图模式（phone.vision.step）的同屏去重：同一 run 内「屏 id + 屏签名」和上一次真的送进模型的那一帧逐字相同时，不再把图重复送进模型
+# （page_text 与元素表照旧进提示，回包里带 dedupe= 说明省的是哪一张）。依据（8L 全轮实测）：qwen 线 198 张、ds 线 284 张截图里，
+# 一个 case 16 张有 14 张是同屏重复（rail-12306-orders / rail-12306-detail 两屏翻来覆去截，79% 的同屏率），
+# 按同屏同签名只留一张估算能降到 64 / 59（−67.7% / −79%）：这些图对模型没有增量信息，只摊薄视觉端点、吃满回合闸。
+# 前提：page_text 非空（签名靠它判，空的照常截）、这个 run 已经出过图（第一帧永远出图，vision_steps 不会变空）。
+# 0 = 关这一条，回到「每一步都出图」。env PAM_PHONE_VISION_DEDUPE=0 可一次性全关三条（评测对照用）。
+dedupe_same_screen = 1   # W1：同一 run 内同屏同签名的后续步骤不再送图（标 dedupe=same_screen）
+dedupe_carry_over = 1    # W2：auto_continue 起新段的首步不重送上一段末帧的图（同一屏同签名，标 dedupe=carry_over）
+dedupe_terminal_step = 1 # W3：收尾步（手机报 wrap_up，只能 done / infeasible / ask_user）不再送图（标 dedupe=terminal_step）；
+                         # 收尾帧不再出图会少掉「最终屏」这张，某用例的 vision:has 依赖最终屏图时把它设 0（其余两条不受影响）
+
+[loop_stall]
+# 事件循环卡住时记栈（loop_monitor.py；总开关和默认阈值仍是 config [net] loop_stall_stack_ms，这里改了下一次卡顿就生效）
+stack_ms = 500              # 卡住超过这么多毫秒取第一次栈，2 倍、3 倍再各看一次；0 = 不取
+max_per_hour = 12           # 短卡顿（没到 long_ms）每小时最多写几次
+long_ms = 3000              # 卡到这么久起再看：long_ms、2 倍、4 倍、8 倍…各一次，不占上面的名额（长卡顿才是用户「一直等」的那种）
+long_max_per_hour = 40      # 长卡顿的栈每小时最多写几次
+peers = true                # 事件循环卡在库锁上或已卡到 long_ms 时，把正在跑代码（不是空闲等活）的其他线程的栈一起写上（锁多半在它们手里）
+pressure_p95_ms = 50        # 压力闸门：最近窗口里事件循环延迟的 p95 到这么多毫秒就算「现在很忙」（样本不足 10 个恒不忙）
+pressure_window = 50        # 压力闸门看最近多少拍（每拍约 100 ms）
+calm_max_wait_s = 5         # 重活入口等「不忙」最多等几秒，到点仍忙就交给调用方决定

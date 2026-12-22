@@ -1,0 +1,184 @@
+{
+  "schema_version": 1,
+  "annotator": "independent manual annotation against the frozen revid text, not derived from any model output",
+  "samples": [
+    {
+      "id": "pyramid",
+      "fields": {
+        "pharaoh": {
+          "state": "present",
+          "value": "Khufu",
+          "citations": [
+            {
+              "start": 293,
+              "end": 315,
+              "quote": "Egyptian Pharaoh Khufu"
+            }
+          ]
+        },
+        "original_height": {
+          "state": "present",
+          "value": "146.6",
+          "citations": [
+            {
+              "start": 463,
+              "end": 475,
+              "quote": "146.6 metres"
+            }
+          ]
+        },
+        "current_height": {
+          "state": "present",
+          "value": "138.5",
+          "citations": [
+            {
+              "start": 694,
+              "end": 706,
+              "quote": "138.5 metres"
+            }
+          ]
+        },
+        "base_side": {
+          "state": "present",
+          "value": "230.3",
+          "citations": [
+            {
+              "start": 819,
+              "end": 831,
+              "quote": "230.3 metres"
+            }
+          ]
+        },
+        "construction_years": {
+          "state": "present",
+          "value": "26",
+          "citations": [
+            {
+              "start": 431,
+              "end": 439,
+              "quote": "26 years"
+            }
+          ]
+        },
+        "granite_block_max_weight": {
+          "state": "present",
+          "value": "80",
+          "citations": [
+            {
+              "start": 1623,
+              "end": 1632,
+              "quote": "80 tonnes"
+            }
+          ]
+        },
+        "ticket_price": {
+          "state": "absent"
+        }
+      }
+    },
+    {
+      "id": "mariana",
+      "fields": {
+        "ocean": {
+          "state": "present",
+          "value": "Pacific Ocean",
+          "citations": [
+            {
+              "start": 74,
+              "end": 95,
+              "quote": "western Pacific Ocean"
+            }
+          ]
+        },
+        "width": {
+          "state": "present",
+          "value": "69",
+          "citations": [
+            {
+              "start": 231,
+              "end": 236,
+              "quote": "69 km"
+            }
+          ]
+        },
+        "distance_from_islands": {
+          "state": "present",
+          "value": "200",
+          "citations": [
+            {
+              "start": 103,
+              "end": 117,
+              "quote": "200 kilometers"
+            }
+          ]
+        },
+        "microbe_record_depth": {
+          "state": "present",
+          "value": "10.6",
+          "citations": [
+            {
+              "start": 1251,
+              "end": 1258,
+              "quote": "10.6 km"
+            }
+          ]
+        },
+        "discoverer": {
+          "state": "absent"
+        }
+      }
+    },
+    {
+      "id": "sydney",
+      "fields": {
+        "builder": {
+          "state": "present",
+          "value": "Dorman Long",
+          "citations": [
+            {
+              "start": 581,
+              "end": 605,
+              "quote": "British firm Dorman Long"
+            }
+          ]
+        },
+        "opened_year": {
+          "state": "present",
+          "value": "1932",
+          "citations": [
+            {
+              "start": 628,
+              "end": 642,
+              "quote": "opened in 1932"
+            }
+          ]
+        },
+        "height_above_water": {
+          "state": "present",
+          "value": "134",
+          "citations": [
+            {
+              "start": 1057,
+              "end": 1062,
+              "quote": "134 m"
+            }
+          ]
+        },
+        "width": {
+          "state": "present",
+          "value": "48.8",
+          "citations": [
+            {
+              "start": 1149,
+              "end": 1155,
+              "quote": "48.8 m"
+            }
+          ]
+        },
+        "toll": {
+          "state": "absent"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+# 重复函数检查（ops/ci/dupname.py）的白名单：这里的指纹不参与比较，也不进基线。
+# 每行三列，空白分隔：结构指纹  原因类别  一句原因。没写原因的行会让检查失败。
+# 原因类别只有两种：
+#   protocol  协议要求必须各写一份
+#   deferred  成员全部落在「会话协作（暂缓）」单元的文件里，这些模块暂不治理
+# 指纹用 python3 ops/ci/dupname.py --list 查。
+01ae29a00b929b33ad6d3f1e401a6d94  deferred  工具参数外壳：comm._S、session_tools.S 在会话协作（暂缓）单元，暂缓期间不改；tools.S 是同一份的唯一正主，暂缓单元恢复治理时再改 import
+46ca049b13a11ac85d58e9429b453a22  protocol  注册表匹配器：conf.group_variant._match 与 modules._match 同构，前者不能 import modules（modules 反过来 import conf，会成环），两边都只有 3 行且口径写在同一段注释里

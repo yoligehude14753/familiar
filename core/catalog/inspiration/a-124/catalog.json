@@ -1,0 +1,240 @@
+{
+  "id": "a-124",
+  "name": "外卖点餐助手",
+  "previous_display_name": "手机代点外卖",
+  "package_state": "blocked_pending_authorized_materials_and_platform_adapter",
+  "schema_version": 1,
+  "fixture": null,
+  "media": null,
+  "evidence": {
+    "run_id": null,
+    "verified": false,
+    "license_verified": false,
+    "acceptance_result": "缺授权偏好和菜单、外卖平台连接器、隔离账号及同版本 Familiar 执行实录。"
+  },
+  "entry": {
+    "id": "a-124",
+    "version": "1.0.0",
+    "name": "外卖点餐助手",
+    "summary": "按偏好核算餐品和配送费用，准备付款前的待确认订单。",
+    "market_category": "生活健康",
+    "tags": [
+      "外卖",
+      "订单"
+    ],
+    "icon": "utensils",
+    "skill_ref": "food_order_assistant",
+    "source": [
+      {
+        "url": "references/sources-and-runtime.md",
+        "license": "unknown"
+      }
+    ],
+    "publish_state": "blocked",
+    "one_job": "按偏好准备手机外卖待确认订单",
+    "inputs": [
+      "商品或服务需求、预算、规格和平台范围",
+      "用户确认的配送地址引用、商品数量及规格",
+      "有来源和采集时点的用户提供菜单快照"
+    ],
+    "outputs": [
+      "带价格、适配条件和依据的候选订单草稿",
+      "不确定项、排除理由和付款前停点"
+    ],
+    "workflow": [
+      "确认配送地址引用、忌口、预算、商品规格和时限",
+      "只读取用户明确提供且允许本次处理的快照",
+      "按准确商品规格匹配并核算费用优惠与总价",
+      "排除缺货、过期、地址不符、超时或超预算候选",
+      "回显来源及不确定项并停在用户确认付款前"
+    ],
+    "execution": {
+      "kind": "local_cli_from_user_supplied_snapshot",
+      "script": "scripts/prepare_order.py",
+      "command": [
+        "python3",
+        "-I",
+        "scripts/prepare_order.py",
+        "prepare",
+        "--input",
+        "INPUT.json",
+        "--out",
+        "PRIVATE_OUTPUT.json",
+        "--run-id",
+        "ID",
+        "--as-of",
+        "ISO_TIMESTAMP"
+      ],
+      "material_audit_command": [
+        "python3",
+        "-I",
+        "scripts/prepare_order.py",
+        "audit-materials",
+        "--manifest",
+        "assets/manifest.json",
+        "--out",
+        "PRIVATE_OUTPUT.json",
+        "--run-id",
+        "ID"
+      ],
+      "contract": "references/work-contract.md",
+      "familiar_verified": false
+    },
+    "not_promised": [
+      "外卖 App 或平台连接",
+      "实时店铺、商品、库存、价格、优惠或配送时效",
+      "真实手机登录、定位、地址授权、加购、下单或付款",
+      "Familiar 集成或端到端有效性"
+    ]
+  },
+  "prerequisites": [
+    {
+      "id": "python",
+      "type": "runtime",
+      "required": true,
+      "description": "Python 3.10+本地菜单快照校验",
+      "command": "python3",
+      "setup": "配置Python运行环境"
+    },
+    {
+      "id": "menu",
+      "type": "material",
+      "required": true,
+      "description": "获准偏好、配送地址引用、菜单SKU、价格与库存快照",
+      "accepts": [
+        ".json"
+      ],
+      "setup": "上传获准偏好与菜单快照"
+    },
+    {
+      "id": "food-app",
+      "type": "connection",
+      "required": true,
+      "description": "外卖平台适配器、隔离账号、优惠与购物车读回",
+      "setup": "配置获准平台连接器及测试账号"
+    },
+    {
+      "id": "phone",
+      "type": "device",
+      "required": true,
+      "description": "取得锁的ChubV2Shots隔离测试设备",
+      "capability": "android",
+      "setup": "取得ChubV2Shots锁及目标App授权"
+    }
+  ],
+  "execution_requirements": {
+    "execution_location": "mixed_for_intended_phone_task, mac_for_local_snapshot_adapter",
+    "runtime": [
+      "Python 3.10+ standard library for local snapshot validation",
+      "For intended platform execution: Android phone and supported food-order app",
+      "User-provided, permission-cleared snapshots for any local draft"
+    ],
+    "connections": [
+      "Android phone and food-order app login, location and delivery-address authorization are not verified",
+      "No complete consumer-side order project or supported platform adapter is confirmed"
+    ],
+    "network_required": false,
+    "android_access": "not_used_by_adapter; intended workflow requires an explicitly authorized ChubV2Shots lock, not the user's phone or Medium_Phone",
+    "external_dependencies": [
+      "A platform-specific read/add-to-cart adapter and isolated test account are absent",
+      "Real store/product/SKU/coupon verification and read-back before payment are absent"
+    ]
+  },
+  "materials": {
+    "user_inputs": [
+      "Product or service need, budget, specification and platform scope",
+      "User-confirmed delivery address reference, required item identifiers, variant and quantity",
+      "Permission-cleared candidate snapshots with source citation and capture time"
+    ],
+    "reuse_assets": [
+      {
+        "source": "external-source:sc-phone-order",
+        "record": "sc-phone-order",
+        "role": "method_reference_only",
+        "permission": "unknown",
+        "reuse_part": "task boundary and workflow structure only",
+        "prohibited": "Do not copy or process embedded fictional menu, prices, expected answer or private content as a fixture."
+      },
+      {
+        "source": "external-source:sales-meal-video",
+        "role": "internal_method_reference_only",
+        "permission": "unknown",
+        "reuse_part": "task flow relationship only",
+        "prohibited": "Not input, output baseline, recording or public media. People, voice and footage rights are unconfirmed."
+      },
+      {
+        "source": "external-source:b2-order-stop-before-pay",
+        "role": "method_reference_only",
+        "permission": "unknown_for_this_package",
+        "reuse_part": "Historical local simulation method only",
+        "prohibited": "Do not copy or run its script or fixtures as this package's execution proof."
+      }
+    ],
+    "specific_material_files": [
+      {
+        "source": "external-source:sc-phone-order",
+        "role": "source_record",
+        "permission": "unknown",
+        "available": true,
+        "usage": "Inspect method only. The referenced my-prefs.md and menu-snapshot.md do not exist in the source directory."
+      },
+      {
+        "source": "external-source:sales-meal-video",
+        "role": "reference_output",
+        "permission": "unknown",
+        "available": true,
+        "usage": "Internal method reference only, never runtime input or Show Demo recording."
+      },
+      {
+        "source": "my-prefs.md and menu-snapshot.md referenced by sc-phone-order",
+        "role": "required_demo_inputs",
+        "permission": "unknown",
+        "available": false,
+        "usage": "Not located. Do not reconstruct their content from the embedded scenario."
+      }
+    ],
+    "demo_fixture": [],
+    "material_gaps": [
+      "No permission-cleared reusable request and menu fixture",
+      "No approved expected-result checks",
+      "No supported platform adapter or isolated test account"
+    ]
+  },
+  "unverified_fixture": {
+    "status": "blocked_pending_permission_and_platform_adapter",
+    "demo_manifest": "examples/demo/manifest.json",
+    "run_evidence": null,
+    "generalization": {
+      "status": "blocked_pending_authorized_materials_and_review",
+      "available_materials": "No second authorized input set was found. Historical mock pages and unrelated SMZDM research are not valid a-124 input.",
+      "records_created": 0
+    }
+  },
+  "unverified_media": {
+    "show_demo": null,
+    "show_state": "blocked",
+    "reason": "No authorized same-version phone execution or continuous recording exists. The referenced video is method-only and its public rights are unconfirmed.",
+    "source_wireframe": null,
+    "wireframe_usage": null
+  },
+  "validation": {
+    "adapter": "scripts/prepare_order.py",
+    "tests": "core/tests/test_inspiration_a_124.py",
+    "test_evidence": "examples/demo/runs/method-boundaries-20261104.json",
+    "source_preflight": "examples/demo/runs/source-preflight-20261104.json",
+    "familiar_verified": false,
+    "authorized_fixture_run": false,
+    "platform_adapter_verified": false
+  },
+  "blockers": [
+    "Required demo input files are missing and the source record's redistribution permission is unknown.",
+    "No supported food-order app adapter, isolated test account or real cart read-back is confirmed.",
+    "Address, store, SKU, coupon, inventory and delivery-time checks are not integrated with a live platform.",
+    "No authorized fixed fixture, second generalization input or same-version Familiar run exists.",
+    "No continuous authentic run recording exists. Payment must remain a user action."
+  ],
+  "hold": {
+    "state": "pending",
+    "reason": "2026-11-05 用户决定后置。需用户登录美团或饿了么网页版只读菜单，或导出、截图菜单并给出偏好与预算。"
+  }
+}

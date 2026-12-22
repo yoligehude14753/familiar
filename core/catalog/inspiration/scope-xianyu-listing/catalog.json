@@ -1,0 +1,58 @@
+{
+  "schema_version": 1,
+  "entry": {
+    "id": "scope-xianyu-listing",
+    "version": "1.0.0",
+    "name": "闲鱼卖货助手",
+    "summary": "发布/下架结果及商品状态",
+    "market_category": "生产力",
+    "tags": [
+      "闲鱼",
+      "商品"
+    ],
+    "icon": "briefcase",
+    "skill_ref": "xianyu_listing_assistant",
+    "source": [
+      {
+        "url": "references/source-review.json",
+        "license": "unknown"
+      },
+      {
+        "url": "https://github.com/fancyboi999/goofish-cli/tree/5b6b64ca72c54038874d57d61384765ee4e9b2be",
+        "license": "Apache-2.0"
+      }
+    ],
+    "publish_state": "blocked"
+  },
+  "prerequisites": [
+    {
+      "id": "item",
+      "type": "material",
+      "required": true,
+      "description": "真实商品事实、自有1至9张图片、类目位置和价格",
+      "setup": "提供本人有权使用的材料；没有商品夹具，不生成替代商品"
+    },
+    {
+      "id": "goofish",
+      "type": "connection",
+      "required": true,
+      "description": "本人授权的闲鱼账号和逐项发布/下架范围",
+      "setup": "连接兼容Goofish CLI/MCP，完整草稿逐项确认后才允许一次操作并item_get回读"
+    },
+    {
+      "id": "runtime",
+      "type": "runtime",
+      "required": true,
+      "description": "固定兼容CLI版本、预检与状态回读",
+      "setup": "核Apache-2.0/NOTICE和平台要求；submission_unknown只读回，不自动重试"
+    }
+  ],
+  "fixture": null,
+  "media": null,
+  "evidence": {
+    "run_id": null,
+    "verified": false,
+    "license_verified": false,
+    "acceptance_result": "仅本地CLI和覆盖输入拒绝测试；没有商品、图片、账号、发布/下架及item_get业务回执。 完整记录见evidence/acceptance.json。"
+  }
+}

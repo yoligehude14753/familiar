@@ -1,0 +1,46 @@
+# ui_invariants baseline：迁移期还没搬完的已知违规（check_ui_invariants.py --baseline 只报这里没有的新增）。
+# 格式：rule <TAB> 文件 <TAB> 归一化后的那一行源码；行号会漂，所以不记行号，按内容比对。
+# 迁移完一批就重跑 --write-baseline 让这份文件变短；全部搬完（Phase 1/2 收尾）后它应当只剩表头。
+esc-element-handler	web/src/components/ApprovalCard.tsx	onKeyDown={(e) => {
+esc-element-handler	web/src/components/ChatMedia.tsx	onKeyDown={(e) => {
+esc-element-handler	web/src/components/FeedMedia.tsx	onClick={(e) => { if (e.target === e.currentTarget) onClose() }} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose() } }}>
+esc-element-handler	web/src/components/InspirationBrowser.tsx	<input type="search" value={search} onChange={e => setSearch(e.target.value)} onKeyDown={e => { if (e.key === 'Escape' && search) { e.stopPropagation(); setSearch('') } }} placeholder={t('搜索灵感、任务或材料')} />
+esc-element-handler	web/src/components/Sidebar.tsx	onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); done(true) } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(false) } }} />
+esc-element-handler	web/src/components/ui.tsx	const key = (e: React.KeyboardEvent) => {
+esc-element-handler	web/src/pages/Artifacts.tsx	onKeyDown={(e) => { if (e.key === 'Escape' && s) { e.preventDefault(); setS('') } }} />
+esc-element-handler	web/src/pages/Chat.tsx	const onKey = (e: React.KeyboardEvent) => {
+esc-element-handler	web/src/pages/Connectors.tsx	onKeyDown={(e) => { if (e.key === 'Escape' && s) { e.preventDefault(); setS('') } }} />
+esc-element-handler	web/src/pages/Memory.tsx	<div className="page-inner settings cn mem mem-edit" onKeyDown={(e) => { if (e.key === 'Escape' && !ask) { e.preventDefault(); back() } }}>
+esc-element-handler	web/src/pages/Memory.tsx	onKeyDown={(e) => { if (e.key === 'Escape' && s) { e.preventDefault(); setS('') } }} />
+esc-element-handler	web/src/pages/NewGroup.tsx	const onKey = (e: React.KeyboardEvent) => {
+esc-element-handler	web/src/pages/People.tsx	onKeyDown={(e) => { if (e.key === 'Escape' && find) { e.preventDefault(); setFind('') } }} />
+esc-element-handler	web/src/pages/Search.tsx	const onKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
+esc-listener	web/src/components/MessageActions.tsx	const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onClose('esc') } }
+esc-listener	web/src/components/MessageActions.tsx	const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onClose('esc') } }
+esc-listener	web/src/components/PhoneCard.tsx	const onKey = (event: KeyboardEvent) => {
+esc-listener	web/src/components/StreamPrefs.tsx	const onKey = (ev: KeyboardEvent) => { if (ev.key === 'Escape') { ev.stopPropagation(); onClose() } }
+esc-listener	web/src/components/ui.tsx	const k = (e: KeyboardEvent) => {
+esc-listener	web/src/pages/ArtifactView.tsx	const k = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented && !confirm && !renaming && !(e.target as HTMLElement).closest('input,textarea,[contenteditable]')) { e.preventDefault(); back() } }
+esc-listener	web/src/pages/Search.tsx	const k = (e: KeyboardEvent) => {
+hash-write	web/src/lib/notifyPrefs.ts	() => { location.hash = notifyRoute({ session_id: (p.source?.kind ?? 'chat') === 'chat' ? p.session_id : null, approval_id: p.approval_id }) }, alert, true, p.session_id)
+hash-write	web/src/lib/notifyPrefs.ts	const open = () => { location.hash = notifyRoute(p) }
+hash-write	web/src/lib/notifyPrefs.ts	if (show('sec:' + p.event_id, String(p.notify_title || t('登录动态')), String(p.notify_body || ''), () => { location.hash = '#/settings?p=devices' }, push?.alert ?? true, true)) reportShown(push, ev.event)
+hash-write	web/src/main.tsx	if (publicPreview) return <Suspense fallback={<Loading />}><PublicInspiration onLogin={(intent, id) => { location.hash = '#/inspiration' + (id ? `?i=${encodeURIComponent(id)}&intent=${intent}` : '') }} /><Toasts /></Suspense>
+hash-write	web/src/pages/Memory.tsx	const leaveNow = () => { const to = target.current; target.current = null; if (to) { self.current = to; location.hash = to } else exit() } // 先改 self，监听器放行这次跳转
+hash-write	web/src/pages/Search.tsx	else location.hash = to
+history-back	web/src/lib/inspirationNav.ts	if (detailHash === location.hash && history.length > 1) { detailHash = null; history.back(); return }
+history-back	web/src/lib/inspirationNav.ts	if (listHash === location.hash && history.length > 1) { listHash = null; history.back(); return }
+history-back	web/src/lib/inspirationNav.ts	if (visHash === location.hash && history.length > 1) { visHash = null; history.back(); return }
+history-back	web/src/pages/Archived.tsx	const back = () => { if (history.length > 1) history.back(); else go('chat') }
+history-back	web/src/pages/ArtifactVersions.tsx	const back = () => { if (!split && urlN && history.length > 1) history.back(); else leaveVersions(id) }
+history-back	web/src/pages/ArtifactView.tsx	if (member && history.length > 1) { history.back(); return } // 压缩包成员：回到成员列表，列表的返回仍回原处
+history-back	web/src/pages/ArtifactView.tsx	if (nav.fromApp && history.length > 1) history.back(); else transition(() => go('artifacts', { a: id }))
+history-back	web/src/pages/ArtifactView.tsx	if (nav.fromApp && history.length > 1) { nav.fromApp = false; history.back() } else transition(() => go('artifacts'))
+history-back	web/src/pages/Browser.tsx	: <BrowserList back={() => (inApp ? history.back() : go('chat'))} />
+history-back	web/src/pages/Browser.tsx	return task ? <Viewer key={task} id={task} takeover={q.get('takeover') === '1'} back={() => (inApp ? history.back() : replaceRoute('browser'))} />
+history-back	web/src/pages/GoalDetail.tsx	if (stack.length > 1 && goalOf(stack[stack.length - 2]) === parent) history.back()
+history-back	web/src/pages/GoalDetail.tsx	if (stack.length > 1 && goalOf(stack[stack.length - 2])) { history.back(); return }
+history-back	web/src/pages/IdeaDetail.tsx	const back = () => { if (ideaNav.openedHash === location.hash && history.length > 1) { ideaNav.openedHash = null; history.back() } else transition(() => go('goals', DISCOVERY_ROUTE)) }
+history-back	web/src/pages/Memory.tsx	else if (from === 'search' && matchMedia(DESKTOP_Q).matches && history.length > 1) history.back() // 桌面是从 ⌘K 面板点进来的：回到打开面板的那一页（再按 ⌘K 接着上次的词）
+history-back	web/src/pages/Search.tsx	if (searchState.prevHash === to) history.back() // 上一条历史就是来源页：退回去，不多压一条
+history-back	web/src/pages/Workflows.tsx	const back = (to: () => void) => () => { if (history.length > 1) history.back(); else to() }

@@ -1,0 +1,6 @@
+01	settings/android/R1 设置根页	318:4439
+02	settings/android/R2 账号	318:4670
+03	settings/android/R3 退出登录确认	318:4733
+04	settings/android/R4 注销账号确认	318:4805
+05	settings/android/R5 修改密码	318:4877
+06	settings/android/R6 邮箱验证码重置密码	318:4930

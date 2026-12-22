@@ -1,0 +1,39 @@
+{
+  "method_source": {
+    "path": "~/Documents/benchmark/native_runs/gsm8k",
+    "source_lock": "qwen35-gsm8k-native-20260802T203519Z/source_lock.json",
+    "upstream": "EleutherAI/lm-evaluation-harness",
+    "upstream_commit": "97a5e2c710e2b56b9dd48f367bb6fe87bbb2c176",
+    "task": "GSM8K canonical test split, rows 0-49, 5-shot historical task definition",
+    "reusable_method": [
+      "Question and reference-answer task structure",
+      "Explicit #### final-answer extraction rather than arbitrary reasoning-number extraction",
+      "Exact-match scoring after declared numeric normalization",
+      "Per-sample execution and score record shape"
+    ],
+    "not_reused": [
+      "Private gateway adapter, endpoint, environment configuration, or credentials",
+      "Historical prompts, few-shot examples, model outputs, sample JSONL, logs, and reports",
+      "Historical aggregate scores as evidence of current integration or model performance"
+    ],
+    "license": {
+      "harness_code": "Upstream archive was identified as MIT licensed; this package independently implements its narrowly described method and copies no upstream code.",
+      "dataset": "GSM8K data license and redistribution permission were not established by the source lock; no dataset content is included.",
+      "local_run_materials": "Private local history; redistribution and customer confidentiality permissions are unverified."
+    },
+    "historical_run_boundary": "A historical handoff reported 49 successful requests and one 502 failure, with final aggregate null. Its 0.96 value was not accepted as a valid final score because a failed placeholder had been counted as incorrect. No historical result is copied or claimed here."
+  },
+  "method_details": {
+    "prediction_marker": "First #### marker; parse the first complete numeric token immediately after it.",
+    "gold_source": "Separate gold_answer input, optionally prefixed by ####.",
+    "comparison": "Exact Decimal equality after explicitly allowed currency symbol, thousands separator, and terminal-period normalization.",
+    "non_scored_states": ["failed", "missing", "invalid"],
+    "flexible_extraction": "Not used for acceptance because a first-number matcher can select a reasoning-step number."
+  },
+  "permission": {
+    "source_access": "private_method_reference",
+    "redistribution": "unknown_not_approved",
+    "public_visibility_is_permission": false,
+    "decision": "Use only method descriptions. Do not copy or publish source records, dataset samples, generated responses, reports, or media without a separate documented grant."
+  }
+}

@@ -1,0 +1,25 @@
+// 历史脚本名的最小配置（legacy）：只为两件事存在 ——
+//   1) 让 relay/share/migrate_do.mjs 知道「旧脚本叫什么」，它的 --from 默认值就是本文件的 name；
+//   2) 旧票据排空期间旧脚本继续在线（旧脚本的 DO 存储按它自己的脚本名隔离，数据只在那一边）。
+// 不再接收新流量：发布只走 wrangler.jsonc（ops/deploy_share_relay.sh 只读那一份），本文件不参与任何发布路径。
+// 只用于导出与排空。DO 拓扑必须与 wrangler.jsonc 完全一致（同一批绑定名 / 类名 / 迁移 tag）：
+// 类名或 tag 对不上，导出的数据会被 restore 到另一个类的 namespace 里，等于写进一个谁也读不到的地方。
+// 本文件的 name 是从 git 历史取的旧脚本名（改名提交 e1f2c241 之前的 wrangler.jsonc），是历史事实，不是现行品牌。
+{
+  "name": "puse-share",
+  "main": "worker.js",
+  "compatibility_date": "2026-10-10",
+  "workers_dev": false,
+  "durable_objects": {
+    "bindings": [
+      { "name": "HOSTS", "class_name": "ShareHost" },
+      { "name": "CODES", "class_name": "ShareCodes" }
+    ]
+  },
+  // 与 wrangler.jsonc 同一份迁移历史：v2 删 v1 两个类、换 ShareHost / ShareCodes（11-06 线上已跑过）
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["ShareOwner", "ShareIndex"] },
+    { "tag": "v2", "deleted_classes": ["ShareOwner", "ShareIndex"], "new_sqlite_classes": ["ShareHost", "ShareCodes"] }
+  ],
+  "observability": { "enabled": false }
+}

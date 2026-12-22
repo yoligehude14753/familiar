@@ -1,0 +1,23 @@
+{
+ "catalog_id": "m-calendar-extract",
+ "run_id": "insrun_7e4c61ee96d7",
+ "session_id": "ses_1b497e2ab420",
+ "status": "succeeded",
+ "error": null,
+ "outputs": [
+  "calendar",
+  "calendar"
+ ],
+ "acceptance_exit": 0,
+ "acceptance": " every line ends with CRLF\nPASS physical lines <= 75 octets | longest 75\nPASS VCALENDAR wrapper and VERSION:2.0\nPASS ICS events parse\nPASS exactly 5 new VEVENTs (receipt, rope test, sports day, library talk, parents meeting) | 5 found\nPASS UIDs present and unique\nPASS every VEVENT has DTSTAMP\nPASS receipt: all-day 2026-11-11, DTEND 2026-11-12\nPASS rope test: all-day 2026-11-13, DTEND 2026-11-14\nPASS sports day: 2026-11-14 08:00-11:30 Asia/Shanghai\nPASS sports day text carries poster facts (东操场, 校服/小黄帽, 水杯)\nPASS library talk: 2026-11-15 14:30-15:30\nPASS library talk is STATUS:TENTATIVE\nPASS parents meeting: 2026-11-18 18:30-20:00\nPASS parents meeting notes the conflict with 杭州出差\nPASS no event for after-school signup 11-10 (already in calendar)\nPASS no event for expired questionnaire 11-01 or wrong-group trip 11-12\nPASS existing calendar events are not duplicated\nPASS receipt: reminder at previous day 20:00 | 11-10 20:00\nPASS rope test: reminder at previous day 20:00 | 11-12 20:00\nPASS sports day: reminder at previous day 20:00 | 11-13 20:00, 11-14 07:15\nPASS library talk: reminder at booking opening 2026-11-12 10:00\nPASS parents meeting: all reminders before trip starts 2026-11-18 00:00\nPASS every VALARM has ACTION:DISPLAY and DESCRIPTION\nPASS every event description cites its source\nPASS checklist lists the conflict (家长会 and 出差)\nPASS checklist marks after-school signup as already in calendar\nPASS checklist records skipped questionnaire and wrong-group trip\nRESULT 30/30 passed",
+ "seconds": 452,
+ "core_data_dir": "/tmp/pam-insp-m-calendar-extract",
+ "model": "qwen3.8-flash-next-gyro-gyro-s",
+ "providers": [
+  "http://127.0.0.1:18898/v1"
+ ],
+ "media": {
+  "duration_s": 456.5,
+  "gif_speed": 11.41
+ }
+}

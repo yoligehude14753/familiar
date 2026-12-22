@@ -1,0 +1,9 @@
+name: inspiration_scene_video_engineer_waveform
+title: 波形差异分析仪
+description: 比较真实VCD标量信号与独立golden时序并定位首个差异。
+category: Work and knowledge
+include_in_prompt: false
+ui_title_zh: 波形差异分析仪
+ui_title_en: Waveform Difference Analyzer
+ui_summary_zh: 我会把真实波形和预期时序对齐并定位可复核的差异。
+ui_summary_en: I align a real waveform with an explicit expected trace and locate reviewable differences.

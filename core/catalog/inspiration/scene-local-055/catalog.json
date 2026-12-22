@@ -1,0 +1,147 @@
+{
+  "schema_version": 1,
+  "entry": {
+    "id": "scene-local-055",
+    "version": "1.0.0",
+    "name": "会议转写评测台",
+    "summary": "识别结果与未覆盖对照说明",
+    "market_category": "知识工作",
+    "tags": [
+      "会议转写",
+      "CER"
+    ],
+    "icon": "audio-lines",
+    "skill_ref": "meeting_asr_evaluator",
+    "source": [
+      {
+        "url": "https://groups.inf.ed.ac.uk/ami/corpus/",
+        "license": "CC BY 4.0"
+      },
+      {
+        "url": "https://huggingface.co/datasets/edinburghcstr/ami",
+        "license": "CC BY 4.0"
+      }
+    ],
+    "publish_state": "published"
+  },
+  "prerequisites": [
+    {
+      "id": "meeting_audio",
+      "type": "material",
+      "required": true,
+      "description": "逐段会议录音（16kHz WAV），文件名即片段 id",
+      "accepts": [
+        ".wav"
+      ],
+      "setup": "上传会议录音片段"
+    },
+    {
+      "id": "references",
+      "type": "material",
+      "required": true,
+      "description": "独立参考转写 JSON，每段含 id、audio_file、text、source",
+      "accepts": [
+        ".json"
+      ],
+      "setup": "上传参考转写 JSON"
+    },
+    {
+      "id": "python",
+      "type": "runtime",
+      "required": true,
+      "description": "Python 3",
+      "command": "python3",
+      "setup": "配置 Python 运行环境"
+    },
+    {
+      "id": "whisper",
+      "type": "runtime",
+      "required": true,
+      "description": "whisper.cpp 命令行（whisper-cli），模型 ~/models/whisper/ggml-large-v3-turbo-q5_0.bin",
+      "command": "whisper-cli",
+      "setup": "brew install whisper-cpp 并下载 ggml-large-v3-turbo-q5_0.bin 到 ~/models/whisper/"
+    }
+  ],
+  "fixture": {
+    "id": "ami-en2002a-6seg",
+    "version": "1",
+    "prompt": "用会议转写评测台评测附件里的 6 段 AMI 会议录音。先用本机 whisper-cli（模型 ~/models/whisper/ggml-large-v3-turbo-q5_0.bin，-l en -nt）逐段识别每个 WAV，得到真实 ASR 假设文本；再按 references.json 的 id/audio_file 对应关系，组装 meeting-asr-evaluation.v1 输入 JSON（record 写明 ASR 模型与运行时间；每段 reference={text,source}，hypothesis={text,status:\"recognized\",source:\"whisper-cli large-v3-turbo-q5_0\"}，识别失败则 status=recognition_failed），用技能包 scripts/evaluate_asr.py --input 输入 --output 报告 计算逐段 S/D/I 与 CER 及总体 CER。把评测输入 JSON 和评分报告保存为产物，并在回复中列出总体 CER 和错误最多的片段。",
+    "files": [
+      {
+        "path": "fixtures/AMI_EN2002a_H00_MEE073_0077098_0077878.wav",
+        "prerequisite_id": "meeting_audio",
+        "source": "AMI Meeting Corpus EN2002a ihm test 片段 AMI_EN2002a_H00_MEE073_0077098_0077878（edinburghcstr/ami）",
+        "license": "CC BY 4.0",
+        "public": true
+      },
+      {
+        "path": "fixtures/AMI_EN2002a_H00_MEE073_0089197_0089641.wav",
+        "prerequisite_id": "meeting_audio",
+        "source": "AMI Meeting Corpus EN2002a ihm test 片段 AMI_EN2002a_H00_MEE073_0089197_0089641（edinburghcstr/ami）",
+        "license": "CC BY 4.0",
+        "public": true
+      },
+      {
+        "path": "fixtures/AMI_EN2002a_H01_FEO070_0069723_0070329.wav",
+        "prerequisite_id": "meeting_audio",
+        "source": "AMI Meeting Corpus EN2002a ihm test 片段 AMI_EN2002a_H01_FEO070_0069723_0070329（edinburghcstr/ami）",
+        "license": "CC BY 4.0",
+        "public": true
+      },
+      {
+        "path": "fixtures/AMI_EN2002a_H02_FEO072_0064139_0064653.wav",
+        "prerequisite_id": "meeting_audio",
+        "source": "AMI Meeting Corpus EN2002a ihm test 片段 AMI_EN2002a_H02_FEO072_0064139_0064653（edinburghcstr/ami）",
+        "license": "CC BY 4.0",
+        "public": true
+      },
+      {
+        "path": "fixtures/AMI_EN2002a_H02_FEO072_0178441_0178929.wav",
+        "prerequisite_id": "meeting_audio",
+        "source": "AMI Meeting Corpus EN2002a ihm test 片段 AMI_EN2002a_H02_FEO072_0178441_0178929（edinburghcstr/ami）",
+        "license": "CC BY 4.0",
+        "public": true
+      },
+      {
+        "path": "fixtures/AMI_EN2002a_H03_MEE071_0143627_0144045.wav",
+        "prerequisite_id": "meeting_audio",
+        "source": "AMI Meeting Corpus EN2002a ihm test 片段 AMI_EN2002a_H03_MEE071_0143627_0144045（edinburghcstr/ami）",
+        "license": "CC BY 4.0",
+        "public": true
+      },
+      {
+        "path": "fixtures/references.json",
+        "prerequisite_id": "references",
+        "source": "AMI Meeting Corpus EN2002a 同 6 段人工参考转写（edinburghcstr/ami ihm test text 字段）",
+        "license": "CC BY 4.0",
+        "public": true
+      }
+    ],
+    "expected": [
+      "评测输入 JSON 含 6 段，hypothesis 为本次 whisper-cli 真实识别文本",
+      "评分报告 segment_count=6，逐段 S/D/I 与 CER，总体 CER=编辑距离总和/参考字符总数"
+    ],
+    "acceptance": "报告必须由 evaluate_asr.py 对本次真实识别文本计算；reference 与 fixtures/references.json 一致；hypothesis 不得抄自参考文本；用同一输入独立重算 aggregate 一致。",
+    "restrictions": [
+      "只使用附件材料与本机 whisper-cli，不联网",
+      "不要修改参考转写"
+    ],
+    "estimated_seconds": 300,
+    "cost_note": "本机 whisper.cpp 识别 6 段约 30 秒，外加一次对话模型调用"
+  },
+  "media": {
+    "gif": "media/demo.gif",
+    "poster": "media/poster.png",
+    "source_video": "media/demo.mp4",
+    "run_id": "insrun_996399c0193d",
+    "recorded_at": "2026-11-04T05:17:41+00:00",
+    "recording_kind": "actual_run",
+    "public": true
+  },
+  "evidence": {
+    "run_id": "insrun_996399c0193d",
+    "verified": true,
+    "license_verified": true,
+    "acceptance_result": "6 段 AMI EN2002a 录音的 hypothesis 与独立 whisper-cli large-v3-turbo-q5_0 识别逐字一致且无一段等于参考；reference 与 fixtures/references.json 一致；evaluate_asr.py 独立重算 S=3 D=44 I=8 编辑距离 55/参考字符 431，总体 CER=0.12761，与产物 aggregate 完全一致"
+  }
+}

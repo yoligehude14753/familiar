@@ -1,0 +1,61 @@
+{
+    "error_string": "Success.",
+    "export_time": 939,
+    "layer_height": 0.20000000298023224,
+    "plate_index": 0,
+    "prepare_time": 160,
+    "return_code": 0,
+    "sliced_plates": [
+        {
+            "feature_type_times": {
+                "Bottom surface": 0.24656473100185394,
+                "Custom": 34.6140251159668,
+                "Gap infill": 158.944091796875,
+                "Inner wall": 1379.85546875,
+                "Internal solid infill": 39.888389587402344,
+                "Outer wall": 834.9063110351563,
+                "Top surface": 26.411109924316406,
+                "Travel": 219.2706756591797,
+                "Undefined": 203.75494384765625
+            },
+            "filament_change_times": 0,
+            "filaments": [
+                {
+                    "filament_id": "GFG00",
+                    "id": 1,
+                    "main_used_g": 23.832422256469727,
+                    "total_used_g": 23.832422256469727
+                }
+            ],
+            "generate_support_material_time": 63,
+            "id": 1,
+            "infill_time": 280,
+            "layer_filament_change": 0,
+            "main_predication": 2659.613525390625,
+            "make_perimeters_time": 338,
+            "obj_cached_cnt": 0,
+            "objects": [
+                {
+                    "bbox": {
+                        "depth": 59.79999923706055,
+                        "height": 30.0,
+                        "width": 75.4000015258789,
+                        "x": 90.29998779296875,
+                        "y": 98.0999984741211,
+                        "z": 0.0
+                    },
+                    "id": 5,
+                    "name": "hook_t18.stl",
+                    "triangle_count": 444
+                }
+            ],
+            "sliced_time": 1738,
+            "sliced_time_with_cache": 840,
+            "total_predication": 2678.68115234375,
+            "triangle_count": 444,
+            "warning_message": ""
+        }
+    ],
+    "sparse_infill_density": 25.0,
+    "wall_loops": 6
+}

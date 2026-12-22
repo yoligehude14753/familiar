@@ -1,0 +1,199 @@
+{
+  "app": "study-checkin",
+  "version": 1,
+  "exportedAt": "2026-11-04T21:15:00+08:00",
+  "nickname": "小鹿",
+  "tasks": [
+    {
+      "id": "t-read",
+      "name": "阅读",
+      "category": "学习",
+      "target": "20 分钟",
+      "createdOn": "2026-10-26"
+    },
+    {
+      "id": "t-math",
+      "name": "口算",
+      "category": "学习",
+      "target": "1 页",
+      "createdOn": "2026-10-26"
+    },
+    {
+      "id": "t-stretch",
+      "name": "拉伸",
+      "category": "运动",
+      "target": "10 分钟",
+      "createdOn": "2026-10-26"
+    }
+  ],
+  "records": [
+    {
+      "date": "2026-10-26",
+      "taskId": "t-read",
+      "late": false,
+      "checkedAt": "2026-10-26T18:40:00+08:00"
+    },
+    {
+      "date": "2026-10-26",
+      "taskId": "t-math",
+      "late": false,
+      "checkedAt": "2026-10-26T19:05:00+08:00"
+    },
+    {
+      "date": "2026-10-26",
+      "taskId": "t-stretch",
+      "late": false,
+      "checkedAt": "2026-10-26T20:30:00+08:00"
+    },
+    {
+      "date": "2026-10-27",
+      "taskId": "t-read",
+      "late": false,
+      "checkedAt": "2026-10-27T18:40:00+08:00"
+    },
+    {
+      "date": "2026-10-27",
+      "taskId": "t-math",
+      "late": false,
+      "checkedAt": "2026-10-27T19:05:00+08:00"
+    },
+    {
+      "date": "2026-10-27",
+      "taskId": "t-stretch",
+      "late": false,
+      "checkedAt": "2026-10-27T20:30:00+08:00"
+    },
+    {
+      "date": "2026-10-28",
+      "taskId": "t-read",
+      "late": false,
+      "checkedAt": "2026-10-28T18:40:00+08:00"
+    },
+    {
+      "date": "2026-10-28",
+      "taskId": "t-math",
+      "late": false,
+      "checkedAt": "2026-10-28T19:05:00+08:00"
+    },
+    {
+      "date": "2026-10-29",
+      "taskId": "t-read",
+      "late": false,
+      "checkedAt": "2026-10-29T18:40:00+08:00"
+    },
+    {
+      "date": "2026-10-29",
+      "taskId": "t-math",
+      "late": false,
+      "checkedAt": "2026-10-29T19:05:00+08:00"
+    },
+    {
+      "date": "2026-10-29",
+      "taskId": "t-stretch",
+      "late": false,
+      "checkedAt": "2026-10-29T20:30:00+08:00"
+    },
+    {
+      "date": "2026-10-30",
+      "taskId": "t-read",
+      "late": false,
+      "checkedAt": "2026-10-30T18:40:00+08:00"
+    },
+    {
+      "date": "2026-10-30",
+      "taskId": "t-math",
+      "late": false,
+      "checkedAt": "2026-10-30T19:05:00+08:00"
+    },
+    {
+      "date": "2026-10-30",
+      "taskId": "t-stretch",
+      "late": false,
+      "checkedAt": "2026-10-30T20:30:00+08:00"
+    },
+    {
+      "date": "2026-10-31",
+      "taskId": "t-read",
+      "late": false,
+      "checkedAt": "2026-10-31T18:40:00+08:00"
+    },
+    {
+      "date": "2026-10-31",
+      "taskId": "t-math",
+      "late": false,
+      "checkedAt": "2026-10-31T19:05:00+08:00"
+    },
+    {
+      "date": "2026-10-31",
+      "taskId": "t-stretch",
+      "late": false,
+      "checkedAt": "2026-10-31T20:30:00+08:00"
+    },
+    {
+      "date": "2026-11-01",
+      "taskId": "t-read",
+      "late": false,
+      "checkedAt": "2026-11-01T18:40:00+08:00"
+    },
+    {
+      "date": "2026-11-01",
+      "taskId": "t-math",
+      "late": false,
+      "checkedAt": "2026-11-01T19:05:00+08:00"
+    },
+    {
+      "date": "2026-11-01",
+      "taskId": "t-stretch",
+      "late": false,
+      "checkedAt": "2026-11-01T20:30:00+08:00"
+    },
+    {
+      "date": "2026-11-02",
+      "taskId": "t-read",
+      "late": false,
+      "checkedAt": "2026-11-02T18:40:00+08:00"
+    },
+    {
+      "date": "2026-11-02",
+      "taskId": "t-math",
+      "late": false,
+      "checkedAt": "2026-11-02T19:05:00+08:00"
+    },
+    {
+      "date": "2026-11-02",
+      "taskId": "t-stretch",
+      "late": true,
+      "checkedAt": "2026-11-03T19:10:00+08:00"
+    },
+    {
+      "date": "2026-11-03",
+      "taskId": "t-read",
+      "late": false,
+      "checkedAt": "2026-11-03T18:40:00+08:00"
+    },
+    {
+      "date": "2026-11-03",
+      "taskId": "t-stretch",
+      "late": false,
+      "checkedAt": "2026-11-03T20:30:00+08:00"
+    },
+    {
+      "date": "2026-11-04",
+      "taskId": "t-read",
+      "late": false,
+      "checkedAt": "2026-11-04T18:40:00+08:00"
+    },
+    {
+      "date": "2026-11-04",
+      "taskId": "t-math",
+      "late": false,
+      "checkedAt": "2026-11-04T19:05:00+08:00"
+    },
+    {
+      "date": "2026-11-04",
+      "taskId": "t-stretch",
+      "late": false,
+      "checkedAt": "2026-11-04T20:30:00+08:00"
+    }
+  ]
+}

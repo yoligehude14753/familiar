@@ -1,0 +1,18 @@
+{
+  "skill_id": "a-286",
+  "version": "0.1.0-draft",
+  "status": "blocked",
+  "fixture": null,
+  "input_contract": "references/work-contract.md",
+  "expected_output": "变量、单位、约束、目标函数、求解、回代、独立验算和适用限制",
+  "license_sources": "references/provenance.md",
+  "historical_assets_copied": false,
+  "familiar_run_id": null,
+  "media": null,
+  "blockers": [
+    "待冻结 fixture 的复用与外部再分发许可",
+    "待在 Familiar 目标路由以两套已许可真实材料运行并验收",
+    "待完成全局最优与变式题核对",
+    "待核对录屏真实性、版本映射和公开权限后录制或批准 GIF"
+  ]
+}

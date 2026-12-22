@@ -1,0 +1,361 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Familiar 团队项目 · 任务、交付与检视",
+    "output": "docs/architecture/overview.html",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://gitee.com/yoligehude/Familiar147.git",
+      "revision": "86633f838deab7c6c13a7da6c3942a003e59226f",
+      "link_mode": "local-only"
+    }
+  },
+  "layout": {
+    "mode": "auto"
+  },
+  "components": [
+    {
+      "id": "start",
+      "type": "frontend",
+      "label": "Web 项目任务",
+      "sublabel": "首页发起或分叉后重跑",
+      "sources": [
+        {
+          "path": "web/src/lib/projectTask.ts",
+          "line": 6,
+          "end_line": 18
+        },
+        {
+          "path": "web/src/pages/ProjectHome.tsx",
+          "line": 207,
+          "end_line": 236
+        },
+        {
+          "path": "web/src/pages/IterationDetail.tsx",
+          "line": 264,
+          "end_line": 293
+        }
+      ]
+    },
+    {
+      "id": "bind",
+      "type": "security",
+      "label": "项目旁聊",
+      "sublabel": "核对写权限和项目目录",
+      "sources": [
+        {
+          "path": "core/src/pam/entry/chat_rpc.py",
+          "line": 172,
+          "end_line": 190
+        },
+        {
+          "path": "core/src/pam/entry/chat_rpc.py",
+          "line": 213,
+          "end_line": 231
+        },
+        {
+          "path": "core/src/pam/project/chat.py",
+          "line": 27,
+          "end_line": 52
+        }
+      ]
+    },
+    {
+      "id": "execute",
+      "type": "backend",
+      "label": "模型执行",
+      "sublabel": "仅在选定项目内读写文件",
+      "sources": [
+        {
+          "path": "core/src/pam/project/chat.py",
+          "line": 65,
+          "end_line": 115
+        },
+        {
+          "path": "core/src/pam/turn/turn_tools.py",
+          "line": 644,
+          "end_line": 652
+        },
+        {
+          "path": "core/src/pam/turn/agent.py",
+          "line": 827,
+          "end_line": 842
+        }
+      ]
+    },
+    {
+      "id": "collect",
+      "type": "backend",
+      "label": "异步采集",
+      "sublabel": "过滤敏感内容和无效变更",
+      "sources": [
+        {
+          "path": "core/src/pam/iteration/ingestion.py",
+          "line": 62,
+          "end_line": 73
+        },
+        {
+          "path": "core/src/pam/iteration/pipeline.py",
+          "line": 1073,
+          "end_line": 1107
+        },
+        {
+          "path": "core/src/pam/iteration/pipeline.py",
+          "line": 1135,
+          "end_line": 1156
+        }
+      ]
+    },
+    {
+      "id": "versions",
+      "type": "database",
+      "label": "交付账本",
+      "sublabel": "iterations.jsonl",
+      "sources": [
+        {
+          "path": "core/src/pam/iteration/pipeline.py",
+          "line": 52,
+          "end_line": 59
+        },
+        {
+          "path": "core/src/pam/iteration/pipeline.py",
+          "line": 743,
+          "end_line": 764
+        },
+        {
+          "path": "core/src/pam/iteration/ledger.py",
+          "line": 213,
+          "end_line": 229
+        }
+      ]
+    },
+    {
+      "id": "check",
+      "type": "backend",
+      "label": "按版本检视",
+      "sublabel": "云模型调用须获授权",
+      "sources": [
+        {
+          "path": "core/src/pam/review/rpc.py",
+          "line": 223,
+          "end_line": 226
+        },
+        {
+          "path": "core/src/pam/review/rpc.py",
+          "line": 510,
+          "end_line": 553
+        },
+        {
+          "path": "core/src/pam/review/rpc.py",
+          "line": 576,
+          "end_line": 623
+        }
+      ]
+    },
+    {
+      "id": "jobs",
+      "type": "database",
+      "label": "检视记录",
+      "sublabel": "jobs.jsonl 与独立报告",
+      "sources": [
+        {
+          "path": "core/src/pam/review/job_store.py",
+          "line": 289,
+          "end_line": 303
+        },
+        {
+          "path": "core/src/pam/review/job_store.py",
+          "line": 364,
+          "end_line": 388
+        },
+        {
+          "path": "core/src/pam/review/job_store.py",
+          "line": 409,
+          "end_line": 427
+        }
+      ]
+    },
+    {
+      "id": "timeline",
+      "type": "frontend",
+      "label": "项目时间线",
+      "sublabel": "按版本关联已完成的检视",
+      "sources": [
+        {
+          "path": "core/src/pam/iteration/rpc.py",
+          "line": 37,
+          "end_line": 41
+        },
+        {
+          "path": "core/src/pam/iteration/rpc.py",
+          "line": 95,
+          "end_line": 107
+        },
+        {
+          "path": "core/src/pam/iteration/pipeline.py",
+          "line": 974,
+          "end_line": 987
+        }
+      ]
+    },
+    {
+      "id": "guest",
+      "type": "frontend",
+      "label": "访客只读页",
+      "sublabel": "链接有效且项目允许分享",
+      "sources": [
+        {
+          "path": "core/src/pam/share_sync/rpc.py",
+          "line": 85,
+          "end_line": 115
+        },
+        {
+          "path": "core/src/pam/entry/shared_http.py",
+          "line": 99,
+          "end_line": 129
+        },
+        {
+          "path": "core/src/pam/project/deliverables.py",
+          "line": 43,
+          "end_line": 70
+        }
+      ]
+    },
+    {
+      "id": "publish",
+      "type": "backend",
+      "label": "项目同步包",
+      "sublabel": "显式打包并检查导出副本",
+      "sources": [
+        {
+          "path": "core/src/pam/share_sync/rpc.py",
+          "line": 169,
+          "end_line": 188
+        },
+        {
+          "path": "core/src/pam/share_sync/bundle.py",
+          "line": 125,
+          "end_line": 165
+        },
+        {
+          "path": "core/src/pam/share_sync/bundle.py",
+          "line": 217,
+          "end_line": 225
+        }
+      ]
+    },
+    {
+      "id": "queue",
+      "type": "messagebus",
+      "label": "同步队列",
+      "sublabel": "入队后等待传输",
+      "sources": [
+        {
+          "path": "core/src/pam/share_sync/rpc.py",
+          "line": 195,
+          "end_line": 214
+        }
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "start-bind",
+      "from": "start",
+      "to": "bind",
+      "label": "指定项目",
+      "variant": "emphasis"
+    },
+    {
+      "id": "bind-execute",
+      "from": "bind",
+      "to": "execute",
+      "label": "授权通过",
+      "variant": "security"
+    },
+    {
+      "id": "execute-collect",
+      "from": "execute",
+      "to": "collect",
+      "label": "本轮成功写入",
+      "variant": "dashed"
+    },
+    {
+      "id": "collect-versions",
+      "from": "collect",
+      "to": "versions",
+      "label": "追加版本",
+      "variant": "emphasis"
+    },
+    {
+      "id": "check-versions",
+      "from": "check",
+      "to": "versions",
+      "label": "读取目标版本"
+    },
+    {
+      "id": "check-jobs",
+      "from": "check",
+      "to": "jobs",
+      "label": "写入任务与结论"
+    },
+    {
+      "id": "timeline-versions",
+      "from": "timeline",
+      "to": "versions",
+      "label": "读取版本"
+    },
+    {
+      "id": "timeline-jobs",
+      "from": "timeline",
+      "to": "jobs",
+      "label": "读取最近结论"
+    },
+    {
+      "id": "guest-versions",
+      "from": "guest",
+      "to": "versions",
+      "label": "读取可见版本"
+    },
+    {
+      "id": "publish-versions",
+      "from": "publish",
+      "to": "versions",
+      "label": "读取账本锚点"
+    },
+    {
+      "id": "publish-queue",
+      "from": "publish",
+      "to": "queue",
+      "label": "打包成功",
+      "variant": "dashed"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "任务如何归属",
+      "items": [
+        "创建旁聊时提交项目编号。重跑前先确认派生项目和所用模型。",
+        "执行时复核成员身份和项目写权限。原项目冻结后需切换到新项目。"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "版本和检视分开记录",
+      "items": [
+        "只读回合不触发项目写入采集。采集有独立的完成时点。",
+        "检视失败或取消不会增加版本。时间线读取最近一次已完成的结论。"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "分享与交付边界",
+      "items": [
+        "只读链接按访问范围返回项目内容。导出副本的脱敏规则不适用于在线链接。",
+        "同步回执只说明已打包和入队。图中路径据源码整理，尚未做运行验收。"
+      ]
+    }
+  ]
+}

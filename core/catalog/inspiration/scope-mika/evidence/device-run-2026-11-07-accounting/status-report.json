@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "run_id": "mika-k20-accounting-1794058040",
+  "task_id": "mika-k20-accounting-001",
+  "device_serial": "87be1e43",
+  "timestamp": "2026-11-07T13:30:02.791979+00:00",
+  "status": "pending_device_execution",
+  "conversation_id": null,
+  "remote_status": null,
+  "terminal": false,
+  "notes": "Awaiting Mika CLI connection. Task materials prepared and authorized."
+}

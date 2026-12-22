@@ -1,0 +1,218 @@
+{
+  "run_id": "a352-demo-fc34ac5ec7074ccb9bfddedf367683fe",
+  "created_at": "2026-11-04T03:22:19.249903+00:00",
+  "fixture_set": "demo",
+  "status": "passed",
+  "commands": [
+    {
+      "command": [
+        "-I",
+        "scripts/extract_pdf.py",
+        "--input",
+        "fixtures/report-2022-kangtai.pdf",
+        "--report-id",
+        "kt2022",
+        "--date",
+        "2022-04-16",
+        "--out",
+        "<work>/candidates-kt2022.csv"
+      ],
+      "interpreter": "python3 -I",
+      "exit_code": 0,
+      "stdout": "pages=3 candidate_rows=16 review_status=needs_review\nExtracted text is not verified; compare every row and page against the visible source before analysis.",
+      "stderr": ""
+    },
+    {
+      "command": [
+        "-I",
+        "scripts/extract_pdf.py",
+        "--input",
+        "fixtures/report-2023-harbour.pdf",
+        "--report-id",
+        "hm2023",
+        "--date",
+        "2023-05-20",
+        "--out",
+        "<work>/candidates-hm2023.csv"
+      ],
+      "interpreter": "python3 -I",
+      "exit_code": 0,
+      "stdout": "pages=2 candidate_rows=14 review_status=needs_review\nExtracted text is not verified; compare every row and page against the visible source before analysis.",
+      "stderr": ""
+    },
+    {
+      "command": [
+        "-I",
+        "scripts/extract_pdf.py",
+        "--input",
+        "fixtures/report-2024-anhe.pdf",
+        "--report-id",
+        "ah2024",
+        "--date",
+        "2024-04-27",
+        "--out",
+        "<work>/candidates-ah2024.csv"
+      ],
+      "interpreter": "python3 -I",
+      "exit_code": 0,
+      "stdout": "pages=2 candidate_rows=11 review_status=needs_review\nExtracted text is not verified; compare every row and page against the visible source before analysis.",
+      "stderr": ""
+    },
+    {
+      "command": [
+        "-I",
+        "scripts/extract_pdf.py",
+        "--input",
+        "fixtures/report-2025-kangtai.pdf",
+        "--report-id",
+        "kt2025",
+        "--date",
+        "2025-05-17",
+        "--out",
+        "<work>/candidates-kt2025.csv"
+      ],
+      "interpreter": "python3 -I",
+      "exit_code": 0,
+      "stdout": "pages=4 candidate_rows=21 review_status=needs_review\nExtracted text is not verified; compare every row and page against the visible source before analysis.",
+      "stderr": ""
+    },
+    {
+      "command": [
+        "-I",
+        "scripts/build_reviewed.py",
+        "--review",
+        "examples/demo/review/demo-review.json",
+        "--package-root",
+        ".",
+        "--out-csv",
+        "<work>/records-confirmed.csv",
+        "--out-aliases",
+        "<work>/aliases.json"
+      ],
+      "interpreter": "python3 -I",
+      "exit_code": 0,
+      "stdout": "rows=47 confirmed=47",
+      "stderr": ""
+    },
+    {
+      "command": [
+        "-I",
+        "scripts/analyze.py",
+        "--input",
+        "<work>/records-confirmed.csv",
+        "--aliases",
+        "<work>/aliases.json",
+        "--out",
+        "<work>/report.json",
+        "--questions-md",
+        "<work>/ask-doctor.md"
+      ],
+      "interpreter": "python3 -I",
+      "exit_code": 0,
+      "stdout": "",
+      "stderr": ""
+    }
+  ],
+  "input_sha256": {
+    "fixtures/brief.md": "f65d9d0d5a12d2210941a9b88c7d0036a28dde31960659d59eecf262630dcab4",
+    "fixtures/report-2022-kangtai.pdf": "f5dfd3b6ef19f71dda73695e9162bd05f562b6f415051ad728709ea4144cec90",
+    "fixtures/report-2023-harbour.pdf": "3df3ead404f6fdd7c3125cd241053e87cfd53a00a76a728e5a5b470d815bc3f6",
+    "fixtures/report-2024-anhe.pdf": "2aa766653d42d24693402f0af0c04f98910329e066272980d011a23a80e40609",
+    "fixtures/report-2025-kangtai.pdf": "ad4d8b1ee859555d65986244bef25108ede539e30f2617123654ad1e2c27c8b0"
+  },
+  "review_record_sha256": {
+    "examples/demo/review/demo-review.json": "1273762e556bc529c505749027006de310340685194b74aaa011e35ceceda9f5"
+  },
+  "expected_sha256": {
+    "examples/demo/expected/demo-answer-key.json": "45ae8011f899eb4a6c8ac87773da6bb48527bd6e8b225a73f271bd63e3a9a173"
+  },
+  "script_sha256": {
+    "scripts/extract_pdf.py": "df9dc1997928052293bd282a0c2a1c81d7ddb9b55ff5e4a51b89e80d4ed2b056",
+    "scripts/build_reviewed.py": "ce5103ce603e1dc22248295e648eb36934d706880881d9213e5bbf801a6550c6",
+    "scripts/analyze.py": "93c121f3f833a8a2941218ebd20087c55c5fd45d3e96e589565c6e71b37eacfe",
+    "scripts/run_fixture_check.py": "7a76b2bdd393e8e9055842a758cf323a9e319b391e7a8749d373869235b50bfa"
+  },
+  "outputs": {
+    "records_csv_sha256": "5ee854b6d1f9311f675530630db0b3bb6acd5b98216f34eb49aa5cae16685764",
+    "report_json_sha256": "a9744811572e5308ba0547444b339a30efb130e6b5c36cf46c394890bd6ce11d",
+    "ask_doctor_md_sha256": "cf929baa5367f24612cc85764bc93aef264c1c7f4eac3d788f84db94c0e1d467"
+  },
+  "output_summary": {
+    "status": "analyzed",
+    "record_count": 47,
+    "numeric_count": 47,
+    "needs_review": [],
+    "above_or_below_report_range": [
+      "2022-04-16 BMI 25.9 kg/m² (18.5-23.9)",
+      "2023-05-20 BMI 26.3 kg/m² (18.5-23.9)",
+      "2023-05-20 总胆固醇 205 mg/dL (<200)",
+      "2023-05-20 甘油三酯 172 mg/dL (<150)",
+      "2024-04-27 ALT 44 U/L (0～40)",
+      "2024-04-27 BMI 26.7 kg/m² (18.5～23.9)",
+      "2024-04-27 LDL-C 3.46 mmol/L (0～3.40)",
+      "2025-05-17 BMI 27.1 kg/m² (18.5-23.9)",
+      "2025-05-17 LDL-C 3.58 mmol/L (<3.37)",
+      "2025-05-17 尿酸 438 μmol/L (208-428)",
+      "2025-05-17 总胆固醇 5.36 mmol/L (2.8-5.2)",
+      "2025-05-17 收缩压 142 mmHg (90-139)"
+    ],
+    "trends": [
+      "ALT [U/L] mixed: 32,45,44,38",
+      "AST [U/L] mixed: 26,31,33,27",
+      "BMI [kg/m²] observed_increase: 25.9,26.3,26.7,27.1",
+      "HDL-C [mmol/L] observed_decrease: 1.18,1.10,1.06",
+      "LDL-C [mmol/L] observed_increase: 3.02,3.46,3.58",
+      "尿酸 [μmol/L] observed_increase: 368,405,438",
+      "总胆固醇 [mmol/L] mixed: 5.12,5.48,5.36",
+      "收缩压 [mmHg] observed_increase: 128,132,136,142",
+      "甘油三酯 [mmol/L] mixed: 1.48,1.62,1.55",
+      "空腹血糖 [mmol/L] observed_increase: 5.4,5.7,5.9",
+      "肌酐 [μmol/L] observed_increase: 82,88",
+      "舒张压 [mmHg] observed_increase: 82,84,86,88"
+    ],
+    "question_count": 19
+  },
+  "independent_checks": [
+    {
+      "check": "report.record_count 等于已核对CSV行数",
+      "passed": true,
+      "detail": "47"
+    },
+    {
+      "check": "每条记录数值与单位在原文对应行可见",
+      "passed": true,
+      "detail": "47/47"
+    },
+    {
+      "check": "demo 47条原值/原单位/来源页与答案键一致",
+      "passed": true,
+      "detail": "47/47"
+    },
+    {
+      "check": "2024 肌酐当年未查，未补值",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "超出当年报告范围项目与答案键一致",
+      "passed": true,
+      "detail": "{\"2022\": [\"BMI\"], \"2023\": [\"BMI\", \"总胆固醇\", \"甘油三酯\"], \"2024\": [\"ALT\", \"BMI\", \"LDL-C\"], \"2025\": [\"BMI\", \"LDL-C\", \"尿酸\", \"总胆固醇\", \"收缩压\"]}"
+    },
+    {
+      "check": "同单位方向重算与产出一致",
+      "passed": true,
+      "detail": "12 组"
+    },
+    {
+      "check": "ask-doctor.md 不含诊断/用药措辞",
+      "passed": true,
+      "detail": ""
+    }
+  ],
+  "familiar_verified": false,
+  "recording": null,
+  "limitations": [
+    "本地适配器链与独立核对，不是 Familiar 实跑，也无录屏。",
+    "复核记录由人对照原文写成，脚本只证明其与原文行一致。"
+  ]
+}

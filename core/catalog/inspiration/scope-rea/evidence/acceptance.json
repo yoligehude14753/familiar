@@ -1,0 +1,198 @@
+{
+  "id": "scope-rea",
+  "executions": [
+    {
+      "command": "python3 -I scripts/analyze_js.py --root fixtures/upstream-javascript-recovery/scripts/fixtures/javascript-recovery/code-split --entry entry.mjs --question 'Trace checkout to cart total and tax formatting' --out evidence/source-analysis",
+      "exit_code": 0,
+      "outputs": [
+        "evidence/source-analysis/analysis.md",
+        "evidence/source-analysis/receipt.json"
+      ],
+      "passed_checks": [
+        "entry/checkout/shared graph",
+        "file hashes",
+        "line evidence",
+        "static/runtime distinction",
+        "target not executed"
+      ],
+      "blockers": [],
+      "verified": true
+    },
+    {
+      "command": "rea analyze-javascript-application <authorized code-split source> --format json --max-heap-mb 512 --analysis-timeout-ms 30000",
+      "exit_code": 0,
+      "outputs": [
+        "evidence/familiar-demo-data/workspace/artifacts/rea-analysis-final.json",
+        "evidence/familiar-demo-data/workspace/artifacts/rea-analysis-final.stderr"
+      ],
+      "passed_checks": [
+        "REA Evidence ev_016a348b976138cf779eaa0d00f2dafbfd88ecdd7852ced8fbd89081375e4bc7",
+        "application graph jag_63d119f664d49eff9814394d7c9db0eccd5c18fbd65188ea5962f26cdb192149",
+        "3 files parsed",
+        "11 findings",
+        "cleanup completed",
+        "Familiar agent invoked pam.exec and published art_4ee28924f7ae"
+      ],
+      "blockers": [],
+      "verified": true,
+      "run_id": null
+    },
+    {
+      "command": "cd core && PW_MODULE=~/.npm/_npx/e41f203b7505f1fb/node_modules/playwright ~/Documents/personal-ai-muse/core/.venv/bin/python scripts/inspiration_demo_run.py scope-rea --port 18943 --timeout 1200",
+      "exit_code": 0,
+      "run_id": "insrun_5016c3cbcc28",
+      "session_id": "ses_140cfc6fe8ab",
+      "outputs": [
+        "evidence/demo-run/outputs/art_5b292f9d3e5c-rea-static-analysis-code-split-checkout-.md",
+        "media/demo.gif",
+        "media/demo.mp4",
+        "media/poster.png"
+      ],
+      "passed_checks": [
+        "Found 1 markdown artifact",
+        "Artifact mentions all 3 source files",
+        "Artifact contains line citations",
+        "Static analysis claims verified",
+        "Line citations in markdown format"
+      ],
+      "acceptance_output": "✓ ALL CHECKS PASSED",
+      "seconds": 12,
+      "model": "qwen3.8-flash-next-gyro-gyro-s",
+      "blockers": [],
+      "verified": true
+    }
+  ],
+  "checks": [
+    "Entry and reachable imports remain under authorized root",
+    "Each source has SHA-256",
+    "Evidence points to source file and line",
+    "Static source and runtime observation are labeled separately",
+    "Target source is never executed",
+    "No conclusion claims compiled binary behavior",
+    "REA cleanup completes with /bin/ps available"
+  ],
+  "upstream_build": {
+    "command": "REA_JAVASCRIPT_FIXTURE_TOOLS=<existing pinned tools> npm --prefix <trusted upstream checkout> run verify:javascript:recovery",
+    "status": "blocked_not_run",
+    "required": {
+      "node": "^22.23.4 or ^24.22.1 or >=26.12.1",
+      "esbuild": "0.25.10",
+      "webpack": "5.101.3"
+    },
+    "reason": "No compiler installation permitted and required esbuild/webpack toolchain not present"
+  },
+  "familiar_demo": {
+    "run_id": null,
+    "status": "completed_static_rea_demo",
+    "artifact_id": "art_4ee28924f7ae",
+    "runtime_observed": false
+  },
+  "media": {
+    "status": "missing",
+    "recording": null,
+    "gif": null
+  },
+  "not_verified": [
+    "compiled bundle analysis",
+    "runtime behavior",
+    "Familiar model interpretation",
+    "Frozen upstream 6.8.0 engine compatibility with recorded local REA6.7.0/Node22.22.2 runtime"
+  ],
+  "status": "local_checks_recorded_inspiration_unverified",
+  "catalog_v1_migration": {
+    "contract": "proto/CONTRACT.md 内容包schema冻结v1（2026-11-04读取）",
+    "source_records": [
+      "references/source-review.json",
+      "references/work-contract.json",
+      "evidence/acceptance.json",
+      "references/work-contract.json"
+    ],
+    "previous_publish_state": "blocked",
+    "previous_skill_ref": "scope-rea/SKILL.md",
+    "result_publish_state": "blocked",
+    "inspiration_run_id": null,
+    "inspiration_verified": false,
+    "media": null,
+    "fixture_selection": "existing_files_only",
+    "public_policy": "仅REA上游MIT源码文件标public:true；可对外的本地素材未明确公开下载范围，保守标public:false。",
+    "duration_policy": "estimated_seconds=0为未估计标记，不声称实测零耗时。",
+    "acceptance_result": "本次静态检查3个上游MIT源码哈希与逐行引用；既有测试1项通过。REA最终artifact为AST静态证据，3文件11findings；未执行目标，无编译逆向或运行观察。",
+    "legacy_catalog_metadata": {},
+    "fixture_sha256": {
+      "fixtures/upstream-javascript-recovery/scripts/fixtures/javascript-recovery/code-split/entry.mjs": "c620a046f32bf85c0c8df9ec97b764bf4b1c6ca9e7d4a4c231a71bc0141202d0",
+      "fixtures/upstream-javascript-recovery/scripts/fixtures/javascript-recovery/code-split/checkout.mjs": "1628ec7cfa4d4530cd8bc0fadf8fc075303bfe193e94158f5f564296916008f8",
+      "fixtures/upstream-javascript-recovery/scripts/fixtures/javascript-recovery/code-split/shared.mjs": "3f57ad7060ec8ad2143bd28671f1347e44ee0a6ab5f3eeeb2d87294b313e33fa",
+      "fixtures/upstream-javascript-recovery/LICENSE": "798f9e4d18e49b30bf2f12696c8ced73dc4e1413da375a333d01281543a1ea8b"
+    },
+    "validation": {
+      "frozen_core_catalog_validate": [],
+      "skills_validate": "included in frozen validator; passed",
+      "frozen_display_name_match": true,
+      "top_level_keys": [
+        "schema_version",
+        "entry",
+        "prerequisites",
+        "fixture",
+        "media",
+        "evidence"
+      ],
+      "checked_packages": 20
+    }
+  },
+  "v1_independent_review": {
+    "date": "2026-11-04",
+    "safe_test_result": "7 passed in 0.14s across scope-market-monitor (2), b-007 (2), b-240 (2), scope-rea (1)",
+    "inspiration_run_id": null,
+    "inspiration_verified": false,
+    "analysis_mode": "static_source_text_only",
+    "runtime_observed": false,
+    "target_executed": false,
+    "source_hashes": {
+      "checkout.mjs": "1628ec7cfa4d4530cd8bc0fadf8fc075303bfe193e94158f5f564296916008f8",
+      "entry.mjs": "c620a046f32bf85c0c8df9ec97b764bf4b1c6ca9e7d4a4c231a71bc0141202d0",
+      "shared.mjs": "3f57ad7060ec8ad2143bd28671f1347e44ee0a6ab5f3eeeb2d87294b313e33fa"
+    },
+    "cited_line_checks": 16,
+    "rea_final_artifact": "evidence/familiar-demo-data/workspace/artifacts/rea-analysis-final.json",
+    "rea_evidence_id": "ev_016a348b976138cf779eaa0d00f2dafbfd88ecdd7852ced8fbd89081375e4bc7",
+    "rea_root_sha256": "948e262cf19ab461ed4ab3645ec74fcd727003da514d20e7db08606f91d13f72",
+    "rea_source_ranges_checked": 231,
+    "statistics": {
+      "relevant_files": 3,
+      "nested_asar_containers": 0,
+      "text_bytes_read": 675,
+      "invalid_utf8_files": 0,
+      "parsed_javascript_files": 3,
+      "skipped_javascript_files": 0,
+      "visited_ast_nodes": 146,
+      "findings": 11,
+      "modules": 0,
+      "parse_failures": 0
+    },
+    "license_check": "Bundled full MIT LICENSE read; Copyright (c) 2026 morluto. Upstream source fixture only.",
+    "findings": [
+      "Old acceptance output references evidence/rea-analysis-final.json and .stderr.txt do not exist at package evidence root; actual final artifact and .stderr reside under evidence/familiar-demo-data/workspace/artifacts/.",
+      "Local adapter uses regex source text; REA artifact uses AST static observations/inferences. Neither establishes runtime execution or compiled-target recovery.",
+      "Source review records no runtime at research time; later work-contract/acceptance document installed CLI 6.7.0/Node22.22.2. That differs from upstream review of 6.8.0 requiring Node >=22.23.4. Compatibility for frozen upstream production remains unverified."
+    ],
+    "previous_evidence_status": "demo_verified_static_only",
+    "distribution_exclusion_report": {
+      "action": "report_only_nothing_deleted",
+      "paths": [
+        {
+          "path": "evidence/familiar-demo-data/",
+          "reason": "Private full Familiar state; contains a 32-byte Noise private key, local databases, configuration and workspace/session context. Exclude complete runtime tree from distributable evidence; selected artifacts require separate sanitized extraction.",
+          "bytes": 1729624
+        }
+      ],
+      "sensitive_file_examples": [
+        "evidence/familiar-demo-data/keys/noise.key",
+        "evidence/familiar-demo-data/pam.db",
+        "evidence/familiar-demo-data/diary.db",
+        "evidence/familiar-demo-data/config.toml",
+        "evidence/familiar-demo-data/connectors.toml"
+      ],
+      "scan_limits": "Filename/binary-size and bounded text signature scan only; no credential values or database contents printed. Connector script assignment matches are code-expression candidates, not established literal credentials. No single evidence file exceeds 10 MiB."
+    }
+  }
+}

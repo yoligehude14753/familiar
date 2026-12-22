@@ -1,0 +1,13 @@
+{
+  "command": "python3 -I scripts/build_dependency_graph.py --change fixtures/change-de92ce54.json --out-dir references/local-run",
+  "exit_code": 0,
+  "tools": {
+    "iverilog": "Icarus Verilog version 13.0 (stable) (v13_0)"
+  },
+  "ran_at": "2026-11-04",
+  "matches_expected": true,
+  "outputs": {
+    "dependency-graph.json": "d19be7a58193a6ed99d78f4e11dbe3a8359644e7a15daf752a18ea28211a329e",
+    "impact-report.json": "6b9f151f135809b89cc4c5f93b78782305dae75c660a9eb9b2d004712ff62966"
+  }
+}

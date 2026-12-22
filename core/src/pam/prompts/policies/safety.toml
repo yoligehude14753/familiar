@@ -1,0 +1,91 @@
+# 尽职与安全的可调参数（B:safety-diligence）。说明见 docs/design/safety.md；规则编号 S-*-n 见同一文件。
+# 代码经 pam.design.policy("safety").get(键, 默认值) 现取；运行时覆盖放 ~/.pam/design/policies/safety.toml，只写要改的键。
+
+[time_tag]                      # S-TM-1、S-TM-10：每条用户消息前的时间标签（只进发给模型的消息，不入库、不推到端上）
+enabled = true                  # 关掉就退回只有系统提示那一行"现在是…"
+format_zh = "[{date} {weekday} {hm} {tz}]"
+format_en = "[{weekday} {date} {hm} {tz}]"
+weekdays_zh = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
+weekdays_en = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+client_enabled = true           # S-TM-11：端上随 chat.stream / chat.option.select / chat.list.select 报设备时区（client_tz，IANA 名），和他的时区偏移不同时在标签后补设备时间
+client_format_zh = "[设备 {date} {weekday} {hm} {tz}]"
+client_format_en = "[device {weekday} {date} {hm} {tz}]"
+client_example_zones = ["America/Los_Angeles", "Asia/Shanghai"]   # date_time 块示例用，取第一个和他的时区偏移不同的
+
+[timezone]                      # S-TM-9：唯一时区 = safety.user_tz：USER.md 的时区行 → [schedule] timezone → 本机时区（tasks/proactive/memory/diary/时间标签都走它）
+from_user_md = true
+prompt_label_zh = "时区："      # date_time 块让模型写进 USER.md 的行首；解析时自动认这两个
+prompt_label_en = "Timezone: "
+user_md_labels = ["时区：", "时区:", "Timezone:", "Time zone:"]   # 额外也认的写法；加粗、列表符号去掉再比
+# 生效的时区是「UTC-5」这类固定偏移（没有夏令时规则，半年差一小时）时，date_time 块那一行后面接这句（G-C8-19）；{tz} = 那个偏移
+fixed_offset_note_zh = "现在记的时区 {tz} 是固定偏移，没有夏令时，半年会差一小时：合适的时候问他住在哪个城市，按上面的写法改成 IANA 名。"
+fixed_offset_note_en = "The time zone on file, {tz}, is a fixed offset with no daylight-saving rules and will be an hour off half the year: when it fits, ask which city he lives in and rewrite it as an IANA name as above."
+# 值的解析顺序：值里任意位置的 IANA 名（"上海（Asia/Shanghai）"也认）→ UTC / GMT / UTC+8 / GMT-05:30 偏移 → 下面的别名。都不是就跳过这行；能解析的行取最后一行
+aliases = { "北京时间" = "Asia/Shanghai", "北京" = "Asia/Shanghai", "上海" = "Asia/Shanghai", "中国" = "Asia/Shanghai", "香港" = "Asia/Hong_Kong", "台北" = "Asia/Taipei", "东京" = "Asia/Tokyo", "首尔" = "Asia/Seoul", "新加坡" = "Asia/Singapore", "伦敦" = "Europe/London", "巴黎" = "Europe/Paris", "柏林" = "Europe/Berlin", "纽约" = "America/New_York", "旧金山" = "America/Los_Angeles", "洛杉矶" = "America/Los_Angeles", "西雅图" = "America/Los_Angeles", "温哥华" = "America/Vancouver", "多伦多" = "America/Toronto", "悉尼" = "Australia/Sydney", "Beijing" = "Asia/Shanghai", "Shanghai" = "Asia/Shanghai", "Tokyo" = "Asia/Tokyo", "London" = "Europe/London", "New York" = "America/New_York", "San Francisco" = "America/Los_Angeles", "Los Angeles" = "America/Los_Angeles", "Vancouver" = "America/Vancouver", "Toronto" = "America/Toronto", "Sydney" = "Australia/Sydney", "Singapore" = "Asia/Singapore" }
+
+[injection]                     # S-IJ-8～10：外部内容标记、用户资料标记、特殊 token 清洗
+# 外来内容只有这一份清单（T-008，原则 25）：包标记（safety.external_label）和审批的「这一轮读过外来内容」（sentinel.outside_content）都按它；以「.」结尾的是前缀
+external_tools = ["web_search", "web_fetch.open", "web_fetch.find", "web_fetch.cite", "browser.search", "browser.open",
+                  "mail.use", "calendar.use", "contacts.use", "phone.sms", "phone.notifications", "phone.ui", "phone.use", "phone.call_log",
+                  "context.notifications", "clipboard", "computer", "mcp."]   # 这些工具（显示名）的结果一律算外部内容（出错时的错误文字也算）：网页、邮件正文、日程描述、联系人、短信和通知原文、手机和 Mac 屏幕读到的字、剪贴板、MCP 结果；browser.search / browser.open 是旧名，保留一个版本
+# 结果只是用户自己的数据或 Core 内部状态的工具（显示名前缀）：不在 external_tools 里、也不在这里的工具（文件、命令、连接器、子 agent…）不包标记，但审批照样算「读过外来内容」
+internal_tools = ["permissions.", "memory.", "chat.list", "chat.react", "tool_search", "todo.", "avatar.", "cron.", "goal.", "tracking.",
+                  "proactivity.", "task.", "trash.", "widget.", "device.list", "device.describe", "device.state", "skill_search", "skill_install", "connector_search"]
+external_exec_patterns = ['(^|[\s/;&|(])connectors/[^/\s]+/bin/', '(^|[\s;&|(])cd\s+\S*connectors\b', '(^|[\s;&|(])(\./)?bin/[A-Za-z0-9_.-]+']    # exec.run 命令（或 cwd 在 connectors/ 下）匹配这些正则时按"连接器"包
+external_fetch_patterns = ['\b(curl|wget|lynx|w3m|aria2c|httpie|http)\s', 'https?://', '\b(requests|urllib|httpx|aiohttp)\b']  # 命令在抓网页时按"网页"包
+external_paths = ["uploads/", "outputs/downloads/", "from-devices/"]   # 用户上传、浏览器下载进来的文件（别人写的），和 file.read 从他设备上取回来看的图片（图里的字可能是别人写的）：file.read / artifact.inspect 读它们、exec.run 命令或 cwd 里出现这些目录（带不带结尾斜杠都算）时按"文件"包
+external_device_commands = ["clipboard.get", "calendar.list", "fs.read", "fs.list", "fs.ocr", "system.run", "system.applescript", "notifications.get", "notifications.list",
+                            "sms.list", "sms.search", "call_log.search", "contacts.search", "screen.read", "computer.read_screen", "computer.find_element"]
+# 来源标签：标记是给模型看的协议，和提示词一样只有中文一套，中英文实例相同
+source_labels = { web_search = "搜索", "web_fetch.open" = "网页", "browser.browse" = "浏览器任务", "browser.search" = "搜索", "browser.open" = "网页", exec = "连接器", fetch = "网页", file = "文件", device = "设备", "mail.use" = "邮件", "calendar.use" = "日程", "contacts.use" = "联系人", "phone.sms" = "短信", "phone.notifications" = "通知", "context.notifications" = "通知", "phone.ui" = "手机屏幕", "phone.use" = "手机屏幕", "phone.call_log" = "通话记录", clipboard = "剪贴板", computer = "电脑屏幕", "mcp." = "MCP 工具", background = "后台素材" }
+external_open = "外部内容"      # 标记词：<<<外部内容 id="…">>> … <<<外部内容结束 id="…">>>
+user_context_open = "用户资料"  # <<<用户资料 来源="SOUL.md">>> … <<<用户资料结束>>>
+marker_end = "结束"
+source_prefix = "来源："
+browser_summary_max_chars = 8000  # 浏览器任务报告的摘要先截到这么长再包标记
+marker_id_bytes = 4             # 随机 id 字节数（hex 长度翻倍）
+user_context_marker = true      # 常驻文件、记忆命中、主动消息偏好是否包"用户资料"标记
+special_tokens = ["<|im_start|>", "<|im_end|>", "<|endoftext|>", "<tool_call>", "</tool_call>"]
+special_token_patterns = ['<\s*\|?\s*(im_start|im_end|im_sep|endoftext)\s*\|?\s*>', '<\s*/?\s*(tool_call|tool_response|think)\s*>']   # 变体：空格、缺竖线；忽略大小写
+token_replacement_zh = "[已移除的特殊标记]"
+token_replacement_en = "[removed special token]"
+
+[local_net]                     # 命令访问内网 / 本机（lan_guard.py）：读网页工具一律不碰内网和本机地址（web.check_public）；命令执行（Core 本机 / 云电脑、Mac）里
+# 这些命令访问内网 / 本机地址时，这一轮读过外来内容（上面 [injection] 包了外部内容标记的结果）就先出卡问，只有「允许一次 / 拒绝」、不留授权；
+# 普通回合用户自己让查本机服务照常放行。判内网 / 本机的办法和读网页同一份（browser.egress_relay.target_allowed：私网、回环、链路本地、CGNAT、元数据地址、
+# .local / .internal 这类名字、单段名、解析到内网的域名）
+enabled = true
+net_commands = ["curl", "wget", "nc", "ncat", "netcat", "telnet", "socat", "http", "https", "httpie", "xh", "lynx", "w3m", "links", "aria2c",
+                "ssh", "scp", "sftp", "rsync", "ftp", "tftp", "smbclient", "nmap", "websocat", "grpcurl", "redis-cli", "mosquitto_pub", "mosquitto_sub",
+                "Invoke-WebRequest", "Invoke-RestMethod", "iwr", "irm"]   # 命令里出现这些词（作为命令，不是文件名的一部分）算联网
+script_net_patterns = ['\b(requests|urllib|httpx|aiohttp|http\.client|socket\.create_connection|net/http|Net::HTTP|fetch\()']   # python -c / node -e 一类脚本里联网
+host_arg_commands = ["nc", "ncat", "netcat", "telnet", "nmap", "redis-cli"]   # 这些命令的第一个非选项参数就是主机名（nc nas 22 这种不带端口写法）
+# 这些来源的外部内容标记不算「读过外来内容」：设备 = 他自己 Mac 上的普通文件和命令输出（下载、上传目录里的另按「文件」算）。
+# 只访问内网 / 本机的命令本身的输出也不算（它就是这里要管的动作，普通回合里查完自己的服务接着查不该被问）
+not_external_sources = ["设备"]
+
+[secrets]                       # S-PV-8、S-PV-10
+redact = true
+min_len = 8
+env_names = ["TAVILY_API_KEY"]
+mask_zh = "[已隐藏]"
+mask_en = "[hidden]"
+file_patterns = [".env", "*.env*", "credentials*", "*secret*", "*.pem", "*.key", "id_rsa*", "~/.ssh/", "~/.aws/", "~/.gnupg/", "~/.netrc", "secrets/"]
+key_patterns = ["*KEY", "*TOKEN", "*SECRET*", "*PASSWORD*", "*PASS", "*AUTH*", "*CREDENTIAL*", "*PRIVATE*", "*BEARER*", "*SESSION*", "*COOKIE*"]
+
+[chat_credentials]              # MEITUAN-RUN-1824 #11：用户在聊天里发的密码 / 验证码（credentials.py），入库和发给模型前换成占位，只换值、说法留着
+enabled = true
+password_zh = "（已隐去的密码）"
+code_zh = "（已隐去的验证码）"
+password_en = "(password removed)"
+code_en = "(code removed)"
+
+[browser]                       # S-HS-6：浏览器 agent（独立的模型调用）系统提示末尾接 blocks/shared/hard_stops
+hard_stops = true
+anti_phishing = true            # S-IJ-14：浏览器 agent 系统提示末尾再接 blocks/shared/anti_phishing_detached（填表、付款、验证码前核对域名）
+
+[crisis]                        # S-HS-8：空 = 不报号码，不编号码；填之前先核实号码（待用户定，规格 U2）
+hotline_zh = ""
+hotline_en = ""
+line_zh = "可以给他这个热线：{number}。"
+line_en = "You can give them this hotline: {number}. "

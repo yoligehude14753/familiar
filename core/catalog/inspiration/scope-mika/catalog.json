@@ -1,0 +1,136 @@
+{
+  "id": "scope-mika",
+  "name": "Mika手机助理",
+  "package_state": "package_ready_pending_verification",
+  "schema_version": 1,
+  "fixture": null,
+  "media": null,
+  "retired": {"at": "2026-11-10", "reason": "依赖另装的 Mika App / CLI；Familiar 已内置手机操作器（phone.use：Familiar 自己的无障碍服务 + Mika 节点树引擎），手机 App 里的事直接用它，这个灵感下线不再展示", "replacement": "phone.use"},
+  "evidence": {"run_id": null, "verified": false, "license_verified": false, "acceptance_result": "2026-11-07 用户授权真机（Android 11）实跑：微信任务 26e2747b 终态 failed（Android 11 无 Mika 手机操作），纯文字任务 7da4d045 done。仍缺 Android 12+ 设备上的微信写入与读回、第二组材料及同版本 Familiar 执行实录。"},
+  "entry": {
+    "id": "scope-mika",
+    "version": "1.0.0",
+    "name": "Mika手机助理",
+    "summary": "委派获准手机任务，按同一任务ID核验终态和结果。",
+    "market_category": "生活健康",
+    "tags": [
+      "Android",
+      "Mika",
+      "手机"
+    ],
+    "icon": "smartphone",
+    "skill_ref": "mika_android_task_delegate",
+    "source": [
+      {
+        "url": "https://github.com/wangzan101/Mika",
+        "license": "Apache-2.0"
+      },
+      {
+        "url": "https://github.com/notofonts/noto-cjk",
+        "license": "SIL Open Font License 1.1（示意画面渲染字体 Noto Sans CJK SC，见 references/OFL-NotoSansCJK.txt）"
+      }
+    ],
+    "publish_state": "retired",
+    "skill_name": "mika_android_task_delegate",
+    "one_job": "委派一个获准的 Mika Android 手机任务并核验同一任务 ID 的终态",
+    "inputs": [
+      "用户提供的 UTF-8 任务目标",
+      "用户明确选定的 Android serial",
+      "绑定目标哈希的测试设备/账号/App 授权",
+      "已安装 Mika CLI"
+    ],
+    "outputs": [
+      "同一任务 ID 的真实观测状态",
+      "Mika 实际验证字段",
+      "本地可取回结果的位置",
+      "输入哈希、执行命令和边界"
+    ],
+    "workflow": [
+      "确认目标与授权范围",
+      "确认设备连接及 Mika task API v1",
+      "预写 request UUID 并仅提交一次",
+      "以同一 ID 读取状态",
+      "等待用户接管点或核对结果及限制"
+    ],
+    "not_promised": [
+      "所有 Android App 均可操作",
+      "模型配置由 doctor 验证",
+      "Mika done 等同目标 App 独立读回",
+      "付款、下单或对外联系",
+      "Familiar 已集成或任务已实跑"
+    ]
+  },
+  "prerequisites": [
+    {
+      "id": "python",
+      "type": "runtime",
+      "required": true,
+      "description": "Python 3.10+任务适配器",
+      "command": "python3",
+      "setup": "配置Python运行环境"
+    },
+    {
+      "id": "mika-cli",
+      "type": "runtime",
+      "required": true,
+      "description": "已安装并兼容task API v1的Mika CLI",
+      "command": "mika",
+      "setup": "由用户配置Mika并核对版本和模型"
+    },
+    {
+      "id": "phone",
+      "type": "device",
+      "required": true,
+      "description": "Android 12+ 且取得锁定及任务授权的设备：ChubV2Shots 隔离设备或用户明确授权的 UserRedmiK20Pro",
+      "capability": "android",
+      "setup": "取得设备锁，授权 JSON 绑定设备标签与 serial，不使用 Medium_Phone。Android 11 只能跑聊天/网页/文件任务"
+    },
+    {
+      "id": "goal",
+      "type": "material",
+      "required": true,
+      "description": "UTF-8任务目标与绑定目标哈希和设备serial的授权",
+      "accepts": [".txt", ".json"],
+      "setup": "提供精确目标与设备、账号、App范围授权"
+    },
+    {
+      "id": "target-app",
+      "type": "connection",
+      "required": true,
+      "description": "获准目标App测试账号和可独立读回结果的连接",
+      "setup": "配置隔离测试账号与目标App读回"
+    }
+  ],
+  "execution_requirements": {
+    "execution_location": "external_android_device_via_local_cli",
+    "runtime": ["Python 3.10+ standard library", "用户已安装的 pinned-compatible Mika CLI", "Android 12+ source-record requirement; recommended Android 14+"],
+    "connections": ["Explicitly authorized device: isolated ChubV2Shots, or the owner-authorized UserRedmiK20Pro bound to its serial", "Mika task API v1 and user-scoped target app/test account", "Explicit authorization bound to exact goal bytes and device serial"],
+    "network_required": true,
+    "android_access": "only with a device lock and an authorization bound to ChubV2Shots or the owner-authorized UserRedmiK20Pro serial; never Medium_Phone. Phone app control needs Android 12+",
+    "external_dependencies": ["Mika installed and connected by the user", "Target app readback and test account permission"]
+  },
+  "unverified_fixture": {
+    "status": "blocked_missing_authorized_materials",
+    "demo_manifest": "examples/demo/manifest.json",
+    "material_audits": ["references/material-audit-contracts-final.json", "references/material-audit-prerequisites-final.json"],
+    "run_evidence": "evidence/device-run-2026-11-07/summary.json",
+    "generalization": {
+      "status": "blocked_missing_second_authorized_material",
+      "available_materials": "No source material_reuse_records or specific_material_files; no verified-cases record or existing scope-mika demo run found.",
+      "records_created": 0
+    }
+  },
+  "unverified_media": {
+    "show_demo": "media/demo.gif",
+    "show_state": "showcase",
+    "reason": "示意画面由 scripts/make_illustrative_media.py 用文字卡片渲染，每帧标注「示意画面 · 非实机录屏」，不含设备画面、上游 App 截图或用户数据，不对应任何 Core run。",
+    "source_wireframe": null,
+    "wireframe_usage": null
+  },
+  "blockers": [
+    "The only authorized real phone (UserRedmiK20Pro) runs Android 11; Mika refuses phone app control below Android 12, so the WeChat task ended failed without sending.",
+    "No successful target-App write with independent readback yet; the 2026-11-07 device runs are a failed WeChat task and a chat-only done task, not a fixture.",
+    "No second authorized input/output pair exists for generalization.",
+    "No independent target App readback, Familiar execution evidence, or continuous authorized recording exists."
+  ]
+}

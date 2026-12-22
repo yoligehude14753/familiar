@@ -1,0 +1,61 @@
+{
+  "schema": "scene-local-013.catalog.v1",
+  "entry": {
+    "id": "scene-local-013",
+    "name": "agent_long_task_bench",
+    "title": "Agent长任务试验台",
+    "category": "Work and knowledge",
+    "kind": "local_skill_package",
+    "status": "implemented_local_entry",
+    "familiar_integrated": false,
+    "run_id": null,
+    "publish_state": "blocked"
+  },
+  "dependencies": {
+    "python": ">=3.10",
+    "runtime": "Python standard library only",
+    "models_or_external_services": []
+  },
+  "fixture": {
+    "status": "blocked_missing_authorized_fixture",
+    "path": "examples/demo/manifest.json",
+    "reason": "The source directory has no located fixed Agent task inputs, traces, portable expected results, or confirmed public redistribution rights."
+  },
+  "method_references": [
+    {
+      "source": "~/Documents/yoliover/backend/tmp/smartbi_live_eval_full/summary.json",
+      "use": "Itemized checks and result-record structure only. SmartBI quality scores and checks are not imported.",
+      "permission": "private_method_reference; public authorization unverified",
+      "copied_content": false
+    },
+    {
+      "source": "~/Documents/yoliover/backend/tmp/smartbi_live_eval_full/claude-opus-4-8.md",
+      "use": "Historical model output inspected as context only; not a reusable trace or expected answer.",
+      "permission": "private_method_reference; public authorization unverified",
+      "copied_content": false
+    },
+    {
+      "source": "~/Documents/yoliover/backend/tmp/smartbi_live_eval_full/yoliover-balanced.md",
+      "use": "Historical empty output; no implementation reused.",
+      "permission": "private_method_reference; public authorization unverified",
+      "copied_content": false
+    }
+  ],
+  "evaluation": {
+    "status": "local_import_evaluator_implemented",
+    "scoring": "Per-task exact final-state and check comparison. No weights or pass threshold inferred from historical quality_score.",
+    "tool_calls_equal_task_success": false,
+    "self_report_is_independent_verification": false
+  },
+  "media": {
+    "status": "none_copied",
+    "gif": null,
+    "reason": "No same-version Familiar run is available to record."
+  },
+  "blockers": [
+    "No authorized fixed fixture or independent expected result set",
+    "No repeatable Agent execution entry or Familiar runner integration",
+    "Source redistribution rights are unverified",
+    "No real Familiar run_id or same-version run recording"
+  ]
+}

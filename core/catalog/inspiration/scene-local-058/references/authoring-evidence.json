@@ -1,0 +1,73 @@
+{
+  "purpose": "原适配与来源核查细节，仅作生产证据，不是可执行fixture或 Familiar 运行记录",
+  "schema_migration": "冻结v1 catalog结构对齐；保持未运行、未核公开许可和媒体缺失的真实状态",
+  "authoring": {
+    "entry": {
+      "id": "scene-local-058",
+      "name": "视频微调实验台",
+      "skill": "skill.yaml",
+      "body": "SKILL.md",
+      "category": "Work and knowledge",
+      "one_job": "梳理视频微调实验及当前证据缺口",
+      "publish_state": "blocked"
+    },
+    "prerequisites": [
+      {
+        "name": "用户明确提供的实验材料",
+        "status": "not_located_for_public_demo"
+      },
+      {
+        "name": "训练环境、权重和可追溯运行入口",
+        "status": "missing"
+      },
+      {
+        "name": "固定输入与独立效果判据",
+        "status": "missing"
+      },
+      {
+        "name": "模型服务路由与调用额度",
+        "status": "not_configured_or_verified"
+      }
+    ],
+    "fixture": {
+      "status": "blocked",
+      "source_path": "~/Documents/试用期转正-本机产物对照清单.md",
+      "sha256": "f45e545c35e34242e50df987461b87a433d8fc4d04713342a396585351b0348b",
+      "use": "private method-reference only",
+      "license": "unknown",
+      "reason": "本机历史清单无许可声明，指向的实验材料是否含个人、客户或第三方内容未核准；不复制为 fixture。"
+    },
+    "media": {
+      "gif": null,
+      "status": "blocked",
+      "reason": "没有本技能版本的真实运行录屏，禁止以原片或历史展示代替。"
+    },
+    "verification": {
+      "state": "blocked",
+      "checks": [
+        {
+          "check": "源文件存在并计算 SHA-256",
+          "status": "passed",
+          "result": "哈希见 fixture。"
+        },
+        {
+          "check": "读取冻结准入记录",
+          "status": "passed",
+          "result": "demo_mode=not_ready，gif.status=missing。"
+        },
+        {
+          "check": "训练或效果复测",
+          "status": "not_run",
+          "result": "缺训练入口、权重、固定输入和服务路由。"
+        },
+        {
+          "check": "Familiar 集成运行",
+          "status": "not_run",
+          "run_id": null
+        }
+      ],
+      "generalization": "not_run",
+      "familiar_run_id": null
+    }
+  }
+}

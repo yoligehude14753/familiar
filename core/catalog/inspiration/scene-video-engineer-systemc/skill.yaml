@@ -1,0 +1,9 @@
+name: inspiration_scene_video_engineer_systemc
+title: SystemC仿真工作台
+description: 检查真实SystemC工程、工具链和golden条件，并保留编译仿真证据边界。
+category: Work and knowledge
+include_in_prompt: false
+ui_title_zh: SystemC仿真工作台
+ui_title_en: SystemC Simulation Workbench
+ui_summary_zh: 我会核对模型、测试激励和工具链，再为真实仿真准备可追溯的执行条件。
+ui_summary_en: I verify a real model, testbench and toolchain before preparing a traceable simulation run.

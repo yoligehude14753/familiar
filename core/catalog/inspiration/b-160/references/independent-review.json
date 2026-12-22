@@ -1,0 +1,39 @@
+{
+  "skill_id": "b-160",
+  "review_date": "2026-11-04",
+  "review_type": "independent_static_review",
+  "status": "blocked",
+  "publish_state": "blocked",
+  "frozen_contract": {
+    "path": "~/Documents/familiar-capability-research/additional-review/phase1-skill-contracts.json",
+    "id": "b-160",
+    "full_entry_read": true,
+    "file_sha256": "2d5af3f46ec8268297344d5eff55e21f9501965c47bfe0c01854d33ddf1f6478",
+    "assessment": "单一工作为按统一指标比较竞争产品并给出可复算差异。技能覆盖候选/地区/规模/时点、来源追溯、功能状态、成本拆解和建议；工作契约具体规定席位阶梯、最低席位、税、币种、加购、一次性费用、舍入和缺价为未知。与固定案例无关，没有固定答案或样例特定代码。"
+  },
+  "checks": {
+    "skills_validate": "指定 core/.venv Python 导入工作树 core/src/pam.skills.Skills.validate；skill.yaml 经工作树 pam.yamlish.loads 解析，返回空错误。yamlish dumps/loads 往返相等。",
+    "json": "5 个既有包内 JSON 均可解析（不含本复核文件）。",
+    "source_hashes": "assets/manifest.json 中 team-brief.md、wireframe.html、wireframe.png 三个来源哈希均与原件相符；未复制。",
+    "scripts": "包内未发现脚本、adapter 或符号链接。",
+    "fixture_review": "核读 provenance、team-brief 和四个定价快照。素材记录其为自制虚构、项目自有；brief 明确限定只用快照，不可联网补空。各快照实际包含最低/阶梯席位、年/月价格、含税/未税、加购、即将上线、功能/访客限制及不同币种/报价情况，工作契约明确覆盖这些差异和未知处理。"
+  },
+  "source_review": {
+    "observed": [
+      "WorkBuddy MarketAnalysisCn 仅作为未获许可的方法线索，未复制内容或实现。历史 provenance 声明 brief、四个虚构产品快照及 wireframe 自有、可对外；本次检查快照文本中的产品名、域名和价格为虚构，未据此独立证明权属。",
+      "sources-and-license.md 说明历史输出/PDF/脚本/GIF未复制；旧运行/verify/quality 记录不充当本版本验收。",
+      "verification.json 与 demo manifest 将业务执行和泛化标为 not_run/blocked，Familiar run_id、输出、录屏均为空；许可和媒体公开审批未完成。"
+    ],
+    "public_fixture_approved": false,
+    "public_media_approved": false
+  },
+  "catalog_honesty": "包内既有记录如实保持运行、泛化和公开状态 blocked/null；未把格式检查或历史素材当作 Familiar 实跑。未评判协调中的瞬时 catalog 字段。",
+  "findings": [],
+  "unverified": [
+    "Familiar 目标路由上对 brief 与定价快照生成比较结果、费用人工复算和验收；当前无 run_id。",
+    "第二套许可材料上的规模变化/泛化运行。",
+    "provenance 声明之外的素材权属佐证、当前版本连续运行录屏及媒体公开授权。",
+    "工作流程所需联网搜索/抓取连接未在目标路由验证；本固定案例明确禁止联网，不能据此验收该连接能力。"
+  ],
+  "operations": "仅写本 ID 的 references/independent-review.json；未改 skill、catalog、素材或其他文件，未伪造输入/GIF，未安装、commit 或 push。"
+}

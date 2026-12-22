@@ -1,0 +1,12 @@
+{
+  "status": "project_built",
+  "project": "references/local-run/project",
+  "shots": 3,
+  "size": [
+    1920,
+    1080
+  ],
+  "duration": 10,
+  "rendered": false,
+  "familiar_run_id": null
+}

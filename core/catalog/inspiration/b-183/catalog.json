@@ -1,0 +1,117 @@
+{
+  "schema_version": 1,
+  "entry": {
+    "id": "b-183",
+    "version": "1",
+    "name": "项目进度管家",
+    "summary": "有负责人、依赖与状态的任务清单",
+    "market_category": "生产力",
+    "tags": [
+      "项目",
+      "任务"
+    ],
+    "icon": "briefcase",
+    "skill_ref": "b_183",
+    "source": [
+      {
+        "url": "references/source-review.json",
+        "license": "MIT（本仓库来源核查记录）"
+      },
+      {
+        "url": "https://github.com/davepoon/buildwithclaude",
+        "license": "MIT"
+      },
+      {
+        "url": "https://github.com/eyaltoledano/claude-task-master",
+        "license": "MIT WITH Commons-Clause（仅方法参考，未复制或集成代码）"
+      }
+    ],
+    "publish_state": "published"
+  },
+  "prerequisites": [
+    {
+      "id": "project",
+      "type": "material",
+      "required": true,
+      "description": "项目目标、任务表、负责人日期、依赖和进展反馈",
+      "accepts": [
+        ".csv",
+        ".md"
+      ],
+      "setup": "提供任务表CSV与反馈文本，状态变更须保留原值、引用与哈希链接"
+    },
+    {
+      "id": "runtime",
+      "type": "runtime",
+      "required": true,
+      "description": "Python 3.10+与可读写状态JSON",
+      "command": "python3",
+      "setup": "使用包内 scripts/run.py 校验依赖无环并追加状态事件，不安装 Task Master"
+    },
+    {
+      "id": "project_system",
+      "type": "connection",
+      "required": false,
+      "description": "Linear、GitHub 等外部项目系统（demo 不需要）",
+      "setup": "需要同步外部项目系统时另行授权对应 connector，本 demo 只读写本地文件"
+    }
+  ],
+  "fixture": {
+    "id": "b-183-member-points-launch",
+    "version": "1",
+    "prompt": "附件是虚构项目“会员积分小程序 v2 上线”的项目简报 project-brief.md、任务导出表 tasks.csv 和进展反馈 status-feedback.md。按 skills/b_183/SKILL.md 的步骤处理：在工作区新建目录 b183-demo，把整理后的状态写成 b183-demo/project-state.json（顶层 tasks、events、issues），task 的 source 写成“tasks.csv 第N行”（N 为表头后的数据行号），去掉重复行、未知依赖和成环的依赖边并记入 issues，反馈里的状态冲突和未知任务也要在运行 set-status 之前写进 issues；然后在工作区根目录用 python3 -I skills/b_183/scripts/run.py b183-demo/project-state.json validate / set-status / report 校验并追加状态事件，只对无冲突的有效反馈改状态，--source 写“status-feedback.md 反馈编号”；最后写 b183-demo/progress-report.md：原样包含 report 命令的完整输出，并列出每条问题（任务编号、来源、需谁确认）。用 artifact.publish 分别登记 b183-demo/project-state.json 和 b183-demo/progress-report.md 为产物。",
+    "files": [
+      {
+        "path": "fixtures/demo/project-brief.md",
+        "prerequisite_id": "project",
+        "source": "为 b-183 demo 自造的去标识示例数据：此前无任何本机历史任务输入（source-review.json actual_input_files 为空），含重复导入、未知依赖、依赖环、缺失负责人/日期、冲突反馈与未知任务",
+        "license": "MIT（本仓库示例数据，虚构公司与人名）",
+        "public": true
+      },
+      {
+        "path": "fixtures/demo/tasks.csv",
+        "prerequisite_id": "project",
+        "source": "为 b-183 demo 自造的去标识示例数据：此前无任何本机历史任务输入（source-review.json actual_input_files 为空），含重复导入、未知依赖、依赖环、缺失负责人/日期、冲突反馈与未知任务",
+        "license": "MIT（本仓库示例数据，虚构公司与人名）",
+        "public": true
+      },
+      {
+        "path": "fixtures/demo/status-feedback.md",
+        "prerequisite_id": "project",
+        "source": "为 b-183 demo 自造的去标识示例数据：此前无任何本机历史任务输入（source-review.json actual_input_files 为空），含重复导入、未知依赖、依赖环、缺失负责人/日期、冲突反馈与未知任务",
+        "license": "MIT（本仓库示例数据，虚构公司与人名）",
+        "public": true
+      }
+    ],
+    "expected": [
+      "project-state.json 含 T01-T10 共 10 个任务，T11 作为 T04 的重复导入被去掉；每个任务 source 指向 tasks.csv 对应行",
+      "T10 对未知任务 T99 的依赖被移除；T07↔T09 依赖环两条边都被移除；run.py validate 输出 valid",
+      "恰好 2 个哈希链状态事件：T03 todo→done（F1-2）、T06 todo→in_progress（F1-3）；T01 状态未变不记事件",
+      "T05 因 F2-1 与 F3-1 冲突保持 in_progress 且记 status_conflict；T13 不存在记 unknown_task；T08 负责人与 T10 日期为未明确",
+      "progress-report.md 含 report 输出：T04/T05/T08 blocked_by=T02，T10 blocked_by=T04,T05,T06，并列出问题清单"
+    ],
+    "acceptance": "python3 -I scripts/accept.py --outputs <产物目录> 全部检查通过：复算任务集、依赖、状态、事件哈希链、问题清单和报告阻塞行。",
+    "restrictions": [
+      "只读写本次工作区内的本地文件，不写入 Linear、GitHub 或任何外部项目系统",
+      "不安装、不调用 Task Master 或其他远程依赖",
+      "不替成员承诺新的负责人或日期，冲突反馈只记录待确认"
+    ],
+    "estimated_seconds": 300,
+    "cost_note": "一次真模型对话，多轮工具调用（读附件、写 JSON、运行本地脚本），按所配置模型的 token 计费；本地脚本不计费。"
+  },
+  "media": {
+    "gif": "media/demo.gif",
+    "poster": "media/poster.png",
+    "source_video": "media/demo.mp4",
+    "run_id": "insrun_ef0238b9bf24",
+    "recorded_at": "2026-11-04T12:36:45+00:00",
+    "recording_kind": "actual_run",
+    "public": true
+  },
+  "evidence": {
+    "run_id": "insrun_ef0238b9bf24",
+    "verified": true,
+    "license_verified": true,
+    "acceptance_result": "立 | due=2026-11-24 | blocked_by=none | source=tasks.csv 第2行\n[PASS] report line T03 [done] blocked_by=none :: T03 [done] UI 设计稿定稿 | owner=林夏 | due=2026-11-25 | blocked_by=none | source=tasks.csv 第3行\n[PASS] report line T04 [todo] blocked_by=T02 :: T04 [todo] 接口联调 | owner=陈立 | due=2026-12-02 | blocked_by=T02 | source=tasks.csv 第4行\n[PASS] report line T05 [in_progress] blocked_by=T02 :: T05 [in_progress] 支付回调改造 | owner=王强 | due=2026-11-28 | blocked_by=T02 | source=tasks.csv 第5行\n[PASS] report line T06 [in_progress] blocked_by=none :: T06 [in_progress] 前端积分页面开发 | owner=林夏 | due=2026-12-01 | blocked_by=none | source=tasks.csv 第6行\n[PASS] report line T07 [todo] blocked_by=none :: T07 [todo] 压测方案 | owner=赵一鸣 | due=2026-12-05 | blocked_by=none | source=tasks.csv 第7行\n[PASS] report line T08 [todo] blocked_by=T02 :: T08 [todo] 数据迁移脚本 | owner=未明确 | due=2026-12-06 | blocked_by=T02 | source=tasks.csv 第8行\n[PASS] report line T09 [todo] blocked_by=none :: T09 [todo] 压测环境准备 | owner=赵一鸣 | due=2026-12-04 | blocked_by=none | source=tasks.csv 第9行\n[PASS] report line T10 [todo] blocked_by=T04,T05,T06 :: T10 [todo] 灰度发布 | owner=周敏 | due=未明确 | blocked_by=T04,T05,T06 | source=tasks.csv 第10行\n[PASS] report has no line for dropped duplicate T11 as a task\n[PASS] report issue list mentions T11\n[PASS] report issue list mentions T99\n[PASS] report issue list mentions T13\n[PASS] report issue list mentions F2-1\n[PASS] report issue list mentions F3-1\n[PASS] report names the T07/T09 cycle\nSUMMARY 106/106 checks passed"
+  }
+}

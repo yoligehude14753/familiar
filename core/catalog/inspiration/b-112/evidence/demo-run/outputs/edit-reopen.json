@@ -1,0 +1,19 @@
+{
+  "status": "ok",
+  "source": "lizi-coffee-w6-deck.pptx",
+  "edited": "lizi-coffee-w6-deck-edited.pptx",
+  "slide": 7,
+  "find": "11-19 上线方案决策（管理层）。",
+  "replace": "11-19 上线方案决策（管理层，许晴跟进）。",
+  "note": "编辑重开验证：第7页下一步条目补上跟进人许晴；python-pptx 与 LibreOffice 重开均通过。",
+  "checks": {
+    "edit_visible_after_reopen": true,
+    "note_visible_after_reopen": true,
+    "other_slides_unchanged": true,
+    "slide_count_unchanged": true,
+    "chart_data_unchanged": true,
+    "libreoffice_resave_opens": true,
+    "libreoffice_keeps_edit": true,
+    "libreoffice_keeps_chart": true
+  }
+}

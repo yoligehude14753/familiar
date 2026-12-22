@@ -1,0 +1,55 @@
+{
+  "inputs": {
+    "users": { "value": 38, "unit": "账号", "status": "confirmed", "source": "followup-email.md 第1条" },
+    "hours_saved_per_user_week": { "value": 3.5, "unit": "小时/人/周", "status": "measured", "source": "roi-inputs.csv pilot-log 2026-11-04至2026-11-15" },
+    "hourly_cost": { "value": 120, "unit": "元/小时", "status": "confirmed", "source": "roi-inputs.csv 买方财务 2026-11-19 回复" },
+    "weeks_per_year": { "value": 48, "unit": "周/年", "status": "assumed", "source": "roi-inputs.csv 我方假设，需买方确认" }
+  },
+  "results": {
+    "annual_gross_value": 766080,
+    "annual_recurring_price": 121200,
+    "one_time_cost": 45000,
+    "first_year_total_cost": 166200,
+    "first_year_net_value": 599880,
+    "payback_months": 2.6
+  },
+  "formulas": {
+    "annual_gross_value": "年收益 = 账号数 × 每人每周节省小时 × 人力时薪 × 每年工作周数 = 38 × 3.5 × 120 × 48 = 766080 元",
+    "annual_recurring_price": "年度经常性费用 = 按账号计费的订阅费 + 固定平台年费 = 2400 × 38 + 30000 = 121200 元",
+    "one_time_cost": "一次性费用 = 选中的一次性项目之和 = 45000 元",
+    "first_year_total_cost": "首年总成本 = 年度经常性费用 + 一次性费用 = 121200 + 45000 = 166200 元",
+    "first_year_net_value": "首年净收益 = 年收益 − 首年总成本 = 766080 − 166200 = 599880 元",
+    "payback_months": "回本月数 = 首年总成本 ÷ (年收益 ÷ 12) = 166200 ÷ 63840 = 2.60 个月"
+  },
+  "price_lines": [
+    { "line_id": "P-01", "item": "质检报告平台年度订阅", "amount": 91200, "billing": "annual" },
+    { "line_id": "P-02", "item": "本地部署平台年费", "amount": 30000, "billing": "annual" },
+    { "line_id": "P-03", "item": "实施与模板配置", "amount": 45000, "billing": "one_time" }
+  ],
+  "excluded": [
+    { "item": "users", "value": 42, "reason": "访谈口径包含 4 名不使用系统的外包人员，已被 2026-11-20 会后邮件更正为 38（discovery-notes.md [00:12:30]，status=superseded）" },
+    { "item": "hours_saved_per_user_week", "value": 5, "reason": "运营总监口头估计、未测量（discovery-notes.md [00:15:05]，status=estimate_unverified），采用试点实测 3.5 小时" },
+    { "item": "P-02", "value": 30000, "reason": "报价表重复导出行，同一 line_id 只计一次（price-sheet.csv）" },
+    { "item": "P-04", "value": 8000, "reason": "selected=no，买方选择内部培训，不计入报价（price-sheet.csv，followup-email.md 第4条）" },
+    { "item": "C-02", "value": null, "reason": "redistribution_approved=false，客户名、结果和引言不得出现在提案任何位置，仅在台账记录排除（proof-cases.json）" }
+  ],
+  "next_step": {
+    "date": "2026-12-08",
+    "buyer_owner": "周岚",
+    "seller_owner": "许衡",
+    "action": "技术安全评审，需提供本地部署架构说明和数据流图"
+  },
+  "claims": [
+    { "slide": 1, "text": "一份质检报告平均要做两个多小时，返工很多", "source": "discovery-notes.md [00:03:10]" },
+    { "slide": 2, "text": "上个季度有 6 份报告因字段漏填被主机厂退回", "source": "discovery-notes.md [00:05:42]" },
+    { "slide": 3, "text": "主机厂要求 2027-03-01 起按新版模板提交电子质检报告，逾期影响供应商评级", "source": "discovery-notes.md [00:08:15]" },
+    { "slide": 4, "text": "获批能力：CSV 合并映射、按主机厂模板生成报告并校验必填字段、本地部署数据不出内网、修订留痕与审批流", "source": "approved-scope.md" },
+    { "slide": 5, "text": "SAP 数据现阶段人工导出 CSV 后导入系统", "source": "discovery-notes.md [00:29:50]" },
+    { "slide": 6, "text": "岚山汽配退回次数从每季度 9 次降到 1 次（授权 CASE-2026-014）", "source": "proof-cases.json C-01" },
+    { "slide": 7, "text": "年收益 766080 元，首年净收益 599880 元，回本 2.60 个月；每周节省取 measured 3.5 小时，工作周数 48 为假设", "source": "roi-inputs.csv" },
+    { "slide": 8, "text": "技术安全评审定于 2026-12-08，标准实施 6 周从合同签署后起算", "source": "followup-email.md 第2条；approved-scope.md" },
+    { "slide": 9, "text": "计入报价 P-01/P-02/P-03，首年总成本 166200 元；P-04 现场培训未计入（买方内部培训）", "source": "price-sheet.csv；followup-email.md 第4条" },
+    { "slide": 10, "text": "SAP 直连暂不支持，替代为导出 CSV 后导入；二厂扩展无预算，不写入承诺范围", "source": "approved-scope.md；followup-email.md 第3条" },
+    { "slide": 11, "text": "下一步：2026-12-08 技术安全评审，买方负责人周岚、我方负责人许衡，准备本地部署架构说明和数据流图", "source": "followup-email.md 第2条" }
+  ]
+}

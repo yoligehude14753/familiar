@@ -1,0 +1,58 @@
+{
+ "schema_version": 1,
+ "entry": {
+  "id": "a-292",
+  "version": "1.0.0",
+  "name": "章节学习教练",
+  "summary": "章节讲解、算例、自测页、错题练习与记忆卡",
+  "market_category": "知识工作",
+  "tags": [
+   "知识整理与学习"
+  ],
+  "icon": "book-open",
+  "skill_ref": "chapter_learning_coach",
+  "source": [
+   {
+    "url": "references/historical-sources.json",
+    "license": "unknown"
+   }
+  ],
+  "publish_state": "showcase"
+ },
+ "prerequisites": [
+  {
+   "id": "task_materials",
+   "type": "material",
+   "required": true,
+   "description": "章节讲义、学生卡点和难度",
+   "accepts": [],
+   "setup": "提供本项工作需要的已授权原始材料；文件格式与最少内容见 references/work-contract.md"
+  },
+  {
+   "id": "familiar_agent",
+   "type": "runtime",
+   "required": true,
+   "description": "Familiar 现有Agent执行与文件读写能力；未在当前 Familiar 端验证。依赖说明：文档读取；测验/互动页生成；浏览器交互与本地存储验证",
+   "command": "pam",
+   "setup": "使用集成本灵感库的Core版本；执行通过本包SKILL.md，不直接安装或执行包脚本。"
+  }
+ ],
+ "fixture": null,
+ "media": {
+  "gif": "media/demo.gif",
+  "poster": "media/poster.png",
+  "icon": "media/icon.gif",
+  "source_video": "media/demo.mp4",
+  "run_id": null,
+  "recorded_at": "2026-11-03T04:51:22+00:00",
+  "recording_kind": "illustrative",
+  "public": true
+ },
+ "evidence": {
+  "run_id": null,
+  "verified": false,
+  "license_verified": false,
+  "acceptance_result": "blocked：尚未完成本版本 Familiar 实际运行、第二套材料泛化、来源与资产公开许可核查及对应实录。逐项具体缺项及已执行轻量检查见 references/authoring-evidence.json 与独立复核记录。",
+  "authoring_record": "references/authoring-evidence.json"
+ }
+}

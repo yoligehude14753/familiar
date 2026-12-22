@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Devices: delete data from this device (devices.purge_data / devices.removed); keys match src/main/res/values/strings_purge.xml -->
+<resources>
+    <string name="purge_removed_devices">Removed devices</string>
+    <string name="purge_removed_row_fmt">Removed %1$s · %2$d records left</string>
+    <string name="purge_removed_at_fmt">Removed %1$s</string>
+    <string name="purge_action">Delete data from this device</string>
+    <string name="purge_removed_note">This device was removed, but the records it sent are still in this Familiar.</string>
+    <string name="purge_title_fmt">Delete data from “%1$s”?</string>
+    <string name="purge_counting">Counting…</string>
+    <string name="purge_nothing">Nothing from this device is left to delete.</string>
+    <string name="purge_will_delete">This deletes the following. A backup is made first:</string>
+    <string name="purge_will_keep">These also involve it but are mixed with your own content, so they won\'t be deleted. Handle them yourself if needed:</string>
+    <string name="purge_only_this">Only what certainly came from this device is deleted; other devices\' data is untouched.</string>
+    <string name="purge_row_fmt">%1$s: %2$d</string>
+    <string name="purge_sample_fmt">e.g. %1$s</string>
+    <string name="purge_sample_sep">"; "</string>
+    <string name="purge_load_failed">Couldn\'t work out what to delete. Try again later.</string>
+    <string name="purge_changed">The data just changed. Recounted — please check again.</string>
+    <string name="purge_no_space">Not enough disk space for the backup, so nothing was deleted.</string>
+    <string name="purge_busy">Another data operation is running. Try again later.</string>
+    <string name="purge_failed">Couldn\'t delete. Try again later.</string>
+    <string name="purge_done">Deleted</string>
+    <string name="purge_delete">Delete</string>
+    <string name="purge_observations">Collected records</string>
+    <string name="purge_raw_files">Screenshots and other raw files</string>
+    <string name="purge_sessions">AI tool sessions</string>
+    <string name="purge_memory_items">Items not yet in memory</string>
+    <string name="purge_projects">Projects found</string>
+    <string name="purge_candidates">Queued tasks</string>
+    <string name="purge_goals">Goals pulled in</string>
+    <string name="purge_keep_mixed">Memory items also from other devices</string>
+    <string name="purge_keep_merged">Items already in long-term memory</string>
+    <string name="purge_keep_claims">Long-term memory citing it</string>
+    <string name="purge_keep_goals">Goals you talked in or that made something</string>
+</resources>

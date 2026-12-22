@@ -1,0 +1,88 @@
+{
+  "schema": "meeting-asr-evaluation.v1",
+  "record": {
+    "meeting_id": "IS1009a",
+    "corpus": "AMI Meeting Corpus, ihm test split (edinburghcstr/ami, CC BY 4.0)",
+    "asr_tool": "whisper-cli",
+    "asr_model": "ggml-large-v3-turbo-q5_0.bin (~/models/whisper)",
+    "asr_flags": "-l en -nt",
+    "run_date": "2026-11-04"
+  },
+  "segments": [
+    {
+      "id": "AMI_IS1009a_H01_FIO087_0006909_0007661",
+      "audio_ref": "uploads/2026-11-04/AMI_IS1009a_H01_FIO087_0006909_0007661.wav",
+      "reference": {
+        "text": "AND I'M UH AN USER INTERFACE MY ROLE IS UH THE MAIN RESPONSIBILITY IS USER INTERFACE",
+        "source": "edinburghcstr/ami ihm test row 8000",
+        "license": "CC BY 4.0"
+      },
+      "hypothesis": {
+        "text": "And I'm a user interface. My role is-- the main responsibility is user interface.",
+        "status": "recognized",
+        "source": "whisper-cli large-v3-turbo-q5_0 local run (-l en -nt)"
+      },
+      "benchmark_ref": "AMI Meeting Corpus IS1009a ihm test split, edinburghcstr/ami"
+    },
+    {
+      "id": "AMI_IS1009a_H00_FIE088_0036725_0037272",
+      "audio_ref": "uploads/2026-11-04/AMI_IS1009a_H00_FIE088_0036725_0037272.wav",
+      "reference": {
+        "text": "HERE'S THE PROJECT FINANCE UH WHICH OF COURSE WE ALL HAVE TO THINK ABOUT WHEN WE DESIGN THIS THING",
+        "source": "edinburghcstr/ami ihm test row 8007",
+        "license": "CC BY 4.0"
+      },
+      "hypothesis": {
+        "text": "Here's a project finance, which of course we all have to think about when we design this thing.",
+        "status": "recognized",
+        "source": "whisper-cli large-v3-turbo-q5_0 local run (-l en -nt)"
+      },
+      "benchmark_ref": "AMI Meeting Corpus IS1009a ihm test split, edinburghcstr/ami"
+    },
+    {
+      "id": "AMI_IS1009a_H00_FIE088_0038740_0039364",
+      "audio_ref": "uploads/2026-11-04/AMI_IS1009a_H00_FIE088_0038740_0039364.wav",
+      "reference": {
+        "text": "AND THE PRODUCTION COST SHOULD NOT EXCEED HOPEFULLY SHOULD BE LESS THAN TWELVE FIFTY EURO",
+        "source": "edinburghcstr/ami ihm test row 8013",
+        "license": "CC BY 4.0"
+      },
+      "hypothesis": {
+        "text": "and the production cost should not exceed, hopefully, it should be less than €1250.",
+        "status": "recognized",
+        "source": "whisper-cli large-v3-turbo-q5_0 local run (-l en -nt)"
+      },
+      "benchmark_ref": "AMI Meeting Corpus IS1009a ihm test split, edinburghcstr/ami"
+    },
+    {
+      "id": "AMI_IS1009a_H01_FIO087_0047914_0048673",
+      "audio_ref": "uploads/2026-11-04/AMI_IS1009a_H01_FIO087_0047914_0048673.wav",
+      "reference": {
+        "text": "LIKE CONTROLLING THE UH TEMPERATURE INSIDE THE HOUSE OR FOR AIR CONDITIONERS OR FOR HEATING SYSTEM",
+        "source": "edinburghcstr/ami ihm test row 8012",
+        "license": "CC BY 4.0"
+      },
+      "hypothesis": {
+        "text": "like controlling the temperature inside the house or for air conditioners or for heating system.",
+        "status": "recognized",
+        "source": "whisper-cli large-v3-turbo-q5_0 local run (-l en -nt)"
+      },
+      "benchmark_ref": "AMI Meeting Corpus IS1009a ihm test split, edinburghcstr/ami"
+    },
+    {
+      "id": "AMI_IS1009a_H00_FIE088_0061646_0062032",
+      "audio_ref": "uploads/2026-11-04/AMI_IS1009a_H00_FIE088_0061646_0062032.wav",
+      "reference": {
+        "text": "A SWEATER IS ON TOP OR IT IT'S BEHIND A PLANT",
+        "source": "edinburghcstr/ami ihm test row 8002",
+        "license": "CC BY 4.0"
+      },
+      "hypothesis": {
+        "text": "a sweater is on top or it's behind a plant.",
+        "status": "recognized",
+        "source": "whisper-cli large-v3-turbo-q5_0 local run (-l en -nt)"
+      },
+      "benchmark_ref": "AMI Meeting Corpus IS1009a ihm test split, edinburghcstr/ami"
+    }
+  ]
+}

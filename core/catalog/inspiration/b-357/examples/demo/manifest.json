@@ -1,0 +1,1 @@
+{"id": "b-357-lecture-window", "status": "fixture", "fixture": ["fixtures/lecture-window.mp4", "fixtures/lecture-window.srt", "fixtures/selection.json"], "public": true, "license": "用户授权内部与公开demo使用 (2026-11-04)", "local_run": "references/local-run/run.json"}

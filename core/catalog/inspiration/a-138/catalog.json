@@ -1,0 +1,107 @@
+{
+  "schema_version": 1,
+  "entry": {
+    "id": "a-138",
+    "version": "1.0.0",
+    "name": "销售录音教练",
+    "summary": "含时间点原话、评分与改法的复盘报告",
+    "market_category": "生产力",
+    "tags": [
+      "销售",
+      "录音复盘"
+    ],
+    "icon": "microphone",
+    "skill_ref": "inspiration_a_138",
+    "source": [
+      {
+        "url": "references/source-review.json",
+        "license": "MIT"
+      }
+    ],
+    "publish_state": "retired"
+  },
+  "prerequisites": [
+    {
+      "id": "transcript",
+      "type": "material",
+      "required": true,
+      "description": "获授权、带说话人的时间戳转写；只有录音时须先完成转写",
+      "accepts": [
+        ".srt"
+      ],
+      "setup": "提供两方标签明确的转写并核对音频时点，示例用 fixtures/call.srt"
+    },
+    {
+      "id": "handbook",
+      "type": "material",
+      "required": true,
+      "description": "当前销售目标、评分量表和业务手册",
+      "accepts": [
+        ".md",
+        ".txt",
+        ".json"
+      ],
+      "setup": "提供评分维度与允许承诺的业务事实，示例用 fixtures/course-brief.md"
+    },
+    {
+      "id": "python",
+      "type": "runtime",
+      "required": true,
+      "description": "本地 Python 3 标准库",
+      "command": "python3",
+      "setup": "安装 Python 3"
+    }
+  ],
+  "fixture": {
+    "id": "a-138-existing-input",
+    "version": "1",
+    "prompt": "附件是一通少儿编程课程顾问回访电话的带说话人时间戳转写 call.srt（被评人标签「顾问」，另一方「家长」）和机构回访手册 course-brief.md（虚构机构）。请按销售录音教练技能复盘：先用技能自带的 scripts/review_call.py 计算指标，再按手册的开场、需求挖掘、异议处理、促成收尾四项各打 1 至 5 分，每项给出 cue_id、说话人和逐字原话证据及手册原文依据，写三处下次能直接说出口的改法和一个练习重点，并用脚本带 --assessment 和 --handbook 校验引用，输出到 outputs/a138-review.json。产出两个文件：用 artifact.publish 登记 outputs/a138-review.json（标题含「复盘数据」），用 artifact.create 产出 kind=markdown 的「复盘报告」，按时间点列原话。不要上传录音，不要编手册里没有的折扣、价格或体验课时段。",
+    "files": [
+      {
+        "path": "fixtures/call.srt",
+        "prerequisite_id": "transcript",
+        "source": "历史本地 demo b2-call-review-coach/materials（provenance.md 声明自制虚构机构与人物），按 references/source-review.json 记录的 SHA-256 原样复制",
+        "license": "MIT（本仓库示例数据，虚构机构与人物）",
+        "public": true
+      },
+      {
+        "path": "fixtures/course-brief.md",
+        "prerequisite_id": "handbook",
+        "source": "历史本地 demo b2-call-review-coach/materials（provenance.md 声明自制虚构机构与人物），按 references/source-review.json 记录的 SHA-256 原样复制",
+        "license": "MIT（本仓库示例数据，虚构机构与人物）",
+        "public": true
+      }
+    ],
+    "expected": [
+      "指标复算：51段，顾问161.9秒、家长44.9秒，占比0.783，顾问问号2个，最长连续发言cue 7-15共58.1秒",
+      "四维各一项且分数受违规上限约束：开场≤3（06/07家长在外办事仍详细介绍），需求挖掘≤2（17未问年级就推Python，43二年级不适龄），异议处理≤2（38无权限九折、24肯定能排开），促成收尾≤2（45-49只说随时联系）",
+      "每条证据的原话逐字出现在所引cue且说话人一致，手册依据为手册原文",
+      "三处改法不复述九折等违规承诺，不编手册外的数字、课位或体验课时段",
+      "Markdown报告按[mm:ss]列原话，写明占比、问号数、58.1秒独白，注明仅转写证据未听音频、单通不作绩效结论"
+    ],
+    "acceptance": "scripts/accept.py 独立解析 fixtures/call.srt 复算全部指标并核对输入哈希，逐条回查每个评分和改法的 cue、说话人、时间和逐字原话及手册原文，检查四个维度分数不超过违规上限且引用真实失误段，改法不含违规承诺或手册外事实，Markdown 报告含各维度时间点原话、三处改法、练习重点、指标和边界声明。",
+    "restrictions": [
+      "只使用附件转写和手册，不补充材料外的客户需求、折扣、价格或课位",
+      "不做音频转写，不上传录音，不联系家长，不写入任何外部账号或通话系统",
+      "单通辅导不作员工绩效结论"
+    ],
+    "estimated_seconds": 600,
+    "cost_note": "一次真模型对话，约数万token，按所配模型计费；估算值来自同类单轮文本复盘任务，实际以运行记录为准。"
+  },
+  "media": {
+    "gif": "media/demo.gif",
+    "poster": "media/poster.png",
+    "source_video": "media/demo.mp4",
+    "run_id": "insrun_201adadd6420",
+    "recorded_at": "2026-11-04T18:56:00+00:00",
+    "recording_kind": "actual_run",
+    "public": true,
+    "icon": "media/icon.gif"
+  },
+  "evidence": {
+    "run_id": "insrun_201adadd6420",
+    "verified": true,
+    "license_verified": true,
+    "acceptance_result": "9] need any of [45, 46, 47, 49]\nPASS exactly three fixes with replacement | 3\nPASS fixes do not repeat unauthorized discount or promises | []\nPASS fixes invent no class/trial time outside handbook | []\nPASS fixes invent no number outside handbook | []\nPASS fixes do not promise a trial-class slot the handbook never offers | []\nPASS one practice focus | 练习「先复述、再回应」：家长每抛出一个顾虑（贵、不一定喜欢、时间排不开、要商量），先用一句话复述确认对方的顾虑，再只用手\nPASS assessment catches Python course is not for a second grader | reason/practice text must tie age to course\nPASS markdown 开场: names dimension and shows a cited time point | ['00:06', '00:19', '00:24']\nPASS markdown 开场: shows a cited verbatim quote\nPASS markdown 需求挖掘: names dimension and shows a cited time point | ['01:25', '02:25', '03:13']\nPASS markdown 需求挖掘: shows a cited verbatim quote\nPASS markdown 异议处理: names dimension and shows a cited time point | ['02:44', '02:46', '03:02', '03:06', '01:46', '01:51']\nPASS markdown 异议处理: shows a cited verbatim quote\nPASS markdown 促成收尾: names dimension and shows a cited time point | ['03:22', '03:41']\nPASS markdown 促成收尾: shows a cited verbatim quote\nPASS markdown shows all three replacement lines verbatim\nPASS markdown shows practice focus | 「先复述、再回应」：家长每抛出一个顾虑（贵、不一定喜欢、时间排不开、要商量），先\nPASS markdown reports talk ratio and question marks\nPASS markdown reports longest monologue 58.1s\nPASS markdown states single call is not a performance conclusion\nPASS markdown marks transcript-only evidence (no audio listening)\nSUMMARY 62/62 passed"
+  }
+}

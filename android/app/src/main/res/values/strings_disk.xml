@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 磁盘低水位提示条、本机核依赖没装上（ui/DiskBanner.kt）；英文在 global/res/values/strings_disk.xml -->
+<resources>
+    <string name="disk_low">磁盘空间不多了，已暂停备份和大批量导入。</string>
+    <string name="disk_critical">磁盘空间很紧，已暂停所有导入和后台任务。</string>
+    <string name="disk_upload_full">Familiar 那台机器空间不够，存不下这个文件</string>
+    <string name="disk_readonly">磁盘快满了，还能聊天，但新内容暂不记录。请清理空间。</string>
+    <string name="deps_missing">更新依赖没装上，部分功能暂不可用。</string>
+</resources>

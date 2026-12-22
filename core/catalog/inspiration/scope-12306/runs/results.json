@@ -1,0 +1,3085 @@
+{
+  "schema_version": 1,
+  "request_sha256": "67aea1ff73620c8913ff213a6092eb86cae96960548846d32d16cb90e1c1264b",
+  "queried_at": "2026-11-05T04:42:53+00:00",
+  "source": {
+    "url": "https://kyfw.12306.cn/otn/leftTicket/queryG",
+    "observed_at": "2026-11-05T04:42:53+00:00",
+    "verified": true,
+    "authorization": {
+      "permission": "public-approved",
+      "reference": "12306 public left-ticket query without login; read only, no order submitted"
+    }
+  },
+  "trains": [
+    {
+      "id": "G547-VNP-AOH-20261112",
+      "train_no": "G547",
+      "origin": "北京南",
+      "destination": "上海虹桥",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T06:18:00+08:00",
+      "arrival_at": "2026-11-12T12:11:00+08:00",
+      "availability": "available",
+      "queried_at": "2026-11-05T04:42:53+00:00",
+      "source": {
+        "url": "https://kyfw.12306.cn/otn/leftTicket/queryG",
+        "observed_at": "2026-11-05T04:42:53+00:00",
+        "verified": true,
+        "authorization": {
+          "permission": "public-approved",
+          "reference": "12306 public left-ticket query without login; read only, no order submitted"
+        }
+      },
+      "seats": [
+        {
+          "type": "商务座",
+          "remaining": 1,
+          "shown": "1",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "一等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "无座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "G1-VNP-AOH-20261112",
+      "train_no": "G1",
+      "origin": "北京南",
+      "destination": "上海虹桥",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T06:30:00+08:00",
+      "arrival_at": "2026-11-12T11:24:00+08:00",
+      "availability": "available",
+      "queried_at": "2026-11-05T04:42:53+00:00",
+      "source": {
+        "url": "https://kyfw.12306.cn/otn/leftTicket/queryG",
+        "observed_at": "2026-11-05T04:42:53+00:00",
+        "verified": true,
+        "authorization": {
+          "permission": "public-approved",
+          "reference": "12306 public left-ticket query without login; read only, no order submitted"
+        }
+      },
+      "seats": [
+        {
+          "type": "商务座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "一等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "无座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "G3-VNP-SHH-20261112",
+      "train_no": "G3",
+      "origin": "北京南",
+      "destination": "上海",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T06:52:00+08:00",
+      "arrival_at": "2026-11-12T11:33:00+08:00",
+      "availability": "available",
+      "queried_at": "2026-11-05T04:42:53+00:00",
+      "source": {
+        "url": "https://kyfw.12306.cn/otn/leftTicket/queryG",
+        "observed_at": "2026-11-05T04:42:53+00:00",
+        "verified": true,
+        "authorization": {
+          "permission": "public-approved",
+          "reference": "12306 public left-ticket query without login; read only, no order submitted"
+        }
+      },
+      "seats": [
+        {
+          "type": "商务座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "一等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "无座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "G565-VNP-AOH-20261112",
+      "train_no": "G565",
+      "origin": "北京南",
+      "destination": "上海虹桥",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T07:07:00+08:00",
+      "arrival_at": "2026-11-12T13:12:00+08:00",
+      "availability": "available",
+      "queried_at": "2026-11-05T04:42:53+00:00",
+      "source": {
+        "url": "https://kyfw.12306.cn/otn/leftTicket/queryG",
+        "observed_at": "2026-11-05T04:42:53+00:00",
+        "verified": true,
+        "authorization": {
+          "permission": "public-approved",
+          "reference": "12306 public left-ticket query without login; read only, no order submitted"
+        }
+      },
+      "seats": [
+        {
+          "type": "商务座",
+          "remaining": 2,
+          "shown": "2",
+          "fare": {
+            "amount": "1995.0",
+            "currency": "CNY"
+          }
+        },
+        {
+          "type": "一等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": "929.0",
+            "currency": "CNY"
+          }
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": "553.0",
+            "currency": "CNY"
+          }
+        },
+        {
+          "type": "无座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": {
+            "amount": "553.0",
+            "currency": "CNY"
+          }
+        }
+      ]
+    },
+    {
+      "id": "G549-VNP-AOH-20261112",
+      "train_no": "G549",
+      "origin": "北京南",
+      "destination": "上海虹桥",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T07:13:00+08:00",
+      "arrival_at": "2026-11-12T13:03:00+08:00",
+      "availability": "available",
+      "queried_at": "2026-11-05T04:42:53+00:00",
+      "source": {
+        "url": "https://kyfw.12306.cn/otn/leftTicket/queryG",
+        "observed_at": "2026-11-05T04:42:53+00:00",
+        "verified": true,
+        "authorization": {
+          "permission": "public-approved",
+          "reference": "12306 public left-ticket query without login; read only, no order submitted"
+        }
+      },
+      "seats": [
+        {
+          "type": "商务座",
+          "remaining": 1,
+          "shown": "1",
+          "fare": {
+            "amount": "2315.0",
+            "currency": "CNY"
+          }
+        },
+        {
+          "type": "一等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": "967.0",
+            "currency": "CNY"
+          }
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": "576.0",
+            "currency": "CNY"
+          }
+        },
+        {
+          "type": "无座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": {
+            "amount": "576.0",
+            "currency": "CNY"
+          }
+        }
+      ]
+    },
+    {
+      "id": "G5-BJP-SHH-20261112",
+      "train_no": "G5",
+      "origin": "北京",
+      "destination": "上海",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T07:40:00+08:00",
+      "arrival_at": "2026-11-12T12:32:00+08:00",
+      "availability": "available",
+      "queried_at": "2026-11-05T04:42:53+00:00",
+      "source": {
+        "url": "https://kyfw.12306.cn/otn/leftTicket/queryG",
+        "observed_at": "2026-11-05T04:42:53+00:00",
+        "verified": true,
+        "authorization": {
+          "permission": "public-approved",
+          "reference": "12306 public left-ticket query without login; read only, no order submitted"
+        }
+      },
+      "seats": [
+        {
+          "type": "商务座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": {
+            "amount": "2350.0",
+            "currency": "CNY"
+          }
+        },
+        {
+          "type": "一等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": "1075.0",
+            "currency": "CNY"
+          }
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": "672.0",
+            "currency": "CNY"
+          }
+        },
+        {
+          "type": "无座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": {
+            "amount": "672.0",
+            "currency": "CNY"
+          }
+        }
+      ]
+    },
+    {
+      "id": "G597-VNP-AOH-20261112",
+      "train_no": "G597",
+      "origin": "北京南",
+      "destination": "上海虹桥",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T07:42:00+08:00",
+      "arrival_at": "2026-11-12T13:49:00+08:00",
+      "availability": "available",
+      "queried_at": "2026-11-05T04:42:53+00:00",
+      "source": {
+        "url": "https://kyfw.12306.cn/otn/leftTicket/queryG",
+        "observed_at": "2026-11-05T04:42:53+00:00",
+        "verified": true,
+        "authorization": {
+          "permission": "public-approved",
+          "reference": "12306 public left-ticket query without login; read only, no order submitted"
+        }
+      },
+      "seats": [
+        {
+          "type": "商务座",
+          "remaining": 2,
+          "shown": "2",
+          "fare": {
+            "amount": "1995.0",
+            "currency": "CNY"
+          }
+        },
+        {
+          "type": "一等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": "929.0",
+            "currency": "CNY"
+          }
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": "553.0",
+            "currency": "CNY"
+          }
+        },
+        {
+          "type": "无座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": {
+            "amount": "553.0",
+            "currency": "CNY"
+          }
+        }
+      ]
+    },
+    {
+      "id": "G37-VNP-AOH-20261112",
+      "train_no": "G37",
+      "origin": "北京南",
+      "destination": "上海虹桥",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T07:52:00+08:00",
+      "arrival_at": "2026-11-12T12:35:00+08:00",
+      "availability": "available",
+      "queried_at": "2026-11-05T04:42:53+00:00",
+      "source": {
+        "url": "https://kyfw.12306.cn/otn/leftTicket/queryG",
+        "observed_at": "2026-11-05T04:42:53+00:00",
+        "verified": true,
+        "authorization": {
+          "permission": "public-approved",
+          "reference": "12306 public left-ticket query without login; read only, no order submitted"
+        }
+      },
+      "seats": [
+        {
+          "type": "商务座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": {
+            "amount": "2315.0",
+            "currency": "CNY"
+          }
+        },
+        {
+          "type": "一等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": "1058.0",
+            "currency": "CNY"
+          }
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": "661.0",
+            "currency": "CNY"
+          }
+        },
+        {
+          "type": "无座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": {
+            "amount": "661.0",
+            "currency": "CNY"
+          }
+        }
+      ]
+    },
+    {
+      "id": "G5-VNP-SHH-20261112",
+      "train_no": "G5",
+      "origin": "北京南",
+      "destination": "上海",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T07:59:00+08:00",
+      "arrival_at": "2026-11-12T12:32:00+08:00",
+      "availability": "available",
+      "queried_at": "2026-11-05T04:42:53+00:00",
+      "source": {
+        "url": "https://kyfw.12306.cn/otn/leftTicket/queryG",
+        "observed_at": "2026-11-05T04:42:53+00:00",
+        "verified": true,
+        "authorization": {
+          "permission": "public-approved",
+          "reference": "12306 public left-ticket query without login; read only, no order submitted"
+        }
+      },
+      "seats": [
+        {
+          "type": "商务座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": {
+            "amount": "2337.0",
+            "currency": "CNY"
+          }
+        },
+        {
+          "type": "一等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": "1069.0",
+            "currency": "CNY"
+          }
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": "667.0",
+            "currency": "CNY"
+          }
+        },
+        {
+          "type": "无座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": {
+            "amount": "667.0",
+            "currency": "CNY"
+          }
+        }
+      ]
+    },
+    {
+      "id": "G599-VNP-AOH-20261112",
+      "train_no": "G599",
+      "origin": "北京南",
+      "destination": "上海虹桥",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T08:15:00+08:00",
+      "arrival_at": "2026-11-12T14:14:00+08:00",
+      "availability": "available",
+      "queried_at": "2026-11-05T04:42:53+00:00",
+      "source": {
+        "url": "https://kyfw.12306.cn/otn/leftTicket/queryG",
+        "observed_at": "2026-11-05T04:42:53+00:00",
+        "verified": true,
+        "authorization": {
+          "permission": "public-approved",
+          "reference": "12306 public left-ticket query without login; read only, no order submitted"
+        }
+      },
+      "seats": [
+        {
+          "type": "商务座",
+          "remaining": 1,
+          "shown": "1",
+          "fare": {
+            "amount": "1995.0",
+            "currency": "CNY"
+          }
+        },
+        {
+          "type": "一等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": "929.0",
+            "currency": "CNY"
+          }
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": "553.0",
+            "currency": "CNY"
+          }
+        },
+        {
+          "type": "无座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": {
+            "amount": "553.0",
+            "currency": "CNY"
+          }
+        }
+      ]
+    },
+    {
+      "id": "G633-VNP-AOH-20261112",
+      "train_no": "G633",
+      "origin": "北京南",
+      "destination": "上海虹桥",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T08:37:00+08:00",
+      "arrival_at": "2026-11-12T15:01:00+08:00",
+      "availability": "available",
+      "queried_at": "2026-11-05T04:42:53+00:00",
+      "source": {
+        "url": "https://kyfw.12306.cn/otn/leftTicket/queryG",
+        "observed_at": "2026-11-05T04:42:53+00:00",
+        "verified": true,
+        "authorization": {
+          "permission": "public-approved",
+          "reference": "12306 public left-ticket query without login; read only, no order submitted"
+        }
+      },
+      "seats": [
+        {
+          "type": "商务座",
+          "remaining": 5,
+          "shown": "5",
+          "fare": {
+            "amount": "2161.0",
+            "currency": "CNY"
+          }
+        },
+        {
+          "type": "一等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": "1006.0",
+            "currency": "CNY"
+          }
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": "606.0",
+            "currency": "CNY"
+          }
+        },
+        {
+          "type": "无座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": {
+            "amount": "606.0",
+            "currency": "CNY"
+          }
+        }
+      ]
+    },
+    {
+      "id": "G7-VNP-AOH-20261112",
+      "train_no": "G7",
+      "origin": "北京南",
+      "destination": "上海虹桥",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T09:00:00+08:00",
+      "arrival_at": "2026-11-12T13:37:00+08:00",
+      "availability": "available",
+      "queried_at": "2026-11-05T04:42:53+00:00",
+      "source": {
+        "url": "https://kyfw.12306.cn/otn/leftTicket/queryG",
+        "observed_at": "2026-11-05T04:42:53+00:00",
+        "verified": true,
+        "authorization": {
+          "permission": "public-approved",
+          "reference": "12306 public left-ticket query without login; read only, no order submitted"
+        }
+      },
+      "seats": [
+        {
+          "type": "商务座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": {
+            "amount": "2420.0",
+            "currency": "CNY"
+          }
+        },
+        {
+          "type": "一等座",
+          "remaining": 10,
+          "shown": "10",
+          "fare": {
+            "amount": "1107.0",
+            "currency": "CNY"
+          }
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": "692.0",
+            "currency": "CNY"
+          }
+        },
+        {
+          "type": "无座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": {
+            "amount": "692.0",
+            "currency": "CNY"
+          }
+        }
+      ]
+    },
+    {
+      "id": "G669-VNP-AOH-20261112",
+      "train_no": "G669",
+      "origin": "北京南",
+      "destination": "上海虹桥",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T09:07:00+08:00",
+      "arrival_at": "2026-11-12T14:59:00+08:00",
+      "availability": "available",
+      "queried_at": "2026-11-05T04:42:53+00:00",
+      "source": {
+        "url": "https://kyfw.12306.cn/otn/leftTicket/queryG",
+        "observed_at": "2026-11-05T04:42:53+00:00",
+        "verified": true,
+        "authorization": {
+          "permission": "public-approved",
+          "reference": "12306 public left-ticket query without login; read only, no order submitted"
+        }
+      },
+      "seats": [
+        {
+          "type": "商务座",
+          "remaining": 2,
+          "shown": "2",
+          "fare": {
+            "amount": "1870.0",
+            "currency": "CNY"
+          }
+        },
+        {
+          "type": "一等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": "883.0",
+            "currency": "CNY"
+          }
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": "525.0",
+            "currency": "CNY"
+          }
+        },
+        {
+          "type": "无座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": {
+            "amount": "525.0",
+            "currency": "CNY"
+          }
+        }
+      ]
+    },
+    {
+      "id": "G643-VNP-AOH-20261112",
+      "train_no": "G643",
+      "origin": "北京南",
+      "destination": "上海虹桥",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T09:18:00+08:00",
+      "arrival_at": "2026-11-12T15:20:00+08:00",
+      "availability": "available",
+      "queried_at": "2026-11-05T04:42:53+00:00",
+      "source": {
+        "url": "https://kyfw.12306.cn/otn/leftTicket/queryG",
+        "observed_at": "2026-11-05T04:42:53+00:00",
+        "verified": true,
+        "authorization": {
+          "permission": "public-approved",
+          "reference": "12306 public left-ticket query without login; read only, no order submitted"
+        }
+      },
+      "seats": [
+        {
+          "type": "商务座",
+          "remaining": 1,
+          "shown": "1",
+          "fare": {
+            "amount": "2315.0",
+            "currency": "CNY"
+          }
+        },
+        {
+          "type": "一等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": "1005.0",
+            "currency": "CNY"
+          }
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": "598.0",
+            "currency": "CNY"
+          }
+        },
+        {
+          "type": "无座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": {
+            "amount": "598.0",
+            "currency": "CNY"
+          }
+        }
+      ]
+    },
+    {
+      "id": "G693-VNP-AOH-20261112",
+      "train_no": "G693",
+      "origin": "北京南",
+      "destination": "上海虹桥",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T09:47:00+08:00",
+      "arrival_at": "2026-11-12T15:56:00+08:00",
+      "availability": "available",
+      "queried_at": "2026-11-05T04:42:53+00:00",
+      "source": {
+        "url": "https://kyfw.12306.cn/otn/leftTicket/queryG",
+        "observed_at": "2026-11-05T04:42:53+00:00",
+        "verified": true,
+        "authorization": {
+          "permission": "public-approved",
+          "reference": "12306 public left-ticket query without login; read only, no order submitted"
+        }
+      },
+      "seats": [
+        {
+          "type": "商务座",
+          "remaining": 1,
+          "shown": "1",
+          "fare": {
+            "amount": "1995.0",
+            "currency": "CNY"
+          }
+        },
+        {
+          "type": "一等座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": {
+            "amount": "929.0",
+            "currency": "CNY"
+          }
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": "553.0",
+            "currency": "CNY"
+          }
+        },
+        {
+          "type": "无座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": {
+            "amount": "553.0",
+            "currency": "CNY"
+          }
+        }
+      ]
+    },
+    {
+      "id": "G9-VNP-AOH-20261112",
+      "train_no": "G9",
+      "origin": "北京南",
+      "destination": "上海虹桥",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T10:00:00+08:00",
+      "arrival_at": "2026-11-12T14:35:00+08:00",
+      "availability": "available",
+      "queried_at": "2026-11-05T04:42:53+00:00",
+      "source": {
+        "url": "https://kyfw.12306.cn/otn/leftTicket/queryG",
+        "observed_at": "2026-11-05T04:42:53+00:00",
+        "verified": true,
+        "authorization": {
+          "permission": "public-approved",
+          "reference": "12306 public left-ticket query without login; read only, no order submitted"
+        }
+      },
+      "seats": [
+        {
+          "type": "商务座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": {
+            "amount": "2420.0",
+            "currency": "CNY"
+          }
+        },
+        {
+          "type": "一等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": "1107.0",
+            "currency": "CNY"
+          }
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": "692.0",
+            "currency": "CNY"
+          }
+        },
+        {
+          "type": "无座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": {
+            "amount": "692.0",
+            "currency": "CNY"
+          }
+        }
+      ]
+    },
+    {
+      "id": "G11-VNP-AOH-20261112",
+      "train_no": "G11",
+      "origin": "北京南",
+      "destination": "上海虹桥",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T10:03:00+08:00",
+      "arrival_at": "2026-11-12T14:39:00+08:00",
+      "availability": "available",
+      "queried_at": "2026-11-05T04:42:53+00:00",
+      "source": {
+        "url": "https://kyfw.12306.cn/otn/leftTicket/queryG",
+        "observed_at": "2026-11-05T04:42:53+00:00",
+        "verified": true,
+        "authorization": {
+          "permission": "public-approved",
+          "reference": "12306 public left-ticket query without login; read only, no order submitted"
+        }
+      },
+      "seats": [
+        {
+          "type": "商务座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "一等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "无座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "G657-VNP-AOH-20261112",
+      "train_no": "G657",
+      "origin": "北京南",
+      "destination": "上海虹桥",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T10:47:00+08:00",
+      "arrival_at": "2026-11-12T16:52:00+08:00",
+      "availability": "available",
+      "queried_at": "2026-11-05T04:42:53+00:00",
+      "source": {
+        "url": "https://kyfw.12306.cn/otn/leftTicket/queryG",
+        "observed_at": "2026-11-05T04:42:53+00:00",
+        "verified": true,
+        "authorization": {
+          "permission": "public-approved",
+          "reference": "12306 public left-ticket query without login; read only, no order submitted"
+        }
+      },
+      "seats": [
+        {
+          "type": "商务座",
+          "remaining": 10,
+          "shown": "10",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "一等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "无座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "G23-VNP-AOH-20261112",
+      "train_no": "G23",
+      "origin": "北京南",
+      "destination": "上海虹桥",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T11:00:00+08:00",
+      "arrival_at": "2026-11-12T15:37:00+08:00",
+      "availability": "available",
+      "queried_at": "2026-11-05T04:42:53+00:00",
+      "source": {
+        "url": "https://kyfw.12306.cn/otn/leftTicket/queryG",
+        "observed_at": "2026-11-05T04:42:53+00:00",
+        "verified": true,
+        "authorization": {
+          "permission": "public-approved",
+          "reference": "12306 public left-ticket query without login; read only, no order submitted"
+        }
+      },
+      "seats": [
+        {
+          "type": "商务座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "一等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "无座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "G735-VNP-AOH-20261112",
+      "train_no": "G735",
+      "origin": "北京南",
+      "destination": "上海虹桥",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T11:13:00+08:00",
+      "arrival_at": "2026-11-12T17:38:00+08:00",
+      "availability": "available",
+      "queried_at": "2026-11-05T04:42:53+00:00",
+      "source": {
+        "url": "https://kyfw.12306.cn/otn/leftTicket/queryG",
+        "observed_at": "2026-11-05T04:42:53+00:00",
+        "verified": true,
+        "authorization": {
+          "permission": "public-approved",
+          "reference": "12306 public left-ticket query without login; read only, no order submitted"
+        }
+      },
+      "seats": [
+        {
+          "type": "商务座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "一等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "无座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "G737-VNP-AOH-20261112",
+      "train_no": "G737",
+      "origin": "北京南",
+      "destination": "上海虹桥",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T11:17:00+08:00",
+      "arrival_at": "2026-11-12T17:22:00+08:00",
+      "availability": "available",
+      "queried_at": "2026-11-05T04:42:53+00:00",
+      "source": {
+        "url": "https://kyfw.12306.cn/otn/leftTicket/queryG",
+        "observed_at": "2026-11-05T04:42:53+00:00",
+        "verified": true,
+        "authorization": {
+          "permission": "public-approved",
+          "reference": "12306 public left-ticket query without login; read only, no order submitted"
+        }
+      },
+      "seats": [
+        {
+          "type": "商务座",
+          "remaining": 1,
+          "shown": "1",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "一等座",
+          "remaining": 2,
+          "shown": "2",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "无座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "G733-VNP-AOH-20261112",
+      "train_no": "G733",
+      "origin": "北京南",
+      "destination": "上海虹桥",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T11:25:00+08:00",
+      "arrival_at": "2026-11-12T16:59:00+08:00",
+      "availability": "available",
+      "queried_at": "2026-11-05T04:42:53+00:00",
+      "source": {
+        "url": "https://kyfw.12306.cn/otn/leftTicket/queryG",
+        "observed_at": "2026-11-05T04:42:53+00:00",
+        "verified": true,
+        "authorization": {
+          "permission": "public-approved",
+          "reference": "12306 public left-ticket query without login; read only, no order submitted"
+        }
+      },
+      "seats": [
+        {
+          "type": "商务座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "一等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "无座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "G741-VNP-SHH-20261112",
+      "train_no": "G741",
+      "origin": "北京南",
+      "destination": "上海",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T11:50:00+08:00",
+      "arrival_at": "2026-11-12T18:02:00+08:00",
+      "availability": "available",
+      "queried_at": "2026-11-05T04:42:53+00:00",
+      "source": {
+        "url": "https://kyfw.12306.cn/otn/leftTicket/queryG",
+        "observed_at": "2026-11-05T04:42:53+00:00",
+        "verified": true,
+        "authorization": {
+          "permission": "public-approved",
+          "reference": "12306 public left-ticket query without login; read only, no order submitted"
+        }
+      },
+      "seats": [
+        {
+          "type": "商务座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "一等座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "无座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "1461-BJP-SHH-20261112",
+      "train_no": "1461",
+      "origin": "北京",
+      "destination": "上海",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T11:59:00+08:00",
+      "arrival_at": "2026-11-13T06:45:00+08:00",
+      "availability": "unknown",
+      "queried_at": "2026-11-05T04:42:53+00:00",
+      "source": {
+        "url": "https://kyfw.12306.cn/otn/leftTicket/queryG",
+        "observed_at": "2026-11-05T04:42:53+00:00",
+        "verified": true,
+        "authorization": {
+          "permission": "public-approved",
+          "reference": "12306 public left-ticket query without login; read only, no order submitted"
+        }
+      },
+      "seats": [
+        {
+          "type": "软卧",
+          "remaining": 11,
+          "shown": "11",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "硬卧",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "硬座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "无座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "G15-VNP-AOH-20261112",
+      "train_no": "G15",
+      "origin": "北京南",
+      "destination": "上海虹桥",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T12:00:00+08:00",
+      "arrival_at": "2026-11-12T16:38:00+08:00",
+      "availability": "available",
+      "queried_at": "2026-11-05T04:42:53+00:00",
+      "source": {
+        "url": "https://kyfw.12306.cn/otn/leftTicket/queryG",
+        "observed_at": "2026-11-05T04:42:53+00:00",
+        "verified": true,
+        "authorization": {
+          "permission": "public-approved",
+          "reference": "12306 public left-ticket query without login; read only, no order submitted"
+        }
+      },
+      "seats": [
+        {
+          "type": "商务座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "一等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "无座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "G2573-VNP-AOH-20261112",
+      "train_no": "G2573",
+      "origin": "北京南",
+      "destination": "上海虹桥",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T12:11:00+08:00",
+      "arrival_at": "2026-11-12T19:58:00+08:00",
+      "availability": "available",
+      "queried_at": "2026-11-05T04:42:53+00:00",
+      "source": {
+        "url": "https://kyfw.12306.cn/otn/leftTicket/queryG",
+        "observed_at": "2026-11-05T04:42:53+00:00",
+        "verified": true,
+        "authorization": {
+          "permission": "public-approved",
+          "reference": "12306 public left-ticket query without login; read only, no order submitted"
+        }
+      },
+      "seats": [
+        {
+          "type": "商务座",
+          "remaining": 5,
+          "shown": "5",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "一等座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "无座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "G745-VNP-AOH-20261112",
+      "train_no": "G745",
+      "origin": "北京南",
+      "destination": "上海虹桥",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T12:21:00+08:00",
+      "arrival_at": "2026-11-12T18:21:00+08:00",
+      "availability": "available",
+      "queried_at": "2026-11-05T04:42:53+00:00",
+      "source": {
+        "url": "https://kyfw.12306.cn/otn/leftTicket/queryG",
+        "observed_at": "2026-11-05T04:42:53+00:00",
+        "verified": true,
+        "authorization": {
+          "permission": "public-approved",
+          "reference": "12306 public left-ticket query without login; read only, no order submitted"
+        }
+      },
+      "seats": [
+        {
+          "type": "商务座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "一等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "无座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "G747-VNP-AOH-20261112",
+      "train_no": "G747",
+      "origin": "北京南",
+      "destination": "上海虹桥",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T12:47:00+08:00",
+      "arrival_at": "2026-11-12T18:58:00+08:00",
+      "availability": "available",
+      "queried_at": "2026-11-05T04:42:53+00:00",
+      "source": {
+        "url": "https://kyfw.12306.cn/otn/leftTicket/queryG",
+        "observed_at": "2026-11-05T04:42:53+00:00",
+        "verified": true,
+        "authorization": {
+          "permission": "public-approved",
+          "reference": "12306 public left-ticket query without login; read only, no order submitted"
+        }
+      },
+      "seats": [
+        {
+          "type": "商务座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "一等座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "无座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "G17-VNP-SHH-20261112",
+      "train_no": "G17",
+      "origin": "北京南",
+      "destination": "上海",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T13:00:00+08:00",
+      "arrival_at": "2026-11-12T17:35:00+08:00",
+      "availability": "available",
+      "queried_at": "2026-11-05T04:42:53+00:00",
+      "source": {
+        "url": "https://kyfw.12306.cn/otn/leftTicket/queryG",
+        "observed_at": "2026-11-05T04:42:53+00:00",
+        "verified": true,
+        "authorization": {
+          "permission": "public-approved",
+          "reference": "12306 public left-ticket query without login; read only, no order submitted"
+        }
+      },
+      "seats": [
+        {
+          "type": "商务座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "一等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "无座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "G749-VNP-AOH-20261112",
+      "train_no": "G749",
+      "origin": "北京南",
+      "destination": "上海虹桥",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T13:19:00+08:00",
+      "arrival_at": "2026-11-12T19:04:00+08:00",
+      "availability": "available",
+      "queried_at": "2026-11-05T04:42:53+00:00",
+      "source": {
+        "url": "https://kyfw.12306.cn/otn/leftTicket/queryG",
+        "observed_at": "2026-11-05T04:42:53+00:00",
+        "verified": true,
+        "authorization": {
+          "permission": "public-approved",
+          "reference": "12306 public left-ticket query without login; read only, no order submitted"
+        }
+      },
+      "seats": [
+        {
+          "type": "商务座",
+          "remaining": 1,
+          "shown": "1",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "一等座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "无座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "G19-VNP-AOH-20261112",
+      "train_no": "G19",
+      "origin": "北京南",
+      "destination": "上海虹桥",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T14:00:00+08:00",
+      "arrival_at": "2026-11-12T18:32:00+08:00",
+      "availability": "available",
+      "queried_at": "2026-11-05T04:42:53+00:00",
+      "source": {
+        "url": "https://kyfw.12306.cn/otn/leftTicket/queryG",
+        "observed_at": "2026-11-05T04:42:53+00:00",
+        "verified": true,
+        "authorization": {
+          "permission": "public-approved",
+          "reference": "12306 public left-ticket query without login; read only, no order submitted"
+        }
+      },
+      "seats": [
+        {
+          "type": "商务座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "一等座",
+          "remaining": 16,
+          "shown": "16",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "无座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "G795-VNP-AOH-20261112",
+      "train_no": "G795",
+      "origin": "北京南",
+      "destination": "上海虹桥",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T14:13:00+08:00",
+      "arrival_at": "2026-11-12T20:05:00+08:00",
+      "availability": "available",
+      "queried_at": "2026-11-05T04:42:53+00:00",
+      "source": {
+        "url": "https://kyfw.12306.cn/otn/leftTicket/queryG",
+        "observed_at": "2026-11-05T04:42:53+00:00",
+        "verified": true,
+        "authorization": {
+          "permission": "public-approved",
+          "reference": "12306 public left-ticket query without login; read only, no order submitted"
+        }
+      },
+      "seats": [
+        {
+          "type": "商务座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "一等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "无座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "G799-VNP-AOH-20261112",
+      "train_no": "G799",
+      "origin": "北京南",
+      "destination": "上海虹桥",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T14:26:00+08:00",
+      "arrival_at": "2026-11-12T20:50:00+08:00",
+      "availability": "available",
+      "queried_at": "2026-11-05T04:42:53+00:00",
+      "source": {
+        "url": "https://kyfw.12306.cn/otn/leftTicket/queryG",
+        "observed_at": "2026-11-05T04:42:53+00:00",
+        "verified": true,
+        "authorization": {
+          "permission": "public-approved",
+          "reference": "12306 public left-ticket query without login; read only, no order submitted"
+        }
+      },
+      "seats": [
+        {
+          "type": "商务座",
+          "remaining": 5,
+          "shown": "5",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "一等座",
+          "remaining": 14,
+          "shown": "14",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "无座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "G751-VNP-AOH-20261112",
+      "train_no": "G751",
+      "origin": "北京南",
+      "destination": "上海虹桥",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T14:56:00+08:00",
+      "arrival_at": "2026-11-12T20:33:00+08:00",
+      "availability": "available",
+      "queried_at": "2026-11-05T04:42:53+00:00",
+      "source": {
+        "url": "https://kyfw.12306.cn/otn/leftTicket/queryG",
+        "observed_at": "2026-11-05T04:42:53+00:00",
+        "verified": true,
+        "authorization": {
+          "permission": "public-approved",
+          "reference": "12306 public left-ticket query without login; read only, no order submitted"
+        }
+      },
+      "seats": [
+        {
+          "type": "商务座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "一等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "无座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "G21-VNP-AOH-20261112",
+      "train_no": "G21",
+      "origin": "北京南",
+      "destination": "上海虹桥",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T15:00:00+08:00",
+      "arrival_at": "2026-11-12T19:34:00+08:00",
+      "availability": "available",
+      "queried_at": "2026-11-05T04:42:53+00:00",
+      "source": {
+        "url": "https://kyfw.12306.cn/otn/leftTicket/queryG",
+        "observed_at": "2026-11-05T04:42:53+00:00",
+        "verified": true,
+        "authorization": {
+          "permission": "public-approved",
+          "reference": "12306 public left-ticket query without login; read only, no order submitted"
+        }
+      },
+      "seats": [
+        {
+          "type": "商务座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "一等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "无座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "G801-VNP-AOH-20261112",
+      "train_no": "G801",
+      "origin": "北京南",
+      "destination": "上海虹桥",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T15:07:00+08:00",
+      "arrival_at": "2026-11-12T21:10:00+08:00",
+      "availability": "available",
+      "queried_at": "2026-11-05T04:42:53+00:00",
+      "source": {
+        "url": "https://kyfw.12306.cn/otn/leftTicket/queryG",
+        "observed_at": "2026-11-05T04:42:53+00:00",
+        "verified": true,
+        "authorization": {
+          "permission": "public-approved",
+          "reference": "12306 public left-ticket query without login; read only, no order submitted"
+        }
+      },
+      "seats": [
+        {
+          "type": "商务座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "一等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "无座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "G803-VNP-AOH-20261112",
+      "train_no": "G803",
+      "origin": "北京南",
+      "destination": "上海虹桥",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T15:42:00+08:00",
+      "arrival_at": "2026-11-12T22:19:00+08:00",
+      "availability": "available",
+      "queried_at": "2026-11-05T04:42:53+00:00",
+      "source": {
+        "url": "https://kyfw.12306.cn/otn/leftTicket/queryG",
+        "observed_at": "2026-11-05T04:42:53+00:00",
+        "verified": true,
+        "authorization": {
+          "permission": "public-approved",
+          "reference": "12306 public left-ticket query without login; read only, no order submitted"
+        }
+      },
+      "seats": [
+        {
+          "type": "商务座",
+          "remaining": 2,
+          "shown": "2",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "一等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "无座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "G13-VNP-AOH-20261112",
+      "train_no": "G13",
+      "origin": "北京南",
+      "destination": "上海虹桥",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T16:00:00+08:00",
+      "arrival_at": "2026-11-12T20:28:00+08:00",
+      "availability": "available",
+      "queried_at": "2026-11-05T04:42:53+00:00",
+      "source": {
+        "url": "https://kyfw.12306.cn/otn/leftTicket/queryG",
+        "observed_at": "2026-11-05T04:42:53+00:00",
+        "verified": true,
+        "authorization": {
+          "permission": "public-approved",
+          "reference": "12306 public left-ticket query without login; read only, no order submitted"
+        }
+      },
+      "seats": [
+        {
+          "type": "商务座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "一等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "无座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "G805-VNP-AOH-20261112",
+      "train_no": "G805",
+      "origin": "北京南",
+      "destination": "上海虹桥",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T16:30:00+08:00",
+      "arrival_at": "2026-11-12T23:11:00+08:00",
+      "availability": "available",
+      "queried_at": "2026-11-05T04:42:53+00:00",
+      "source": {
+        "url": "https://kyfw.12306.cn/otn/leftTicket/queryG",
+        "observed_at": "2026-11-05T04:42:53+00:00",
+        "verified": true,
+        "authorization": {
+          "permission": "public-approved",
+          "reference": "12306 public left-ticket query without login; read only, no order submitted"
+        }
+      },
+      "seats": [
+        {
+          "type": "商务座",
+          "remaining": 5,
+          "shown": "5",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "一等座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "无座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "G25-VNP-AOH-20261112",
+      "train_no": "G25",
+      "origin": "北京南",
+      "destination": "上海虹桥",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T17:00:00+08:00",
+      "arrival_at": "2026-11-12T21:18:00+08:00",
+      "availability": "available",
+      "queried_at": "2026-11-05T04:42:53+00:00",
+      "source": {
+        "url": "https://kyfw.12306.cn/otn/leftTicket/queryG",
+        "observed_at": "2026-11-05T04:42:53+00:00",
+        "verified": true,
+        "authorization": {
+          "permission": "public-approved",
+          "reference": "12306 public left-ticket query without login; read only, no order submitted"
+        }
+      },
+      "seats": [
+        {
+          "type": "商务座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "一等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "无座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "G27-VNP-AOH-20261112",
+      "train_no": "G27",
+      "origin": "北京南",
+      "destination": "上海虹桥",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T17:04:00+08:00",
+      "arrival_at": "2026-11-12T21:36:00+08:00",
+      "availability": "available",
+      "queried_at": "2026-11-05T04:42:53+00:00",
+      "source": {
+        "url": "https://kyfw.12306.cn/otn/leftTicket/queryG",
+        "observed_at": "2026-11-05T04:42:53+00:00",
+        "verified": true,
+        "authorization": {
+          "permission": "public-approved",
+          "reference": "12306 public left-ticket query without login; read only, no order submitted"
+        }
+      },
+      "seats": [
+        {
+          "type": "商务座",
+          "remaining": 3,
+          "shown": "3",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "一等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "无座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "G807-VNP-AOH-20261112",
+      "train_no": "G807",
+      "origin": "北京南",
+      "destination": "上海虹桥",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T17:19:00+08:00",
+      "arrival_at": "2026-11-12T23:25:00+08:00",
+      "availability": "available",
+      "queried_at": "2026-11-05T04:42:53+00:00",
+      "source": {
+        "url": "https://kyfw.12306.cn/otn/leftTicket/queryG",
+        "observed_at": "2026-11-05T04:42:53+00:00",
+        "verified": true,
+        "authorization": {
+          "permission": "public-approved",
+          "reference": "12306 public left-ticket query without login; read only, no order submitted"
+        }
+      },
+      "seats": [
+        {
+          "type": "商务座",
+          "remaining": 4,
+          "shown": "4",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "一等座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "无座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "G809-VNP-AOH-20261112",
+      "train_no": "G809",
+      "origin": "北京南",
+      "destination": "上海虹桥",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T17:31:00+08:00",
+      "arrival_at": "2026-11-12T23:46:00+08:00",
+      "availability": "available",
+      "queried_at": "2026-11-05T04:42:53+00:00",
+      "source": {
+        "url": "https://kyfw.12306.cn/otn/leftTicket/queryG",
+        "observed_at": "2026-11-05T04:42:53+00:00",
+        "verified": true,
+        "authorization": {
+          "permission": "public-approved",
+          "reference": "12306 public left-ticket query without login; read only, no order submitted"
+        }
+      },
+      "seats": [
+        {
+          "type": "商务座",
+          "remaining": 2,
+          "shown": "2",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "一等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "无座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "G29-VNP-SHH-20261112",
+      "train_no": "G29",
+      "origin": "北京南",
+      "destination": "上海",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T18:00:00+08:00",
+      "arrival_at": "2026-11-12T22:43:00+08:00",
+      "availability": "available",
+      "queried_at": "2026-11-05T04:42:53+00:00",
+      "source": {
+        "url": "https://kyfw.12306.cn/otn/leftTicket/queryG",
+        "observed_at": "2026-11-05T04:42:53+00:00",
+        "verified": true,
+        "authorization": {
+          "permission": "public-approved",
+          "reference": "12306 public left-ticket query without login; read only, no order submitted"
+        }
+      },
+      "seats": [
+        {
+          "type": "商务座",
+          "remaining": 2,
+          "shown": "2",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "一等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "无座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "G31-VNP-AOH-20261112",
+      "train_no": "G31",
+      "origin": "北京南",
+      "destination": "上海虹桥",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T18:04:00+08:00",
+      "arrival_at": "2026-11-12T22:58:00+08:00",
+      "availability": "available",
+      "queried_at": "2026-11-05T04:42:53+00:00",
+      "source": {
+        "url": "https://kyfw.12306.cn/otn/leftTicket/queryG",
+        "observed_at": "2026-11-05T04:42:53+00:00",
+        "verified": true,
+        "authorization": {
+          "permission": "public-approved",
+          "reference": "12306 public left-ticket query without login; read only, no order submitted"
+        }
+      },
+      "seats": [
+        {
+          "type": "商务座",
+          "remaining": 2,
+          "shown": "2",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "一等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "无座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "G33-VNP-SHH-20261112",
+      "train_no": "G33",
+      "origin": "北京南",
+      "destination": "上海",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T19:00:00+08:00",
+      "arrival_at": "2026-11-12T23:35:00+08:00",
+      "availability": "available",
+      "queried_at": "2026-11-05T04:42:53+00:00",
+      "source": {
+        "url": "https://kyfw.12306.cn/otn/leftTicket/queryG",
+        "observed_at": "2026-11-05T04:42:53+00:00",
+        "verified": true,
+        "authorization": {
+          "permission": "public-approved",
+          "reference": "12306 public left-ticket query without login; read only, no order submitted"
+        }
+      },
+      "seats": [
+        {
+          "type": "商务座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "一等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "无座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "D17-BJP-IMH-20261112",
+      "train_no": "D17",
+      "origin": "北京",
+      "destination": "上海松江",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T19:10:00+08:00",
+      "arrival_at": "2026-11-13T07:31:00+08:00",
+      "availability": "available",
+      "queried_at": "2026-11-05T04:42:53+00:00",
+      "source": {
+        "url": "https://kyfw.12306.cn/otn/leftTicket/queryG",
+        "observed_at": "2026-11-05T04:42:53+00:00",
+        "verified": true,
+        "authorization": {
+          "permission": "public-approved",
+          "reference": "12306 public left-ticket query without login; read only, no order submitted"
+        }
+      },
+      "seats": [
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "软卧",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "硬卧",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "无座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "Z281-FTP-IMH-20261112",
+      "train_no": "Z281",
+      "origin": "北京丰台",
+      "destination": "上海松江",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T19:10:00+08:00",
+      "arrival_at": "2026-11-13T08:44:00+08:00",
+      "availability": "unknown",
+      "queried_at": "2026-11-05T04:42:53+00:00",
+      "source": {
+        "url": "https://kyfw.12306.cn/otn/leftTicket/queryG",
+        "observed_at": "2026-11-05T04:42:53+00:00",
+        "verified": true,
+        "authorization": {
+          "permission": "public-approved",
+          "reference": "12306 public left-ticket query without login; read only, no order submitted"
+        }
+      },
+      "seats": [
+        {
+          "type": "软卧",
+          "remaining": 0,
+          "shown": "无",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "硬卧",
+          "remaining": 0,
+          "shown": "无",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "硬座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "无座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "D7-BJP-SHH-20261112",
+      "train_no": "D7",
+      "origin": "北京",
+      "destination": "上海",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T19:18:00+08:00",
+      "arrival_at": "2026-11-13T07:25:00+08:00",
+      "availability": "available",
+      "queried_at": "2026-11-05T04:42:53+00:00",
+      "source": {
+        "url": "https://kyfw.12306.cn/otn/leftTicket/queryG",
+        "observed_at": "2026-11-05T04:42:53+00:00",
+        "verified": true,
+        "authorization": {
+          "permission": "public-approved",
+          "reference": "12306 public left-ticket query without login; read only, no order submitted"
+        }
+      },
+      "seats": [
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "软卧",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "硬卧",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "无座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "G35-VNP-AOH-20261112",
+      "train_no": "G35",
+      "origin": "北京南",
+      "destination": "上海虹桥",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T19:24:00+08:00",
+      "arrival_at": "2026-11-12T23:51:00+08:00",
+      "availability": "available",
+      "queried_at": "2026-11-05T04:42:53+00:00",
+      "source": {
+        "url": "https://kyfw.12306.cn/otn/leftTicket/queryG",
+        "observed_at": "2026-11-05T04:42:53+00:00",
+        "verified": true,
+        "authorization": {
+          "permission": "public-approved",
+          "reference": "12306 public left-ticket query without login; read only, no order submitted"
+        }
+      },
+      "seats": [
+        {
+          "type": "商务座",
+          "remaining": 10,
+          "shown": "10",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "一等座",
+          "remaining": 6,
+          "shown": "6",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "无座",
+          "remaining": 0,
+          "shown": "无",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "D9-VNP-SNH-20261112",
+      "train_no": "D9",
+      "origin": "北京南",
+      "destination": "上海南",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T19:36:00+08:00",
+      "arrival_at": "2026-11-13T08:00:00+08:00",
+      "availability": "available",
+      "queried_at": "2026-11-05T04:42:53+00:00",
+      "source": {
+        "url": "https://kyfw.12306.cn/otn/leftTicket/queryG",
+        "observed_at": "2026-11-05T04:42:53+00:00",
+        "verified": true,
+        "authorization": {
+          "permission": "public-approved",
+          "reference": "12306 public left-ticket query without login; read only, no order submitted"
+        }
+      },
+      "seats": [
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "软卧",
+          "remaining": 20,
+          "shown": "20",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "硬卧",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "T109-BJP-SHH-20261112",
+      "train_no": "T109",
+      "origin": "北京",
+      "destination": "上海",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T20:04:00+08:00",
+      "arrival_at": "2026-11-13T11:02:00+08:00",
+      "availability": "unknown",
+      "queried_at": "2026-11-05T04:42:53+00:00",
+      "source": {
+        "url": "https://kyfw.12306.cn/otn/leftTicket/queryG",
+        "observed_at": "2026-11-05T04:42:53+00:00",
+        "verified": true,
+        "authorization": {
+          "permission": "public-approved",
+          "reference": "12306 public left-ticket query without login; read only, no order submitted"
+        }
+      },
+      "seats": [
+        {
+          "type": "软卧",
+          "remaining": 6,
+          "shown": "6",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "硬卧",
+          "remaining": 0,
+          "shown": "无",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "硬座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "无座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "D5-BJP-SHH-20261112",
+      "train_no": "D5",
+      "origin": "北京",
+      "destination": "上海",
+      "travel_date": "2026-11-12",
+      "departure_at": "2026-11-12T21:21:00+08:00",
+      "arrival_at": "2026-11-13T09:27:00+08:00",
+      "availability": "available",
+      "queried_at": "2026-11-05T04:42:53+00:00",
+      "source": {
+        "url": "https://kyfw.12306.cn/otn/leftTicket/queryG",
+        "observed_at": "2026-11-05T04:42:53+00:00",
+        "verified": true,
+        "authorization": {
+          "permission": "public-approved",
+          "reference": "12306 public left-ticket query without login; read only, no order submitted"
+        }
+      },
+      "seats": [
+        {
+          "type": "二等座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "软卧",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "硬卧",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        },
+        {
+          "type": "无座",
+          "remaining": null,
+          "shown": "有",
+          "fare": {
+            "amount": null,
+            "currency": null
+          }
+        }
+      ]
+    }
+  ],
+  "raw": {
+    "file": "raw.json",
+    "sha256": "b318bd62505e81a43093cb9bbee6f9fb69b92a195e92cac589df331fc7c8089d"
+  }
+}

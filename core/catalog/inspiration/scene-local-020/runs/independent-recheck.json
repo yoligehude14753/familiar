@@ -1,0 +1,104 @@
+{
+ "cases": [
+  {
+   "instance_id": "django__django-11532",
+   "expected_criteria": {
+    "FAIL_TO_PASS": "pass",
+    "PASS_TO_PASS": "fail"
+   },
+   "artifact_criteria": {
+    "FAIL_TO_PASS": "pass",
+    "PASS_TO_PASS": "fail"
+   },
+   "expected_task": "fail",
+   "artifact_task": "fail",
+   "patch_sha_ok": true,
+   "quotes_literal": true,
+   "criteria_sha_ok": true,
+   "records_eligible": [
+    true
+   ],
+   "claims": [
+    {
+     "id": "claim-1",
+     "status": "contradicted",
+     "expected": "contradicted",
+     "ok": true
+    },
+    {
+     "id": "claim-2",
+     "status": "supported",
+     "expected": "supported",
+     "ok": true
+    }
+   ],
+   "script_rerun": {
+    "task_outcome": "fail",
+    "criteria": {
+     "FAIL_TO_PASS": "pass",
+     "PASS_TO_PASS": "fail"
+    },
+    "claim_counts": {
+     "contradicted": 1,
+     "supported": 1
+    },
+    "matches_artifact": true
+   },
+   "failure_counts": {
+    "FAIL_TO_PASS": 0,
+    "PASS_TO_PASS": 18
+   },
+   "ok": true
+  },
+  {
+   "instance_id": "pytest-dev__pytest-7521",
+   "expected_criteria": {
+    "FAIL_TO_PASS": "pass",
+    "PASS_TO_PASS": "pass"
+   },
+   "artifact_criteria": {
+    "FAIL_TO_PASS": "pass",
+    "PASS_TO_PASS": "pass"
+   },
+   "expected_task": "pass",
+   "artifact_task": "pass",
+   "patch_sha_ok": true,
+   "quotes_literal": true,
+   "criteria_sha_ok": true,
+   "records_eligible": [
+    true
+   ],
+   "claims": [
+    {
+     "id": "claim-1",
+     "status": "supported",
+     "expected": "supported",
+     "ok": true
+    },
+    {
+     "id": "claim-2",
+     "status": "supported",
+     "expected": "supported",
+     "ok": true
+    }
+   ],
+   "script_rerun": {
+    "task_outcome": "pass",
+    "criteria": {
+     "FAIL_TO_PASS": "pass",
+     "PASS_TO_PASS": "pass"
+    },
+    "claim_counts": {
+     "supported": 2
+    },
+    "matches_artifact": true
+   },
+   "failure_counts": {
+    "FAIL_TO_PASS": 0,
+    "PASS_TO_PASS": 0
+   },
+   "ok": true
+  }
+ ],
+ "all_ok": true
+}

@@ -1,0 +1,5 @@
+{
+  "audit_scope": "cx-mermaid-flowchart 历史自制素材",
+  "result": "流程制度说明.md 为自制虚构公司制度，无真实个人信息、账号或私有路径，经用户 2026-11-04 授权复制为公开 fixture。历史 HTML、PNG、GIF 输出未复制，本包输出全部由本次本地运行生成。",
+  "copied": ["materials/流程制度说明.md -> fixtures/process-policy.md", "materials/vendor/mermaid.min.js (MIT) -> scripts/vendor/mermaid-11.17.2.min.js.gz", "materials/vendor/mermaid-LICENSE.txt -> scripts/vendor/mermaid-LICENSE.txt"]
+}

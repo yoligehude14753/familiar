@@ -1,0 +1,17 @@
+id: imap_mail
+title: 邮箱
+title_en: Email
+summary: 让 Familiar 读写你的邮箱：找邮件、看正文和附件列表、整理归档、存草稿；发信、回复、转发前都会先让你确认。
+summary_en: "Lets Familiar work with your mailbox: find and read messages, file them, save drafts. It asks you before it sends, replies or forwards anything."
+icon: mail
+order: 10
+config_keys: [host, username, password_file]
+description: 用户邮箱（IMAP 读、SMTP 发）：列文件夹、搜邮件、读单封、移动、标记、存草稿；发信、回复、转发要用户在审批卡上确认。用 mail 工具。
+aliases: [邮件, 邮箱, email, mail, imap, smtp, inbox, 收件箱, 发邮件, 回邮件]
+read_commands: [status, folders, search, read]
+include_in_prompt: true
+require_auth: true
+builtin: true
+module: accounts
+setup: 在运行 Familiar 的那台电脑上打开 {config_path}，在 [imap_mail] 一节填好邮件服务器、账号和密码文件（密码写进单独的文件，权限 600），保存后这里会显示已连接。
+setup_en: On the computer running Familiar, open {config_path} and fill in the [imap_mail] section (mail server, username and password file; keep the password in its own file with mode 600). Once saved, this page shows it as connected.

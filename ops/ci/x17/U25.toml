@@ -1,0 +1,58 @@
+# U25 入口外壳 → pam/entry/（X17）。键 = 旧模块（相对 pam），值 = 新模块。
+# app、cli*、core_env、comm、session_tools、mcp_tools、misc_tools 留在顶层（见 core/UNITS.toml 的 [top_level]）。
+# 下面最后三行（X40 的 app_wiring，X39 的 lifecycle、base_services）在 X39/X40 合入前不存在，引擎报「旧新位置都不存在」并跳过；合入后重跑就会搬。
+# 归属单元以 UNITS.toml 为准（lifecycle 在 U01 base/，base_services 在 U12 datalife/，app_wiring 在 U25 entry/），这里文件名只是承载。
+[map]
+approvals_rpc = "entry.approvals_rpc"
+artifacts_rpc = "entry.artifacts_rpc"
+auth_http = "entry.auth_http"
+chat_rpc = "entry.chat_rpc"
+entry_parts = "entry.entry_parts"
+feed_rpc = "entry.feed_rpc"
+files_http = "entry.files_http"
+gateway = "entry.gateway"
+gateway_bulk = "entry.gateway_bulk"
+gateway_conn = "entry.gateway_conn"
+gateway_edge = "entry.gateway_edge"
+goals_rpc = "entry.goals_rpc"
+http_common = "entry.http_common"
+ideas_rpc = "entry.ideas_rpc"
+ingest_http = "entry.ingest_http"
+layer_wiring = "entry.layer_wiring"
+modules_rpc = "entry.modules_rpc"
+muse_rpc = "entry.muse_rpc"
+network_rpc = "entry.network_rpc"
+nodes_rpc = "entry.nodes_rpc"
+release_http = "entry.release_http"
+rpc = "entry.rpc"
+runs_rpc = "entry.runs_rpc"
+runtime_rpc = "entry.runtime_rpc"
+status_rpc = "entry.status_rpc"
+tasks_rpc = "entry.tasks_rpc"
+tool_assembly = "entry.tool_assembly"
+app_wiring = "entry.app_wiring"
+lifecycle = "base.lifecycle"
+base_services = "datalife.base_services"
+
+# rpc.py 搬进 entry/ 后 __package__ 从 "pam" 变成 "pam.entry"，DOMAINS 里的名字是相对 pam 的，所以固定写 pam.（引擎认不出 f-string 里的 __package__）。
+# file 写搬完以后的路径：搬的那一轮 rpc.py 还在旧位置，补丁不命中；rewrite_imports.py 的「引擎收敛」第二轮在新位置命中。
+[[patch]]
+file = "core/src/pam/entry/rpc.py"
+old = 'importlib.import_module(f"{__package__}.{name}")'
+new = 'importlib.import_module(f"pam.{name}")'
+
+# 下面是测试里引擎认不出的写法（比较 __module__ 的字面值、按模块名比较的断言）。
+[[patch]]
+file = "core/tests/test_connectors_unwrapped.py"
+old = '.__module__ == "pam.approvals_rpc"'
+new = '.__module__ == "pam.entry.approvals_rpc"'
+
+[[patch]]
+file = "core/tests/test_connectors_unwrapped.py"
+old = '.__module__ == "pam.muse_rpc", name'
+new = '.__module__ == "pam.entry.muse_rpc", name'
+
+[[patch]]
+file = "core/tests/test_rpc_base.py"
+old = '(node.level >= 1 and node.module == "rpc") or (node.level == 0 and node.module == "pam.rpc")'
+new = '(node.level >= 1 and node.module in ("rpc", "entry.rpc")) or (node.level == 0 and node.module == "pam.entry.rpc")'

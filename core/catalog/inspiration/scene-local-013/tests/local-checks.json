@@ -1,0 +1,40 @@
+{
+  "schema": "scene-local-013.local-checks.v1",
+  "checked_at": "2026-11-04",
+  "local_test_command": "python3 -m unittest discover -s \"~/Documents/personal-ai-muse/.claude/worktrees/goofy-jennings-1e4937/core/catalog/inspiration/scene-local-013/tests\" -t \"~/Documents/personal-ai-muse/.claude/worktrees/goofy-jennings-1e4937/core/catalog/inspiration/scene-local-013\" -v",
+  "local_tests": {
+    "passed": 11,
+    "failed": 0,
+    "coverage_boundaries": [
+      "successful tool call with mismatching final state",
+      "final state match with failed independent check",
+      "Agent self-report kept separate",
+      "missing/unauthorized runs and denominators",
+      "disallowed tool and prohibited effect",
+      "hash mismatch and path traversal evidence",
+      "duplicate run identifier",
+      "missing run metadata remains explicit",
+      "parameterized CLI report output"
+    ]
+  },
+  "cli_smoke": {
+    "result": "passed",
+    "input_kind": "temporary generated algorithm-boundary record",
+    "formal_fixture": false,
+    "temporary_report": "not retained",
+    "familiar_run_id": null,
+    "publish_state": "blocked"
+  },
+  "core_skill_validation": {
+    "result": "passed",
+    "problems": []
+  },
+  "syntax_check": {
+    "command": "python3 -I -m py_compile scripts/evaluate_agent_runs.py",
+    "result": "passed"
+  },
+  "limitations": [
+    "These checks validate local evaluator logic only, not Agent long-task completion.",
+    "No public fixture, real Agent run, Familiar runner integration, Familiar run_id, or GIF was produced."
+  ]
+}

@@ -1,0 +1,27 @@
+{
+  "handoff_index": [
+    {
+      "issue_id": "PV32-TB-001",
+      "test_case_id": "tc-testbug-001",
+      "evidence_ref": "tc-testbug-001.vcd#sha256=936a35c4748c93c4258a9a4c1ffe50bbccaf25eac76c1cd53977879bd49c56ef",
+      "root_cause_status": "evidence_backed",
+      "root_cause_evidence_ref": "regression-report.json#tc-testbug-001 (only difference to tc-golden is -DPICORV32_TESTBUG_001, suspect fixtures/picorv32.v:1339-1340)",
+      "report_id": "picorv32-testbench_ez-regression",
+      "report_revision": "picorv32@ef203c2b0a3f",
+      "receipt_status": "not_sent"
+    },
+    {
+      "issue_id": "PV32-TB-002",
+      "test_case_id": "tc-testbug-002",
+      "evidence_ref": "tc-testbug-002.vcd#sha256=ee80c9dc827f82555ee5ff8c8a07bad082d7a17d86e0f262eb71e838c0a4d5da",
+      "root_cause_status": "evidence_backed",
+      "root_cause_evidence_ref": "regression-report.json#tc-testbug-002 (only difference to tc-golden is -DPICORV32_TESTBUG_002, suspect fixtures/picorv32.v:1341-1342)",
+      "report_id": "picorv32-testbench_ez-regression",
+      "report_revision": "picorv32@ef203c2b0a3f",
+      "receipt_status": "not_sent"
+    }
+  ],
+  "status": "local_draft",
+  "tracker_written": false,
+  "warning": "References and IDs are caller supplied. No report or tracker was contacted."
+}

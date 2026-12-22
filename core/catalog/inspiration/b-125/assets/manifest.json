@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "assets": [
+    {
+      "source": "b2-home-troubleshoot/materials/panel-e21.png",
+      "kind": "image_input",
+      "permission": "unknown",
+      "provenance_note": "Source provenance says self-created with Noto Sans CJK and public candidate; per-material prerequisite record does not confirm redistribution permission.",
+      "transformations": [],
+      "included": false,
+      "public_status": "blocked"
+    },
+    {
+      "source": "b2-home-troubleshoot/materials/manual-troubleshooting.pdf",
+      "kind": "manual_input",
+      "permission": "unknown",
+      "provenance_note": "Content is described as self-written; embedded macOS STHeiti redistribution rights were not verified.",
+      "transformations": [],
+      "included": false,
+      "public_status": "blocked"
+    },
+    {
+      "source": "b2-home-troubleshoot/materials/situation.md",
+      "kind": "scenario_input",
+      "permission": "unknown",
+      "provenance_note": "Source provenance describes it as self-created and public candidate; per-material prerequisite record does not confirm redistribution permission.",
+      "transformations": [],
+      "included": false,
+      "public_status": "blocked"
+    },
+    {
+      "source": "b2-home-troubleshoot/preview/demo.gif",
+      "kind": "historical_preview",
+      "permission": "unknown",
+      "provenance_note": "Historical GIF was not established as a continuous run recording and does not prove current-version behavior.",
+      "transformations": [],
+      "included": false,
+      "public_status": "blocked"
+    }
+  ]
+}

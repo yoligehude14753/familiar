@@ -1,0 +1,40 @@
+{
+  "fixtures/media/*": {
+    "source": "pam-wt-inspiration/inspiration/catalog/demos/cx-video-rough-cut/generalize/input（自制：Pillow 逐帧绘制、numpy 合成环境声与 BGM、macOS say 合成 c4 与 c6 人声，ffmpeg 编码；拾间咖啡、阿宁、小周、王姐均为虚构），只改了文件名",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)",
+    "renames": {
+      "c1_开门.mp4": "c1.mp4",
+      "c3_排队.mp4": "c3.mp4",
+      "c4_阿宁.mp4": "c4.mp4",
+      "c6_老顾客.mp4": "c6.mp4",
+      "c7_蛋糕.mp4": "c7.mp4",
+      "c8_夜景.mp4": "c8.mp4",
+      "IMG_2041.MOV": "img2041.mov",
+      "IMG_2057.MOV": "img2057.mov",
+      "bgm_25s.m4a": "bgm.m4a"
+    },
+    "sha256": {
+      "fixtures/media/bgm.m4a": "ecfae654eb4290c6fc1d2916e9185f343ad83d827e2fa40cb5d4ce581ad6a8da",
+      "fixtures/media/c1.mp4": "f0b626c592faa8e46322de680b1072c94b5cd94eaef21e34792c1df4c61ba97b",
+      "fixtures/media/c3.mp4": "873ea1c659b3413e79b104b5920741d549f63273022bb00bb8a974d5aee6eb47",
+      "fixtures/media/c4.mp4": "344c8394142ddd9745e1a2e4db81aebc5c555f10af4f1e71046ed4f475f87d2d",
+      "fixtures/media/c6.mp4": "f4315633130559e4e2165425a254ab83e982a8f077fa933a63b5297189e1f0e6",
+      "fixtures/media/c7.mp4": "dfd0ec011b4913d4756a8d4ad8512cca1b970489b69979de3ce77148cca89f0f",
+      "fixtures/media/c8.mp4": "afd7228126f7f76f695b16f6dc9f593f080eca9e97c15ea2101568698090af2f",
+      "fixtures/media/img2041.mov": "63a72a80c929364b61b6e16555a59b3906b5b530708f5db5978aaa93394cf33f",
+      "fixtures/media/img2057.mov": "db6fc78fd1e3ed322e43e008bac1f4abd5a913ea16e0a53c07c6ac32092e83ea"
+    }
+  },
+  "fixtures/request.txt": {
+    "source": "pam-wt-inspiration/inspiration/catalog/demos/cx-video-rough-cut/generalize/input/需求_微信语音转文字.txt（虚构需求）",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)"
+  },
+  "fixtures/edit-plan.json": {
+    "source": "依据 request.txt 与历史审片记录 cx-video-rough-cut/generalize/output/cut-list.csv 的选段决定整理",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)"
+  },
+  "fixtures/expected.json": {
+    "source": "本包按 edit-plan 与 ffprobe、silencedetect 结果手算",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)"
+  }
+}

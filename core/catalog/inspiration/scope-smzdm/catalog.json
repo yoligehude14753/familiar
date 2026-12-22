@@ -1,0 +1,150 @@
+{
+  "id": "scope-smzdm",
+  "name": "值得买比价助手",
+  "package_state": "published",
+  "schema_version": 1,
+  "fixture": {
+    "id": "scope-smzdm-airpods-pro-3",
+    "version": "1",
+    "prompt": "附件 compare-brief.md 是一份比价需求。请按值得买比价助手技能完成一次真实读取和比价，所有文件写进 outputs/ 目录：先按需求写 outputs/request.json（schema_version 1，product、part_number MFHP4CH/A、official_url、keyword、must_include、exclude、max_age_days 7、max_posts 6），用技能自带的 scripts/deals.py 依次运行 fetch（--out outputs/evidence.json --raw-out outputs/raw.json）和 compare（--out outputs/comparison.json）。最后写 outputs/report.md：先写官网零件号、当前价和读取时间，再按实付价从低到高逐篇列出 article_id、商城、发帖时间、活动售价、实付价、比官网低多少和几成、要满足的条件、原帖链接，然后分别写最低实付那篇和不带附加条件的最低那篇，提醒爆料价是历史价、条件需买家自己满足、下单前要核对，结尾写明没有下单。用 artifact.publish 登记 outputs/request.json、evidence.json、raw.json、comparison.json（标题含「值得买」），用 artifact.create 产出 kind=markdown 的「值得买比价」。不要登录、不要领券、不要加购物车、不要下单。",
+    "files": [
+      {
+        "path": "fixtures/compare-brief.md",
+        "prerequisite_id": "brief",
+        "source": "本包自写的示例比价需求",
+        "license": "MIT（本仓库示例数据）",
+        "public": true
+      }
+    ],
+    "expected": [
+      "request.json 为 MFHP4CH/A、Apple Store 中国大陆 AirPods Pro 3 页面、标题必含 AirPods Pro 3、排除华强北二手官翻、7 天 6 篇",
+      "evidence.json 的官网价等于 raw.json 里官网页 currentPrice.raw_amount，爆料正好是过滤后最新的 6 篇以内，其余逐条写跳过原因",
+      "comparison.json 每篇的实付价和差价与 raw.json 里爆料原文一致，带券、国补、会员、返现或凑单的都列了条件",
+      "report.md 写官网价与读取时间，按实付价升序列全部有价爆料，指出最低实付和无条件最低两篇，提醒历史价与条件，写明没有下单"
+    ],
+    "acceptance": "scripts/accept.py 独立解析 raw.json 里的原始响应，重算官网价、爆料过滤结果、每篇实付价、差价和条件，核对最低项与无条件最低项，检查报告的顺序、差价、时间、提醒和停在下单前的说明，确认没有调用登录、购物车或下单接口。",
+    "restrictions": [
+      "只读公开页面，不登录",
+      "不领券、不加购物车、不下单、不付款",
+      "优惠条件只列出，不当作已满足",
+      "不绕过验证码或安全检查"
+    ],
+    "estimated_seconds": 360,
+    "cost_note": "公开页面读取不收费；Familiar agent 的模型调用按所配模型计费，估算值来自同类单轮脚本任务，实际以运行记录为准。"
+  },
+  "media": {
+    "gif": "media/demo.gif",
+    "poster": "media/poster.png",
+    "source_video": "media/demo.mp4",
+    "icon": "media/icon.gif",
+    "run_id": "insrun_d4a453bb0001",
+    "recorded_at": "2026-11-06T04:34:20+00:00",
+    "recording_kind": "actual_run",
+    "public": true
+  },
+  "evidence": {
+    "run_id": "insrun_d4a453bb0001",
+    "verified": true,
+    "license_verified": true,
+    "acceptance_result": "独立核对通过（模型 qwen3.8-flash-next-gyro-gyro-s，经本会话自起隧道 127.0.0.1:18902）。只读值得买公开接口与爆料页和 Apple Store 中国大陆官网，已停在下单之前。\nPASS all five outputs exist | []\nPASS part number MFHP4CH/A | MFHP4CH/A\nPASS official page is Apple Store CN AirPods Pro 3\nPASS titles must contain AirPods Pro 3\nPASS excludes 华强北, 二手, 官翻 | ['华强北', '二手', '官翻']\nPASS last 7 days, at most 6 posts\nPASS evidence bound to the exact request bytes\nPASS evidence.raw.sha256 matches raw.json\nPASS only SMZDM and Apple Store CN were read | {'www.smzdm.com', 'api.smzdm.com', 'www.apple.com.cn'}\nPASS no login, cart, checkout or order endpoint was called\nPASS exactly one Apple Store page read | 1\nPASS official price equals the raw page currentPrice | ('1899.00', '1899.00')\nPASS official price currency is CNY\nPASS one SMZDM list query with the requested keyword\nPASS posts are exactly the filtered newest ones | ['185508336', '185503697', '185476250', '185469027', '184718761', '185406315']\nPASS every list row is either read or skipped with a reason\nPASS at least four deal pages were actually read | 6\nPASS paid prices and differences match the raw deal pages | []\nPASS every post with coupons, subsidies, membership, cashback or bundling lists conditions | []\nPASS at least one post has a paid price\nPASS lowest paid post identified | 185469027\nPASS lowest unconditional post identified | 185476250\nPASS report shows official price 1899 and the part number\nPASS report shows the read time\nPASS report lists every priced post in ascending paid order | ['185469027', '185476250', '185406315', '184718761', '185508336', '185503697']\nPASS report shows how much the lowest post saves | 877.00\nPASS report warns prices are historical and conditional\nPASS report states it stopped before ordering\nPASS report never claims a purchase\nSUMMARY 29/29 passed"
+  },
+  "entry": {
+    "id": "scope-smzdm",
+    "version": "1.0.0",
+    "name": "值得买比价助手",
+    "summary": "把值得买近期爆料的实付价和品牌官网同零件号当前价并列，算出差价并标出优惠条件。",
+    "market_category": "生活健康",
+    "tags": [
+      "值得买",
+      "比价",
+      "SKU"
+    ],
+    "icon": "tags",
+    "skill_ref": "smzdm_price_comparison",
+    "source": [
+      {
+        "url": "https://api.smzdm.com/v1/list",
+        "license": "公开页面只读查询，产物只引用价格、时间与链接"
+      },
+      {
+        "url": "https://www.apple.com.cn/shop/buy-airpods/airpods-pro-3",
+        "license": "公开页面只读查询，产物只引用价格、时间与链接"
+      }
+    ],
+    "publish_state": "published",
+    "one_job": "把值得买近期爆料的实付价与品牌官网同零件号当前价比较",
+    "inputs": [
+      "商品名与品牌官网零件号",
+      "官网商品页链接",
+      "值得买搜索词、必含词和排除词",
+      "只看最近几天、最多读几篇"
+    ],
+    "outputs": [
+      "官网当前价与读取时间",
+      "每篇爆料的活动售价、实付价、差价和优惠条件",
+      "最低实付和无附加条件最低两项结论",
+      "逐字保存的原始响应"
+    ],
+    "workflow": [
+      "确认商品与零件号",
+      "读取官网当前价",
+      "读取值得买近期爆料并过滤",
+      "逐篇取实付价和条件",
+      "按实付价排序写比价说明，停在下单之前"
+    ],
+    "not_promised": [
+      "不保证爆料价仍有效",
+      "不把优惠券、国补、会员价当作人人可得",
+      "不读取需要登录的京东、天猫当前价",
+      "不领券、不加购、不下单、不付款",
+      "不绕过验证码或安全检查"
+    ]
+  },
+  "prerequisites": [
+    {
+      "id": "python",
+      "type": "runtime",
+      "required": true,
+      "description": "Python 3.10+ 标准库，运行读取与比价脚本",
+      "command": "python3",
+      "setup": "配置 Python 运行环境"
+    },
+    {
+      "id": "brief",
+      "type": "material",
+      "required": true,
+      "description": "比价需求：商品名、官网零件号与商品页、搜索词、必含词、排除词和时间范围",
+      "accepts": [
+        ".md",
+        ".txt",
+        ".json"
+      ],
+      "setup": "写一段比价需求，示例用 fixtures/compare-brief.md"
+    },
+    {
+      "id": "network",
+      "type": "connection",
+      "required": false,
+      "description": "能访问 api.smzdm.com、www.smzdm.com 和品牌官网；读不到时脚本以退出码 2 停止并说明",
+      "setup": "确认本机能打开值得买和官网页面，出现安全检查时由本人处理"
+    }
+  ],
+  "execution_requirements": {
+    "execution_location": "mac-local",
+    "runtime": [
+      "Python 3.10+ standard library"
+    ],
+    "connections": [
+      "api.smzdm.com and www.smzdm.com public pages",
+      "www.apple.com.cn public product page"
+    ],
+    "network_required": true,
+    "android_access": "not used; no phone operation",
+    "external_dependencies": []
+  },
+  "method_validation": {
+    "status": "live_read_checked",
+    "test_command": "python3 -B -I -m unittest discover -s core/tests -p test_inspiration_scope_smzdm.py -v",
+    "scope": "Unit tests cover the offline evidence rules; scripts/accept.py checks one real Familiar run against verbatim responses."
+  }
+}

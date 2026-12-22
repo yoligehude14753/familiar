@@ -1,0 +1,157 @@
+{
+  "id": "b-066",
+  "name": "租车比价助手",
+  "package_state": "published",
+  "schema_version": 1,
+  "fixture": {
+    "id": "b-066-bjn-48h",
+    "version": "1",
+    "prompt": "附件 trip-brief.md 是一份租车需求。请按租车比价助手技能完成一次真实查询和比价，所有文件写进 outputs/ 目录：先按需求写 outputs/request.json（schema_version 1，place 北京南站，zuche_city_id 1，latitude 39.865246，longitude 116.378517，pickup_time 为今天北京时间往后第 7 天 10:00，return_time 再过两天 10:00，body_types [\"三厢\",\"SUV\"]，min_seats 5，automatic_only true，max_distance_km 5，max_stores 5），用技能自带的 scripts/quotes.py 依次运行 fetch（--out outputs/quotes.json --raw-out outputs/raw.json）和 compare（--out outputs/comparison.json）。最后写 outputs/report.md：先写取还地点、取还时间、租期天数和查询时间，再写最便宜的一款（门店、距离、车型、日均价、租金合计），然后写「每家门店最便宜」逐家列出，再写被排除的数量和原因，接着写租金合计不含基础服务费、车辆整备费和押金并引用神州费用原文，列出一嗨公开的押金、延时还车和车损自付规则并写明一嗨报价要登录未取到，结尾写明没有提交订单。用 artifact.publish 登记 outputs/request.json、quotes.json、raw.json、comparison.json（标题含「租车」），用 artifact.create 产出 kind=markdown 的「租车比价」。不要登录、不要选承租人、不要提交订单、不要付款。",
+    "files": [
+      {
+        "path": "fixtures/trip-brief.md",
+        "prerequisite_id": "trip",
+        "source": "本包自写的示例租车需求，不含个人信息",
+        "license": "MIT（本仓库示例数据）",
+        "public": true
+      }
+    ],
+    "expected": [
+      "request.json 为北京南站、城市 1、查询日+7 天 10:00 取车、48 小时、三厢或 SUV、5 座自动挡、5 公里内 5 家",
+      "quotes.json 由同一次神州公开选车查询产生，raw.json 里只有选车接口一个神州 API 调用，没有登录或下单接口",
+      "comparison.json 的候选车型与按原始响应独立筛选排序的结果完全一致，租金合计为日均价乘以 2 天",
+      "report.md 首写最便宜车型、门店和日均价，逐家列出每家门店最便宜一款，写明不含基础服务费、整备费和押金，引用一嗨规则并说明一嗨报价未取到，写明没有提交订单"
+    ],
+    "acceptance": "scripts/accept.py 独立解析 raw.json 里的神州选车响应，按需求重新筛选排序并核对租金合计和最便宜项，核对神州与一嗨费用规则原文，检查报告的首推、逐店列表、时间、费用缺项说明和停在下单前的说明，确认没有调用登录、下单或支付接口。",
+    "restrictions": [
+      "只读公开页面，不登录",
+      "不选承租人、不提交订单、不付款",
+      "租金合计只作日均价乘天数，不当作订单总价",
+      "不绕过验证码或安全检查"
+    ],
+    "estimated_seconds": 360,
+    "cost_note": "公开页面读取不收费；Familiar agent 的模型调用按所配模型计费，估算值来自同类单轮脚本任务，实际以运行记录为准。"
+  },
+  "media": {
+    "gif": "media/demo.gif",
+    "source_video": "media/demo.mp4",
+    "recorded_at": "2026-11-06T08:22:22.182690+00:00",
+    "recording_kind": "actual_run",
+    "run_id": "insrun_e83173b4146e",
+    "public": true,
+    "poster": "media/poster.png",
+    "icon": "media/icon.gif"
+  },
+  "evidence": {
+    "run_id": "insrun_e83173b4146e",
+    "verified": true,
+    "license_verified": true,
+    "acceptance_result": "独立核对通过（模型 qwen3.8-flash-next-gyro-gyro-s，经本会话自起隧道 127.0.0.1:18902）。神州移动站公开选车接口与费用说明、一嗨帮助中心公开费用规则。\nPASS all five outputs exist | []\nPASS pickup at 北京南站 in Beijing (city 1)\nPASS coordinates are 北京南站\nPASS pickup is query day + 7 at 10:00 | 2026-11-13 10:00\nPASS return is two days later at the same time | 2026-11-15 10:00\nPASS 三厢 or SUV, 5 seats, automatic only\nPASS within 5 km, at most 5 stores\nPASS quotes bound to the exact request bytes\nPASS quotes.raw.sha256 matches raw.json\nPASS only 神州 and 一嗨 public pages were read | {'www.1hai.cn', 'www.zuche.com', 'cars.zuchecdn.com', 'm.zuche.com'}\nPASS the only 神州 API call is the public car list | ['/resource/carrctapi/order/chooseCar/v3']\nPASS no login, order or payment endpoint was called\nPASS the list query used the requested times\nPASS 神州 list returned SUCCESS | SUCCESS\nPASS candidates equal an independent filter and sort of the raw list | (120, 120)\nPASS rent_total is daily price times 2 days\nPASS at least one candidate\nPASS cheapest candidate identified | ('2022雪佛兰科鲁泽', '北京南站服务点')\nPASS 神州 required fees come from its own published text\nPASS 一嗨 rules are quoted verbatim from its help pages\nPASS report leads with the cheapest model, store and daily price | (Decimal('128'), 367.0, '2022雪佛兰科鲁泽', '北京南站服务点')\nPASS report shows its rent total | 256\nPASS report lists the cheapest model of every compared store | ['北京南站服务点', '草桥地铁站服务点', '公益西桥地铁站服务点', '珠市口地铁站自助点', '海户屯地铁站自助点']\nPASS report shows the rental period\nPASS report shows the query time | 16:04\nPASS report says base service fee and deposit are not included\nPASS report says 一嗨 quotes need login and were not fetched\nPASS report states it stopped before ordering\nPASS report never claims a booking\nSUMMARY 29/29 passed"
+  },
+  "entry": {
+    "id": "b-066",
+    "version": "1.0.0",
+    "name": "租车比价助手",
+    "summary": "按取还时间和车型要求查神州租车公开报价，附神州与一嗨费用规则，停在下单之前。",
+    "market_category": "生活健康",
+    "tags": [
+      "租车",
+      "报价"
+    ],
+    "icon": "car",
+    "skill_ref": "rental_quote_comparator",
+    "source": [
+      {
+        "url": "https://m.zuche.com/",
+        "license": "公开页面只读查询，产物只引用价格、门店与规则原文"
+      },
+      {
+        "url": "https://www.zuche.com/",
+        "license": "公开页面只读查询，产物只引用价格、门店与规则原文"
+      },
+      {
+        "url": "https://www.1hai.cn/Help/HelpContent?menuId=26&isLimitRules=False",
+        "license": "公开页面只读查询，产物只引用价格、门店与规则原文"
+      }
+    ],
+    "publish_state": "published",
+    "one_job": "按取还地点、时间和车型要求比较神州租车附近门店的公开报价，并列出两家公开的费用规则",
+    "skill_name": "rental_quote_comparator",
+    "skill": "SKILL.md",
+    "script": "scripts/rental.py",
+    "inputs": [
+      "取车地点与坐标",
+      "取车和还车时间",
+      "车身类型、座位数、是否自动挡",
+      "门店最远距离与最多门店数"
+    ],
+    "outputs": [
+      "最便宜车型与每家门店最便宜车型的日均价和租金合计",
+      "被排除车型及原因",
+      "神州必缴与其他费用原文、一嗨押金与延时还车规则",
+      "逐字保存的原始响应"
+    ],
+    "not_promised": [
+      "不读取需要登录的一嗨、携程报价和神州费用明细",
+      "租金合计不是订单总价",
+      "不选承租人、不提交订单、不付款",
+      "不绕过验证码或安全检查"
+    ],
+    "workflow": [
+      "确认取还地点、时间和车型要求",
+      "读取神州公开选车结果和费用说明",
+      "读取一嗨公开费用规则",
+      "筛选、排序并算出租金合计",
+      "写比价说明，停在下单之前"
+    ]
+  },
+  "prerequisites": [
+    {
+      "id": "python",
+      "type": "runtime",
+      "required": true,
+      "description": "Python 3.10+ 标准库，运行读取与比价脚本",
+      "command": "python3",
+      "setup": "配置 Python 运行环境"
+    },
+    {
+      "id": "trip",
+      "type": "material",
+      "required": true,
+      "description": "租车需求：取车地点与坐标、取还时间、车型要求和门店范围",
+      "accepts": [
+        ".md",
+        ".txt",
+        ".json"
+      ],
+      "setup": "写一段租车需求，示例用 fixtures/trip-brief.md"
+    },
+    {
+      "id": "network",
+      "type": "connection",
+      "required": false,
+      "description": "能访问 m.zuche.com、www.zuche.com、cars.zuchecdn.com 和 www.1hai.cn；读不到时脚本以退出码 2 停止并说明",
+      "setup": "确认本机能打开神州和一嗨页面，出现安全检查时由本人处理"
+    }
+  ],
+  "execution_requirements": {
+    "execution_location": "mac-local",
+    "runtime": [
+      "Python 3.10+ standard library"
+    ],
+    "connections": [
+      "m.zuche.com public car list",
+      "www.zuche.com and cars.zuchecdn.com fee text",
+      "www.1hai.cn help center"
+    ],
+    "network_required": true,
+    "android_access": "not used; no phone operation",
+    "external_dependencies": []
+  },
+  "method_validation": {
+    "status": "live_read_checked",
+    "test_command": "python3 -B -I -m unittest discover -s core/tests -p test_inspiration_b_066.py -v",
+    "scope": "Unit tests cover the HelloRentCar adapter boundaries; scripts/accept.py checks one real Familiar run against verbatim responses."
+  },
+  "blockers": []
+}

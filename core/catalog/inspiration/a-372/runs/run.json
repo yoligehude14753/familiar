@@ -1,0 +1,30 @@
+{
+  "catalog_id": "a-372",
+  "request_id": "a-372-12931538d373",
+  "run_id": "insrun_b704497052a4",
+  "session_id": "ses_6756816021ae",
+  "status": "needs_user",
+  "error": "产物已生成，尚未按 fixture.acceptance 验收",
+  "outputs": [
+    "art_49dc73ac36c4",
+    "art_4904fa4f6b03",
+    "art_dba4186929ae"
+  ],
+  "downloaded": [
+    {
+      "artifact_id": "art_49dc73ac36c4",
+      "path": "~/.pam-kb-demo/runs/a-372/art_49dc73ac36c4-nq-open-val-8-responses.jsonl",
+      "bytes": 421
+    },
+    {
+      "artifact_id": "art_4904fa4f6b03",
+      "path": "~/.pam-kb-demo/runs/a-372/art_4904fa4f6b03-nq-open-val-8-records.json",
+      "bytes": 10069
+    },
+    {
+      "artifact_id": "art_dba4186929ae",
+      "path": "~/.pam-kb-demo/runs/a-372/art_dba4186929ae-nq-open-val-8-report.json",
+      "bytes": 10205
+    }
+  ]
+}

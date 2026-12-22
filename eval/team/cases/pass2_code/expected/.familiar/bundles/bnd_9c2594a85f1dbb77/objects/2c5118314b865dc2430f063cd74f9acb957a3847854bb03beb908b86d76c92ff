@@ -1,0 +1,61 @@
+{
+  "built_at": "2026-12-12T23:50:51+08:00",
+  "checkpoint_id": "ck_0001",
+  "external_actions": [],
+  "id": "ck_0001",
+  "inputs": [
+    {
+      "bytes": 348,
+      "path": "logs/round1_pytest.log",
+      "present": true,
+      "sha": "9f881d12edffbeab07300c5a651e9485947c227145d50f3131b3a3f33503fcbe",
+      "sha256": "9f881d12edffbeab07300c5a651e9485947c227145d50f3131b3a3f33503fcbe"
+    },
+    {
+      "bytes": 739,
+      "path": "logs/round2_pytest.log",
+      "present": true,
+      "sha": "73c4fcc353ff701098408c0e985011fb96855b03ddaa0deee4344b8a8fdca455",
+      "sha256": "73c4fcc353ff701098408c0e985011fb96855b03ddaa0deee4344b8a8fdca455"
+    },
+    {
+      "bytes": 348,
+      "path": "logs/round3_pytest.log",
+      "present": true,
+      "sha": "78f2c8108332ffdcc54636219285d91bff01680da73b1790889955aa6441777d",
+      "sha256": "78f2c8108332ffdcc54636219285d91bff01680da73b1790889955aa6441777d"
+    },
+    {
+      "bytes": 4570,
+      "path": "diff/round2_vs_round3.diff",
+      "present": true,
+      "sha": "22618e3ca5c1c7ae6a6963ad0721e50155d13eb19e6f985ca200da8ccd02dfb4",
+      "sha256": "22618e3ca5c1c7ae6a6963ad0721e50155d13eb19e6f985ca200da8ccd02dfb4"
+    },
+    {
+      "bytes": 1601,
+      "path": "src/normalize.py",
+      "present": true,
+      "sha": "2239a4ee6edc66250c3f12ef15dc31555edfbc3f4d16fe6d6530488d4deeb55b",
+      "sha256": "2239a4ee6edc66250c3f12ef15dc31555edfbc3f4d16fe6d6530488d4deeb55b"
+    },
+    {
+      "bytes": 1644,
+      "path": "tests/test_normalize.py",
+      "present": true,
+      "sha": "9ff1848f815842f6b5524fa8a32abbe2e6686797dfb6aaf5a1ca5744b8562060",
+      "sha256": "9ff1848f815842f6b5524fa8a32abbe2e6686797dfb6aaf5a1ca5744b8562060"
+    }
+  ],
+  "it_id": "it_0001",
+  "model": {
+    "id": "m_default",
+    "profile": "default"
+  },
+  "prompt": "写个时间戳归一模块，把带偏移的 ISO8601 统一成 UTC，先配基础单测",
+  "session_id": "sess_pass2_01",
+  "tools_allowed": [
+    "file.write",
+    "exec.run"
+  ]
+}

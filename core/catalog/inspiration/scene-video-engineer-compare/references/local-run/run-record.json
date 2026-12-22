@@ -1,0 +1,30 @@
+{
+  "command": "python3 -I scripts/run_picorv32_compare.py --out-dir references/local-run",
+  "cwd": "package root",
+  "exit_code": 0,
+  "tools": {
+    "iverilog": "Icarus Verilog version 13.0 (stable) (v13_0)",
+    "python3": "/opt/homebrew/bin/python3"
+  },
+  "ran_at": "2026-11-04",
+  "result": {
+    "loop_cycles": {
+      "small": 33,
+      "regular": 30,
+      "large": 26
+    },
+    "pareto_front_ids": [
+      "small",
+      "regular"
+    ],
+    "infeasible": [
+      "large"
+    ]
+  },
+  "matches_expected": true,
+  "outputs": {
+    "compare-input.json": "ecff08d5911b402cfdedbaab7c2a6e45231ed9a3a564c54f2678ab65f27765d3",
+    "compare-result.json": "604b56724ceb8ac55543167a3914c8971aad8fae5705c5e3b5588c93141b8dfd",
+    "simulation-runs.json": "5e7bfa34f544e123fa2ab7cbb3339b7fdfc9ed678fab535033e19852134e35cb"
+  }
+}

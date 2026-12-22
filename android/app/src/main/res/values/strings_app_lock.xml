@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 应用锁文案（specs/app-lock.md §4），中文照 Muse（settings-re/muse-android.md §7），产品名换成 Familiar。旧通知被拦下的文字用 strings_notify.xml 的 notif_lock_open。 -->
+<resources>
+    <string name="require_biometrics">要求使用生物特征</string>
+    <string name="require_biometrics_desc">你需要使用面容或指纹来打开 Familiar 应用。</string>
+    <string name="lock_section">锁定</string>
+    <string name="auto_lock_now">立即</string>
+    <string name="auto_lock_1m">1 分钟后</string>
+    <string name="auto_lock_5m">5 分钟后</string>
+    <string name="auto_lock_15m">15 分钟后</string>
+    <string name="locked_title">应用已锁定</string>
+    <string name="lock_hint">解锁即可继续使用 Familiar。</string>
+    <string name="lock_no_pin">设置设备 PIN 码、图案或密码，以使用生物特征数据解锁。</string>
+    <string name="lock_unavailable">生物特征数据解锁不可用。请用锁屏密码解锁，或去系统设置重新录入。</string>
+    <string name="app_lock_open_settings">打开设置</string>
+    <string name="unlock">解锁</string>
+    <string name="auth_title_unlock">解锁 Familiar</string>
+    <string name="auth_subtitle">使用你的指纹或面容解锁。</string>
+    <string name="too_many_attempts">尝试次数过多，请稍后再试。</string>
+    <string name="auth_failed">验证没有通过，请再试一次。</string>
+    <string name="app_lock_module_off">「应用锁」功能已关闭，这台手机上不能再打开应用锁。要用的话先到 设置 › 管理 › 功能开关 打开它。</string>
+    <string name="app_lock_module_off_on">「应用锁」功能已关闭：这台手机上已经开着的锁照常生效，别的设备解除不了。在这里关掉后就不能再打开。</string>
+</resources>

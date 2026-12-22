@@ -1,0 +1,3 @@
+// FamiliarControl target 的构建参数（只在操控版用）。各层编出来的东西存在时才接上：
+// ios/FamiliarControl/Link/rust/build_ios.sh 编出 libpoki_launcher.a 后写 build/ios/launcher.xcconfig（链接参数），没编就不链。
+#include? "Link/rust/build/ios/launcher.xcconfig"

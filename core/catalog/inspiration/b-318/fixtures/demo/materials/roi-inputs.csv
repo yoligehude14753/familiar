@@ -1,0 +1,7 @@
+variable,value,unit,status,source,note
+users,42,账号,superseded,discovery-notes.md [00:12:30],访谈口径，已被会后邮件更正
+users,38,账号,confirmed,followup-email.md 第1条,最终采购账号数
+hours_saved_per_user_week,5,小时/人/周,estimate_unverified,discovery-notes.md [00:15:05],运营总监口头估计，未测量
+hours_saved_per_user_week,3.5,小时/人/周,measured,pilot-log 2026-11-04至2026-11-15,试点两周实测均值，买方质量部记录
+hourly_cost,120,元/小时,confirmed,买方财务 2026-11-19 回复,含社保的人力综合成本
+weeks_per_year,48,周/年,assumed,我方假设,扣除假期后的工作周数，需买方确认

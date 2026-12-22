@@ -1,0 +1,319 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- development 级，App 申请不到；电脑上 ops/android_grant_secure.sh 授予一次后，开了无限制模式 Familiar 才自己打开无障碍（SystemGrantPolicy、accessibility/A11yGrant.kt）；默认（正式版行为）不用 -->
+    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" tools:ignore="ProtectedPermissions" />
+    <!-- 语音输入（voice_input）：本机识别听写，音频不出手机 -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- 扫码加入（JoinScan）：实时取景连续认二维码；用户点了扫码入口才申请，不授权也能「粘贴链接」，相机非必需硬件 -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- 读 Wi‑Fi 总开关（配对引导分得清「总开关关着」和「开着没连上」，hands/shell/PhoneSnapshot.kt）；普通权限，不弹框 -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- OTA 一键升级：下载新 APK 后调起系统安装 -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- 节点命令按需申请 -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <uses-permission android:name="android.permission.WRITE_CONTACTS" />
+    <uses-permission android:name="android.permission.WRITE_CALENDAR" />
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+    <uses-permission android:name="android.permission.READ_SMS" />
+    <uses-permission android:name="android.permission.RECEIVE_SMS" />
+    <uses-permission android:name="android.permission.RECEIVE_MMS" />
+    <uses-permission android:name="android.permission.SEND_SMS" />
+    <uses-permission android:name="android.permission.READ_CALL_LOG" />
+    <uses-permission android:name="android.permission.CALL_PHONE" />
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+    <!-- 录音转成文字（node/MediaTextReader.kt）：读系统录音机等存下的录音 -->
+    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.ACCESS_MEDIA_LOCATION" />
+    <!-- usage.summary（SummaryCommands）：使用情况访问是特殊授权，用户在系统设置里开 -->
+    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions" />
+    <!-- 闹钟 / 提醒（node/AlarmCommands、ReminderCommands）：系统时钟 App 的设闹钟意图 + 本地 AlarmManager 精确提醒 -->
+    <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <!-- 健康（node/HealthCommands，Health Connect 读权限，按需申请） -->
+    <uses-permission android:name="android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND" />
+    <uses-permission android:name="android.permission.health.READ_STEPS" />
+    <uses-permission android:name="android.permission.health.READ_HEART_RATE" />
+    <uses-permission android:name="android.permission.health.READ_SLEEP" />
+    <uses-permission android:name="android.permission.health.READ_DISTANCE" />
+    <uses-permission android:name="android.permission.health.READ_ACTIVE_CALORIES_BURNED" />
+    <uses-permission android:name="android.permission.health.READ_TOTAL_CALORIES_BURNED" />
+    <uses-permission android:name="android.permission.health.READ_WEIGHT" />
+    <uses-permission android:name="android.permission.health.READ_EXERCISE" />
+    <uses-permission android:name="android.permission.health.READ_RESTING_HEART_RATE" />
+    <uses-permission android:name="android.permission.health.READ_OXYGEN_SATURATION" />
+    <!-- 应用锁：系统生物识别验证（普通权限，安装即授予） -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+
+    <queries>
+        <!-- 设备通知「指定的 App」要列出桌面上的 App -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.SENDTO" />
+            <data android:scheme="smsto" />
+        </intent>
+        <!-- 健康：Health Connect（Android 14+ 是系统组件，之前是独立 App） -->
+        <package android:name="com.google.android.apps.healthdata" />
+        <intent>
+            <action android:name="android.intent.action.SET_ALARM" />
+        </intent>
+        <!-- 语音输入：API 30+ 要声明才能绑定系统识别服务 -->
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+        <!-- 相册入口（ui/PickResilience.kt）：API 30+ 不在 <queries> 里声明就查不到图库，
+             resolveActivity / queryIntentActivities 会回 null，只能退回隐式 Intent ——
+             而 MIUI 12.5 的系统 chooser 转交会把图库的 RESULT_OK + uri 吞成 RESULT_CANCELED + null。
+             声明的目的只有一个：把「相册入口」那一档点到具体图库上，绕开 chooser 这层转发。 -->
+        <intent>
+            <action android:name="android.intent.action.PICK" />
+            <data android:scheme="content" />
+        </intent>
+    </queries>
+
+    <application
+        android:enableOnBackInvokedCallback="true"
+        android:name=".App"
+        android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:networkSecurityConfig="@xml/network_security_config"
+        android:theme="@style/Theme.Pam">
+
+        <activity
+            android:name=".MainActivity"
+            android:configChanges="uiMode|orientation|screenSize|smallestScreenSize|screenLayout"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:windowSoftInputMode="stateHidden|adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- 从其他 App 分享进来（chat-composer §2.14）：文件和图片进附件条，文字进输入框，不自动发送；前台正开着旁聊就进那个旁聊，否则进主聊天（ui/ShareTarget.kt） -->
+            <!-- 扫码加入的链接 <scheme>://join#…（MainActivity.handleIntent → Graph.join）。两条 <data>：本档 scheme（${urlScheme}，配置档注入）
+                 与改名前的历史 scheme（${legacyUrlScheme}，gradle 从 core/src/pam/data/pre_rename_identity.json 的 profile_url_schemes 注入）：
+                 同一个 filter 里多条 <data> 是或的关系，旧包装出去的链接点开照样进这个 Activity。
+                 历史别名为空时 gradle 落的是占位值 pam-legacy-none（不会命中任何真实链接）——<data android:scheme> 不收空串，aapt 与合并器都不接受，
+                 这里也不做「非空才 merge」的条件合并（静态清单没有这个能力），所以用不命中任何东西的占位值兜住。 -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="${urlScheme}" android:host="join" />
+                <data android:scheme="${legacyUrlScheme}" android:host="join" />
+            </intent-filter>
+            <!-- 团队邀请只预填确认页，不走设备配对。 -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="${urlScheme}" android:host="invite" />
+                <data android:scheme="${legacyUrlScheme}" android:host="invite" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+            <!-- 共享算力链接：「在 Familiar 里打开」familiar://share?code=…；已装时点 https://<站点>/s#FAMILIAR-… 直接进 App（站点域名取构建变量 PAM_SITE_URL，默认官方站点；site/public/.well-known/assetlinks.json）。
+                 历史 scheme 的 share 链接同样注册（${legacyUrlScheme}），点开由 MainActivity.openShareLink 认码 -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="${urlScheme}" android:host="share" />
+                <data android:scheme="${legacyUrlScheme}" android:host="share" />
+            </intent-filter>
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="${siteHost}" android:path="/s" />
+            </intent-filter>
+        </activity>
+
+        <!-- 默认助手（default-assistant）：组件类名发布后不再改，否则 OTA 覆盖安装后系统里的默认助手会丢 -->
+        <activity
+            android:name=".assist.QuickChatActivity"
+            android:exported="true"
+            android:theme="@style/Theme.Pam.Assist"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:launchMode="singleInstance"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.ASSIST" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
+        <service
+            android:name=".assist.FamiliarVoiceInteractionService"
+            android:enabled="@bool/pam_vis_enabled"
+            android:exported="true"
+            android:permission="android.permission.BIND_VOICE_INTERACTION">
+            <intent-filter>
+                <action android:name="android.service.voice.VoiceInteractionService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.voice_interaction"
+                android:resource="@xml/voice_interaction" />
+        </service>
+
+        <service
+            android:name=".assist.FamiliarVoiceInteractionSessionService"
+            android:enabled="@bool/pam_vis_enabled"
+            android:exported="false"
+            android:permission="android.permission.BIND_VOICE_INTERACTION" />
+
+        <!-- 只为满足系统对数字助理的必填项；不进系统识别器候选，语音这一期不做 -->
+        <service
+            android:name=".assist.FamiliarRecognitionService"
+            android:enabled="@bool/pam_vis_enabled"
+            android:exported="false" />
+
+        <service
+            android:name=".service.CoreService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Keep a WebSocket to the user's self-hosted assistant core (no Google Play push) and execute server-initiated device commands" />
+        </service>
+
+        <receiver
+            android:name=".service.BootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name=".service.NotificationActionReceiver"
+            android:exported="false" />
+
+        <!-- 通知监听服务（实现在 notify/NotificationListener）：只在用户授予通知使用权后才工作。
+             类名发布后不再改（系统的通知使用权按组件全名记，改了已授权的用户要重新开），所以这里登记原全名处的空子类，不要改成实现类 -->
+        <service
+            android:name=".channels.collect.ChannelListenerService"
+            android:exported="false"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+        <!-- 手机节点命令（node/）：地理围栏触发、本地提醒到点、手机本地浏览器 -->
+        <receiver android:name=".node.GeofenceReceiver" android:exported="false" />
+        <receiver android:name=".node.ReminderReceiver" android:exported="false" />
+        <activity
+            android:name=".node.BrowserActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|uiMode"
+            android:theme="@style/Theme.Pam" />
+        <!-- Health Connect 要求：说明为什么读健康数据（点「隐私政策」时打开） -->
+        <activity-alias
+            android:name=".node.HealthRationale"
+            android:exported="true"
+            android:targetActivity=".MainActivity"
+            android:permission="android.permission.START_VIEW_PERMISSION_USAGE">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW_PERMISSION_USAGE" />
+                <category android:name="android.intent.category.HEALTH_PERMISSIONS" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".node.HealthRationaleLegacy"
+            android:exported="true"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" />
+            </intent-filter>
+        </activity-alias>
+        <receiver
+            android:name=".notify.PackageReplacedReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- 手机动手（node/hands）：读屏和操作屏幕。只在用户在系统 无障碍 里打开 Familiar 后才工作；类名发布后不再改，否则覆盖安装后系统里的开关会丢 -->
+        <service
+            android:name=".accessibility.PamAccessibilityService"
+            android:exported="false"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/pam_accessibility_service" />
+        </service>
+
+        <!-- OTA：PackageInstaller 会话的安装回执（ota/InstallReceiver.kt） -->
+        <receiver
+            android:name=".ota.InstallReceiver"
+            android:exported="false" />
+
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/ota_paths" />
+        </provider>
+
+        <!-- ML Kit 不在进程启动时初始化，用到时 node/ImageReader.kt ensureMlKit 再初始化 -->
+        <provider
+            android:name="com.google.mlkit.common.internal.MlKitInitProvider"
+            android:authorities="${applicationId}.mlkitinitprovider"
+            tools:node="remove" />
+
+        <!-- 无线调试配对：通知里输入框的落点（hands/shell/PairingFlow.kt） -->
+        <receiver
+            android:name=".hands.shell.PairingCodeReceiver"
+            android:exported="false" />
+
+        <!-- shell 助手（uid 2000，经无线调试或电脑 adb 起的 app_process）交接 Binder 的入口：shell 有这个权限，普通 App 没有；
+             进入后还要核对调用方 uid、一次性口令和 APK，见 hands/shell/HelperHub.offer -->
+        <provider
+            android:name=".shell.HelperHandoffProvider"
+            android:authorities="${applicationId}.helper"
+            android:exported="true"
+            android:multiprocess="false"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
+
+    </application>
+</manifest>

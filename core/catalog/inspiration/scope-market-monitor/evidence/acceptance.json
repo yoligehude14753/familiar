@@ -1,0 +1,111 @@
+{
+  "id": "scope-market-monitor",
+  "executions": [
+    {
+      "command": "python3 -I scripts/evaluate.py --out evidence/run-blocked",
+      "exit_code": 2,
+      "outputs": [
+        "evidence/run-blocked/receipt.json"
+      ],
+      "passed_checks": [
+        "No external fetch",
+        "No send",
+        "Missing input is explicit blocker"
+      ],
+      "blockers": [
+        "No authorized timestamped quote fixture",
+        "No quote provider entitlement",
+        "No notification target authorization"
+      ],
+      "verified": true
+    }
+  ],
+  "checks": [
+    "Rule schema validates thresholds, units, timezone and window",
+    "Stale/future/out-of-window rows cannot create real-time alerts",
+    "Same active crossing is not repeated",
+    "Rule/symbol state is separated and cooldown is applied",
+    "Receipt includes source, quote timestamp and threshold evidence",
+    "No external send or live-fetch side effect"
+  ],
+  "familiar_demo": {
+    "run_id": null,
+    "status": "not_run",
+    "reason": "No authorized quote fixture, provider entitlement or notification account. Familiar agent run intentionally not started."
+  },
+  "media": {
+    "status": "missing",
+    "recording": null,
+    "gif": null
+  },
+  "not_verified": [
+    "licensed live quote access",
+    "continuous scheduling",
+    "external delivery receipt",
+    "Familiar agent output"
+  ],
+  "status": "local_checks_recorded_inspiration_unverified",
+  "catalog_v1_migration": {
+    "contract": "proto/CONTRACT.md 内容包schema冻结v1（2026-11-04读取）",
+    "source_records": [
+      "references/source-review.json",
+      "references/work-contract.json",
+      "evidence/acceptance.json"
+    ],
+    "previous_publish_state": "blocked",
+    "previous_skill_ref": "scope-market-monitor/SKILL.md",
+    "result_publish_state": "blocked",
+    "inspiration_run_id": null,
+    "inspiration_verified": false,
+    "media": null,
+    "fixture_selection": "null_no_trustworthy_frozen_task_fixture",
+    "public_policy": "仅REA上游MIT源码文件标public:true；可对外的本地素材未明确公开下载范围，保守标public:false。",
+    "duration_policy": "estimated_seconds=0为未估计标记，不声称实测零耗时。",
+    "acceptance_result": "本次既有安全测试2项通过：无时区窗口和错误百分比单位被拒；缺输入回执exit=2且sent=false。未证明真实行情、新鲜度持续运行或提醒交付。",
+    "legacy_catalog_metadata": {},
+    "validation": {
+      "frozen_core_catalog_validate": [],
+      "skills_validate": "included in frozen validator; passed",
+      "frozen_display_name_match": true,
+      "top_level_keys": [
+        "schema_version",
+        "entry",
+        "prerequisites",
+        "fixture",
+        "media",
+        "evidence"
+      ],
+      "checked_packages": 20
+    }
+  },
+  "v1_independent_review": {
+    "date": "2026-11-04",
+    "safe_test_result": "7 passed in 0.14s across scope-market-monitor (2), b-007 (2), b-240 (2), scope-rea (1)",
+    "inspiration_run_id": null,
+    "inspiration_verified": false,
+    "missing_input_command": [
+      "~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/.venv/bin/python",
+      "-I",
+      "-B",
+      "~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration/scope-market-monitor/scripts/evaluate.py",
+      "--out",
+      "~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration/scope-market-monitor/evidence/v1-independent-check"
+    ],
+    "exit_code": 2,
+    "receipt": "evidence/v1-independent-check/receipt.json",
+    "actual": {
+      "status": "blocked",
+      "run_id": null,
+      "blockers": [
+        "authorized quote file, explicit rule and --as-of are required; no public demo fixture is cleared"
+      ],
+      "sent": false
+    },
+    "license_check": "Pinned upstream MIT LICENSE blob read successfully through gh API; no quote-data license granted.",
+    "limits": [
+      "Current tests cover two pure adapter cases only; acceptance.checks is a claim list, not a seven-case execution log.",
+      "No real business fixture or current inspiration run."
+    ],
+    "previous_evidence_status": "package_ready_blocked_inputs"
+  }
+}

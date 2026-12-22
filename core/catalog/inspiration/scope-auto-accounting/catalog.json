@@ -1,0 +1,110 @@
+{
+  "schema_version": 1,
+  "entry": {
+    "id": "scope-auto-accounting",
+    "version": "0.1.0",
+    "name": "手机自动记账助手",
+    "summary": "读取授权手机的付款通知，去重写入隔离测试账本并读回核对",
+    "market_category": "生产力",
+    "tags": [
+      "记账",
+      "Android"
+    ],
+    "icon": "briefcase",
+    "skill_ref": "phone_auto_accounting",
+    "source": [
+      {
+        "url": "references/source-review.json",
+        "license": "MIT（本仓库自写调研记录）"
+      },
+      {
+        "url": "https://github.com/AutoAccountingOrg/AutoAccounting/tree/ed5c2ad94b152f7351d76fcd33f9099a5f7532eb",
+        "license": "GPL-3.0（仅作方法参考，未复制源码）"
+      }
+    ],
+    "publish_state": "published",
+    "published_at": "2026-11-05"
+  },
+  "prerequisites": [
+    {
+      "id": "bills",
+      "type": "material",
+      "required": true,
+      "description": "账单来源与分类规则、记账口径说明",
+      "accepts": [
+        ".json",
+        ".md"
+      ],
+      "setup": "提供规则 JSON（允许的包名、tag 前缀、金额和商户正则、分类关键词）和记账说明"
+    },
+    {
+      "id": "adb",
+      "type": "runtime",
+      "required": true,
+      "description": "Android platform-tools 的 adb，连着一台开了 USB 调试的手机或模拟器",
+      "command": "adb",
+      "setup": "安装 platform-tools 并把 adb 放进 PATH，连接设备后 adb devices 只显示一台"
+    },
+    {
+      "id": "python",
+      "type": "runtime",
+      "required": true,
+      "description": "Python 3，运行抓取、记账和读回脚本",
+      "command": "python3",
+      "setup": "安装 Python 3"
+    }
+  ],
+  "fixture": {
+    "id": "scope-auto-accounting-emulator",
+    "version": "1",
+    "prompt": "测试模拟器上刚收到几条通知（运行方已用 adb 推送测试通知）。附件是记账说明.md 和规则 rules.json（本仓库自写示例）。请按 phone_auto_accounting 技能：确认 adb 只连着一台设备，只读抓取通知，只把规则允许的付款通知写进新的测试账本 acct-run/test-ledger.sqlite，读回核对，再原样重跑一次确认不会重复记账，用 pam.artifact_publish 登记读回和重复写入检查两个文件。回复里逐条列出读回的账目和被忽略的通知。不要推送、点开或清除通知，不要付款。",
+    "files": [
+      {
+        "path": "fixtures/demo/rules.json",
+        "prerequisite_id": "bills",
+        "source": "本仓库自写示例规则",
+        "license": "MIT（本仓库示例数据）",
+        "public": true
+      },
+      {
+        "path": "fixtures/demo/记账说明.md",
+        "prerequisite_id": "bills",
+        "source": "本仓库自写示例说明",
+        "license": "MIT（本仓库示例数据）",
+        "public": true
+      }
+    ],
+    "expected": [
+      "从 ChubV2Shots 模拟器只读抓到运行方推送的 3 条测试通知",
+      "微信支付 瑞幸咖啡（望京SOHO店）28.50 元记为餐饮，支付宝 北京地铁 4.00 元记为交通",
+      "淘宝促销通知被忽略，不进账本",
+      "账本读回与解析逐字段一致，第二次运行两条都判为重复、不新增"
+    ],
+    "acceptance": "scripts/accept.py 核对读回账目的来源 tag、渠道、商户、金额、分类，促销通知被忽略，第二次运行无新增，回复列出账目。运行方先用 scripts/post_test_notifications.py 推送 fixtures/demo/test-notifications.json 里的测试通知。",
+    "restrictions": [
+      "只读通知，不点开、不清除",
+      "只写隔离测试账本，不碰真实记账 App",
+      "不付款"
+    ],
+    "estimated_seconds": 240,
+    "cost_note": "调用一次对话模型，需要本机 Android 模拟器，可能计费"
+  },
+  "media": {
+    "gif": "media/demo.gif",
+    "poster": "media/poster.png",
+    "source_video": "media/demo.mp4",
+    "run_id": "insrun_c410926da586",
+    "recorded_at": "2026-11-05T04:08:28+00:00",
+    "recording_kind": "actual_run",
+    "public": true
+  },
+  "evidence": {
+    "run_id": "insrun_c410926da586",
+    "verified": true,
+    "license_verified": true,
+    "acceptance_result": "OK 模拟器 emulator-5600 抓到通知，写入 2 条并读回一致，重跑跳过 2 条，促销通知被忽略",
+    "run_record": "evidence/demo-run/receipt.json",
+    "verified_at": "2026-11-05T12:10:07+08:00",
+    "execution": "隔离 Familiar Core（本分支源码，模型 qwen3.8-flash-next-gyro-gyro-s 经独立隧道），ChubV2Shots 模拟器由运行方 adb 推测试通知，inspiration.demo.run → agent 回合 → scripts/accept.py → inspiration.demo.verify"
+  }
+}

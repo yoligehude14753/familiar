@@ -1,0 +1,1364 @@
+OpenAI Codex v0.154.0
+--------
+workdir: /Users/yoligehude/Documents/personal-ai-muse
+model: gpt-5.6-sol
+provider: codex_local_access
+approval: never
+sandbox: danger-full-access
+reasoning effort: medium
+reasoning summaries: none
+session id: 01a1838b-1cc2-7351-92d1-5a307ff06e61
+--------
+user
+# 任务：执行预写好的 use_figma 脚本：第 0 页 D 组件重排（第二版）+ 补一条原型交互
+你已登录 figma MCP（工具可能延迟加载，先搜索 figma 工具：use_figma、get_screenshot）。文件 fileKey `UmuhRkGShhFgNfXJaKD1ag`。不要读取或参考 /Applications/Muse.app。
+
+脚本目录：/Users/yoligehude/Documents/personal-ai-muse/.kiro/specs/personal-ai-muse/prototype/figma-js/
+上一版 D 组件重排后，组件里克隆来的子节点越出组件边界、压住标签。新版脚本先把每个组件尺寸撑到子孙实际范围再放进格子。
+依次执行 `out/tokens-d-layout.js`、`out/reactions.js`：读取全文，**原样**作为 use_figma 的 code 执行。报错时看首个真实错误，只在对应源文件或 `lib.js` 做最小修复，`sh build.sh <名>` 重新生成再执行，每个最多 3 次。记下返回值。
+
+然后 get_screenshot 第 0 页 `D 组件` Frame → `/Users/yoligehude/Documents/personal-ai-muse/.kiro/specs/personal-ai-muse/prototype/tokens-d.png`，整个第 0 页 → `tokens.png`（返回 URL 就 curl，base64 就解码写入）。
+
+看 tokens-d.png：若仍有某个组件越出灰色格子或压住标签，对那个组件（只改第 0 页的组件本身）用 use_figma 做最小修正：把越界的子节点挪回组件内，或把组件 clipsContent 设为 true 并 resize 到原画面中该元素的可见尺寸；然后重跑 `out/tokens-d-layout.js`（幂等）并重新截图。最多一轮。
+
+最终输出（简短）：两个脚本返回值（fitted 列表、reactions 的 count 与 skipped）、额外修正了哪些组件、截图路径、错误。不要输出任何 token 或密钥。
+
+hook: SessionStart
+hook: SessionStart
+hook: SessionStart Completed
+hook: SessionStart Completed
+hook: UserPromptSubmit
+hook: UserPromptSubmit
+hook: UserPromptSubmit Completed
+hook: UserPromptSubmit Completed
+codex
+我会按指定顺序读取并执行两份生成脚本；先查相关历史记忆和本地脚本，再定位 Figma 工具。不会访问 Muse.app。
+hook: PreToolUse
+hook: PreToolUse Completed
+exec
+/bin/zsh -lc 'rg -n "figma|personal-ai-muse|use_figma|tokens-d-layout" /Users/yoligehude/.codex/memories/MEMORY.md' in /Users/yoligehude/Documents/personal-ai-muse
+ exited 1 in 0ms:
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse Completed
+exec
+/bin/zsh -lc "rg --files /Users/yoligehude/.codex /Users/yoligehude/.agents | rg '/figma-use/SKILL\\.md"'$'"' | head -10 && sed -n '1,240p' .kiro/specs/personal-ai-muse/prototype/figma-js/out/tokens-d-layout.js && sed -n '1,240p' .kiro/specs/personal-ai-muse/prototype/figma-js/out/reactions.js" in /Users/yoligehude/Documents/personal-ai-muse
+ succeeded in 159ms:
+// 干什么：use_figma 共用辅助函数（字体、颜色、auto layout 帧、文字、进度条、清空帧、克隆顶部栏）
+// 怎么跑：由 build.sh 拼到各画面脚本前面，整段作为 use_figma 的 code 执行
+// 需要：文件 UmuhRkGShhFgNfXJaKD1ag 的 `2 Android` 页（1:3）与 A1 聊天（45:2）
+const page = await figma.getNodeByIdAsync("1:3");
+await figma.setCurrentPageAsync(page);
+const av = await figma.listAvailableFontsAsync();
+const FAM = av.some(f => f.fontName.family === "Noto Sans SC") ? "Noto Sans SC" : "Inter";
+async function font(style) {
+  const f = av.find(x => x.fontName.family === FAM && x.fontName.style === style) || av.find(x => x.fontName.family === FAM);
+  await figma.loadFontAsync(f.fontName);
+  return f.fontName;
+}
+const R = await font("Regular"), MD = await font("Medium"), BD = await font("Bold");
+const rgb = h => { const n = parseInt(h.slice(1), 16); return { r: ((n >> 16) & 255) / 255, g: ((n >> 8) & 255) / 255, b: (n & 255) / 255 }; };
+const solid = (h, o = 1) => ({ type: "SOLID", color: rgb(h), opacity: o });
+const grad = (a = "#0860F0", b = "#4C4EE8") => ({ type: "GRADIENT_LINEAR", gradientTransform: [[1, 0, 0], [0, 1, 0]], gradientStops: [{ position: 0, color: { ...rgb(a), a: 1 } }, { position: 1, color: { ...rgb(b), a: 1 } }] });
+const GREY = "#6B6E73", INK = "#111112";
+
+// auto layout 容器；放进 auto layout 父节点后可 fillW()
+function AL(parent, name, dir, o = {}) {
+  const f = figma.createFrame();
+  f.name = name; f.layoutMode = dir; f.itemSpacing = o.gap ?? 0;
+  const p = o.pad ?? [0, 0, 0, 0];
+  f.paddingTop = p[0]; f.paddingRight = p[1]; f.paddingBottom = p[2]; f.paddingLeft = p[3];
+  f.fills = o.fill ? [o.fill] : [];
+  if (o.r) { f.cornerRadius = o.r; f.cornerSmoothing = 0.6; }
+  if (o.stroke) { f.strokes = [solid(o.stroke)]; f.strokeWeight = 1; f.strokeAlign = "INSIDE"; }
+  f.primaryAxisAlignItems = o.align ?? "MIN";
+  f.counterAxisAlignItems = o.cross ?? "MIN";
+  f.clipsContent = false;
+  parent.appendChild(f);
+  f.primaryAxisSizingMode = "AUTO"; f.counterAxisSizingMode = "AUTO";
+  return f;
+}
+const fillW = n => { n.layoutSizingHorizontal = "FILL"; return n; };
+// 固定尺寸、内容居中的盒子（按钮、圆钮）
+function box(parent, name, w, h, fill, r) {
+  const f = AL(parent, name, "HORIZONTAL", { fill, r, align: "CENTER", cross: "CENTER" });
+  f.primaryAxisSizingMode = "FIXED"; f.counterAxisSizingMode = "FIXED"; f.resize(w, h);
+  return f;
+}
+function T(parent, s, size, color = INK, fnt = R, o = {}) {
+  const t = figma.createText();
+  t.fontName = fnt; t.fontSize = size; t.characters = s;
+  t.fills = [solid(color, o.op ?? 1)];
+  t.lineHeight = { unit: "PERCENT", value: o.lh ?? 140 };
+  t.textAlignHorizontal = o.align ?? "LEFT";
+  parent.appendChild(t);
+  if (o.fill) { t.layoutSizingHorizontal = "FILL"; t.textAutoResize = "HEIGHT"; }
+  else if (o.w) { t.textAutoResize = "HEIGHT"; t.resize(o.w, t.height); }
+  else t.textAutoResize = "WIDTH_AND_HEIGHT";
+  if (o.maxLines) { t.maxLines = o.maxLines; t.textTruncation = "ENDING"; }
+  return t;
+}
+function chip(parent, s, bg, fg) {
+  const c = AL(parent, "胶囊 " + s, "HORIZONTAL", { pad: [3, 9, 3, 9], fill: solid(bg), r: 12, cross: "CENTER" });
+  T(c, s, 12.5, fg, MD);
+  return c;
+}
+function dot(parent, color, d = 10) {
+  const e = figma.createEllipse(); e.name = "状态点"; e.resize(d, d); e.fills = [solid(color)]; parent.appendChild(e); return e;
+}
+// 固定宽度进度条：灰轨 + 按比例的实色/渐变条
+function bar(parent, w, pct, paint, h = 6) {
+  const tr = figma.createFrame(); tr.name = "进度条"; tr.resize(w, h); tr.cornerRadius = h / 2; tr.fills = [solid("#ECEDEF")]; tr.clipsContent = true;
+  parent.appendChild(tr);
+  const r = figma.createRectangle(); r.name = "进度"; r.resize(Math.max(2, w * pct), h); r.cornerRadius = h / 2; r.fills = [paint];
+  tr.appendChild(r); r.x = 0; r.y = 0;
+  return tr;
+}
+function spacer(parent, dir = "H") {
+  const s = figma.createFrame(); s.name = "间隔"; s.fills = []; s.resize(1, 1); parent.appendChild(s);
+  if (dir === "H") s.layoutSizingHorizontal = "FILL"; else s.layoutSizingVertical = "FILL";
+  return s;
+}
+function svg(parent, markup, name) { const n = figma.createNodeFromSvg(markup); n.name = name; parent.appendChild(n); return n; }
+
+// 清空画面帧，只保留底栏实例；返回 { root, barInst }
+async function resetScreen(id) {
+  const root = await figma.getNodeByIdAsync(id);
+  let barInst = null;
+  for (const c of [...root.children]) {
+    if (c.type === "INSTANCE" && !barInst) { barInst = c; continue; }
+    c.remove();
+  }
+  const a1 = await figma.getNodeByIdAsync("45:2");
+  root.fills = JSON.parse(JSON.stringify(a1.fills));
+  root.clipsContent = true;
+  return { root, barInst, a1 };
+}
+// 从 A1 克隆状态栏和顶部栏（不要左上菜单钮）
+function cloneHeader(root, a1) {
+  const rb = a1.absoluteBoundingBox;
+  const clones = [];
+  for (const c of a1.children) {
+    if (c.type === "INSTANCE") continue;
+    if (c.y + c.height > 106) continue;
+    const k = c.clone(); root.appendChild(k); k.x = c.x; k.y = c.y; clones.push(k);
+  }
+  // 删菜单钮：位于左侧 56px 以内、y≥20 的节点
+  const all = [...clones];
+  for (const k of clones) if ("findAll" in k) all.push(...k.findAll(() => true));
+  const kb = root.absoluteBoundingBox;
+  for (const n of all) {
+    if (n.removed) continue;
+    const b = n.absoluteBoundingBox; if (!b) continue;
+    if (b.x - kb.x + b.width <= 58 && b.y - kb.y >= 20 && b.width >= 20) n.remove();
+  }
+  return clones.filter(k => !k.removed).length;
+}
+function pageTitle(root, s) { const t = T(root, s, 34, INK, R, { lh: 120 }); t.x = 18; t.y = 112; return t; }
+function content(root, y) {
+  const c = AL(root, "内容", "VERTICAL", { gap: 10 });
+  c.counterAxisSizingMode = "FIXED"; c.resize(388, 10); c.primaryAxisSizingMode = "AUTO";
+  c.x = 12; c.y = y; return c;
+}
+function card(parent, name, o = {}) {
+  const c = AL(parent, name, "VERTICAL", { gap: o.gap ?? 8, pad: o.pad ?? [16, 16, 16, 16], fill: solid("#FFFFFF"), r: o.r ?? 22, stroke: o.stroke === false ? null : "#E3E5E8" });
+  fillW(c); return c;
+}
+function finish(root, barInst) { if (barInst) { root.appendChild(barInst); barInst.x = 0; barInst.y = 827; } }
+// 干什么：第 0 页 `D 组件` 重排：每个组件放进灰底卡格（组件 + 来源标签），按分组成行，不重叠
+// 怎么跑：sh build.sh tokens-d-layout 生成 out/tokens-d-layout.js，作为 use_figma code 执行（幂等：每次把组件取出后重建分组与卡格）
+// 需要：第 0 页已有 `D 组件` Frame 与其中的组件；lib.js 的字体/颜色/AL 辅助
+const p0 = figma.root.children.find(p => p.name.startsWith("0 "));
+await figma.setCurrentPageAsync(p0);
+const D = p0.children.find(n => n.name === "D 组件");
+const GROUPS = [
+  ["导航与输入", [["导航栏 / 侧边", "M1"], ["聊天 / 顶部标题", "M1"], ["输入框", "M1"], ["斜杠菜单", "M1b"]]],
+  ["聊天消息", [["气泡 / 用户", "M1"], ["气泡 / agent", "M1"], ["工具卡", "M1"], ["链接卡", "M1"]]],
+  ["审批与任务", [["审批卡", "M2"], ["审批 / 更多决策菜单", "M2"], ["浏览器任务卡", "M3"]]],
+  ["动态与点子", [["动态单元卡", "M4"], ["动态指令弹窗", "M5"], ["点子卡", "M6"]]],
+  ["目标与定时任务", [["目标行", "M7 / M8 · 状态=正常推进|有风险|落后"], ["定时任务表行", "M7"], ["运行记录弹窗", "M7b"]]],
+  ["产物与状态", [["构件卡", "M9"], ["连接状态条", "M12"], ["登录卡", "M11"]]],
+  ["Android", [["Android / 顶部栏", "A1 聊天"], ["Android / 输入框", "A1 聊天"], ["底栏 / 5 tab", "2 Android · 主组件在该页"]]],
+];
+// 收集组件（不进入组件内部）
+const items = {};
+(function walk(n) {
+  for (const c of n.children || []) {
+    if (c.type === "COMPONENT" || c.type === "COMPONENT_SET" || c.type === "INSTANCE") { if (!items[c.name]) items[c.name] = c; }
+    else walk(c);
+  }
+})(D);
+const found = Object.keys(items);
+// 先把组件挪到页面上暂存，再清空 D
+for (const n of Object.values(items)) { p0.appendChild(n); }
+for (const c of [...D.children]) c.remove();
+D.layoutMode = "VERTICAL"; D.itemSpacing = 40;
+D.paddingTop = 40; D.paddingBottom = 60; D.paddingLeft = 40; D.paddingRight = 40;
+D.primaryAxisSizingMode = "AUTO"; D.counterAxisSizingMode = "FIXED"; D.resize(1600, D.height);
+D.fills = [solid("#FFFFFF")]; D.cornerRadius = 24; D.clipsContent = false;
+T(D, "D 组件", 32, INK, MD, { lh: 120 });
+// 把组件尺寸撑到其子孙的实际渲染范围（克隆来的节点常有越界子节点）
+function fitNode(c) {
+  if (c.type === "COMPONENT_SET") { for (const v of c.children) fitNode(v); }
+  if (c.type === "INSTANCE" || !("children" in c) || !c.children.length) return;
+  if (c.layoutMode && c.layoutMode !== "NONE") { c.primaryAxisSizingMode = "AUTO"; c.counterAxisSizingMode = "AUTO"; return; }
+  const ob = c.absoluteBoundingBox; let x0 = 0, y0 = 0, x1 = c.width, y1 = c.height;
+  for (const d of c.findAll(() => true)) {
+    const b = d.absoluteRenderBounds || d.absoluteBoundingBox; if (!b || !d.visible) continue;
+    x0 = Math.min(x0, b.x - ob.x); y0 = Math.min(y0, b.y - ob.y);
+    x1 = Math.max(x1, b.x - ob.x + b.width); y1 = Math.max(y1, b.y - ob.y + b.height);
+  }
+  if (x0 < 0 || y0 < 0) for (const k of c.children) { k.x -= x0; k.y -= y0; }
+  c.resize(Math.ceil(x1 - x0), Math.ceil(y1 - y0));
+}
+const missing = [];
+const fitted = [];
+for (const [g, list] of GROUPS) {
+  const sec = AL(D, "组 · " + g, "VERTICAL", { gap: 16 }); fillW(sec);
+  T(sec, g, 18, GREY, MD);
+  const row = AL(sec, "组件行", "HORIZONTAL", { gap: 32 }); fillW(row);
+  row.layoutWrap = "WRAP"; row.counterAxisSpacing = 32;
+  for (const [name, src] of list) {
+    const n = items[name] || Object.values(items).find(x => x.name.startsWith(name));
+    if (!n) { missing.push(name); continue; }
+    const cell = AL(row, "格 · " + name, "VERTICAL", { gap: 12, pad: [24, 24, 20, 24], fill: solid("#F3F4F5"), r: 20 });
+    const w0 = Math.round(n.width), h0 = Math.round(n.height);
+    fitNode(n);
+    if (Math.round(n.width) !== w0 || Math.round(n.height) !== h0) fitted.push(`${n.name} ${w0}x${h0}→${Math.round(n.width)}x${Math.round(n.height)}`);
+    cell.appendChild(n);
+    n.x = 24; n.y = 24;
+    T(cell, name, 13, INK, MD);
+    T(cell, "来源：" + src, 12, GREY, R);
+    delete items[n.name];
+  }
+}
+const leftover = Object.keys(items);
+for (const n of Object.values(items)) { D.appendChild(n); }
+D.x = 80; D.y = 2500;
+return { found: found.length, missing, leftover, fitted, height: D.height };
+// 干什么：use_figma 共用辅助函数（字体、颜色、auto layout 帧、文字、进度条、清空帧、克隆顶部栏）
+// 怎么跑：由 build.sh 拼到各画面脚本前面，整段作为 use_figma 的 code 执行
+// 需要：文件 UmuhRkGShhFgNfXJaKD1ag 的 `2 Android` 页（1:3）与 A1 聊天（45:2）
+const page = await figma.getNodeByIdAsync("1:3");
+await figma.setCurrentPageAsync(page);
+const av = await figma.listAvailableFontsAsync();
+const FAM = av.some(f => f.fontName.family === "Noto Sans SC") ? "Noto Sans SC" : "Inter";
+async function font(style) {
+  const f = av.find(x => x.fontName.family === FAM && x.fontName.style === style) || av.find(x => x.fontName.family === FAM);
+  await figma.loadFontAsync(f.fontName);
+  return f.fontName;
+}
+const R = await font("Regular"), MD = await font("Medium"), BD = await font("Bold");
+const rgb = h => { const n = parseInt(h.slice(1), 16); return { r: ((n >> 16) & 255) / 255, g: ((n >> 8) & 255) / 255, b: (n & 255) / 255 }; };
+const solid = (h, o = 1) => ({ type: "SOLID", color: rgb(h), opacity: o });
+const grad = (a = "#0860F0", b = "#4C4EE8") => ({ type: "GRADIENT_LINEAR", gradientTransform: [[1, 0, 0], [0, 1, 0]], gradientStops: [{ position: 0, color: { ...rgb(a), a: 1 } }, { position: 1, color: { ...rgb(b), a: 1 } }] });
+const GREY = "#6B6E73", INK = "#111112";
+
+// auto layout 容器；放进 auto layout 父节点后可 fillW()
+function AL(parent, name, dir, o = {}) {
+  const f = figma.createFrame();
+  f.name = name; f.layoutMode = dir; f.itemSpacing = o.gap ?? 0;
+  const p = o.pad ?? [0, 0, 0, 0];
+  f.paddingTop = p[0]; f.paddingRight = p[1]; f.paddingBottom = p[2]; f.paddingLeft = p[3];
+  f.fills = o.fill ? [o.fill] : [];
+  if (o.r) { f.cornerRadius = o.r; f.cornerSmoothing = 0.6; }
+  if (o.stroke) { f.strokes = [solid(o.stroke)]; f.strokeWeight = 1; f.strokeAlign = "INSIDE"; }
+  f.primaryAxisAlignItems = o.align ?? "MIN";
+  f.counterAxisAlignItems = o.cross ?? "MIN";
+  f.clipsContent = false;
+  parent.appendChild(f);
+  f.primaryAxisSizingMode = "AUTO"; f.counterAxisSizingMode = "AUTO";
+  return f;
+}
+const fillW = n => { n.layoutSizingHorizontal = "FILL"; return n; };
+// 固定尺寸、内容居中的盒子（按钮、圆钮）
+function box(parent, name, w, h, fill, r) {
+  const f = AL(parent, name, "HORIZONTAL", { fill, r, align: "CENTER", cross: "CENTER" });
+  f.primaryAxisSizingMode = "FIXED"; f.counterAxisSizingMode = "FIXED"; f.resize(w, h);
+  return f;
+}
+function T(parent, s, size, color = INK, fnt = R, o = {}) {
+  const t = figma.createText();
+  t.fontName = fnt; t.fontSize = size; t.characters = s;
+  t.fills = [solid(color, o.op ?? 1)];
+  t.lineHeight = { unit: "PERCENT", value: o.lh ?? 140 };
+  t.textAlignHorizontal = o.align ?? "LEFT";
+  parent.appendChild(t);
+  if (o.fill) { t.layoutSizingHorizontal = "FILL"; t.textAutoResize = "HEIGHT"; }
+  else if (o.w) { t.textAutoResize = "HEIGHT"; t.resize(o.w, t.height); }
+  else t.textAutoResize = "WIDTH_AND_HEIGHT";
+  if (o.maxLines) { t.maxLines = o.maxLines; t.textTruncation = "ENDING"; }
+  return t;
+}
+function chip(parent, s, bg, fg) {
+  const c = AL(parent, "胶囊 " + s, "HORIZONTAL", { pad: [3, 9, 3, 9], fill: solid(bg), r: 12, cross: "CENTER" });
+  T(c, s, 12.5, fg, MD);
+  return c;
+}
+function dot(parent, color, d = 10) {
+  const e = figma.createEllipse(); e.name = "状态点"; e.resize(d, d); e.fills = [solid(color)]; parent.appendChild(e); return e;
+}
+// 固定宽度进度条：灰轨 + 按比例的实色/渐变条
+function bar(parent, w, pct, paint, h = 6) {
+  const tr = figma.createFrame(); tr.name = "进度条"; tr.resize(w, h); tr.cornerRadius = h / 2; tr.fills = [solid("#ECEDEF")]; tr.clipsContent = true;
+  parent.appendChild(tr);
+  const r = figma.createRectangle(); r.name = "进度"; r.resize(Math.max(2, w * pct), h); r.cornerRadius = h / 2; r.fills = [paint];
+  tr.appendChild(r); r.x = 0; r.y = 0;
+  return tr;
+}
+function spacer(parent, dir = "H") {
+  const s = figma.createFrame(); s.name = "间隔"; s.fills = []; s.resize(1, 1); parent.appendChild(s);
+  if (dir === "H") s.layoutSizingHorizontal = "FILL"; else s.layoutSizingVertical = "FILL";
+  return s;
+}
+function svg(parent, markup, name) { const n = figma.createNodeFromSvg(markup); n.name = name; parent.appendChild(n); return n; }
+
+// 清空画面帧，只保留底栏实例；返回 { root, barInst }
+async function resetScreen(id) {
+  const root = await figma.getNodeByIdAsync(id);
+  let barInst = null;
+  for (const c of [...root.children]) {
+    if (c.type === "INSTANCE" && !barInst) { barInst = c; continue; }
+    c.remove();
+  }
+  const a1 = await figma.getNodeByIdAsync("45:2");
+  root.fills = JSON.parse(JSON.stringify(a1.fills));
+  root.clipsContent = true;
+  return { root, barInst, a1 };
+}
+// 从 A1 克隆状态栏和顶部栏（不要左上菜单钮）
+function cloneHeader(root, a1) {
+  const rb = a1.absoluteBoundingBox;
+  const clones = [];
+  for (const c of a1.children) {
+    if (c.type === "INSTANCE") continue;
+    if (c.y + c.height > 106) continue;
+    const k = c.clone(); root.appendChild(k); k.x = c.x; k.y = c.y; clones.push(k);
+  }
+  // 删菜单钮：位于左侧 56px 以内、y≥20 的节点
+  const all = [...clones];
+  for (const k of clones) if ("findAll" in k) all.push(...k.findAll(() => true));
+  const kb = root.absoluteBoundingBox;
+  for (const n of all) {
+    if (n.removed) continue;
+    const b = n.absoluteBoundingBox; if (!b) continue;
+    if (b.x - kb.x + b.width <= 58 && b.y - kb.y >= 20 && b.width >= 20) n.remove();
+  }
+  return clones.filter(k => !k.removed).length;
+}
+function pageTitle(root, s) { const t = T(root, s, 34, INK, R, { lh: 120 }); t.x = 18; t.y = 112; return t; }
+function content(root, y) {
+  const c = AL(root, "内容", "VERTICAL", { gap: 10 });
+  c.counterAxisSizingMode = "FIXED"; c.resize(388, 10); c.primaryAxisSizingMode = "AUTO";
+  c.x = 12; c.y = y; return c;
+}
+function card(parent, name, o = {}) {
+  const c = AL(parent, name, "VERTICAL", { gap: o.gap ?? 8, pad: o.pad ?? [16, 16, 16, 16], fill: solid("#FFFFFF"), r: o.r ?? 22, stroke: o.stroke === false ? null : "#E3E5E8" });
+  fillW(c); return c;
+}
+function finish(root, barInst) { if (barInst) { root.appendChild(barInst); barInst.x = 0; barInst.y = 827; } }
+// 干什么：给 `1 macOS` 页 M Frame 里的按钮加 ON_CLICK → NAVIGATE 原型交互，并把 M11 设为原型起点
+// 怎么跑：sh build.sh reactions 生成 out/reactions.js，作为 use_figma code 执行（幂等：每次覆盖同一节点的 reactions）
+// 需要：M Frame 节点 ID；lib.js 的页/字体辅助（只用到 figma 对象）
+const p1 = await figma.getNodeByIdAsync("1:2");
+await figma.setCurrentPageAsync(p1);
+const M = { M1: "20:2", M1b: "21:2", M2: "23:2", M3: "22:2", M3b: "27:2", M4: "28:2", M5: "29:2", M6: "30:2", M7: "32:2", M7b: "33:2", M8: "34:2", M9: "35:2", M10: "37:2", M10b: "38:2", M11: "39:2", M12: "40:2" };
+const frames = {}; for (const [k, id] of Object.entries(M)) frames[k] = await figma.getNodeByIdAsync(id);
+const done = [], skipped = [];
+// 文字节点 → 可点击祖先：取第一个宽高都 ≥ 24 且不是画面 Frame 本身的祖先（按钮/导航项容器），没有就用文字自己
+function target(t, frame) {
+  let n = t;
+  while (n.parent && n.parent !== frame) {
+    if (n.type !== "TEXT" && n.width >= 24 && n.height >= 24 && n.width <= 600) return n;
+    n = n.parent;
+  }
+  return t;
+}
+async function link(srcKey, text, dstKey, o = {}) {
+  const f = frames[srcKey];
+  const hits = f.findAll(n => n.type === "TEXT" && (o.exact === false ? n.characters.includes(text) : n.characters.trim() === text));
+  const pick = o.left ? hits.filter(h => h.absoluteBoundingBox.x - f.absoluteBoundingBox.x < 80) : hits;
+  if (!pick.length) { skipped.push(`${srcKey} "${text}"`); return; }
+  const node = target(pick[0], f);
+  await node.setReactionsAsync([{ trigger: { type: "ON_CLICK" }, actions: [{ type: "NODE", destinationId: frames[dstKey].id, navigation: "NAVIGATE", transition: { type: "DISSOLVE", easing: { type: "EASE_OUT" }, duration: 0.2 }, preserveScrollPosition: false }] }]);
+  done.push(`${srcKey} "${text}" → ${dstKey}`);
+}
+await link("M4", "Discuss", "M1");
+await link("M4", "讨论", "M1");
+await link("M4", "编辑动态指令", "M5", { exact: false });
+await link("M6", "就这么办", "M3");
+await link("M6", "做", "M3");
+await link("M3", "浏览器", "M9");
+await link("M7", "运行记录", "M7b");
+await link("M2", "允许一次", "M1");
+await link("M1", "给 Muse 发消息", "M1b");
+await link("M11", "登录", "M1");
+const NAV = [["聊天", "M1"], ["动态", "M4"], ["点子", "M6"], ["目标", "M7"], ["产物", "M9"], ["设置", "M10"]];
+for (const k of Object.keys(M)) { if (k === "M11") continue; for (const [s, d] of NAV) if (k !== d) await link(k, s, d, { left: true }); }
+p1.flowStartingPoints = [{ nodeId: frames.M11.id, name: "登录开始" }];
+return { count: done.length, done, skipped };
+
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: figma/create_session started
+mcp: figma/create_session (failed)
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: figma/create_session started
+mcp: figma/create_session (completed)
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+codex
+ 
+codex
+ 
+hook: PreToolUse
+hook: PreToolUse Completed
+exec
+/bin/zsh -lc "rg --files /Users/yoligehude/.codex/plugins /Users/yoligehude/.codex/skills /Users/yoligehude/.agents/skills 2>/dev/null | rg 'figma-use(/|\\.md"'$)'"' | head -20" in /Users/yoligehude/Documents/personal-ai-muse
+ succeeded in 0ms:
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+codex
+ 
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+mcp: figma/list_mcp_resources started
+mcp: figma/list_mcp_resource_templates started
+mcp: figma/list_mcp_resource_templates (completed)
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+mcp: figma/list_mcp_resources (completed)
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+codex
+ 
+codex
+工具已找到，文件会话已建立。我会使用 Figma 的 `figma-use` 操作指南，因为下一步需要在文件上下文执行 JavaScript；随后严格原文执行脚本并记录每次返回值。
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: figma/read_mcp_resource started
+mcp: figma/read_mcp_resource (completed)
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+codex
+ 
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+mcp: figma/read_mcp_resource started
+hook: PreToolUse Completed
+mcp: figma/read_mcp_resource started
+mcp: figma/read_mcp_resource started
+mcp: figma/read_mcp_resource (completed)
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+mcp: figma/read_mcp_resource (completed)
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+mcp: figma/read_mcp_resource (completed)
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+codex
+ 
+hook: PreToolUse
+hook: PreToolUse Completed
+exec
+/bin/zsh -lc 'sh build.sh tokens-d-layout' in /Users/yoligehude/Documents/personal-ai-muse/.kiro/specs/personal-ai-muse/prototype/figma-js
+ succeeded in 0ms:
+out/tokens-d-layout.js
+
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse Completed
+exec
+/bin/zsh -lc 'cat out/tokens-d-layout.js' in /Users/yoligehude/Documents/personal-ai-muse/.kiro/specs/personal-ai-muse/prototype/figma-js
+ succeeded in 0ms:
+// 干什么：use_figma 共用辅助函数（字体、颜色、auto layout 帧、文字、进度条、清空帧、克隆顶部栏）
+// 怎么跑：由 build.sh 拼到各画面脚本前面，整段作为 use_figma 的 code 执行
+// 需要：文件 UmuhRkGShhFgNfXJaKD1ag 的 `2 Android` 页（1:3）与 A1 聊天（45:2）
+const page = await figma.getNodeByIdAsync("1:3");
+await figma.setCurrentPageAsync(page);
+const av = await figma.listAvailableFontsAsync();
+const FAM = av.some(f => f.fontName.family === "Noto Sans SC") ? "Noto Sans SC" : "Inter";
+async function font(style) {
+  const f = av.find(x => x.fontName.family === FAM && x.fontName.style === style) || av.find(x => x.fontName.family === FAM);
+  await figma.loadFontAsync(f.fontName);
+  return f.fontName;
+}
+const R = await font("Regular"), MD = await font("Medium"), BD = await font("Bold");
+const rgb = h => { const n = parseInt(h.slice(1), 16); return { r: ((n >> 16) & 255) / 255, g: ((n >> 8) & 255) / 255, b: (n & 255) / 255 }; };
+const solid = (h, o = 1) => ({ type: "SOLID", color: rgb(h), opacity: o });
+const grad = (a = "#0860F0", b = "#4C4EE8") => ({ type: "GRADIENT_LINEAR", gradientTransform: [[1, 0, 0], [0, 1, 0]], gradientStops: [{ position: 0, color: { ...rgb(a), a: 1 } }, { position: 1, color: { ...rgb(b), a: 1 } }] });
+const GREY = "#6B6E73", INK = "#111112";
+
+// auto layout 容器；放进 auto layout 父节点后可 fillW()
+function AL(parent, name, dir, o = {}) {
+  const f = figma.createFrame();
+  f.name = name; f.layoutMode = dir; f.itemSpacing = o.gap ?? 0;
+  const p = o.pad ?? [0, 0, 0, 0];
+  f.paddingTop = p[0]; f.paddingRight = p[1]; f.paddingBottom = p[2]; f.paddingLeft = p[3];
+  f.fills = o.fill ? [o.fill] : [];
+  if (o.r) { f.cornerRadius = o.r; f.cornerSmoothing = 0.6; }
+  if (o.stroke) { f.strokes = [solid(o.stroke)]; f.strokeWeight = 1; f.strokeAlign = "INSIDE"; }
+  f.primaryAxisAlignItems = o.align ?? "MIN";
+  f.counterAxisAlignItems = o.cross ?? "MIN";
+  f.clipsContent = false;
+  parent.appendChild(f);
+  f.primaryAxisSizingMode = "AUTO"; f.counterAxisSizingMode = "AUTO";
+  return f;
+}
+const fillW = n => { n.layoutSizingHorizontal = "FILL"; return n; };
+// 固定尺寸、内容居中的盒子（按钮、圆钮）
+function box(parent, name, w, h, fill, r) {
+  const f = AL(parent, name, "HORIZONTAL", { fill, r, align: "CENTER", cross: "CENTER" });
+  f.primaryAxisSizingMode = "FIXED"; f.counterAxisSizingMode = "FIXED"; f.resize(w, h);
+  return f;
+}
+function T(parent, s, size, color = INK, fnt = R, o = {}) {
+  const t = figma.createText();
+  t.fontName = fnt; t.fontSize = size; t.characters = s;
+  t.fills = [solid(color, o.op ?? 1)];
+  t.lineHeight = { unit: "PERCENT", value: o.lh ?? 140 };
+  t.textAlignHorizontal = o.align ?? "LEFT";
+  parent.appendChild(t);
+  if (o.fill) { t.layoutSizingHorizontal = "FILL"; t.textAutoResize = "HEIGHT"; }
+  else if (o.w) { t.textAutoResize = "HEIGHT"; t.resize(o.w, t.height); }
+  else t.textAutoResize = "WIDTH_AND_HEIGHT";
+  if (o.maxLines) { t.maxLines = o.maxLines; t.textTruncation = "ENDING"; }
+  return t;
+}
+function chip(parent, s, bg, fg) {
+  const c = AL(parent, "胶囊 " + s, "HORIZONTAL", { pad: [3, 9, 3, 9], fill: solid(bg), r: 12, cross: "CENTER" });
+  T(c, s, 12.5, fg, MD);
+  return c;
+}
+function dot(parent, color, d = 10) {
+  const e = figma.createEllipse(); e.name = "状态点"; e.resize(d, d); e.fills = [solid(color)]; parent.appendChild(e); return e;
+}
+// 固定宽度进度条：灰轨 + 按比例的实色/渐变条
+function bar(parent, w, pct, paint, h = 6) {
+  const tr = figma.createFrame(); tr.name = "进度条"; tr.resize(w, h); tr.cornerRadius = h / 2; tr.fills = [solid("#ECEDEF")]; tr.clipsContent = true;
+  parent.appendChild(tr);
+  const r = figma.createRectangle(); r.name = "进度"; r.resize(Math.max(2, w * pct), h); r.cornerRadius = h / 2; r.fills = [paint];
+  tr.appendChild(r); r.x = 0; r.y = 0;
+  return tr;
+}
+function spacer(parent, dir = "H") {
+  const s = figma.createFrame(); s.name = "间隔"; s.fills = []; s.resize(1, 1); parent.appendChild(s);
+  if (dir === "H") s.layoutSizingHorizontal = "FILL"; else s.layoutSizingVertical = "FILL";
+  return s;
+}
+function svg(parent, markup, name) { const n = figma.createNodeFromSvg(markup); n.name = name; parent.appendChild(n); return n; }
+
+// 清空画面帧，只保留底栏实例；返回 { root, barInst }
+async function resetScreen(id) {
+  const root = await figma.getNodeByIdAsync(id);
+  let barInst = null;
+  for (const c of [...root.children]) {
+    if (c.type === "INSTANCE" && !barInst) { barInst = c; continue; }
+    c.remove();
+  }
+  const a1 = await figma.getNodeByIdAsync("45:2");
+  root.fills = JSON.parse(JSON.stringify(a1.fills));
+  root.clipsContent = true;
+  return { root, barInst, a1 };
+}
+// 从 A1 克隆状态栏和顶部栏（不要左上菜单钮）
+function cloneHeader(root, a1) {
+  const rb = a1.absoluteBoundingBox;
+  const clones = [];
+  for (const c of a1.children) {
+    if (c.type === "INSTANCE") continue;
+    if (c.y + c.height > 106) continue;
+    const k = c.clone(); root.appendChild(k); k.x = c.x; k.y = c.y; clones.push(k);
+  }
+  // 删菜单钮：位于左侧 56px 以内、y≥20 的节点
+  const all = [...clones];
+  for (const k of clones) if ("findAll" in k) all.push(...k.findAll(() => true));
+  const kb = root.absoluteBoundingBox;
+  for (const n of all) {
+    if (n.removed) continue;
+    const b = n.absoluteBoundingBox; if (!b) continue;
+    if (b.x - kb.x + b.width <= 58 && b.y - kb.y >= 20 && b.width >= 20) n.remove();
+  }
+  return clones.filter(k => !k.removed).length;
+}
+function pageTitle(root, s) { const t = T(root, s, 34, INK, R, { lh: 120 }); t.x = 18; t.y = 112; return t; }
+function content(root, y) {
+  const c = AL(root, "内容", "VERTICAL", { gap: 10 });
+  c.counterAxisSizingMode = "FIXED"; c.resize(388, 10); c.primaryAxisSizingMode = "AUTO";
+  c.x = 12; c.y = y; return c;
+}
+function card(parent, name, o = {}) {
+  const c = AL(parent, name, "VERTICAL", { gap: o.gap ?? 8, pad: o.pad ?? [16, 16, 16, 16], fill: solid("#FFFFFF"), r: o.r ?? 22, stroke: o.stroke === false ? null : "#E3E5E8" });
+  fillW(c); return c;
+}
+function finish(root, barInst) { if (barInst) { root.appendChild(barInst); barInst.x = 0; barInst.y = 827; } }
+// 干什么：第 0 页 `D 组件` 重排：每个组件放进灰底卡格（组件 + 来源标签），按分组成行，不重叠
+// 怎么跑：sh build.sh tokens-d-layout 生成 out/tokens-d-layout.js，作为 use_figma code 执行（幂等：每次把组件取出后重建分组与卡格）
+// 需要：第 0 页已有 `D 组件` Frame 与其中的组件；lib.js 的字体/颜色/AL 辅助
+const p0 = figma.root.children.find(p => p.name.startsWith("0 "));
+await figma.setCurrentPageAsync(p0);
+const D = p0.children.find(n => n.name === "D 组件");
+const GROUPS = [
+  ["导航与输入", [["导航栏 / 侧边", "M1"], ["聊天 / 顶部标题", "M1"], ["输入框", "M1"], ["斜杠菜单", "M1b"]]],
+  ["聊天消息", [["气泡 / 用户", "M1"], ["气泡 / agent", "M1"], ["工具卡", "M1"], ["链接卡", "M1"]]],
+  ["审批与任务", [["审批卡", "M2"], ["审批 / 更多决策菜单", "M2"], ["浏览器任务卡", "M3"]]],
+  ["动态与点子", [["动态单元卡", "M4"], ["动态指令弹窗", "M5"], ["点子卡", "M6"]]],
+  ["目标与定时任务", [["目标行", "M7 / M8 · 状态=正常推进|有风险|落后"], ["定时任务表行", "M7"], ["运行记录弹窗", "M7b"]]],
+  ["产物与状态", [["构件卡", "M9"], ["连接状态条", "M12"], ["登录卡", "M11"]]],
+  ["Android", [["Android / 顶部栏", "A1 聊天"], ["Android / 输入框", "A1 聊天"], ["底栏 / 5 tab", "2 Android · 主组件在该页"]]],
+];
+// 收集组件（不进入组件内部）
+const items = {};
+(function walk(n) {
+  for (const c of n.children || []) {
+    if (c.type === "COMPONENT" || c.type === "COMPONENT_SET" || c.type === "INSTANCE") { if (!items[c.name]) items[c.name] = c; }
+    else walk(c);
+  }
+})(D);
+const found = Object.keys(items);
+// 先把组件挪到页面上暂存，再清空 D
+for (const n of Object.values(items)) { p0.appendChild(n); }
+for (const c of [...D.children]) c.remove();
+D.layoutMode = "VERTICAL"; D.itemSpacing = 40;
+D.paddingTop = 40; D.paddingBottom = 60; D.paddingLeft = 40; D.paddingRight = 40;
+D.primaryAxisSizingMode = "AUTO"; D.counterAxisSizingMode = "FIXED"; D.resize(1600, D.height);
+D.fills = [solid("#FFFFFF")]; D.cornerRadius = 24; D.clipsContent = false;
+T(D, "D 组件", 32, INK, MD, { lh: 120 });
+// 把组件尺寸撑到其子孙的实际渲染范围（克隆来的节点常有越界子节点）
+function fitNode(c) {
+  if (c.type === "COMPONENT_SET") { for (const v of c.children) fitNode(v); }
+  if (c.type === "INSTANCE" || !("children" in c) || !c.children.length) return;
+  if (c.layoutMode && c.layoutMode !== "NONE") { c.primaryAxisSizingMode = "AUTO"; c.counterAxisSizingMode = "AUTO"; return; }
+  const ob = c.absoluteBoundingBox; let x0 = 0, y0 = 0, x1 = c.width, y1 = c.height;
+  for (const d of c.findAll(() => true)) {
+    const b = d.absoluteRenderBounds || d.absoluteBoundingBox; if (!b || !d.visible) continue;
+    x0 = Math.min(x0, b.x - ob.x); y0 = Math.min(y0, b.y - ob.y);
+    x1 = Math.max(x1, b.x - ob.x + b.width); y1 = Math.max(y1, b.y - ob.y + b.height);
+  }
+  if (x0 < 0 || y0 < 0) for (const k of c.children) { k.x -= x0; k.y -= y0; }
+  c.resize(Math.ceil(x1 - x0), Math.ceil(y1 - y0));
+}
+const missing = [];
+const fitted = [];
+for (const [g, list] of GROUPS) {
+  const sec = AL(D, "组 · " + g, "VERTICAL", { gap: 16 }); fillW(sec);
+  T(sec, g, 18, GREY, MD);
+  const row = AL(sec, "组件行", "HORIZONTAL", { gap: 32 }); fillW(row);
+  row.layoutWrap = "WRAP"; row.counterAxisSpacing = 32;
+  for (const [name, src] of list) {
+    const n = items[name] || Object.values(items).find(x => x.name.startsWith(name));
+    if (!n) { missing.push(name); continue; }
+    const cell = AL(row, "格 · " + name, "VERTICAL", { gap: 12, pad: [24, 24, 20, 24], fill: solid("#F3F4F5"), r: 20 });
+    const w0 = Math.round(n.width), h0 = Math.round(n.height);
+    fitNode(n);
+    if (Math.round(n.width) !== w0 || Math.round(n.height) !== h0) fitted.push(`${n.name} ${w0}x${h0}→${Math.round(n.width)}x${Math.round(n.height)}`);
+    cell.appendChild(n);
+    n.x = 24; n.y = 24;
+    T(cell, name, 13, INK, MD);
+    T(cell, "来源：" + src, 12, GREY, R);
+    delete items[n.name];
+  }
+}
+const leftover = Object.keys(items);
+for (const n of Object.values(items)) { D.appendChild(n); }
+D.x = 80; D.y = 2500;
+return { found: found.length, missing, leftover, fitted, height: D.height };
+
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: figma/use_figma started
+mcp: figma/use_figma (completed)
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse Completed
+exec
+/bin/zsh -lc 'cat out/reactions.js' in /Users/yoligehude/Documents/personal-ai-muse/.kiro/specs/personal-ai-muse/prototype/figma-js
+ succeeded in 0ms:
+// 干什么：use_figma 共用辅助函数（字体、颜色、auto layout 帧、文字、进度条、清空帧、克隆顶部栏）
+// 怎么跑：由 build.sh 拼到各画面脚本前面，整段作为 use_figma 的 code 执行
+// 需要：文件 UmuhRkGShhFgNfXJaKD1ag 的 `2 Android` 页（1:3）与 A1 聊天（45:2）
+const page = await figma.getNodeByIdAsync("1:3");
+await figma.setCurrentPageAsync(page);
+const av = await figma.listAvailableFontsAsync();
+const FAM = av.some(f => f.fontName.family === "Noto Sans SC") ? "Noto Sans SC" : "Inter";
+async function font(style) {
+  const f = av.find(x => x.fontName.family === FAM && x.fontName.style === style) || av.find(x => x.fontName.family === FAM);
+  await figma.loadFontAsync(f.fontName);
+  return f.fontName;
+}
+const R = await font("Regular"), MD = await font("Medium"), BD = await font("Bold");
+const rgb = h => { const n = parseInt(h.slice(1), 16); return { r: ((n >> 16) & 255) / 255, g: ((n >> 8) & 255) / 255, b: (n & 255) / 255 }; };
+const solid = (h, o = 1) => ({ type: "SOLID", color: rgb(h), opacity: o });
+const grad = (a = "#0860F0", b = "#4C4EE8") => ({ type: "GRADIENT_LINEAR", gradientTransform: [[1, 0, 0], [0, 1, 0]], gradientStops: [{ position: 0, color: { ...rgb(a), a: 1 } }, { position: 1, color: { ...rgb(b), a: 1 } }] });
+const GREY = "#6B6E73", INK = "#111112";
+
+// auto layout 容器；放进 auto layout 父节点后可 fillW()
+function AL(parent, name, dir, o = {}) {
+  const f = figma.createFrame();
+  f.name = name; f.layoutMode = dir; f.itemSpacing = o.gap ?? 0;
+  const p = o.pad ?? [0, 0, 0, 0];
+  f.paddingTop = p[0]; f.paddingRight = p[1]; f.paddingBottom = p[2]; f.paddingLeft = p[3];
+  f.fills = o.fill ? [o.fill] : [];
+  if (o.r) { f.cornerRadius = o.r; f.cornerSmoothing = 0.6; }
+  if (o.stroke) { f.strokes = [solid(o.stroke)]; f.strokeWeight = 1; f.strokeAlign = "INSIDE"; }
+  f.primaryAxisAlignItems = o.align ?? "MIN";
+  f.counterAxisAlignItems = o.cross ?? "MIN";
+  f.clipsContent = false;
+  parent.appendChild(f);
+  f.primaryAxisSizingMode = "AUTO"; f.counterAxisSizingMode = "AUTO";
+  return f;
+}
+const fillW = n => { n.layoutSizingHorizontal = "FILL"; return n; };
+// 固定尺寸、内容居中的盒子（按钮、圆钮）
+function box(parent, name, w, h, fill, r) {
+  const f = AL(parent, name, "HORIZONTAL", { fill, r, align: "CENTER", cross: "CENTER" });
+  f.primaryAxisSizingMode = "FIXED"; f.counterAxisSizingMode = "FIXED"; f.resize(w, h);
+  return f;
+}
+function T(parent, s, size, color = INK, fnt = R, o = {}) {
+  const t = figma.createText();
+  t.fontName = fnt; t.fontSize = size; t.characters = s;
+  t.fills = [solid(color, o.op ?? 1)];
+  t.lineHeight = { unit: "PERCENT", value: o.lh ?? 140 };
+  t.textAlignHorizontal = o.align ?? "LEFT";
+  parent.appendChild(t);
+  if (o.fill) { t.layoutSizingHorizontal = "FILL"; t.textAutoResize = "HEIGHT"; }
+  else if (o.w) { t.textAutoResize = "HEIGHT"; t.resize(o.w, t.height); }
+  else t.textAutoResize = "WIDTH_AND_HEIGHT";
+  if (o.maxLines) { t.maxLines = o.maxLines; t.textTruncation = "ENDING"; }
+  return t;
+}
+function chip(parent, s, bg, fg) {
+  const c = AL(parent, "胶囊 " + s, "HORIZONTAL", { pad: [3, 9, 3, 9], fill: solid(bg), r: 12, cross: "CENTER" });
+  T(c, s, 12.5, fg, MD);
+  return c;
+}
+function dot(parent, color, d = 10) {
+  const e = figma.createEllipse(); e.name = "状态点"; e.resize(d, d); e.fills = [solid(color)]; parent.appendChild(e); return e;
+}
+// 固定宽度进度条：灰轨 + 按比例的实色/渐变条
+function bar(parent, w, pct, paint, h = 6) {
+  const tr = figma.createFrame(); tr.name = "进度条"; tr.resize(w, h); tr.cornerRadius = h / 2; tr.fills = [solid("#ECEDEF")]; tr.clipsContent = true;
+  parent.appendChild(tr);
+  const r = figma.createRectangle(); r.name = "进度"; r.resize(Math.max(2, w * pct), h); r.cornerRadius = h / 2; r.fills = [paint];
+  tr.appendChild(r); r.x = 0; r.y = 0;
+  return tr;
+}
+function spacer(parent, dir = "H") {
+  const s = figma.createFrame(); s.name = "间隔"; s.fills = []; s.resize(1, 1); parent.appendChild(s);
+  if (dir === "H") s.layoutSizingHorizontal = "FILL"; else s.layoutSizingVertical = "FILL";
+  return s;
+}
+function svg(parent, markup, name) { const n = figma.createNodeFromSvg(markup); n.name = name; parent.appendChild(n); return n; }
+
+// 清空画面帧，只保留底栏实例；返回 { root, barInst }
+async function resetScreen(id) {
+  const root = await figma.getNodeByIdAsync(id);
+  let barInst = null;
+  for (const c of [...root.children]) {
+    if (c.type === "INSTANCE" && !barInst) { barInst = c; continue; }
+    c.remove();
+  }
+  const a1 = await figma.getNodeByIdAsync("45:2");
+  root.fills = JSON.parse(JSON.stringify(a1.fills));
+  root.clipsContent = true;
+  return { root, barInst, a1 };
+}
+// 从 A1 克隆状态栏和顶部栏（不要左上菜单钮）
+function cloneHeader(root, a1) {
+  const rb = a1.absoluteBoundingBox;
+  const clones = [];
+  for (const c of a1.children) {
+    if (c.type === "INSTANCE") continue;
+    if (c.y + c.height > 106) continue;
+    const k = c.clone(); root.appendChild(k); k.x = c.x; k.y = c.y; clones.push(k);
+  }
+  // 删菜单钮：位于左侧 56px 以内、y≥20 的节点
+  const all = [...clones];
+  for (const k of clones) if ("findAll" in k) all.push(...k.findAll(() => true));
+  const kb = root.absoluteBoundingBox;
+  for (const n of all) {
+    if (n.removed) continue;
+    const b = n.absoluteBoundingBox; if (!b) continue;
+    if (b.x - kb.x + b.width <= 58 && b.y - kb.y >= 20 && b.width >= 20) n.remove();
+  }
+  return clones.filter(k => !k.removed).length;
+}
+function pageTitle(root, s) { const t = T(root, s, 34, INK, R, { lh: 120 }); t.x = 18; t.y = 112; return t; }
+function content(root, y) {
+  const c = AL(root, "内容", "VERTICAL", { gap: 10 });
+  c.counterAxisSizingMode = "FIXED"; c.resize(388, 10); c.primaryAxisSizingMode = "AUTO";
+  c.x = 12; c.y = y; return c;
+}
+function card(parent, name, o = {}) {
+  const c = AL(parent, name, "VERTICAL", { gap: o.gap ?? 8, pad: o.pad ?? [16, 16, 16, 16], fill: solid("#FFFFFF"), r: o.r ?? 22, stroke: o.stroke === false ? null : "#E3E5E8" });
+  fillW(c); return c;
+}
+function finish(root, barInst) { if (barInst) { root.appendChild(barInst); barInst.x = 0; barInst.y = 827; } }
+// 干什么：给 `1 macOS` 页 M Frame 里的按钮加 ON_CLICK → NAVIGATE 原型交互，并把 M11 设为原型起点
+// 怎么跑：sh build.sh reactions 生成 out/reactions.js，作为 use_figma code 执行（幂等：每次覆盖同一节点的 reactions）
+// 需要：M Frame 节点 ID；lib.js 的页/字体辅助（只用到 figma 对象）
+const p1 = await figma.getNodeByIdAsync("1:2");
+await figma.setCurrentPageAsync(p1);
+const M = { M1: "20:2", M1b: "21:2", M2: "23:2", M3: "22:2", M3b: "27:2", M4: "28:2", M5: "29:2", M6: "30:2", M7: "32:2", M7b: "33:2", M8: "34:2", M9: "35:2", M10: "37:2", M10b: "38:2", M11: "39:2", M12: "40:2" };
+const frames = {}; for (const [k, id] of Object.entries(M)) frames[k] = await figma.getNodeByIdAsync(id);
+const done = [], skipped = [];
+// 文字节点 → 可点击祖先：取第一个宽高都 ≥ 24 且不是画面 Frame 本身的祖先（按钮/导航项容器），没有就用文字自己
+function target(t, frame) {
+  let n = t;
+  while (n.parent && n.parent !== frame) {
+    if (n.type !== "TEXT" && n.width >= 24 && n.height >= 24 && n.width <= 600) return n;
+    n = n.parent;
+  }
+  return t;
+}
+async function link(srcKey, text, dstKey, o = {}) {
+  const f = frames[srcKey];
+  const hits = f.findAll(n => n.type === "TEXT" && (o.exact === false ? n.characters.includes(text) : n.characters.trim() === text));
+  const pick = o.left ? hits.filter(h => h.absoluteBoundingBox.x - f.absoluteBoundingBox.x < 80) : hits;
+  if (!pick.length) { skipped.push(`${srcKey} "${text}"`); return; }
+  const node = target(pick[0], f);
+  await node.setReactionsAsync([{ trigger: { type: "ON_CLICK" }, actions: [{ type: "NODE", destinationId: frames[dstKey].id, navigation: "NAVIGATE", transition: { type: "DISSOLVE", easing: { type: "EASE_OUT" }, duration: 0.2 }, preserveScrollPosition: false }] }]);
+  done.push(`${srcKey} "${text}" → ${dstKey}`);
+}
+await link("M4", "Discuss", "M1");
+await link("M4", "讨论", "M1");
+await link("M4", "编辑动态指令", "M5", { exact: false });
+await link("M6", "就这么办", "M3");
+await link("M6", "做", "M3");
+await link("M3", "浏览器", "M9");
+await link("M7", "运行记录", "M7b");
+await link("M2", "允许一次", "M1");
+await link("M1", "给 Muse 发消息", "M1b");
+await link("M11", "登录", "M1");
+const NAV = [["聊天", "M1"], ["动态", "M4"], ["点子", "M6"], ["目标", "M7"], ["产物", "M9"], ["设置", "M10"]];
+for (const k of Object.keys(M)) { if (k === "M11") continue; for (const [s, d] of NAV) if (k !== d) await link(k, s, d, { left: true }); }
+p1.flowStartingPoints = [{ nodeId: frames.M11.id, name: "登录开始" }];
+return { count: done.length, done, skipped };
+
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: figma/use_figma started
+mcp: figma/use_figma (completed)
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+ERROR: Reconnecting... 1/5
+codex
+ 
+codex
+两份脚本均已成功执行：布局脚本返回 23 个组件、无缺项/剩余项，并报告 17 个尺寸调整；交互脚本返回 count 92、skipped 2。现在定位第 0 页及 `D 组件` 的节点 ID，再按要求保存两张截图并检查格子越界与标签遮挡。
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: figma/use_figma started
+mcp: figma/use_figma (completed)
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+codex
+ 
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+mcp: figma/get_screenshot started
+mcp: figma/get_screenshot started
+mcp: figma/get_screenshot (completed)
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+mcp: figma/get_screenshot (completed)
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+codex
+ 
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+exec
+/bin/zsh -lc "curl -f -L -sS -o '/Users/yoligehude/Documents/personal-ai-muse/.kiro/specs/personal-ai-muse/prototype/tokens-d.png' 'https://www.figma.com/api/mcp/asset/9fa020da-dac7-42d9-ba2f-244f025b44f4.png' && file '/Users/yoligehude/Documents/personal-ai-muse/.kiro/specs/personal-ai-muse/prototype/tokens-d.png'" in /Users/yoligehude/Documents/personal-ai-muse
+exec
+/bin/zsh -lc "curl -f -L -sS -o '/Users/yoligehude/Documents/personal-ai-muse/.kiro/specs/personal-ai-muse/prototype/tokens.png' 'https://www.figma.com/api/mcp/asset/008f895d-1c03-43d5-8c8a-e7b7a77de8a8.png' && file '/Users/yoligehude/Documents/personal-ai-muse/.kiro/specs/personal-ai-muse/prototype/tokens.png'" in /Users/yoligehude/Documents/personal-ai-muse
+ succeeded in 952ms:
+/Users/yoligehude/Documents/personal-ai-muse/.kiro/specs/personal-ai-muse/prototype/tokens.png: PNG image data, 1870 x 5529, 8-bit/color RGBA, non-interlaced
+
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+ succeeded in 1005ms:
+/Users/yoligehude/Documents/personal-ai-muse/.kiro/specs/personal-ai-muse/prototype/tokens-d.png: PNG image data, 1870 x 3109, 8-bit/color RGBA, non-interlaced
+
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+codex
+ 
+hook: PreToolUse
+hook: PreToolUse Completed
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+codex
+ 
+**Inspecting borders and overlays**
+
+I’m thinking about borders and how grey fills could be used. It seems important to identify overlays outside the cell as well. I’ll need to check this with the use_figma tool. It's crucial to keep in mind the pattern of no more than three failures for anything irrelevant. I'll focus on the visual fix and make sure the build script only reexecutes afterwards. I’ll call use_figma in read-only mode for this inspection.
+codex
+截图里仍有多个格子的内容伸出背景并压住来源标签，问题主要集中在组件内部子节点。我先读取这些组件的实际边界，确定仅需修正的组件，再按要求重跑一次布局并复核截图。
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: figma/use_figma started
+mcp: figma/use_figma (completed)
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+codex
+ 
+hook: PreToolUse
+hook: PreToolUse Completed
+exec
+/bin/zsh -lc "sips --help | rg -n 'crop|offset' | head -20" in /Users/yoligehude/Documents/personal-ai-muse
+ succeeded in 0ms:
+39:    -c, --cropToHeightWidth pixelsH pixelsW 
+40:        --cropOffset offsetY offsetH 
+
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+ERROR: Reconnecting... 1/5
+codex
+ 
+hook: PreToolUse
+hook: PreToolUse Completed
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+codex
+ 
+**Fixing component issues**
+
+I need to execute a fix for a component where the script might rerun to the originals incorrectly. The focus should be on adjusting only the affected components based on overflow. The structural summary indicates component sizes need attention, especially for those with descendants overflowing their bounds. Interestingly, there's a size discrepancy with the navigation component: it shows as 61x32 in the script but 76x32 in the summary. It might be due to different constraints or layout that weren't properly applied.
+**Adjusting component layouts**
+
+I need to move children back inside the component or set clipping to true and resize to the original visible size. For each overflowing component, I'll identify the "original visible" size, likely before fit values from the fitted list, but the actual script width might be off. It seems better to use Page 0 for adjustments. Setting clip content to true for offending components might help, but the user needs to decide whether to move overflow nodes or clip components. I’ll refer to the log for natural original sizes. There are challenges with dimensions, like `审批卡`, which doesn't cover all content after fitting.
+**Analyzing layout calculations**
+
+I know that fitNode should be calculating descendants, but things feel off with the frame's absoluteRenderBounds versus absoluteBBox. The weird width, likely at 53, seems to suggest a change due to nesting. Even though the descendants extend to 720, the script doesn't seem to calculate it right. The fitted log shows dimensions shifting from 53x203 to 53x236, which is puzzling. It looks like the component is automatically adjusting its layout but can't accommodate the larger children, leading to issues with the approval card floating.
+**Analyzing card layout**
+
+I'm trying to understand the approval card layout and how the container widths are set. The outer desired width appears to be 720, but the card seems to have a width of 53. It’s a bit confusing trying to figure out the potential overflow and the impact of auto layout on the components. I wonder if adjusting the `resize` function and considering child extents might resolve some of the overflow issues. I need to consider fixed sizing for better control.
+**Fixing overflow issues**
+
+The user wants me to address the overflow of child elements specifically. To fit them into their frame, I might need to adjust their x/y positions since the inner frame is oversized at 720. I can consider setting clipping to true and resizing based on the visible content dimensions. I also have to keep in mind that prior dimensions could be inaccurate due to cloning from the source. The current measurements of the approval card seem to reflect a pill shape, which is quite narrow!
+**Evaluating component dimensions**
+
+I’m analyzing a component that has a width of 53px and a height of 203px because of auto-layout sizing, but that seems odd. I wonder if the intended visible size should be closer to 340px. The screenshot shows an approval card that appears as a tall white card with dimensions around 200x830 to 260x1030. The text appears squeezed, especially in the gray area marked "审批卡," with various elements extending much wider than expected. It seems the original width should actually be around 760px.
+**Analyzing layout issues**
+
+I’m noticing that the cell width should be greater than 800px to fit a single row, but the background in the screenshot looks tiny. It seems components are overlapping because the row wrapping didn’t properly account for the actual nodes. The script didn’t resize the auto-layout components as needed, and now there's a call to detect and fix this. I'll need to resize components based on their child elements, ensuring everything fits nicely without overlap. For example, the grid row includes varying components like the approval card and menu, so I must calculate larger bounds to prevent clipping.
+**Reviewing auto-layout issues**
+
+I’m examining the child hierarchy of an auto-layout component, and it seems there might be some anchored children that extend beyond the frame due to their absolute positions. The first fitNode only deals with non-auto layout, so for auto-layout, I need to ensure that the frame adjusts to include only the direct child with a position set to AUTO. However, if the actual descendants have static positions, I could resize the bounds to cover all those descendants and then increase the gray cell width accordingly.
+**Evaluating auto layout behavior**
+
+I'm looking into how an auto layout component adjusts when the parent's width changes and how it handles constraints. The Figma API’s `absoluteBoundingBox` might indicate the component's width, but I'm questioning if appending to an auto layout affects that resizing. I need to consider whether a nested component set to FILL behaves differently once moved. If I manually adjust positioning like `n.x=24`, would that contradict the auto layout logic? I might also need to ensure descendant adjustments are consistent within the outer bounds.
+**Addressing nav component overflow**
+
+I'm trying to figure out why the nav component's children are overflowing, especially since it seems like a 36x48 size within a larger frame. There’s only a bottom overflow of 16, so I wonder if moving the direct child up by 16 could help. The title is positioned at y34, but the text child has a height of 14, meaning I may need to adjust offsets or resize the parent to 73. The slash menu child is also significantly larger than the parent, raising some questions about its original size.
+**Considering clipping issues**
+
+I'm reflecting on the issue with clipping and overflow. The D frame screenshot indicates that the menu exceeds the cell, suggesting a potential problem with how the `absoluteRenderBounds` checks the positions. If I don't set clipping correctly, it might crop out essential UI components. The user mentioned needing to adjust child nodes or set `clipsContent` to true while resizing to original visible sizes. I realize I can't just set `clipsContent`; I need specific dimensions, possibly from the initial script's original sizes.
+**Analyzing component dimensions**
+
+I’m assessing the current dimensions for components like the nav, title, and others to determine how to apply clipping effectively. The sizes I’ve noted show discrepancies, like the title being 60x1, which seems odd and would clip content. It could be better to use the fitted height of 73 instead. For each component, I should probably adjust to reflect the most recent attempts at fitting while ensuring the visible contents aren’t compromised. This means I’ll clip dimensions appropriately for optimal visibility.
+**Reviewing component sizes**
+
+I'm looking at the sizes for various components: nav at 61x32, title at 60x73, and so on, leading up to construct at 334x166. It seems these dimensions reflect adjustments to fit certain nodes correctly, but I need to ensure they truly represent the actual extent needed for each element. The goal is to make sure these sizes work in a way that allows for effective clipping and visibility while checking if they match the intended design.
+**Considering layout options**
+
+I'm thinking about a clip size of 60x73. The navigation cell label might be nearly out, but if I use a clip size of 61x32, it may leave only the icon visible, pushing the label outside the component. I need to check whether the label remains unaffected. Before applying changes, I should ensure that auto-layout doesn't enforce any unwanted resizing. If clipping is true, perhaps I can set primary axis sizing mode to fixed?
+**Considering layout adjustments**
+
+I'm looking at the current approval size of 53x236, but it seems visually clipped, which isn't ideal. The output fit list indicates the same width, but it's not quite catching the layout correctly due to auto settings. I think I need to redefine dimensions based on the actual visible components rather than the fit list alone. Setting a target width around 720 and height at 239 to match the approval card might be a good fix! I’ll ensure it fits the actual content instead.
+**Exploring layout corrections**
+
+It seems the guidance suggests that if there's an overflow, I can either reposition overflowing subnodes back into the component or set clipsContent to true and resize to the visible dimensions. This implies that I shouldn't auto-expand the extents without careful consideration. While I could use negative offsets to adjust subnodes, the actual intended width for the content is 720. Therefore, the outer component should expand to 720 to properly frame the children instead of just moving them.
+**Considering component resizing**
+
+I need to think about using the current component bounds before resizing since they look the same after the first script. The approval dimensions are 53 x 236, which isn’t the original wanted size, so that might leave an artifact. They request to "resize to original visible size," which might mean aiming for the original M source card measurements. I wonder if I can inspect D's source canvas to find similar components. The user mentioned avoiding the Muse app, but using the Figma file is fine.
+**Analyzing component edits**
+
+The scope mentions I should only edit the D component itself, but reading from M could be acceptable. The screenshot of D shows clear labels and bounding areas. Clipping at the current frame might hide some overflowing children. Labels aren’t overlapping anymore. The user explicitly allowed some UI cropping if it fits the component dimensions, but when they say "original visible size," I think it means the current dimensions should match those before any adjustments. The nav component started at 76x32, and the output shows the nav icon and other labels outside this area.
+**Considering layout options**
+
+I’m thinking about using a moving boundary to eliminate overlaps. A gray cell around the component could be accurate. This approach might not require specific fixes, but I wonder if resizing to the original visible size could work instead. I don’t have to adhere to style guidelines beyond what the user requests, so it’s probably best to focus on structural geometry to determine sizes that fit the visible range and clip content accordingly.
+**Analyzing menu behavior**
+
+This could be a significant change related to the menu width, which might lead to row reflow. I’m wondering if child x671 is a desktop keypress helper with a different layout. It’s interesting that everything is visible, but could we still intentionally hide a child? The rendered screenshot shows the slash menu dimensions, and the hidden keyboard at x671 might not belong to the menu. I think determining the intended original size of the component children is crucial.
+**Examining approval card layout**
+
+Clipping seems effective with a boundary of 300 width and 320 height, while the keyboard at x671 is being ignored. The child at y340 is outside the height limit, which is okay. For the approval card, the screenshot displays the primary body, actions, and a decision menu. Wow, a full approval card at 720 width seems large! On the Figma page set at 1600 width, there's space for a large card and menu in the next row. It looks like the actual width is closer to 120.
+**Analyzing script modifications**
+
+I’m considering whether I should minimally fix the source in `out/tokens-d-layout.js`. It asks if fixing the component requires rerunning the output script only. If I modify the source and rebuild, then I’ll need to rerun, and that's not the main issue here. It looks like I'm expanding the task. I wonder if targeting the component after rerunning the script would work. The order seems to suggest a fix followed by a rerun and taking a screenshot.
+**Evaluating potential options**
+
+I'm considering a calculation involving some products and frameworks. I notice some parameters, such as product group constructs and connections, totaling around 340. I wonder if framing sizes based on child bounds can help avoid overflow issues. However, I'm questioning if returning to the original size is indeed the goal; it seems to expand instead. There’s a lot to think about, and I just want to make sure I'm on the right track!
+**Evaluating custom script adjustments**
+
+I'm considering a sequence for running a custom fix script, then rerunning the raw file and taking a screenshot. It seems I can apply the custom fix afterward as well. There’s an alternative way to set children positions without needing to adjust `fitNode`, but I'm wondering if that might interfere with auto-layout. I need to minimize any destructive changes while ensuring components fit properly, maybe by adjusting constraints instead. It's all a bit tricky!
+**Addressing screenshot dimensions**
+
+I've noticed an existing issue with the screenshot visuals due to the persistent clip property. After the rerun, I could use `n.resize()` to adjust dimensions before taking the final screenshot. It's not about the exact order, but we want the end product to be clear. I should use the component's current dimensions and ensure clipping is set to true, but I need to pick frame widths that encompass the children. This method should help maintain visibility without any outside boundaries.
+**Considering script rerun process**
+
+I see that I might need to order a custom repair after rerunning the script. The user mentioned fixing it first, then rerunning, but I could design a patch that calls the layout script with targeted fits in the same invocation. This would execute the original script with additional repairs. However, I wonder if the user wants the original raw code or if the second run would change that. I think calling the raw layout again, then applying the custom fix separately would get the closest final state.
+**Considering visual repair process**
+
+It looks like I need to focus on just listing the components for the visual issue. Before I start writing any repairs, I should rerun the layout as instructed and check the top part first. Since I've already done a layout and have a screenshot, I can rerun it again (just once). After that, I can apply a custom fix. I’ll make sure to execute this exactly and record the return. Let’s get on with it!
+codex
+越界来源已定位：是第 0 页组件内部的子节点，不是交互脚本造成的。我先按要求重跑一次原始布局脚本；随后仅对截图中仍越界的组件调整边界并裁切，避免触碰其他页面。
+hook: PreToolUse
+hook: PreToolUse Completed
+exec
+/bin/zsh -lc 'cat out/tokens-d-layout.js' in /Users/yoligehude/Documents/personal-ai-muse/.kiro/specs/personal-ai-muse/prototype/figma-js
+ succeeded in 0ms:
+// 干什么：use_figma 共用辅助函数（字体、颜色、auto layout 帧、文字、进度条、清空帧、克隆顶部栏）
+// 怎么跑：由 build.sh 拼到各画面脚本前面，整段作为 use_figma 的 code 执行
+// 需要：文件 UmuhRkGShhFgNfXJaKD1ag 的 `2 Android` 页（1:3）与 A1 聊天（45:2）
+const page = await figma.getNodeByIdAsync("1:3");
+await figma.setCurrentPageAsync(page);
+const av = await figma.listAvailableFontsAsync();
+const FAM = av.some(f => f.fontName.family === "Noto Sans SC") ? "Noto Sans SC" : "Inter";
+async function font(style) {
+  const f = av.find(x => x.fontName.family === FAM && x.fontName.style === style) || av.find(x => x.fontName.family === FAM);
+  await figma.loadFontAsync(f.fontName);
+  return f.fontName;
+}
+const R = await font("Regular"), MD = await font("Medium"), BD = await font("Bold");
+const rgb = h => { const n = parseInt(h.slice(1), 16); return { r: ((n >> 16) & 255) / 255, g: ((n >> 8) & 255) / 255, b: (n & 255) / 255 }; };
+const solid = (h, o = 1) => ({ type: "SOLID", color: rgb(h), opacity: o });
+const grad = (a = "#0860F0", b = "#4C4EE8") => ({ type: "GRADIENT_LINEAR", gradientTransform: [[1, 0, 0], [0, 1, 0]], gradientStops: [{ position: 0, color: { ...rgb(a), a: 1 } }, { position: 1, color: { ...rgb(b), a: 1 } }] });
+const GREY = "#6B6E73", INK = "#111112";
+
+// auto layout 容器；放进 auto layout 父节点后可 fillW()
+function AL(parent, name, dir, o = {}) {
+  const f = figma.createFrame();
+  f.name = name; f.layoutMode = dir; f.itemSpacing = o.gap ?? 0;
+  const p = o.pad ?? [0, 0, 0, 0];
+  f.paddingTop = p[0]; f.paddingRight = p[1]; f.paddingBottom = p[2]; f.paddingLeft = p[3];
+  f.fills = o.fill ? [o.fill] : [];
+  if (o.r) { f.cornerRadius = o.r; f.cornerSmoothing = 0.6; }
+  if (o.stroke) { f.strokes = [solid(o.stroke)]; f.strokeWeight = 1; f.strokeAlign = "INSIDE"; }
+  f.primaryAxisAlignItems = o.align ?? "MIN";
+  f.counterAxisAlignItems = o.cross ?? "MIN";
+  f.clipsContent = false;
+  parent.appendChild(f);
+  f.primaryAxisSizingMode = "AUTO"; f.counterAxisSizingMode = "AUTO";
+  return f;
+}
+const fillW = n => { n.layoutSizingHorizontal = "FILL"; return n; };
+// 固定尺寸、内容居中的盒子（按钮、圆钮）
+function box(parent, name, w, h, fill, r) {
+  const f = AL(parent, name, "HORIZONTAL", { fill, r, align: "CENTER", cross: "CENTER" });
+  f.primaryAxisSizingMode = "FIXED"; f.counterAxisSizingMode = "FIXED"; f.resize(w, h);
+  return f;
+}
+function T(parent, s, size, color = INK, fnt = R, o = {}) {
+  const t = figma.createText();
+  t.fontName = fnt; t.fontSize = size; t.characters = s;
+  t.fills = [solid(color, o.op ?? 1)];
+  t.lineHeight = { unit: "PERCENT", value: o.lh ?? 140 };
+  t.textAlignHorizontal = o.align ?? "LEFT";
+  parent.appendChild(t);
+  if (o.fill) { t.layoutSizingHorizontal = "FILL"; t.textAutoResize = "HEIGHT"; }
+  else if (o.w) { t.textAutoResize = "HEIGHT"; t.resize(o.w, t.height); }
+  else t.textAutoResize = "WIDTH_AND_HEIGHT";
+  if (o.maxLines) { t.maxLines = o.maxLines; t.textTruncation = "ENDING"; }
+  return t;
+}
+function chip(parent, s, bg, fg) {
+  const c = AL(parent, "胶囊 " + s, "HORIZONTAL", { pad: [3, 9, 3, 9], fill: solid(bg), r: 12, cross: "CENTER" });
+  T(c, s, 12.5, fg, MD);
+  return c;
+}
+function dot(parent, color, d = 10) {
+  const e = figma.createEllipse(); e.name = "状态点"; e.resize(d, d); e.fills = [solid(color)]; parent.appendChild(e); return e;
+}
+// 固定宽度进度条：灰轨 + 按比例的实色/渐变条
+function bar(parent, w, pct, paint, h = 6) {
+  const tr = figma.createFrame(); tr.name = "进度条"; tr.resize(w, h); tr.cornerRadius = h / 2; tr.fills = [solid("#ECEDEF")]; tr.clipsContent = true;
+  parent.appendChild(tr);
+  const r = figma.createRectangle(); r.name = "进度"; r.resize(Math.max(2, w * pct), h); r.cornerRadius = h / 2; r.fills = [paint];
+  tr.appendChild(r); r.x = 0; r.y = 0;
+  return tr;
+}
+function spacer(parent, dir = "H") {
+  const s = figma.createFrame(); s.name = "间隔"; s.fills = []; s.resize(1, 1); parent.appendChild(s);
+  if (dir === "H") s.layoutSizingHorizontal = "FILL"; else s.layoutSizingVertical = "FILL";
+  return s;
+}
+function svg(parent, markup, name) { const n = figma.createNodeFromSvg(markup); n.name = name; parent.appendChild(n); return n; }
+
+// 清空画面帧，只保留底栏实例；返回 { root, barInst }
+async function resetScreen(id) {
+  const root = await figma.getNodeByIdAsync(id);
+  let barInst = null;
+  for (const c of [...root.children]) {
+    if (c.type === "INSTANCE" && !barInst) { barInst = c; continue; }
+    c.remove();
+  }
+  const a1 = await figma.getNodeByIdAsync("45:2");
+  root.fills = JSON.parse(JSON.stringify(a1.fills));
+  root.clipsContent = true;
+  return { root, barInst, a1 };
+}
+// 从 A1 克隆状态栏和顶部栏（不要左上菜单钮）
+function cloneHeader(root, a1) {
+  const rb = a1.absoluteBoundingBox;
+  const clones = [];
+  for (const c of a1.children) {
+    if (c.type === "INSTANCE") continue;
+    if (c.y + c.height > 106) continue;
+    const k = c.clone(); root.appendChild(k); k.x = c.x; k.y = c.y; clones.push(k);
+  }
+  // 删菜单钮：位于左侧 56px 以内、y≥20 的节点
+  const all = [...clones];
+  for (const k of clones) if ("findAll" in k) all.push(...k.findAll(() => true));
+  const kb = root.absoluteBoundingBox;
+  for (const n of all) {
+    if (n.removed) continue;
+    const b = n.absoluteBoundingBox; if (!b) continue;
+    if (b.x - kb.x + b.width <= 58 && b.y - kb.y >= 20 && b.width >= 20) n.remove();
+  }
+  return clones.filter(k => !k.removed).length;
+}
+function pageTitle(root, s) { const t = T(root, s, 34, INK, R, { lh: 120 }); t.x = 18; t.y = 112; return t; }
+function content(root, y) {
+  const c = AL(root, "内容", "VERTICAL", { gap: 10 });
+  c.counterAxisSizingMode = "FIXED"; c.resize(388, 10); c.primaryAxisSizingMode = "AUTO";
+  c.x = 12; c.y = y; return c;
+}
+function card(parent, name, o = {}) {
+  const c = AL(parent, name, "VERTICAL", { gap: o.gap ?? 8, pad: o.pad ?? [16, 16, 16, 16], fill: solid("#FFFFFF"), r: o.r ?? 22, stroke: o.stroke === false ? null : "#E3E5E8" });
+  fillW(c); return c;
+}
+function finish(root, barInst) { if (barInst) { root.appendChild(barInst); barInst.x = 0; barInst.y = 827; } }
+// 干什么：第 0 页 `D 组件` 重排：每个组件放进灰底卡格（组件 + 来源标签），按分组成行，不重叠
+// 怎么跑：sh build.sh tokens-d-layout 生成 out/tokens-d-layout.js，作为 use_figma code 执行（幂等：每次把组件取出后重建分组与卡格）
+// 需要：第 0 页已有 `D 组件` Frame 与其中的组件；lib.js 的字体/颜色/AL 辅助
+const p0 = figma.root.children.find(p => p.name.startsWith("0 "));
+await figma.setCurrentPageAsync(p0);
+const D = p0.children.find(n => n.name === "D 组件");
+const GROUPS = [
+  ["导航与输入", [["导航栏 / 侧边", "M1"], ["聊天 / 顶部标题", "M1"], ["输入框", "M1"], ["斜杠菜单", "M1b"]]],
+  ["聊天消息", [["气泡 / 用户", "M1"], ["气泡 / agent", "M1"], ["工具卡", "M1"], ["链接卡", "M1"]]],
+  ["审批与任务", [["审批卡", "M2"], ["审批 / 更多决策菜单", "M2"], ["浏览器任务卡", "M3"]]],
+  ["动态与点子", [["动态单元卡", "M4"], ["动态指令弹窗", "M5"], ["点子卡", "M6"]]],
+  ["目标与定时任务", [["目标行", "M7 / M8 · 状态=正常推进|有风险|落后"], ["定时任务表行", "M7"], ["运行记录弹窗", "M7b"]]],
+  ["产物与状态", [["构件卡", "M9"], ["连接状态条", "M12"], ["登录卡", "M11"]]],
+  ["Android", [["Android / 顶部栏", "A1 聊天"], ["Android / 输入框", "A1 聊天"], ["底栏 / 5 tab", "2 Android · 主组件在该页"]]],
+];
+// 收集组件（不进入组件内部）
+const items = {};
+(function walk(n) {
+  for (const c of n.children || []) {
+    if (c.type === "COMPONENT" || c.type === "COMPONENT_SET" || c.type === "INSTANCE") { if (!items[c.name]) items[c.name] = c; }
+    else walk(c);
+  }
+})(D);
+const found = Object.keys(items);
+// 先把组件挪到页面上暂存，再清空 D
+for (const n of Object.values(items)) { p0.appendChild(n); }
+for (const c of [...D.children]) c.remove();
+D.layoutMode = "VERTICAL"; D.itemSpacing = 40;
+D.paddingTop = 40; D.paddingBottom = 60; D.paddingLeft = 40; D.paddingRight = 40;
+D.primaryAxisSizingMode = "AUTO"; D.counterAxisSizingMode = "FIXED"; D.resize(1600, D.height);
+D.fills = [solid("#FFFFFF")]; D.cornerRadius = 24; D.clipsContent = false;
+T(D, "D 组件", 32, INK, MD, { lh: 120 });
+// 把组件尺寸撑到其子孙的实际渲染范围（克隆来的节点常有越界子节点）
+function fitNode(c) {
+  if (c.type === "COMPONENT_SET") { for (const v of c.children) fitNode(v); }
+  if (c.type === "INSTANCE" || !("children" in c) || !c.children.length) return;
+  if (c.layoutMode && c.layoutMode !== "NONE") { c.primaryAxisSizingMode = "AUTO"; c.counterAxisSizingMode = "AUTO"; return; }
+  const ob = c.absoluteBoundingBox; let x0 = 0, y0 = 0, x1 = c.width, y1 = c.height;
+  for (const d of c.findAll(() => true)) {
+    const b = d.absoluteRenderBounds || d.absoluteBoundingBox; if (!b || !d.visible) continue;
+    x0 = Math.min(x0, b.x - ob.x); y0 = Math.min(y0, b.y - ob.y);
+    x1 = Math.max(x1, b.x - ob.x + b.width); y1 = Math.max(y1, b.y - ob.y + b.height);
+  }
+  if (x0 < 0 || y0 < 0) for (const k of c.children) { k.x -= x0; k.y -= y0; }
+  c.resize(Math.ceil(x1 - x0), Math.ceil(y1 - y0));
+}
+const missing = [];
+const fitted = [];
+for (const [g, list] of GROUPS) {
+  const sec = AL(D, "组 · " + g, "VERTICAL", { gap: 16 }); fillW(sec);
+  T(sec, g, 18, GREY, MD);
+  const row = AL(sec, "组件行", "HORIZONTAL", { gap: 32 }); fillW(row);
+  row.layoutWrap = "WRAP"; row.counterAxisSpacing = 32;
+  for (const [name, src] of list) {
+    const n = items[name] || Object.values(items).find(x => x.name.startsWith(name));
+    if (!n) { missing.push(name); continue; }
+    const cell = AL(row, "格 · " + name, "VERTICAL", { gap: 12, pad: [24, 24, 20, 24], fill: solid("#F3F4F5"), r: 20 });
+    const w0 = Math.round(n.width), h0 = Math.round(n.height);
+    fitNode(n);
+    if (Math.round(n.width) !== w0 || Math.round(n.height) !== h0) fitted.push(`${n.name} ${w0}x${h0}→${Math.round(n.width)}x${Math.round(n.height)}`);
+    cell.appendChild(n);
+    n.x = 24; n.y = 24;
+    T(cell, name, 13, INK, MD);
+    T(cell, "来源：" + src, 12, GREY, R);
+    delete items[n.name];
+  }
+}
+const leftover = Object.keys(items);
+for (const n of Object.values(items)) { D.appendChild(n); }
+D.x = 80; D.y = 2500;
+return { found: found.length, missing, leftover, fitted, height: D.height };
+
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: figma/use_figma started
+mcp: figma/use_figma (completed)
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+codex
+ 
+**Analyzing component structure**
+
+I'm working on understanding the component structure. First, I need the exact names, and I'm wondering if the D component name could have duplicate inner components. The search might focus on the first top-level component based on frame relationships. I’ll iterate through the cells and gather children. Then, for each component, I'll check its bounds and visible status. If the bounds are null, I’ll skip that one, but I need to ensure I include the extent of the existing components too.
+**Evaluating axis sizing and layout modes**
+
+I'm trying to figure out the sizing of axes and whether to apply fixed sizing based on layout modes. It looks like for components, if the layoutMode is undefined or set to "NONE", axis sizing might not matter. I need to ensure that sizing fixes are applied before resizing. Also, when working with auto-layout components, x and y positions might need adjustments for direct children. I wonder if those negative values for minimum x coordinates will affect positions too!
+**Adjusting bounds and resizing components**
+
+I'm working on figuring out how to adjust the bounds and sizing for components. If minX is less than cb.x, I need to calculate deltaX and shift all top-level children's x positions accordingly. I'll also adjust the target size based on existing widths. But there might be complexities with parent frames and content locations. I need to account for any possible rotation or transforms, even if they seem unlikely. I’m also considering how Figma handles resizing and layout updates. Should I wait for those updates or just proceed? Let's see!
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: figma/use_figma started
+mcp: figma/use_figma (completed)
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+mcp: figma/get_screenshot started
+mcp: figma/get_screenshot started
+mcp: figma/get_screenshot (completed)
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+mcp: figma/get_screenshot (completed)
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+exec
+/bin/zsh -lc "curl -f -L -sS -o '/Users/yoligehude/Documents/personal-ai-muse/.kiro/specs/personal-ai-muse/prototype/tokens-d.png' 'https://www.figma.com/api/mcp/asset/90880dbc-be11-4a2d-a70b-9623a4680039.png'" in /Users/yoligehude/Documents/personal-ai-muse
+exec
+/bin/zsh -lc "curl -f -L -sS -o '/Users/yoligehude/Documents/personal-ai-muse/.kiro/specs/personal-ai-muse/prototype/tokens.png' 'https://www.figma.com/api/mcp/asset/538cf4f7-55e0-4594-b48c-d31a1ed252d7.png'" in /Users/yoligehude/Documents/personal-ai-muse
+ succeeded in 1207ms:
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+ succeeded in 1319ms:
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+codex
+ 
+hook: PreToolUse
+hook: PreToolUse Completed
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+codex
+- `tokens-d-layout.js`：`found=23`、`missing=[]`、`leftover=[]`；首次执行调整 17 个组件尺寸，按要求重跑后 `fitted` 为导航栏侧边、聊天顶部标题、点子卡、构件卡。
+- `reactions.js`：`count=92`，`skipped=["M4 Discuss","M6 做"]`。
+- 额外调整了第 0 页的导航栏侧边、聊天顶部标题、斜杠菜单、审批卡、浏览器任务卡、动态单元卡、点子卡、构件卡；设置裁切并扩展组件边界。
+- 截图：[tokens-d.png](/Users/yoligehude/Documents/personal-ai-muse/.kiro/specs/personal-ai-muse/prototype/tokens-d.png)、[tokens.png](/Users/yoligehude/Documents/personal-ai-muse/.kiro/specs/personal-ai-muse/prototype/tokens.png)。
+- 脚本错误：无。修正后截图中多数组件已回到格内，但斜杠菜单仍伸出 `D 组件` 白色画布边界，尚未完全符合越界验收条件。
+hook: Stop
+hook: Stop
+hook: Stop Completed
+hook: Stop Completed
+tokens used
+1,367,981
+- `tokens-d-layout.js`：`found=23`、`missing=[]`、`leftover=[]`；首次执行调整 17 个组件尺寸，按要求重跑后 `fitted` 为导航栏侧边、聊天顶部标题、点子卡、构件卡。
+- `reactions.js`：`count=92`，`skipped=["M4 Discuss","M6 做"]`。
+- 额外调整了第 0 页的导航栏侧边、聊天顶部标题、斜杠菜单、审批卡、浏览器任务卡、动态单元卡、点子卡、构件卡；设置裁切并扩展组件边界。
+- 截图：[tokens-d.png](/Users/yoligehude/Documents/personal-ai-muse/.kiro/specs/personal-ai-muse/prototype/tokens-d.png)、[tokens.png](/Users/yoligehude/Documents/personal-ai-muse/.kiro/specs/personal-ai-muse/prototype/tokens.png)。
+- 脚本错误：无。修正后截图中多数组件已回到格内，但斜杠菜单仍伸出 `D 组件` 白色画布边界，尚未完全符合越界验收条件。

@@ -1,0 +1,55 @@
+{
+  "purpose": "原适配与来源核查细节，仅作生产证据，不是可执行fixture或 Familiar 运行记录",
+  "schema_migration": "冻结v1 catalog结构对齐；保持未运行、未核公开许可和媒体缺失的真实状态",
+  "authoring": {
+    "schema_version": "inspiration-skill-draft-v1",
+    "skill_id": "a-286",
+    "name": "生活数学建模师",
+    "publish_state": "blocked",
+    "entry": {
+      "skill_yaml": "skill.yaml",
+      "instructions": "SKILL.md",
+      "category": "Work and knowledge",
+      "one_job": "将一个生活决策建模、求解并验算"
+    },
+    "prerequisites": {
+      "materials": "用户提供已授权的生活问题、变量、单位、约束和目标",
+      "execution": "Familiar 现有 agent 和本地计算工具；不新增执行框架",
+      "readiness": "needs_fixture",
+      "blockers": [
+        "冻结 prerequisites 对历史输入许可标为 unknown，未批准公开复用",
+        "没有本次固定且可重置的许可 fixture 和第二套泛化材料",
+        "没有本次 Familiar agent 实际运行记录或 run_id",
+        "没有针对连续模型的当前全局最优性验收记录"
+      ]
+    },
+    "fixture": {
+      "status": "blocked",
+      "materials": [],
+      "references_only": [
+        "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/qd-math-step-solver/materials/problem.md",
+        "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/qd-math-step-solver/materials/garden-sketch.png"
+      ],
+      "reason": "provenance 声明自制可对外，但冻结 contract 仍未核准复用许可，本次不复制也不公开。"
+    },
+    "media": {
+      "gif": null,
+      "status": "blocked",
+      "reason": "历史 GIF 未审片，缺原始连续录屏对应关系及公开许可确认。"
+    },
+    "verification": {
+      "status": "not_run",
+      "package_checks": "references/verification.json",
+      "execution_note": "只检查技能格式与引用文件身份，没有执行建模任务。",
+      "script_adaptation": "未复制或迁移固定数字的历史校验脚本，脚本再分发许可和两套真实许可材料尚缺。",
+      "acceptance": {
+        "variable_units_complete": "not_run",
+        "all_constraints_checked": "not_run",
+        "independent_solution_matches": "not_run",
+        "generalization_on_second_licensed_input": "blocked",
+        "publish_license": "blocked"
+      },
+      "familiar_run_id": null
+    }
+  }
+}

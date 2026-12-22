@@ -1,0 +1,205 @@
+{
+ "schema_version": 1,
+ "entry": {
+  "id": "m-voice-subtitles",
+  "version": "1.0.0",
+  "name": "视频配音字幕台",
+  "summary": "为既有画面合成授权配音、混音与同步字幕",
+  "market_category": "多模态",
+  "tags": [
+   "配音",
+   "字幕",
+   "混音"
+  ],
+  "icon": "captions",
+  "skill_ref": "inspiration_m_voice_subtitles",
+  "source": [
+   {
+    "url": "references/provenance.json",
+    "license": "用户授权内部与公开demo使用 (2026-11-04); 自制虚构门店培训画面、旁白文稿与吉他录音，逐项记录来源与 sha256"
+   },
+   {
+    "url": "https://github.com/notofonts/noto-cjk",
+    "license": "SIL OFL 1.1; Noto Sans CJK SC 2.004 字幕字符子集，许可文本随包 fixtures/OFL-NotoSansCJK.txt"
+   },
+   {
+    "url": "scripts/voice_subtitles.py",
+    "license": "用户授权内部与公开demo使用 (2026-11-04); 本包自写的配音、压低底床与烧字幕脚本，旁白用 macOS say 的 Reed 中文语音，系统语音的再分发条款未单独审查"
+   }
+  ],
+  "publish_state": "published"
+ },
+ "prerequisites": [
+  {
+   "id": "script",
+   "type": "material",
+   "required": true,
+   "description": "旁白文稿及逐句发音确认",
+   "accepts": [
+    ".json",
+    ".md",
+    ".txt",
+    ".srt"
+   ],
+   "setup": "提供定稿台词、逐句画面与特殊读音"
+  },
+  {
+   "id": "picture",
+   "type": "material",
+   "required": true,
+   "description": "已授权使用的画面素材",
+   "accepts": [
+    ".png",
+    ".jpg"
+   ],
+   "setup": "提供有权编辑及发布的画面"
+  },
+  {
+   "id": "voice_music",
+   "type": "material",
+   "required": true,
+   "description": "授权背景音乐或现成配音",
+   "accepts": [
+    ".wav",
+    ".mp3",
+    ".aiff"
+   ],
+   "setup": "选择不克隆真人的授权音色或上传录音"
+  },
+  {
+   "id": "font",
+   "type": "material",
+   "required": true,
+   "description": "覆盖全部字幕字符的中文字体及许可",
+   "accepts": [
+    ".ttf",
+    ".otf",
+    ".txt"
+   ],
+   "setup": "提供可嵌入的字体文件"
+  },
+  {
+   "id": "ffmpeg",
+   "type": "runtime",
+   "required": true,
+   "description": "FFmpeg 合成画面、混音与烧录字幕",
+   "command": "ffmpeg",
+   "setup": "安装 FFmpeg"
+  },
+  {
+   "id": "ffprobe",
+   "type": "runtime",
+   "required": true,
+   "description": "FFprobe 测量音频与成片时长",
+   "command": "ffprobe",
+   "setup": "随 FFmpeg 安装"
+  },
+  {
+   "id": "python",
+   "type": "runtime",
+   "required": true,
+   "description": "Python 3 与 Pillow 生成字幕图层",
+   "command": "python3",
+   "setup": "安装 Python 3 和 Pillow"
+  },
+  {
+   "id": "say",
+   "type": "runtime",
+   "required": true,
+   "description": "macOS say 系统合成声音, 已有录音时可用 --voice-dir 替代",
+   "command": "say",
+   "setup": "在 macOS 上运行或提供逐句录音"
+  },
+  {
+   "id": "tts",
+   "type": "connection",
+   "required": false,
+   "description": "用户选定且有授权的语音合成服务",
+   "setup": "仅在需要新配音时配置并确认费用"
+  }
+ ],
+ "fixture": {
+  "id": "m-voice-subtitles-onboarding",
+  "version": "1.0.0",
+  "prompt": "给这两张培训画面配一段稳一点的男声旁白, 用店里录的吉他做背景音乐并在说话时压低, 字幕烧进画面, 另给一份 srt。数字按口语念, 字幕保留原数字写法。",
+  "files": [
+   {
+    "path": "fixtures/narration.json",
+    "prerequisite_id": "script",
+    "public": true,
+    "source": "本包自制, 7 句节选自 qd-voiceover-captions 自制演示 generalize/input/script.md 与 build_general.py LINES",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)"
+   },
+   {
+    "path": "fixtures/pics/pic1-open.png",
+    "prerequisite_id": "picture",
+    "public": true,
+    "source": "qd-voiceover-captions 自制演示 generalize/input, 2026-11-02 自制, 画面由 make_input_pics.py 生成, 店名为虚构",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)"
+   },
+   {
+    "path": "fixtures/pics/pic2-espresso.png",
+    "prerequisite_id": "picture",
+    "public": true,
+    "source": "qd-voiceover-captions 自制演示 generalize/input, 2026-11-02 自制, 画面由 make_input_pics.py 生成, 店名为虚构",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)"
+   },
+   {
+    "path": "fixtures/bgm-store-guitar.wav",
+    "prerequisite_id": "voice_music",
+    "public": true,
+    "source": "qd-voiceover-captions 自制演示 generalize/input/bgm-store-guitar.wav 自制 18 秒吉他, 取左声道转单声道 (sha256 见 references/provenance.json)",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)"
+   },
+   {
+    "path": "fixtures/NotoSansCJKsc-Regular-voice-subset.ttf",
+    "prerequisite_id": "font",
+    "public": true,
+    "source": "Noto Sans CJK SC Regular 2.004 子集, 由 qd-voiceover-captions materials/vendor 子集再用 fonttools 4.60.1 pyftsubset 截到字幕字符",
+    "license": "SIL Open Font License 1.1"
+   },
+   {
+    "path": "fixtures/OFL-NotoSansCJK.txt",
+    "prerequisite_id": "font",
+    "public": true,
+    "source": "随 Noto Sans CJK 分发的许可文本",
+    "license": "SIL Open Font License 1.1 许可文本"
+   }
+  ],
+  "expected": [
+   "onboarding-excerpt.mp4 为 h264+aac, 时长 21.908 秒",
+   "captions.srt 7 条, 文字与 narration.json 完全一致, 换画面处句间留 1.2 秒, 第5条 11.492 秒开始, 画面在它之前 0.3 秒切换",
+   "整片 -14±1 LUFS, 峰值不高于 -1 dBFS, 人声比底床高至少 18 dB"
+  ],
+  "acceptance": "check_output.py 全部通过: 字幕不重叠且与文稿一致, 每句字幕在画面中可见, 背景音乐在人声段被压低, 响度达标。",
+  "restrictions": [
+   "只用系统自带或用户授权的声音, 不克隆真人",
+   "不改写文稿意思",
+   "字幕不得遮挡画面底部店名条"
+  ],
+  "estimated_seconds": 60,
+  "cost_note": "本地 macOS say 与 ffmpeg, 无付费 TTS 或 GPU。"
+ },
+ "media": {
+  "gif": "media/demo.gif",
+  "poster": "media/poster.png",
+  "icon": "media/icon.gif",
+  "source_video": "media/demo.mp4",
+  "run_id": "insrun_331cdbd79429",
+  "recorded_at": "2026-11-05T03:03:46+08:00",
+  "recording_kind": "actual_run",
+  "public": true
+ },
+ "evidence": {
+  "run_id": "insrun_331cdbd79429",
+  "verified": true,
+  "license_verified": true,
+  "acceptance_result": "通过：独立复核 agent 原样运行包内 voice_subtitles.py 与 check_output.py，把成片拷到干净目录用包内 check_output.py 重跑，8 项全部通过。成片 h264+aac 1920x1080、21.908s、只有一条音轨，ebur128 实测 -14.7 LUFS、峰值 -1.9 dBFS，人声 -22.3 LUFS 比底床 -41.0 LUFS 高 18.7 dB。captions.srt 7 条与 narration.json 逐字一致并保留原数字写法。第 5 条 11.492s 开始，比第 4 条结束晚 1.2s，画面在它之前 0.3s 换到第二张，与 SKILL.md 和包内参考时间线一致。抽 8 帧确认每句字幕烧在画面里，最后一句结束后字幕消失。旁白为 macOS say 的 Reed 中文语音。",
+  "run_record": "media/run.json",
+  "verified_at": "2026-11-05T03:30:25+08:00",
+  "model": [
+   "qwen3.8-flash-next-gyro-gyro-s"
+  ],
+  "execution": "隔离 Familiar Core（本分支源码，模型 qwen3.8-flash-next-gyro-gyro-s 经 heyi Qwen 直连隧道），inspiration.demo.run → agent 回合 → inspiration.demo.verify"
+ }
+}

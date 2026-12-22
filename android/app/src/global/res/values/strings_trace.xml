@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tr_view">View process</string>
+    <string name="tr_steps_fmt">%1$d steps</string>
+    <string name="tr_took_fmt">took %1$s</string>
+    <string name="tr_unfinished">Not finished</string>
+    <string name="tr_span_s">%1$ds</string>
+    <string name="tr_span_m">%1$dm %2$ss</string>
+    <string name="tr_span_h">%1$dh %2$dm</string>
+    <string name="tr_thinking">Thinking…</string>
+    <string name="tr_thought_fmt">Thought for %1$ds</string>
+    <string name="tr_more_fmt">%1$d earlier steps</string>
+    <string name="tr_process">Process</string>
+    <string name="tr_collapse">Collapse</string>
+    <string name="tr_expand">Expand</string>
+    <string name="tr_failed">Didn\'t work</string>
+    <string name="tr_wait_you">Waiting for you</string>
+    <string name="tr_writing">Preparing reply</string>
+    <string name="tr_schedule_view">Check schedule</string>
+    <string name="tr_schedule_add">Schedule task</string>
+    <string name="tr_schedule_edit">Edit schedule</string>
+    <string name="tr_schedule_cancel">Cancel scheduled task</string>
+    <string name="tr_schedule_missing">Scheduled task not found</string>
+    <string name="tr_chat_history">Chat history</string>
+    <string name="tr_device">Check devices</string>
+</resources>

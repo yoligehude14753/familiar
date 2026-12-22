@@ -1,0 +1,23 @@
+{
+  "fixtures/lesson-07-raw.mp4": {
+    "source": "pam-wt-inspiration/inspiration/catalog/demos/cx-talking-head-cleanup/generalize/input/lesson-07-raw.mp4（自制：Pillow 绘制画面，macOS say 合成林老师人声，林老师为虚构）",
+    "sha256": "300b660c1e5bd3e81c02f7da52dccb4f0b9b01e64816cd1231e9e844186f676e",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)"
+  },
+  "fixtures/lesson-07-autocaption.vtt, fixtures/brief.md": {
+    "source": "pam-wt-inspiration/inspiration/catalog/demos/cx-talking-head-cleanup/generalize/input（自制虚构自动字幕与需求）",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)"
+  },
+  "fixtures/historical-segments.json": {
+    "source": "pam-wt-inspiration/inspiration/catalog/demos/cx-talking-head-cleanup/generalize/output/segments.json（历史剪辑，用于对比与回归）",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)"
+  },
+  "fixtures/decisions.json": {
+    "source": "依据 brief.md 与历史 generalize/output/_scripts/cut.py 的 CHUNKS 审片决定整理",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)"
+  },
+  "fixtures/expected.json": {
+    "source": "本包按 silencedetect 结果、brief 与历史成片时长手算",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)"
+  }
+}

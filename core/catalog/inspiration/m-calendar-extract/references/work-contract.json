@@ -1,0 +1,68 @@
+{
+  "id": "m-calendar-extract",
+  "one_job": "把通知或聊天事项整理成日程提醒",
+  "inputs": [
+    "user-provided notices or chats",
+    "stable event_id from source to preserve identity across rescheduling",
+    "explicit current date",
+    "IANA timezone",
+    "reminder preference",
+    "read-only existing calendar"
+  ],
+  "outputs": [
+    "source-linked event checklist",
+    "RFC5545 ICS draft",
+    "duplicate/conflict and unresolved-date notes"
+  ],
+  "fixture": {
+    "prompt": "从用户提供的通知中准备日历草稿",
+    "files": [
+      "fixtures/demo/materials/班级群导出-1102至1108.txt",
+      "fixtures/demo/materials/海报-亲子运动会.png",
+      "fixtures/demo/materials/海报-图书馆节气讲座.png",
+      "fixtures/demo/materials/我的日程.ics"
+    ],
+    "expected": "每个事件来自原始材料并保留时区；已办事项不重复；不写入日历",
+    "status": "in_package",
+    "historical_materials": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-notices-to-calendar/materials",
+    "source_license": "MIT（本仓库示例数据），复用历史自制虚构素材"
+  },
+  "prerequisites": [
+    {
+      "type": "connection",
+      "required": false,
+      "detail": "本地草稿无需日历连接；写入需用户明确授权的 calendar connector"
+    },
+    {
+      "type": "material",
+      "required": true,
+      "detail": "来源通知、日期、时区和提醒偏好；不得使用未经许可历史素材作公开 fixture"
+    },
+    {
+      "type": "runtime",
+      "required": true,
+      "detail": "Python 3.11+ IANA timezone database"
+    },
+    {
+      "type": "device",
+      "required": false,
+      "detail": "无"
+    }
+  ],
+  "media": {
+    "status": "missing",
+    "blockers": [
+      "历史 GIF 是绘制动画而非录屏",
+      "无本次 Familiar 实录"
+    ]
+  },
+  "source_license": {
+    "code": "历史脚本未单独确立许可；本地适配实现未复制其代码，仅沿用 RFC5545 方法",
+    "materials": "合成内容的公开授权、隐私审查与图片权利未确认"
+  },
+  "familiar_run": {
+    "run_id": "insrun_3013351759db",
+    "status": "succeeded",
+    "blockers": []
+  }
+}

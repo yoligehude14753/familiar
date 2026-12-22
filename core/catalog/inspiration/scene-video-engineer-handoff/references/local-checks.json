@@ -1,0 +1,18 @@
+{
+  "checked_at": "2026-11-03T20:49:51.667655+00:00",
+  "scope": "Local package checks. Unit-test data is not a demo fixture. No Familiar or specialist engine execution.",
+  "skills_validator": {
+    "problems": []
+  },
+  "catalog_checks": {
+    "problems": [],
+    "frozen_name": "设计验证协作台",
+    "frozen_market_category": "多模态",
+    "publish_state": "blocked"
+  },
+  "unit_tests": {
+    "returncode": 0,
+    "stdout": "",
+    "stderr": "test_builds_local_index_without_claiming_delivery (test_build_handoff_index.HandoffIndexTest.test_builds_local_index_without_claiming_delivery) ... ok\ntest_evidence_backed_root_cause_requires_evidence_reference (test_build_handoff_index.HandoffIndexTest.test_evidence_backed_root_cause_requires_evidence_reference) ... ok\ntest_rejects_missing_evidence_reference (test_build_handoff_index.HandoffIndexTest.test_rejects_missing_evidence_reference) ... ok\n\n----------------------------------------------------------------------\nRan 3 tests in 0.000s\n\nOK\n"
+  }
+}

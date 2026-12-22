@@ -1,0 +1,35 @@
+{
+  "commands": [
+    "cd /tmp && python3 -I <pkg>/scripts/reviewed_graph_to_mermaid.py render <pkg>/fixtures/procurement.graph.json --out-dir <pkg>/references/local-run",
+    "cd /tmp && python3 -I <pkg>/scripts/reviewed_graph_to_mermaid.py render <pkg>/fixtures/reimbursement.graph.json --out-dir <pkg>/references/local-run",
+    "python3 -I scripts/reviewed_graph_to_mermaid.py check references/local-run/procurement.svg fixtures/procurement.graph.json --expected fixtures/expected.json --key procurement",
+    "python3 -I scripts/reviewed_graph_to_mermaid.py check references/local-run/reimbursement.svg fixtures/reimbursement.graph.json --expected fixtures/expected.json --key reimbursement",
+    "Google Chrome --headless=new --window-size=700,1300 --screenshot=references/local-run/<name>.png file://.../<name>.svg"
+  ],
+  "exit_codes": [
+    0,
+    0,
+    0,
+    0,
+    0
+  ],
+  "renderer": "Mermaid 11.17.2（随包 MIT，gzip）+ Google Chrome 156.0.8078.80 headless",
+  "outputs": {
+    "references/local-run/procurement-check.json": "109ba3d333d6ee21172cec522e57f6be05d85bfebf066ea4bce340c4132dc65b",
+    "references/local-run/procurement.mmd": "9857ccfd9cdf78c895ab43f2eab1c4b6002d54f59aaa5b183938f8e492b82fdd",
+    "references/local-run/procurement.png": "48b192b9312b7a2ce7804153233f7ec72a5570532340106f10cce9e0ee61416e",
+    "references/local-run/procurement.svg": "42900e778dba5056d8a0764bf66eb291625f3746e1dda6c828a9e9e0b511705e",
+    "references/local-run/reimbursement-check.json": "3aa5a6239039fad627fbd08f9192a4d5574dba37fa56a175212e35a575ee202e",
+    "references/local-run/reimbursement.mmd": "b11b755834660d5209335a59f74976232c4a7e32f777f08276172e5662143f4a",
+    "references/local-run/reimbursement.png": "efd04585e055e35a5587a78874d76cafc3c56affe17d9183f09ef21503a51e18",
+    "references/local-run/reimbursement.svg": "c1adf56cf9d49ec9799cd3b1aabaf77b2ae103849e37425cc92e7056938f17f1"
+  },
+  "inputs": {
+    "fixtures/expected.json": "f2b464bc76c4c4a650c21c42b491b3120658ce89ed0ba74817a0cafb78c4c762",
+    "fixtures/process-policy.md": "273b1ae4659cfff7b1209d3cdc6d4e0773487c77311e7ccb0fe0b3dcb3f2f7dd",
+    "fixtures/procurement.graph.json": "3eea180974ef9a262c8c39590c8039326bbdafae6ee492d553248ac16e08a689",
+    "fixtures/reimbursement.graph.json": "88a6c5363cabf66ddcf9c99d74b6dc726ad099c69288e82a204928dccd2efb5f"
+  },
+  "result": "两张图的节点、有向边、虚线驳回边、菱形审批节点、P6 待确认橙框、必含与禁含文字 8 项检查全部通过；PNG 已人工查看，文字清晰",
+  "familiar_run": false
+}

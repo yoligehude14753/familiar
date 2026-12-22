@@ -1,0 +1,16 @@
+============================= test session starts ==============================
+platform darwin -- Python 3.12.12, pytest-8.4.2
+rootdir: /work/repo
+collected 7 items
+
+tests/test_normalize.py ..FF...                                            [100%]
+
+=================================== FAILURES ===================================
+____________________ TestNormalize.test_iter_stamps_bad_row_raises _____________
+    with self.assertRaises(ValueError):
+E   AssertionError: ValueError not raised
+____________________ TestNormalize.test_parse_moment_naive_raises ______________
+    with self.assertRaises(ValueError):
+E   AssertionError: ValueError not raised
+
+========================= 2 failed, 5 passed in 0.51s =========================

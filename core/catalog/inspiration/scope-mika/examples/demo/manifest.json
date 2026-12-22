@@ -1,0 +1,19 @@
+{
+  "skill_id": "scope-mika",
+  "status": "blocked_missing_authorized_materials",
+  "inputs": [],
+  "outputs": [],
+  "expected": null,
+  "source_records": [
+    "phase1-skill-contracts.json: scope-mika; material_reuse_records=[]",
+    "phase1-prerequisites.json: scope-mika; specific_material_files=[]",
+    "phase1-skill-manifest.json: scope-mika; validity=insufficient, publish_state=planning_only"
+  ],
+  "missing": [
+    "User-named, authorized Android device and target App scope",
+    "A real, authorized task goal and independently checkable target-App readback",
+    "A second authorized input/output pair for generalization",
+    "Familiar run evidence and authorized continuous recording"
+  ],
+  "fixture_policy": "No sample goal, fake task ID, expected result, synthetic API response, or unlicensed media is included."
+}

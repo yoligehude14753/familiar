@@ -1,0 +1,38 @@
+# 后台功能总开关（docs/design/hotcfg.md）：每个 Familiar 自己在后台跑的功能一个键，true = 照常，false = 这个功能什么都不做。
+# 热关：覆盖文件 <data_dir>/design/policies/features.toml 只写要关的键（ops/hotcfg.sh set features history false --apply；不加 --apply 只预览），不用重启：
+#   还没开工的不再开工（到点的定时作业顺延到下一次、不补跑）；正在跑的在下一步、下一次调模型前停下，在途的后台模型调用当场撤掉。
+# 和别的开关的关系：功能模块（modules.set / config.toml [modules]）关的是整个功能连同界面；各领域里原有的 enabled、pull 等细项开关照旧，
+#   这里只多一道「整个后台功能停下」的闸，两边都开着才跑。用户在界面上当场让它做的（比如手动刷新动态）不归这里管；内置作业点「立即运行」也按这里停。
+# 每个键管哪些作业、入口和测试登记在 pam/conf/switches.py FEATURES；新加后台功能必须在那里登记并在这里加一个键（tests/test_switches.py 扫描）。
+
+proactive = true            # 主动消息：定时主动判断、来了新消息就判断、主动产出的工单、主动出口（同 proactive.toml enabled）
+patrol = true               # 巡检：留意清单每轮巡检（heartbeat-check）
+im_patrol = true            # 巡检里过一遍最近的消息、补漏提示（同 im_patrol.toml enabled 的「巡检」那一半）
+im_read = true              # 手机定时读聊天 App 的未读（im_patrol.plan 回 enabled=false，手机不读）
+history = true              # 跟上你在做的事：读其他 AI 工具的会话、记项目现状、拉成目标、推进拉来的目标（比 goals.toml history.pull 管得全）
+people_graph = true         # 人多时的整理：按人数来往条数、给写手事实去归圈子和认同一个人、闲时把现有的人物页重写一小批；关了不数、不问、不重写（已有的页和数据不动）
+work_graph = true           # 事情归到更大的事下面：闲时把工作目录、目标归到所属的项目；关了不问、不归，目标页和消息里也不显示这一层（已归的数据不动）
+goal_loops = true           # 目标的 loop：按圈推进用户的目标
+tracking = true             # Familiar 自己建的跟进任务（你建的定时任务和提醒不归这里）
+goals_bookkeeping = true    # 目标记账：读新对话更新目标和追踪项
+ingest = true               # 各采集：Core 收手机、电脑报上来的观察（关着不入库，端上水位不往前走，开回来接着报；他自己导入的文件照收）
+agent_ingest = true         # 读其他 AI 助手的会话（本机读盘、别的电脑推来的都停；已装的会话结束回调不动，回调来了也不读）
+ingest_summarize = true     # 摘要：把观察整理成记忆条目
+read_images = true          # 读图：截图、相册图片一张一次模型调用读成条目（摘要里和画像目标里的读图都停）
+media_text = true           # 录音和视频转成文字：闲时用 Core 上的识别模型转设备传来的录音、视频开头一段（关了不收新的、作业不跑；排着的留着，开回来接着转）
+ingest_ttl = true           # 观察到期清理
+memory = true               # 记忆整理（整点那次、导入后、安静时刻顺带的那次都管）
+memory_review = true        # 画像复核（内置作业和画像目标里的复核段）
+memory_portrait = true      # 记忆页「我了解的你」
+relationships = true        # 人物关系页整理
+alignment = true            # 夜间复盘
+studying = true             # 夜间学习
+skill_audit = true          # 技能每日检查
+diary = true                # 日记
+quiet_moment = true         # 安静时刻整理
+feed = true                 # 动态：早中晚三期
+ideas = true                # 点子
+trash_purge = true          # 产物回收站到期清理
+self_update = true          # 每天去官方站点查一次 Core 有没有新版、有就在主聊天说一次（同 update.toml enabled，两个都开着才查；设置 › 关于里手动查、手动更新不归这里）
+source_health = true        # 输入来源断了先自愈、修不好说一次
+voice_server = true         # 服务器语音识别：手机识别不了时交给 Core 用 CPU 识别（关了新的不收、进行中的下一块音频停下、模型卸掉；同 voice.toml [server] enabled，两个都开着才收）

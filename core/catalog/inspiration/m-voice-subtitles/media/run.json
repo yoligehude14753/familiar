@@ -1,0 +1,180 @@
+{
+  "catalog_id": "m-voice-subtitles",
+  "run_id": "insrun_331cdbd79429",
+  "session_id": "ses_209a28344a25",
+  "status": "succeeded",
+  "error": "产物已生成，尚未按 fixture.acceptance 验收",
+  "outputs": [
+    {
+      "artifact_id": "art_52e8e47566d5",
+      "title": "preview 1",
+      "kind": "png",
+      "created_at": 1793818725953,
+      "file": {
+        "name": "preview-1.png",
+        "ext": "png",
+        "mime": "image/png",
+        "size": 138268,
+        "mtime": 1793818703393,
+        "url": "/v1/artifacts/art_52e8e47566d5/file",
+        "viewer": "image"
+      }
+    },
+    {
+      "artifact_id": "art_5910ce6f144a",
+      "title": "preview 2",
+      "kind": "png",
+      "created_at": 1793818725954,
+      "file": {
+        "name": "preview-2.png",
+        "ext": "png",
+        "mime": "image/png",
+        "size": 192287,
+        "mtime": 1793818703403,
+        "url": "/v1/artifacts/art_5910ce6f144a/file",
+        "viewer": "image"
+      }
+    },
+    {
+      "artifact_id": "art_550e59e42944",
+      "title": "voice",
+      "kind": "wav",
+      "created_at": 1793819023295,
+      "file": {
+        "name": "voice.wav",
+        "ext": "wav",
+        "mime": "audio/wav",
+        "size": 1932362,
+        "mtime": 1793818364652,
+        "url": "/v1/artifacts/art_550e59e42944/file",
+        "viewer": ""
+      }
+    },
+    {
+      "artifact_id": "art_40252760dabd",
+      "title": "bgm ducked",
+      "kind": "wav",
+      "created_at": 1793819023297,
+      "file": {
+        "name": "bgm-ducked.wav",
+        "ext": "wav",
+        "mime": "audio/wav",
+        "size": 1932362,
+        "mtime": 1793818365961,
+        "url": "/v1/artifacts/art_40252760dabd/file",
+        "viewer": ""
+      }
+    },
+    {
+      "artifact_id": "art_8b8a601608a6",
+      "title": "captions",
+      "kind": "srt",
+      "created_at": 1793819023299,
+      "file": {
+        "name": "captions.srt",
+        "ext": "srt",
+        "mime": "application/x-subrip",
+        "size": 414,
+        "mtime": 1793818366275,
+        "url": "/v1/artifacts/art_8b8a601608a6/file",
+        "viewer": ""
+      }
+    },
+    {
+      "artifact_id": "art_0e76416f4de3",
+      "title": "onboarding excerpt",
+      "kind": "mp4",
+      "created_at": 1793819023300,
+      "file": {
+        "name": "onboarding-excerpt.mp4",
+        "ext": "mp4",
+        "mime": "video/mp4",
+        "size": 726437,
+        "mtime": 1793818385784,
+        "url": "/v1/artifacts/art_0e76416f4de3/file",
+        "viewer": ""
+      }
+    },
+    {
+      "artifact_id": "art_bb81cf36ac62",
+      "title": "timeline",
+      "kind": "json",
+      "created_at": 1793819023301,
+      "file": {
+        "name": "timeline.json",
+        "ext": "json",
+        "mime": "application/json",
+        "size": 1512,
+        "mtime": 1793818388672,
+        "url": "/v1/artifacts/art_bb81cf36ac62/file",
+        "viewer": ""
+      }
+    },
+    {
+      "artifact_id": "art_ca1f368a7778",
+      "title": "report",
+      "kind": "json",
+      "created_at": 1793819023303,
+      "file": {
+        "name": "report.json",
+        "ext": "json",
+        "mime": "application/json",
+        "size": 401,
+        "mtime": 1793818388834,
+        "url": "/v1/artifacts/art_ca1f368a7778/file",
+        "viewer": ""
+      }
+    },
+    {
+      "artifact_id": "art_ef34cb97ed68",
+      "title": "check",
+      "kind": "json",
+      "created_at": 1793819023307,
+      "file": {
+        "name": "check.json",
+        "ext": "json",
+        "mime": "application/json",
+        "size": 1002,
+        "mtime": 1793818415440,
+        "url": "/v1/artifacts/art_ef34cb97ed68/file",
+        "viewer": ""
+      }
+    },
+    {
+      "artifact_id": "art_5c907b4615cf",
+      "title": "SOURCES",
+      "kind": "markdown",
+      "created_at": 1793819023310,
+      "file": {
+        "name": "SOURCES.md",
+        "ext": "md",
+        "mime": "text/markdown",
+        "size": 780,
+        "mtime": 1793818952025,
+        "url": "/v1/artifacts/art_5c907b4615cf/file",
+        "viewer": ""
+      }
+    }
+  ],
+  "elapsed_seconds": 969,
+  "recorded_at": "2026-11-05T03:03:46+0800",
+  "recording_kind": "actual_run",
+  "video": "demo.mp4",
+  "model": [
+    "qwen3.8-flash-next-gyro-gyro-s"
+  ],
+  "gif": "demo.gif",
+  "poster": "poster.png",
+  "edit": {
+    "segments_seconds": [
+      [
+        0.0,
+        973.3
+      ]
+    ],
+    "kept_seconds": 973.3,
+    "gif_speedup": 194.66,
+    "gif_bytes": 486151,
+    "edit": "只剪掉模型处理中的静止等待段，画面未改动"
+  }
+}

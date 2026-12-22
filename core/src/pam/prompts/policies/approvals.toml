@@ -1,0 +1,52 @@
+# 审批卡（cards-approval，specs/cards-approval.md CA-16）：等待时长。代码经 pam.design.policy("approvals") 现取，改了下一次审批生效。
+# Muse 时长未取证，沿用现行 600 秒（自定）。
+
+# 对外发送卡等多久记为 timed_out（秒）。pam.toml 的 approval_timeout_s 非 0 时以它为准（只管发送卡，测试用）
+timeout_s = 600
+# 付款卡等多久记为 timed_out（秒）。只读这里，不受 pam.toml approval_timeout_s 影响
+payment_timeout_s = 600
+
+# 每个实际请求单独批准。仅用户显式建立的长期 / task 规则可免问。
+# 读到外来内容后，以下平时不问的动作也先问。
+outside_ask = ["cron.add", "cron.update", "hooks.add", "hooks.update", "hooks.enable", "goal.create:acceptance_rules", "tracking.create:acceptance_rules",
+               "setup.module", "artifact.share", "device.unpair"]
+
+# ---------- 危险命令（T-041，DEC-51，danger.py / shell_warn.py 的 10 类） ----------
+# 命中危险清单的命令执行前出危险命令卡；false = 只在工具事件里提醒、直接执行（不建议，排查用）
+danger.confirm = true
+# 危险命令卡上「这一类以后不用问」的授权范围（W02 / C3）：以前点一次就是全局、永久、跨设备静音（grants 里一条 durable 记录）。
+# 现在只在这个对话里有效，并且有寿命、有次数——到期 / 用完重新出卡。0 / 缺省按代码里的默认值。
+danger_grant_ttl_s = 28800        # 8 小时：一个工作日内够用，跨天就重问
+danger_grant_max_uses = 20        # 最多顶 20 次同类命令，之后重新确认
+# 除上面这一类，显式长期规则直到用户撤销，不按天失效。
+
+# 手机付款每个需批准的点按分别确认。订单记录不提供执行许可。
+[phone_pay]
+# 付款卡上提醒「付款时要你输入密码」的金额线（分）：美团免密（月付等）只对小于 500 元生效，不小于它的单（机票等大额）会弹密码（用户 2026-11-20 告知，以 App 实际为准、可能变）；火车票不看金额，一律要密码
+nopass_limit_minor = 50000
+# 读页模型照屏幕读购物车 / 确认订单页要点最多等多久（秒）；超时退回正则读的金额
+read_timeout_s = 30.0
+# 待付款订单（占座）的支付倒计时是硬资源（2026-11-20 携程 G1063：占座只有约 20 分钟，核实 / 改目标 / 重新找订单耗掉了 12 分钟）：
+# 离到期不足这么多秒还没付成：主动在对话里提醒用户、付款排在最前。依据：同一天实测一次「只读核实」3.5 分钟、一次被改目标的核实 5 分钟，一次付款尝试（选支付方式、提交、等结果）不少于 2–3 分钟，
+# 所以留 5 分钟：够一次完整的付款尝试，又不会在 20 分钟的占座里一开始就催。
+pay_remind_s = 300
+# 读不到倒计时的待付款订单，最后一次读到它之后这么久（秒）内仍当「还占着」（携程火车票占座 20–30 分钟）；超过了当作可能已被取消，不再拦重新下单
+pay_hold_s = 1800
+# （只看不买走 phone.use run 的 readonly=true 字段，要不要付款授权看页面类型 page.kind：代码里没有按钮词表、readonly 词表，这里也就没有可配的词，见 docs/design/phone-pay.md）
+
+# ---------- 定时任务的审批等满没人批（2026-11-15 用户定：不作废，留成「待你批准」，下次打开仍能批准、批准后接着做；重启也不作废） ----------
+# 只管 agent 工具循环里的普通动作（发消息、发邮件、改东西……）。付款卡、每次都要问的（移除设备、危险命令、打开实验项……）、浏览器 / 手机里点的、
+# 用户当面发起的请求，照旧等 timeout_s / payment_timeout_s 超时作废。
+[later]
+# 这些来源的审批等满 timeout_s 后留成「待你批准」；实际会出卡的只有用户自己建的定时任务（其余没人在场的来源没有长期授权就不出卡，sentinel.HELD）
+origins = ["schedule", "goal", "proactive", "proactive_work", "hook"]
+# 「待你批准」的卡最多留几张（所有任务加起来）；超出的作废最早的。每个请求分别保存。0 = 不留（等满照旧作废）
+# 只有数量上限，没有年龄上限：卡不会因为放得久而过期（2026-11-15 用户定）
+max_total = 10
+
+# ---------- 手机点按的 outbound 复核（phone_risk.harmless_tap，11-19 携程点日期 / 点车站被判对外发送） ----------
+[phone_tap]
+# 模型报了 outbound 的点按，Core 再核一次点下去会发生什么；只有判成纯选择（选日期、选车站、翻页）才不出卡。false = 关，一律出卡（旧行为）
+recheck_outbound = true
+# 核实最多等多久（秒）；超时 / 没接上都按「不确定」出卡
+recheck_timeout_s = 12.0

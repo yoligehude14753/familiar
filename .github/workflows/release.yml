@@ -1,0 +1,252 @@
+# 发布：推 v* tag 时跑 core 测试并构建各端产物，建 GitHub Release。
+# 发版附件共 17 个附件，清单唯一来源 scripts/lib/release_assets.txt（两层包不许混：离线首装随包带运行时种子、轻量 OTA 不带）。
+# 本轮清单：
+#   Familiar-web-zh-${GITHUB_REF_NAME}.tar.gz
+#   Familiar-web-en-${GITHUB_REF_NAME}.tar.gz
+#   Familiar-android-cn-${GITHUB_REF_NAME}.apk
+#   Familiar-android-global-${GITHUB_REF_NAME}.apk
+#   Familiar-zh-${GITHUB_REF_NAME}.app.zip
+#   Familiar-en-${GITHUB_REF_NAME}.app.zip
+#   Familiar-core-src-${GITHUB_REF_NAME}.zip
+#   Familiar-windows-zh-${GITHUB_REF_NAME}.exe
+#   Familiar-windows-en-${GITHUB_REF_NAME}.exe
+#   Familiar-linux-${GITHUB_REF_NAME}.deb
+#   Familiar-linux-${GITHUB_REF_NAME}.AppImage
+#   Familiar-ota-macos-zh-${GITHUB_REF_NAME}.zip
+#   Familiar-ota-macos-en-${GITHUB_REF_NAME}.zip
+#   Familiar-ota-windows-zh-${GITHUB_REF_NAME}.exe
+#   Familiar-ota-windows-en-${GITHUB_REF_NAME}.exe
+#   Familiar-ota-linux-${GITHUB_REF_NAME}.deb
+#   Familiar-ota-linux-${GITHUB_REF_NAME}.AppImage
+# 触发：推到 GitHub（origin）的 v* tag，tag 须与 VERSION 文件一致。scripts/release.sh 默认只推 gitee（RELEASE_REMOTE，见 ops/lib/release_remote.sh），默认不会触发本工作流；要用须 RELEASE_REMOTE=origin 或另把 tag 推到 origin。
+# 需要：无额外密钥，用自带 GITHUB_TOKEN（contents: write）；runner 上有 gh。Release 说明取 CHANGELOG.md 中对应版本一节。
+# Create a draft, upload platform assets directly, then verify the exact inventory before publishing.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: [self-hosted, macOS, pam]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tag matches VERSION
+        run: |
+          v="$(tr -d '[:space:]' < VERSION)"
+          [ "v$v" = "${GITHUB_REF_NAME}" ] || { echo "tag ${GITHUB_REF_NAME} != VERSION v$v"; exit 1; }
+      - name: Create draft release (idempotent)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          bash ops/lib/changelog_section.sh "$v" CHANGELOG.md > notes.md
+          [ -s notes.md ] || echo "Release ${GITHUB_REF_NAME}" > notes.md
+          for i in 1 2 3 4 5; do
+            gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1 && exit 0
+            gh release create "${GITHUB_REF_NAME}" --draft --verify-tag --title "${GITHUB_REF_NAME}" --notes-file notes.md && exit 0
+            sleep 5
+          done
+          exit 1
+
+  core:
+    needs: check
+    runs-on: [self-hosted, macOS, pam]
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: core
+    steps:
+      - uses: actions/checkout@v4
+      - run: uv sync --locked
+      - run: uv run --locked playwright install --with-deps chromium
+      - run: uv run --locked pytest -q
+        env:
+          PAM_TEST_LAT_SCALE: "3"   # runner 同机并行跑 Gradle，时延断言放宽
+
+  web:
+    needs: check
+    runs-on: [self-hosted, macOS, pam]
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - working-directory: web
+        run: |
+          npm ci && npm run build:zh && npm run build:en
+          tar -czf "Familiar-web-zh-${GITHUB_REF_NAME}.tar.gz" dist
+          tar -czf "Familiar-web-en-${GITHUB_REF_NAME}.tar.gz" dist-en
+          # 「装到自己的机器」的 Core 安装包（同 ops/release_ota.sh 打进 OTA 的那份，install_core.sh 下载它）；只读 git 跟踪的文件，几秒
+          ../ops/package_core_src.sh "Familiar-core-src-${GITHUB_REF_NAME}.zip" "${GITHUB_REF_NAME#v}"
+          for i in 1 2 3 4 5; do gh release upload "${GITHUB_REF_NAME}" Familiar-web-*.tar.gz "Familiar-core-src-${GITHUB_REF_NAME}.zip" --clobber && exit 0; sleep 5; done; exit 1
+
+  android:
+    needs: check
+    runs-on: [self-hosted, macOS, pam]
+    timeout-minutes: 40
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+        # clean:false 保留 android/app/build；build cache 在 ~/.gradle/caches，两个 runner 共用同一用户目录，
+        # 所以发版落到哪台都能命中 CI 刚构建的产物，不必重算
+        with:
+          clean: false
+      - working-directory: android
+        run: |
+          # 号与 android.yml 同式（HEAD 提交时间推导），tag 落在 CI 验过的那个 commit 上时两边算出同一个号，
+          # 于是这里直接命中 UP-TO-DATE / build cache；重试同一 tag 也产出字节一致的 APK
+          n=$(( ($(git log -1 --format=%ct) - 1767225600) / 60 )); [ "$n" -gt 0 ] || n=1
+          ./gradlew -PpamBuild="$n" testCnDebugUnitTest assembleCnRelease assembleGlobalRelease
+          cp app/build/outputs/apk/cn/release/app-cn-release.apk "Familiar-android-cn-${GITHUB_REF_NAME}.apk"
+          cp app/build/outputs/apk/global/release/app-global-release.apk "Familiar-android-global-${GITHUB_REF_NAME}.apk"
+          # 逐个上传，先问远端有没有：gh 报上传失败常常只是响应丢包，包体其实已经到 GitHub 了。
+          # 原来这两个 132MB 是一批重试 5 次，每次重传整包——v0.2.0 那 16m04s 的主要来源
+          # （gradlew 07:17:53 就结束了，job 07:33:57 才完）。同名且同字节数就跳过，重试降到 3。
+          # 判定只看附件名字节数，不算 SHA、不读包体：一次 gh release view 就返回全部附件，
+          # 实测当前链路下 6.5s，而它省掉的是最多 3 次 × 132MB 重传。
+          # 查询本身也吃这条烂链路（实测会整次超时返回空），按退出状态重试 3 次；
+          # 全失败就退回正常上传——空值不能当成"没有附件"，否则会白重传一遍。
+          assets=""
+          for i in 1 2 3; do assets=$(gh release view "${GITHUB_REF_NAME}" --json assets --jq '.assets[] | select(.state == "uploaded") | "\(.name) \(.size)"' 2>/dev/null) && break; sleep 3; done
+          for a in "Familiar-android-cn-${GITHUB_REF_NAME}.apk" "Familiar-android-global-${GITHUB_REF_NAME}.apk"; do
+            sz=$(wc -c < "$a" | tr -d ' ')
+            if printf '%s\n' "$assets" | grep -qxF "$a $sz"; then echo "$a 已在 Release（$sz 字节），跳过"; continue; fi
+            ok=false
+            for i in 1 2 3; do if gh release upload "${GITHUB_REF_NAME}" "$a" --clobber; then ok=true; break; fi; sleep 5; done
+            $ok || { echo "$a 上传失败"; exit 1; }
+          done
+
+  macos:
+    needs: check
+    runs-on: [self-hosted, macOS, pam]
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      # .app 里的 Core/web 来自 web/dist / web/dist-en（不入库），打包前现构建；英文包缺 dist-en 会直接失败
+      - name: Build web (zh/en)
+        working-directory: web
+        run: npm ci && npm run build:zh && npm run build:en
+      - run: export PAM_SIGN_IDENTITY=- && macos/scripts/build_app.sh --locale zh && macos/scripts/build_app.sh --locale en  # ad-hoc：CI 包不进 OTA
+      - working-directory: macos/build
+        run: |
+          ditto -c -k --keepParent "Familiar.app" "Familiar-zh-${GITHUB_REF_NAME}.app.zip"
+          ditto -c -k --keepParent "Familiar Global.app" "Familiar-en-${GITHUB_REF_NAME}.app.zip"
+          for i in 1 2 3 4 5; do gh release upload "${GITHUB_REF_NAME}" "Familiar-zh-${GITHUB_REF_NAME}.app.zip" "Familiar-en-${GITHUB_REF_NAME}.app.zip" --clobber && exit 0; sleep 5; done; exit 1
+
+  publish:
+    # core 不产附件，6m30s 的 pytest 却是关键路径上最长一段；v0.2.0 正是 core 排队 15 分钟没跑上机器，
+    # 把 publish 连带跳过，附件齐了也发不出去。core 仍在本工作流并行跑并照常报红
+    # （main 允许 [skip ci] 和管理员强合，这个验证不能删），只是不再挡发布。
+    needs: [web, android, macos]
+    runs-on: [self-hosted, macOS, pam]
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify release assets and publish
+        run: |
+          ready=false
+          for i in 1 2 3 4 5; do
+            if inventory=$(gh release view "${GITHUB_REF_NAME}" --json assets) &&
+               bash scripts/lib/check_release_assets.sh "${GITHUB_REF_NAME}" <<< "$inventory"; then
+              ready=true; break
+            fi
+            sleep 5
+          done
+          "$ready" || exit 1
+          for i in 1 2 3 4 5; do gh release edit "${GITHUB_REF_NAME}" --draft=false && exit 0; sleep 5; done; exit 1
+
+  # ── 原生离线种子打包（骨架，预备合并用；默认不跑、不挡发布） ────────────────────────────
+  # 目标：在真 Windows / 真 Linux 上产出「预装 cpython + site-packages」的离线首装包种子，
+  # 让新用户装完零依赖下载、断网也能在 1–2 分钟内就绪（D4）。
+  # 打开方式：仓库变量 NATIVE_SEED_ENABLED=1（Settings › Variables）。没打开时两个 job 直接 skipped，
+  # publish 也不 needs 它们，因此不会影响本轮测试版出包。
+  # 依赖：core_env.py 的 seed-pack 子命令（Worker C08 定稿后按其真实参数名对齐本骨架）；
+  #      windows/scripts/build_win.mjs 与 windows/scripts/build_linux.mjs 的 --seed 模式（D05 / D06）。
+  windows-seed:
+    if: ${{ vars.NATIVE_SEED_ENABLED == '1' }}
+    needs: check
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - name: Build Core runtime seed (Windows x64)
+        shell: bash
+        run: |
+          cd core
+          uv sync --locked
+          # 预装好的解释器 + site-packages 打成单文件种子；manifest.json 记 lock_hash / platform / arch / python_rel
+          uv run python -m pam.core_env seed-pack \
+            --python "$(uv python find 3.12)" \
+            --venv .venv \
+            --lock uv.lock \
+            --out "../windows/resources/runtime-seed-win-x64.tar.gz"
+      - name: Package installer with seed (offline first-install)
+        shell: bash
+        working-directory: windows
+        run: |
+          npm ci
+          node scripts/build_win.mjs --group 0 --seed ../windows/resources/runtime-seed-win-x64.tar.gz
+      - name: Upload
+        shell: bash
+        run: |
+          shopt -s nullglob
+          for f in windows/dist/*.exe; do
+            for i in 1 2 3; do gh release upload "${GITHUB_REF_NAME}" "$f" --clobber && break; sleep 5; done
+          done
+
+  linux-seed:
+    if: ${{ vars.NATIVE_SEED_ENABLED == '1' }}
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - name: Build Core runtime seed (Linux x64)
+        shell: bash
+        run: |
+          cd core
+          uv sync --locked
+          uv run python -m pam.core_env seed-pack \
+            --python "$(uv python find 3.12)" \
+            --venv .venv \
+            --lock uv.lock \
+            --out "../windows/resources/runtime-seed-linux-x64.tar.gz"
+      - name: Package .deb + .AppImage with seed (offline first-install)
+        shell: bash
+        working-directory: windows
+        run: |
+          npm ci
+          node scripts/build_linux.mjs --group 0 --seed resources/runtime-seed-linux-x64.tar.gz
+      - name: Upload
+        shell: bash
+        run: |
+          shopt -s nullglob
+          for f in windows/dist/*.deb windows/dist/*.AppImage; do
+            for i in 1 2 3; do gh release upload "${GITHUB_REF_NAME}" "$f" --clobber && break; sleep 5; done
+          done

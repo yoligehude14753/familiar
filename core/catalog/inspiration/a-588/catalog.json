@@ -1,0 +1,260 @@
+{
+ "schema_version": 1,
+ "entry": {
+  "id": "a-588",
+  "version": "1.0.0",
+  "name": "GIF表情工坊",
+  "summary": "能无缝循环、尺寸体积达标的GIF表情文件",
+  "market_category": "多模态",
+  "tags": [
+   "GIF",
+   "循环",
+   "图像"
+  ],
+  "icon": "image",
+  "skill_ref": "inspiration_a_588",
+  "source": [
+   {
+    "url": "references/provenance/provenance.json",
+    "license": "用户授权内部与公开demo使用 (2026-11-04); 自制晚安猫帧，Pillow 图元逐帧绘制，字形为 Noto Sans CJK SC 子集 (SIL OFL 1.1)"
+   },
+   {
+    "url": "https://github.com/anthropics/skills",
+    "license": "Apache-2.0 (scripts/vendor/slack-gif-creator/LICENSE.txt 随附); 随包的 slack-gif-creator 未修改"
+   },
+   {
+    "url": "scripts/gif_sticker.py",
+    "license": "用户授权内部与公开demo使用 (2026-11-04); 本包自写的授权帧编码与 GIF 检查脚本"
+   }
+  ],
+  "publish_state": "published"
+ },
+ "prerequisites": [
+  {
+   "id": "frames",
+   "type": "material",
+   "required": true,
+   "description": "授权的连续帧及帧清单",
+   "accepts": [
+    ".png",
+    ".jpg",
+    ".json",
+    ".md"
+   ],
+   "setup": "提供已授权帧和 frames.json 清单，并记录每帧来源"
+  },
+  {
+   "id": "uv",
+   "type": "runtime",
+   "required": true,
+   "description": "uv 临时环境提供 Pillow、numpy、imageio",
+   "command": "uv",
+   "setup": "uv run --no-project --python 3.12 --with pillow==11.3.0 --with numpy==2.3.4 --with imageio==2.37.0 python -I scripts/gif_sticker.py encode ..."
+  }
+ ],
+ "fixture": {
+  "id": "a-588-goodnight-cat",
+  "version": "1.0.0",
+  "prompt": "用 fixtures/frames.json 里的 20 帧做一个 128x128、不超过 200KB、无限循环的晚安 GIF 表情，并报告体积、帧数和一圈时长。",
+  "expected": [
+   "128x128",
+   "20 帧，每帧 120ms，一圈 2400ms",
+   "loop=0",
+   "不超过 204800 字节",
+   "首尾无明显突跳并附检查 JSON"
+  ],
+  "acceptance": "inspect 检查 technical_pass 为 true，帧数和时长与 fixtures/expected.json 一致，连续播放首尾无跳变",
+  "restrictions": [
+   "只用清单内帧",
+   "不得生成新形象",
+   "不改写 fixture"
+  ],
+  "estimated_seconds": 30,
+  "cost_note": "本地 CPU 编码，无外部费用",
+  "files": [
+   {
+    "path": "fixtures/frames.json",
+    "prerequisite_id": "frames",
+    "source": "cl-gif-sticker/output/goodnight-480.gif 帧清单",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)",
+    "public": true
+   },
+   {
+    "path": "fixtures/brief.md",
+    "prerequisite_id": "frames",
+    "source": "cl-gif-sticker/materials/brief.md 自制虚构需求",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)",
+    "public": true
+   },
+   {
+    "path": "fixtures/expected.json",
+    "prerequisite_id": "frames",
+    "source": "依据 brief 独立计算的期望值",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)",
+    "public": true
+   },
+   {
+    "path": "fixtures/frames/f00.png",
+    "prerequisite_id": "frames",
+    "source": "cl-gif-sticker/output/goodnight-480.gif 第 0 帧",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)；字形 SIL OFL 1.1",
+    "public": true
+   },
+   {
+    "path": "fixtures/frames/f01.png",
+    "prerequisite_id": "frames",
+    "source": "cl-gif-sticker/output/goodnight-480.gif 第 1 帧",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)；字形 SIL OFL 1.1",
+    "public": true
+   },
+   {
+    "path": "fixtures/frames/f02.png",
+    "prerequisite_id": "frames",
+    "source": "cl-gif-sticker/output/goodnight-480.gif 第 2 帧",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)；字形 SIL OFL 1.1",
+    "public": true
+   },
+   {
+    "path": "fixtures/frames/f03.png",
+    "prerequisite_id": "frames",
+    "source": "cl-gif-sticker/output/goodnight-480.gif 第 3 帧",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)；字形 SIL OFL 1.1",
+    "public": true
+   },
+   {
+    "path": "fixtures/frames/f04.png",
+    "prerequisite_id": "frames",
+    "source": "cl-gif-sticker/output/goodnight-480.gif 第 4 帧",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)；字形 SIL OFL 1.1",
+    "public": true
+   },
+   {
+    "path": "fixtures/frames/f05.png",
+    "prerequisite_id": "frames",
+    "source": "cl-gif-sticker/output/goodnight-480.gif 第 5 帧",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)；字形 SIL OFL 1.1",
+    "public": true
+   },
+   {
+    "path": "fixtures/frames/f06.png",
+    "prerequisite_id": "frames",
+    "source": "cl-gif-sticker/output/goodnight-480.gif 第 6 帧",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)；字形 SIL OFL 1.1",
+    "public": true
+   },
+   {
+    "path": "fixtures/frames/f07.png",
+    "prerequisite_id": "frames",
+    "source": "cl-gif-sticker/output/goodnight-480.gif 第 7 帧",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)；字形 SIL OFL 1.1",
+    "public": true
+   },
+   {
+    "path": "fixtures/frames/f08.png",
+    "prerequisite_id": "frames",
+    "source": "cl-gif-sticker/output/goodnight-480.gif 第 8 帧",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)；字形 SIL OFL 1.1",
+    "public": true
+   },
+   {
+    "path": "fixtures/frames/f09.png",
+    "prerequisite_id": "frames",
+    "source": "cl-gif-sticker/output/goodnight-480.gif 第 9 帧",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)；字形 SIL OFL 1.1",
+    "public": true
+   },
+   {
+    "path": "fixtures/frames/f10.png",
+    "prerequisite_id": "frames",
+    "source": "cl-gif-sticker/output/goodnight-480.gif 第 10 帧",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)；字形 SIL OFL 1.1",
+    "public": true
+   },
+   {
+    "path": "fixtures/frames/f11.png",
+    "prerequisite_id": "frames",
+    "source": "cl-gif-sticker/output/goodnight-480.gif 第 11 帧",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)；字形 SIL OFL 1.1",
+    "public": true
+   },
+   {
+    "path": "fixtures/frames/f12.png",
+    "prerequisite_id": "frames",
+    "source": "cl-gif-sticker/output/goodnight-480.gif 第 12 帧",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)；字形 SIL OFL 1.1",
+    "public": true
+   },
+   {
+    "path": "fixtures/frames/f13.png",
+    "prerequisite_id": "frames",
+    "source": "cl-gif-sticker/output/goodnight-480.gif 第 13 帧",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)；字形 SIL OFL 1.1",
+    "public": true
+   },
+   {
+    "path": "fixtures/frames/f14.png",
+    "prerequisite_id": "frames",
+    "source": "cl-gif-sticker/output/goodnight-480.gif 第 14 帧",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)；字形 SIL OFL 1.1",
+    "public": true
+   },
+   {
+    "path": "fixtures/frames/f15.png",
+    "prerequisite_id": "frames",
+    "source": "cl-gif-sticker/output/goodnight-480.gif 第 15 帧",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)；字形 SIL OFL 1.1",
+    "public": true
+   },
+   {
+    "path": "fixtures/frames/f16.png",
+    "prerequisite_id": "frames",
+    "source": "cl-gif-sticker/output/goodnight-480.gif 第 16 帧",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)；字形 SIL OFL 1.1",
+    "public": true
+   },
+   {
+    "path": "fixtures/frames/f17.png",
+    "prerequisite_id": "frames",
+    "source": "cl-gif-sticker/output/goodnight-480.gif 第 17 帧",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)；字形 SIL OFL 1.1",
+    "public": true
+   },
+   {
+    "path": "fixtures/frames/f18.png",
+    "prerequisite_id": "frames",
+    "source": "cl-gif-sticker/output/goodnight-480.gif 第 18 帧",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)；字形 SIL OFL 1.1",
+    "public": true
+   },
+   {
+    "path": "fixtures/frames/f19.png",
+    "prerequisite_id": "frames",
+    "source": "cl-gif-sticker/output/goodnight-480.gif 第 19 帧",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)；字形 SIL OFL 1.1",
+    "public": true
+   }
+  ]
+ },
+ "media": {
+  "gif": "media/demo.gif",
+  "poster": "media/poster.png",
+  "icon": "media/icon.gif",
+  "source_video": "media/demo.mp4",
+  "run_id": "insrun_9aa51bd44ddd",
+  "recorded_at": "2026-11-05T04:19:53+08:00",
+  "recording_kind": "actual_run",
+  "public": true
+ },
+ "evidence": {
+  "run_id": "insrun_9aa51bd44ddd",
+  "verified": true,
+  "license_verified": true,
+  "acceptance_result": "通过：agent 原样运行包内 gif_sticker.py 和随包 slack-gif-creator（脚本与包内一致，frames.json、20 帧和 brief 与包内哈希一致）。产物 goodnight-128.gif 80778 字节，128x128，20 帧每帧 120ms，一圈 2400ms，loop=0，inspect 五项全过 technical_pass 为 true，与 expected.json 一致。我用 Pillow 重新读 GIF：20 帧按顺序对应源帧 f00 到 f19（各帧与源帧均差约 2.6，来自调色板量化），相邻帧变化先小后大再小，尾帧接首帧的差 1.24，与停顿段相邻帧 1.1 到 1.4 同级。逐帧看过：转一圈后停住眨眼，尾帧与首帧都是正面睁眼坐姿，连播接回开头不跳，满底色夜空，晚安两字缩到 128 仍清楚。过程：包内示例命令没指定 Python，uv 默认 3.10 装不上 numpy 2.3.4，agent 加 --python 3.12 后成功。",
+  "run_record": "media/run.json",
+  "verified_at": "2026-11-05T04:33:40+08:00",
+  "model": [
+   "qwen3.8-flash-next-gyro-gyro-s"
+  ],
+  "execution": "隔离 Familiar Core（本分支源码，模型 qwen3.8-flash-next-gyro-gyro-s 经 heyi Qwen 直连隧道），inspiration.demo.run → agent 回合 → inspiration.demo.verify"
+ }
+}

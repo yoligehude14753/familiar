@@ -1,0 +1,24 @@
+{
+  "format": "scene-local-059-demo-manifest.v1",
+  "status": "blocked_missing_fixture",
+  "purpose": "Readiness record only. This file is not an evaluation fixture and contains no replacement sample.",
+  "fixture": null,
+  "fixture_version": null,
+  "fixture_sha256": null,
+  "permission_status": "unknown",
+  "independent_expected_results": null,
+  "rerunnable_entry_point": null,
+  "historical_model_responses": null,
+  "familiar_run_id": null,
+  "expected_deliverable": "可复用评审方法，不是实测成绩",
+  "run_enabled": false,
+  "show_enabled": false,
+  "gif": null,
+  "missing_requirements": [
+    "获准公开且去标识化的实际评测输入",
+    "可独立核对的期望结果或评分检查表",
+    "经许可的可重跑执行入口",
+    "与同版本真实 Familiar run 对应的连续录屏及素材许可审核"
+  ],
+  "reason": "历史报告、示例模型答案和本地测试均不是本轮实测或已授权公开夹具。不得从公开可见推定再分发许可。"
+}

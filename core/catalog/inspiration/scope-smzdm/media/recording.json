@@ -1,0 +1,21 @@
+{
+  "catalog_id": "scope-smzdm",
+  "run_id": "insrun_d4a453bb0001",
+  "session_id": "ses_1bf5d1b4ae5c",
+  "recorded_at": "2026-11-06T04:34:20+00:00",
+  "recording_kind": "actual_run",
+  "source": "Familiar web chat page of this run's session, recorded after the run finished",
+  "edit": "完整会话页从任务说明滚到产物卡片，未剪辑内容；GIF 等比加速到 6 秒，首帧为结果画面",
+  "bytes": {
+    "demo.mp4": 1467439,
+    "demo.gif": 1214801,
+    "poster.png": 84867,
+    "icon.gif": 84039
+  },
+  "sha256": {
+    "demo.mp4": "62560c0e62d325d2285b61c638b222e6e567dd45c9db3dc13014eeff79dbd95f",
+    "demo.gif": "0855bcdeaf623fade89e6b1884f1557ade487e64acf211a3330e51855317131c",
+    "poster.png": "88ab82595f1c6af3168a0675ddf18bd4292de5dde128aca02eb68db4c3f245e3",
+    "icon.gif": "10a01cca85f3860a6efc8caf6dc5c4a49e889203ba133f32956a40ab3212c8e8"
+  }
+}

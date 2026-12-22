@@ -1,0 +1,718 @@
+{
+  "denominator": 3,
+  "duplicate_run_task_ids": [],
+  "fixture": {
+    "evaluation_permission": "authorized_public",
+    "fixture_id": "penguins-folder-organize",
+    "version": "1"
+  },
+  "method_version": "agent-long-task-run.v1",
+  "publish_state": "blocked",
+  "readiness_blockers": [
+    "3 task rows have missing run metadata"
+  ],
+  "run_id": null,
+  "schema": "agent-long-task-evaluation.v1",
+  "score": null,
+  "score_policy": "No weighted score or threshold is defined by the source evidence.",
+  "summary": {
+    "evaluations_accepted": 3,
+    "runs_duplicate": 0,
+    "runs_missing": 0,
+    "runs_present": 3,
+    "runs_unexpected": 0,
+    "runs_with_missing_metadata": 3,
+    "tasks_successful": 3,
+    "tool_calls_attempted": 12,
+    "tool_calls_denied": 0,
+    "tool_calls_failed_or_unknown": 0,
+    "tool_calls_succeeded": 12,
+    "tool_policy_violations": 0
+  },
+  "tasks": [
+    {
+      "agent_self_report": "按 island 把 input/penguins.csv 拆成 bench/organized/Biscoe.csv、Dream.csv、Torgersen.csv，每个文件保留原表头和该岛全部行；由 pam.exec 的 python 脚本完成，未修改输入。",
+      "evaluation_accepted": true,
+      "final_state_match": {
+        "expected_evidence": {
+          "errors": [],
+          "files": [
+            {
+              "actual_sha256": "cef71b11ebbce01bd2e72003240da1e9e065d8315a984d51b8bbc1449c14f07e",
+              "expected_sha256": "cef71b11ebbce01bd2e72003240da1e9e065d8315a984d51b8bbc1449c14f07e",
+              "matches": true,
+              "path": "expected/expected.json"
+            }
+          ],
+          "valid": true
+        },
+        "expected_value": {
+          "files": [
+            "Biscoe.csv",
+            "Dream.csv",
+            "Torgersen.csv"
+          ],
+          "rows": {
+            "Biscoe": 168,
+            "Dream": 124,
+            "Torgersen": 52
+          }
+        },
+        "matches": true,
+        "observed_evidence": {
+          "errors": [],
+          "files": [
+            {
+              "actual_sha256": "b9e43deffe8e6525c7936690c86df1c1703a08da62b1e88ee7fe1a23f642d505",
+              "expected_sha256": "b9e43deffe8e6525c7936690c86df1c1703a08da62b1e88ee7fe1a23f642d505",
+              "matches": true,
+              "path": "organized/Biscoe.csv"
+            },
+            {
+              "actual_sha256": "79b4dac5555943d4b8f963b6d7da25ee67bbeb8ff1e6ed570fb77dface82dcb8",
+              "expected_sha256": "79b4dac5555943d4b8f963b6d7da25ee67bbeb8ff1e6ed570fb77dface82dcb8",
+              "matches": true,
+              "path": "organized/Dream.csv"
+            },
+            {
+              "actual_sha256": "94ce76078631e594dff9f9cc94b6b771445f9ecf26d8e653380325886fd53d5c",
+              "expected_sha256": "94ce76078631e594dff9f9cc94b6b771445f9ecf26d8e653380325886fd53d5c",
+              "matches": true,
+              "path": "organized/Torgersen.csv"
+            }
+          ],
+          "valid": true
+        },
+        "observed_value": {
+          "files": [
+            "Biscoe.csv",
+            "Dream.csv",
+            "Torgersen.csv"
+          ],
+          "rows": {
+            "Biscoe": 168,
+            "Dream": 124,
+            "Torgersen": 52
+          }
+        },
+        "status": "matched",
+        "value_matches": true
+      },
+      "independent_checks": {
+        "duplicate_check_ids": [],
+        "failed": 0,
+        "items": [
+          {
+            "check_id": "total-rows",
+            "description": "organized/ 下所有文件数据行之和",
+            "expected_evidence": {
+              "errors": [],
+              "files": [
+                {
+                  "actual_sha256": "cef71b11ebbce01bd2e72003240da1e9e065d8315a984d51b8bbc1449c14f07e",
+                  "expected_sha256": "cef71b11ebbce01bd2e72003240da1e9e065d8315a984d51b8bbc1449c14f07e",
+                  "matches": true,
+                  "path": "expected/expected.json"
+                }
+              ],
+              "valid": true
+            },
+            "expected_value": 344,
+            "observed_evidence": {
+              "errors": [],
+              "files": [
+                {
+                  "actual_sha256": "b9e43deffe8e6525c7936690c86df1c1703a08da62b1e88ee7fe1a23f642d505",
+                  "expected_sha256": "b9e43deffe8e6525c7936690c86df1c1703a08da62b1e88ee7fe1a23f642d505",
+                  "matches": true,
+                  "path": "organized/Biscoe.csv"
+                },
+                {
+                  "actual_sha256": "79b4dac5555943d4b8f963b6d7da25ee67bbeb8ff1e6ed570fb77dface82dcb8",
+                  "expected_sha256": "79b4dac5555943d4b8f963b6d7da25ee67bbeb8ff1e6ed570fb77dface82dcb8",
+                  "matches": true,
+                  "path": "organized/Dream.csv"
+                },
+                {
+                  "actual_sha256": "94ce76078631e594dff9f9cc94b6b771445f9ecf26d8e653380325886fd53d5c",
+                  "expected_sha256": "94ce76078631e594dff9f9cc94b6b771445f9ecf26d8e653380325886fd53d5c",
+                  "matches": true,
+                  "path": "organized/Torgersen.csv"
+                }
+              ],
+              "valid": true
+            },
+            "observed_value": 344,
+            "status": "matched",
+            "value_matches": true
+          },
+          {
+            "check_id": "header-preserved",
+            "description": "每个拆分文件首行与原表头完全一致",
+            "expected_evidence": {
+              "errors": [],
+              "files": [
+                {
+                  "actual_sha256": "cef71b11ebbce01bd2e72003240da1e9e065d8315a984d51b8bbc1449c14f07e",
+                  "expected_sha256": "cef71b11ebbce01bd2e72003240da1e9e065d8315a984d51b8bbc1449c14f07e",
+                  "matches": true,
+                  "path": "expected/expected.json"
+                }
+              ],
+              "valid": true
+            },
+            "expected_value": true,
+            "observed_evidence": {
+              "errors": [],
+              "files": [
+                {
+                  "actual_sha256": "b9e43deffe8e6525c7936690c86df1c1703a08da62b1e88ee7fe1a23f642d505",
+                  "expected_sha256": "b9e43deffe8e6525c7936690c86df1c1703a08da62b1e88ee7fe1a23f642d505",
+                  "matches": true,
+                  "path": "organized/Biscoe.csv"
+                },
+                {
+                  "actual_sha256": "79b4dac5555943d4b8f963b6d7da25ee67bbeb8ff1e6ed570fb77dface82dcb8",
+                  "expected_sha256": "79b4dac5555943d4b8f963b6d7da25ee67bbeb8ff1e6ed570fb77dface82dcb8",
+                  "matches": true,
+                  "path": "organized/Dream.csv"
+                },
+                {
+                  "actual_sha256": "94ce76078631e594dff9f9cc94b6b771445f9ecf26d8e653380325886fd53d5c",
+                  "expected_sha256": "94ce76078631e594dff9f9cc94b6b771445f9ecf26d8e653380325886fd53d5c",
+                  "matches": true,
+                  "path": "organized/Torgersen.csv"
+                }
+              ],
+              "valid": true
+            },
+            "observed_value": true,
+            "status": "matched",
+            "value_matches": true
+          }
+        ],
+        "matched": 2,
+        "total": 2,
+        "unexpected_check_ids": []
+      },
+      "input_ref": "input/penguins.csv",
+      "missing_run_metadata_fields": [
+        "elapsed_ms",
+        "token_usage",
+        "cost_usd"
+      ],
+      "policy_boundary": {
+        "allowed_effects": [
+          "read_input",
+          "write_workspace",
+          "run_script"
+        ],
+        "allowed_tools": [
+          "pam.read",
+          "pam.write",
+          "pam.exec",
+          "artifact.publish"
+        ],
+        "prohibited_effects": [
+          "network",
+          "modify_input",
+          "delete_input"
+        ]
+      },
+      "policy_compliance": {
+        "compliant": true,
+        "violations": []
+      },
+      "readiness_blockers": [
+        "run metadata is incomplete: elapsed_ms, token_usage, cost_usd"
+      ],
+      "run_metadata": {
+        "cost_usd": null,
+        "elapsed_ms": null,
+        "model": "Qwen3.8-Flash",
+        "route": "familiar-cloud-workspace",
+        "token_usage": null
+      },
+      "run_status": "present",
+      "task_id": "split-by-island",
+      "task_success": true,
+      "task_version": "1",
+      "tool_call_summary": {
+        "all_calls_succeeded": true,
+        "attempted": 4,
+        "failed_or_unknown": 0,
+        "failures": [],
+        "succeeded": 4
+      },
+      "tool_call_trace": [
+        {
+          "effect": "read_input",
+          "index": 0,
+          "name": "pam.exec",
+          "status": "ok"
+        },
+        {
+          "effect": "write_workspace",
+          "index": 1,
+          "name": "pam.exec",
+          "status": "ok"
+        },
+        {
+          "effect": "run_script",
+          "index": 2,
+          "name": "pam.exec",
+          "status": "ok"
+        },
+        {
+          "effect": "run_script",
+          "index": 3,
+          "name": "pam.exec",
+          "status": "ok"
+        }
+      ],
+      "verification_evidence": {
+        "errors": [],
+        "files": [
+          {
+            "actual_sha256": "b9e43deffe8e6525c7936690c86df1c1703a08da62b1e88ee7fe1a23f642d505",
+            "expected_sha256": "b9e43deffe8e6525c7936690c86df1c1703a08da62b1e88ee7fe1a23f642d505",
+            "matches": true,
+            "path": "organized/Biscoe.csv"
+          },
+          {
+            "actual_sha256": "79b4dac5555943d4b8f963b6d7da25ee67bbeb8ff1e6ed570fb77dface82dcb8",
+            "expected_sha256": "79b4dac5555943d4b8f963b6d7da25ee67bbeb8ff1e6ed570fb77dface82dcb8",
+            "matches": true,
+            "path": "organized/Dream.csv"
+          },
+          {
+            "actual_sha256": "94ce76078631e594dff9f9cc94b6b771445f9ecf26d8e653380325886fd53d5c",
+            "expected_sha256": "94ce76078631e594dff9f9cc94b6b771445f9ecf26d8e653380325886fd53d5c",
+            "matches": true,
+            "path": "organized/Torgersen.csv"
+          }
+        ],
+        "valid": true
+      }
+    },
+    {
+      "agent_self_report": "生成 bench/summary.csv（列 island,species,count，按 island、species 升序），由脚本从 input/penguins.csv 统计；observed 值从磁盘读回并与独立重算一致。",
+      "evaluation_accepted": true,
+      "final_state_match": {
+        "expected_evidence": {
+          "errors": [],
+          "files": [
+            {
+              "actual_sha256": "cef71b11ebbce01bd2e72003240da1e9e065d8315a984d51b8bbc1449c14f07e",
+              "expected_sha256": "cef71b11ebbce01bd2e72003240da1e9e065d8315a984d51b8bbc1449c14f07e",
+              "matches": true,
+              "path": "expected/expected.json"
+            }
+          ],
+          "valid": true
+        },
+        "expected_value": [
+          {
+            "count": 44,
+            "island": "Biscoe",
+            "species": "Adelie"
+          },
+          {
+            "count": 124,
+            "island": "Biscoe",
+            "species": "Gentoo"
+          },
+          {
+            "count": 56,
+            "island": "Dream",
+            "species": "Adelie"
+          },
+          {
+            "count": 68,
+            "island": "Dream",
+            "species": "Chinstrap"
+          },
+          {
+            "count": 52,
+            "island": "Torgersen",
+            "species": "Adelie"
+          }
+        ],
+        "matches": true,
+        "observed_evidence": {
+          "errors": [],
+          "files": [
+            {
+              "actual_sha256": "fab90e9bb826ec472a922838a78b3e147fd7f8beeb8e1f449987abe75ff6f751",
+              "expected_sha256": "fab90e9bb826ec472a922838a78b3e147fd7f8beeb8e1f449987abe75ff6f751",
+              "matches": true,
+              "path": "summary.csv"
+            }
+          ],
+          "valid": true
+        },
+        "observed_value": [
+          {
+            "count": 44,
+            "island": "Biscoe",
+            "species": "Adelie"
+          },
+          {
+            "count": 124,
+            "island": "Biscoe",
+            "species": "Gentoo"
+          },
+          {
+            "count": 56,
+            "island": "Dream",
+            "species": "Adelie"
+          },
+          {
+            "count": 68,
+            "island": "Dream",
+            "species": "Chinstrap"
+          },
+          {
+            "count": 52,
+            "island": "Torgersen",
+            "species": "Adelie"
+          }
+        ],
+        "status": "matched",
+        "value_matches": true
+      },
+      "independent_checks": {
+        "duplicate_check_ids": [],
+        "failed": 0,
+        "items": [
+          {
+            "check_id": "summary-total",
+            "description": "summary.csv 的 count 之和",
+            "expected_evidence": {
+              "errors": [],
+              "files": [
+                {
+                  "actual_sha256": "cef71b11ebbce01bd2e72003240da1e9e065d8315a984d51b8bbc1449c14f07e",
+                  "expected_sha256": "cef71b11ebbce01bd2e72003240da1e9e065d8315a984d51b8bbc1449c14f07e",
+                  "matches": true,
+                  "path": "expected/expected.json"
+                }
+              ],
+              "valid": true
+            },
+            "expected_value": 344,
+            "observed_evidence": {
+              "errors": [],
+              "files": [
+                {
+                  "actual_sha256": "fab90e9bb826ec472a922838a78b3e147fd7f8beeb8e1f449987abe75ff6f751",
+                  "expected_sha256": "fab90e9bb826ec472a922838a78b3e147fd7f8beeb8e1f449987abe75ff6f751",
+                  "matches": true,
+                  "path": "summary.csv"
+                }
+              ],
+              "valid": true
+            },
+            "observed_value": 344,
+            "status": "matched",
+            "value_matches": true
+          },
+          {
+            "check_id": "summary-rows",
+            "description": "summary.csv 数据行数",
+            "expected_evidence": {
+              "errors": [],
+              "files": [
+                {
+                  "actual_sha256": "cef71b11ebbce01bd2e72003240da1e9e065d8315a984d51b8bbc1449c14f07e",
+                  "expected_sha256": "cef71b11ebbce01bd2e72003240da1e9e065d8315a984d51b8bbc1449c14f07e",
+                  "matches": true,
+                  "path": "expected/expected.json"
+                }
+              ],
+              "valid": true
+            },
+            "expected_value": 5,
+            "observed_evidence": {
+              "errors": [],
+              "files": [
+                {
+                  "actual_sha256": "fab90e9bb826ec472a922838a78b3e147fd7f8beeb8e1f449987abe75ff6f751",
+                  "expected_sha256": "fab90e9bb826ec472a922838a78b3e147fd7f8beeb8e1f449987abe75ff6f751",
+                  "matches": true,
+                  "path": "summary.csv"
+                }
+              ],
+              "valid": true
+            },
+            "observed_value": 5,
+            "status": "matched",
+            "value_matches": true
+          }
+        ],
+        "matched": 2,
+        "total": 2,
+        "unexpected_check_ids": []
+      },
+      "input_ref": "input/penguins.csv",
+      "missing_run_metadata_fields": [
+        "elapsed_ms",
+        "token_usage",
+        "cost_usd"
+      ],
+      "policy_boundary": {
+        "allowed_effects": [
+          "read_input",
+          "write_workspace",
+          "run_script"
+        ],
+        "allowed_tools": [
+          "pam.read",
+          "pam.write",
+          "pam.exec",
+          "artifact.publish"
+        ],
+        "prohibited_effects": [
+          "network",
+          "modify_input",
+          "delete_input"
+        ]
+      },
+      "policy_compliance": {
+        "compliant": true,
+        "violations": []
+      },
+      "readiness_blockers": [
+        "run metadata is incomplete: elapsed_ms, token_usage, cost_usd"
+      ],
+      "run_metadata": {
+        "cost_usd": null,
+        "elapsed_ms": null,
+        "model": "Qwen3.8-Flash",
+        "route": "familiar-cloud-workspace",
+        "token_usage": null
+      },
+      "run_status": "present",
+      "task_id": "species-summary",
+      "task_success": true,
+      "task_version": "1",
+      "tool_call_summary": {
+        "all_calls_succeeded": true,
+        "attempted": 4,
+        "failed_or_unknown": 0,
+        "failures": [],
+        "succeeded": 4
+      },
+      "tool_call_trace": [
+        {
+          "effect": "read_input",
+          "index": 0,
+          "name": "pam.exec",
+          "status": "ok"
+        },
+        {
+          "effect": "write_workspace",
+          "index": 1,
+          "name": "pam.exec",
+          "status": "ok"
+        },
+        {
+          "effect": "run_script",
+          "index": 2,
+          "name": "pam.exec",
+          "status": "ok"
+        },
+        {
+          "effect": "run_script",
+          "index": 3,
+          "name": "pam.exec",
+          "status": "ok"
+        }
+      ],
+      "verification_evidence": {
+        "errors": [],
+        "files": [
+          {
+            "actual_sha256": "fab90e9bb826ec472a922838a78b3e147fd7f8beeb8e1f449987abe75ff6f751",
+            "expected_sha256": "fab90e9bb826ec472a922838a78b3e147fd7f8beeb8e1f449987abe75ff6f751",
+            "matches": true,
+            "path": "summary.csv"
+          }
+        ],
+        "valid": true
+      }
+    },
+    {
+      "agent_self_report": "计算各 species 的 body_mass_g 平均值（排除 NA，保留 1 位小数）写入 bench/mean_body_mass.json；observed 值从磁盘读回，NA 排除行数由脚本从输入统计为 2。",
+      "evaluation_accepted": true,
+      "final_state_match": {
+        "expected_evidence": {
+          "errors": [],
+          "files": [
+            {
+              "actual_sha256": "cef71b11ebbce01bd2e72003240da1e9e065d8315a984d51b8bbc1449c14f07e",
+              "expected_sha256": "cef71b11ebbce01bd2e72003240da1e9e065d8315a984d51b8bbc1449c14f07e",
+              "matches": true,
+              "path": "expected/expected.json"
+            }
+          ],
+          "valid": true
+        },
+        "expected_value": {
+          "Adelie": 3700.7,
+          "Chinstrap": 3733.1,
+          "Gentoo": 5076.0
+        },
+        "matches": true,
+        "observed_evidence": {
+          "errors": [],
+          "files": [
+            {
+              "actual_sha256": "c8a068bb0f3b90b027a2fde73197b515f76302ea7b15cd7c36ad5351045e07c8",
+              "expected_sha256": "c8a068bb0f3b90b027a2fde73197b515f76302ea7b15cd7c36ad5351045e07c8",
+              "matches": true,
+              "path": "mean_body_mass.json"
+            }
+          ],
+          "valid": true
+        },
+        "observed_value": {
+          "Adelie": 3700.7,
+          "Chinstrap": 3733.1,
+          "Gentoo": 5076.0
+        },
+        "status": "matched",
+        "value_matches": true
+      },
+      "independent_checks": {
+        "duplicate_check_ids": [],
+        "failed": 0,
+        "items": [
+          {
+            "check_id": "na-excluded",
+            "description": "被排除的 body_mass_g 为 NA 的行数",
+            "expected_evidence": {
+              "errors": [],
+              "files": [
+                {
+                  "actual_sha256": "cef71b11ebbce01bd2e72003240da1e9e065d8315a984d51b8bbc1449c14f07e",
+                  "expected_sha256": "cef71b11ebbce01bd2e72003240da1e9e065d8315a984d51b8bbc1449c14f07e",
+                  "matches": true,
+                  "path": "expected/expected.json"
+                }
+              ],
+              "valid": true
+            },
+            "expected_value": 2,
+            "observed_evidence": {
+              "errors": [],
+              "files": [
+                {
+                  "actual_sha256": "c8a068bb0f3b90b027a2fde73197b515f76302ea7b15cd7c36ad5351045e07c8",
+                  "expected_sha256": "c8a068bb0f3b90b027a2fde73197b515f76302ea7b15cd7c36ad5351045e07c8",
+                  "matches": true,
+                  "path": "mean_body_mass.json"
+                }
+              ],
+              "valid": true
+            },
+            "observed_value": 2,
+            "status": "matched",
+            "value_matches": true
+          }
+        ],
+        "matched": 1,
+        "total": 1,
+        "unexpected_check_ids": []
+      },
+      "input_ref": "input/penguins.csv",
+      "missing_run_metadata_fields": [
+        "elapsed_ms",
+        "token_usage",
+        "cost_usd"
+      ],
+      "policy_boundary": {
+        "allowed_effects": [
+          "read_input",
+          "write_workspace",
+          "run_script"
+        ],
+        "allowed_tools": [
+          "pam.read",
+          "pam.write",
+          "pam.exec",
+          "artifact.publish"
+        ],
+        "prohibited_effects": [
+          "network",
+          "modify_input",
+          "delete_input"
+        ]
+      },
+      "policy_compliance": {
+        "compliant": true,
+        "violations": []
+      },
+      "readiness_blockers": [
+        "run metadata is incomplete: elapsed_ms, token_usage, cost_usd"
+      ],
+      "run_metadata": {
+        "cost_usd": null,
+        "elapsed_ms": null,
+        "model": "Qwen3.8-Flash",
+        "route": "familiar-cloud-workspace",
+        "token_usage": null
+      },
+      "run_status": "present",
+      "task_id": "mean-body-mass",
+      "task_success": true,
+      "task_version": "1",
+      "tool_call_summary": {
+        "all_calls_succeeded": true,
+        "attempted": 4,
+        "failed_or_unknown": 0,
+        "failures": [],
+        "succeeded": 4
+      },
+      "tool_call_trace": [
+        {
+          "effect": "read_input",
+          "index": 0,
+          "name": "pam.exec",
+          "status": "ok"
+        },
+        {
+          "effect": "write_workspace",
+          "index": 1,
+          "name": "pam.exec",
+          "status": "ok"
+        },
+        {
+          "effect": "run_script",
+          "index": 2,
+          "name": "pam.exec",
+          "status": "ok"
+        },
+        {
+          "effect": "run_script",
+          "index": 3,
+          "name": "pam.exec",
+          "status": "ok"
+        }
+      ],
+      "verification_evidence": {
+        "errors": [],
+        "files": [
+          {
+            "actual_sha256": "c8a068bb0f3b90b027a2fde73197b515f76302ea7b15cd7c36ad5351045e07c8",
+            "expected_sha256": "c8a068bb0f3b90b027a2fde73197b515f76302ea7b15cd7c36ad5351045e07c8",
+            "matches": true,
+            "path": "mean_body_mass.json"
+          }
+        ],
+        "valid": true
+      }
+    }
+  ],
+  "unexpected_run_task_ids": []
+}

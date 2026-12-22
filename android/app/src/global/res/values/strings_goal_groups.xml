@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gg_rename">Rename</string>
+    <string name="gg_rename_fmt">Rename “%1$s”</string>
+    <string name="gg_rename_title">Rename project</string>
+    <string name="gg_rename_hint">I grouped these. If a name is wrong, change it and I won\'t touch it again. Giving it the same name as another project merges the two.</string>
+    <string name="gg_merged">A project with that name already exists, so the two were merged</string>
+    <string name="gg_rename_failed">The name wasn\'t changed. Try again later</string>
+    <string name="gg_move">Move to another project</string>
+    <string name="gg_move_fmt">Move “%1$s” to another project</string>
+    <string name="gg_move_title_fmt">Which project should “%1$s” go in?</string>
+    <string name="gg_none">No project</string>
+    <string name="gg_new">New project</string>
+    <string name="gg_new_name">Project name</string>
+    <string name="gg_move_hint">I won\'t change where you put it.</string>
+    <string name="gg_move_failed">It wasn\'t moved. Try again later</string>
+</resources>

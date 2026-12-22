@@ -1,0 +1,11 @@
+name: share_ideas
+title: 分享点子
+description: 用户明确要把某个点子分享出去、公开、要一个链接时用，先确认是哪一个、去掉个人信息，经他同意再分享。
+category: Communication
+include_in_prompt: false
+builtin: true
+# 技能页给用户看的文案（memory-ui；第一人称，agent 不读）
+ui_title_zh: 分享点子
+ui_title_en: Sharing ideas
+ui_summary_zh: 你想把一个点子分享给别人时，我先帮你去掉私人信息，你确认后再生成链接。
+ui_summary_en: When you want to share an idea, I strip out personal details first and create the link once you confirm.

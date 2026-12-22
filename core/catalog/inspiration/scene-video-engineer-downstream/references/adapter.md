@@ -1,0 +1,9 @@
+# Adapter configuration and specialized workflow
+
+Run `python3 -I scripts/trace_dependencies.py GRAPH.json`. Input has nonempty `changed_ids`, `edges` containing `upstream` and `downstream` string IDs, and optional `unknown_dependency_ids`. Edge direction means the downstream artifact depends on the upstream artifact. Output lists reachable candidates and one trace path to each, preserves explicitly unknown IDs, and always marks source verification false, coverage unverified, and synchronization not attempted. This is a local review format, not an invented native engineering API.
+
+In real engineering change control, bind the change to a model/source revision and approved correction, then obtain the actual engineering dependency export. Distinguish design instances, configuration variants, compiled model/build artifacts, testbench results, generated reports and downstream consumers. Review whether declared edges represent build dependencies, signal/interface dependencies, or document delivery only. One kind does not prove the others. Include module hierarchy and source/export revision in the review record.
+
+Use the candidate paths to ask the source-tool owner to verify dependency coverage. Missing black-box internals or unresolved hierarchy/configuration edges remain unknown. Do not infer that a leaf has no further dependents just because the export ends. Assign downstream owner and expected revision only through the approved system. A notification attempt is not a receipt. Mark delivery current only after reading acknowledgment for the exact corrected version.
+
+No real engineering dependency export, native extraction API, source revision, known affected set, or acknowledgment endpoint was supplied. Unit tests exercise reachability only and are not an engineering simulation or a substitute fixture. Keep production analysis and synchronization blocked.

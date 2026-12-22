@@ -1,0 +1,204 @@
+{
+  "project_source": "file://~/Desktop/pitch/2026-08-13_%E9%A3%9E%E4%B9%A6%E5%B7%AE%E6%97%85%E6%8A%A5%E9%94%80_AgentComputer%E7%9F%AD%E7%89%87_v1.0/production/composition",
+  "source_sha256": "4368b46f9d34b150f061fe3a3b100ebfbbd24df417110d83eca4caed8d743f41",
+  "authoring_skill": "general-video",
+  "declared_scripts": {
+    "lint": "npx --yes hyperframes@0.8.3 lint",
+    "check": "npx --yes hyperframes@0.8.3 check",
+    "snapshot": "npx --yes hyperframes@0.8.3 snapshot",
+    "render": "npx --yes hyperframes@0.8.3 render"
+  },
+  "timed_elements": [
+    {
+      "tag": "main",
+      "data-composition-id": "main",
+      "data-start": "0",
+      "data-width": "1920",
+      "data-height": "1080",
+      "data-duration": "12"
+    },
+    {
+      "tag": "video",
+      "data-start": "0",
+      "data-duration": "2",
+      "data-media-start": "0.3",
+      "data-track-index": "0"
+    },
+    {
+      "tag": "video",
+      "data-start": "2",
+      "data-duration": "4.8",
+      "data-media-start": "0.1",
+      "data-track-index": "0"
+    },
+    {
+      "tag": "section",
+      "data-start": "2.12",
+      "data-duration": "4.55",
+      "data-track-index": "2",
+      "data-layout-allow-caption-zone": null
+    },
+    {
+      "tag": "img",
+      "data-start": "6.8",
+      "data-duration": "3.9",
+      "data-track-index": "0"
+    },
+    {
+      "tag": "div",
+      "data-start": "6.8",
+      "data-duration": "3.9",
+      "data-track-index": "1",
+      "data-layout-ignore": null
+    },
+    {
+      "tag": "section",
+      "data-start": "6.8",
+      "data-duration": "3.9",
+      "data-track-index": "2"
+    },
+    {
+      "tag": "section",
+      "data-start": "10.7",
+      "data-duration": "1.3",
+      "data-track-index": "0"
+    },
+    {
+      "tag": "audio",
+      "data-start": "2.08",
+      "data-duration": "4.68",
+      "data-media-start": "0",
+      "data-track-index": "10",
+      "data-volume": "1"
+    },
+    {
+      "tag": "audio",
+      "data-start": "7.42",
+      "data-duration": "0.30",
+      "data-media-start": "0",
+      "data-track-index": "11",
+      "data-volume": "0.34"
+    },
+    {
+      "tag": "audio",
+      "data-start": "8.34",
+      "data-duration": "0.30",
+      "data-media-start": "0",
+      "data-track-index": "12",
+      "data-volume": "0.38"
+    },
+    {
+      "tag": "audio",
+      "data-start": "9.10",
+      "data-duration": "1.1",
+      "data-media-start": "0",
+      "data-track-index": "13",
+      "data-volume": "0.45"
+    },
+    {
+      "tag": "audio",
+      "data-start": "10.18",
+      "data-duration": "0.36",
+      "data-media-start": "0",
+      "data-track-index": "14",
+      "data-volume": "0.8"
+    },
+    {
+      "tag": "audio",
+      "data-start": "0",
+      "data-duration": "12",
+      "data-media-start": "6",
+      "data-track-index": "15",
+      "data-volume": "0.10"
+    }
+  ],
+  "assets": [
+    {
+      "source": "assets/S01-raw-h3.mp4",
+      "kind": "local",
+      "exists": true,
+      "license": "unknown",
+      "public": false
+    },
+    {
+      "source": "assets/S02-raw-h3.mp4",
+      "kind": "local",
+      "exists": true,
+      "license": "unknown",
+      "public": false
+    },
+    {
+      "source": "assets/station-phone-hold-v2.png",
+      "kind": "local",
+      "exists": true,
+      "license": "unknown",
+      "public": false
+    },
+    {
+      "source": "assets/feishu-assistant-chat-v2.png",
+      "kind": "local",
+      "exists": true,
+      "license": "unknown",
+      "public": false
+    },
+    {
+      "source": "assets/feishu-approval-detail-v2.png",
+      "kind": "local",
+      "exists": true,
+      "license": "unknown",
+      "public": false
+    },
+    {
+      "source": "assets/agent-computer-office-v2.jpg",
+      "kind": "local",
+      "exists": true,
+      "license": "unknown",
+      "public": false
+    },
+    {
+      "source": "assets/user-request.mp3",
+      "kind": "local",
+      "exists": true,
+      "license": "unknown",
+      "public": false
+    },
+    {
+      "source": "assets/click-soft.mp3",
+      "kind": "local",
+      "exists": true,
+      "license": "unknown",
+      "public": false
+    },
+    {
+      "source": "assets/click-soft.mp3",
+      "kind": "local",
+      "exists": true,
+      "license": "unknown",
+      "public": false
+    },
+    {
+      "source": "assets/notification.mp3",
+      "kind": "local",
+      "exists": true,
+      "license": "unknown",
+      "public": false
+    },
+    {
+      "source": "assets/click-soft.mp3",
+      "kind": "local",
+      "exists": true,
+      "license": "unknown",
+      "public": false
+    },
+    {
+      "source": "assets/bgm.wav",
+      "kind": "local",
+      "exists": true,
+      "license": "unknown",
+      "public": false
+    }
+  ],
+  "status": "project_inspected",
+  "rendered": false,
+  "familiar_run_id": null
+}

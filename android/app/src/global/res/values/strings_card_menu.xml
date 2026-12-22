@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="card_actions">Card actions</string>
+    <string name="card_menu_empty">Nothing you can do with this card right now</string>
+</resources>

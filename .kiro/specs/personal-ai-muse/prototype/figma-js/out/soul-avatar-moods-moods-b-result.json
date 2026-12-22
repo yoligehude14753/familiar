@@ -1,0 +1,21 @@
+{
+ "ok": true,
+ "frame": "270:1556",
+ "name": "soul-avatar/avatar/moods 2/2",
+ "moods": [
+  "proud",
+  "sad",
+  "sleepy",
+  "surprised",
+  "thinking",
+  "working"
+ ],
+ "shots": [
+  {
+   "id": "270:1556",
+   "name": "soul-avatar/avatar/moods 2/2",
+   "children": 73,
+   "texts": 44
+  }
+ ]
+}

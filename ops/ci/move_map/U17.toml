@@ -1,0 +1,15 @@
+# U17 → pam/phone/（X14）。键 = 旧模块（相对 pam），值 = 新模块。
+[map]
+app_knowledge = "phone.app_knowledge"
+llm_proxy = "phone.llm_proxy"
+pay_card = "phone.pay_card"
+pay_facts = "phone.pay_facts"
+phone_card = "phone.phone_card"
+phone_center = "phone.phone_center"
+phone_knowledge = "phone.phone_knowledge"
+phone_pay = "phone.phone_pay"
+phone_risk = "phone.phone_risk"
+phone_tasks = "phone.phone_tasks"
+phone_timing = "phone.phone_timing"
+phone_use = "phone.phone_use"
+phone_vision = "phone.phone_vision"

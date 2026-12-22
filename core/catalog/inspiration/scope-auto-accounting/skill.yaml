@@ -1,0 +1,5 @@
+name: phone_auto_accounting
+title: 手机自动记账助手
+description: 用 adb 只读抓取授权手机的付款通知，去重写入隔离测试账本并读回逐项核对
+category: Finance
+include_in_prompt: false

@@ -1,0 +1,11 @@
+{
+ "create": {},
+ "dynamic": {
+  "hybrid.sessions": 1
+ },
+ "pairs": {
+  "sessions|bots": 2,
+  "sessions|groups": 3
+ },
+ "private_alter": {}
+}

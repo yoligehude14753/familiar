@@ -1,0 +1,299 @@
+{
+ "bar": true,
+ "nav": true,
+ "avatar": true,
+ "styles": 7,
+ "n": 58,
+ "frames": [
+  {
+   "id": "291:4169",
+   "name": "tasks-tracking/Android · 中文 · 追踪分区 · 任务行（折叠）",
+   "h": 915
+  },
+  {
+   "id": "291:4335",
+   "name": "tasks-tracking/Android · 中文 · 追踪分区 · 展开（任务行 + 留意清单）",
+   "h": 915
+  },
+  {
+   "id": "291:4528",
+   "name": "tasks-tracking/Android · 中文 · 任务正在运行",
+   "h": 915
+  },
+  {
+   "id": "291:4721",
+   "name": "tasks-tracking/Android · 中文 · 开关失败回滚",
+   "h": 915
+  },
+  {
+   "id": "291:4916",
+   "name": "tasks-tracking/Android · 中文 · 加载中",
+   "h": 915
+  },
+  {
+   "id": "291:5036",
+   "name": "tasks-tracking/Android · 中文 · 定时任务加载失败",
+   "h": 915
+  },
+  {
+   "id": "291:5182",
+   "name": "tasks-tracking/Android · 中文 · 任务详情",
+   "h": 915
+  },
+  {
+   "id": "291:5442",
+   "name": "tasks-tracking/Android · 中文 · 任务详情 · 正在运行",
+   "h": 915
+  },
+  {
+   "id": "291:5702",
+   "name": "tasks-tracking/Android · 中文 · 立即运行完成提示",
+   "h": 915
+  },
+  {
+   "id": "291:5965",
+   "name": "tasks-tracking/Android · 中文 · 留意清单详情",
+   "h": 915
+  },
+  {
+   "id": "291:6213",
+   "name": "tasks-tracking/Android · 中文 · 运行记录空",
+   "h": 915
+  },
+  {
+   "id": "291:6432",
+   "name": "tasks-tracking/Android · 中文 · 运行记录加载失败",
+   "h": 915
+  },
+  {
+   "id": "291:6653",
+   "name": "tasks-tracking/Android · 中文 · 删除确认",
+   "h": 915
+  },
+  {
+   "id": "291:6855",
+   "name": "tasks-tracking/Android · 中文 · 主聊天 · 定时任务结果消息",
+   "h": 915
+  },
+  {
+   "id": "291:6931",
+   "name": "tasks-tracking/Android · 中文 · 从「查看运行记录」打开 · 高亮这次",
+   "h": 915
+  },
+  {
+   "id": "291:7191",
+   "name": "tasks-tracking/Android · 中文 · 任务已删除时点「查看运行记录」",
+   "h": 915
+  },
+  {
+   "id": "291:7269",
+   "name": "tasks-tracking/Android · 中文 · 编辑 · 主聊天预填",
+   "h": 915
+  },
+  {
+   "id": "291:7346",
+   "name": "tasks-tracking/Android · 中文 · 连续失败自动暂停 · 还会试运行",
+   "h": 915
+  },
+  {
+   "id": "291:7539",
+   "name": "tasks-tracking/Android · 中文 · 连续失败自动暂停 · 已停止试运行",
+   "h": 915
+  },
+  {
+   "id": "291:7782",
+   "name": "tasks-tracking/Android · 中文 · 一次性任务已跑完 · 从「查看运行记录」打开",
+   "h": 915
+  },
+  {
+   "id": "291:7994",
+   "name": "tasks-tracking/Android · English · 追踪分区 · 展开（任务行 + 留意清单）",
+   "h": 915
+  },
+  {
+   "id": "291:8187",
+   "name": "tasks-tracking/Android · English · 任务详情",
+   "h": 915
+  },
+  {
+   "id": "291:8447",
+   "name": "tasks-tracking/Android · English · 留意清单详情",
+   "h": 915
+  },
+  {
+   "id": "291:8695",
+   "name": "tasks-tracking/Android · English · 删除确认",
+   "h": 915
+  },
+  {
+   "id": "291:8897",
+   "name": "tasks-tracking/Android · English · 主聊天 · 定时任务结果消息",
+   "h": 915
+  },
+  {
+   "id": "291:8973",
+   "name": "tasks-tracking/Android · English · 编辑 · 主聊天预填",
+   "h": 915
+  },
+  {
+   "id": "291:9050",
+   "name": "tasks-tracking/Android · English · 连续失败自动暂停 · 还会试运行",
+   "h": 915
+  },
+  {
+   "id": "291:9243",
+   "name": "tasks-tracking/Android · English · 连续失败自动暂停 · 已停止试运行",
+   "h": 915
+  },
+  {
+   "id": "291:9486",
+   "name": "tasks-tracking/Android · English · 一次性任务已跑完 · 从「查看运行记录」打开",
+   "h": 915
+  },
+  {
+   "id": "291:9699",
+   "name": "tasks-tracking/桌面 · 中文 · 追踪分区 · 任务行（折叠）",
+   "h": 1174
+  },
+  {
+   "id": "291:9884",
+   "name": "tasks-tracking/桌面 · 中文 · 追踪分区 · 展开（任务行 + 留意清单）",
+   "h": 1363
+  },
+  {
+   "id": "291:10096",
+   "name": "tasks-tracking/桌面 · 中文 · 任务正在运行",
+   "h": 1363
+  },
+  {
+   "id": "291:10308",
+   "name": "tasks-tracking/桌面 · 中文 · 开关失败回滚",
+   "h": 900
+  },
+  {
+   "id": "291:10522",
+   "name": "tasks-tracking/桌面 · 中文 · 加载中",
+   "h": 914
+  },
+  {
+   "id": "291:10661",
+   "name": "tasks-tracking/桌面 · 中文 · 定时任务加载失败",
+   "h": 1044
+  },
+  {
+   "id": "291:10826",
+   "name": "tasks-tracking/桌面 · 中文 · 任务详情",
+   "h": 900
+  },
+  {
+   "id": "291:11106",
+   "name": "tasks-tracking/桌面 · 中文 · 任务详情 · 正在运行",
+   "h": 900
+  },
+  {
+   "id": "291:11386",
+   "name": "tasks-tracking/桌面 · 中文 · 立即运行完成提示",
+   "h": 900
+  },
+  {
+   "id": "291:11669",
+   "name": "tasks-tracking/桌面 · 中文 · 留意清单详情",
+   "h": 900
+  },
+  {
+   "id": "291:11937",
+   "name": "tasks-tracking/桌面 · 中文 · 运行记录空",
+   "h": 900
+  },
+  {
+   "id": "291:12176",
+   "name": "tasks-tracking/桌面 · 中文 · 运行记录加载失败",
+   "h": 900
+  },
+  {
+   "id": "291:12417",
+   "name": "tasks-tracking/桌面 · 中文 · 删除确认",
+   "h": 900
+  },
+  {
+   "id": "291:12638",
+   "name": "tasks-tracking/桌面 · 中文 · 主聊天 · 定时任务结果消息",
+   "h": 900
+  },
+  {
+   "id": "291:12731",
+   "name": "tasks-tracking/桌面 · 中文 · 从「查看运行记录」打开 · 高亮这次",
+   "h": 900
+  },
+  {
+   "id": "291:13011",
+   "name": "tasks-tracking/桌面 · 中文 · 任务已删除时点「查看运行记录」",
+   "h": 900
+  },
+  {
+   "id": "291:13106",
+   "name": "tasks-tracking/桌面 · 中文 · 编辑 · 主聊天预填",
+   "h": 900
+  },
+  {
+   "id": "291:13200",
+   "name": "tasks-tracking/桌面 · 中文 · 连续失败自动暂停 · 还会试运行",
+   "h": 1363
+  },
+  {
+   "id": "291:13412",
+   "name": "tasks-tracking/桌面 · 中文 · 连续失败自动暂停 · 已停止试运行",
+   "h": 900
+  },
+  {
+   "id": "291:13675",
+   "name": "tasks-tracking/桌面 · 中文 · 一次性任务已跑完 · 从「查看运行记录」打开",
+   "h": 900
+  },
+  {
+   "id": "291:13907",
+   "name": "tasks-tracking/桌面 · English · 追踪分区 · 展开（任务行 + 留意清单）",
+   "h": 1363
+  },
+  {
+   "id": "291:14119",
+   "name": "tasks-tracking/桌面 · English · 任务详情",
+   "h": 900
+  },
+  {
+   "id": "291:14399",
+   "name": "tasks-tracking/桌面 · English · 留意清单详情",
+   "h": 900
+  },
+  {
+   "id": "291:14667",
+   "name": "tasks-tracking/桌面 · English · 删除确认",
+   "h": 900
+  },
+  {
+   "id": "291:14888",
+   "name": "tasks-tracking/桌面 · English · 主聊天 · 定时任务结果消息",
+   "h": 900
+  },
+  {
+   "id": "291:14981",
+   "name": "tasks-tracking/桌面 · English · 编辑 · 主聊天预填",
+   "h": 900
+  },
+  {
+   "id": "291:15075",
+   "name": "tasks-tracking/桌面 · English · 连续失败自动暂停 · 还会试运行",
+   "h": 1363
+  },
+  {
+   "id": "291:15287",
+   "name": "tasks-tracking/桌面 · English · 连续失败自动暂停 · 已停止试运行",
+   "h": 900
+  },
+  {
+   "id": "291:15550",
+   "name": "tasks-tracking/桌面 · English · 一次性任务已跑完 · 从「查看运行记录」打开",
+   "h": 900
+  }
+ ]
+}

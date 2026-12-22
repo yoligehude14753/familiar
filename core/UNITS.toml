@@ -1,0 +1,332 @@
+# 单元登记表：core/src/pam 下每个 .py 恰好属于一个单元，或在文件末尾的待删清单里。
+# 模块名相对 pam 包；包的 __init__.py 写包名，pam/__init__.py 写 "__init__"。
+# layer 只是归类标签，不再做分层检查（分层与同层依赖检查已删除）。status 只有 U22 可以带，取值只有 "deferred"。
+# 新增 .py 在这里登记即可；tests/test_units_registry.py 检查每个文件恰好登记一次。
+
+[[unit]]
+id = "U01"
+name = "工具与注册表"
+layer = 0
+modules = [
+    "base", "__init__", "base.archive", "base.assemble", "base.bodyread", "base.card_result", "base.clock", "base.cutoff", "base.design", "base.disk", "base.diskspace", "base.goal_kind", "base.handoff", "base.image_fit", "base.imgmeta", "base.input_source", "base.jsonx", "base.limits", "base.locale", "base.location", "base.model_ports", "base.oscompat", "base.permission_index", "base.presence", "base.toolfail", "base.route_params", "base.toolresult", "prompts",
+    "base.respath", "base.rpc_base", "base.safe_xml", "base.schedule", "base.seeding", "base.shown_path", "base.steplabel", "base.stream", "base.tail", "base.textclip", "base.textnorm", "base.textread", "base.textsim", "base.timeconv", "base.tool_api", "base.turn_context", "base.yamlish",
+    "base.outcome", "base.lifecycle", "base.loop_contract", "base.proposal_handlers", "base.pdfread"
+]
+
+[[unit]]
+id = "U02"
+name = "配置与开关"
+layer = 0
+modules = [
+    "conf", "conf.client_config", "conf.config", "conf.edition", "conf.config_check", "conf.config_table", "core_env", "conf.deploy_config", "conf.hotcfg", "conf.module_switch", "modules", "modules.halt",
+    "conf.familiar_env", "conf.switches", "conf.profile_seed", "conf.tomledit", "conf.pre_rename_migration",
+    # 全局合规策略的唯一读取入口：中性模块（standard / enterprise 都 import），所以登记在这里而不是 U27。
+    "conf.enterprise_policy",
+    # 双版本门控（standard / enterprise）：装配层四个入口（App / RPC 域 / HTTP 路由 / 模块清单）都先问它，
+    # standard 下连 pam.enterprise 都不 import。与 conf/edition.py 不是一件事，后者是历史命名的「无限制模式」。
+    "edition",
+    # Group 构建变体（PAM_GROUP=0|1，默认 1）：唯一的判定处，装配层四处（模块清单 / RPC 域 / HTTP 路由 / 事件）先问它，
+    # =0 时整组 Group 功能在装配层消失（不注册 = unknown_method / 404），与上面的版本门控同一套做法。
+    "conf.group_variant",
+]
+
+[[unit]]
+id = "U03"
+name = "存储底座"
+layer = 0
+modules = [
+    "store", "store.db", "store.db_maint", "store.db_salvage", "store.admission", "store.events", "store.ledger", "store.retention", "store.proposal_store", "store.session_tags", "store.stream_v2", "store.tables", "store.workspace",
+]
+
+[[unit]]
+id = "U04"
+name = "安全与护栏"
+layer = 0
+modules = [
+    "guard", "guard.credentials", "guard.credpaths", "guard.egress", "guard.rlimits", "guard.safety", "guard.shell_warn", "guard.substitution", "guard.subproc", "guard.reply_claims", "guard.reply_length"
+]
+
+[[unit]]
+id = "U05"
+name = "LLM 管理器"
+layer = 1
+modules = [
+    "model", "model.compute_kind", "model.concurrency", "model.context_budget", "model.context_fit", "model.engine_probe", "model.engine_win", "model.engines", "model.inline_calls", "model.kind_call", "model.llm", "model.llm_json",
+    "model.llm_kinds", "model.model_config", "model.model_errors", "model.model_gate", "model.model_profile", "model.model_sources", "model.providers", "model.registry", "model.reasoning", "model.recovery", "model.runtime_health", "model.segments", "model.share_receive", "model.share_relay", "model.system_fold", "model.thinking", "model.tokens", "model.vision_route",
+]
+
+[[unit]]
+id = "U06"
+name = "身份与访问"
+layer = 1
+modules = [
+    "identity", "identity.access", "identity.auth", "identity.auth_security", "identity.auth_session", "identity.keys", "identity.noise", "identity.trust",
+]
+
+[[unit]]
+id = "U07"
+name = "设备网络与中继"
+layer = 1
+modules = [
+    "mesh", "mesh.connector_proxy", "hybrid", "hybrid.identity", "hybrid.link", "hybrid.options", "hybrid.remote", "hybrid.sessions",
+    "hybrid.workspace", "mesh.nodes", "mesh.relay_link", "mesh.self_relay", "mesh.tunnel", "mesh.ws_liveness",
+]
+
+[[unit]]
+id = "U08"
+name = "运行环境与执行"
+layer = 1
+modules = [
+    "runtime.core_lock", "runtime.drain", "runtime.freeze", "runtime.loop_monitor", "runtime.procs", "runtime", "runtime.env", "runtime.events", "runtime.conf", "runtime.nesting",
+    "runtime.netpolicy", "runtime.pinned_http", "runtime.pools", "runtime.procinfo", "runtime.reconcile", "runtime.registry", "runtime.ui",
+    "runtime.vars", "runtime.shutdown", "runtime.capabilities"
+]
+
+[[unit]]
+id = "U09"
+name = "作业与运行账"
+layer = 1
+modules = [
+    "jobs.approval_card", "jobs.delegated", "jobs", "jobs.admission", "jobs.resources", "jobs.bg", "jobs.boot", "jobs.card", "jobs.consts", "jobs.control", "jobs.delegation", "jobs.drain", "jobs.heavy", "jobs.manager", "jobs.native", "jobs.outcome",
+    "jobs.pins", "jobs.policy", "jobs.pools", "jobs.probe", "jobs.progress", "jobs.reconcile", "jobs.registry", "jobs.report", "jobs.steps", "jobs.ui", "jobs.view", "jobs.vocab",
+    "jobs.wait", "jobs.expiry", "jobs.origins", "jobs.pipeline", "jobs.run_center", "jobs.run_clock", "jobs.run_ledger", "jobs.stop_report", "jobs.task_steer",
+]
+
+[[unit]]
+id = "U10"
+name = "记忆与遗忘"
+layer = 2
+modules = [
+    "mem", "mem.about_you", "mem.agents_proposals", "mem.alignment", "mem.memory_commit", "mem.diary", "mem.forget", "mem.forget_block", "mem.forget_run", "mem.heavy_workers", "mem.history_loop", "mem.last_step", "mem.memory", "mem.memory_files", "mem.memory_guard",
+    "mem.memory_infer", "mem.memory_ops", "mem.memory_portrait", "mem.memory_review", "mem.memory_source", "mem.memory_vectors", "mem.people_graph", "mem.portrait_loop", "mem.quiet_moment",
+    "mem.relationships", "mem.studying", "mem.work_graph", "mem.memory_provenance", "mem.privacy_scope"
+]
+
+[[unit]]
+id = "U11"
+name = "摄入"
+layer = 2
+modules = [
+    "agent_ingest", "agent_ingest.inject", "agent_ingest.obs", "agent_ingest.parse", "agent_ingest.policy", "agent_ingest.remote", "agent_ingest.scanner",
+    "agent_ingest.sources", "agent_ingest.sqlite_child", "agent_ingest.toolchain", "ingest.agent_recent", "ingest.device_data", "ingest.inbox", "ingest",
+    "ingest.android", "ingest.file_origin", "ingest.history", "ingest.hygiene", "ingest.images", "ingest.imports", "ingest.media_text", "ingest.recognition",
+    "ingest.parsers", "ingest.parsers.agent_session", "ingest.parsers.ai_export", "ingest.parsers.browser", "ingest.parsers.files",
+    "ingest.parsers._common", "ingest.parsers.mail", "ingest.parsers.messages", "ingest.parsers.pim", "ingest.rollup", "ingest.rpc", "ingest.screen", "ingest.summarize",
+    "ingest.source_health", "ingest.uploads",
+]
+
+[[unit]]
+id = "U12"
+name = "数据生命周期"
+layer = 2
+modules = [
+    "datalife", "datalife.app_latest", "datalife.autostart", "datalife.data_operations", "datalife.cascade", "datalife.coldstart", "datalife.data_confirm", "datalife.data_controls", "datalife.deps_status", "datalife.device_purge", "datalife.install_hint", "datalife.retire",
+    "datalife.self_identity", "datalife.selfupdate", "datalife.uninstall", "datalife.uninstall_exec",
+    "datalife.base_services",
+]
+
+[[unit]]
+id = "U13"
+name = "回合主循环"
+layer = 2
+modules = [
+    "turn", "turn.agent", "turn.brief", "turn.consent", "turn.context_window", "turn.honest", "turn.loopguard", "turn.session_loop", "turn.option_agent", "turn.option_shape", "turn.outcome", "turn.overflow_retry", "turn.reactions", "turn.reply", "turn.reply_prefs", "turn.reply_tools", "turn.compaction_summary", "turn.turn_compaction", "turn.turn_guards", "turn.turn_prompt", "turn.turn_queue", "turn.turn_recovery", "turn.turn_registry", "turn.turn_stream", "turn.turn_tools", "turn.venue", "turn.vet",
+    # 项目旁聊的工具绑定（唯一入口）：无 Group 版里整段跳过，是「pam.project.* 在 PAM_GROUP=0 的构建里一条 import 都不发生」的保证点之一。
+    "turn.project_binding",
+    "turn.approval_reply", "turn.evidence", "turn.fact_targets", "turn.grounding",
+]
+
+[[unit]]
+id = "U14"
+name = "会话与人设"
+layer = 2
+modules = [
+    "chat", "chat.archive_return", "chat.avatar", "chat.card_menu", "chat.cards", "chat.chat_clear", "chat.first_screen", "chat.intro", "chat.msg_label", "chat.naming", "chat.nav_bar", "chat.output_prefs", "chat.persona",
+    "chat.persona_changes", "chat.presentations", "chat.report_page", "chat.result_route", "chat.search", "session_tools", "chat.session_store", "chat.sessions", "chat.settings_rows", "chat.sidechat", "chat.soul", "chat.user_input",
+    "chat.user_text",
+    # 首次打开引导（docs/design/first-run-guide.md）：和称呼同一件事的延伸（第 1 屏复用 naming.get / naming.set），
+    # 状态进主机 kv、方法归 U14-session-persona
+    "onboarding", "onboarding.state", "onboarding.rpc",
+]
+
+[[unit]]
+id = "U15"
+name = "工具框架"
+layer = 2
+modules = [
+    "tools.connectors", "tools.mcp", "tools.skills", "tools.computer", "tools.web", "tools.web.tool", "tools.calendar", "tools.computer.clipboard", "tools.computer.tool", "tools.connectors.connectors", "tools.contacts", "tools.date", "tools.hooks", "tools.mail",
+    "tools.mcp.mcp_catalog", "tools.mcp.mcp_client", "tools.mcp.mcp_oauth", "mcp_tools", "tools.message", "misc_tools", "tools.outward", "tools.web.search_providers", "tools.web.search_providers.base",
+    "tools.web.search_providers.bing", "tools.web.search_providers.brave", "tools.web.search_providers.exa", "tools.web.search_providers.grok", "tools.web.search_providers.registry", "tools.web.search_providers.relevance", "tools.web.search_providers.searxng", "tools.web.search_providers.tavily", "tools.setup", "tools.skills.skill_audit",
+    "tools.skills.skills", "tools.subagent.subagents", "tools.aliases", "tools.unknown", "tools", "tools._common", "tools._schema", "tools._shell_gate", "tools.artifact", "tools.avatar",
+    "tools.catalog", "tools.chat", "tools.context", "tools.context.media", "tools.cron", "tools.device", "tools.exec", "tools.exec.local", "tools.feed", "tools.feedback",
+    "tools.file", "tools.file.local", "tools.file.node", "tools.forget", "tools.goal", "tools.idea", "tools.memory", "tools.permissions",
+    "tools.proactivity", "tools.reply", "tools.subagent", "tools.tool_search", "tools.trash", "tools.widget", "tools.widget._letter_fit", "tools.feishu", "tools.connectors.lark_auth", "tools.web.backend", "tools.web.steps",
+]
+
+[[unit]]
+id = "U16"
+name = "产物与工作流"
+layer = 2
+modules = [
+    "works", "works.artifacts", "works.builders", "works.office_preview", "works.projects", "workflows", "workflows.child", "workflows.rpc", "workflows.script", "workflows.tools",
+    "works.workplace",
+]
+
+[[unit]]
+id = "U17"
+name = "手机"
+layer = 2
+modules = [
+    "phone", "phone.app_knowledge", "phone.llm_proxy", "tools.phone", "phone.pay_card", "phone.pay_charge", "phone.pay_facts", "phone.phone_card", "phone.phone_center", "phone.phone_knowledge", "phone.phone_pay",
+    "phone.phone_risk", "phone.steer_truth", "phone.auth_envelope", "phone.phone_tasks", "phone.phone_timing", "phone.phone_use", "phone.phone_vision",
+    "phone.query_cache", "phone.session_state", "phone.media_audio", "phone.pay_latch"
+]
+
+[[unit]]
+id = "U18"
+name = "云浏览器"
+layer = 2
+modules = [
+    "browser", "browser._reg", "browser.agent", "browser.cast_http", "browser.edition", "browser.egress_relay", "browser.file_card", "browser.http", "browser.install", "browser.lease",
+    "browser.manager", "browser.phone", "browser.profile_state", "browser.pw", "browser.rpc", "browser.runtime", "browser.screencast",
+    "browser.selfcheck", "browser.step_loop", "browser.tools", "browser.xclip",
+]
+
+[[unit]]
+id = "U19"
+name = "主动管线"
+layer = 2
+modules = [
+    "initiative", "initiative.apns", "initiative.card_guard", "initiative.heartbeat_gate", "initiative.im_patrol", "initiative.proactive_deliver", "initiative.proactive_dont", "initiative.proactive_events",
+    "initiative.card_state", "initiative.proactive_exits", "initiative.proactive_ledger", "initiative.proactive_settings", "initiative.proactive_triggers", "initiative.proactive_work", "initiative.push", "initiative.push_log", "initiative.quiet_hours", "initiative.restraint",
+]
+
+[[unit]]
+id = "U20"
+name = "动态与灵感"
+layer = 2
+modules = [
+    "feeds", "feeds.feed", "feeds.feed_card", "feeds.feed_gen", "feeds.feed_output", "feeds.feed_stream", "feeds.ideas", "feeds.inspiration", "feeds.inspiration_catalog", "feeds.inspiration_http",
+    "feeds.inspiration_remote", "feeds.inspiration_rpc",
+]
+
+[[unit]]
+id = "U21"
+name = "目标·任务·审批"
+layer = 2
+modules = [
+    "tasking", "tasking.approval_decide", "tasking.background", "tasking.bg_guard", "tasking.bg_paid", "tasking.danger", "tasking.forget_card", "tasking.goals", "tasking.goals_bookkeeping", "tasking.intents", "tasking.lan_guard", "tasking.loop_display", "tasking.loop_proposals", "tasking.loop_start", "tasking.loops",
+    "tasking.schedule_card", "tasking.sentinel", "tasking.task_done", "tasking.task_grants", "tasking.tasks",
+]
+
+[[unit]]
+id = "U22"
+name = "会话协作（暂缓）"
+layer = 2
+status = "deferred"
+modules = [
+    "bots", "comm", "groups",
+]
+
+[[unit]]
+id = "U23"
+name = "共享算力"
+layer = 2
+modules = [
+    "compute_share", "compute_share.codes", "compute_share.forward", "compute_share.link", "compute_share.load", "compute_share.store", "compute_share.free_compute",
+]
+
+[[unit]]
+id = "U24"
+name = "语音与硬件"
+layer = 2
+modules = [
+    "voice", "voice.asr_dist", "voice.rpc", "voice.service", "voice.stream_asr",
+]
+
+[[unit]]
+id = "U25"
+name = "入口外壳"
+layer = 3
+modules = [
+    "entry", "app", "entry.tool_assembly", "entry.approvals_rpc", "entry.artifacts_rpc", "entry.auth_http", "entry.chat_rpc", "cli", "cli_local", "cli_muse", "cli_setup", "entry.entry_parts", "entry.feed_rpc", "entry.files_http", "entry.http_compress",
+    "entry.gateway", "entry.gateway_bulk", "entry.gateway_conn", "entry.gateway_edge", "entry.goals_rpc", "entry.http_common", "entry.http_status", "entry.ideas_rpc", "entry.ingest_http", "entry.lan_listener", "entry.layer_wiring", "entry.modules_rpc", "entry.muse_rpc", "entry.network_rpc", "entry.nodes_rpc", "entry.release_http", "entry.rpc", "entry.runs_rpc",
+    "entry.runtime_rpc", "entry.shared_http", "entry.status_rpc", "entry.tasks_rpc",
+    "entry.app_wiring", "entry.test_sandbox",
+]
+
+# Familiar Group（Team 版，docs 见 Downloads/familiar_group_20261211.md）：公共契约 + 五个域模块。
+# 依赖方向只允许 group 模块 → group_core；group_core 只放纯定义与纯校验，不得反向 import 任何域模块。
+[[unit]]
+id = "U26"
+name = "Familiar Group（团队核）"
+layer = 2
+modules = [
+    "group_core", "group_core.principal", "group_core.errors", "group_core.schemas", "group_core.fixture_io",
+    "group_core.visibility", "group_core.response_fields", "group_core.dto",
+    "team.directory",
+    "group_core.schemas.project", "group_core.schemas.iteration", "group_core.schemas.review", "group_core.schemas.bundle",
+    "team", "team.store", "team.invite", "team.rpc", "identity.principal",
+    "project", "project.service", "project.policy", "project.rpc", "project.fence", "project.chat",
+    "project.deliverables",
+    "iteration", "iteration.ledger", "iteration.renderer",
+    "iteration.pipeline", "iteration.ingestion", "iteration.archiver", "iteration.checkpoint", "iteration.backfill", "iteration.rpc", "iteration.fork", "iteration.fixture_entry", "iteration.project_paths",
+    "review", "review.rules_engine", "review.report", "review.rpc", "review.fixture_entry", "review.job_store",
+    "review.evidence_packager",
+    "review.model_resolver", "review.cloud_gate", "review.model_axis",
+    "review.rules", "review.rules.base", "review.rules.engine", "review.rules.context_sufficiency",
+    "review.rules.data_provenance", "review.rules.constraint_drift", "review.rules.workaround_detection",
+    "share_sync", "share_sync.sensitive_gate", "share_sync.links", "share_sync.bundle", "share_sync.transport", "share_sync.rpc", "share_sync.fixture_entry", "share_sync.export_gate",
+    "store.versioned_root", "tools.sandbox",
+    "entry.shared_router",
+]
+
+# Enterprise 治理平面（WP-09..12，familiar_20261212.md 契约 D）。只在 edition == enterprise 时被 import：
+# 整包零顶层副作用（不读文件 / 不开 socket / 不注册方法），管理进程由 pam-admin 这条脚本入口显式拉起。
+# 目录自洽：enterprise/* 只 import 标准库、pam.base.* 与 pam.enterprise.*（不反向依赖任何标准版域模块）。
+[[unit]]
+id = "U27"
+name = "Enterprise 治理平面（管理进程 / Break-Glass / 审计链 / 全局策略）"
+layer = 2
+modules = [
+    "enterprise", "enterprise.admin_daemon", "enterprise.admin_routes", "enterprise.audit_chain",
+    "enterprise.break_glass", "enterprise.discovery", "enterprise.errors", "enterprise.handover",
+    "enterprise.net_guard", "enterprise.policy_loader", "enterprise.readonly_proxy",
+]
+
+# 年度报告（2026 跨平台 AI 年终总结）：只读扫本地各家 Agent 会话盘面 → 确定性指标 → 一次叙事生成 → 6 屏自包含 HTML。
+# 与 agent_ingest 的分工：agent_ingest 持续摄取成 observations；本单元只做「一次性全年只读聚合」，不写库、不改水位。
+[[unit]]
+id = "U28"
+name = "年度报告（扫盘定价 / 原型叙事 / 6 屏渲染）"
+layer = 2
+modules = [
+    "annual_report", "annual_report.types", "annual_report.pricing", "annual_report.billing", "annual_report.localization", "annual_report.usage_parsers",
+    "annual_report.channels", "annual_report.privacy", "annual_report.census", "annual_report.archetypes",
+    "annual_report.badges", "annual_report.brand_marks", "annual_report.semantics", "annual_report.themes", "annual_report.angles",
+    "annual_report.llm",
+    "annual_report.narrative", "annual_report.render", "annual_report.rpc",
+    # v4.2 新增的四个内聚模块：Familiar 自身台账 / 记忆与护栏 / 登录推卡 / 增量解析缓存
+    "annual_report.familiar_context", "annual_report.proactive", "annual_report.scan_cache",
+    "annual_report.parsers", "annual_report.parsers.common", "annual_report.parsers.claude",
+    "annual_report.parsers.codex", "annual_report.parsers.antigravity", "annual_report.parsers.dsh",
+    "annual_report.parsers.gemini", "annual_report.parsers.sqlite", "annual_report.parsers.jsonl_generic",
+    "annual_report.parsers.workbuddy",
+    "annual_report.parsers.familiar",
+    "tools.annual_report",
+]
+
+# 顶层 .py 保留清单（X17）：core/src/pam/ 顶层只许有这些文件，其余都在各单元目录里；tests/test_units_registry.py 硬断言。
+[top_level]
+fixed = ["__init__", "app", "cli", "cli_local", "cli_muse", "cli_setup", "core_env", "edition"]
+# 暂缓原地：会话协作单元与工具框架里不搬的文件。
+deferred = [
+    { module = "comm", reason = "会话协作单元暂缓，原地不动（BRIEF 11-17 15:24 ⑥）" },
+    { module = "session_tools", reason = "会话协作单元暂缓，原地不动（BRIEF 11-17 15:24 ⑥）" },
+    { module = "mcp_tools", reason = "工具框架文件随 X35，本轮不搬（BRIEF 11-17 15:24 ⑥、15:51 ③）" },
+    { module = "misc_tools", reason = "里面还登记 comm 工具，随 X35 处理（X35 第 4 节第 6 项）" },
+]
+
+# 待删清单：不登记进任何单元、不参与分层检查，只许变短；渠道（N04）删完后已清空。
+[excluded]
+modules = []

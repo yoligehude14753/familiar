@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 连不上时说清楚卡在哪（net/ConnIssue.kt、ui/ConnIssueUi.kt）：试过的线路和原因、换一个入口、重新登录；Core 明确拒绝时不按「连不上」显示 -->
+<resources>
+    <string name="ci_tried_title">试过这些线路：</string>
+    <string name="ci_route_fmt">%1$s（%2$s）：%3$s</string>
+    <string name="ci_r_timeout">超时没回应</string>
+    <string name="ci_r_refused">连不上，对方没在监听或不在这个网络里</string>
+    <string name="ci_r_dns">域名解析不了</string>
+    <string name="ci_r_tls">安全连接建立不了</string>
+    <string name="ci_r_standby">有回应，但这台现在不接连接</string>
+    <string name="ci_r_http_fmt">有回应，但 Familiar 服务没起来（HTTP %1$s）</string>
+    <string name="ci_r_unreachable">网络不通</string>
+    <string name="ci_kind_lan">局域网</string>
+    <string name="ci_kind_tailscale">Tailscale</string>
+    <string name="ci_kind_public">公网</string>
+    <string name="ci_kind_relay">远程连接</string>
+    <string name="ci_kind_local">本机</string>
+    <string name="ci_change_entry">换个地址</string>
+    <string name="ci_relogin">重新登录</string>
+    <string name="ci_details">详情</string>
+    <string name="ci_entry_body">填你的 Familiar 服务器地址（http:// 或 https:// 开头）。之后先连这个地址。</string>
+    <string name="ci_relogin_confirm_title">重新登录？</string>
+    <string name="ci_relogin_confirm_body">会清掉这台手机上存的登录，再按你填过的地址重新登录。聊天记录都在服务器上，不受影响。</string>
+    <string name="ci_rejected_title">需要重新登录</string>
+    <string name="ci_join_needed_title">这台手机还没有加入</string>
+    <string name="ci_join_needed_body">在电脑上打开 Familiar › 设置 › 设备 › 添加手机或电脑，用这里的「扫码」扫那个二维码；也可以点「粘贴链接」，粘贴电脑给你的加入链接。</string>
+    <string name="ci_rejected_short">登录已失效，需要重新登录。</string>
+    <string name="ci_rejected_token">服务器不认这台手机原来的登录了（登录已过期或被撤销）。</string>
+    <string name="ci_rejected_core">这个地址后面的服务器和上次登录的不是同一台，原来的登录在它上面用不了。</string>
+    <string name="ci_outdated_app_title">这个 App 版本太旧</string>
+    <string name="ci_outdated_app_body">Familiar 服务器已经升级，这个 App 连不上了。请先把 App 升级到最新版，再点重试。</string>
+    <string name="ci_outdated_core_title">Familiar 服务器版本太旧</string>
+    <string name="ci_outdated_core_body">这个 App 比 Familiar 服务器新，连不上。请先升级 Familiar 服务器（自己的服务器在服务器上更新 Familiar，用朋友共享的请让对方更新），再点重试。</string>
+</resources>

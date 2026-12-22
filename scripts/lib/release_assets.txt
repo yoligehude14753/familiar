@@ -1,0 +1,31 @@
+# 发版附件清单（唯一来源）：每行一个附件名，<tag> 代表 v<x.y.z>。
+# scripts/lib/check_release_assets.sh 据此核对 Release 实际附件；release.yml、AGENTS.md 由 core/tests 对照本文件。
+# 增删附件只改这里，再同步 release.yml 的上传步骤与 AGENTS.md 的说明，测试会拦住不一致。
+# 附件名按 docs/rename-mapping.md 的第三种写法（Familiar-*），与 macOS 的 Familiar-zh-<tag>.app.zip 同一口径。
+#
+# 两层包不许混（D4：离线首装 + 轻量 OTA）：
+#   离线首装包（--seed，随包带 cpython 运行时种子，第一次装就选它）→ 魔搭 cn_url + R2 url + GitHub；
+#   轻量 OTA 包（不带种子，日常只推这一层）→ R2 内容寻址 /v1/app/i/<sha16>/<file> 主链，客户端认这一条；
+#   Android APK 自包含，一套文件既是首装也是 OTA，所以只有 Familiar-android-*.apk，不再出 ota- 版本；
+#   Mac / Windows / Linux 两种内容不同，用 ota- 中缀区分（首装不带）。
+# 下载页 dl.json 只写离线首装包（ops/publish_public.sh 从 dist-manifest.json 取），轻 OTA 走 /v1/app/manifest，
+# 两条路不许互相覆盖（site.js 的 MIRROR_RE / probeMirror 按这两种地址分别匹配）。
+Familiar-web-zh-<tag>.tar.gz
+Familiar-web-en-<tag>.tar.gz
+Familiar-android-cn-<tag>.apk
+Familiar-android-global-<tag>.apk
+Familiar-zh-<tag>.app.zip
+Familiar-en-<tag>.app.zip
+Familiar-core-src-<tag>.zip
+# 离线首装包：Windows（NSIS，windows/scripts/build_win.mjs --seed）、Linux（deb / AppImage，windows/scripts/build_linux.mjs --seed）
+Familiar-windows-zh-<tag>.exe
+Familiar-windows-en-<tag>.exe
+Familiar-linux-<tag>.deb
+Familiar-linux-<tag>.AppImage
+# 轻量 OTA 包：Mac / Windows / Linux 各一条（Android 见上，APK 自包含）
+Familiar-ota-macos-zh-<tag>.zip
+Familiar-ota-macos-en-<tag>.zip
+Familiar-ota-windows-zh-<tag>.exe
+Familiar-ota-windows-en-<tag>.exe
+Familiar-ota-linux-<tag>.deb
+Familiar-ota-linux-<tag>.AppImage

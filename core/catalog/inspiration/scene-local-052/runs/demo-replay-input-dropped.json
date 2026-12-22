@@ -1,0 +1,419 @@
+{
+  "schema_version": 1,
+  "sources": [
+    {
+      "id": "p6",
+      "text": "With insufficient understanding of the ecology of the plains, farmers had conducted extensive deep plowing of the Great Plains' virgin topsoil during the previous decade; this displaced the native, deep-rooted grasses that normally trapped soil and moisture even during periods of drought and high winds. The rapid mechanization of farm equipment, especially small gasoline tractors, and widespread use of the combine harvester contributed to farmers' decisions to convert arid grassland (much of which received no more than 10 inches (250 mm) of precipitation per year) to cultivated cropland. During the drought of the 1930s, the unanchored soil turned to dust, which prevailing winds blew away in huge clouds that sometimes blackened the sky. These choking billows of dust – named \"black blizzards\" or \"black rollers\" – traveled cross-country, reaching as far as the East Coast and striking such cities as New York City and Washington, D.C. On the plains, they often reduced visibility to three feet (1 m) or less. Associated Press reporter Robert E. Geiger happened to be in Boise City, Oklahoma, to witness the \"Black Sunday\" black blizzards of April 14, 1935; Edward Stanley, the Kansas City news editor of the Associated Press, coined the term \"Dust Bowl\" while rewriting Geiger's news story.",
+      "at": "1920s-1930s",
+      "origin": "https://en.wikipedia.org/wiki/Dust_Bowl (revision 1382150609, paragraph 6)"
+    },
+    {
+      "id": "p8",
+      "text": "The combined effects of World War I and the disruption of the Russian Revolution, which decreased the supply of wheat and other commodity crops, increased agricultural prices; this demand encouraged farmers to dramatically increase cultivation. For example, in the Llano Estacado of eastern New Mexico and northwestern Texas, the area of farmland doubled between 1900 and 1920, then tripled between 1925 and 1930. The agricultural methods farmers favored during this period created the conditions for large-scale erosion under certain environmental conditions. The widespread conversion of the land by deep plowing and other soil preparation methods to enable agriculture eliminated the native grasses that held the soil in place and helped retain moisture during dry periods. Furthermore, cotton farmers left fields bare during the winter, when winds in the High Plains are highest, and burned the stubble as a means to control weeds before planting, thereby depriving the soil of organic nutrients and surface vegetation.",
+      "at": "1900-1930",
+      "origin": "https://en.wikipedia.org/wiki/Dust_Bowl (revision 1382150609, paragraph 8)"
+    },
+    {
+      "id": "p10",
+      "text": "After fairly favorable climatic conditions in the 1920s with good rainfall and relatively moderate winters that permitted increased settlement and cultivation in the Great Plains, an unusually dry era began in the summer of 1930. During the next decade, the northern plains suffered four of their seven driest calendar years since 1895, Kansas suffered four of its 12 driest years, and the entire region south of West Texas suffered an extended period of below-average rainfall until 1941. When severe drought struck the Great Plains region in the 1930s, it resulted in erosion and loss of topsoil because of farming practices at the time. The drought dried the topsoil and over time it became friable, reduced to a powdery consistency in some places. Without indigenous grasses in place, the plains' high winds picked up the topsoil and created massive dust storms. The persistent dry weather caused crops to fail, leaving the plowed fields exposed to wind erosion. The Great Plains' fine soil eroded easily and was carried east by strong continental winds.",
+      "at": "1930s",
+      "origin": "https://en.wikipedia.org/wiki/Dust_Bowl (revision 1382150609, paragraph 10)"
+    },
+    {
+      "id": "p13",
+      "text": "On April 14, 1935, known as \"Black Sunday\", the day started out clear and warm, with temperatures in the 80s and the air completely still, causing many people to let down their guard. However, a diving cold front from Canada kicked up mountains of dust in the turbulent air in the Dakotas and plowed south across the Great Plains at 60 mph. The only sign of the advancing storm was the snapping of static electricity and the flocks of screeching birds and rabbits streaming south; unlike other such storms, the winds didn't pick up until the dust cloud's leading edge arrived. ",
+      "at": "1935-04-14",
+      "origin": "https://en.wikipedia.org/wiki/Dust_Bowl (revision 1382150609, paragraph 13)"
+    }
+  ],
+  "original": {
+    "checkpoint": "dust-bowl-causes@rev1382150609",
+    "facts": [
+      {
+        "id": "f_prices",
+        "text": "increased agricultural prices",
+        "at": "1900-1930",
+        "refs": [
+          {
+            "source_id": "p8",
+            "start": 145,
+            "end": 174,
+            "quote": "increased agricultural prices"
+          }
+        ]
+      },
+      {
+        "id": "f_cultivation",
+        "text": "this demand encouraged farmers to dramatically increase cultivation",
+        "at": "1900-1930",
+        "refs": [
+          {
+            "source_id": "p8",
+            "start": 176,
+            "end": 243,
+            "quote": "this demand encouraged farmers to dramatically increase cultivation"
+          }
+        ]
+      },
+      {
+        "id": "f_farmland_growth",
+        "text": "the area of farmland doubled between 1900 and 1920, then tripled between 1925 and 1930",
+        "at": "1900-1930",
+        "refs": [
+          {
+            "source_id": "p8",
+            "start": 326,
+            "end": 412,
+            "quote": "the area of farmland doubled between 1900 and 1920, then tripled between 1925 and 1930"
+          }
+        ]
+      },
+      {
+        "id": "f_bare_fields",
+        "text": "cotton farmers left fields bare during the winter, when winds in the High Plains are highest, and burned the stubble as a means to control weeds before planting",
+        "at": "1900-1930",
+        "refs": [
+          {
+            "source_id": "p8",
+            "start": 790,
+            "end": 950,
+            "quote": "cotton farmers left fields bare during the winter, when winds in the High Plains are highest, and burned the stubble as a means to control weeds before planting"
+          }
+        ]
+      },
+      {
+        "id": "f_soil_depleted",
+        "text": "depriving the soil of organic nutrients and surface vegetation",
+        "at": "1900-1930",
+        "refs": [
+          {
+            "source_id": "p8",
+            "start": 960,
+            "end": 1022,
+            "quote": "depriving the soil of organic nutrients and surface vegetation"
+          }
+        ]
+      },
+      {
+        "id": "f_deep_plowing",
+        "text": "farmers had conducted extensive deep plowing of the Great Plains' virgin topsoil during the previous decade",
+        "at": "1920s-1930s",
+        "refs": [
+          {
+            "source_id": "p6",
+            "start": 62,
+            "end": 169,
+            "quote": "farmers had conducted extensive deep plowing of the Great Plains' virgin topsoil during the previous decade"
+          }
+        ]
+      },
+      {
+        "id": "f_grass_displaced",
+        "text": "this displaced the native, deep-rooted grasses that normally trapped soil and moisture even during periods of drought and high winds",
+        "at": "1920s-1930s",
+        "refs": [
+          {
+            "source_id": "p6",
+            "start": 171,
+            "end": 303,
+            "quote": "this displaced the native, deep-rooted grasses that normally trapped soil and moisture even during periods of drought and high winds"
+          }
+        ]
+      },
+      {
+        "id": "f_black_blizzards",
+        "text": "These choking billows of dust – named \"black blizzards\" or \"black rollers\" – traveled cross-country, reaching as far as the East Coast and striking such cities as New York City and Washington, D.C.",
+        "at": "1920s-1930s",
+        "refs": [
+          {
+            "source_id": "p6",
+            "start": 746,
+            "end": 943,
+            "quote": "These choking billows of dust – named \"black blizzards\" or \"black rollers\" – traveled cross-country, reaching as far as the East Coast and striking such cities as New York City and Washington, D.C."
+          }
+        ]
+      },
+      {
+        "id": "f_dry_era",
+        "text": "an unusually dry era began in the summer of 1930",
+        "at": "1930s",
+        "refs": [
+          {
+            "source_id": "p10",
+            "start": 180,
+            "end": 228,
+            "quote": "an unusually dry era began in the summer of 1930"
+          }
+        ]
+      },
+      {
+        "id": "f_dust_storms",
+        "text": "the plains' high winds picked up the topsoil and created massive dust storms",
+        "at": "1930s",
+        "refs": [
+          {
+            "source_id": "p10",
+            "start": 789,
+            "end": 865,
+            "quote": "the plains' high winds picked up the topsoil and created massive dust storms"
+          }
+        ]
+      },
+      {
+        "id": "f_crops_fail",
+        "text": "The persistent dry weather caused crops to fail, leaving the plowed fields exposed to wind erosion.",
+        "at": "1930s",
+        "refs": [
+          {
+            "source_id": "p10",
+            "start": 867,
+            "end": 966,
+            "quote": "The persistent dry weather caused crops to fail, leaving the plowed fields exposed to wind erosion."
+          }
+        ]
+      },
+      {
+        "id": "f_cold_front",
+        "text": "a diving cold front from Canada kicked up mountains of dust in the turbulent air in the Dakotas and plowed south across the Great Plains at 60 mph",
+        "at": "1935-04-14",
+        "refs": [
+          {
+            "source_id": "p13",
+            "start": 193,
+            "end": 339,
+            "quote": "a diving cold front from Canada kicked up mountains of dust in the turbulent air in the Dakotas and plowed south across the Great Plains at 60 mph"
+          }
+        ]
+      }
+    ],
+    "edges": [
+      {
+        "id": "e_prices_to_cultivation",
+        "from": "f_prices",
+        "to": "f_cultivation",
+        "relation": "causes",
+        "text": "The combined effects of World War I and the disruption of the Russian Revolution, which decreased the supply of wheat and other commodity crops, increased agricultural prices; this demand encouraged farmers to dramatically increase cultivation.",
+        "refs": [
+          {
+            "source_id": "p8",
+            "start": 0,
+            "end": 244,
+            "quote": "The combined effects of World War I and the disruption of the Russian Revolution, which decreased the supply of wheat and other commodity crops, increased agricultural prices; this demand encouraged farmers to dramatically increase cultivation."
+          }
+        ]
+      },
+      {
+        "id": "e_plowing_to_grass_loss",
+        "from": "f_deep_plowing",
+        "to": "f_grass_displaced",
+        "relation": "causes",
+        "text": "With insufficient understanding of the ecology of the plains, farmers had conducted extensive deep plowing of the Great Plains' virgin topsoil during the previous decade; this displaced the native, deep-rooted grasses that normally trapped soil and moisture even during periods of drought and high winds.",
+        "refs": [
+          {
+            "source_id": "p6",
+            "start": 0,
+            "end": 304,
+            "quote": "With insufficient understanding of the ecology of the plains, farmers had conducted extensive deep plowing of the Great Plains' virgin topsoil during the previous decade; this displaced the native, deep-rooted grasses that normally trapped soil and moisture even during periods of drought and high winds."
+          }
+        ]
+      },
+      {
+        "id": "e_grass_loss_to_storms",
+        "from": "f_grass_displaced",
+        "to": "f_dust_storms",
+        "relation": "enables",
+        "text": "Without indigenous grasses in place, the plains' high winds picked up the topsoil and created massive dust storms.",
+        "refs": [
+          {
+            "source_id": "p10",
+            "start": 752,
+            "end": 866,
+            "quote": "Without indigenous grasses in place, the plains' high winds picked up the topsoil and created massive dust storms."
+          }
+        ]
+      },
+      {
+        "id": "e_dry_era_to_crop_failure",
+        "from": "f_dry_era",
+        "to": "f_crops_fail",
+        "relation": "causes",
+        "text": "The persistent dry weather caused crops to fail, leaving the plowed fields exposed to wind erosion.",
+        "refs": [
+          {
+            "source_id": "p10",
+            "start": 867,
+            "end": 966,
+            "quote": "The persistent dry weather caused crops to fail, leaving the plowed fields exposed to wind erosion."
+          }
+        ]
+      },
+      {
+        "id": "e_bare_fields_to_depletion",
+        "from": "f_bare_fields",
+        "to": "f_soil_depleted",
+        "relation": "causes",
+        "text": "Furthermore, cotton farmers left fields bare during the winter, when winds in the High Plains are highest, and burned the stubble as a means to control weeds before planting, thereby depriving the soil of organic nutrients and surface vegetation.",
+        "refs": [
+          {
+            "source_id": "p8",
+            "start": 777,
+            "end": 1023,
+            "quote": "Furthermore, cotton farmers left fields bare during the winter, when winds in the High Plains are highest, and burned the stubble as a means to control weeds before planting, thereby depriving the soil of organic nutrients and surface vegetation."
+          }
+        ]
+      }
+    ]
+  },
+  "replay": {
+    "checkpoint": "dust-bowl-causes@rev1382150609",
+    "facts": [
+      {
+        "id": "f_prices",
+        "text": "increased agricultural prices",
+        "at": "1900-1930",
+        "refs": [
+          {
+            "source_id": "p8",
+            "start": 145,
+            "end": 174,
+            "quote": "increased agricultural prices"
+          }
+        ]
+      },
+      {
+        "id": "f_cultivation",
+        "text": "this demand encouraged farmers to dramatically increase cultivation",
+        "at": "1900-1930",
+        "refs": [
+          {
+            "source_id": "p8",
+            "start": 176,
+            "end": 243,
+            "quote": "this demand encouraged farmers to dramatically increase cultivation"
+          }
+        ]
+      },
+      {
+        "id": "f_deep_plowing",
+        "text": "farmers had conducted extensive deep plowing of the Great Plains' virgin topsoil during the previous decade",
+        "at": "1920s-1930s",
+        "refs": [
+          {
+            "source_id": "p6",
+            "start": 62,
+            "end": 169,
+            "quote": "farmers had conducted extensive deep plowing of the Great Plains' virgin topsoil during the previous decade"
+          }
+        ]
+      },
+      {
+        "id": "f_grass_displaced",
+        "text": "this displaced the native, deep-rooted grasses that normally trapped soil and moisture even during periods of drought and high winds",
+        "at": "1920s-1930s",
+        "refs": [
+          {
+            "source_id": "p6",
+            "start": 171,
+            "end": 303,
+            "quote": "this displaced the native, deep-rooted grasses that normally trapped soil and moisture even during periods of drought and high winds"
+          }
+        ]
+      },
+      {
+        "id": "f_dry_era",
+        "text": "an unusually dry era began in the summer of 1930",
+        "at": "1930s",
+        "refs": [
+          {
+            "source_id": "p10",
+            "start": 180,
+            "end": 228,
+            "quote": "an unusually dry era began in the summer of 1930"
+          }
+        ]
+      },
+      {
+        "id": "f_dust_storms",
+        "text": "the plains' high winds picked up the topsoil and created massive dust storms",
+        "at": "1930s",
+        "refs": [
+          {
+            "source_id": "p10",
+            "start": 789,
+            "end": 865,
+            "quote": "the plains' high winds picked up the topsoil and created massive dust storms"
+          }
+        ]
+      },
+      {
+        "id": "f_crops_fail",
+        "text": "The persistent dry weather caused crops to fail, leaving the plowed fields exposed to wind erosion.",
+        "at": "1930s",
+        "refs": [
+          {
+            "source_id": "p10",
+            "start": 867,
+            "end": 966,
+            "quote": "The persistent dry weather caused crops to fail, leaving the plowed fields exposed to wind erosion."
+          }
+        ]
+      }
+    ],
+    "edges": [
+      {
+        "id": "e_prices_to_cultivation",
+        "from": "f_prices",
+        "to": "f_cultivation",
+        "relation": "causes",
+        "text": "The combined effects of World War I and the disruption of the Russian Revolution, which decreased the supply of wheat and other commodity crops, increased agricultural prices; this demand encouraged farmers to dramatically increase cultivation.",
+        "refs": [
+          {
+            "source_id": "p8",
+            "start": 0,
+            "end": 244,
+            "quote": "The combined effects of World War I and the disruption of the Russian Revolution, which decreased the supply of wheat and other commodity crops, increased agricultural prices; this demand encouraged farmers to dramatically increase cultivation."
+          }
+        ]
+      },
+      {
+        "id": "e_plowing_to_grass_loss",
+        "from": "f_deep_plowing",
+        "to": "f_grass_displaced",
+        "relation": "causes",
+        "text": "With insufficient understanding of the ecology of the plains, farmers had conducted extensive deep plowing of the Great Plains' virgin topsoil during the previous decade; this displaced the native, deep-rooted grasses that normally trapped soil and moisture even during periods of drought and high winds.",
+        "refs": [
+          {
+            "source_id": "p6",
+            "start": 0,
+            "end": 304,
+            "quote": "With insufficient understanding of the ecology of the plains, farmers had conducted extensive deep plowing of the Great Plains' virgin topsoil during the previous decade; this displaced the native, deep-rooted grasses that normally trapped soil and moisture even during periods of drought and high winds."
+          }
+        ]
+      },
+      {
+        "id": "e_dry_era_to_crop_failure",
+        "from": "f_dry_era",
+        "to": "f_crops_fail",
+        "relation": "causes",
+        "text": "The persistent dry weather caused crops to fail, leaving the plowed fields exposed to wind erosion.",
+        "refs": [
+          {
+            "source_id": "p10",
+            "start": 867,
+            "end": 966,
+            "quote": "The persistent dry weather caused crops to fail, leaving the plowed fields exposed to wind erosion."
+          }
+        ]
+      }
+    ]
+  },
+  "requirements": {
+    "facts": [],
+    "edges": [
+      "e_prices_to_cultivation",
+      "e_plowing_to_grass_loss",
+      "e_grass_loss_to_storms",
+      "e_dry_era_to_crop_failure"
+    ]
+  }
+}

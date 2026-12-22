@@ -1,0 +1,313 @@
+{
+  "phase1-skill-manifest.json": {
+    "source": "file://~/Documents/familiar-capability-research/additional-review/phase1-skill-manifest.json",
+    "record": {
+      "id": "b-034",
+      "name": "演出摄影预演室",
+      "summary": "低外观精度场景、人物行动与机位方案及连续预演视频",
+      "market_category": "多模态",
+      "source_category": "建模与工程",
+      "one_job": "白模演出与摄影预演",
+      "inputs": "尺寸、结构/场景约束、材料或目标引擎要求",
+      "outputs": "低外观精度场景、人物行动与机位方案及连续预演视频",
+      "phase": "一期",
+      "target": "complete_this_phase",
+      "publish_state": "planning_only",
+      "source_ids": [
+        "Codex 本机 skill::performance-previs",
+        "scene::local-032",
+        "scene::local-044"
+      ],
+      "validity": "retain",
+      "evidence_boundary": "本机指令明确可重复执行机制/专用检查边界，按方法候选保留；未执行网络、模型或录制流程。",
+      "source_paths": [
+        "file://~/.codex/skills/performance-previs/SKILL.md",
+        "file://~/Documents/ChatGPT/PMM/outputs/film-workflow-validation-20261008",
+        "file://~/.local/share/opencode/opencode.db"
+      ],
+      "previous_display_name": "白模演出与摄影预演"
+    }
+  },
+  "phase1-skill-contracts.json": {
+    "source": "file://~/Documents/familiar-capability-research/additional-review/phase1-skill-contracts.json",
+    "record": {
+      "id": "b-034",
+      "name": "演出摄影预演室",
+      "one_job": "用连续人物行动验证演出和机位方案",
+      "creation_strategy": "adapt",
+      "reuse_sources": [
+        "file://~/.codex/skills/performance-previs/SKILL.md",
+        "file://~/Documents/ChatGPT/PMM/outputs/film-workflow-validation-20261008",
+        "file://~/.local/share/opencode/opencode.db"
+      ],
+      "package_contents": [
+        "SKILL.md：触发条件与单一工作「用连续人物行动验证演出和机位方案」、输入契约、停点、完整流程、交付格式及失败边界",
+        "references/work-contract.md：尺寸、结构/场景约束、材料或目标引擎要求 → 低外观精度场景、人物行动与机位方案及连续预演视频；记录引用、时点和不确定项",
+        "references/acceptance.md：人物行动贯穿同一时间；镜头可切不跳空间；声音动作对应；可改场景和机位保留",
+        "examples/demo/manifest.json：固定案例、素材清单、版本、期望结果与授权来源",
+        "adapters/或scripts/：只迁移该工作所需入口，配置路径/模型/账号依赖；去除样例硬编码，不重造已有工具",
+        "assets/manifest.json：逐素材记录来源/许可/用途/脱敏变换/公开状态，只有public-approved资产进入外部展示包",
+        "examples/demo/：优先引用已核准既有素材和对应expected/check；Run与Show绑定同一任务版本，不复制未授权材料"
+      ],
+      "workflow": [
+        "读取剧本与空间约束",
+        "拆行动/节拍/声音",
+        "建立低外观场景与连续表演",
+        "安排可切换机位",
+        "连续播放审看并输出预演"
+      ],
+      "effect": {
+        "deliverable": "低外观精度场景、人物行动与机位方案及连续预演视频",
+        "observable_acceptance": [
+          "人物行动贯穿同一时间",
+          "镜头可切不跳空间",
+          "声音动作对应",
+          "可改场景和机位保留"
+        ],
+        "not_promised": [
+          "静态分镜或抽帧不等于连续预演通过；不是最终美术成片。",
+          "现有源码/历史材料不代表本次 Familiar 集成已完成或效果已通过。"
+        ]
+      },
+      "materials": {
+        "user_inputs": [
+          {
+            "name": "尺寸、结构/场景约束、材料或目标引擎要求",
+            "format": "实际格式由所选来源/项目输入契约确定；未知处在连接准备中确认",
+            "purpose": "完成本项单一工作所需原始输入；不从用户未授权位置采集"
+          }
+        ],
+        "demo_fixture": [
+          "尚未定位可公开demo输入；先使用已有结构/示例范围核对，缺项待用户确认。"
+        ],
+        "production": [
+          "优先复用reuse_assets中已有输入、模板与方法；按逐项transformations去标识、裁切或参数化，不默认新造素材。",
+          "核对公开再分发授权与来源归属；公开可访问不等于可下载再发布。",
+          "检查并去除姓名、账号、公司/客户标识、电话号码、地址、订单号、内部文件路径、浏览器身份、token和声音身份；私密原件不放外部页。",
+          "去标识化后复查事实/计算/画面是否仍能说明本技能效果，保留原始私密材料与公开衍生件的映射但不对外暴露。",
+          "仅缺失且无可复用素材时，再采用proposed_new_materials的候选方案；本轮不生产或发布。"
+        ],
+        "reuse_assets": [
+          {
+            "exact_source": "~/.codex/skills/performance-previs/SKILL.md",
+            "asset_type": "说明/文本材料",
+            "reuse_part": "复用任务定义、结构/评分口径、可解释模板；内容数据需逐项核对",
+            "transformations": [
+              "先定位目标文件及版本",
+              "删客户/账号/环境身份；数据替换后重算并核对答案"
+            ],
+            "usage_stage": "method_reference",
+            "audience": "unknown",
+            "permission_basis": "本机历史资产；作者、客户许可、外部依赖和公开授权未完整核对。",
+            "prohibited_or_unverified": "不得直接发布内部报告/日志/客户模型；不能因路径存在就声称可运行。",
+            "missing_decision": "确认可公开字段/图像/工程范围；否则只移植方法并另选可公开素材。"
+          },
+          {
+            "exact_source": "~/Documents/ChatGPT/PMM/outputs/film-workflow-validation-20261008",
+            "asset_type": "工程/报告目录",
+            "reuse_part": "复用任务定义、结构/评分口径、可解释模板；内容数据需逐项核对",
+            "transformations": [
+              "先定位目标文件及版本",
+              "删客户/账号/环境身份；数据替换后重算并核对答案"
+            ],
+            "usage_stage": "output_template",
+            "audience": "unknown",
+            "permission_basis": "本机历史资产；作者、客户许可、外部依赖和公开授权未完整核对。",
+            "prohibited_or_unverified": "不得直接发布内部报告/日志/客户模型；不能因路径存在就声称可运行。",
+            "missing_decision": "确认可公开字段/图像/工程范围；否则只移植方法并另选可公开素材。"
+          },
+          {
+            "exact_source": "~/.local/share/opencode/opencode.db",
+            "asset_type": "说明/文本材料",
+            "reuse_part": "复用任务定义、结构/评分口径、可解释模板；内容数据需逐项核对",
+            "transformations": [
+              "先定位目标文件及版本",
+              "删客户/账号/环境身份；数据替换后重算并核对答案"
+            ],
+            "usage_stage": "output_template",
+            "audience": "unknown",
+            "permission_basis": "本机历史资产；作者、客户许可、外部依赖和公开授权未完整核对。",
+            "prohibited_or_unverified": "不得直接发布内部报告/日志/客户模型；不能因路径存在就声称可运行。",
+            "missing_decision": "确认可公开字段/图像/工程范围；否则只移植方法并另选可公开素材。"
+          }
+        ],
+        "proposed_new_materials": {
+          "status": "仅作无可复用素材时的候选，需用户确认后才能生产",
+          "candidates": [
+            "原创20秒人物取物/对话场景、配音、房间尺度与动作时间表"
+          ]
+        },
+        "available_example_formats": [
+          "尚未定位可公开演示输入格式；先按reuse_sources中的实际契约核定"
+        ]
+      },
+      "demo": {
+        "run_scenario": "优先加载materials.reuse_assets中已获准公开的demo_fixture，在隔离会话按workflow完成；没有可用且可公开输入时禁用Run，显示待准备。",
+        "expected_output": "低外观精度场景、人物行动与机位方案及连续预演视频",
+        "recording_plan": "先审核可复用历史preview/demo.gif是否有原始连续运行录像、是否符合本技能当前版本与公开许可；可用则裁切/去标识后Show。否则先完成材料和接入，实际Run通过本项验收后录屏，保存原始录像再转GIF；本轮不新制。",
+        "show_release_gate": [
+          "来源许可与可公开范围确认",
+          "已完成去标识且复查无个人/客户身份",
+          "是对应版本实际执行录屏，不是剧情或模板动画",
+          "Run使用的demo输入、任务和期望产出可追溯",
+          "没有敏感账号/支付/桌面通知泄露"
+        ],
+        "run_release_gate": [
+          "该项必备材料和连接已满足",
+          "固定demo样例可重置且不会改真实用户数据",
+          "该项observable_acceptance全部可检查",
+          "需要研究关的项已通过最小可行性验证",
+          "产生外部写入/付费动作时已有独立确认点和允许的演示方式"
+        ]
+      },
+      "readiness": "needs_fixture",
+      "blockers": [
+        "外部网页面向公众：每个输入、输出、图片、声音与GIF必须先完成许可和去标识审核；未知状态不能公开。"
+      ],
+      "shared_execution_package": "文件读写、模型调用、工具连接、文档/网页渲染使用 Familiar 内置能力；技能只保存本项可复用工作法、模板与验收。",
+      "previous_display_name": "白模演出与摄影预演"
+    }
+  },
+  "phase1-prerequisites.json": {
+    "source": "file://~/Documents/familiar-capability-research/additional-review/phase1-prerequisites.json",
+    "record": {
+      "connections": [],
+      "runtime": [
+        "Blender等数字场景排演环境",
+        "人物动作/机位/音频连续时间线",
+        "视频渲染"
+      ],
+      "execution_location": "mac",
+      "demo_mode": "fixture_local",
+      "development_actions": [
+        "准备剧本动作、同场时间、声音与机位目标",
+        "先跑连续演出与切机位预演，不做静态分镜冒充",
+        "录制排演界面及连续视频，注明非最终成片"
+      ],
+      "id": "b-034",
+      "name": "演出摄影预演室",
+      "materials": [
+        "尺寸、结构/场景约束、材料或目标引擎要求",
+        "预置示例必须与个人真实材料分离，固定预期输出：低外观精度场景、人物行动与机位方案及连续预演视频"
+      ],
+      "gif": {
+        "status": "missing",
+        "path": null,
+        "verification": "未找到匹配本条契约的现有运行GIF；原片/项目演示视频不是当前 Familiar 技能运行录屏。"
+      },
+      "blockers": [
+        "Show a demo缺实际运行录屏GIF，需与Run demo验收后同版本录制；原型仅标缺失占位。"
+      ],
+      "source_refs": [
+        "file://~/.codex/skills/performance-previs/SKILL.md",
+        "file://~/Documents/ChatGPT/PMM/outputs/film-workflow-validation-20261008",
+        "file://~/.local/share/opencode/opencode.db"
+      ],
+      "requirement_state": "planning_only",
+      "demo_recording_plan": {
+        "fixture": "优先从material_reuse_records准确源选择可复用材料/片段，按许可和保密要求处理；缺失先列待补，不自动生造样例。",
+        "capture": "录制准备完成→提交Run a demo→真实关键操作→结果打开；保持可辨识，不用伪造进度或成品动画代替。",
+        "publish_gate": "同版本技能与复用材料实跑通过、结果核对、去标识化、代码与模板/人物音色/示例片分别核权、连续看听后才能公开Show a demo。",
+        "gif_delivery": "每条独立小图标和运行GIF；GIF不是执行入口，悬停/点击只播放，停止/离开停止播放。"
+      },
+      "material_reuse_records": [],
+      "material_policy": "先复用公开项目中已获许可的资产与用户旧材料；旧材料需去标识化并核第三方许可；缺素材先列缺口，不默认重新生成。",
+      "public_demo_requirements": [
+        "外部网页为对外展示；卡片和Show Demo不能暴露私有输入/客户信息",
+        "公开录屏与Run demo材料需单独确认是否允许下载/复制",
+        "小Lin式项目仅借用获许可的工作流/模板；不默认复用或克隆小Lin本人形象/音色/成片",
+        "外部公开页登录后可Run demo；不将私有客户素材或账号凭据自动作为公开示例输入。"
+      ],
+      "method_reference_records": [
+        {
+          "source": "~/.codex/skills/performance-previs/SKILL.md",
+          "source_record": "Codex 本机 skill::performance-previs",
+          "reusable_part": "performance-previs；引用本机材料入口，具体文件/片段待从源目录确认",
+          "purpose": "作为本skill需求/真实示例/历史输出的定位依据；原视频剧情不能直接当运行录屏",
+          "change_scope": "先确认当前skill对应哪一材料或片段；保留作者结构和时间关系，只对公开展示需要的信息做批准范围内替换",
+          "permission": "private",
+          "permission_basis": "本机历史或客户项目材料，默认私有；用户要求公开demo不等于第三方客户/演员/平台画面许可已取得",
+          "redaction_needed": [
+            "核查客户资料、项目内部数据、姓名、联络信息和账号截图",
+            "区分剧情设定、历史实验成绩与本次输出；公开不得混报",
+            "第三方声音/图像/产品标志许可未确认时不发布"
+          ],
+          "usage_steps": [
+            "打开准确路径并定位可复用材料",
+            "按源记录确认实际用途和允许范围",
+            "取得必要许可或确定替换素材",
+            "制作去标识化示例副本后再运行和录制"
+          ],
+          "unknowns": [
+            "当前入口内实际可复用文件/片段待逐项挑选",
+            "对外展示许可及客户保密边界待确认"
+          ]
+        },
+        {
+          "source": "~/Documents/ChatGPT/PMM/outputs/film-workflow-validation-20261008",
+          "source_record": "scene::local-032",
+          "reusable_part": "PMM 白模动作迁移；引用本机材料入口，具体文件/片段待从源目录确认",
+          "purpose": "作为本skill需求/真实示例/历史输出的定位依据；原视频剧情不能直接当运行录屏",
+          "change_scope": "先确认当前skill对应哪一材料或片段；保留作者结构和时间关系，只对公开展示需要的信息做批准范围内替换",
+          "permission": "private",
+          "permission_basis": "本机历史或客户项目材料，默认私有；用户要求公开demo不等于第三方客户/演员/平台画面许可已取得",
+          "redaction_needed": [
+            "核查客户资料、项目内部数据、姓名、联络信息和账号截图",
+            "区分剧情设定、历史实验成绩与本次输出；公开不得混报",
+            "第三方声音/图像/产品标志许可未确认时不发布"
+          ],
+          "usage_steps": [
+            "打开准确路径并定位可复用材料",
+            "按源记录确认实际用途和允许范围",
+            "取得必要许可或确定替换素材",
+            "制作去标识化示例副本后再运行和录制"
+          ],
+          "unknowns": [
+            "当前入口内实际可复用文件/片段待逐项挑选",
+            "对外展示许可及客户保密边界待确认"
+          ]
+        }
+      ],
+      "specific_material_files": [],
+      "material_gaps": [
+        {
+          "required_material": "尺寸、结构/场景约束、材料或目标引擎要求",
+          "exact_file": "待定位，不用README或项目宣传页代替",
+          "action": "优先在用户既有工程/公开项目示例中选定这一具体输入，确认文件与权属；缺口要在一期完成，不能发布为准备中",
+          "acceptance": "取得可公开且去标识化的实际输入文件、可独立核对的期望结果和可重跑入口"
+        }
+      ],
+      "completion_required_in_phase1": true,
+      "phase1_required_work": [
+        {
+          "type": "materials",
+          "action": "按specific_material_files复用真实材料；material_gaps逐项补齐，权属不明先确认",
+          "acceptance": "每条可下载或可挂载的公开示例输入、版本对应的输出检查表，不以方法链接代替材料"
+        },
+        {
+          "type": "execution",
+          "action": "完成该条全部connections/runtime准备与真实执行封装；not_ready只是当前规划事实，不允许作为一期交付状态",
+          "acceptance": "在Mac内置网页、外部公开登录页和Android可发起同一任务，真实结果读回；失败有明确原因，成功须满足本条输出契约"
+        },
+        {
+          "type": "demo",
+          "action": "使用上述真实材料录制同版本运行，去标识化并核素材许可",
+          "acceptance": "Show a demo播放真实可辨GIF；Run a demo使用同材料重新执行；三个动作的结果互不冒充"
+        }
+      ],
+      "product_terms": {
+        "item": "灵感",
+        "added_items": "我的灵感"
+      },
+      "previous_display_name": "白模演出与摄影预演"
+    }
+  },
+  "phase1-display-names.json": {
+    "source": "file://~/Documents/familiar-capability-research/additional-review/phase1-display-names.json",
+    "record": {
+      "id": "b-034",
+      "old_name": "白模演出与摄影预演",
+      "name": "演出摄影预演室"
+    }
+  }
+}

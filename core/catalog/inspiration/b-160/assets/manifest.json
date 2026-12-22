@@ -1,0 +1,12 @@
+{
+  "id": "b-160",
+  "status": "blocked",
+  "public_assets": [],
+  "input_records": [
+    {"source":"~/Documents/pam-wt-inspiration/inspiration/catalog/demos/tr-competitor-compare/materials/team-brief.md","sha256":"a87f7f8deaaa9bb3405dffed34938973ca603276e45be63a7018e2bbf5871851","purpose":"需求原件候选，只引用路径","permission":"provenance 第 7 行自有可对外声明","copied":false,"transformations":[],"public_approved":false},
+    {"source":"~/Documents/pam-wt-inspiration/inspiration/catalog/demos/tr-competitor-compare/materials/wireframe.html","sha256":"fdcfb88ab420dab33e790198224ceebb92c208134c69af9302db2c7f3a656353","purpose":"输出布局参考，不作新成果","permission":"provenance 第 12 行自有可对外声明","copied":false,"transformations":[],"public_approved":false},
+    {"source":"~/Documents/pam-wt-inspiration/inspiration/catalog/demos/tr-competitor-compare/materials/wireframe.png","sha256":"de8e03d129dc19782c75b7dd893a07403299bb7581295794b60047e14041df19","purpose":"布局参考候选，只引用路径","permission":"provenance 第 13 行自有可对外声明","copied":false,"transformations":[],"public_approved":false}
+  ],
+  "other_contract_assets": {"definition":"~/Documents/familiar-capability-research/additional-review/phase1-skill-contracts.json#skills[id=b-160].materials.reuse_assets","selection":"未选入本包，旧检查/输出/PDF/脚本/GIF 不复制","license":"unknown，配套产品快照亦未完整逐件复核","sha256":null,"purpose":"只作为后续来源和历史验收线索"},
+  "public_release_blockers": ["产品快照和第二套输入的逐件许可与内容复核未完成", "本条技能尚无真实运行和媒体"]
+}

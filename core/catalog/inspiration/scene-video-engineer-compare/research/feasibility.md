@@ -1,0 +1,5 @@
+# Feasibility gate
+
+The scenario defines the comparison goal but does not provide candidate data or a project input format. The local adapter therefore accepts a small explicit JSON contract: top-level provenance names the candidate and constraint source revisions plus measurement conditions; metrics declare exact units and minimize/maximize direction; optional hard limits declare a metric, operator, value, and unit; candidates provide values with units. The adapter checks those declarations and returns the source metadata, comparison rules, candidate values, and non-dominated feasible set. It does not perform EDA, infer weights, rank a sole winner, or explain physical risk.
+
+This is enough to test the narrow data-comparison algorithm, not enough to validate it for chip design or expose a production Run workflow. The research gate remains blocked pending a real authorized dataset, independently checked expected results, design-owner approval of the schema and criteria, and Familiar integration.

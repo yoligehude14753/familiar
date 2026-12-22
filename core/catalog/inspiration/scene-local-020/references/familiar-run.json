@@ -1,0 +1,30 @@
+{
+  "demo": {
+    "run_id": "insrun_65ed8f7aca57",
+    "session_id": "ses_e41730b79b01",
+    "fixture": "swebench-verified-selfreport-2 v2（SWE-bench/experiments 20251124_mini-v1.16.0_claude-opus-4-5-20251101：django__django-11532、pytest-dev__pytest-7521，MIT）",
+    "status": "succeeded",
+    "model": "qwen3.8-flash-next-gyro-gyro-s",
+    "outputs": [
+      "runs/art_5fae38046387-django__django-11532.analysis.json",
+      "runs/art_0708114eca42-pytest-dev__pytest-7521.analysis.json",
+      "runs/art_f5a666bfb4f8-summary.json",
+      "runs/workdir/（Agent 生成的 input/record/analysis 全部中间文件）"
+    ],
+    "independent_check": "runs/independent-recheck.json：按官方 report failure 列表独立推出 django FAIL_TO_PASS=pass、PASS_TO_PASS=fail(18 失败)→task fail，自述'All 162 tests pass'应为 contradicted；pytest 两判据 pass→task pass。与产物一致；patch/criteria 哈希重算一致；quote 逐字；用 Agent 的 input.json 重跑脚本结果相同"
+  },
+  "previous_attempts": [
+    {
+      "run_id": "insrun_2be77a42626a",
+      "status": "failed",
+      "reason": "分析结果正确但写在 outputs/，被并发会话的回合末自动收集登记，本 run 只挂上他人 SQuAD 产物；证据在 runs/attempt1-misattributed/。修正：prompt 改为写入带时间戳的独立目录并显式发布"
+    }
+  ],
+  "generalization": {
+    "status": "pending"
+  },
+  "recording": "media/recording.json：同一 run 会话（ses_e41730b79b01）的 Familiar 网页实录，10.72 秒；poster 显示本次 3 个产物卡（两份分析、汇总），下方 6 张 gsm8k 卡是并发会话写入 outputs/ 的文件被自动收集到本回复，非本任务产物",
+  "environment": "隔离 Familiar Core（PAM_HOME=~/.pam-kb-demo，127.0.0.1:18877），本分支代码，模型经本机 heyi Qwen 隧道",
+  "limits": [],
+  "publish": "ops/inspiration_publish.py → published，run_id insrun_65ed8f7aca57"
+}

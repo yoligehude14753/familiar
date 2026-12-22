@@ -1,0 +1,27 @@
+{
+  "check": "math-reasoning-local-method-self-check.v1",
+  "checked_at": "2026-11-03T22:14:38.917245+00:00",
+  "result": "passed",
+  "cases": 6,
+  "assertions": [
+    "reasoning numbers do not override the marked final answer",
+    "thousands separators, currency marker, and decimal formatting normalize exactly",
+    "no final marker is unscored",
+    "failed and missing records remain separate from the scored denominator"
+  ],
+  "summary": {
+    "total": 6,
+    "scored": 3,
+    "correct": 2,
+    "incorrect": 1,
+    "failed": 1,
+    "missing": 1,
+    "invalid": 1,
+    "accuracy": 0.6666666666666666
+  },
+  "is_demo": false,
+  "is_model_measurement": false,
+  "is_familiar_run": false,
+  "familiar_run_id": null,
+  "publishable": false
+}

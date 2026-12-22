@@ -1,0 +1,171 @@
+{
+  "canvas": {
+    "width": 1080,
+    "height": 1920,
+    "fps": 30
+  },
+  "duration": 39.2,
+  "segments": [
+    {
+      "index": 0,
+      "source": "media/img2041.mov",
+      "in": 0.3,
+      "out": 5.3,
+      "start": 0.0,
+      "duration": 5.0,
+      "crop": null,
+      "source_spec": "1080x1920@60",
+      "has_audio": true,
+      "caption": "小周的拉花，今天也很稳",
+      "caption_y": 1180,
+      "note": "用户说最好看，放开头",
+      "speech": []
+    },
+    {
+      "index": 1,
+      "source": "media/c1.mp4",
+      "in": 1.5,
+      "out": 5.0,
+      "start": 5.0,
+      "duration": 3.5,
+      "crop": [
+        608,
+        1080,
+        656,
+        0
+      ],
+      "source_spec": "1920x1080@30",
+      "has_audio": true,
+      "caption": "早上八点，卷帘门拉起来",
+      "caption_y": 200,
+      "note": "跳过开头手抖",
+      "speech": []
+    },
+    {
+      "index": 2,
+      "source": "media/img2057.mov",
+      "in": 0.3,
+      "out": 3.3,
+      "start": 8.5,
+      "duration": 3.0,
+      "crop": null,
+      "source_spec": "1080x1920@30",
+      "has_audio": true,
+      "caption": "今天的豆子先烘上",
+      "caption_y": 200,
+      "note": "只取清楚的部分",
+      "speech": []
+    },
+    {
+      "index": 3,
+      "source": "media/c4.mp4",
+      "in": 1.2,
+      "out": 6.6,
+      "start": 11.5,
+      "duration": 5.4,
+      "crop": [
+        608,
+        1080,
+        752,
+        0
+      ],
+      "source_spec": "1920x1080@30",
+      "has_audio": true,
+      "caption": "一年前我们只有一台咖啡机和三张桌子",
+      "caption_y": 150,
+      "note": "店主原话整句保留",
+      "speech": [
+        [
+          12.313,
+          16.027
+        ]
+      ]
+    },
+    {
+      "index": 4,
+      "source": "media/c3.mp4",
+      "in": 0.5,
+      "out": 4.0,
+      "start": 16.9,
+      "duration": 3.5,
+      "crop": [
+        404,
+        720,
+        438,
+        0
+      ],
+      "source_spec": "1280x720@25",
+      "has_audio": false,
+      "caption": "中午门口又排起队了",
+      "caption_y": 640,
+      "note": "源无音轨，补静音",
+      "speech": []
+    },
+    {
+      "index": 5,
+      "source": "media/c6.mp4",
+      "in": 1.0,
+      "out": 5.8,
+      "start": 20.4,
+      "duration": 4.8,
+      "crop": [
+        608,
+        1080,
+        272,
+        0
+      ],
+      "source_spec": "1920x1080@30",
+      "has_audio": true,
+      "caption": "每天上班前都来这里，像回家一样",
+      "caption_y": 150,
+      "note": "王姐原话整句保留",
+      "speech": [
+        [
+          20.909,
+          24.383
+        ]
+      ]
+    },
+    {
+      "index": 6,
+      "source": "media/c7.mp4",
+      "in": 0.3,
+      "out": 5.8,
+      "start": 25.2,
+      "duration": 5.5,
+      "crop": [
+        608,
+        1080,
+        656,
+        0
+      ],
+      "source_spec": "1920x1080@30",
+      "has_audio": true,
+      "caption": "一岁啦，许个愿",
+      "caption_y": 420,
+      "note": "蜡烛停顿镜头",
+      "speech": []
+    },
+    {
+      "index": 7,
+      "source": "media/c8.mp4",
+      "in": 0.0,
+      "out": 8.5,
+      "start": 30.7,
+      "duration": 8.5,
+      "crop": [
+        608,
+        1080,
+        656,
+        0
+      ],
+      "source_spec": "1920x1080@30",
+      "has_audio": true,
+      "caption": "明天见",
+      "caption_y": 190,
+      "note": "用户指定结尾，最后淡出",
+      "speech": []
+    }
+  ],
+  "problems": []
+}

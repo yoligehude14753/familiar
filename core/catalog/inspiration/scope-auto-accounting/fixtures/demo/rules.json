@@ -1,0 +1,11 @@
+{
+  "sources": [
+    {"channel": "微信支付", "direction": "expense", "packages": ["com.tencent.mm", "com.android.shell"], "tag_prefix": "wxpay_",
+     "amount_pattern": "(?:已支付|付款金额)[￥¥]?\\s*([0-9][0-9,]*\\.?[0-9]*)", "merchant_pattern": "商户[：:]\\s*([^\\s，,。]+)"},
+    {"channel": "支付宝", "direction": "expense", "packages": ["com.eg.android.AlipayGphone", "com.android.shell"], "tag_prefix": "alipay_",
+     "amount_pattern": "付款[￥¥]?\\s*([0-9][0-9,]*\\.?[0-9]*)元?", "merchant_pattern": "向\\s*([^\\s，,。]+?)\\s*付款"}
+  ],
+  "categories": {"餐饮": ["咖啡", "餐", "饭", "面"], "交通": ["地铁", "公交", "出行", "打车"], "购物": ["超市", "便利店"]},
+  "fallback_category": "待确认",
+  "note": "com.android.shell 只用于测试：模拟器里用 adb 推的测试通知，按 tag 前缀区分渠道。真机上去掉它，只留真实 App 包名。"
+}

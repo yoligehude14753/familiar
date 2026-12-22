@@ -1,0 +1,63 @@
+{
+ "fps": 24,
+ "frames": 108,
+ "size": [
+  640,
+  360
+ ],
+ "cameras": {
+  "wide": {
+   "center": [
+    3.0,
+    1.2
+   ],
+   "width_m": 6.0
+  },
+  "close": {
+   "center": [
+    3.2,
+    1.0
+   ],
+   "width_m": 2.6
+  }
+ },
+ "sounds": [
+  {
+   "kind": "voice",
+   "t": 1.0
+  },
+  {
+   "kind": "contact",
+   "t": 2.0
+  },
+  {
+   "kind": "voice",
+   "t": 2.5
+  },
+  {
+   "kind": "thud",
+   "t": 3.25
+  }
+ ],
+ "sync": {
+  "contact": "contact",
+  "placed": "thud"
+ },
+ "shots": [
+  [
+   "wide",
+   0,
+   42
+  ],
+  [
+   "close",
+   42,
+   66
+  ],
+  [
+   "wide",
+   66,
+   108
+  ]
+ ]
+}

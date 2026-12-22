@@ -1,0 +1,22 @@
+{
+  "id": "scene-local-015",
+  "name": "具身控制试验场",
+  "status": "blocked_missing_authorized_fixture",
+  "candidate_id": "matrix-game-3.0",
+  "lane_id": "wm_action_intervention",
+  "input": null,
+  "input_sha256": null,
+  "version": null,
+  "source_attribution": null,
+  "redistribution_permission": "unverified",
+  "deidentification_review": "not_completed",
+  "frozen_manifest": null,
+  "expected_output": "控制结果与基准测试记录",
+  "independent_checks": null,
+  "assets": [],
+  "run_id": null,
+  "run_enabled": false,
+  "show_enabled": false,
+  "gif": null,
+  "reason": "No public-approved real input or independent action labels. Historical smoke and algorithm boundary tests are not demo fixtures. No substitute environment or generated media was produced."
+}

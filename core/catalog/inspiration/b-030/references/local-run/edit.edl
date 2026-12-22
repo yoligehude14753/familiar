@@ -1,0 +1,19 @@
+TITLE: rough cut
+FCM: NON-DROP FRAME
+
+001  img2041  AA/V  C        00:00:00:09 00:00:05:09 00:00:00:00 00:00:05:00
+* FROM CLIP NAME: media/img2041.mov
+002  c1       AA/V  C        00:00:01:15 00:00:05:00 00:00:05:00 00:00:08:15
+* FROM CLIP NAME: media/c1.mp4
+003  img2057  AA/V  C        00:00:00:09 00:00:03:09 00:00:08:15 00:00:11:15
+* FROM CLIP NAME: media/img2057.mov
+004  c4       AA/V  C        00:00:01:06 00:00:06:18 00:00:11:15 00:00:16:27
+* FROM CLIP NAME: media/c4.mp4
+005  c3       AA/V  C        00:00:00:15 00:00:04:00 00:00:16:27 00:00:20:12
+* FROM CLIP NAME: media/c3.mp4
+006  c6       AA/V  C        00:00:01:00 00:00:05:24 00:00:20:12 00:00:25:06
+* FROM CLIP NAME: media/c6.mp4
+007  c7       AA/V  C        00:00:00:09 00:00:05:24 00:00:25:06 00:00:30:21
+* FROM CLIP NAME: media/c7.mp4
+008  c8       AA/V  C        00:00:00:00 00:00:08:15 00:00:30:21 00:00:39:06
+* FROM CLIP NAME: media/c8.mp4

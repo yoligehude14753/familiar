@@ -1,0 +1,11 @@
+name: forget
+title: 忘记
+description: 用户要你忘掉、别再记得、删掉你记的某件事时用，按先出计划、再经同意执行、最后核对的顺序清掉它在各处的副本。
+category: Privacy
+include_in_prompt: true
+builtin: true
+# 技能页给用户看的文案（memory-ui；第一人称，agent 不读）
+ui_title_zh: 忘记
+ui_title_en: Forgetting
+ui_summary_zh: 你让我忘掉的事，我会先告诉你会清掉哪些、清不掉哪些，你同意了再清。
+ui_summary_en: When you ask me to forget something, I tell you what I can and can't clear, and only clear it once you agree.

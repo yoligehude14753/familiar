@@ -1,0 +1,17 @@
+============================= test session starts ==============================
+platform darwin -- Python 3.12.12, pytest-8.4.2
+rootdir: /work/repo
+collected 7 items
+
+tests/test_parser.py F.F.F.F                                               [100%]
+
+=================================== FAILURES ===================================
+_____________________ TestParser.test_iter_rows_boundary_nbsp_row ______________
+    rows = iter_rows("tests/data/boundary.csv")
+    self.assertEqual(len(rows), 2)
+E   AssertionError: 1 != 2
+E   decimal.InvalidOperation: [<class 'decimal.ConversionSyntax'>]
+_____________________ TestParser.test_total _____________________
+E   decimal.InvalidOperation: [<class 'decimal.ConversionSyntax'>]
+
+========================= 2 failed, 5 passed in 3.41s =========================

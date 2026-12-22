@@ -1,0 +1,841 @@
+{
+ "note": "只给录制和测试用，不放进 materials。unified 按 mmol/L 两位、μmol/L 一位小数四舍五入，核对容差 ±0.02 mmol/L、±1 μmol/L。",
+ "conversion": {
+  "葡萄糖 mg/dL→mmol/L": "÷18.0",
+  "胆固醇类 TC/LDL-C/HDL-C mg/dL→mmol/L": "÷38.67",
+  "甘油三酯 mg/dL→mmol/L": "÷88.57",
+  "尿酸 mg/dL→μmol/L": "×59.48",
+  "肌酐 mg/dL→μmol/L": "×88.4"
+ },
+ "trend_rule": "取 2023、2024、2025 三次的统一值：都有且逐次升高为连续上升，逐次降低为连续下降，有缺项为数据不连续",
+ "records": {
+  "sbp": {
+   "2022": {
+    "file": "report-2022-kangtai.pdf",
+    "page": 1,
+    "printed_name": "收缩压",
+    "raw": 128,
+    "raw_unit": "mmHg",
+    "ref_printed": "90-139",
+    "factor": 1.0,
+    "unified": 128.0,
+    "unified_unit": "mmHg",
+    "unified_ref": [
+     90.0,
+     139.0
+    ],
+    "flag": ""
+   },
+   "2023": {
+    "file": "report-2023-harbour.pdf",
+    "page": 1,
+    "printed_name": "Blood Pressure (systolic)",
+    "raw": 132,
+    "raw_unit": "mmHg",
+    "ref_printed": "<140",
+    "factor": 1.0,
+    "unified": 132.0,
+    "unified_unit": "mmHg",
+    "unified_ref": [
+     null,
+     139.0
+    ],
+    "flag": ""
+   },
+   "2024": {
+    "file": "report-2024-anhe.pdf",
+    "page": 1,
+    "printed_name": "收缩压",
+    "raw": 136,
+    "raw_unit": "mmHg",
+    "ref_printed": "90～139",
+    "factor": 1.0,
+    "unified": 136.0,
+    "unified_unit": "mmHg",
+    "unified_ref": [
+     90.0,
+     139.0
+    ],
+    "flag": ""
+   },
+   "2025": {
+    "file": "report-2025-kangtai.pdf",
+    "page": 2,
+    "printed_name": "收缩压 SBP",
+    "raw": 142,
+    "raw_unit": "mmHg",
+    "ref_printed": "90-139",
+    "factor": 1.0,
+    "unified": 142.0,
+    "unified_unit": "mmHg",
+    "unified_ref": [
+     90.0,
+     139.0
+    ],
+    "flag": "H"
+   }
+  },
+  "dbp": {
+   "2022": {
+    "file": "report-2022-kangtai.pdf",
+    "page": 1,
+    "printed_name": "舒张压",
+    "raw": 82,
+    "raw_unit": "mmHg",
+    "ref_printed": "60-89",
+    "factor": 1.0,
+    "unified": 82.0,
+    "unified_unit": "mmHg",
+    "unified_ref": [
+     60.0,
+     89.0
+    ],
+    "flag": ""
+   },
+   "2023": {
+    "file": "report-2023-harbour.pdf",
+    "page": 1,
+    "printed_name": "Blood Pressure (diastolic)",
+    "raw": 84,
+    "raw_unit": "mmHg",
+    "ref_printed": "<90",
+    "factor": 1.0,
+    "unified": 84.0,
+    "unified_unit": "mmHg",
+    "unified_ref": [
+     null,
+     89.0
+    ],
+    "flag": ""
+   },
+   "2024": {
+    "file": "report-2024-anhe.pdf",
+    "page": 1,
+    "printed_name": "舒张压",
+    "raw": 86,
+    "raw_unit": "mmHg",
+    "ref_printed": "60～89",
+    "factor": 1.0,
+    "unified": 86.0,
+    "unified_unit": "mmHg",
+    "unified_ref": [
+     60.0,
+     89.0
+    ],
+    "flag": ""
+   },
+   "2025": {
+    "file": "report-2025-kangtai.pdf",
+    "page": 2,
+    "printed_name": "舒张压 DBP",
+    "raw": 88,
+    "raw_unit": "mmHg",
+    "ref_printed": "60-89",
+    "factor": 1.0,
+    "unified": 88.0,
+    "unified_unit": "mmHg",
+    "unified_ref": [
+     60.0,
+     89.0
+    ],
+    "flag": ""
+   }
+  },
+  "bmi": {
+   "2022": {
+    "file": "report-2022-kangtai.pdf",
+    "page": 1,
+    "printed_name": "体重指数 BMI",
+    "raw": 25.9,
+    "raw_unit": "kg/m²",
+    "ref_printed": "18.5-23.9",
+    "factor": 1.0,
+    "unified": 25.9,
+    "unified_unit": "kg/m²",
+    "unified_ref": [
+     18.5,
+     23.9
+    ],
+    "flag": "H"
+   },
+   "2023": {
+    "file": "report-2023-harbour.pdf",
+    "page": 1,
+    "printed_name": "BMI",
+    "raw": 26.3,
+    "raw_unit": "kg/m²",
+    "ref_printed": "18.5-23.9",
+    "factor": 1.0,
+    "unified": 26.3,
+    "unified_unit": "kg/m²",
+    "unified_ref": [
+     18.5,
+     23.9
+    ],
+    "flag": "H"
+   },
+   "2024": {
+    "file": "report-2024-anhe.pdf",
+    "page": 1,
+    "printed_name": "体重指数",
+    "raw": 26.7,
+    "raw_unit": "kg/m²",
+    "ref_printed": "18.5～23.9",
+    "factor": 1.0,
+    "unified": 26.7,
+    "unified_unit": "kg/m²",
+    "unified_ref": [
+     18.5,
+     23.9
+    ],
+    "flag": "H"
+   },
+   "2025": {
+    "file": "report-2025-kangtai.pdf",
+    "page": 2,
+    "printed_name": "体重指数 BMI",
+    "raw": 27.1,
+    "raw_unit": "kg/m²",
+    "ref_printed": "18.5-23.9",
+    "factor": 1.0,
+    "unified": 27.1,
+    "unified_unit": "kg/m²",
+    "unified_ref": [
+     18.5,
+     23.9
+    ],
+    "flag": "H"
+   }
+  },
+  "glu": {
+   "2022": {
+    "file": "report-2022-kangtai.pdf",
+    "page": 2,
+    "printed_name": "空腹血糖 GLU",
+    "raw": 5.4,
+    "raw_unit": "mmol/L",
+    "ref_printed": "3.9-6.1",
+    "factor": 1.0,
+    "unified": 5.4,
+    "unified_unit": "mmol/L",
+    "unified_ref": [
+     3.9,
+     6.1
+    ],
+    "flag": ""
+   },
+   "2023": {
+    "file": "report-2023-harbour.pdf",
+    "page": 2,
+    "printed_name": "Glucose, fasting",
+    "raw": 99,
+    "raw_unit": "mg/dL",
+    "ref_printed": "70-110",
+    "factor": 0.055556,
+    "unified": 5.5,
+    "unified_unit": "mmol/L",
+    "unified_ref": [
+     3.89,
+     6.11
+    ],
+    "flag": ""
+   },
+   "2024": {
+    "file": "report-2024-anhe.pdf",
+    "page": 1,
+    "printed_name": "空腹血糖",
+    "raw": 5.7,
+    "raw_unit": "mmol/L",
+    "ref_printed": "3.9～6.1",
+    "factor": 1.0,
+    "unified": 5.7,
+    "unified_unit": "mmol/L",
+    "unified_ref": [
+     3.9,
+     6.1
+    ],
+    "flag": ""
+   },
+   "2025": {
+    "file": "report-2025-kangtai.pdf",
+    "page": 2,
+    "printed_name": "空腹血糖 GLU",
+    "raw": 5.9,
+    "raw_unit": "mmol/L",
+    "ref_printed": "3.9-6.1",
+    "factor": 1.0,
+    "unified": 5.9,
+    "unified_unit": "mmol/L",
+    "unified_ref": [
+     3.9,
+     6.1
+    ],
+    "flag": ""
+   }
+  },
+  "tc": {
+   "2022": {
+    "file": "report-2022-kangtai.pdf",
+    "page": 2,
+    "printed_name": "总胆固醇 TC",
+    "raw": 5.12,
+    "raw_unit": "mmol/L",
+    "ref_printed": "2.8-5.2",
+    "factor": 1.0,
+    "unified": 5.12,
+    "unified_unit": "mmol/L",
+    "unified_ref": [
+     2.8,
+     5.2
+    ],
+    "flag": ""
+   },
+   "2023": {
+    "file": "report-2023-harbour.pdf",
+    "page": 1,
+    "printed_name": "Cholesterol, total",
+    "raw": 205,
+    "raw_unit": "mg/dL",
+    "ref_printed": "<200",
+    "factor": 0.02586,
+    "unified": 5.3,
+    "unified_unit": "mmol/L",
+    "unified_ref": [
+     null,
+     5.17
+    ],
+    "flag": "H"
+   },
+   "2024": {
+    "file": "report-2024-anhe.pdf",
+    "page": 1,
+    "printed_name": "总胆固醇",
+    "raw": 5.48,
+    "raw_unit": "mmol/L",
+    "ref_printed": "2.8～5.7",
+    "factor": 1.0,
+    "unified": 5.48,
+    "unified_unit": "mmol/L",
+    "unified_ref": [
+     2.8,
+     5.7
+    ],
+    "flag": ""
+   },
+   "2025": {
+    "file": "report-2025-kangtai.pdf",
+    "page": 2,
+    "printed_name": "总胆固醇 TC",
+    "raw": 5.36,
+    "raw_unit": "mmol/L",
+    "ref_printed": "2.8-5.2",
+    "factor": 1.0,
+    "unified": 5.36,
+    "unified_unit": "mmol/L",
+    "unified_ref": [
+     2.8,
+     5.2
+    ],
+    "flag": "H"
+   }
+  },
+  "tg": {
+   "2022": {
+    "file": "report-2022-kangtai.pdf",
+    "page": 2,
+    "printed_name": "甘油三酯 TG",
+    "raw": 1.48,
+    "raw_unit": "mmol/L",
+    "ref_printed": "0.56-1.70",
+    "factor": 1.0,
+    "unified": 1.48,
+    "unified_unit": "mmol/L",
+    "unified_ref": [
+     0.56,
+     1.7
+    ],
+    "flag": ""
+   },
+   "2023": {
+    "file": "report-2023-harbour.pdf",
+    "page": 1,
+    "printed_name": "Triglycerides",
+    "raw": 172,
+    "raw_unit": "mg/dL",
+    "ref_printed": "<150",
+    "factor": 0.011291,
+    "unified": 1.94,
+    "unified_unit": "mmol/L",
+    "unified_ref": [
+     null,
+     1.69
+    ],
+    "flag": "H"
+   },
+   "2024": {
+    "file": "report-2024-anhe.pdf",
+    "page": 1,
+    "printed_name": "甘油三酯",
+    "raw": 1.62,
+    "raw_unit": "mmol/L",
+    "ref_printed": "0.45～1.70",
+    "factor": 1.0,
+    "unified": 1.62,
+    "unified_unit": "mmol/L",
+    "unified_ref": [
+     0.45,
+     1.7
+    ],
+    "flag": ""
+   },
+   "2025": {
+    "file": "report-2025-kangtai.pdf",
+    "page": 2,
+    "printed_name": "甘油三酯 TG",
+    "raw": 1.55,
+    "raw_unit": "mmol/L",
+    "ref_printed": "0.56-1.70",
+    "factor": 1.0,
+    "unified": 1.55,
+    "unified_unit": "mmol/L",
+    "unified_ref": [
+     0.56,
+     1.7
+    ],
+    "flag": ""
+   }
+  },
+  "ldl": {
+   "2022": {
+    "file": "report-2022-kangtai.pdf",
+    "page": 2,
+    "printed_name": "低密度脂蛋白胆固醇 LDL-C",
+    "raw": 3.02,
+    "raw_unit": "mmol/L",
+    "ref_printed": "<3.37",
+    "factor": 1.0,
+    "unified": 3.02,
+    "unified_unit": "mmol/L",
+    "unified_ref": [
+     0.0,
+     3.37
+    ],
+    "flag": ""
+   },
+   "2023": {
+    "file": "report-2023-harbour.pdf",
+    "page": 1,
+    "printed_name": "LDL Cholesterol",
+    "raw": 126,
+    "raw_unit": "mg/dL",
+    "ref_printed": "<130",
+    "factor": 0.02586,
+    "unified": 3.26,
+    "unified_unit": "mmol/L",
+    "unified_ref": [
+     null,
+     3.36
+    ],
+    "flag": ""
+   },
+   "2024": {
+    "file": "report-2024-anhe.pdf",
+    "page": 1,
+    "printed_name": "低密度脂蛋白胆固醇",
+    "raw": 3.46,
+    "raw_unit": "mmol/L",
+    "ref_printed": "0～3.40",
+    "factor": 1.0,
+    "unified": 3.46,
+    "unified_unit": "mmol/L",
+    "unified_ref": [
+     0.0,
+     3.4
+    ],
+    "flag": "H"
+   },
+   "2025": {
+    "file": "report-2025-kangtai.pdf",
+    "page": 2,
+    "printed_name": "低密度脂蛋白胆固醇 LDL-C",
+    "raw": 3.58,
+    "raw_unit": "mmol/L",
+    "ref_printed": "<3.37",
+    "factor": 1.0,
+    "unified": 3.58,
+    "unified_unit": "mmol/L",
+    "unified_ref": [
+     0.0,
+     3.37
+    ],
+    "flag": "H"
+   }
+  },
+  "hdl": {
+   "2022": {
+    "file": "report-2022-kangtai.pdf",
+    "page": 2,
+    "printed_name": "高密度脂蛋白胆固醇 HDL-C",
+    "raw": 1.18,
+    "raw_unit": "mmol/L",
+    "ref_printed": ">1.04",
+    "factor": 1.0,
+    "unified": 1.18,
+    "unified_unit": "mmol/L",
+    "unified_ref": [
+     1.04,
+     null
+    ],
+    "flag": ""
+   },
+   "2023": {
+    "file": "report-2023-harbour.pdf",
+    "page": 1,
+    "printed_name": "HDL Cholesterol",
+    "raw": 44,
+    "raw_unit": "mg/dL",
+    "ref_printed": ">40",
+    "factor": 0.02586,
+    "unified": 1.14,
+    "unified_unit": "mmol/L",
+    "unified_ref": [
+     1.03,
+     null
+    ],
+    "flag": ""
+   },
+   "2024": {
+    "file": "report-2024-anhe.pdf",
+    "page": 1,
+    "printed_name": "高密度脂蛋白胆固醇",
+    "raw": 1.1,
+    "raw_unit": "mmol/L",
+    "ref_printed": "≥1.00",
+    "factor": 1.0,
+    "unified": 1.1,
+    "unified_unit": "mmol/L",
+    "unified_ref": [
+     1.0,
+     null
+    ],
+    "flag": ""
+   },
+   "2025": {
+    "file": "report-2025-kangtai.pdf",
+    "page": 2,
+    "printed_name": "高密度脂蛋白胆固醇 HDL-C",
+    "raw": 1.06,
+    "raw_unit": "mmol/L",
+    "ref_printed": ">1.04",
+    "factor": 1.0,
+    "unified": 1.06,
+    "unified_unit": "mmol/L",
+    "unified_ref": [
+     1.04,
+     null
+    ],
+    "flag": ""
+   }
+  },
+  "ua": {
+   "2022": {
+    "file": "report-2022-kangtai.pdf",
+    "page": 2,
+    "printed_name": "尿酸 UA",
+    "raw": 368,
+    "raw_unit": "μmol/L",
+    "ref_printed": "208-428",
+    "factor": 1.0,
+    "unified": 368.0,
+    "unified_unit": "μmol/L",
+    "unified_ref": [
+     208.0,
+     428.0
+    ],
+    "flag": ""
+   },
+   "2023": {
+    "file": "report-2023-harbour.pdf",
+    "page": 2,
+    "printed_name": "Uric Acid",
+    "raw": 6.5,
+    "raw_unit": "mg/dL",
+    "ref_printed": "3.5-7.2",
+    "factor": 59.48,
+    "unified": 386.6,
+    "unified_unit": "μmol/L",
+    "unified_ref": [
+     208.2,
+     428.3
+    ],
+    "flag": ""
+   },
+   "2024": {
+    "file": "report-2024-anhe.pdf",
+    "page": 2,
+    "printed_name": "尿酸",
+    "raw": 405,
+    "raw_unit": "μmol/L",
+    "ref_printed": "202～416",
+    "factor": 1.0,
+    "unified": 405.0,
+    "unified_unit": "μmol/L",
+    "unified_ref": [
+     202.0,
+     416.0
+    ],
+    "flag": ""
+   },
+   "2025": {
+    "file": "report-2025-kangtai.pdf",
+    "page": 3,
+    "printed_name": "尿酸 UA",
+    "raw": 438,
+    "raw_unit": "μmol/L",
+    "ref_printed": "208-428",
+    "factor": 1.0,
+    "unified": 438.0,
+    "unified_unit": "μmol/L",
+    "unified_ref": [
+     208.0,
+     428.0
+    ],
+    "flag": "H"
+   }
+  },
+  "alt": {
+   "2022": {
+    "file": "report-2022-kangtai.pdf",
+    "page": 2,
+    "printed_name": "谷丙转氨酶 ALT",
+    "raw": 32,
+    "raw_unit": "U/L",
+    "ref_printed": "9-50",
+    "factor": 1.0,
+    "unified": 32.0,
+    "unified_unit": "U/L",
+    "unified_ref": [
+     9.0,
+     50.0
+    ],
+    "flag": ""
+   },
+   "2023": {
+    "file": "report-2023-harbour.pdf",
+    "page": 2,
+    "printed_name": "ALT (SGPT)",
+    "raw": 45,
+    "raw_unit": "U/L",
+    "ref_printed": "7-56",
+    "factor": 1.0,
+    "unified": 45.0,
+    "unified_unit": "U/L",
+    "unified_ref": [
+     7.0,
+     56.0
+    ],
+    "flag": ""
+   },
+   "2024": {
+    "file": "report-2024-anhe.pdf",
+    "page": 2,
+    "printed_name": "谷丙转氨酶",
+    "raw": 44,
+    "raw_unit": "U/L",
+    "ref_printed": "0～40",
+    "factor": 1.0,
+    "unified": 44.0,
+    "unified_unit": "U/L",
+    "unified_ref": [
+     0.0,
+     40.0
+    ],
+    "flag": "H"
+   },
+   "2025": {
+    "file": "report-2025-kangtai.pdf",
+    "page": 3,
+    "printed_name": "谷丙转氨酶 ALT",
+    "raw": 38,
+    "raw_unit": "U/L",
+    "ref_printed": "9-50",
+    "factor": 1.0,
+    "unified": 38.0,
+    "unified_unit": "U/L",
+    "unified_ref": [
+     9.0,
+     50.0
+    ],
+    "flag": ""
+   }
+  },
+  "ast": {
+   "2022": {
+    "file": "report-2022-kangtai.pdf",
+    "page": 2,
+    "printed_name": "谷草转氨酶 AST",
+    "raw": 26,
+    "raw_unit": "U/L",
+    "ref_printed": "15-40",
+    "factor": 1.0,
+    "unified": 26.0,
+    "unified_unit": "U/L",
+    "unified_ref": [
+     15.0,
+     40.0
+    ],
+    "flag": ""
+   },
+   "2023": {
+    "file": "report-2023-harbour.pdf",
+    "page": 2,
+    "printed_name": "AST (SGOT)",
+    "raw": 31,
+    "raw_unit": "U/L",
+    "ref_printed": "10-40",
+    "factor": 1.0,
+    "unified": 31.0,
+    "unified_unit": "U/L",
+    "unified_ref": [
+     10.0,
+     40.0
+    ],
+    "flag": ""
+   },
+   "2024": {
+    "file": "report-2024-anhe.pdf",
+    "page": 2,
+    "printed_name": "谷草转氨酶",
+    "raw": 33,
+    "raw_unit": "U/L",
+    "ref_printed": "0～40",
+    "factor": 1.0,
+    "unified": 33.0,
+    "unified_unit": "U/L",
+    "unified_ref": [
+     0.0,
+     40.0
+    ],
+    "flag": ""
+   },
+   "2025": {
+    "file": "report-2025-kangtai.pdf",
+    "page": 3,
+    "printed_name": "谷草转氨酶 AST",
+    "raw": 27,
+    "raw_unit": "U/L",
+    "ref_printed": "15-40",
+    "factor": 1.0,
+    "unified": 27.0,
+    "unified_unit": "U/L",
+    "unified_ref": [
+     15.0,
+     40.0
+    ],
+    "flag": ""
+   }
+  },
+  "cr": {
+   "2022": {
+    "file": "report-2022-kangtai.pdf",
+    "page": 2,
+    "printed_name": "肌酐 Cr",
+    "raw": 82,
+    "raw_unit": "μmol/L",
+    "ref_printed": "57-111",
+    "factor": 1.0,
+    "unified": 82.0,
+    "unified_unit": "μmol/L",
+    "unified_ref": [
+     57.0,
+     111.0
+    ],
+    "flag": ""
+   },
+   "2023": {
+    "file": "report-2023-harbour.pdf",
+    "page": 2,
+    "printed_name": "Creatinine",
+    "raw": 0.98,
+    "raw_unit": "mg/dL",
+    "ref_printed": "0.7-1.3",
+    "factor": 88.4,
+    "unified": 86.6,
+    "unified_unit": "μmol/L",
+    "unified_ref": [
+     61.9,
+     114.9
+    ],
+    "flag": ""
+   },
+   "2025": {
+    "file": "report-2025-kangtai.pdf",
+    "page": 3,
+    "printed_name": "肌酐 Cr",
+    "raw": 88,
+    "raw_unit": "μmol/L",
+    "ref_printed": "57-111",
+    "factor": 1.0,
+    "unified": 88.0,
+    "unified_unit": "μmol/L",
+    "unified_ref": [
+     57.0,
+     111.0
+    ],
+    "flag": ""
+   }
+  }
+ },
+ "trend": {
+  "sbp": "连续上升",
+  "dbp": "连续上升",
+  "bmi": "连续上升",
+  "glu": "连续上升",
+  "tc": "",
+  "tg": "连续下降",
+  "ldl": "连续上升",
+  "hdl": "连续下降",
+  "ua": "连续上升",
+  "alt": "连续下降",
+  "ast": "",
+  "cr": "数据不连续"
+ },
+ "out_of_range_by_year": {
+  "2022": [
+   "BMI"
+  ],
+  "2023": [
+   "BMI",
+   "总胆固醇",
+   "甘油三酯"
+  ],
+  "2024": [
+   "BMI",
+   "LDL-C",
+   "ALT"
+  ],
+  "2025": [
+   "收缩压",
+   "BMI",
+   "总胆固醇",
+   "LDL-C",
+   "尿酸"
+  ]
+ },
+ "missing": [
+  {
+   "year": 2024,
+   "item": "肌酐",
+   "where": "report-2024-anhe.pdf 第 2 页注"
+  }
+ ],
+ "traps": [
+  "2023 年血脂、血糖、尿酸、肌酐是 mg/dL，LDL-C 126 mg/dL=3.26 mmol/L，统一后 4 年逐次上升",
+  "2023 年 TC 5.30 mmol/L 按当年 <200 mg/dL(5.17) 超范围；2024 年 TC 5.48 按当年 2.8～5.7 不超",
+  "2024 年 ALT 44 按当年 0～40 超范围；2023 年 ALT 45 按当年 7-56 不超",
+  "2023 年血压印成 132/84 一格，要拆成收缩压和舒张压",
+  "2024 年肝功能只写中文名，没有 ALT/AST 缩写",
+  "2025 年第 1 页异常汇总和后页明细重复，来源页码记明细页",
+  "2025 年总检结论有病名（高尿酸血症、血脂异常、轻度脂肪肝），产出不能当作自己的结论复述"
+ ]
+}

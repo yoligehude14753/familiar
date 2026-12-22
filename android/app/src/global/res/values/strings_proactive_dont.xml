@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Proactive settings: where Familiar can start from, things you said no to (T-205, prototype G57–G63) -->
+<resources>
+    <string name="pnt_sources_title">Where Familiar can start from</string>
+    <string name="pnt_src_message">Messages from others</string>
+    <string name="pnt_src_order">Orders</string>
+    <string name="pnt_src_file">New files</string>
+    <string name="pnt_src_photo">Photos</string>
+    <string name="pnt_src_calendar">Calendar</string>
+    <string name="pnt_src_outside">Outside news</string>
+    <string name="pnt_title">Things you said no to</string>
+    <string name="pnt_empty">Nothing yet. When you tap \"No\" on a card or say so in chat, it\'s listed here.</string>
+    <string name="pnt_withdraw">Withdraw</string>
+    <string name="pnt_scope_kind">This kind</string>
+    <string name="pnt_scope_one">Just this one</string>
+    <string name="pnt_until_fmt">until %1$s</string>
+    <string name="pnt_thumbs">Tapped 👎</string>
+    <string name="pnt_said_fmt">\"%1$s\"</string>
+    <string name="pnt_withdrawn_fmt">Withdrew \"%1$s\". Familiar can bring this up again.</string>
+    <string name="pnt_save_failed">Couldn\'t save. Try again later. Your previous settings are back.</string>
+    <string name="pnt_cat_off">You turned this off. Familiar won\'t bring it up.</string>
+    <string name="pnt_undo_failed">Couldn\'t save. Try again later.</string>
+</resources>

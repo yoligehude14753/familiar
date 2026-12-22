@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 主栏（AdminScreen.kt MainBarCard）和灵感「显示哪些」子页（InspirationVisibility.kt） -->
+<resources>
+    <string name="admin_bar">Main bar</string>
+    <string name="admin_bar_note_fmt">Up to %1$d items, synced across devices</string>
+    <string name="admin_bar_fixed">Always in the main bar</string>
+    <string name="admin_bar_show_fmt">%1$s: show in main bar</string>
+    <string name="admin_bar_full_fmt">The main bar holds up to %1$d. Remove one first</string>
+    <string name="insp_vis_title">Inspiration shown</string>
+    <string name="insp_vis_filter">Filter inspiration</string>
+    <string name="insp_vis_empty">No matching inspiration</string>
+    <!-- 设置 › 管理 › 某个功能 › 详情页（FeatureDetailScreen.kt） -->
+    <string name="fd_on">On</string>
+    <string name="fd_core">Built in, always on</string>
+    <string name="fd_pin">Show in main bar</string>
+    <string name="fd_pin_note_insp">Open Inspiration in your main chat</string>
+    <string name="fd_pin_note_browser">Open Settings › Services</string>
+    <string name="fd_pin_note_settings_fmt">Open Settings › %1$s</string>
+    <string name="fd_pin_note_sync">Same on all your devices</string>
+    <string name="fd_off">Feature is off</string>
+    <string name="fd_children">Sub-features</string>
+    <string name="fd_parent_off_fmt">Turn on “%1$s” first</string>
+    <string name="fd_open_fmt">%1$s details</string>
+    <string name="fd_l_output">Output preferences and adding to Feed</string>
+</resources>

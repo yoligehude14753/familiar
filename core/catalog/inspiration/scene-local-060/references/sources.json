@@ -1,0 +1,46 @@
+{
+  "id": "scene-local-060",
+  "method_sources": [
+    {
+      "path": "~/Documents/model-frontier-v10-integration/experiments/2026-07-10_kimi-k27-heyi-stability/RESULTS.md",
+      "role": "method_reference_only",
+      "reuse_scope": [
+        "tiered request accounting",
+        "serial zero-retry execution conditions",
+        "stop-on-failure boundary",
+        "latency and token range presentation"
+      ],
+      "permission": "unknown",
+      "redistribution": "prohibited_until_verified",
+      "copied_content": false,
+      "notes": "Historical request counts are not current measurements. Historical report, prompts, logs, screenshots, service settings, and any customer or third-party data are not included."
+    },
+    {
+      "path": "~/Documents/model-frontier-v10-integration/experiments/2026-07-10_kimi-k27-heyi-stability/setup/run.py",
+      "role": "execution_dependency_investigation",
+      "permission": "unknown",
+      "reuse_scope": "none",
+      "future_execution_dependency": false,
+      "notes": "Depends on the original project client, registry and service configuration. The registry and run outputs were not found. Non-streaming only and not suitable for the streaming terminal-marker rule."
+    }
+  ],
+  "frozen_contract_source": {
+    "path": "~/Documents/familiar-capability-research/additional-review/phase1-skill-contracts.json",
+    "entry_id": "scene-local-060",
+    "acceptance": ["重试前后分母可见", "流式未done不当成功", "不把health成功当任务成功"]
+  },
+  "method_review": {
+    "calibration": "Source setup/run.py separates calibration/formal records, adjusts up to three times and excludes calibration from formal denominators. The analyzer now requires explicit phases and actual calibration evidence.",
+    "intentional_stricter_boundary": "Source accepted empty responses with id/usage. The frozen contract requires real completion and streaming done; id, usage or readiness alone never establish success.",
+    "source_execution_performed": false
+  },
+  "public_demo_input": null,
+  "expected_checks": null,
+  "public_demo_permission": "unknown",
+  "unresolved": [
+    "Confirm ownership and redistribution terms for each historical asset.",
+    "Inspect and clear any personal, customer, or third-party data before considering reuse.",
+    "Locate or approve an independently checkable, resettable public fixture.",
+    "Implement and connect the Core market runner before enabling Run."
+  ]
+}

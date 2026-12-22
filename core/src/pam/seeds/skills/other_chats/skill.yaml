@@ -1,0 +1,11 @@
+name: other_chats
+title: 翻旧对话
+description: 用户提到上次说过的、另一个对话里的事，或当前对话缺前情时用，讲什么时候去翻别的会话、怎么翻、读完怎么接着做。
+category: Work and knowledge
+include_in_prompt: false
+builtin: true
+# 技能页给用户看的文案（memory-ui；第一人称，agent 不读）
+ui_title_zh: 翻旧对话
+ui_title_en: Looking back at past chats
+ui_summary_zh: 你提到以前聊过的事，我会去翻那段对话，再接着帮你。
+ui_summary_en: When you mention something we talked about before, I look it up in that chat and pick up from there.

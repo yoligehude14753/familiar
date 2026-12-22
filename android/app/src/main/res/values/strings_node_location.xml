@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 手机节点：位置与地理围栏（node/LocationCommands.kt、GeofenceReceiver.kt）。 -->
+<resources>
+    <string name="nd_location_perm_always">后台位置（始终允许）</string>
+    <string name="nd_location_fence_enter_fmt">你已到达「%1$s」附近</string>
+    <string name="nd_location_fence_exit_fmt">你已离开「%1$s」附近</string>
+</resources>

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Settings → Notifications / Reply preferences (settings-notify-appearance) -->
+<resources>
+    <string name="sna_master_desc">When off, you won\'t get notifications. Everything still shows up in Familiar.</string>
+    <string name="sna_sys_off">Notifications for Familiar are off in system settings</string>
+    <string name="sna_turn_on">Turn on</string>
+    <string name="sna_device_only">Applies to this device only.</string>
+</resources>

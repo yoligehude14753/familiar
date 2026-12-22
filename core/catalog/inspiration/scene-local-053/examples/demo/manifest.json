@@ -1,0 +1,25 @@
+{
+  "id": "scene-local-053",
+  "task_version": "h3-inference-benchmark@1",
+  "state": "blocked",
+  "run_id": null,
+  "familiar_run_id": null,
+  "run_enabled": false,
+  "show_enabled": false,
+  "fixture": null,
+  "materials": [],
+  "expected_output": "性能实验记录与调研对照",
+  "independent_context_targets": null,
+  "license_record": null,
+  "recording": null,
+  "gif": null,
+  "missing": [
+    "授权且与个人真实材料隔离的固定文本样本",
+    "从准确历史源核定的上下文长度档位或经确认的新档位",
+    "固定模型服务配置、路由与调用额度",
+    "版本对应的独立判据与上下文验收目标",
+    "Core 市场 runner 和真实 Familiar 结果读回",
+    "验收后的真实 Familiar run 与同版本运行实录"
+  ],
+  "boundary": "无演示夹具。包内测试数据仅用于算法边界检查，不证明服务或模型通过。"
+}

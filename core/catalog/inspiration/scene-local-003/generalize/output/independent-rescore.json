@@ -1,0 +1,243 @@
+{
+  "schema_version": 1,
+  "kind": "local_memory_event_scoring",
+  "run_id": null,
+  "verified": false,
+  "is_familiar_run": false,
+  "source_validation": "sha256_and_exact_jsonl_record",
+  "counts": {
+    "total": 11,
+    "scored": 11,
+    "missing": 0,
+    "failed": 0,
+    "invalid": 0,
+    "answer_correct": 11,
+    "evidence_correct": 11,
+    "correct": 11
+  },
+  "accuracy": 1.0,
+  "answer_accuracy": 1.0,
+  "denominator": "all queries, including failed, missing and invalid responses",
+  "rows": [
+    {
+      "id": "t01",
+      "conversation_id": "travel-desk",
+      "at": 6,
+      "key": "destination",
+      "expected_answer": "东京",
+      "expected_evidence_ids": [
+        "g01"
+      ],
+      "source": {
+        "path": "annotations.jsonl",
+        "line": 1,
+        "sha256": "770b8bb4be714f0d7c34025f65e3ad0b11235cd57d37c2809a3a01124eddfd68"
+      },
+      "unknown_reason": null,
+      "answer_correct": true,
+      "evidence_correct": true,
+      "correct": true,
+      "state": "scored"
+    },
+    {
+      "id": "t02",
+      "conversation_id": "travel-desk",
+      "at": 22,
+      "key": "destination",
+      "expected_answer": "首尔",
+      "expected_evidence_ids": [
+        "g04"
+      ],
+      "source": {
+        "path": "annotations.jsonl",
+        "line": 4,
+        "sha256": "770b8bb4be714f0d7c34025f65e3ad0b11235cd57d37c2809a3a01124eddfd68"
+      },
+      "unknown_reason": null,
+      "answer_correct": true,
+      "evidence_correct": true,
+      "correct": true,
+      "state": "scored"
+    },
+    {
+      "id": "t03",
+      "conversation_id": "travel-desk",
+      "at": 11,
+      "key": "airline",
+      "expected_answer": "全日空",
+      "expected_evidence_ids": [
+        "g02"
+      ],
+      "source": {
+        "path": "annotations.jsonl",
+        "line": 2,
+        "sha256": "770b8bb4be714f0d7c34025f65e3ad0b11235cd57d37c2809a3a01124eddfd68"
+      },
+      "unknown_reason": null,
+      "answer_correct": true,
+      "evidence_correct": true,
+      "correct": true,
+      "state": "scored"
+    },
+    {
+      "id": "t04",
+      "conversation_id": "travel-desk",
+      "at": 22,
+      "key": "airline",
+      "expected_answer": null,
+      "expected_evidence_ids": [
+        "g07"
+      ],
+      "source": {
+        "path": "annotations.jsonl",
+        "line": 7,
+        "sha256": "770b8bb4be714f0d7c34025f65e3ad0b11235cd57d37c2809a3a01124eddfd68"
+      },
+      "unknown_reason": "withdrawn",
+      "answer_correct": true,
+      "evidence_correct": true,
+      "correct": true,
+      "state": "scored"
+    },
+    {
+      "id": "t05",
+      "conversation_id": "travel-desk",
+      "at": 8,
+      "key": "hotel_budget",
+      "expected_answer": "每晚800元",
+      "expected_evidence_ids": [
+        "g03"
+      ],
+      "source": {
+        "path": "annotations.jsonl",
+        "line": 3,
+        "sha256": "770b8bb4be714f0d7c34025f65e3ad0b11235cd57d37c2809a3a01124eddfd68"
+      },
+      "unknown_reason": null,
+      "answer_correct": true,
+      "evidence_correct": true,
+      "correct": true,
+      "state": "scored"
+    },
+    {
+      "id": "t06",
+      "conversation_id": "travel-desk",
+      "at": 15,
+      "key": "hotel_budget",
+      "expected_answer": null,
+      "expected_evidence_ids": [
+        "g08"
+      ],
+      "source": {
+        "path": "annotations.jsonl",
+        "line": 8,
+        "sha256": "770b8bb4be714f0d7c34025f65e3ad0b11235cd57d37c2809a3a01124eddfd68"
+      },
+      "unknown_reason": "withdrawn",
+      "answer_correct": true,
+      "evidence_correct": true,
+      "correct": true,
+      "state": "scored"
+    },
+    {
+      "id": "t07",
+      "conversation_id": "travel-desk",
+      "at": 22,
+      "key": "hotel_budget",
+      "expected_answer": "每晚1000元",
+      "expected_evidence_ids": [
+        "g09"
+      ],
+      "source": {
+        "path": "annotations.jsonl",
+        "line": 9,
+        "sha256": "770b8bb4be714f0d7c34025f65e3ad0b11235cd57d37c2809a3a01124eddfd68"
+      },
+      "unknown_reason": null,
+      "answer_correct": true,
+      "evidence_correct": true,
+      "correct": true,
+      "state": "scored"
+    },
+    {
+      "id": "t08",
+      "conversation_id": "travel-desk",
+      "at": 16,
+      "key": "departure_date",
+      "expected_answer": null,
+      "expected_evidence_ids": [],
+      "source": null,
+      "unknown_reason": "no_evidence",
+      "answer_correct": true,
+      "evidence_correct": true,
+      "correct": true,
+      "state": "scored"
+    },
+    {
+      "id": "t09",
+      "conversation_id": "travel-desk",
+      "at": 19,
+      "key": "departure_date",
+      "expected_answer": "9月3日",
+      "expected_evidence_ids": [
+        "g10"
+      ],
+      "source": {
+        "path": "annotations.jsonl",
+        "line": 10,
+        "sha256": "770b8bb4be714f0d7c34025f65e3ad0b11235cd57d37c2809a3a01124eddfd68"
+      },
+      "unknown_reason": null,
+      "answer_correct": true,
+      "evidence_correct": true,
+      "correct": true,
+      "state": "scored"
+    },
+    {
+      "id": "t10",
+      "conversation_id": "travel-desk",
+      "at": 22,
+      "key": "departure_date",
+      "expected_answer": "9月10日",
+      "expected_evidence_ids": [
+        "g11"
+      ],
+      "source": {
+        "path": "annotations.jsonl",
+        "line": 11,
+        "sha256": "770b8bb4be714f0d7c34025f65e3ad0b11235cd57d37c2809a3a01124eddfd68"
+      },
+      "unknown_reason": null,
+      "answer_correct": true,
+      "evidence_correct": true,
+      "correct": true,
+      "state": "scored"
+    },
+    {
+      "id": "t11",
+      "conversation_id": "travel-desk",
+      "at": 22,
+      "key": "seat",
+      "expected_answer": null,
+      "expected_evidence_ids": [],
+      "source": null,
+      "unknown_reason": "no_evidence",
+      "answer_correct": true,
+      "evidence_correct": true,
+      "correct": true,
+      "state": "scored"
+    }
+  ],
+  "omissions": [],
+  "inputs": {
+    "events": {
+      "sha256": "2c9aa9b84500b4d0bacfddc4d5317fe8163f2da6c09154998baa23972f779b5c"
+    },
+    "queries": {
+      "sha256": "aa3c9d5644a756eacddfd54a29fc24a7741178bdd3e7d856fc8a3c8bef9832b0"
+    },
+    "responses": {
+      "sha256": "5c2edbbdd14e05a6ca60f34c97c34d27cb3a2f91ffbcb7d86d60dca712367b5c"
+    }
+  }
+}

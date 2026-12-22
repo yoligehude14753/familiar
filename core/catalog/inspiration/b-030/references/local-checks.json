@@ -1,0 +1,58 @@
+{
+  "checked_at": "2026-11-03T20:48:01.484528+00:00",
+  "scope": "Local CLI and package checks only. Not a Familiar run or capability acceptance.",
+  "skills_validator_errors": [],
+  "commands": [
+    {
+      "argv": [
+        "/opt/homebrew/opt/python@3.14/bin/python3.14",
+        "-I",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "~/Documents/personal-ai-muse/.claude/worktrees/reverent-easley-3fcaac/core/catalog/inspiration/b-030/tests",
+        "-v"
+      ],
+      "exit_code": 0,
+      "stdout": "",
+      "stderr": "test_catalog_is_not_a_clip_manifest (test_adapter.MontageBoundaries.test_catalog_is_not_a_clip_manifest) ... ok\ntest_cli_exposes_no_render (test_adapter.MontageBoundaries.test_cli_exposes_no_render) ... ok\n\n----------------------------------------------------------------------\nRan 2 tests in 0.059s\n\nOK\n"
+    },
+    {
+      "argv": [
+        "/opt/homebrew/opt/python@3.14/bin/python3.14",
+        "-I",
+        "-B",
+        "scripts/h3_edit.py",
+        "--help"
+      ],
+      "exit_code": 0,
+      "stdout": "usage: h3_edit.py [-h] [--helper HELPER] --manifest MANIFEST\n\nRead-only montage bounds adapter, not a semantic editor\n\noptions:\n  -h, --help           show this help message and exit\n  --helper HELPER\n  --manifest MANIFEST\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/opt/homebrew/opt/python@3.14/bin/python3.14",
+        "-I",
+        "-B",
+        "scripts/h3_edit.py",
+        "--helper",
+        "~/Documents/h3/Pixelle-Video/automation/hyperframes_edit.py",
+        "--manifest",
+        "catalog.json"
+      ],
+      "exit_code": 2,
+      "stdout": "{\"stage\": \"blocked\", \"rendered\": false, \"error\": \"edit manifest must contain at least one clip\"}\n",
+      "stderr": ""
+    }
+  ],
+  "frozen_catalog_v1": {
+    "status": "pass",
+    "errors": [],
+    "display_name": "素材剪辑台",
+    "fixture": null,
+    "media": null,
+    "publish_state": "blocked"
+  }
+}

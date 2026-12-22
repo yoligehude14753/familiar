@@ -1,0 +1,10 @@
+{
+  "id": "a-172",
+  "one_job": "计算转化漏斗并定位最大损失环节",
+  "entrypoint": "scripts/analyze_funnel.py",
+  "inputs": {"csv": "UTF-8 step,metric,users,note；从1连续编号，2个以上阶段；非负安全整数人数", "start": "ISO日期", "end": "ISO日期，不早于start", "cohort": "当前业务说明确认的同一去重人群，封闭漏斗", "minimum_sample": "正整数提醒阈值，默认30，无统计检验含义"},
+  "outputs": ["JSON中逐步分母、转化、流失人数、流失率、整体转化及并列最大标记", "本地单文件HTML，可改数、实时联动、输入异常暂停"],
+  "formulas": {"step_conversion": "current/previous*100", "lost": "previous-current", "loss_rate": "lost/previous*100", "overall": "last/first*100", "display": "百分数保留一位，四舍五入；最大比例以精确分数比较"},
+  "acceptance": ["原CSV 1000/200/80/20得到20.0/40.0/25.0和整体2.0", "访客改300，人数最大流失移到第二步，比例最大移到第三步", "零分母显示未定义、不可回落成0%", "小样本提醒，重复最大项全部保留", "后一步人数增加或非法整数时拒绝并清旧结论"],
+  "boundaries": ["不会从统计人数证明人群重合；口径由输入提供者确认", "不把相关性当原因，不修改投放预算", "分组需分别计算且口径一致，不混分母", "完整公开素材许可与 Familiar run未核验，fixture与media均null"]
+}

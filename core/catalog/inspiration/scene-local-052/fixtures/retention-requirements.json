@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "frozen_by": "independent annotator (catalog maintainer), frozen before any replay graph was produced",
+  "basis": "Lead paragraph of the article names drought plus destruction of topsoil-anchoring grass by farming as the causes; the four required edges are the explicit causal sentences on that main chain (prices->cultivation, plowing->grass loss, grass loss->dust storms, dry era->crop failure).",
+  "facts": [],
+  "edges": [
+    "e_prices_to_cultivation",
+    "e_plowing_to_grass_loss",
+    "e_grass_loss_to_storms",
+    "e_dry_era_to_crop_failure"
+  ]
+}

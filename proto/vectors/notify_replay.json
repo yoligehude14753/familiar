@@ -1,0 +1,17 @@
+{
+  "rule": "notify_replay",
+  "contract": "事件补推与系统通知（重连补推判定、新鲜度边界）",
+  "note": "replay：离线超过 long_offline_ms（600000）后重连，seq <= hello_seq 的事件算补推来的，除 blocked / security 外不弹。fresh：按 Core 钟，事件距现在严格小于 600000 ms 才弹。三端（web notifyPrefs.ts、Android PushGate / CoreClock、macOS PushGate / CoreClient）逐条断言。",
+  "cases": [
+    {"name": "补推来的普通提醒不弹", "input": {"kind": "replay", "seq": 40, "hello_seq": 50, "offline_ms": 600001, "cls": "asked"}, "expect": true},
+    {"name": "补推来的紧急提醒不弹", "input": {"kind": "replay", "seq": 50, "hello_seq": 50, "offline_ms": 600001, "cls": "urgent"}, "expect": true},
+    {"name": "补推来的卡在你身上的照弹", "input": {"kind": "replay", "seq": 40, "hello_seq": 50, "offline_ms": 600001, "cls": "blocked"}, "expect": false},
+    {"name": "补推来的安全通知照弹", "input": {"kind": "replay", "seq": 40, "hello_seq": 50, "offline_ms": 600001, "cls": "security"}, "expect": false},
+    {"name": "重连后新产生的实时提醒照弹（Lean live_reminder_after_reconnect_suppressed）", "input": {"kind": "replay", "seq": 51, "hello_seq": 50, "offline_ms": 600001, "cls": "asked"}, "expect": false},
+    {"name": "离线没超过 10 分钟：补推的也照弹", "input": {"kind": "replay", "seq": 40, "hello_seq": 50, "offline_ms": 600000, "cls": "asked"}, "expect": false},
+    {"name": "事件没带 seq：不当补推", "input": {"kind": "replay", "seq": 0, "hello_seq": 50, "offline_ms": 600001, "cls": "asked"}, "expect": false},
+    {"name": "9 分 59 秒前的事件算新", "input": {"kind": "fresh", "age_ms": 599999}, "expect": true},
+    {"name": "正好 10 分钟算旧（Lean fresh_boundary_diverges）", "input": {"kind": "fresh", "age_ms": 600000}, "expect": false},
+    {"name": "11 分钟前的事件算旧", "input": {"kind": "fresh", "age_ms": 660000}, "expect": false}
+  ]
+}

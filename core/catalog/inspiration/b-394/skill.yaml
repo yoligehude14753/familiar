@@ -1,0 +1,9 @@
+name: announcement_compliance_review
+title: 公告合规审查员
+description: 在适用法域、披露制度、规则有效期及原稿明确时，定位公告披露缺漏和用词风险，交付可追溯的问题与修订建议。
+category: Work and knowledge
+include_in_prompt: false
+ui_title_zh: 公告合规审查员
+ui_title_en: Announcement compliance review
+ui_summary_zh: 我会逐条核对公告原文与适用规则，保留问题依据、修订建议和待人工确认项。
+ui_summary_en: I check announcement passages against applicable rules and preserve evidence, revisions, and items for human review.

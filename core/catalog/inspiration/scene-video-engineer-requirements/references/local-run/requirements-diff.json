@@ -1,0 +1,273 @@
+{
+  "schema_version": 1,
+  "baseline": {
+    "file": "picorv32-README-d9d52200.md",
+    "sha256": "640bfb9c740ccdcd24121e6fe8da518a829205f73081d61c86b53e715f2ef463",
+    "tool": "Vivado 2017.2"
+  },
+  "change": {
+    "file": "picorv32-README-31588b87.md",
+    "sha256": "a303e2b4f4f8f7c327d77afa217606fcea27f705560be51974f8db851b652312",
+    "tool": "Vivado 2017.3"
+  },
+  "thresholds_revision": "demo-thresholds-2026-11-04",
+  "changes": [
+    {
+      "kind": "tool_version",
+      "from": "Vivado 2017.2",
+      "to": "Vivado 2017.3",
+      "baseline_ref": "picorv32-README-d9d52200.md:688",
+      "change_ref": "picorv32-README-31588b87.md:688"
+    },
+    {
+      "kind": "timing_value",
+      "subject": "xc7k70t-fbg676-3",
+      "field": "period_ns",
+      "from": 2.3,
+      "to": 2.2,
+      "baseline_ref": "picorv32-README-d9d52200.md:702",
+      "change_ref": "picorv32-README-31588b87.md:702",
+      "change_text": "| Xilinx Kintex-7T          | xc7k70t-fbg676-3     | -3         |     2.2 ns (454 MHz) |"
+    },
+    {
+      "kind": "timing_value",
+      "subject": "xc7k70t-fbg676-3",
+      "field": "fmax_mhz",
+      "from": 434,
+      "to": 454,
+      "baseline_ref": "picorv32-README-d9d52200.md:702",
+      "change_ref": "picorv32-README-31588b87.md:702",
+      "change_text": "| Xilinx Kintex-7T          | xc7k70t-fbg676-3     | -3         |     2.2 ns (454 MHz) |"
+    },
+    {
+      "kind": "timing_value",
+      "subject": "xc7v585t-ffg1761-3",
+      "field": "period_ns",
+      "from": 2.3,
+      "to": 2.2,
+      "baseline_ref": "picorv32-README-d9d52200.md:704",
+      "change_ref": "picorv32-README-31588b87.md:704",
+      "change_text": "| Xilinx Virtex-7T          | xc7v585t-ffg1761-3   | -3         |     2.2 ns (454 MHz) |"
+    },
+    {
+      "kind": "timing_value",
+      "subject": "xc7v585t-ffg1761-3",
+      "field": "fmax_mhz",
+      "from": 434,
+      "to": 454,
+      "baseline_ref": "picorv32-README-d9d52200.md:704",
+      "change_ref": "picorv32-README-31588b87.md:704",
+      "change_text": "| Xilinx Virtex-7T          | xc7v585t-ffg1761-3   | -3         |     2.2 ns (454 MHz) |"
+    },
+    {
+      "kind": "timing_value",
+      "subject": "xcku035-fbva676-2-e",
+      "field": "period_ns",
+      "from": 2.1,
+      "to": 2.0,
+      "baseline_ref": "picorv32-README-d9d52200.md:705",
+      "change_ref": "picorv32-README-31588b87.md:705",
+      "change_text": "| Xilinx Kintex UltraScale  | xcku035-fbva676-2-e  | -2         |     2.0 ns (500 MHz) |"
+    },
+    {
+      "kind": "timing_value",
+      "subject": "xcku035-fbva676-2-e",
+      "field": "fmax_mhz",
+      "from": 476,
+      "to": 500,
+      "baseline_ref": "picorv32-README-d9d52200.md:705",
+      "change_ref": "picorv32-README-31588b87.md:705",
+      "change_text": "| Xilinx Kintex UltraScale  | xcku035-fbva676-2-e  | -2         |     2.0 ns (500 MHz) |"
+    },
+    {
+      "kind": "timing_value",
+      "subject": "xcku3p-ffva676-2-e",
+      "field": "period_ns",
+      "from": 1.5,
+      "to": 1.4,
+      "baseline_ref": "picorv32-README-d9d52200.md:709",
+      "change_ref": "picorv32-README-31588b87.md:709",
+      "change_text": "| Xilinx Kintex UltraScale+ | xcku3p-ffva676-2-e   | -2         |     1.4 ns (714 MHz) |"
+    },
+    {
+      "kind": "timing_value",
+      "subject": "xcku3p-ffva676-2-e",
+      "field": "fmax_mhz",
+      "from": 666,
+      "to": 714,
+      "baseline_ref": "picorv32-README-d9d52200.md:709",
+      "change_ref": "picorv32-README-31588b87.md:709",
+      "change_text": "| Xilinx Kintex UltraScale+ | xcku3p-ffva676-2-e   | -2         |     1.4 ns (714 MHz) |"
+    },
+    {
+      "kind": "timing_value",
+      "subject": "xcvu065-ffvc1517-2-e",
+      "field": "period_ns",
+      "from": 1.9,
+      "to": 2.1,
+      "baseline_ref": "picorv32-README-d9d52200.md:707",
+      "change_ref": "picorv32-README-31588b87.md:707",
+      "change_text": "| Xilinx Virtex UltraScale  | xcvu065-ffvc1517-2-e | -2         |     2.1 ns (476 MHz) |"
+    },
+    {
+      "kind": "timing_value",
+      "subject": "xcvu065-ffvc1517-2-e",
+      "field": "fmax_mhz",
+      "from": 526,
+      "to": 476,
+      "baseline_ref": "picorv32-README-d9d52200.md:707",
+      "change_ref": "picorv32-README-31588b87.md:707",
+      "change_text": "| Xilinx Virtex UltraScale  | xcvu065-ffvc1517-2-e | -2         |     2.1 ns (476 MHz) |"
+    },
+    {
+      "kind": "timing_value",
+      "subject": "xcvu065-ffvc1517-3-e",
+      "field": "period_ns",
+      "from": 1.8,
+      "to": 2.0,
+      "baseline_ref": "picorv32-README-d9d52200.md:708",
+      "change_ref": "picorv32-README-31588b87.md:708",
+      "change_text": "| Xilinx Virtex UltraScale  | xcvu065-ffvc1517-3-e | -3         |     2.0 ns (500 MHz) |"
+    },
+    {
+      "kind": "timing_value",
+      "subject": "xcvu065-ffvc1517-3-e",
+      "field": "fmax_mhz",
+      "from": 555,
+      "to": 500,
+      "baseline_ref": "picorv32-README-d9d52200.md:708",
+      "change_ref": "picorv32-README-31588b87.md:708",
+      "change_text": "| Xilinx Virtex UltraScale  | xcvu065-ffvc1517-3-e | -3         |     2.0 ns (500 MHz) |"
+    },
+    {
+      "kind": "area_value",
+      "subject": "PicoRV32 (large)",
+      "field": "slice_luts",
+      "from": 2090,
+      "to": 2019,
+      "baseline_ref": "picorv32-README-d9d52200.md:734",
+      "change_ref": "picorv32-README-31588b87.md:734",
+      "change_text": "| PicoRV32 (large)   |       2019 |             88 |            1085 |"
+    },
+    {
+      "kind": "area_value",
+      "subject": "PicoRV32 (regular)",
+      "field": "slice_luts",
+      "from": 910,
+      "to": 917,
+      "baseline_ref": "picorv32-README-d9d52200.md:733",
+      "change_ref": "picorv32-README-31588b87.md:733",
+      "change_text": "| PicoRV32 (regular) |        917 |             48 |             583 |"
+    },
+    {
+      "kind": "area_value",
+      "subject": "PicoRV32 (small)",
+      "field": "slice_luts",
+      "from": 757,
+      "to": 761,
+      "baseline_ref": "picorv32-README-d9d52200.md:732",
+      "change_ref": "picorv32-README-31588b87.md:732",
+      "change_text": "| PicoRV32 (small)   |        761 |             48 |             442 |"
+    }
+  ],
+  "consistency_problems": [],
+  "threshold_results": [
+    {
+      "id": "R1",
+      "metric": "fmax",
+      "subject": "xc7k70t-fbg676-3",
+      "rule": ">= 450 MHz",
+      "baseline": {
+        "status": "fail",
+        "value": 434,
+        "ref": "picorv32-README-d9d52200.md:702"
+      },
+      "change": {
+        "status": "pass",
+        "value": 454,
+        "ref": "picorv32-README-31588b87.md:702"
+      },
+      "transition": "fail->pass"
+    },
+    {
+      "id": "R2",
+      "metric": "fmax",
+      "subject": "xcvu065-ffvc1517-2-e",
+      "rule": ">= 500 MHz",
+      "baseline": {
+        "status": "pass",
+        "value": 526,
+        "ref": "picorv32-README-d9d52200.md:707"
+      },
+      "change": {
+        "status": "fail",
+        "value": 476,
+        "ref": "picorv32-README-31588b87.md:707"
+      },
+      "transition": "pass->fail"
+    },
+    {
+      "id": "R3",
+      "metric": "slice_luts",
+      "subject": "PicoRV32 (regular)",
+      "rule": "<= 915 LUT",
+      "baseline": {
+        "status": "pass",
+        "value": 910,
+        "ref": "picorv32-README-d9d52200.md:733"
+      },
+      "change": {
+        "status": "fail",
+        "value": 917,
+        "ref": "picorv32-README-31588b87.md:733"
+      },
+      "transition": "pass->fail"
+    },
+    {
+      "id": "R4",
+      "metric": "slice_luts",
+      "subject": "PicoRV32 (large)",
+      "rule": "<= 2048 LUT",
+      "baseline": {
+        "status": "fail",
+        "value": 2090,
+        "ref": "picorv32-README-d9d52200.md:734"
+      },
+      "change": {
+        "status": "pass",
+        "value": 2019,
+        "ref": "picorv32-README-31588b87.md:734"
+      },
+      "transition": "fail->pass"
+    },
+    {
+      "id": "R5",
+      "metric": "slice_registers",
+      "subject": "PicoRV32 (small)",
+      "rule": "<= 450 FF",
+      "baseline": {
+        "status": "pass",
+        "value": 442,
+        "ref": "picorv32-README-d9d52200.md:732"
+      },
+      "change": {
+        "status": "pass",
+        "value": 442,
+        "ref": "picorv32-README-31588b87.md:732"
+      },
+      "transition": "pass->pass"
+    }
+  ],
+  "unresolved_conflicts": [
+    {
+      "status": "unresolved",
+      "subject": "PicoRV32 (large)",
+      "feature": "DIV",
+      "readme_ref": "picorv32-README-31588b87.md:725",
+      "readme_text": "The `picorv32` module with enabled PCPI, IRQ, MUL, DIV, BARREL_SHIFTER, and COMPRESSED_ISA features.",
+      "config_ref": "synth_area_top.v:top_large",
+      "config_value": "not set (module default)",
+      "note": "README prose and synthesis script disagree, owner must decide which one the area numbers describe"
+    }
+  ]
+}

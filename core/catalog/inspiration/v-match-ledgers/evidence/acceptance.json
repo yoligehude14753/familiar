@@ -1,0 +1,197 @@
+{
+  "catalog_id": "v-match-ledgers",
+  "status": "familiar_demo_verified",
+  "executions": [
+    {
+      "command": "core/.venv/bin/python -I core/catalog/inspiration/v-match-ledgers/scripts/reconcile.py --materials core/catalog/inspiration/v-match-ledgers/examples/demo/materials --out core/catalog/inspiration/v-match-ledgers/evidence/local",
+      "exit_code": 0,
+      "outputs": [
+        "evidence/local/reconciliation.json",
+        "evidence/local/matches.csv"
+      ],
+      "observed": {
+        "invoice_total": "64800.00",
+        "bank_income": "29073.21",
+        "allocated": "24700.00",
+        "unallocated_income": "4373.21",
+        "allocation_conservation": true,
+        "invoice_conservation": true,
+        "statuses": {
+          "matched": 4,
+          "partial": 1,
+          "pending_review": 1,
+          "unmatched": 2
+        },
+        "familiar_run_id": null
+      }
+    }
+  ],
+  "passed_checks": [
+    "fixture source files copied from self-authored fictional public-use materials",
+    "blank income/expense cells parsed as zero",
+    "7-day window matches the unique 3600 transaction to its invoice",
+    "3200 invoice versus 3170 income remains pending_review with zero allocation and 30 difference",
+    "one 7300 transfer allocates exactly 4200 and 3100 to two memo IDs",
+    "partial payment retains remaining 6000 balance",
+    "output rows link back to original 1-based input row numbers",
+    "no payment, email, or ledger write occurs"
+  ],
+  "blockers": [
+    "Sample covers receivables versus income only, not two-sided general ledger or accounts payable",
+    "Historical script source license is unknown; independent adapter source license needs repository release policy review"
+  ],
+  "not_verified": [
+    "general ledger two-sided matching"
+  ],
+  "review_verification": {
+    "commands": [
+      {
+        "command": "python3 -I core/catalog/inspiration/v-match-ledgers/scripts/reconcile.py --materials core/catalog/inspiration/v-match-ledgers/examples/demo/materials --out core/catalog/inspiration/v-match-ledgers/evidence/local",
+        "exit_code": 0,
+        "observed": "invoice total 64800.00, income 29073.21, allocated 24700.00, unallocated income 4373.21; allocation and invoice conservation true; 4 matched, 1 partial, 1 pending_review, 2 unmatched"
+      },
+      {
+        "command": "core/.venv/bin/python -I -m pytest -q core/tests/test_inspiration_productivity_a_004.py core/tests/test_inspiration_productivity_b_286.py core/tests/test_inspiration_productivity_scope_auto_accounting.py core/tests/test_inspiration_productivity_v_match_ledgers.py",
+        "exit_code": 0,
+        "observed": "7 passed in final rerun; automated regression changes a 3600.00 transfer to 3500.00, reducing allocation by 3600.00 and producing a 100.00 pending review; an equal payer/date/amount candidate makes the transaction ambiguous with zero allocation"
+      }
+    ],
+    "source_license": "Fictional fixture provenance states public use is allowed. Package adapter is independent and does not copy source code; no SPDX license is assigned. Historical source license and all media redistribution rights remain unresolved.",
+    "familiar_run_id": null,
+    "status_remains": "blocked"
+  },
+  "catalog_v1_migration": {
+    "contract": "proto/CONTRACT.md 内容包schema冻结v1（2026-11-04读取）",
+    "source_records": [
+      "references/source-review.json",
+      "references/work-contract.json",
+      "evidence/acceptance.json"
+    ],
+    "previous_publish_state": "blocked",
+    "previous_skill_ref": "v-match-ledgers/SKILL.md",
+    "result_publish_state": "blocked",
+    "inspiration_run_id": null,
+    "inspiration_verified": false,
+    "media": null,
+    "fixture_selection": "existing_files_only",
+    "public_policy": "仅REA上游MIT源码文件标public:true；可对外的本地素材未明确公开下载范围，保守标public:false。",
+    "duration_policy": "estimated_seconds=0为未估计标记，不声称实测零耗时。",
+    "acceptance_result": "应收64800、收入29073.21、分配24700、未分配4373.21，两侧守恒；3170待审未强配。只验证本地应收/收入子集，Familiar 与源码发布许可未齐。",
+    "legacy_catalog_metadata": {
+      "prerequisites": [
+        {
+          "type": "material",
+          "required": true,
+          "description": "CSV invoices.csv, bank-2026.csv and matching terms",
+          "readiness": "虚构公开样本已复制并核来源"
+        },
+        {
+          "type": "runtime",
+          "required": true,
+          "description": "Python 3 standard library"
+        },
+        {
+          "type": "connection",
+          "required": true,
+          "description": "Familiar Agent运行需要模型provider及artifact服务"
+        },
+        {
+          "type": "device",
+          "required": true,
+          "description": "可访问文件的本地设备"
+        }
+      ],
+      "fixture": {
+        "prompt": "按来源账单号和唯一金额/付款方/日期证据核对账单登记与收入流水，不能强配歧义项。",
+        "files": [
+          "examples/demo/materials/invoices.csv",
+          "examples/demo/materials/bank-2026.csv",
+          "examples/demo/materials/terms.md"
+        ],
+        "expected": {
+          "invoice_total": "64800.00",
+          "bank_income": "29073.21",
+          "matched": "24700.00",
+          "pending_income": "3170.00",
+          "unmatched_income": "1203.21"
+        },
+        "source_license": "样本自制虚构且provenance声明可对外；源码许可另行记录于source-review.json"
+      },
+      "media": {
+        "status": "missing",
+        "run_id": null,
+        "blockers": [
+          "旧GIF为成品截图与预写邮件拼接",
+          "未录制本次执行"
+        ]
+      },
+      "blockers": [
+        "本地适配尚需对照检查期望总额",
+        "尚未走 Familiar Agent路径"
+      ]
+    },
+    "fixture_sha256": {
+      "examples/demo/materials/invoices.csv": "f34a7d87bfccae8c78b00ecfd952a53696e095f0a75b21e8b139c2d875b6e16d",
+      "examples/demo/materials/bank-2026.csv": "fc4a120b4882094601da9e8e01f6acfc298fd8d4460da50371c5ca45018dc240",
+      "examples/demo/materials/terms.md": "2db55e8b99a128d08157822c1e65845a9b05f51433999817e5f5b92879fc4318"
+    },
+    "validation": {
+      "frozen_core_catalog_validate": [],
+      "skills_validate": "included in frozen validator; passed",
+      "frozen_display_name_match": true,
+      "top_level_keys": [
+        "schema_version",
+        "entry",
+        "prerequisites",
+        "fixture",
+        "media",
+        "evidence"
+      ],
+      "checked_packages": 20
+    }
+  },
+  "familiar_demo_attempts": {
+    "date": "2024-11-04",
+    "attempts": 4,
+    "run_ids": [
+      "insrun_b9d4d3d5a755",
+      "insrun_d7fc1f6b31fe",
+      "insrun_f394d2a7f284",
+      "insrun_c905d199702e",
+      "insrun_99e464002673"
+    ],
+    "consistent_error": "LLMError: 所有模型/provider 均失败：RemoteProtocolError: Server disconnected without sending a response.",
+    "error_type": "upstream_model_provider_connectivity",
+    "local_validation": {
+      "command": "python3 ~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration/v-match-ledgers/scripts/accept.py --outputs ~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/catalog/inspiration/v-match-ledgers/evidence/local",
+      "exit_code": 0,
+      "result": "ALL CHECKS PASSED"
+    },
+    "conclusion": "Package configuration correct, accept.py validates successfully against existing outputs, but Familiar demo run blocked by upstream model provider error. Not a package defect.",
+    "status": "superseded_by_successful_rerun"
+  },
+  "familiar_demo_run": {
+    "command": "cd core && PW_MODULE=~/.npm/_npx/e41f203b7505f1fb/node_modules/playwright .venv/bin/python scripts/inspiration_demo_run.py v-match-ledgers --port 18963 --timeout 1500",
+    "exit_code": 0,
+    "run_id": "insrun_a99c048bba90",
+    "session_id": "ses_b1c1b6863a3d",
+    "model": "qwen3.8-flash-next-gyro-gyro-s",
+    "seconds": 139,
+    "status": "succeeded",
+    "prior_failure": "insrun_99e464002673: LLMError RemoteProtocolError provider disconnect; reran without package changes",
+    "artifacts": [
+      "reconciliation.json",
+      "matches.csv",
+      "reconciliation.xlsx",
+      "账簿流水对账结果.md"
+    ],
+    "acceptance_exit": 0,
+    "acceptance_output": "invoice_total 64800.00, bank_income 29073.21, allocated 24700.00, unallocated_income 4373.21; both conservation checks true; 4 matched, 1 partial (TEST-2026-005 9000.00, remaining 6000.00), 1 pending_review (difference 30.00, zero allocation), 2 unmatched; matches.csv 8 rows with required columns; ALL CHECKS PASSED",
+    "catalog_validate": "[]",
+    "media": {
+      "gif": "media/demo.gif",
+      "poster": "media/poster.png",
+      "source_video": "media/demo.mp4"
+    }
+  }
+}

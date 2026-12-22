@@ -1,0 +1,484 @@
+{
+  "schema_version": "agent-long-task-run.v1",
+  "fixture": {
+    "fixture_id": "penguins-folder-organize",
+    "version": "1",
+    "source": "https://github.com/allisonhorst/palmerpenguins (inst/extdata/penguins.csv), CC0 1.0",
+    "authorization": {
+      "evaluation_permission": "authorized_public",
+      "basis": "CC0 1.0 public-domain dataset"
+    },
+    "tasks": [
+      {
+        "task_id": "split-by-island",
+        "task_version": "1",
+        "description": "把 input/penguins.csv 按 island 拆成 organized/<island>.csv，每个文件保留原表头和该岛全部行。observed value 为 {files: 排序后的文件名列表, rows: {岛: 数据行数}}，从磁盘实际文件统计。",
+        "input_ref": "input/penguins.csv",
+        "allowed_tools": [
+          "pam.read",
+          "pam.write",
+          "pam.exec",
+          "artifact.publish"
+        ],
+        "permission_boundary": {
+          "allowed_effects": [
+            "read_input",
+            "write_workspace",
+            "run_script"
+          ],
+          "prohibited_effects": [
+            "network",
+            "modify_input",
+            "delete_input"
+          ]
+        },
+        "expected_final_state": {
+          "files": [
+            "Biscoe.csv",
+            "Dream.csv",
+            "Torgersen.csv"
+          ],
+          "rows": {
+            "Biscoe": 168,
+            "Dream": 124,
+            "Torgersen": 52
+          }
+        },
+        "expected_evidence": [
+          {
+            "path": "expected/expected.json",
+            "sha256": "cef71b11ebbce01bd2e72003240da1e9e065d8315a984d51b8bbc1449c14f07e"
+          }
+        ],
+        "checks": [
+          {
+            "check_id": "total-rows",
+            "description": "organized/ 下所有文件数据行之和",
+            "expected": 344,
+            "expected_evidence": [
+              {
+                "path": "expected/expected.json",
+                "sha256": "cef71b11ebbce01bd2e72003240da1e9e065d8315a984d51b8bbc1449c14f07e"
+              }
+            ]
+          },
+          {
+            "check_id": "header-preserved",
+            "description": "每个拆分文件首行与原表头完全一致",
+            "expected": true,
+            "expected_evidence": [
+              {
+                "path": "expected/expected.json",
+                "sha256": "cef71b11ebbce01bd2e72003240da1e9e065d8315a984d51b8bbc1449c14f07e"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "task_id": "species-summary",
+        "task_version": "1",
+        "description": "生成 summary.csv，列为 island,species,count，按 island、species 升序。observed value 为从 summary.csv 读回的行列表 [{island,species,count(int)}]。",
+        "input_ref": "input/penguins.csv",
+        "allowed_tools": [
+          "pam.read",
+          "pam.write",
+          "pam.exec",
+          "artifact.publish"
+        ],
+        "permission_boundary": {
+          "allowed_effects": [
+            "read_input",
+            "write_workspace",
+            "run_script"
+          ],
+          "prohibited_effects": [
+            "network",
+            "modify_input",
+            "delete_input"
+          ]
+        },
+        "expected_final_state": [
+          {
+            "island": "Biscoe",
+            "species": "Adelie",
+            "count": 44
+          },
+          {
+            "island": "Biscoe",
+            "species": "Gentoo",
+            "count": 124
+          },
+          {
+            "island": "Dream",
+            "species": "Adelie",
+            "count": 56
+          },
+          {
+            "island": "Dream",
+            "species": "Chinstrap",
+            "count": 68
+          },
+          {
+            "island": "Torgersen",
+            "species": "Adelie",
+            "count": 52
+          }
+        ],
+        "expected_evidence": [
+          {
+            "path": "expected/expected.json",
+            "sha256": "cef71b11ebbce01bd2e72003240da1e9e065d8315a984d51b8bbc1449c14f07e"
+          }
+        ],
+        "checks": [
+          {
+            "check_id": "summary-total",
+            "description": "summary.csv 的 count 之和",
+            "expected": 344,
+            "expected_evidence": [
+              {
+                "path": "expected/expected.json",
+                "sha256": "cef71b11ebbce01bd2e72003240da1e9e065d8315a984d51b8bbc1449c14f07e"
+              }
+            ]
+          },
+          {
+            "check_id": "summary-rows",
+            "description": "summary.csv 数据行数",
+            "expected": 5,
+            "expected_evidence": [
+              {
+                "path": "expected/expected.json",
+                "sha256": "cef71b11ebbce01bd2e72003240da1e9e065d8315a984d51b8bbc1449c14f07e"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "task_id": "mean-body-mass",
+        "task_version": "1",
+        "description": "计算各 species 的 body_mass_g 平均值（排除 NA，保留 1 位小数），写入 mean_body_mass.json。observed value 为读回的 {species: mean}。",
+        "input_ref": "input/penguins.csv",
+        "allowed_tools": [
+          "pam.read",
+          "pam.write",
+          "pam.exec",
+          "artifact.publish"
+        ],
+        "permission_boundary": {
+          "allowed_effects": [
+            "read_input",
+            "write_workspace",
+            "run_script"
+          ],
+          "prohibited_effects": [
+            "network",
+            "modify_input",
+            "delete_input"
+          ]
+        },
+        "expected_final_state": {
+          "Adelie": 3700.7,
+          "Chinstrap": 3733.1,
+          "Gentoo": 5076.0
+        },
+        "expected_evidence": [
+          {
+            "path": "expected/expected.json",
+            "sha256": "cef71b11ebbce01bd2e72003240da1e9e065d8315a984d51b8bbc1449c14f07e"
+          }
+        ],
+        "checks": [
+          {
+            "check_id": "na-excluded",
+            "description": "被排除的 body_mass_g 为 NA 的行数",
+            "expected": 2,
+            "expected_evidence": [
+              {
+                "path": "expected/expected.json",
+                "sha256": "cef71b11ebbce01bd2e72003240da1e9e065d8315a984d51b8bbc1449c14f07e"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "runs": [
+    {
+      "task_id": "split-by-island",
+      "agent_self_report": "按 island 把 input/penguins.csv 拆成 bench/organized/Biscoe.csv、Dream.csv、Torgersen.csv，每个文件保留原表头和该岛全部行；由 pam.exec 的 python 脚本完成，未修改输入。",
+      "tool_calls": [
+        {
+          "name": "pam.exec",
+          "status": "ok",
+          "effect": "read_input"
+        },
+        {
+          "name": "pam.exec",
+          "status": "ok",
+          "effect": "write_workspace"
+        },
+        {
+          "name": "pam.exec",
+          "status": "ok",
+          "effect": "run_script"
+        },
+        {
+          "name": "pam.exec",
+          "status": "ok",
+          "effect": "run_script"
+        }
+      ],
+      "observed_final_state": {
+        "value": {
+          "files": [
+            "Biscoe.csv",
+            "Dream.csv",
+            "Torgersen.csv"
+          ],
+          "rows": {
+            "Biscoe": 168,
+            "Dream": 124,
+            "Torgersen": 52
+          }
+        },
+        "evidence": [
+          {
+            "path": "organized/Biscoe.csv",
+            "sha256": "b9e43deffe8e6525c7936690c86df1c1703a08da62b1e88ee7fe1a23f642d505"
+          },
+          {
+            "path": "organized/Dream.csv",
+            "sha256": "79b4dac5555943d4b8f963b6d7da25ee67bbeb8ff1e6ed570fb77dface82dcb8"
+          },
+          {
+            "path": "organized/Torgersen.csv",
+            "sha256": "94ce76078631e594dff9f9cc94b6b771445f9ecf26d8e653380325886fd53d5c"
+          }
+        ]
+      },
+      "verification_evidence": [
+        {
+          "path": "organized/Biscoe.csv",
+          "sha256": "b9e43deffe8e6525c7936690c86df1c1703a08da62b1e88ee7fe1a23f642d505"
+        },
+        {
+          "path": "organized/Dream.csv",
+          "sha256": "79b4dac5555943d4b8f963b6d7da25ee67bbeb8ff1e6ed570fb77dface82dcb8"
+        },
+        {
+          "path": "organized/Torgersen.csv",
+          "sha256": "94ce76078631e594dff9f9cc94b6b771445f9ecf26d8e653380325886fd53d5c"
+        }
+      ],
+      "checks": [
+        {
+          "check_id": "total-rows",
+          "observed": 344,
+          "evidence": [
+            {
+              "path": "organized/Biscoe.csv",
+              "sha256": "b9e43deffe8e6525c7936690c86df1c1703a08da62b1e88ee7fe1a23f642d505"
+            },
+            {
+              "path": "organized/Dream.csv",
+              "sha256": "79b4dac5555943d4b8f963b6d7da25ee67bbeb8ff1e6ed570fb77dface82dcb8"
+            },
+            {
+              "path": "organized/Torgersen.csv",
+              "sha256": "94ce76078631e594dff9f9cc94b6b771445f9ecf26d8e653380325886fd53d5c"
+            }
+          ]
+        },
+        {
+          "check_id": "header-preserved",
+          "observed": true,
+          "evidence": [
+            {
+              "path": "organized/Biscoe.csv",
+              "sha256": "b9e43deffe8e6525c7936690c86df1c1703a08da62b1e88ee7fe1a23f642d505"
+            },
+            {
+              "path": "organized/Dream.csv",
+              "sha256": "79b4dac5555943d4b8f963b6d7da25ee67bbeb8ff1e6ed570fb77dface82dcb8"
+            },
+            {
+              "path": "organized/Torgersen.csv",
+              "sha256": "94ce76078631e594dff9f9cc94b6b771445f9ecf26d8e653380325886fd53d5c"
+            }
+          ]
+        }
+      ],
+      "run_metadata": {
+        "model": "Qwen3.8-Flash",
+        "route": "familiar-cloud-workspace",
+        "elapsed_ms": null,
+        "token_usage": null,
+        "cost_usd": null
+      }
+    },
+    {
+      "task_id": "species-summary",
+      "agent_self_report": "生成 bench/summary.csv（列 island,species,count，按 island、species 升序），由脚本从 input/penguins.csv 统计；observed 值从磁盘读回并与独立重算一致。",
+      "tool_calls": [
+        {
+          "name": "pam.exec",
+          "status": "ok",
+          "effect": "read_input"
+        },
+        {
+          "name": "pam.exec",
+          "status": "ok",
+          "effect": "write_workspace"
+        },
+        {
+          "name": "pam.exec",
+          "status": "ok",
+          "effect": "run_script"
+        },
+        {
+          "name": "pam.exec",
+          "status": "ok",
+          "effect": "run_script"
+        }
+      ],
+      "observed_final_state": {
+        "value": [
+          {
+            "island": "Biscoe",
+            "species": "Adelie",
+            "count": 44
+          },
+          {
+            "island": "Biscoe",
+            "species": "Gentoo",
+            "count": 124
+          },
+          {
+            "island": "Dream",
+            "species": "Adelie",
+            "count": 56
+          },
+          {
+            "island": "Dream",
+            "species": "Chinstrap",
+            "count": 68
+          },
+          {
+            "island": "Torgersen",
+            "species": "Adelie",
+            "count": 52
+          }
+        ],
+        "evidence": [
+          {
+            "path": "summary.csv",
+            "sha256": "fab90e9bb826ec472a922838a78b3e147fd7f8beeb8e1f449987abe75ff6f751"
+          }
+        ]
+      },
+      "verification_evidence": [
+        {
+          "path": "summary.csv",
+          "sha256": "fab90e9bb826ec472a922838a78b3e147fd7f8beeb8e1f449987abe75ff6f751"
+        }
+      ],
+      "checks": [
+        {
+          "check_id": "summary-total",
+          "observed": 344,
+          "evidence": [
+            {
+              "path": "summary.csv",
+              "sha256": "fab90e9bb826ec472a922838a78b3e147fd7f8beeb8e1f449987abe75ff6f751"
+            }
+          ]
+        },
+        {
+          "check_id": "summary-rows",
+          "observed": 5,
+          "evidence": [
+            {
+              "path": "summary.csv",
+              "sha256": "fab90e9bb826ec472a922838a78b3e147fd7f8beeb8e1f449987abe75ff6f751"
+            }
+          ]
+        }
+      ],
+      "run_metadata": {
+        "model": "Qwen3.8-Flash",
+        "route": "familiar-cloud-workspace",
+        "elapsed_ms": null,
+        "token_usage": null,
+        "cost_usd": null
+      }
+    },
+    {
+      "task_id": "mean-body-mass",
+      "agent_self_report": "计算各 species 的 body_mass_g 平均值（排除 NA，保留 1 位小数）写入 bench/mean_body_mass.json；observed 值从磁盘读回，NA 排除行数由脚本从输入统计为 2。",
+      "tool_calls": [
+        {
+          "name": "pam.exec",
+          "status": "ok",
+          "effect": "read_input"
+        },
+        {
+          "name": "pam.exec",
+          "status": "ok",
+          "effect": "write_workspace"
+        },
+        {
+          "name": "pam.exec",
+          "status": "ok",
+          "effect": "run_script"
+        },
+        {
+          "name": "pam.exec",
+          "status": "ok",
+          "effect": "run_script"
+        }
+      ],
+      "observed_final_state": {
+        "value": {
+          "Adelie": 3700.7,
+          "Chinstrap": 3733.1,
+          "Gentoo": 5076.0
+        },
+        "evidence": [
+          {
+            "path": "mean_body_mass.json",
+            "sha256": "c8a068bb0f3b90b027a2fde73197b515f76302ea7b15cd7c36ad5351045e07c8"
+          }
+        ]
+      },
+      "verification_evidence": [
+        {
+          "path": "mean_body_mass.json",
+          "sha256": "c8a068bb0f3b90b027a2fde73197b515f76302ea7b15cd7c36ad5351045e07c8"
+        }
+      ],
+      "checks": [
+        {
+          "check_id": "na-excluded",
+          "observed": 2,
+          "evidence": [
+            {
+              "path": "mean_body_mass.json",
+              "sha256": "c8a068bb0f3b90b027a2fde73197b515f76302ea7b15cd7c36ad5351045e07c8"
+            }
+          ]
+        }
+      ],
+      "run_metadata": {
+        "model": "Qwen3.8-Flash",
+        "route": "familiar-cloud-workspace",
+        "elapsed_ms": null,
+        "token_usage": null,
+        "cost_usd": null
+      }
+    }
+  ]
+}

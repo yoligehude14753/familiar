@@ -1,0 +1,8 @@
+{
+  "status": "blocked",
+  "run_id": null,
+  "blockers": [
+    "authorized quote file, explicit rule and --as-of are required; no public demo fixture is cleared"
+  ],
+  "sent": false
+}

@@ -1,0 +1,11 @@
+/* 技能分组沿用设置列表，长说明与开关分列。 */
+.skills-page section + section { margin-top: 32px; }
+.skills-page section > .t-section { margin: 0 0 12px; font: var(--type-group-title); color: var(--text-primary); }
+.skills-page.mem .set-group > .mem-row { align-items: center; min-height: 60px; padding: 16px; gap: 12px; }
+.skills-page .mem-text { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; gap: 4px; overflow-wrap: anywhere; }
+.skills-page .mem-text > .t-body { font: var(--type-list); }
+.skills-page .mem-row > .menu-wrap { flex: none; }
+@media (max-width: 760px), (pointer: coarse) {
+  .skills-page .mem-row :is(.icon-btn, .btn) { min-height: 44px; min-width: 44px; }
+  .skills-page.mem .set-group > .mem-row { padding: 12px; gap: 8px; }
+}

@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Memory page copy (pam-muse-ref/specs/memory-ui.md). -->
+<resources>
+    <string name="mem_title">Memory</string>
+    <string name="mem_search">Search memories</string>
+    <string name="mem_clear">Clear</string>
+    <string name="mem_no_match">No memories match</string>
+    <string name="mem_long_term">Long-term memory</string>
+    <string name="mem_long_empty">No long-term memories yet</string>
+    <string name="mem_persona">Personality and identity</string>
+    <string name="mem_soul">How I talk</string>
+    <string name="mem_careful">Access with care</string>
+    <string name="mem_identity">Identity</string>
+    <string name="mem_about">About you</string>
+    <string name="mem_updated_fmt">Updated %1$s</string>
+    <string name="mem_profile_empty">I don\'t know much about you yet. Tell me what to call you and what matters to you.</string>
+    <string name="mem_profile_empty_known_fmt">No profile yet. Saved memories: %1$d.</string>
+    <string name="mem_show_more">Show more</string>
+    <string name="mem_show_less">Show less</string>
+    <string name="mem_edit">Edit</string>
+    <!-- Identity page (memory-ui E22): read-only fields -->
+    <string name="id_name">Name</string>
+    <string name="id_creature">Creature</string>
+    <string name="id_vibe">Vibe</string>
+    <string name="id_emoji">Signature emoji</string>
+    <string name="id_tagline">Tagline</string>
+    <string name="id_description">Description</string>
+    <string name="id_unset">Not set yet</string>
+    <string name="id_avatar">Avatar</string>
+    <string name="id_avatar_default">Default look</string>
+    <string name="id_avatar_set">Set</string>
+    <string name="mem_ask">What do you remember about me?</string>
+    <string name="mem_ask_offline">Disconnected. Send it once it\'s back.</string>
+    <string name="mem_ask_busy">I\'m still replying. Send it in a moment.</string>
+    <string name="mem_delete_title">Delete this memory?</string>
+    <string name="mem_delete_body">I\'ll forget this and won\'t pick it up again. Your original words are still in the chat history; you can delete those messages there.</string>
+    <string name="mem_deleted">Deleted</string>
+    <string name="mem_delete_conflict">This memory just changed. Refreshed.</string>
+    <string name="mem_delete_failed">Couldn\'t delete. Try again later.</string>
+    <string name="mem_ph_user">For example: what to call you, your time zone, what matters to you</string>
+    <string name="mem_ph_memory">One thing worth remembering per line</string>
+    <string name="mem_save_failed">Couldn\'t save. Try again later.</string>
+    <string name="mem_secret_rejected">Memory doesn\'t keep passwords, verification codes, ID numbers or card numbers.</string>
+    <string name="mem_offline">Disconnected. You can edit once it\'s back.</string>
+    <string name="mem_changed">This just changed</string>
+    <string name="mem_load_latest">Load latest</string>
+    <string name="mem_leave_title">Discard changes?</string>
+    <string name="mem_leave_body">Your changes haven\'t been saved.</string>
+    <string name="mem_keep_editing">Keep editing</string>
+    <string name="mem_discard">Discard</string>
+    <string name="mem_conflict_body">I changed this while you were editing. Use the latest version, or overwrite it with yours?</string>
+    <string name="mem_use_latest">Use latest</string>
+    <string name="mem_overwrite">Overwrite with mine</string>
+    <!-- 最近的变化（人设改动一键撤销，companion §1.6） -->
+    <string name="pc_title">Recent personality adjustments</string>
+    <string name="pc_note">These are things I changed recently. Undo any that don\'t fit.</string>
+    <string name="pc_empty">No changes yet.</string>
+    <string name="pc_because_fmt">You said %1$s</string>
+    <string name="pc_undone">Undone</string>
+    <string name="pc_more">Show more</string>
+    <string name="pc_confirm_title">Undo this change?</string>
+    <string name="pc_confirm_body">I\'ll put it back the way it was.</string>
+    <string name="pc_failed">Couldn\'t undo. Try again later.</string>
+    <string name="mem_about_ai_meta">Written by me, not you</string>
+    <string name="mem_about_pending">Each day I\'ll write a short note about you from what I remember and recent chats. It isn\'t ready yet today. You can also tap Edit to write your own.</string>
+    <string name="mem_about_off">You turned off the daily About you summary. Turn it back on if you want me to write one each day.</string>
+    <string name="mem_about_reenable">Turn daily summary back on</string>
+    <string name="mem_about_clear">Clear my summary</string>
+    <string name="mem_about_clear_title">Clear my summary?</string>
+    <string name="mem_about_clear_body">This only clears the part I wrote; what you wrote stays. I won\'t fill it back in automatically, and you can turn it on again any time.</string>
+    <string name="mem_about_cleared">Cleared. I won\'t write it automatically any more.</string>
+    <string name="mem_about_enabled">Turned on</string>
+    <string name="mem_about_failed">Couldn\'t save. Try again later.</string>
+</resources>

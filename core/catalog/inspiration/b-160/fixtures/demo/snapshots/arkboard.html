@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>ArkBoard 方舟看板 — Pricing</title>
+<!-- 离线快照：2026-10-12 16:40 保存自 arkboard.example/zh/pricing（虚构产品，本页为 demo 素材） -->
+<style>
+  body{margin:0;font-family:-apple-system,"Helvetica Neue","PingFang SC",sans-serif;color:#e9e6e1;background:#1c1b22}
+  .snap{background:#fff7d6;border-bottom:1px solid #e8d48a;font-size:12px;padding:6px 24px;color:#6b5a12}
+  .top{padding:40px 24px 20px;text-align:center}
+  .top h1{margin:0;font-size:34px;color:#ff8a3d;letter-spacing:1px}
+  .grid{max-width:900px;margin:0 auto;display:grid;grid-template-columns:1fr 1fr;gap:18px;padding:0 24px}
+  .card{background:#27262f;border:1px solid #3a3944;border-radius:12px;padding:22px}
+  .card h2{margin:0 0 8px;color:#ff8a3d}
+  .big{font-size:30px;font-weight:700}
+  .muted{color:#a9a5b3;font-size:13px}
+  ul{padding-left:18px;line-height:1.8}
+  .sec{max-width:900px;margin:24px auto;padding:0 24px}
+  .faq dt{font-weight:600;margin-top:12px}
+  .faq dd{margin:4px 0 0;color:#c8c4cf;font-size:14px}
+  .quote{background:#27262f;border-radius:10px;padding:12px 16px;margin:8px 0;font-size:14px}
+  .quote small{display:block;color:#a9a5b3;margin-top:4px}
+</style>
+</head>
+<body>
+<div class="snap">离线快照 · 保存时间 2026-10-12 · 价格以官网实时页面为准</div>
+<div class="top">
+  <h1>ArkBoard</h1>
+  <p class="muted">One flat price for your whole squad. 整个小队一个价。</p>
+</div>
+
+<section id="pricing" class="grid">
+  <div class="card" id="plan-squad">
+    <h2>Squad 小队版</h2>
+    <div class="big">¥299 <span class="muted">/ 工作区 / 月</span></div>
+    <div class="muted">年付 ¥2,880 / 工作区 / 年（相当于每月 ¥240）</div>
+    <ul>
+      <li>最多 10 名成员，统一价格，不按人收费</li>
+      <li>Board 看板与 List 列表</li>
+      <li>Roadmap 路线图，支持任务依赖（Blocking / Blocked by）</li>
+      <li>不限次数的自动化规则</li>
+      <li>200 GB 文件存储</li>
+    </ul>
+  </div>
+  <div class="card" id="plan-enterprise">
+    <h2>Enterprise 企业版</h2>
+    <div class="big">联系销售</div>
+    <div class="muted">按需报价</div>
+    <ul>
+      <li>包含小队版全部功能，成员数不限</li>
+      <li>外部访客（只读）</li>
+      <li>SSO 单点登录与审计日志</li>
+      <li>专属客户成功经理</li>
+    </ul>
+  </div>
+</section>
+
+<section id="faq" class="sec">
+  <h2>常见问题</h2>
+  <dl class="faq">
+    <dt>可以邀请客户只读查看项目吗？</dt>
+    <dd id="faq-guest">外部访客（只读）仅在企业版提供。小队版的所有成员都需要占用成员名额，并拥有编辑权限。</dd>
+    <dt>价格含税吗？</dt>
+    <dd id="faq-tax">中国大陆地区标价已含增值税。</dd>
+    <dt>支持哪些语言？</dt>
+    <dd id="faq-lang">界面目前提供 English 和日本語，中文界面在规划中，暂无上线时间。</dd>
+    <dt>有手机 App 吗？</dt>
+    <dd id="faq-mobile">有，iOS 与 Android 均可下载。</dd>
+    <dt>有工时记录吗？</dt>
+    <dd id="faq-time">暂未提供内置工时记录，可通过第三方集成实现。</dd>
+    <dt>任务能加评论和附件吗？</dt>
+    <dd id="faq-comments">可以，所有方案都支持评论、@提及和附件。</dd>
+  </dl>
+</section>
+
+<section id="reviews" class="sec">
+  <h2>Customer voices</h2>
+  <p class="muted">摘自第三方点评站「软件点评社」。</p>
+  <div class="quote" id="review-1">一口价最多 10 个人，团队扩张时不用每次重新算钱。<small>某跨境电商团队 · 4.5 星 · 2026-09</small></div>
+  <div class="quote" id="review-2">Roadmap 的依赖视图是我用过最顺手的，关键路径一眼能看出来。<small>某硬件创业公司 · 5 星 · 2026-08</small></div>
+  <div class="quote" id="review-3">没有中文界面，团队里两位同事一直用不习惯。<small>某建筑设计事务所 · 3 星 · 2026-09</small></div>
+  <div class="quote" id="review-4">想给甲方只读账号，问了销售两周还没拿到企业版报价。<small>某广告创意工作室 · 2 星 · 2026-10</small></div>
+</section>
+</body>
+</html>

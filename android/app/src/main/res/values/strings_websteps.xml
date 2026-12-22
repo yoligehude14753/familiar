@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 联网步骤（冒烟 M6）：活动行后面的搜索词、回复下面的步骤清单；与 web components/WebSteps.tsx 同文案 -->
+<resources>
+    <string name="ws_query_fmt">“%1$s”</string>
+    <string name="ws_searches_fmt">搜索 %1$d 次</string>
+    <string name="ws_opened_fmt">看了 %1$d 个网页</string>
+    <string name="ws_failed_fmt">%1$d 个没打开</string>
+    <string name="ws_sep">，</string>
+    <string name="ws_search">搜索</string>
+    <string name="ws_open">打开</string>
+    <string name="ws_not_opened">没打开</string>
+    <string name="ws_page">网页</string>
+    <string name="ws_denied">没获批</string>
+    <string name="ws_error">出错了</string>
+    <string name="ws_sources_fmt">找到 %1$d 个来源</string>
+    <string name="ws_no_sources">没有来源</string>
+    <string name="ws_more_fmt">还有 %1$d 个</string>
+</resources>

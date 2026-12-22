@@ -1,0 +1,64 @@
+/* 灵感目录与显示范围共用一个搜索框。图标、文字、清空操作各占独立的槽。 */
+.insp-browser { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
+.insp-search { display: flex; align-items: center; gap: 10px; padding: 0 14px; min-width: 0; min-height: 44px; cursor: text; background: var(--fill-primary); color: var(--text-secondary); border: 1px solid var(--fill-divider); border-radius: var(--r-12); transition: border-color var(--dur-fast) ease-out, box-shadow var(--dur-fast) ease-out; }
+.insp-search:focus-within { border-color: var(--focus-ring); box-shadow: 0 0 0 2px var(--accent-border); }
+.insp-search > svg { display: block; flex: 0 0 20px; width: 20px; height: 20px; pointer-events: none; }
+.insp-search input[type="search"] { appearance: none; flex: 1; min-width: 0; width: 0; min-height: 42px; padding: 10px 0; border: 0; border-radius: 0; outline: none; box-shadow: none; background: transparent; color: var(--text-primary); font: var(--type-body); line-height: 22px; }
+.insp-search input::-webkit-search-cancel-button { appearance: none; }
+.insp-search .insp-clear { flex: 0 0 44px; width: 44px; height: 44px; margin: -1px -12px -1px 0; }
+.admin-insp-bar > .insp-search { flex: 1 1 240px; }
+.admin-insp-bar:has(.insp-search) { margin-bottom: 16px; }
+.insp-visibility .grow { min-width: 0; overflow-wrap: anywhere; }
+.insp-section { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.insp-section + .insp-section { margin-top: 8px; }
+.insp-section-title { margin: 0; font: var(--type-group-title); color: var(--text-primary); overflow-wrap: anywhere; }
+.insp-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 16px; }
+@media (max-width: 760px) {
+  .insp-search input[type="search"] { font-size: 16px; }
+  .admin-insp-bar > .insp-search { flex-basis: 100%; }
+  .admin-insp-bar .sna-desc { flex: 1 0 100%; }
+  .admin-insp-bar .btn { flex: 1; min-height: 44px; }
+}
+
+/* 公开预览的详情弹层标题栏（照 Today）：左上圆形关闭、标题居中；DOM 顺序是 标题 / 关闭，用 grid 摆位 */
+.dialog.insp-detail-dialog > .dialog-head { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: center; gap: 8px; }
+.dialog.insp-detail-dialog > .dialog-head h2 { grid-column: 2; grid-row: 1; margin: 0; font: var(--type-group-title); text-align: center; overflow-wrap: anywhere; }
+.dialog.insp-detail-dialog > .dialog-head > .icon-btn { grid-row: 1; grid-column: 1; width: 44px; height: 44px; background: var(--fill-elevated); color: var(--text-primary); }
+@media (hover: hover) { .dialog.insp-detail-dialog > .dialog-head > .icon-btn:hover { background: var(--fill-tertiary); } }
+
+.insp-detail-page { display: flex; flex-direction: column; min-height: 100%; }
+.insp-detail-body { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+
+/* 详情（照 showcase 详情 + Today 顶栏）：GIF 大图在上，图标 + 名称 + 分类，说明，只有「直接用」「看演示」 */
+.dialog.insp-detail-dialog { width: min(640px, 100%); padding-top: 0; }
+.dialog.insp-detail-dialog > .dialog-head { top: 0; margin: 0 -24px 8px; padding: 16px 20px 12px; }
+.dialog.insp-detail-dialog > .dialog-head::after { content: ''; grid-column: 3; }
+.insp-detail { display: flex; flex-direction: column; gap: 16px; }
+.insp-detail-media { position: relative; margin: 0; }
+.insp-detail-media img, .insp-detail-media video { display: block; width: 100%; aspect-ratio: 16 / 10; object-fit: contain; border-radius: var(--r-12); background: var(--fill-secondary); }
+.insp-detail-media figcaption { position: absolute; top: 8px; left: 8px; background: var(--fill-primary); box-shadow: var(--card-shadow); }
+.insp-detail-head { display: flex; align-items: start; gap: 12px; min-width: 0; }
+.insp-detail-head > div { min-width: 0; }
+.insp-detail-meta { margin-top: 4px; color: var(--text-secondary); }
+.page-anim .insp-detail-page .cn-head h1 { white-space: normal; overflow-wrap: anywhere; }
+.insp-detail-desc { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.insp-detail-need { margin: -8px 0 0; color: var(--text-secondary); }
+.insp-detail-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.insp-detail-actions .btn { min-height: 40px; padding: 0 20px; }
+.insp-detail-runs { display: flex; flex-direction: column; gap: 4px; margin-top: 12px; }
+@media (max-width: 760px) {
+  .overlay.insp-detail-dialog { place-items: end stretch; padding: 0; }
+  .dialog.insp-detail-dialog { width: 100%; max-height: 92dvh; padding: 0 16px calc(24px + env(safe-area-inset-bottom)); border-radius: var(--r-24) var(--r-24) 0 0; }
+  .dialog.insp-detail-dialog > .dialog-head { margin: 0 -16px 8px; padding: 20px 12px 12px; }
+  @supports (corner-shape: squircle) { .dialog.insp-detail-dialog { corner-shape: round; } }
+  .insp-detail-actions .btn { flex: 1 1 auto; min-height: 44px; }
+  .insp-detail-runs .link-btn { min-height: 44px; }
+}
+
+/* 公开预览（未登录整页） */
+.inspiration-public { height: 100dvh; overflow: auto; background: var(--bg-primary); }
+.inspiration-public-brand { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 16px 24px; border-bottom: 1px solid var(--fill-divider); }
+.inspiration-public-body { max-width: calc(var(--content-max) + 2 * var(--ui-gutter)); margin: 0 auto; padding: var(--ui-page-top) var(--ui-gutter) calc(80px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 16px; }
+.inspiration-public-body > h1 { margin: 0; }
+.inspiration-selection { display: flex; gap: 8px; align-items: center; padding: 8px 16px; background: var(--accent-bg); border-radius: 12px; }
+@media (max-width: 760px) { .inspiration-public-brand { padding: 12px var(--ui-gutter); } }

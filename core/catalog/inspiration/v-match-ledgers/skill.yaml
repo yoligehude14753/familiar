@@ -1,0 +1,5 @@
+name: ledger_transaction_reconciler
+title: 账簿流水对账员
+description: 按账单号、金额、付款方和日期逐笔匹配账簿与交易，仅将唯一证据匹配并保留原行依据。
+category: Finance
+include_in_prompt: false

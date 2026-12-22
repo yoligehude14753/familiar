@@ -1,0 +1,23 @@
+{
+  "schema": "scene-local-013.demo-manifest.v1",
+  "status": "blocked",
+  "fixture": null,
+  "fixture_status": "missing_and_not_authorized_to_synthesize",
+  "candidate_task_set": {
+    "multi_turn_tasks": 3,
+    "permission_denial_tasks": 1,
+    "status": "candidate_only_not_materialized"
+  },
+  "missing": [
+    "Specific permitted task inputs and source/redistribution decision",
+    "Independent expected final state and check criteria for each task",
+    "Allowed-tool and permission-boundary definitions per task",
+    "Repeatable Agent execution entry and actual tool traces",
+    "Run metadata and independently replayable verification evidence"
+  ],
+  "familiar_run_id": null,
+  "publish_state": "blocked",
+  "gif": null,
+  "gif_status": "missing_no_real_familiar_run",
+  "reason": "This manifest records readiness only. It is not a fixture, run result, or demo."
+}

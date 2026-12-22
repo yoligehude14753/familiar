@@ -1,0 +1,5 @@
+name: explainer_route_comparison
+title: 讲解视频路线对比台
+description: Recheck bound explainer video routes from local evidence and report factual, timeline, provenance, timing and review gaps without ranking.
+category: Work and knowledge
+include_in_prompt: false

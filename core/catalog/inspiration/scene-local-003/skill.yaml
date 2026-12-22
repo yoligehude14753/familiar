@@ -1,0 +1,4 @@
+name: long_session_memory_evaluator
+title: 长会话记忆评测台
+description: 按查询时点的最新有效事件评测长会话记忆，核验撤回、未知回答和独立证据，输出得分与遗漏样例。
+category: Work and knowledge

@@ -1,0 +1,80 @@
+{
+  "name": "familiar-windows",
+  "productName": "Familiar",
+  "version": "1.0.0",
+  "description": "Familiar Windows 客户端（Electron 壳，加载 Core 托管的网页）",
+  "homepage": "https://familiar.yoliyoli.uk",
+  "main": "dist/boot.js",
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsc -w & electron .",
+    "dist": "node scripts/build_win.mjs",
+    "dist:linux": "node scripts/build_linux.mjs",
+    "dist:dir": "npm run build && npm run package:core && electron-builder --win --dir",
+    "test": "tsc && node --env-file=test/dev.env --test \"test/*.test.mjs\"",
+    "smoke": "tsc && electron test/smoke/main.cjs",
+    "package:core": "node scripts/package_core.mjs",
+    "icons": "uv run --no-project --with pillow python scripts/make_icons.py"
+  },
+  "author": "Familiar",
+  "license": "GPL-3.0-or-later",
+  "devDependencies": {
+    "@types/node": "^24.19.2",
+    "electron": "^43.8.6",
+    "electron-builder": "^25.0.0",
+    "typescript": "^5.0.0"
+  },
+  "build": {
+    "appId": "com.yoliyoli.familiar",
+    "productName": "Familiar",
+    "directories": {
+      "output": "release"
+    },
+    "afterPack": "./scripts/after-pack.mjs",
+    "files": [
+      "dist/**/*",
+      "resources/icon.ico",
+      "resources/icon.png",
+      "resources/tray.png",
+      "resources/tray@2x.png",
+      "resources/build-info.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "resources/icon.ico"
+    },
+    "extraResources": [
+      {
+        "from": "resources/Core",
+        "to": "Core"
+      }
+    ],
+    "copyright": "Familiar",
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "guid": "dc5d7196-f2ac-551f-bc6f-40d72c4e3154",
+      "include": "build/installer.nsh",
+      "shortcutName": "Familiar",
+      "uninstallDisplayName": "Familiar",
+      "artifactName": "Familiar-Setup.exe"
+    },
+    "publish": null,
+    "protocols": [
+      {
+        "name": "Familiar",
+        "schemes": [
+          "familiar"
+        ]
+      }
+    ]
+  }
+}

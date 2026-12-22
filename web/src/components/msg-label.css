@@ -1,0 +1,37 @@
+/* 聊天消息上方的分类、标题和状态。由 MsgLabel 引入，使用全局文字和颜色变量。 */
+.msg-label .msg-label-cat {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font: var(--type-caption);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.msg-label-cat .ico { color: var(--text-link); }
+.msg-label .msg-label-title { font: var(--type-list); }
+.msg-label .msg-label-up { font: var(--type-caption); }
+.msg-label .msg-label-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: var(--type-caption);
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+.msg-label-status::before {
+  content: '';
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.msg-label-status.warn::before { color: var(--text-warning); }
+.msg-label-status.accent::before { color: var(--text-link); }
+.msg-label .msg-label-status.bad { color: var(--text-destructive); }
+.msg-label > .msg-label-from { font: var(--type-caption); color: var(--text-secondary); }
+@media (pointer: coarse), (max-width: 760px) {
+  .msg-label button.msg-label-up, .msg-label button.msg-label-main, button.msg-label {
+    min-height: 44px;
+  }
+  .msg .msg-label-row:not(.chain) { flex-wrap: wrap; row-gap: 2px; }
+}

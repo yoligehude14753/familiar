@@ -1,0 +1,14 @@
+{
+  "id": "scene-local-028",
+  "public_assets": [],
+  "copied_private_materials": false,
+  "gif": {"status": "missing", "path": null, "run_id": null},
+  "records": [
+    {"source": "~/Desktop/K3视频", "type": "four final MP4 files", "permission": "private", "usage": "method_reference", "redistribution_license": null, "public_state": "blocked", "transformations": "path references only, no copies"},
+    {"source": "~/Documents/video/output/k3_model_comparison_20260717/glm52/content", "type": "facts_and_boundaries.md, storyboard.json, narration.md, captions.srt", "permission": "private", "usage": "method_reference", "redistribution_license": null, "public_state": "blocked", "transformations": "hash-bound external references only"},
+    {"source": "~/Documents/video/output/k3_model_comparison_20260717/v4flash/content", "type": "facts_and_boundaries.md, storyboard.json, narration.md, captions.srt", "permission": "private", "usage": "method_reference", "redistribution_license": null, "public_state": "blocked", "transformations": "hash-bound external references only"}
+  ],
+  "per_file_hashes": "verification/history-input.json evidence entries, local-only evidence locators",
+  "unresolved_rights": ["source code", "article and static diagrams", "system fonts", "TTS voices", "final videos", "continuous recording and derived GIF"],
+  "license_boundary": "Public visibility or another project's LICENSE does not grant redistribution. Original synthetic background music claims do not cover other materials."
+}

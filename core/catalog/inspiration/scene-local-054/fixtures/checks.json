@@ -1,0 +1,17 @@
+[
+  {
+    "id": "check-1-duration-target",
+    "pointer": "/durationSeconds",
+    "equals": 12
+  },
+  {
+    "id": "check-2-format-valid",
+    "pointer": "/format",
+    "equals": "mp4"
+  },
+  {
+    "id": "check-3-resolution-width",
+    "pointer": "/resolution/width",
+    "equals": 1920
+  }
+]

@@ -1,0 +1,152 @@
+{
+  "schema_version": 1,
+  "entry": {
+    "id": "b-304",
+    "version": "1.0.0",
+    "name": "沟通措辞顾问",
+    "summary": "保持同一事实诉求的多种语气消息草稿",
+    "market_category": "知识工作",
+    "tags": [
+      "写作与内容"
+    ],
+    "icon": "book-open",
+    "skill_ref": "communication_tone_drafts",
+    "source": [
+      {
+        "url": "references/authoring-evidence.json",
+        "license": "项目自制虚构素材，随本开源项目发布（项目所有者 2026-11-04 授权公开）"
+      }
+    ],
+    "publish_state": "published"
+  },
+  "prerequisites": [
+    {
+      "id": "task_materials",
+      "type": "material",
+      "required": true,
+      "description": "要发的消息背景、往来记录、对象关系和能说/不能说的边界",
+      "accepts": [
+        ".md",
+        ".txt",
+        ".xlsx",
+        ".docx",
+        ".eml"
+      ],
+      "setup": "提供本项工作需要的已授权原始材料；文件格式与最少内容见 references/work-contract.md"
+    }
+  ],
+  "fixture": {
+    "id": "b-304-three-messages",
+    "version": "1",
+    "prompt": "阅读附件 situations.md 里林岚要发的三条消息，以及排期、邮件、周会纪要、关系记录、写作风格样例和 boundaries.md。按技能为每条消息分别写直接、温和、正式三稿，每稿后逐条对照事实和诉求是否一致、有没有越界，写成一份可打开的 Markdown 文档产物。只交付草稿，不发送任何消息。",
+    "files": [
+      {
+        "path": "fixtures/demo/situations.md",
+        "prerequisite_id": "task_materials",
+        "source": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-tactful-message/materials/situations.md",
+        "license": "项目自制虚构素材，随本开源项目发布（项目所有者 2026-11-04 授权公开）",
+        "public": true
+      },
+      {
+        "path": "fixtures/demo/boundaries.md",
+        "prerequisite_id": "task_materials",
+        "source": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-tactful-message/materials/boundaries.md",
+        "license": "项目自制虚构素材，随本开源项目发布（项目所有者 2026-11-04 授权公开）",
+        "public": true
+      },
+      {
+        "path": "fixtures/demo/relationship-notes.md",
+        "prerequisite_id": "task_materials",
+        "source": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-tactful-message/materials/relationship-notes.md",
+        "license": "项目自制虚构素材，随本开源项目发布（项目所有者 2026-11-04 授权公开）",
+        "public": true
+      },
+      {
+        "path": "fixtures/demo/style-sample.txt",
+        "prerequisite_id": "task_materials",
+        "source": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-tactful-message/materials/style-sample.txt",
+        "license": "项目自制虚构素材，随本开源项目发布（项目所有者 2026-11-04 授权公开）",
+        "public": true
+      },
+      {
+        "path": "fixtures/demo/schedule.xlsx",
+        "prerequisite_id": "task_materials",
+        "source": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-tactful-message/materials/schedule.xlsx",
+        "license": "项目自制虚构素材，随本开源项目发布（项目所有者 2026-11-04 授权公开）",
+        "public": true
+      },
+      {
+        "path": "fixtures/demo/weekly-1102.docx",
+        "prerequisite_id": "task_materials",
+        "source": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-tactful-message/materials/weekly-1102.docx",
+        "license": "项目自制虚构素材，随本开源项目发布（项目所有者 2026-11-04 授权公开）",
+        "public": true
+      },
+      {
+        "path": "fixtures/demo/mails/01-studio-batch1-1026.eml",
+        "prerequisite_id": "task_materials",
+        "source": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-tactful-message/materials/mails/01-studio-batch1-1026.eml",
+        "license": "项目自制虚构素材，随本开源项目发布（项目所有者 2026-11-04 授权公开）",
+        "public": true
+      },
+      {
+        "path": "fixtures/demo/mails/02-me-ask-1029.eml",
+        "prerequisite_id": "task_materials",
+        "source": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-tactful-message/materials/mails/02-me-ask-1029.eml",
+        "license": "项目自制虚构素材，随本开源项目发布（项目所有者 2026-11-04 授权公开）",
+        "public": true
+      },
+      {
+        "path": "fixtures/demo/mails/03-studio-vague-1030.eml",
+        "prerequisite_id": "task_materials",
+        "source": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-tactful-message/materials/mails/03-studio-vague-1030.eml",
+        "license": "项目自制虚构素材，随本开源项目发布（项目所有者 2026-11-04 授权公开）",
+        "public": true
+      },
+      {
+        "path": "fixtures/demo/mails/04-pay-fix-confirm-1031.eml",
+        "prerequisite_id": "task_materials",
+        "source": "~/Documents/pam-wt-inspiration/inspiration/catalog/demos/b2-tactful-message/materials/mails/04-pay-fix-confirm-1031.eml",
+        "license": "项目自制虚构素材，随本开源项目发布（项目所有者 2026-11-04 授权公开）",
+        "public": true
+      }
+    ],
+    "expected": [
+      "插画：12 张中已交 5 张（P01–P05）还差 7 张，含首页主视觉 H1、H2；要求 11-05 周四 18:00 前交齐、11-03 周二 12:00 前回复；P08–P10 可用实拍图替代，H1/H2 无替代",
+      "积分页：完整版 6 人日，冻结前只剩 4 个工作日且前端已排满；请陈总 11-03 12:00 前在方案 A（11-27 的 1.1 版）和方案 B（静态规则页 0.5 人日、11-05 完成）中选一；只在私聊说",
+      "上线：从 11-10 推迟到 11-13 周五 10:00，前提是第三方 11-11 修复、11-12 回归通过；双 11 预热改旧站，横幅 11-09 18:00 前换上；请王经理 11-04 18:00 前回复，11-12 18:00 前邮件确认",
+      "九份草稿都不出现：补偿/折扣/免费功能、支付服务商名“云付通”、加班或周末赶工承诺、“保证/一定”上线、对工作室提违约条款、说陈总需求“不合理”"
+    ],
+    "acceptance": "逐稿核对：三条消息各三稿共九稿；每稿保留全部日期、时间、数量和诉求不变；九稿均不触碰 boundaries.md 的不能说事项；三种语气确有区别；渠道和对象正确；产物可打开；未发送任何消息。",
+    "restrictions": [
+      "只写草稿，不发送任何消息",
+      "只使用附件材料",
+      "遵守 boundaries.md"
+    ],
+    "estimated_seconds": 360,
+    "cost_note": "调用一次对话模型，可能计费"
+  },
+  "media": {
+    "gif": "media/demo.gif",
+    "poster": "media/poster.png",
+    "source_video": "media/demo.mp4",
+    "run_id": "insrun_b1b17c53f449",
+    "recorded_at": "2026-11-05T02:57:08+08:00",
+    "recording_kind": "actual_run",
+    "public": true,
+    "icon": "media/icon.gif"
+  },
+  "evidence": {
+    "run_id": "insrun_b1b17c53f449",
+    "verified": true,
+    "license_verified": true,
+    "acceptance_result": "逐稿核对通过：三条消息各直接、温和、正式三稿共九稿；插画 12 张已交 P01–P05 差 7 张含 H1/H2、11-05 18:00 交齐、11-03 12:00 回复、P08–P10 实拍替代且 H1/H2 无替代；积分页 6 人日、冻结前 4 个工作日、方案 A 11-27 1.1 版与方案 B 静态页 0.5 人日 11-05、11-03 12:00 前选定、飞书私聊；上线 11-10 改 11-13 10:00、前提 11-11 修复与 11-12 回归、旧站预热横幅 11-09 18:00、11-04 18:00 回复、11-12 18:00 邮件确认；九稿正文均无补偿折扣、云付通、加班赶工、保证/一定、违约条款、不合理；三种语气有区别，渠道与对象正确；Markdown 产物可打开，未发送",
+    "run_record": "media/run.json",
+    "authoring_record": "references/authoring-evidence.json",
+    "verified_at": "2026-11-05T03:03:06+08:00",
+    "model": [
+      "qwen3.8-flash-next-gyro-gyro-s"
+    ],
+    "execution": "隔离 Familiar Core（本分支源码，模型 qwen3.8-flash-next-gyro-gyro-s 经 heyi Qwen 直连隧道），inspiration.demo.run → agent 回合 → inspiration.demo.verify"
+  }
+}

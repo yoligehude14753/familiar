@@ -1,0 +1,67 @@
+{
+  "schema": "ami-reference-transcripts.v1",
+  "source": "AMI Meeting Corpus, meeting EN2002a, individual headset mic (ihm) test split, via https://huggingface.co/datasets/edinburghcstr/ami",
+  "license": "CC BY 4.0",
+  "segments": [
+    {
+      "id": "AMI_EN2002a_H02_FEO072_0064139_0064653",
+      "audio_file": "AMI_EN2002a_H02_FEO072_0064139_0064653.wav",
+      "meeting_id": "EN2002a",
+      "speaker_id": "FEO072",
+      "begin_time": 641.39,
+      "end_time": 646.53,
+      "text": "YOU OPEN THE WINDOW YOU READ THROUGH IT YOU MIGHT CLICK ON YOU KNOW CLOSE IT AGAIN STRAIGHT AWAY",
+      "source": "edinburghcstr/ami ihm test row 28"
+    },
+    {
+      "id": "AMI_EN2002a_H01_FEO070_0069723_0070329",
+      "audio_file": "AMI_EN2002a_H01_FEO070_0069723_0070329.wav",
+      "meeting_id": "EN2002a",
+      "speaker_id": "FEO070",
+      "begin_time": 697.23,
+      "end_time": 703.29,
+      "text": "YEAH UH CHANGE THE CONTENTS OF THE SAME WINDOW LIKE FROM TRANSCRIPTION TO SUMMARY",
+      "source": "edinburghcstr/ami ihm test row 52"
+    },
+    {
+      "id": "AMI_EN2002a_H00_MEE073_0077098_0077878",
+      "audio_file": "AMI_EN2002a_H00_MEE073_0077098_0077878.wav",
+      "meeting_id": "EN2002a",
+      "speaker_id": "MEE073",
+      "begin_time": 770.98,
+      "end_time": 778.78,
+      "text": "HAVE ALL THESE SORT OF USING THE SAME WINDOW AND SO WE CAN PUT A LOT OF AND PROBABLY MUTUALLY UM WHATE DISTINCT YEAH",
+      "source": "edinburghcstr/ami ihm test row 94"
+    },
+    {
+      "id": "AMI_EN2002a_H00_MEE073_0089197_0089641",
+      "audio_file": "AMI_EN2002a_H00_MEE073_0089197_0089641.wav",
+      "meeting_id": "EN2002a",
+      "speaker_id": "MEE073",
+      "begin_time": 891.97,
+      "end_time": 896.41,
+      "text": "ACTUALLY IS THE CODE ACCESSIBLE LIKE THE THE GUI STUFF THAT YOU'VE DONE YEAH",
+      "source": "edinburghcstr/ami ihm test row 41"
+    },
+    {
+      "id": "AMI_EN2002a_H03_MEE071_0143627_0144045",
+      "audio_file": "AMI_EN2002a_H03_MEE071_0143627_0144045.wav",
+      "meeting_id": "EN2002a",
+      "speaker_id": "MEE071",
+      "begin_time": 1436.27,
+      "end_time": 1440.45,
+      "text": "COMMEN COMMENTING IT OUT ONE BIT AT A TIME AND RUNNING IT DOES IT WORK YEAH",
+      "source": "edinburghcstr/ami ihm test row 75"
+    },
+    {
+      "id": "AMI_EN2002a_H02_FEO072_0178441_0178929",
+      "audio_file": "AMI_EN2002a_H02_FEO072_0178441_0178929.wav",
+      "meeting_id": "EN2002a",
+      "speaker_id": "FEO072",
+      "begin_time": 1784.41,
+      "end_time": 1789.29,
+      "text": "AND THEN THEN WE COULD DISCUSS IT NEXT MEETING WHICH OPTIONS WE REALLY WANNA INCLUDE",
+      "source": "edinburghcstr/ami ihm test row 182"
+    }
+  ]
+}

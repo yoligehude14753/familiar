@@ -1,0 +1,11 @@
+{
+  "id": "a-225",
+  "source_assets": "../catalog.json#/fixture/inputs",
+  "license_evidence": "../references/sources.md",
+  "copied_assets": [],
+  "public_approved_assets": [],
+  "transformations": [],
+  "private_or_internal_exclusions": ["workbuddy-business-report.html", "b2-weekly-review preview", "工程师.mp4", "historical report outputs"],
+  "public_state": "blocked",
+  "reason": "Source workbook is declared self-made and public. Unknown-license HTML and mismatched media excluded; no current-version output or reviewed recording included."
+}

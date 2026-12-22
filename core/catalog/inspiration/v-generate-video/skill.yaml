@@ -1,0 +1,5 @@
+name: inspiration_v_generate_video
+title: "AI视频镜头工坊"
+description: "按现有首帧 I2VA 流程准备镜头请求，等待获准的生成运行时并核验真实结果。"
+category: Media
+include_in_prompt: false

@@ -1,0 +1,8 @@
+{
+  "package": {"status": "validated", "validator": "pam.inspiration_catalog.Catalog.validate"},
+  "source_data": {"status": "upstream_rtl", "rtl": "PicoRV32 ef203c2b picorv32.v (ISC)", "testbench": "testbench_ez.v (public domain)"},
+  "execution": {"status": "local_scripts_verified", "scripts": ["scripts/extract_fsm.py", "scripts/render_microarch.py", "scripts/accept.py"],
+                "fault_injection": ["fsm.json 加一条 RTL 里没有的 exec->stmem：两项 FAIL"]},
+  "familiar_run": {"status": "see catalog.json evidence.run_id and evidence/demo-run/receipt.json"},
+  "not_verified": ["乘除法、压缩指令、中断与 trap 路径", "综合后结构、时序与面积"]
+}

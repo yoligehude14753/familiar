@@ -1,0 +1,172 @@
+{
+ "schema_version": 1,
+ "entry": {
+  "id": "b-036",
+  "version": "1.0.0",
+  "name": "产品宣传片工作室",
+  "summary": "以产品事实、已授权素材和可追溯镜头设计完成宣传片制作",
+  "market_category": "多模态",
+  "tags": [
+   "产品视频",
+   "HyperFrames",
+   "剪辑"
+  ],
+  "icon": "video",
+  "skill_ref": "inspiration_b_036",
+  "source": [
+   {
+    "url": "https://github.com/heygen-com/hyperframes",
+    "license": "Apache-2.0 (hyperframes 0.9.10 CLI, called via npx)"
+   },
+   {
+    "url": "scripts/build_project.py",
+    "license": "用户授权内部与公开demo使用 (2026-11-04); 本包自写的 brief 到 HyperFrames 工程转换器"
+   },
+   {
+    "url": "fixtures/fonts/OFL-NotoSansCJK.txt",
+    "license": "SIL Open Font License 1.1"
+   }
+  ],
+  "publish_state": "published"
+ },
+ "prerequisites": [
+  {
+   "id": "brief",
+   "type": "material",
+   "required": true,
+   "description": "产品事实、受众、卖点、时长、画幅与逐镜头引用",
+   "accepts": [
+    ".md",
+    ".txt",
+    ".json"
+   ],
+   "setup": "提供已核实的产品资料和本次创作要求"
+  },
+  {
+   "id": "authorized_media",
+   "type": "material",
+   "required": true,
+   "description": "本次允许使用的图片、音频、视频、字体和标识",
+   "accepts": [
+    ".png",
+    ".jpg",
+    ".webp",
+    ".wav",
+    ".mp3",
+    ".mp4",
+    ".ttf",
+    ".otf",
+    ".txt"
+   ],
+   "setup": "逐项确认权属、许可和可公开范围"
+  },
+  {
+   "id": "python",
+   "type": "runtime",
+   "required": true,
+   "description": "Python 3 校验 brief 并生成工程",
+   "command": "python3",
+   "setup": "配置 Python 3"
+  },
+  {
+   "id": "hyperframes",
+   "type": "runtime",
+   "required": true,
+   "description": "HyperFrames 0.9.10 CLI 经 npx 运行, 需要 Node 与 Chrome, 首次运行和渲染时需联网取包与 GSAP",
+   "command": "npx",
+   "setup": "安装 Node.js 和 Chrome, 运行 npx --yes hyperframes@0.9.10 doctor"
+  },
+  {
+   "id": "ffmpeg",
+   "type": "runtime",
+   "required": true,
+   "description": "HyperFrames 渲染编码所需 FFmpeg",
+   "command": "ffmpeg",
+   "setup": "安装 FFmpeg"
+  }
+ ],
+ "fixture": {
+  "id": "b-036-qingye-chair",
+  "version": "1.0.0",
+  "prompt": "用这份露营椅参数表和两张详情图做一条 10 秒横屏产品宣传片, 放在店铺详情页顶部。文案逐字使用 brief 里的卖点, 每句都要能对回参数表。",
+  "files": [
+   {
+    "path": "fixtures/brief.json",
+    "prerequisite_id": "brief",
+    "public": true,
+    "source": "本包自制, 卖点逐字取自 product-sheet.md",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)"
+   },
+   {
+    "path": "fixtures/product-sheet.md",
+    "prerequisite_id": "brief",
+    "public": true,
+    "source": "wb-product-detail-images 自制演示 materials/product-sheet.md, 删去含化名的运营行",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)"
+   },
+   {
+    "path": "fixtures/media/01-main.jpg",
+    "prerequisite_id": "authorized_media",
+    "public": true,
+    "source": "wb-product-detail-images 自制演示 output/01-main.jpg 与 05-pack.jpg, 2026-11-01 自制详情图, 底图由 Qwen-Image-2.1-Turbo 生成(图上已标 AI 生成示意图), 品牌轻野与参数均为虚构",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)"
+   },
+   {
+    "path": "fixtures/media/05-pack.jpg",
+    "prerequisite_id": "authorized_media",
+    "public": true,
+    "source": "wb-product-detail-images 自制演示 output/01-main.jpg 与 05-pack.jpg, 2026-11-01 自制详情图, 底图由 Qwen-Image-2.1-Turbo 生成(图上已标 AI 生成示意图), 品牌轻野与参数均为虚构",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)"
+   },
+   {
+    "path": "fixtures/fonts/NotoSansCJKsc-Bold-promo-subset.ttf",
+    "prerequisite_id": "authorized_media",
+    "public": true,
+    "source": "Noto Sans CJK SC Bold 2.004 子集 (wb-product-detail-images 自制演示 materials/fonts, sha256 18833c7a...), 用 fonttools 4.60.1 再截到 brief 字符",
+    "license": "SIL Open Font License 1.1"
+   },
+   {
+    "path": "fixtures/fonts/OFL-NotoSansCJK.txt",
+    "prerequisite_id": "authorized_media",
+    "public": true,
+    "source": "随 Noto Sans CJK 分发的许可文本",
+    "license": "SIL Open Font License 1.1 许可文本"
+   }
+  ],
+  "expected": [
+   "可编辑 HyperFrames 工程含 index.html、assets 与 shot-list.json",
+   "hyperframes check 无错误",
+   "渲染为 1920×1080、10 秒、300 帧 h264",
+   "3 个镜头 0-4、4-8、8-10 秒, 每句屏幕文案都有参数表出处"
+  ],
+  "acceptance": "prepare_brief 通过, 工程 check 无错误, 渲染时长与画幅符合 brief, 逐帧抽查文案不换行不遮挡, shot-list 每句文案带出处。",
+  "restrictions": [
+   "不加入 brief 以外的功能或数字",
+   "不使用绝对化用语",
+   "保留 AI 生成示意图标注"
+  ],
+  "estimated_seconds": 120,
+  "cost_note": "本地 Chrome 渲染 10 秒草稿质量, 约 80 秒 CPU, 需联网取 npm 包与 GSAP。"
+ },
+ "media": {
+  "gif": "media/demo.gif",
+  "poster": "media/poster.png",
+  "source_video": "media/demo.mp4",
+  "run_id": "insrun_461a8e50ef3f",
+  "recorded_at": "2026-11-05T02:16:31+08:00",
+  "recording_kind": "actual_run",
+  "public": true
+ },
+ "evidence": {
+  "run_id": "insrun_461a8e50ef3f",
+  "verified": true,
+  "license_verified": true,
+  "acceptance_result": "通过：独立复核成片 1920x1080、h264、30fps、10.000s、300 帧。三镜头 0-4/4-8/8-10s，shot-list 每句上屏文案都有参数表出处，文案与 brief 逐字一致。hyperframes check 0 错误，有 3 条结构 warning 和 2 条排版提示（角标 24px 低于 28px 阅读下限，结尾句停留 1.6s 短于 2s 建议），不属于 fixture 验收项。抽 8 帧（含纯文字结尾镜头）文案都在一行，不遮挡图片，每个镜头保留 AI 生成示意图标注。agent 原样运行包内 build_project.py，没有改版式。",
+  "run_record": "media/run.json",
+  "verified_at": "2026-11-05T02:26:56+08:00",
+  "model": [
+   "qwen3.8-flash-next-gyro-gyro-s"
+  ],
+  "execution": "隔离 Familiar Core（本分支源码，模型 qwen3.8-flash-next-gyro-gyro-s 经 heyi Qwen 直连隧道），inspiration.demo.run → agent 回合 → inspiration.demo.verify"
+ }
+}

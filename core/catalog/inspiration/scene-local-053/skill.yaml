@@ -1,0 +1,5 @@
+name: h3_inference_benchmark
+title: H3推理性能实验台
+description: 使用固定模型配置与获准的上下文样本测量冷/热推理延迟和实际 completion-token 吞吐，并保留失败、缺失与历史不可比边界。
+category: Work and knowledge
+include_in_prompt: false

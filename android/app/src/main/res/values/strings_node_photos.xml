@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 照片节点命令（node/PhotosCommands.kt）的文案 -->
+<resources>
+    <string name="nd_photos_perm">照片</string>
+    <string name="nd_usage_denied">需要在手机「设置 › 应用 › 特殊应用权限 › 使用情况访问」里给 Familiar 开权限，才能看应用使用时长</string>
+</resources>

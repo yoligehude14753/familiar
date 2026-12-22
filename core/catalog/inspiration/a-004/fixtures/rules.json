@@ -1,0 +1,37 @@
+{
+  "as_of": "2024-04-01",
+  "timezone": "Asia/Shanghai",
+  "stage_exit_criteria": {
+    "Prospecting": {
+      "required": ["初次联系已完成", "客户表达明确兴趣"],
+      "evidence": ["电话记录", "邮件回复"]
+    },
+    "Qualification": {
+      "required": ["预算已确认", "决策人已识别", "时间表已明确"],
+      "evidence": ["需求调研完成", "预算确认文件"]
+    },
+    "Proposal": {
+      "required": ["技术方案已提交", "报价已发送"],
+      "evidence": ["方案文档", "报价单"]
+    },
+    "Negotiation": {
+      "required": ["合同条款已讨论", "价格已基本确定"],
+      "evidence": ["谈判记录", "合同草案"]
+    }
+  },
+  "stagnation_thresholds": {
+    "Prospecting": 30,
+    "Qualification": 21,
+    "Proposal": 14,
+    "Negotiation": 7
+  },
+  "forecast_inclusion_rules": {
+    "include_stages": ["Qualification", "Proposal", "Negotiation"],
+    "exclude_status": ["Closed Lost", "Closed Won"],
+    "stage_probability": {
+      "Qualification": 0.25,
+      "Proposal": 0.50,
+      "Negotiation": 0.75
+    }
+  }
+}

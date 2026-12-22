@@ -1,0 +1,8 @@
+============================= test session starts ==============================
+collected 5 items
+
+tests/test_parser.py ..F..                                                 [100%]
+
+FAILED tests/test_parser.py::TestParser::test_parse_amount_thousand_sep
+E   decimal.InvalidOperation: [<class 'decimal.ConversionSyntax'>]
+========================= 1 failed, 4 passed in 2.87s =========================

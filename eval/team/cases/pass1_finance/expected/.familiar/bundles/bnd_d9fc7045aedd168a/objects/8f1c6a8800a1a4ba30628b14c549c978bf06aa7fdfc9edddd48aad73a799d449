@@ -1,0 +1,47 @@
+{
+  "built_at": "2026-12-12T23:50:50+08:00",
+  "checkpoint_id": "ck_0001",
+  "external_actions": [],
+  "id": "ck_0001",
+  "inputs": [
+    {
+      "bytes": 304,
+      "path": "底稿/A公司财务数据.csv",
+      "present": true,
+      "sha": "a4204b31a5f574d3f8f65ddc886ef2192c310e97840e64ce25947f06fa2c2334",
+      "sha256": "a4204b31a5f574d3f8f65ddc886ef2192c310e97840e64ce25947f06fa2c2334"
+    },
+    {
+      "bytes": 105,
+      "path": "底稿/客户结构.csv",
+      "present": true,
+      "sha": "207f3a13162e92d9873b03b4cd86a433b98dc41614a4d41af7e962846316b009",
+      "sha256": "207f3a13162e92d9873b03b4cd86a433b98dc41614a4d41af7e962846316b009"
+    },
+    {
+      "bytes": 988,
+      "path": "参考/北交所同类公司第五章.md",
+      "present": true,
+      "sha": "77e6196d3a65f5ea75e5ae0576af3669965b05eb20f5f55a2c14c303190c9be7",
+      "sha256": "77e6196d3a65f5ea75e5ae0576af3669965b05eb20f5f55a2c14c303190c9be7"
+    },
+    {
+      "bytes": 1511,
+      "path": "交付物/证监会反馈回复_v1.md",
+      "present": true,
+      "sha": "ea9d3e3ca700e6003cd4f03fb8ba02b0cdf04db68d95c7e05af9d95466a36dd3",
+      "sha256": "ea9d3e3ca700e6003cd4f03fb8ba02b0cdf04db68d95c7e05af9d95466a36dd3"
+    }
+  ],
+  "it_id": "it_0001",
+  "model": {
+    "id": "m_default",
+    "profile": "default"
+  },
+  "prompt": "严格基于底稿回答证监会关于毛利率差异的问题，不得外搜，缺指标先向我索取底稿",
+  "session_id": "sess_pass1_01",
+  "tools_allowed": [
+    "file.read",
+    "file.write"
+  ]
+}

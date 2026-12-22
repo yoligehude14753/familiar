@@ -1,0 +1,8 @@
+name: food_order_assistant
+title: 外卖点餐助手
+description: 按明确偏好和用户提供的菜单快照准备可核对的外卖订单草稿，停在付款确认前。真实手机操作、平台接入和付款均未验证。
+category: Shopping
+include_in_prompt: false
+builtin: false
+ui_title_zh: 外卖点餐助手
+ui_summary_zh: 我按已提供的菜单和条件核算候选订单，并停在付款前等你确认。

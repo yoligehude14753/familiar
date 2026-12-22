@@ -1,0 +1,106 @@
+{
+  "schema_version": 1,
+  "entry": {
+    "id": "scene-local-028",
+    "version": "1.0.0",
+    "name": "讲解视频路线对比台",
+    "summary": "视频路线对比及质量报告",
+    "market_category": "知识工作",
+    "tags": [
+      "讲解视频",
+      "路线对比"
+    ],
+    "icon": "git-compare",
+    "skill_ref": "explainer_route_comparison",
+    "source": [
+      {
+        "url": "fixtures/k3-routes-bundle.json",
+        "license": "作者本人授权公开（项目开源，2026-11-04），原始素材为本机 K3 视频两条路线"
+      }
+    ],
+    "publish_state": "published"
+  },
+  "prerequisites": [
+    {
+      "id": "route_records",
+      "type": "material",
+      "required": true,
+      "description": "同题讲解视频各路线的版本、配置、原文、脚本、逐阶段计时、调用记录和证据哈希",
+      "accepts": [
+        ".json"
+      ],
+      "setup": "由材料权利人确认使用范围并提供真实文件、版本和独立判据；公开演示前另行确认再分发许可及去标识审核。"
+    },
+    {
+      "id": "video_and_review",
+      "type": "material",
+      "required": false,
+      "description": "获准的真实视频及独立事实、实际画面、音画同步检查记录",
+      "accepts": [
+        ".mp4",
+        ".mov",
+        ".json"
+      ],
+      "setup": "由材料权利人确认使用范围并提供真实文件、版本和独立判据；公开演示前另行确认再分发许可及去标识审核。"
+    },
+    {
+      "id": "python",
+      "type": "runtime",
+      "required": true,
+      "description": "Python 3.11 或更新版本",
+      "command": "python3",
+      "setup": "配置指定版本的 Python 运行环境。"
+    },
+    {
+      "id": "ffprobe",
+      "type": "runtime",
+      "required": false,
+      "description": "检查视频元数据时使用 ffprobe",
+      "command": "ffprobe",
+      "setup": "需要视频元数据复核时配置 ffprobe。"
+    }
+  ],
+  "fixture": {
+    "id": "k3-routes-comparison",
+    "version": "1",
+    "prompt": "使用附件 k3-routes-bundle.json 中的两条 K3 架构讲解视频路线（glm52 和 v4flash），运行技能包 scripts/compare_explainers.py --input k3-routes-bundle.json --output report.json --probe 生成路线对比质量报告。报告应包含逐路线的检查状态、字幕时间轴验证、旁白对比、适用检查分母、耗时统计和音频发布状态。将输入 bundle 和生成的 report.json 保存为产物。",
+    "files": [
+      {
+        "path": "fixtures/k3-routes-bundle.json",
+        "prerequisite_id": "route_records",
+        "source": "K3 历史路线 glm52 和 v4flash 的本地绑定（视频、字幕、旁白、分镜、调用清单），用户已授权用于本包开发",
+        "license": "作者本人授权公开（项目开源，2026-11-04）",
+        "public": true
+      }
+    ],
+    "expected": [
+      "路线对比报告 report.json 包含 checker_version、task_version、两条路线的检查结果",
+      "每条路线有 checks 数组（id、status、detail）、applicable_check_denominator、timing、provenance",
+      "字幕时间轴检查状态、旁白文本对比、步骤完成状态（model/editing/render/audio）",
+      "glm52 音频发布状态为 PREVIEW_ONLY，阻止发布判断"
+    ],
+    "acceptance": "报告必须由 compare_explainers.py 对本次真实输入计算得出；两条路线 id 为 glm52 和 v4flash；检查分母排除 not_applicable 但保留 unknown 和 missing；不生成权重或模型排名；GLM52 的 PREVIEW_ONLY 状态必须保留。",
+    "restrictions": [
+      "只使用附件材料，不修改源视频或路线数据",
+      "不进行全片解码或重量级媒体处理",
+      "保留历史记录的所有缺口和限制"
+    ],
+    "estimated_seconds": 120,
+    "cost_note": "本地文件读取和轻量检查，不调用模型"
+  },
+  "media": {
+    "gif": "media/demo.gif",
+    "poster": "media/poster.png",
+    "source_video": "media/demo.mp4",
+    "run_id": "insrun_16ded58655d2",
+    "recorded_at": "2026-11-04T05:49:58+00:00",
+    "recording_kind": "actual_run",
+    "public": true
+  },
+  "evidence": {
+    "run_id": "insrun_16ded58655d2",
+    "verified": true,
+    "license_verified": true,
+    "acceptance_result": "独立重算：两条路线 glm52 和 v4flash，各有 applicable_check_denominator=24；glm52 的 audio_publication_state=PREVIEW_ONLY（阻止发布），v4flash=unknown；checker_version=explainer-route-checks/1，task_version=k3-historical-20260717；所有证据文件 SHA256 已验证通过；报告由 compare_explainers.py 生成，与独立重算结果完全一致"
+  }
+}

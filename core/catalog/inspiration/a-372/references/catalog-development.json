@@ -1,0 +1,36 @@
+{
+  "id": "a-372",
+  "name": "AI应用评测台",
+  "package": "ai_application_eval_desk",
+  "category": "Work and knowledge",
+  "one_job": "按声明的指标运行应用级模型评测",
+  "description": "绑定样本、目标和评分规则版本，保留逐样本调用结果、自动评分、人工裁决与失败缺失，输出可追溯报告。",
+  "package_state": "local_record_import_and_acceptance",
+  "familiar_integration": "not_connected",
+  "shared_runner": "not_available_in_core",
+  "run_id": null,
+  "publish_state": "blocked",
+  "readiness": "needs_authorized_fixture_and_runner",
+  "method": {"basis": "采用许可流程参考和冻结的 fail-closed 验收边界，独立实现本包所需的逐样本导入与汇总。", "source_records": "references/sources.json", "copied_code_or_assets": false},
+  "fixture": {"state": "missing", "public_input": null, "expected_result": null, "reason": "未定位到获准公开的完整评测输入及独立期望结果；不制造替代夹具。"},
+  "media": {"state": "missing", "recording": null, "gif": null, "reason": "没有同版本验收后的真实 Familiar run 和连续录屏；不生成占位或合成 GIF。"},
+  "assets": [
+    {"path": "skill.yaml", "kind": "skill_descriptor", "permission": "authored_here", "public": "pending_review"},
+    {"path": "SKILL.md", "kind": "workflow_skill", "permission": "authored_here_from_frozen_contract", "public": "pending_review"},
+    {"path": "references/work-contract.md", "kind": "input_output_contract", "permission": "authored_here", "public": "pending_review"},
+    {"path": "references/acceptance.md", "kind": "acceptance_contract", "permission": "authored_here", "public": "pending_review"},
+    {"path": "references/sources.json", "kind": "method_and_fixture_provenance", "permission": "authored_here_from_frozen_research", "public": "pending_review"},
+    {"path": "scripts/evaluate.py", "kind": "parameterized_record_import_and_acceptance", "permission": "authored_here", "public": "pending_review"},
+    {"path": "scripts/check_package.py", "kind": "local_package_integrity_check", "permission": "authored_here", "public": "pending_review"},
+    {"path": "tests/test_evaluate.py", "kind": "synthetic_algorithm_boundary_tests", "permission": "authored_here", "public": "not_a_demo"},
+    {"path": "verification/local-check.json", "kind": "actual_local_package_check_receipt", "permission": "generated_here", "public": "not_a_demo"}
+  ],
+  "blockers": [
+    "没有获准公开的具体应用任务夹具、请求和独立期望检查表。",
+    "上游模型/应用 runner、规则执行连接、共享结果存储与 Familiar 市场入口未接入。",
+    "deepeval、MLflow、WorkBuddy 与私有历史材料没有逐项公开再分发许可，不复制其代码或素材。",
+    "未经真实 Familiar run、结果验收和同版本连续录屏，不启用 Run/Show demo，不提供 GIF。"
+  ],
+  "demo": {"run_enabled": false, "show_enabled": false, "gif": null, "reason": "需要获准固定夹具、独立期望结果、runner、真实运行验收和连续录屏。"},
+  "local_verification": {"kind": "package_integrity_and_synthetic_boundary_tests", "receipt": "verification/rerun-2026-11-04-final.json", "familiar_run_id": null, "publishable": false}
+}

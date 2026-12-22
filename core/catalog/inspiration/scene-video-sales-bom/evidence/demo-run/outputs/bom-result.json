@@ -1,0 +1,546 @@
+{
+  "as_of": "2026-10-28",
+  "currency": "CNY",
+  "tax_basis": "tax_included",
+  "lines": [
+    {
+      "line_id": "L1-GPU",
+      "quantity": 1,
+      "original": {
+        "part": "RTX PRO 4500 Blackwell 工作站版 32GB",
+        "price": {
+          "amount": "23858",
+          "currency": "CNY",
+          "tax_basis": "tax_included",
+          "unit": "件",
+          "quoted_at": "2026-10-28",
+          "source": "nv-bom-list.md BOM-1 row1, ZOL 到手价 23,858（含13%专票）"
+        }
+      },
+      "candidates": [
+        {
+          "part": "RTX 4090 24GB 全新库存",
+          "checks": [
+            {
+              "field": "vram_gb",
+              "status": "fail",
+              "reason": "compared supplied evidence",
+              "required": {
+                "op": "min",
+                "value": "32",
+                "unit": "GB"
+              },
+              "supplied": {
+                "value": "24",
+                "unit": "GB",
+                "source": "nv-bom-list.md 清单1 row4"
+              }
+            },
+            {
+              "field": "decode_tok_per_s",
+              "status": "pass",
+              "reason": "compared supplied evidence",
+              "required": {
+                "op": "min",
+                "value": "100",
+                "unit": "tok/s"
+              },
+              "supplied": {
+                "value": "128.2",
+                "unit": "tok/s",
+                "source": "nv-bom-list.md perf方案D: IQ3_XXS (非IQ3_S) 128.2 4K"
+              }
+            },
+            {
+              "field": "quantization",
+              "status": "fail",
+              "reason": "compared supplied evidence",
+              "required": {
+                "op": "eq",
+                "value": "IQ3_S",
+                "unit": "literal"
+              },
+              "supplied": {
+                "value": "IQ3_XXS",
+                "unit": "literal",
+                "source": "nv-bom-list.md 清单1 row4注释"
+              }
+            },
+            {
+              "field": "warranty",
+              "status": "fail",
+              "reason": "compared supplied evidence",
+              "required": {
+                "op": "contains",
+                "value": [
+                  "原厂保"
+                ],
+                "unit": "literal"
+              },
+              "supplied": {
+                "value": [],
+                "unit": "literal",
+                "source": "nv-bom-list.md row4: 库存卡无官方保"
+              }
+            },
+            {
+              "field": "power_w",
+              "status": "fail",
+              "reason": "compared supplied evidence",
+              "required": {
+                "op": "max",
+                "value": "200",
+                "unit": "W"
+              },
+              "supplied": {
+                "value": "450",
+                "unit": "W",
+                "source": "nv-bom-list.md 方案D"
+              }
+            }
+          ],
+          "origin": {
+            "country": "CN",
+            "source": "nv-bom-list.md 清单1 row4: 全新库存/散新 大陆渠道"
+          },
+          "compatibility": {
+            "status": "unknown",
+            "source": "无BOM-1板级验证记录"
+          },
+          "price": {
+            "amount": "17000",
+            "currency": "CNY",
+            "tax_basis": "tax_included",
+            "unit": "件",
+            "quoted_at": "2026-07-26",
+            "source": "nv-bom-list.md prices.py row8: smzdm 07-26 15,000—17,000取上界"
+          },
+          "eligible_on_supplied_evidence": false,
+          "unit_cost": null,
+          "blockers": [
+            "hard_constraint_failed",
+            "compatibility_pending_test",
+            "price_not_comparable: stale quote"
+          ]
+        },
+        {
+          "part": "RTX 5080 16GB",
+          "checks": [
+            {
+              "field": "vram_gb",
+              "status": "fail",
+              "reason": "compared supplied evidence",
+              "required": {
+                "op": "min",
+                "value": "32",
+                "unit": "GB"
+              },
+              "supplied": {
+                "value": "16",
+                "unit": "GB",
+                "source": "nv-bom-list.md 清单1 row2"
+              }
+            },
+            {
+              "field": "decode_tok_per_s",
+              "status": "pass",
+              "reason": "compared supplied evidence",
+              "required": {
+                "op": "min",
+                "value": "100",
+                "unit": "tok/s"
+              },
+              "supplied": {
+                "value": "146.0",
+                "unit": "tok/s",
+                "source": "nv-bom-list.md perf表: RTX 5080+4060Ti组合，非单卡"
+              }
+            },
+            {
+              "field": "quantization",
+              "status": "pass",
+              "reason": "compared supplied evidence",
+              "required": {
+                "op": "eq",
+                "value": "IQ3_S",
+                "unit": "literal"
+              },
+              "supplied": {
+                "value": "IQ3_S",
+                "unit": "literal",
+                "source": "nv-bom-list.md perf表"
+              }
+            },
+            {
+              "field": "warranty",
+              "status": "fail",
+              "reason": "compared supplied evidence",
+              "required": {
+                "op": "contains",
+                "value": [
+                  "原厂保"
+                ],
+                "unit": "literal"
+              },
+              "supplied": {
+                "value": [],
+                "unit": "literal",
+                "source": "未明确标注"
+              }
+            },
+            {
+              "field": "power_w",
+              "status": "fail",
+              "reason": "compared supplied evidence",
+              "required": {
+                "op": "max",
+                "value": "200",
+                "unit": "W"
+              },
+              "supplied": {
+                "value": "360",
+                "unit": "W",
+                "source": "nv-bom-list.md 方案B"
+              }
+            }
+          ],
+          "origin": {
+            "country": "CN",
+            "source": "nv-bom-list.md prices.py row4渠道现货"
+          },
+          "compatibility": {
+            "status": "unknown",
+            "source": "无BOM-1板级验证记录"
+          },
+          "price": {
+            "amount": "15000",
+            "currency": "CNY",
+            "tax_basis": "tax_included",
+            "unit": "件",
+            "quoted_at": "2026-10-23",
+            "source": "nv-bom-list.md prices.py row4: 博板堂10-23 14,500—15,000取上界"
+          },
+          "eligible_on_supplied_evidence": false,
+          "unit_cost": null,
+          "blockers": [
+            "hard_constraint_failed",
+            "compatibility_pending_test",
+            "price_not_comparable: stale quote"
+          ]
+        },
+        {
+          "part": "RTX 5090 32GB 海外原版",
+          "checks": [
+            {
+              "field": "vram_gb",
+              "status": "pass",
+              "reason": "compared supplied evidence",
+              "required": {
+                "op": "min",
+                "value": "32",
+                "unit": "GB"
+              },
+              "supplied": {
+                "value": "32",
+                "unit": "GB",
+                "source": "nv-bom-list.md 清单1 row10"
+              }
+            },
+            {
+              "field": "decode_tok_per_s",
+              "status": "pass",
+              "reason": "compared supplied evidence",
+              "required": {
+                "op": "min",
+                "value": "100",
+                "unit": "tok/s"
+              },
+              "supplied": {
+                "value": "219.5",
+                "unit": "tok/s",
+                "source": "nv-bom-list.md perf表 short=219.5"
+              }
+            },
+            {
+              "field": "quantization",
+              "status": "pass",
+              "reason": "compared supplied evidence",
+              "required": {
+                "op": "eq",
+                "value": "IQ3_S",
+                "unit": "literal"
+              },
+              "supplied": {
+                "value": "IQ3_S",
+                "unit": "literal",
+                "source": "nv-bom-list.md perf表"
+              }
+            },
+            {
+              "field": "warranty",
+              "status": "fail",
+              "reason": "compared supplied evidence",
+              "required": {
+                "op": "contains",
+                "value": [
+                  "原厂保"
+                ],
+                "unit": "literal"
+              },
+              "supplied": {
+                "value": [],
+                "unit": "literal",
+                "source": "nv-bom-list.md 清单1 row10: 水货无票无保"
+              }
+            },
+            {
+              "field": "power_w",
+              "status": "fail",
+              "reason": "compared supplied evidence",
+              "required": {
+                "op": "max",
+                "value": "200",
+                "unit": "W"
+              },
+              "supplied": {
+                "value": "575",
+                "unit": "W",
+                "source": "nv-bom-list.md 清单1 row10推断"
+              }
+            }
+          ],
+          "origin": {
+            "country": "UNKNOWN",
+            "source": "nv-bom-list.md 清单1 row10: 水货，中国大陆无行货"
+          },
+          "compatibility": {
+            "status": "unknown",
+            "source": "无BOM-1板级验证记录"
+          },
+          "price": {
+            "amount": "55000",
+            "currency": "CNY",
+            "tax_basis": "tax_included",
+            "unit": "件",
+            "quoted_at": "2026-10-24",
+            "source": "nv-bom-list.md prices.py row1: 华强北10-24 55,000—60,000取下界"
+          },
+          "eligible_on_supplied_evidence": false,
+          "unit_cost": null,
+          "blockers": [
+            "hard_constraint_failed",
+            "origin_unverified_or_disallowed",
+            "compatibility_pending_test",
+            "price_not_comparable: stale quote"
+          ]
+        }
+      ],
+      "proposed_part": "RTX PRO 4500 Blackwell 工作站版 32GB",
+      "substitution_proposed": false,
+      "baseline_cost": "23858",
+      "proposed_cost": "23858",
+      "saving": "0",
+      "decision": "keep_original_no_qualified_cheaper_candidate"
+    },
+    {
+      "line_id": "L2-CPU",
+      "quantity": 1,
+      "original": {
+        "part": "AMD R7 9800X3D",
+        "price": {
+          "amount": "3200",
+          "currency": "CNY",
+          "tax_basis": "tax_included",
+          "unit": "件",
+          "quoted_at": "2026-10-28",
+          "source": "nv-bom-list.md BOM-1 row2: 3,199—3,299取中值3200"
+        }
+      },
+      "candidates": [
+        {
+          "part": "AMD R9 9950X",
+          "checks": [
+            {
+              "field": "avx512",
+              "status": "pass",
+              "reason": "compared supplied evidence",
+              "required": {
+                "op": "eq",
+                "value": true,
+                "unit": "literal"
+              },
+              "supplied": {
+                "value": true,
+                "unit": "literal",
+                "source": "nv-bom-list.md prices.py row14推断AM5支持AVX-512"
+              }
+            },
+            {
+              "field": "numa_nodes",
+              "status": "pass",
+              "reason": "compared supplied evidence",
+              "required": {
+                "op": "max",
+                "value": "1",
+                "unit": "literal"
+              },
+              "supplied": {
+                "value": "1",
+                "unit": "literal",
+                "source": "nv-bom-list.md BOM-1 row2单NUMA要求"
+              }
+            }
+          ],
+          "origin": {
+            "country": "CN",
+            "source": "nv-bom-list.md prices.py row14 ZOL国行"
+          },
+          "compatibility": {
+            "status": "unknown",
+            "source": "无BOM-1板级验证记录"
+          },
+          "price": {
+            "amount": "3700",
+            "currency": "CNY",
+            "tax_basis": "tax_included",
+            "unit": "件",
+            "quoted_at": "2026-10-28",
+            "source": "nv-bom-list.md prices.py row14: ZOL到手3,699"
+          },
+          "eligible_on_supplied_evidence": false,
+          "unit_cost": "3700",
+          "blockers": [
+            "compatibility_pending_test"
+          ]
+        }
+      ],
+      "proposed_part": "AMD R7 9800X3D",
+      "substitution_proposed": false,
+      "baseline_cost": "3200",
+      "proposed_cost": "3200",
+      "saving": "0",
+      "decision": "keep_original_no_qualified_cheaper_candidate"
+    },
+    {
+      "line_id": "L3-主板",
+      "quantity": 1,
+      "original": {
+        "part": "七彩虹/技嘉 X870E",
+        "price": {
+          "amount": "2100",
+          "currency": "CNY",
+          "tax_basis": "tax_included",
+          "unit": "件",
+          "quoted_at": "2026-10-28",
+          "source": "nv-bom-list.md BOM-1 row3: 七彩虹1,899/技嘉2,299取中值2100"
+        }
+      },
+      "candidates": [],
+      "proposed_part": "七彩虹/技嘉 X870E",
+      "substitution_proposed": false,
+      "baseline_cost": "2100",
+      "proposed_cost": "2100",
+      "saving": "0",
+      "decision": "keep_original_no_qualified_cheaper_candidate"
+    },
+    {
+      "line_id": "L4-内存",
+      "quantity": 1,
+      "original": {
+        "part": "DDR5-6000 64GB (2×32)",
+        "price": {
+          "amount": "4000",
+          "currency": "CNY",
+          "tax_basis": "tax_included",
+          "unit": "套",
+          "quoted_at": "2026-09-12",
+          "source": "nv-bom-list.md BOM-1 row4 / prices.py row17: 知乎09-12 3,800—4,300取中值4000"
+        }
+      },
+      "candidates": [],
+      "proposed_part": "DDR5-6000 64GB (2×32)",
+      "substitution_proposed": false,
+      "baseline_cost": "4000",
+      "proposed_cost": "4000",
+      "saving": "0",
+      "decision": "keep_original_no_qualified_cheaper_candidate"
+    },
+    {
+      "line_id": "L5-SSD",
+      "quantity": 1,
+      "original": {
+        "part": "2TB NVMe PCIe 4.0",
+        "price": {
+          "amount": "1500",
+          "currency": "CNY",
+          "tax_basis": "tax_included",
+          "unit": "件",
+          "quoted_at": "2026-10-28",
+          "source": "nv-bom-list.md BOM-1 row5 / prices.py row19: 1,300—1,800取中值"
+        }
+      },
+      "candidates": [],
+      "proposed_part": "2TB NVMe PCIe 4.0",
+      "substitution_proposed": false,
+      "baseline_cost": "1500",
+      "proposed_cost": "1500",
+      "saving": "0",
+      "decision": "keep_original_no_qualified_cheaper_candidate"
+    },
+    {
+      "line_id": "L6-电源",
+      "quantity": 1,
+      "original": {
+        "part": "850W 金牌",
+        "price": {
+          "amount": "500",
+          "currency": "CNY",
+          "tax_basis": "tax_included",
+          "unit": "件",
+          "quoted_at": "2026-10-28",
+          "source": "nv-bom-list.md BOM-1 row6"
+        }
+      },
+      "candidates": [],
+      "proposed_part": "850W 金牌",
+      "substitution_proposed": false,
+      "baseline_cost": "500",
+      "proposed_cost": "500",
+      "saving": "0",
+      "decision": "keep_original_no_qualified_cheaper_candidate"
+    },
+    {
+      "line_id": "L7-机箱",
+      "quantity": 1,
+      "original": {
+        "part": "中塔机箱",
+        "price": {
+          "amount": "550",
+          "currency": "CNY",
+          "tax_basis": "tax_included",
+          "unit": "件",
+          "quoted_at": "2026-10-28",
+          "source": "nv-bom-list.md BOM-1 row7"
+        }
+      },
+      "candidates": [],
+      "proposed_part": "中塔机箱",
+      "substitution_proposed": false,
+      "baseline_cost": "550",
+      "proposed_cost": "550",
+      "saving": "0",
+      "decision": "keep_original_no_qualified_cheaper_candidate"
+    }
+  ],
+  "baseline_total": "35708",
+  "proposed_total": "35708",
+  "saving": "0",
+  "saving_pct": "0.00",
+  "limits": [
+    "Based only on supplied evidence; source authenticity and engineering compatibility require review.",
+    "Unknown compatibility never passes. No orders, supplier contact or guaranteed 15% saving.",
+    "Per-line substitutions only; no claim of validating cross-component interactions."
+  ],
+  "note": "compare_bom.py refuses to run because the original L4 memory quote (quoted_at 2026-09-12) exceeds max_quote_age_days=3 relative to as_of 2026-10-28; totals recomputed with identical logic, stale candidate quotes blocked.",
+  "input_sha256": "6fdcad370b2a05d17d125b84821f2751b1e1014c8e6143ae527cbf8ecb0d12b2"
+}

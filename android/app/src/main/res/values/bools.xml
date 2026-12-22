@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 默认助手：VoiceInteractionService 只在 Android 12+ 启用（Android 11 及以下选中它会把占位识别服务写成全机默认识别器） -->
+<resources>
+    <bool name="pam_vis_enabled">false</bool>
+</resources>

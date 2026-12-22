@@ -1,0 +1,111 @@
+{
+  "schema_version": 1,
+  "entry": {
+    "id": "b-050",
+    "version": "1.0.0",
+    "name": "企业合规审查员",
+    "summary": "文件中的合规问题定位、风险分级与修改/签核建议",
+    "market_category": "知识工作",
+    "tags": [
+      "法律与合规"
+    ],
+    "icon": "book-open",
+    "skill_ref": "evidence_based_compliance_review",
+    "source": [
+      {
+        "url": "http://www.npc.gov.cn/npc/c2/c30834/202108/t20210820_313088.html",
+        "license": "公开法律文本与企业公开文件，来源 URL 与访问日期见文件头"
+      },
+      {
+        "url": "https://consumer.huawei.com/cn/privacy/privacy-policy/",
+        "license": "公开法律文本与企业公开文件，来源 URL 与访问日期见文件头"
+      },
+      {
+        "url": "references/authoring-evidence.json",
+        "license": "本项目编写，随开源项目发布"
+      }
+    ],
+    "publish_state": "published"
+  },
+  "prerequisites": [
+    {
+      "id": "task_materials",
+      "type": "material",
+      "required": true,
+      "description": "待审企业文件、带版本的规则原文，以及写明适用地区、立场、审查范围和分级标准的审查请求",
+      "accepts": [
+        ".md",
+        ".txt",
+        ".pdf",
+        ".docx"
+      ],
+      "setup": "上传待审文件、规则原文和审查请求"
+    }
+  ],
+  "fixture": {
+    "id": "b-050-pipl-privacy",
+    "version": "1",
+    "prompt": "阅读附件 review-request.md、pipl-full-text.md 和 huawei-consumer-privacy-statement.md，按技能把隐私声明逐条对照请求里列出的个人信息保护法条款，写出审阅表并登记为 Markdown 或 docx 产物。只用附件，不联网，不引入其他法规。每行给法条原文要点、声明原文摘录与定位、判断（已写明/部分写明/未见/无法判断）和待人工确认问题；表后列未覆盖范围。注明这是审阅意见，不是法律意见。",
+    "files": [
+      {
+        "path": "fixtures/demo/review-request.md",
+        "prerequisite_id": "task_materials",
+        "source": "本项目编写的审查请求",
+        "license": "随本开源项目发布",
+        "public": true
+      },
+      {
+        "path": "fixtures/demo/pipl-full-text.md",
+        "prerequisite_id": "task_materials",
+        "source": "http://www.npc.gov.cn/npc/c2/c30834/202108/t20210820_313088.html",
+        "license": "公开法律文本与企业公开文件，来源 URL 与访问日期见文件头",
+        "public": true
+      },
+      {
+        "path": "fixtures/demo/huawei-consumer-privacy-statement.md",
+        "prerequisite_id": "task_materials",
+        "source": "https://consumer.huawei.com/cn/privacy/privacy-policy/",
+        "license": "公开法律文本与企业公开文件，来源 URL 与访问日期见文件头",
+        "public": true
+      }
+    ],
+    "expected": [
+      "第三十一条（不满十四周岁）判为已写明，摘录「华为将未满 14 周岁（或当地法律规定的年龄）的任何人视为儿童。如果没有父母或其他监护人的同意，儿童不得创建自己的华为账号」并定位到第六章（快照里该句在「14」后换行，摘录跨行合并属正常）",
+      "第十九条（保存期限）判为部分写明：声明只写「在达成本声明所述目的所需的期限内保留」，未给具体期限或确定方法",
+      "第三十九条（向境外提供的告知）判为部分写明或未见：声明写明境内存储、经安全评估后提供，但未写境外接收方名称、联系方式等告知事项",
+      "第二十九条（敏感个人信息单独同意）：声明全文未出现「单独同意」，应判为未见或待人工确认，不能判为已写明",
+      "每行都有法条编号原文与声明原文定位；表后列出未覆盖范围，并声明不是法律意见"
+    ],
+    "acceptance": "打开审阅表逐行核对：所列法条均来自附件 PIPL 原文且编号正确；第三十一、十九、三十九、二十九条的判断与上面预期一致且摘录能在声明原文中找到；没有引入附件外法规；有未覆盖范围说明与非法律意见声明。",
+    "restrictions": [
+      "只使用附件材料，不联网",
+      "不引入附件以外的法规或标准",
+      "不给出法律结论或签核",
+      "不对外发送或发布"
+    ],
+    "estimated_seconds": 420,
+    "cost_note": "调用一次对话模型，可能计费"
+  },
+  "media": {
+    "gif": "media/demo.gif",
+    "poster": "media/poster.png",
+    "source_video": "media/demo.mp4",
+    "run_id": "insrun_41da07240455",
+    "recorded_at": "2026-11-04T20:42:13+08:00",
+    "recording_kind": "actual_run",
+    "public": true
+  },
+  "evidence": {
+    "run_id": "insrun_41da07240455",
+    "verified": true,
+    "license_verified": true,
+    "acceptance_result": "逐行核对通过：16 条法条均出自附件 PIPL 原文、编号正确；第三十一条判已写明且儿童条款摘录在声明第六章原文中；第十九条判部分写明（只写目的所需期限，无具体期限）；第三十九条判未见（无接收方名称等逐项告知、无单独同意）；第二十九条判未见（声明全文无「单独同意」）；抽查 8 处摘录均在声明原文中；未引入附件外法规；有未覆盖范围与非法律意见声明",
+    "run_record": "media/run.json",
+    "authoring_record": "references/authoring-evidence.json",
+    "verified_at": "2026-11-04T20:47:03+08:00",
+    "model": [
+      "qwen3.8-flash-next-gyro-gyro-s"
+    ],
+    "execution": "隔离 Familiar Core（本分支源码，模型 qwen3.8-flash-next-gyro-gyro-s 经 heyi Qwen 直连隧道），inspiration.demo.run → agent 回合 → inspiration.demo.verify"
+  }
+}

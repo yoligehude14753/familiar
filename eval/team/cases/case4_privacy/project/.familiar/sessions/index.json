@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "project_id": "prj_case4",
+  "sessions": [
+    {
+      "id": "sess_01",
+      "it_id": "it_0001",
+      "visibility": "team",
+      "summary": "方案设计",
+      "private": false,
+      "bytes": 821
+    },
+    {
+      "id": "sess_02",
+      "it_id": null,
+      "visibility": "private",
+      "summary": "测试环境排错",
+      "private": true,
+      "bytes": 1029
+    },
+    {
+      "id": "sess_03",
+      "it_id": "it_0002",
+      "visibility": "team",
+      "summary": "最终方案定稿",
+      "private": false,
+      "bytes": 815
+    }
+  ]
+}

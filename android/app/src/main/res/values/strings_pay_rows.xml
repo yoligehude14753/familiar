@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 付款卡逐行的标签（card.rows 的 key，ui/PayCardView.kt）；和 web lib/payCard.ts 同一套。商品沿用 apr_f_items -->
+<resources>
+    <string name="apr_row_amount">金额</string>
+    <string name="apr_row_address">地址</string>
+    <string name="apr_row_eta">时效</string>
+    <string name="apr_row_charge">扣款</string>
+    <string name="apr_row_page_total">页面合计</string>
+    <string name="apr_row_shop">店铺</string>
+    <string name="apr_row_count">数量</string>
+    <string name="apr_pay_note_phone">批准前，请在手机上核对这一单的商品、金额和地址。</string>
+</resources>

@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 记忆页 · 陪伴层 #12（G5）：画像卡、五节条目、修改 / 别再提 -->
+<resources>
+    <string name="mp_know">What I know about you</string>
+    <string name="mp_note">Put together from the memories below, leaving out boundaries and sensitive items.</string>
+    <string name="mp_evidence">See the memories</string>
+    <string name="mp_sec_recent">Recent</string>
+    <string name="mp_sec_preference">Preferences</string>
+    <string name="mp_sec_fact">Long-term facts</string>
+    <string name="mp_sec_ongoing">In progress</string>
+    <string name="mp_sec_boundary">Boundaries</string>
+    <string name="mp_until_fmt">until %1$s</string>
+    <string name="mp_from_fmt">From %1$s</string>
+    <string name="mp_edit">Edit</string>
+    <string name="mp_mute">Don\'t bring up</string>
+    <string name="mp_muted">Got it. I\'ll still remember it, I just won\'t bring it up.</string>
+    <string name="mp_edit_title">Edit this memory</string>
+    <!-- Inferred / Confirm / View original, memory changes, portrait by sentence (docs/design/portrait.md §D.2 / §D.4) -->
+    <string name="mp_hypothesis">Inferred</string>
+    <!-- 只在聊天截图里看到、还没有别的来源印证的条目 -->
+    <string name="mp_pending">Needs a second source</string>
+    <string name="mp_confirm">Confirm</string>
+    <string name="mp_confirmed">Got it, noted</string>
+    <string name="mp_evidence_one">Seen in one place only</string>
+    <string name="mp_evidence_n_fmt">Seen in several places</string>
+    <string name="mp_from_shot">From a screenshot</string>
+    <string name="mp_from_photo">From a photo</string>
+    <string name="mp_image_open">View original</string>
+    <string name="mp_image_gone">The original image is gone</string>
+    <string name="mp_chg_title">Recent memory changes</string>
+    <string name="mp_chg_corroborated">Seen again elsewhere</string>
+    <string name="mp_chg_promoted">I\'m sure about this now</string>
+    <string name="mp_chg_demoted">Something new didn\'t match, so I\'m unsure again</string>
+    <string name="mp_chg_stale">Probably out of date now</string>
+    <string name="mp_chg_superseded">Replaced by a newer version</string>
+    <string name="mp_chg_expired">Not seen in a while, so I\'ve set it aside</string>
+    <string name="mp_chg_extended">Seen again, so I\'m keeping it</string>
+    <string name="mp_chg_merged">Merged with a duplicate</string>
+    <string name="mp_sentence_none">The memories behind this sentence aren’t in the list below</string>
+    <string name="mp_src_user">You said this</string>
+    <string name="mp_src_tool">Checked by Familiar with a tool</string>
+    <string name="mp_src_external">From an outside source</string>
+    <string name="mp_src_self">Familiar\'s own promise</string>
+    <string name="mp_src_model">I inferred this, not confirmed</string>
+    <!-- Long-term memory sections collapsed, same-source entries grouped (docs/design/portrait.md §E) -->
+    <string name="mp_group_count_fmt">%1$d entries</string>
+    <string name="mp_preview_sep">"; "</string>
+    <!-- Boundaries hide details; Don't bring up vs Delete -->
+    <string name="mp_mute_hint">I\'ll still remember it, just won\'t bring it up</string>
+    <string name="mp_close">No need to keep this</string>
+    <string name="mp_close_hint">This one\'s done. If it comes up again, I\'ll note it as usual</string>
+    <string name="mp_closed">OK, I\'ve let it go.</string>
+    <string name="mp_delete_hint">Forget it completely, and don\'t pick it up again</string>
+    <string name="mp_name">Give it a name</string>
+    <string name="mp_rename">Rename</string>
+    <string name="mp_name_hint">Only the name shows on the memory page</string>
+    <string name="mp_name_title">Name this one</string>
+    <string name="mp_name_body">Only this name appears in Memory. Leave it blank to use the default.</string>
+    <string name="mp_more_fmt">More (%1$d more)</string>
+    <string name="mp_boundary_note">I remember these but won\'t bring them up.</string>
+</resources>

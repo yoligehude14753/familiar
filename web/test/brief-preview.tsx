@@ -1,0 +1,67 @@
+// 干什么：任务理解条的界面夹具（docs/design/intent.md）：真实 App 外壳 + 假 Core，截图看对齐、截断、展开、改一下。
+// 怎么跑（web/ 下）：npx vite --port 5179，打开 http://127.0.0.1:5179/test/brief-preview.html；?long=1 看长目的截断
+// 需要：web/node_modules；不连真实 Core。
+import '../src/styles.css'
+import { createRoot } from 'react-dom/client'
+import { App as ProductionApp } from '../src/App'
+import type { CoreClient } from '../src/lib/client'
+import type { Brief } from '../src/lib/brief'
+import { Toasts } from '../src/components/ui'
+
+const q = new URLSearchParams(location.search)
+const now = () => Date.now()
+const listeners = new Set<(e: unknown) => void>()
+const emit = (event: string, payload: Record<string, unknown>) => listeners.forEach((fn) => fn({ type: 'event', event, payload, seq: now(), ts_ms: now() }))
+let brief: Brief | null = {
+  kind: 'dev',
+  goal: q.get('long') ? '给个人博客加 RSS 和 Atom 订阅，首页和每篇文章底部都放订阅入口，旧的 /feed 链接继续能用，并且把生成逻辑接到现有的构建流程里' : '给个人博客加 RSS 订阅',
+  deliverables: ['/rss.xml，构建时生成', '首页底部加订阅链接'],
+  acceptance: ['用 NetNewsWire 能订阅并看到最近的文章', '现有构建命令不报错'],
+  constraints: ['不加新的依赖'],
+  assumptions: [{ item: '条目数', default: '最近 20 篇' }, { item: '格式', default: 'RSS 2.0' }],
+  question: null, revision: 1, updated_at: now(), by: 'familiar',
+}
+const messages = [
+  { message_id: 'm1', role: 'user', text: '博客加个rss吧', presentations: [], created_at: now() - 60_000 },
+  { message_id: 'm2', role: 'assistant', text: '好，我先看一下博客现在的构建脚本，然后生成 `/rss.xml`。', presentations: [], created_at: now() - 55_000 },
+]
+const client = {
+  info: { state: 'connected' as const }, session: { owner_id: 'fixture-owner', node_id: 'fixture-node', base: 'http://localhost' },
+  httpUrl(path: string) { return new URL(path, location.origin).href },
+  onState(fn: (info: unknown) => void) { fn({ state: 'connected' }); return () => {} },
+  on(fn: (e: unknown) => void) { listeners.add(fn); return () => listeners.delete(fn) },
+  async request<T = unknown>(method: string, params: Record<string, unknown> = {}): Promise<T> {
+    let r: unknown = {}
+    if (method === 'brief.get') r = { brief }
+    else if (method === 'brief.revise') {
+      brief = { ...brief!, ...(params.goal ? { goal: String(params.goal) } : {}), ...(params.assumptions ? { assumptions: params.assumptions as Brief['assumptions'] } : {}), by: 'user', revision: brief!.revision + 1 }
+      const text = `按这个理解重新来：\n目的：${brief.goal}\n没说的按这个：${brief.assumptions.map((a) => `${a.item}：${a.default}`).join('；')}${params.note ? `\n补充：${params.note}` : ''}`
+      messages.push({ message_id: 'm' + (messages.length + 1), role: 'user', text, presentations: [], created_at: now() })
+      setTimeout(() => { emit('brief.updated', { session_id: 'main', brief }); emit('delta.turn_done', { session_id: 'main', status: 'done' }) }, 30)
+      r = { message_id: messages.at(-1)!.message_id, session_id: 'main', user_text: text }
+    }
+    else if (method === 'chat.stream') {
+      messages.push({ message_id: 'm' + (messages.length + 1), role: 'user', text: String(params.text ?? ''), presentations: [], created_at: now() })
+      setTimeout(() => emit('delta.turn_done', { session_id: 'main', status: 'done' }), 30)
+      r = { message_id: messages.at(-1)!.message_id, session_id: 'main' }
+    }
+    else if (method === 'chat.history') r = { messages: [...messages] }
+    else if (method === 'sessions.list') r = { sessions: [{ session_id: 'main', title: '主聊天', kind: 'main', is_primary: true, updated_at: now() }] }
+    else if (method === 'sessions.get') r = { session_id: 'main', title: '主聊天', kind: 'main', updated_at: now() }
+    else if (method === 'identity.get') r = { name: 'Familiar', emoji: null }
+    else if (method === 'models.list') r = { usable: true, sources: [] }
+    else if (method === 'naming.get') r = { asked: true, defaults: { user: '', assistant: 'Familiar' }, suggestions: { user: [], assistant: [] } }
+    else if (method === 'core.status') r = { features: {}, modules: {} }
+    else if (method === 'bots.list') r = { bots: [] }
+    else if (method === 'groups.list') r = { groups: [] }
+    else if (method === 'approvals.list') r = { approvals: [] }
+    else if (method === 'login_requests.list') r = { requests: [] }
+    else if (method === 'browser_task.active') r = { tasks: [] }
+    else if (method === 'soul.state') r = { slots: [] }
+    else if (method === 'inspiration.list') r = { catalog_version: 'x', entries: [] }
+    return r as T
+  },
+} as unknown as CoreClient
+
+if (!location.hash) location.hash = '#/chat'
+createRoot(document.getElementById('root')!).render(<><ProductionApp client={client} /><Toasts /></>)

@@ -1,0 +1,20 @@
+{
+  "skill_id": "a-124",
+  "status": "blocked",
+  "reason": "No fixed input or output has confirmed reuse and public redistribution permission. The referenced source preference and menu files are missing.",
+  "fixtures": [],
+  "expected_checks": [],
+  "run_evidence": null,
+  "show_demo": null,
+  "recording": null,
+  "required_before_run_demo": [
+    "A resettable, authorized menu snapshot and request input",
+    "A confirmed platform adapter and isolated test account",
+    "A safe user-visible stop before any payment or external write"
+  ],
+  "required_before_show_demo": [
+    "Same-version execution satisfies acceptance checks",
+    "Continuous authentic recording from that execution",
+    "Rights and redaction checks for every visible asset and identity"
+  ]
+}

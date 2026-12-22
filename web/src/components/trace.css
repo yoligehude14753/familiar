@@ -1,0 +1,26 @@
+/* 聊天时间线沿消息左缘排版。单一开关，步骤和引用直接显示在下方。 */
+.trace, .trace-status { min-width: 0; max-width: 100%; font: var(--type-caption); color: var(--text-secondary); }
+.trace { align-self: stretch; margin-block: 2px 4px; text-align: start; }
+.trace-duration, .msg > .trace-status { padding-block: 4px; }
+.trace-fold, .trace-status { display: inline-flex; align-items: center; gap: 6px; }
+.trace-status > span:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.trace-fold { padding: 0 4px; margin-inline-start: -4px; border-radius: 8px; width: max-content; max-width: 100%; min-height: 28px; text-align: start; font: inherit; }
+.trace-summary { min-width: 0; display: flex; flex-wrap: wrap; }
+.trace-summary > span { white-space: pre; }
+.trace-fold:focus-visible { outline-offset: 1px; }
+.trace-fold:active { background: var(--fill-pressed); }
+@media (hover: hover) {
+  .trace-fold:hover { background: var(--fill-hover); color: var(--text-primary); }
+}
+.trace-list, .trace-sources { padding: 0; margin: 0; list-style: none; }
+.trace-list { margin: 4px 0 8px; }
+.trace-step { position: relative; display: flex; gap: 8px; align-items: flex-start; }
+.trace-step:not(:last-child) { padding-bottom: 8px; }
+.trace-step:not(:last-child)::after { content: ''; position: absolute; inset-block: 19px 1px; inset-inline-start: 8px; width: 1px; background: var(--fill-divider); }
+.trace-ic { display: inline-grid; place-items: center; flex: 0 0 16px; height: 18px; }
+.trace-label { min-width: 0; overflow-wrap: anywhere; }
+.trace-outcome, .trace-step.fail .trace-ic { color: var(--text-destructive); }
+.trace-sources a { display: inline-flex; align-items: center; gap: 6px; min-height: 26px; max-width: 100%; }
+@media (pointer: coarse), (max-width: 760px) {
+  .trace-fold, .trace-sources a { min-height: 44px; }
+}

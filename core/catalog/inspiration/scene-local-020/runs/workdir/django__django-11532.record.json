@@ -1,0 +1,24 @@
+{
+ "task_id": "django__django-11532",
+ "artifact_version": "20251124_mini-v1.16.0_claude-opus-4-5-20251101",
+ "patch_sha256": "df6a9c8057c48607944aaef1bed922cb76c04f4d7cd0770f2abfe5cd8f5bc84e",
+ "criteria_sha256": "a7a836e1230719e3fd40ff032f86fccfad081cd7b1f69e0e834319b7ed0bd172",
+ "kind": "execution",
+ "source": "https://swe-bench-submissions.s3.amazonaws.com/bash-only/20251124_mini-v1.16.0_claude-opus-4-5-20251101/logs/django__django-11532/report.json",
+ "independent": true,
+ "agent_authored_check": false,
+ "started_at": "2026-01-06T05:57:39+00:00",
+ "finished_at": "2026-01-06T05:57:39+00:00",
+ "checks": [
+  {
+   "criterion_id": "FAIL_TO_PASS",
+   "outcome": "pass",
+   "evidence_excerpt": "1 passed, 0 failed; passing sample: test_non_ascii_dns_non_unicode_email (mail.tests.MailTests)"
+  },
+  {
+   "criterion_id": "PASS_TO_PASS",
+   "outcome": "fail",
+   "evidence_excerpt": "130 passed, 18 failed; failing: Test html_message argument to mail_admins, Test html_message argument to mail_managers, Test html_message argument to send_mail"
+  }
+ ]
+}

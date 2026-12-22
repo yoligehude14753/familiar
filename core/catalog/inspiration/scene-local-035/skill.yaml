@@ -1,0 +1,9 @@
+name: video_product_delivery_audit
+title: 视频产品验收台
+description: 在产品任务、版本、原生执行记录和验收口径明确时，分别核对视频产品的执行、编排、媒体质量与目标效果，交付逐产品审计结论。
+category: Work and knowledge
+include_in_prompt: false
+ui_title_zh: 视频产品验收台
+ui_title_en: Video product delivery audit
+ui_summary_zh: 我会逐产品追溯从输入到实际产物的证据，区分执行成功、目标失败、适配通过与未验证环节。
+ui_summary_en: I trace each product from input to output and distinguish execution, quality, adapters, and missing evidence.

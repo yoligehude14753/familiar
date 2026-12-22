@@ -1,0 +1,17 @@
+{
+  "skill_id": "scene-video-engineer-rest",
+  "assets": [
+    {
+      "source": "工程师.mp4 (local scenario reference; original path withheld)",
+      "sha256": null,
+      "role": "method_reference_only",
+      "permission": "unknown",
+      "included_in_package": false,
+      "runtime_input": false,
+      "public_status": "blocked",
+      "transformation": "Source hash was not independently checked in this review. The original file is not copied or modified.",
+      "restriction": "Do not use its plot values as routine data or its image, people, audio, or music as a public demo or actual execution recording."
+    }
+  ],
+  "public_approved_assets": []
+}

@@ -1,0 +1,2 @@
+{"isError":false,"saved":[],"structured":null}
+{"section":{"id":"233:1654","x":0,"y":23320,"w":5360,"h":1427},"fresh":false,"frames":{"settings/android/L1 连接器":"326:4438","settings/android/L2 连接器详情 · 邮箱":"326:4513","settings/android/L3 安全凭证存储库":"326:4589","settings/android/L4 凭证详情":"326:4661","settings/android/L5 权限":"326:4719","settings/android/L6 权限详情 · 网站":"326:4834","settings/android/L7 消息频道":"326:4888","settings/android/L8 消息频道详情 · Telegram":"326:5069","settings/android/L9 设备":"326:5114","settings/android/L10 设备详情":"326:5177"}}

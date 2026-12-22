@@ -1,0 +1,200 @@
+#!/bin/sh
+''''exec "${PAM_PYTHON:-python3}" "$0" "$@" #'''
+# 上面两行：用 Core 的解释器（$PAM_PYTHON）跑；系统 python3 可能太旧，没有 tomllib。
+# CalDAV 日历只读 CLI：status / calendars / events，输出 JSON。只发 PROPFIND 与 REPORT（读），不发 PUT/DELETE。
+# 用法：caldav_calendar status | calendars | events [--from 2026-10-28] [--to 2026-11-04] [--calendar <href>] [--max 50]
+# 需要：$PAM_CONNECTORS_CONFIG 指向的 toml 里 [caldav_calendar] url/username/password_file（可选 calendar）；只访问 url 同一主机，不跟跳转。
+import argparse
+import base64
+import json
+import os
+import sys
+import tomllib
+import urllib.error
+import urllib.parse
+import urllib.request
+import xml.etree.ElementTree as ET
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+SECTION = "caldav_calendar"
+NS = {"d": "DAV:", "c": "urn:ietf:params:xml:ns:caldav"}
+
+
+def out(obj, code=0):
+    print(json.dumps(obj, ensure_ascii=False))
+    sys.exit(code)
+
+
+def proxied():
+    """Familiar 的 exec 沙箱里读不到凭据：有 PAM_CONNECTOR_TOKEN 时把子命令交给 Core 代为运行（pam-connector；Core 跑包内这份），这里不读配置。"""
+    if os.environ.get("PAM_CONNECTOR_TOKEN") and os.environ.get("PAM_CONNECTOR_DIRECT") != "1":
+        try:
+            os.execvp("pam-connector", ["pam-connector", SECTION, *sys.argv[1:]])
+        except OSError as e:
+            out({"status": "error", "error": f"找不到 Core 的连接器代调：{type(e).__name__}"}, 9)
+
+
+def load_config():
+    if SECTION in os.environ.get("PAM_CONNECTORS_DISCONNECTED", "").split(","):  # 用户在 设置 > 服务 里断开了
+        out({"status": "disconnected", "note": "用户在设置里断开了这个服务，不要使用"}, 8)
+    p = os.environ.get("PAM_CONNECTORS_CONFIG") or str(Path("~/.pam/connectors.toml").expanduser())
+    try:
+        cfg = tomllib.loads(Path(p).read_text()).get(SECTION) or {}
+    except (OSError, tomllib.TOMLDecodeError):
+        cfg = {}
+    if not cfg.get("url") or not cfg.get("username") or not cfg.get("password_file"):
+        out({"status": "not_configured", "note": "这个连接器还没设置好，暂时不能在应用里添加账号"})
+    return cfg
+
+
+# ---------- ICS 解析（纯函数，测试直接用） ----------
+def unfold(ics):
+    out_lines = []
+    for ln in ics.replace("\r\n", "\n").split("\n"):
+        if ln[:1] in (" ", "\t") and out_lines:
+            out_lines[-1] += ln[1:]
+        else:
+            out_lines.append(ln)
+    return out_lines
+
+
+def ics_value(v):
+    return v.replace("\\n", "\n").replace("\\N", "\n").replace("\\,", ",").replace("\\;", ";").replace("\\\\", "\\")
+
+
+def ics_time(value, params):
+    """DTSTART 值 -> (iso, all_day)。带 Z 的按 UTC；带 TZID 的保留本地时间并附 tzid；纯日期为全天。"""
+    v = value.strip()
+    if len(v) == 8 and v.isdigit():
+        return f"{v[:4]}-{v[4:6]}-{v[6:]}", True
+    try:
+        dt = datetime.strptime(v.rstrip("Z"), "%Y%m%dT%H%M%S")
+    except ValueError:
+        return v, False
+    if v.endswith("Z"):
+        return dt.replace(tzinfo=timezone.utc).isoformat(), False
+    tz = params.get("TZID")
+    return dt.isoformat() + (f" [{tz}]" if tz else ""), False
+
+
+def parse_events(ics):
+    events, cur = [], None
+    for ln in unfold(ics):
+        if ln == "BEGIN:VEVENT":
+            cur = {}
+            continue
+        if ln == "END:VEVENT" and cur is not None:
+            events.append(cur)
+            cur = None
+            continue
+        if cur is None or ":" not in ln:
+            continue
+        head, _, val = ln.partition(":")
+        name, *ps = head.split(";")
+        params = dict(p.split("=", 1) for p in ps if "=" in p)
+        name = name.upper()
+        if name in ("DTSTART", "DTEND"):
+            iso, all_day = ics_time(val, params)
+            cur["start" if name == "DTSTART" else "end"] = iso
+            if name == "DTSTART":
+                cur["all_day"] = all_day
+        elif name in ("SUMMARY", "LOCATION", "DESCRIPTION", "UID", "STATUS"):
+            cur[name.lower()] = ics_value(val)
+        elif name == "RRULE":
+            cur["recurring"] = True
+    for e in events:
+        if "description" in e:
+            e["description"] = e["description"][:500]
+    return events
+
+
+# ---------- HTTP ----------
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kw):
+        raise urllib.error.URLError("服务器要求跳转，已拒绝；请核对 url")
+
+
+def request(cfg, method, url, body, depth):
+    base = urllib.parse.urlsplit(cfg["url"])
+    target = urllib.parse.urlsplit(url)
+    if target.scheme != "https" or target.hostname != base.hostname:
+        out({"status": "error", "error": "只允许访问配置里的 https 主机"}, 7)
+    pw = Path(str(cfg["password_file"])).expanduser()
+    try:
+        password = pw.read_text().strip()
+    except OSError:
+        out({"status": "not_configured", "note": "这个连接器还没设置好，暂时不能在应用里添加账号"}, 2)
+    token = base64.b64encode(f"{cfg['username']}:{password}".encode()).decode()
+    req = urllib.request.Request(url, data=body.encode(), method=method,
+                                 headers={"Authorization": f"Basic {token}", "Depth": str(depth), "Content-Type": "application/xml; charset=utf-8"})
+    try:
+        with urllib.request.build_opener(NoRedirect()).open(req, timeout=30) as r:
+            return ET.fromstring(r.read())
+    except urllib.error.HTTPError as e:
+        if e.code in (401, 403):
+            out({"status": "reauth_required", "error": f"HTTP {e.code}：账号或密码被拒绝"}, 3)
+        out({"status": "error", "error": f"HTTP {e.code}"}, 4)
+    except (urllib.error.URLError, OSError, ET.ParseError) as e:
+        out({"status": "unreachable", "error": f"{type(e).__name__}: {getattr(e, 'reason', e)}"}, 4)
+
+
+PROPFIND = """<?xml version="1.0"?><d:propfind xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">
+<d:prop><d:displayname/><d:resourcetype/></d:prop></d:propfind>"""
+
+
+def calendars(cfg):
+    tree = request(cfg, "PROPFIND", cfg["url"], PROPFIND, 1)
+    rows = []
+    for resp in tree.findall("d:response", NS):
+        if resp.find(".//d:resourcetype/c:calendar", NS) is None:
+            continue
+        href = resp.findtext("d:href", default="", namespaces=NS)
+        rows.append({"href": urllib.parse.urljoin(cfg["url"], href), "name": resp.findtext(".//d:displayname", default="", namespaces=NS)})
+    return rows
+
+
+def events(cfg, cal, start, end):
+    body = f"""<?xml version="1.0"?><c:calendar-query xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">
+<d:prop><c:calendar-data/></d:prop><c:filter><c:comp-filter name="VCALENDAR"><c:comp-filter name="VEVENT">
+<c:time-range start="{start}" end="{end}"/></c:comp-filter></c:comp-filter></c:filter></c:calendar-query>"""
+    tree = request(cfg, "REPORT", cal, body, 1)
+    evs = []
+    for node in tree.iter("{urn:ietf:params:xml:ns:caldav}calendar-data"):
+        evs += parse_events(node.text or "")
+    return sorted(evs, key=lambda e: e.get("start", ""))
+
+
+def utc_stamp(day, end=False):
+    d = datetime.strptime(day, "%Y-%m-%d") + (timedelta(days=1) if end else timedelta())
+    return d.strftime("%Y%m%dT000000Z")
+
+
+def main():
+    proxied()
+    p = argparse.ArgumentParser(prog="caldav_calendar")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("status")
+    sub.add_parser("calendars")
+    e = sub.add_parser("events")
+    e.add_argument("--from", dest="start", default=datetime.now().strftime("%Y-%m-%d"))
+    e.add_argument("--to", dest="end")
+    e.add_argument("--calendar")
+    e.add_argument("--max", type=int, default=50)
+    a = p.parse_args()
+    cfg = load_config()
+    if a.cmd == "status":
+        request(cfg, "PROPFIND", cfg["url"], PROPFIND, 0)
+        name, _, dom = str(cfg["username"]).partition("@")
+        out({"status": "connected", "account": name[:1] + "***" + ("@" + dom if dom else "")})
+    if a.cmd == "calendars":
+        out({"status": "ok", "calendars": calendars(cfg)})
+    if a.cmd == "events":
+        end = a.end or (datetime.strptime(a.start, "%Y-%m-%d") + timedelta(days=7)).strftime("%Y-%m-%d")
+        cal = a.calendar or cfg.get("calendar") or cfg["url"]
+        evs = events(cfg, urllib.parse.urljoin(cfg["url"], cal), utc_stamp(a.start), utc_stamp(end, end=True))
+        out({"status": "ok", "calendar": cal, "from": a.start, "to": end, "count": min(len(evs), a.max), "events": evs[: a.max]})
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,102 @@
+{
+  "schema_version": 1,
+  "entry": {
+    "id": "b-286",
+    "version": "0.1.0",
+    "name": "销售经营分析师",
+    "summary": "从销售明细计算经营变化并解释数据支持的原因",
+    "market_category": "生产力",
+    "tags": [
+      "销售",
+      "经营分析"
+    ],
+    "icon": "briefcase",
+    "skill_ref": "b_286",
+    "source": [
+      {
+        "url": "references/source-review.json",
+        "license": "MIT（本仓库示例数据）"
+      }
+    ],
+    "publish_state": "published"
+  },
+  "prerequisites": [
+    {
+      "id": "orders",
+      "type": "material",
+      "required": true,
+      "description": "带订单行、日期、单价数量、地区渠道和退款金额的CSV",
+      "setup": "使用examples/demo/materials/orders_2024-10_2026-09.csv或授权同结构输入"
+    },
+    {
+      "id": "rules",
+      "type": "material",
+      "required": true,
+      "description": "商品维表与业务指标说明",
+      "setup": "读取examples/demo/materials/products.csv和shop_notes.md；退款只有导出快照，不能还原历史时点"
+    },
+    {
+      "id": "runtime",
+      "type": "runtime",
+      "required": true,
+      "description": "Python 3标准库销售适配器",
+      "command": "python3",
+      "setup": "明确等长不重叠比较区间与as-of，核对清洗守恒；图表和打印报告仍未完成"
+    }
+  ],
+  "fixture": {
+    "id": "b-286-existing-input",
+    "version": "1",
+    "prompt": "用本包技能比较附件里2025-10至2026-09与前12个月的销售、净销售、商品、地区、渠道和退款，区分事实与假设：把三个附件按原文件名复制到b286-run/materials，运行技能自带的scripts/analyze_sales.py，--out用outputs/b286-run。脚本成功后立即用artifact.publish工具（pam.artifact_publish）逐个登记outputs/b286-run下的analysis.json、clean.csv、cleaning-decisions.json、receipt.json、report.md五个文件，然后写文字回复行数、订单数和两期销售退款并结束。不要自己运行accept.py，不要安装依赖。",
+    "files": [
+      {
+        "path": "examples/demo/materials/orders_2024-10_2026-09.csv",
+        "prerequisite_id": "orders",
+        "source": "references/source-review.json",
+        "license": "自制虚构；来源provenance记录可对外，公开下载再分发范围尚未确认（非SPDX许可）",
+        "public": true
+      },
+      {
+        "path": "examples/demo/materials/products.csv",
+        "prerequisite_id": "rules",
+        "source": "references/source-review.json",
+        "license": "自制虚构；来源provenance记录可对外，公开下载再分发范围尚未确认（非SPDX许可）",
+        "public": true
+      },
+      {
+        "path": "examples/demo/materials/shop_notes.md",
+        "prerequisite_id": "rules",
+        "source": "references/source-review.json",
+        "license": "自制虚构；来源provenance记录可对外，公开下载再分发范围尚未确认（非SPDX许可）",
+        "public": true
+      }
+    ],
+    "expected": [
+      "{\"raw_rows\": 3117, \"duplicates\": 42, \"test_rows\": 2, \"clean_rows\": 3073, \"orders\": 2672, \"current_sales\": \"362236.00\", \"prior_sales\": \"325684.00\"}"
+    ],
+    "acceptance": "核3117原行-42重复-2测试=3073；2672订单，本期销售362236退款12553，上期销售325684退款13014；各期与明细守恒，原因假设不得当事实。",
+    "restrictions": [
+      "仅使用本包已落盘材料；不生成或替换业务样本",
+      "本地核验不代表 Familiar inspiration demo通过",
+      "不执行外部发送、支付、发布或写入账号操作"
+    ],
+    "estimated_seconds": 0,
+    "cost_note": "未取得全流程耗时估计，estimated_seconds=0表示未估计；本地脚本不调用模型，未来 Familiar 模型执行可能计费。"
+  },
+  "media": {
+    "gif": "media/demo.gif",
+    "poster": "media/poster.png",
+    "source_video": "media/demo.mp4",
+    "run_id": "insrun_809731e7fbf1",
+    "recorded_at": "2026-11-04T12:43:04+00:00",
+    "recording_kind": "actual_run",
+    "public": true,
+    "icon": "media/icon.gif"
+  },
+  "evidence": {
+    "run_id": "insrun_809731e7fbf1",
+    "verified": true,
+    "license_verified": true,
+    "acceptance_result": "Check 1: Required output files exist\n  ✓ analysis.json exists\n  ✓ clean.csv exists\n  ✓ cleaning-decisions.json exists\n  ✓ receipt.json exists\n\nCheck 2: Row counts reconciliation (3117 - 42 - 2 = 3073)\n  ✓ Raw rows: 3117\n  ✓ Duplicates removed: 42\n  ✓ Test rows removed: 2\n  ✓ Clean rows: 3073\n  ✓ Reconciliation: 3117 - 42 - 2 = 3073\n\nCheck 3: Order count (2672 orders)\n  ✓ Order count: 2672\n\nCheck 4: Sales totals\n  ✓ Current period sales: 362236.00\n  ✓ Prior period sales: 325684.00\n\nCheck 5: Sales conservation (recalculate from clean.csv)\n  ✓ Current sales recalculated: 362236.00 matches analysis\n  ✓ Prior sales recalculated: 325684.00 matches analysis\n\nCheck 6: Required analysis structure\n  ✓ analysis.json has 'current'\n  ✓ analysis.json has 'prior'\n  ✓ analysis.json has 'dimensions'\n  ✓ analysis.json has 'cleaning'\n\nCheck 7: Dimension analysis exists\n  ✓ 商品 dimension has data\n  ✓ 地区 dimension has data\n  ✓ 渠道 dimension has data\n\nCheck 8: Receipt completeness\n  ✓ receipt.json has 'execution_kind'\n  ✓ receipt.json has 'inputs'\n  ✓ receipt.json has 'outputs'\n\n============================================================\nAcceptance Results: 24 passed, 0 failed\n============================================================\n\n✓ All acceptance checks passed"
+  }
+}

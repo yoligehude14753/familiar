@@ -1,0 +1,35 @@
+{
+  "schema": "scene-local-013.assets.v1",
+  "policy": "Method references only. Public visibility does not establish redistribution permission. No source content is copied into this package.",
+  "assets": [
+    {
+      "source": "~/Documents/yoliover/backend/tmp/smartbi_live_eval_full/summary.json",
+      "role": "Historical result schema and itemized-check/report-shape reference only",
+      "permission": "private_method_reference",
+      "public_redistribution": "unknown_not_authorized",
+      "transformation": "No copied records; implementation defines a new parameterized Agent run schema and evaluator.",
+      "copied": false
+    },
+    {
+      "source": "~/Documents/yoliover/backend/tmp/smartbi_live_eval_full/claude-opus-4-8.md",
+      "role": "Historical model-generated SmartBI output; not a task fixture, trace, or independent expected result",
+      "permission": "private_method_reference",
+      "public_redistribution": "unknown_not_authorized",
+      "transformation": "No content reused.",
+      "copied": false
+    },
+    {
+      "source": "~/Documents/yoliover/backend/tmp/smartbi_live_eval_full/yoliover-balanced.md",
+      "role": "Historical empty output; no reusable implementation",
+      "permission": "private_method_reference",
+      "public_redistribution": "unknown_not_authorized",
+      "transformation": "No content reused.",
+      "copied": false
+    }
+  ],
+  "media": {
+    "status": "none",
+    "gif": null,
+    "reason": "No actual Familiar execution exists to record."
+  }
+}

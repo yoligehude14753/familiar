@@ -1,0 +1,23 @@
+{
+  "candidates": [
+    {
+      "source": "file://~/Downloads/%E5%9C%BA%E6%99%AF%E6%BC%94%E7%A4%BA%E8%A7%86%E9%A2%91/%E9%94%80%E5%94%AE%E6%80%BB%E7%9B%91.mp4",
+      "exists_now": true,
+      "role": "scenario_reference",
+      "license": "unknown",
+      "public": false,
+      "copied": false,
+      "blocker": "Exact file redistribution and privacy permission not established"
+    }
+  ],
+  "selected_fixture": null,
+  "selection_reason": "No candidate has established public redistribution rights. No synthetic replacement created.",
+  "contract_material_gaps": [
+    {
+      "required_material": "尺寸模型、打印条件与授权",
+      "exact_file": "待定位，不用README或项目宣传页代替",
+      "action": "优先在用户既有工程/公开项目示例中选定这一具体输入，确认文件与权属；缺口要在一期完成，不能发布为准备中",
+      "acceptance": "取得可公开且去标识化的实际输入文件、可独立核对的期望结果和可重跑入口"
+    }
+  ]
+}

@@ -1,0 +1,127 @@
+{
+  "id": "m-calendar-extract",
+  "commands": [
+    {
+      "command": "python3 -I core/catalog/inspiration/m-calendar-extract/scripts/run.py --help",
+      "exit_code": 0,
+      "stdout": "usage: run.py [-h] --out OUT input\nRender reviewed calendar items as Markdown and RFC5545 ICS. Run: python3 -I run.py INPUT.json --out EMPTY_DIR. Python 3.11+, standard library only.\npositional arguments:\n  input\noptions:\n  -h, --help  show this help message and exit\n  --out OUT\n"
+    },
+    {
+      "command": "~/Documents/personal-ai-muse/core/.venv/bin/python -m unittest discover -s ~/Documents/personal-ai-muse/.claude/worktrees/admiring-napier-06d58f/core/tests -p 'test_inspiration_productivity_m_calendar_extract.py' -v",
+      "exit_code": 0,
+      "stdout": "test_catalog_and_material_rights_are_blocked (test_inspiration_productivity_m_calendar_extract.CalendarPackageContract.test_catalog_and_material_rights_are_blocked) ... ok\ntest_ics_text_cannot_inject_properties (test_inspiration_productivity_m_calendar_extract.CalendarPackageContract.test_ics_text_cannot_inject_properties) ... ok\ntest_rescheduling_keeps_uid_and_updates_output (test_inspiration_productivity_m_calendar_extract.CalendarPackageContract.test_rescheduling_keeps_uid_and_updates_output) ... ok\ntest_skill_and_adapter_contract (test_inspiration_productivity_m_calendar_extract.CalendarPackageContract.test_skill_and_adapter_contract) ... ok\n\n----------------------------------------------------------------------\nRan 4 tests in 0.083s\n\nOK\n"
+    }
+  ],
+  "outputs": [],
+  "familiar_receipt": {
+    "run_id": "insrun_3013351759db",
+    "status": "succeeded",
+    "artifacts": [
+      "evidence/demo-run/outputs/calendar.ics",
+      "evidence/demo-run/outputs/calendar.md"
+    ]
+  },
+  "passed_checks": [
+    "Core Skills.validate passed",
+    "package metadata and rights-boundary tests passed",
+    "adapter import/loadability test passed",
+    "ICS draft generation supports explicit timezone, timed and all-day events, stable UIDs, source links, and alarms"
+  ],
+  "blockers": [],
+  "unverified": [
+    "No business input execution",
+    "No independent ICS parser/import in Google or Apple Calendar",
+    "Notice extraction, OCR and reminder preference interpretation",
+    "Familiar model path and calendar connector"
+  ],
+  "audit_rerun": {
+    "performed_at": "2026-11-04",
+    "skills_validate": "pass for b-192, m-calendar-extract, a-223 and b-183",
+    "input_sensitivity": "pass for changed event title/time with stable event_id; in-memory test vectors only, no fixture files",
+    "ics_security": "pass for CR/LF property injection assertion",
+    "familiar_execution": "not_run",
+    "run_id": null,
+    "media": "missing",
+    "asset_rights": "historical chat, posters, calendar and generated outputs remain unlicensed for public redistribution; no historical assets copied"
+  },
+  "catalog_v1_migration": {
+    "contract": "proto/CONTRACT.md 内容包schema冻结v1（2026-11-04读取）",
+    "source_records": [
+      "references/source-review.json",
+      "references/work-contract.json",
+      "evidence/acceptance.json"
+    ],
+    "previous_publish_state": "blocked",
+    "previous_skill_ref": "core/catalog/inspiration/m-calendar-extract",
+    "result_publish_state": "blocked",
+    "inspiration_run_id": null,
+    "inspiration_verified": false,
+    "media": null,
+    "fixture_selection": "null_no_trustworthy_frozen_task_fixture",
+    "public_policy": "仅REA上游MIT源码文件标public:true；可对外的本地素材未明确公开下载范围，保守标public:false。",
+    "duration_policy": "estimated_seconds=0为未估计标记，不声称实测零耗时。",
+    "acceptance_result": "4项既有测试通过，包括稳定UID改期和CR/LF注入拒绝；没有授权业务输入、日历导入或 Familiar 运行。",
+    "legacy_catalog_metadata": {
+      "contract_ref": "references/work-contract.json"
+    },
+    "validation": {
+      "frozen_core_catalog_validate": [],
+      "skills_validate": "included in frozen validator; passed",
+      "frozen_display_name_match": true,
+      "top_level_keys": [
+        "schema_version",
+        "entry",
+        "prerequisites",
+        "fixture",
+        "media",
+        "evidence"
+      ],
+      "checked_packages": 20
+    }
+  },
+  "demo_run_2026_11_04": {
+    "materials": "复用历史示例 b2-notices-to-calendar/materials 的 4 个文件（自制虚构数据），原样复制到 fixtures/demo/materials，未重新编造",
+    "accept_script_selfcheck": {
+      "historical_correct_output": "30/30 exit 0",
+      "meeting_shifted_one_day": "27/30 exit 1",
+      "lf_line_endings_no_md": "9/30 exit 1",
+      "duplicate_piano_and_not_tentative": "24/30 exit 1",
+      "run_py_generated_correct_input": "30/30 exit 0"
+    },
+    "commands": [
+      "cd core && PW_MODULE=~/.npm/_npx/e41f203b7505f1fb/node_modules/playwright .venv/bin/python scripts/inspiration_demo_run.py m-calendar-extract --port 18925 --timeout 1200"
+    ],
+    "attempts": [
+      {
+        "attempt": 1,
+        "run_id": "insrun_29e63e282101",
+        "status": "timeout",
+        "seconds": 1677,
+        "cause": "模型用 -P1DT4H30M 这类时长自行换算提醒且把运动会开始写成 8:30 开幕，run.py 遇到已存在输出目录直接报错，模型反复换目录重跑并自跑 accept.py（26/30），超过 1200 秒未登记产物",
+        "fix": "SKILL.md 改为提醒写带偏移的绝对时刻、开始时刻取必须到场时刻、给定输出目录名；run.py 支持绝对时刻 TRIGGER、接受空目录、清单列出提醒实际时刻；prompt 版本 2"
+      },
+      {
+        "attempt": 2,
+        "run_id": "insrun_3013351759db",
+        "status": "succeeded",
+        "seconds": 1216,
+        "acceptance_exit": 0,
+        "outputs": [
+          "下周日程草稿 calendar.ics",
+          "核对清单 calendar.md"
+        ],
+        "model": "qwen3.8-flash-next-gyro-gyro-s",
+        "media": {
+          "duration_s": 722.7,
+          "gif_speed": 18.07
+        }
+      }
+    ],
+    "acceptance_output": " every line ends with CRLF\nPASS physical lines <= 75 octets | longest 75\nPASS VCALENDAR wrapper and VERSION:2.0\nPASS ICS events parse\nPASS exactly 5 new VEVENTs (receipt, rope test, sports day, library talk, parents meeting) | 5 found\nPASS UIDs present and unique\nPASS every VEVENT has DTSTAMP\nPASS receipt: all-day 2026-11-11, DTEND 2026-11-12\nPASS rope test: all-day 2026-11-13, DTEND 2026-11-14\nPASS sports day: 2026-11-14 08:00-11:30 Asia/Shanghai\nPASS sports day text carries poster facts (东操场, 校服/小黄帽, 水杯)\nPASS library talk: 2026-11-15 14:30-15:30\nPASS library talk is STATUS:TENTATIVE\nPASS parents meeting: 2026-11-18 18:30-20:00\nPASS parents meeting notes the conflict with 杭州出差\nPASS no event for after-school signup 11-10 (already in calendar)\nPASS no event for expired questionnaire 11-01 or wrong-group trip 11-12\nPASS existing calendar events are not duplicated\nPASS receipt: reminder at previous day 20:00 | 11-10 20:00\nPASS rope test: reminder at previous day 20:00 | 11-12 20:00\nPASS sports day: reminder at previous day 20:00 | 11-13 20:00, 11-14 07:15\nPASS library talk: reminder at booking opening 2026-11-12 10:00\nPASS parents meeting: all reminders before trip starts 2026-11-18 00:00\nPASS every VALARM has ACTION:DISPLAY and DESCRIPTION\nPASS every event description cites its source\nPASS checklist lists the conflict (家长会 and 出差)\nPASS checklist marks after-school signup as already in calendar\nPASS checklist records skipped questionnaire and wrong-group trip\nRESULT 30/30 passed",
+    "catalog_validate": [],
+    "pytest": "core/.venv/bin/python -m pytest -q tests/test_inspiration_productivity_m_calendar_extract.py -> 4 passed",
+    "not_done": [
+      "未导入或写入任何外部日历（restrictions 明确不做外部写入），日历连接 required:false"
+    ]
+  }
+}

@@ -1,0 +1,5 @@
+name: inspiration_v_edit_image
+title: "图片精修工作室"
+description: "在明确修改区域与保留约束下复用AI-Retouch，核对原图与新版本，不能把全图重绘当局部编辑。"
+category: Creation
+include_in_prompt: false

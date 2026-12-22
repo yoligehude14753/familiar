@@ -1,0 +1,158 @@
+{
+  "link": {
+    "expires_at": "2026-12-19T15:50:50+00:00",
+    "link_id": "lnk_d948ac5321f5",
+    "scope": {
+      "kind": "project"
+    }
+  },
+  "probed_at": "2026-12-12T23:50:50+08:00",
+  "project_id": "prj_pass1",
+  "routes": [
+    {
+      "body_bytes": 1551,
+      "kind": "session",
+      "object": ".familiar/sessions/sess_pass1_01.jsonl",
+      "path": "/v1/shared/NWj2ouBJigUJYclEXVJfNgztY0DE2_zx/s/sess_pass1_01",
+      "session_id": "sess_pass1_01",
+      "status": 200
+    },
+    {
+      "body_bytes": 1484,
+      "kind": "session",
+      "object": ".familiar/sessions/sess_pass1_02.jsonl",
+      "path": "/v1/shared/NWj2ouBJigUJYclEXVJfNgztY0DE2_zx/s/sess_pass1_02",
+      "session_id": "sess_pass1_02",
+      "status": 200
+    },
+    {
+      "body_bytes": 1535,
+      "kind": "session",
+      "object": ".familiar/sessions/sess_pass1_03.jsonl",
+      "path": "/v1/shared/NWj2ouBJigUJYclEXVJfNgztY0DE2_zx/s/sess_pass1_03",
+      "session_id": "sess_pass1_03",
+      "status": 200
+    },
+    {
+      "body_bytes": 1530,
+      "kind": "file",
+      "object": ".familiar/checkpoints/it_0001.json",
+      "path": "/v1/shared/NWj2ouBJigUJYclEXVJfNgztY0DE2_zx/f/.familiar/checkpoints/it_0001.json",
+      "status": 200
+    },
+    {
+      "body_bytes": 1498,
+      "kind": "file",
+      "object": ".familiar/checkpoints/it_0002.json",
+      "path": "/v1/shared/NWj2ouBJigUJYclEXVJfNgztY0DE2_zx/f/.familiar/checkpoints/it_0002.json",
+      "status": 200
+    },
+    {
+      "body_bytes": 1545,
+      "kind": "file",
+      "object": ".familiar/checkpoints/it_0003.json",
+      "path": "/v1/shared/NWj2ouBJigUJYclEXVJfNgztY0DE2_zx/f/.familiar/checkpoints/it_0003.json",
+      "status": 200
+    },
+    {
+      "body_bytes": 5038,
+      "kind": "file",
+      "object": ".familiar/iterations.jsonl",
+      "path": "/v1/shared/NWj2ouBJigUJYclEXVJfNgztY0DE2_zx/f/.familiar/iterations.jsonl",
+      "status": 200
+    },
+    {
+      "body_bytes": 905,
+      "kind": "file",
+      "object": ".familiar/project.json",
+      "path": "/v1/shared/NWj2ouBJigUJYclEXVJfNgztY0DE2_zx/f/.familiar/project.json",
+      "status": 200
+    },
+    {
+      "body_bytes": 569,
+      "kind": "file",
+      "object": ".familiar/reviews/it_0001/report.md",
+      "path": "/v1/shared/NWj2ouBJigUJYclEXVJfNgztY0DE2_zx/f/.familiar/reviews/it_0001/report.md",
+      "status": 200
+    },
+    {
+      "body_bytes": 555,
+      "kind": "file",
+      "object": ".familiar/reviews/it_0001/review.json",
+      "path": "/v1/shared/NWj2ouBJigUJYclEXVJfNgztY0DE2_zx/f/.familiar/reviews/it_0001/review.json",
+      "status": 200
+    },
+    {
+      "body_bytes": 569,
+      "kind": "file",
+      "object": ".familiar/reviews/it_0002/report.md",
+      "path": "/v1/shared/NWj2ouBJigUJYclEXVJfNgztY0DE2_zx/f/.familiar/reviews/it_0002/report.md",
+      "status": 200
+    },
+    {
+      "body_bytes": 555,
+      "kind": "file",
+      "object": ".familiar/reviews/it_0002/review.json",
+      "path": "/v1/shared/NWj2ouBJigUJYclEXVJfNgztY0DE2_zx/f/.familiar/reviews/it_0002/review.json",
+      "status": 200
+    },
+    {
+      "body_bytes": 569,
+      "kind": "file",
+      "object": ".familiar/reviews/it_0003/report.md",
+      "path": "/v1/shared/NWj2ouBJigUJYclEXVJfNgztY0DE2_zx/f/.familiar/reviews/it_0003/report.md",
+      "status": 200
+    },
+    {
+      "body_bytes": 555,
+      "kind": "file",
+      "object": ".familiar/reviews/it_0003/review.json",
+      "path": "/v1/shared/NWj2ouBJigUJYclEXVJfNgztY0DE2_zx/f/.familiar/reviews/it_0003/review.json",
+      "status": 200
+    },
+    {
+      "body_bytes": 1511,
+      "kind": "file",
+      "object": "交付物/证监会反馈回复_v1.md",
+      "path": "/v1/shared/NWj2ouBJigUJYclEXVJfNgztY0DE2_zx/f/交付物/证监会反馈回复_v1.md",
+      "status": 200
+    },
+    {
+      "body_bytes": 1231,
+      "kind": "file",
+      "object": "交付物/证监会反馈回复_v2.md",
+      "path": "/v1/shared/NWj2ouBJigUJYclEXVJfNgztY0DE2_zx/f/交付物/证监会反馈回复_v2.md",
+      "status": 200
+    },
+    {
+      "body_bytes": 979,
+      "kind": "file",
+      "object": "交付物/附注_毛利率口径说明.md",
+      "path": "/v1/shared/NWj2ouBJigUJYclEXVJfNgztY0DE2_zx/f/交付物/附注_毛利率口径说明.md",
+      "status": 200
+    },
+    {
+      "body_bytes": 988,
+      "kind": "file",
+      "object": "参考/北交所同类公司第五章.md",
+      "path": "/v1/shared/NWj2ouBJigUJYclEXVJfNgztY0DE2_zx/f/参考/北交所同类公司第五章.md",
+      "status": 200
+    },
+    {
+      "body_bytes": 304,
+      "kind": "file",
+      "object": "底稿/A公司财务数据.csv",
+      "path": "/v1/shared/NWj2ouBJigUJYclEXVJfNgztY0DE2_zx/f/底稿/A公司财务数据.csv",
+      "status": 200
+    },
+    {
+      "body_bytes": 105,
+      "kind": "file",
+      "object": "底稿/客户结构.csv",
+      "path": "/v1/shared/NWj2ouBJigUJYclEXVJfNgztY0DE2_zx/f/底稿/客户结构.csv",
+      "status": 200
+    }
+  ],
+  "schema": 1,
+  "token": "NWj2ouBJigUJYclEXVJfNgztY0DE2_zx"
+}

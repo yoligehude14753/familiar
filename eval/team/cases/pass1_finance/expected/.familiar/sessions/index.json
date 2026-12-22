@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "project_id": "prj_pass1",
+  "sessions": [
+    {
+      "id": "sess_pass1_01",
+      "it_id": "it_0001",
+      "visibility": "team",
+      "summary": "毛利率差异首版回复",
+      "private": false,
+      "bytes": 0
+    },
+    {
+      "id": "sess_pass1_02",
+      "it_id": "it_0002",
+      "visibility": "team",
+      "summary": "补客户结构维度",
+      "private": false,
+      "bytes": 0
+    },
+    {
+      "id": "sess_pass1_03",
+      "it_id": "it_0003",
+      "visibility": "team",
+      "summary": "补口径附注与底稿索引",
+      "private": false,
+      "bytes": 0
+    }
+  ]
+}

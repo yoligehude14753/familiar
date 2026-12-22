@@ -1,0 +1,114 @@
+{
+  "schema_version": 1,
+  "entry": {
+    "id": "b-112",
+    "version": "1",
+    "name": "演示文稿设计师",
+    "summary": "把工作记录和进展数据整理为带来源的管理层演示稿",
+    "market_category": "生产力",
+    "tags": [
+      "演示文稿"
+    ],
+    "icon": "briefcase",
+    "skill_ref": "b_112",
+    "source": [
+      {
+        "url": "references/source-review.json",
+        "license": "MIT（本仓库示例数据与包内脚本）"
+      },
+      {
+        "url": "https://github.com/scanny/python-pptx",
+        "license": "MIT（python-pptx，Core 依赖，未随包复制）"
+      }
+    ],
+    "publish_state": "published"
+  },
+  "prerequisites": [
+    {
+      "id": "work_records",
+      "type": "material",
+      "required": true,
+      "description": "项目周报（Markdown）和计划/实际进展表（CSV）",
+      "accepts": [
+        ".md",
+        ".csv"
+      ],
+      "setup": "上传本项目的周报与进展表，演示使用 fixtures/demo/materials 下的虚构样例"
+    },
+    {
+      "id": "python",
+      "type": "runtime",
+      "required": true,
+      "description": "Python 3 与 python-pptx，用于渲染原生文本、图表和备注",
+      "command": "python3",
+      "setup": "Familiar Core 虚拟环境自带 python-pptx，渲染脚本通过 PAM_PYTHON 调用"
+    },
+    {
+      "id": "office_renderer",
+      "type": "runtime",
+      "required": true,
+      "description": "LibreOffice 与 poppler：无界面打开、逐页渲染和另存重开",
+      "command": "soffice",
+      "setup": "安装 LibreOffice 和 poppler（pdftoppm）"
+    }
+  ],
+  "fixture": {
+    "id": "b-112-chestnut-w6",
+    "version": "3",
+    "prompt": "附件是栗子咖啡会员点单小程序 W6 的工作记录 work-log-w6.md 和进展表 progress.csv（本仓库自制虚构材料）。请按 b_112 技能做一份 8 页、可编辑的管理层决策演示稿：先读完两个附件，核对计划与实际，未发生周次的实际值保持空值；在计划与实际页放 1 个原生折线图（数据直接取自 progress.csv）；每页写讲者备注并注明来源；把需要管理层拍板的方案和预算写清楚，财务未提供的数写成待确认。用 render_deck.py 生成 PPTX 到 outputs/ 并回读；用 check_deck.py 逐页渲染检查，把第1页到第8页的检查结论写进 outputs/review.md；再用 edit_reopen.py 改一处正文、在备注追加一句，另存为 -edited.pptx 并重开核对。最后用 artifact.publish 登记主稿、-edited.pptx、edit-reopen.json、review.md。",
+    "files": [
+      {
+        "path": "fixtures/demo/materials/work-log-w6.md",
+        "prerequisite_id": "work_records",
+        "source": "本仓库自制虚构栗子咖啡项目材料，来源记录见 references/source-review.json",
+        "license": "MIT（本仓库示例数据，自制虚构项目材料）",
+        "public": true
+      },
+      {
+        "path": "fixtures/demo/materials/progress.csv",
+        "prerequisite_id": "work_records",
+        "source": "本仓库自制虚构栗子咖啡项目材料，来源记录见 references/source-review.json",
+        "license": "MIT（本仓库示例数据，自制虚构项目材料）",
+        "public": true
+      }
+    ],
+    "expected": [
+      "outputs/ 下恰好 1 个主稿 PPTX（另有 1 个 -edited.pptx），可被 LibreOffice 打开，共 8 页",
+      "恰好 1 个原生图表，分类轴 W1–W8，计划系列 8 点与 CSV 相等，实际系列只有 W1–W6 且 W7/W8 为空点",
+      "8 页都有讲者备注",
+      "正文含 W6 实际累计 77%、计划累计 85%，写明落后 8 个百分点",
+      "保留支付成功率 97.4% 与目标 99.5%、未关闭缺陷 22 个其中 P1 3 个",
+      "方案A 11-28 与方案B 12-03、重印约 8,600 元、外包测试约 14,000 元",
+      "预算执行情况标为待确认，W7/W8 不出现实际完成率",
+      "逐页渲染 8 页无空白、贴边裁切或文本框溢出，review.md 逐页写结论",
+      "-edited.pptx 重开后改动和备注追加都在，其余 7 页和图表数据不变，LibreOffice 另存后仍能打开"
+    ],
+    "acceptance": "审核方运行 scripts/accept.py --outputs <产物目录> 从 progress.csv 复算预期，逐条检查页数、原生图表与逐点数据、逐页备注、关键数字、决策与待确认项、LibreOffice 打开，并独立重渲染逐页视觉检查、回读 -edited.pptx 与 edit-reopen.json，25 项全部 PASS 才通过。",
+    "restrictions": [
+      "只读取本次附件，不扫描其他目录",
+      "不补零、不预测未发生周次的实际值",
+      "不执行外部发送、发布或写入任何账号",
+      "编辑重开用 python-pptx 与 LibreOffice 验证，不代表 PowerPoint/Keynote 人工逐页检查",
+      "验收由审核方另行独立运行，不要自己找或重建验收用的期望文件，也不要改 skills 目录。"
+    ],
+    "estimated_seconds": 600,
+    "cost_note": "一次模型对话加本地渲染，约数分钟，按所用模型的 token 计费；本地脚本不调用网络。"
+  },
+  "media": {
+    "gif": "media/demo.gif",
+    "poster": "media/poster.png",
+    "source_video": "media/demo.mp4",
+    "run_id": "insrun_6f4ced247088",
+    "recorded_at": "2026-11-05T05:48:55+00:00",
+    "recording_kind": "actual_run",
+    "public": true
+  },
+  "evidence": {
+    "run_id": "insrun_6f4ced247088",
+    "verified": true,
+    "license_verified": true,
+    "acceptance_result": "INFO 复算: 最新有实际值周=W6 计划=85% 实际=77% 差=8个百分点 实际为空=W7,W8 未关闭缺陷=22 P1=3 支付成功率=97.4%\nPASS 产物目录里恰好一个主稿 PPTX | lizi-coffee-w6-deck.pptx\nPASS PPTX 是有效 OOXML 包（含 presentation.xml）\nPASS 共 8 页幻灯片 | 8\nPASS 恰好 1 个原生图表（chart XML，不是图片） | 1\nPASS 8 页都有逐页备注（每页≥10 个非数字字符） | 8/8\nPASS 页面正文含最新实际累计 77%\nPASS 页面正文含最新计划累计 85%\nPASS 写明落后 8 个百分点（由 CSV 复算）\nPASS 支付成功率 97.4% 与目标 99.5% 原值保留\nPASS 缺陷口径：未关闭 22、其中 P1 3\nPASS 决策页：方案A(11-28)/方案B(12-03)、重印约8,600元、外包测试约14,000元\nPASS 预算执行情况标为待确认，不编数字\nPASS W7/W8 没有被写出实际完成率\nPASS 图表分类轴为 W1–W8\nPASS 图表含计划累计系列，8 个值与 CSV 逐点相等\nPASS 图表含实际累计系列，与 CSV 逐点相等且 W7/W8 为空点（不补零）\nPASS 本机有 soffice 可做打开检查 | /opt/homebrew/bin/soffice\nPASS LibreOffice 能打开并导出 8 页 PDF | exit=0 pages=8\nPASS 有编辑后另存的 *-edited.pptx 和 edit-reopen.json | lizi-coffee-w6-deck-edited.pptx\nPASS edit-reopen.json 全部检查为真（含 LibreOffice 另存重开）\nPASS 重开 -edited.pptx：第 7 页改动与备注追加都在\nPASS 重开 -edited.pptx：其余 7 页正文与原稿一致\nPASS 重开 -edited.pptx：原生图表数据未变\nPASS 逐页渲染 8 页，无空白页、贴边裁切或文本框溢出 | 8/8\nPASS review.md 逐页写了检查结论（第1页到第8页） | 8/8\nSUMMARY 25/25 passed",
+    "run_record": "evidence/demo-run/receipt.json",
+    "execution": "隔离 Familiar Core（本仓库源码，模型 qwen3.8-flash-next-gyro-gyro-s 经自起 heyi 隧道），inspiration.demo.run → agent 回合 → scripts/accept.py → inspiration.demo.verify"
+  }
+}

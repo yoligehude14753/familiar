@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 产物历史版本（ui/ArtifactVersions.kt）；英文在 global/res/values/strings_versions.xml，文案同 web en.ts -->
+<resources>
+    <string name="av_history">历史版本</string>
+    <string name="av_version_fmt">第 %1$d 版</string>
+    <string name="av_current">当前</string>
+    <string name="av_first">最早的版本</string>
+    <string name="av_reverted_fmt">恢复为第 %1$d 版</string>
+    <string name="av_sep">，</string>
+    <string name="av_list_sep">、</string>
+    <string name="av_slides_changed_fmt">改了第 %1$s 页</string>
+    <string name="av_sheets_changed_fmt">改了工作表 %1$s</string>
+    <string name="av_slide_added_one">加了 1 页</string>
+    <string name="av_slides_added_fmt">加了 %1$d 页</string>
+    <string name="av_sheet_added_one">加了 1 张工作表</string>
+    <string name="av_sheets_added_fmt">加了 %1$d 张工作表</string>
+    <string name="av_slide_removed_one">删了 1 页</string>
+    <string name="av_slides_removed_fmt">删了 %1$d 页</string>
+    <string name="av_sheet_removed_one">删了 1 张工作表</string>
+    <string name="av_sheets_removed_fmt">删了 %1$d 张工作表</string>
+    <string name="av_text_edited">改了正文</string>
+    <string name="av_files_changed_fmt">改了 %1$s 等 %2$d 个文件</string>
+    <string name="av_file_added_fmt">新增 %1$s</string>
+    <string name="av_file_removed_fmt">删了 %1$s</string>
+    <string name="av_file_changed_fmt">改了 %1$s</string>
+    <string name="av_title_changed">改了标题</string>
+    <string name="av_style_changed">改了版式</string>
+    <string name="av_rebuilt">重新生成</string>
+    <string name="av_same">内容没变</string>
+    <string name="av_restored_fmt">已恢复为第 %1$d 版</string>
+    <string name="av_restored_but_fmt">已恢复为第 %1$d 版，但%2$s</string>
+    <string name="av_undone">已撤销</string>
+    <string name="av_restore_failed">没能恢复，稍后再试</string>
+    <string name="av_undo_failed">没能撤销，稍后再试</string>
+    <string name="av_gone">这一版已经拿不到了</string>
+    <string name="av_empty_title">这个产物没有记下历史版本</string>
+    <string name="av_empty_body">之后每次修改都会留一版，可以随时拿回旧版。</string>
+    <string name="av_more_fmt">只列出最近 %1$d 版</string>
+    <string name="av_restore">恢复为这一版</string>
+    <string name="av_download">下载这一版</string>
+</resources>

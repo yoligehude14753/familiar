@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "derivation": "Read from the upstream commit 31588b87 patch (references/upstream-commit-31588b87.json) by hand. The commit changes the tool line (Vivado 2017.2 to 2017.3), six timing rows and three LUT cells. Thresholds come from fixtures/thresholds.json. R1 xc7k70t-3 434 to 454 MHz against >= 450. R2 xcvu065-2 526 to 476 MHz against >= 500. R3 regular 910 to 917 LUT against <= 915. R4 large 2090 to 2019 LUT against <= 2048. R5 small 442 FF unchanged against <= 450. The README says the large core has DIV enabled while scripts/vivado/synth_area_top.v top_large (unchanged since 2016) does not set ENABLE_DIV, so that pair is an unresolved conflict.",
+  "change_count": 16,
+  "changed_timing_devices": ["xc7k70t-fbg676-3", "xc7v585t-ffg1761-3", "xcku035-fbva676-2-e", "xcku3p-ffva676-2-e", "xcvu065-ffvc1517-2-e", "xcvu065-ffvc1517-3-e"],
+  "changed_area_rows": ["PicoRV32 (large)", "PicoRV32 (regular)", "PicoRV32 (small)"],
+  "transitions": {"R1": "fail->pass", "R2": "pass->fail", "R3": "pass->fail", "R4": "fail->pass", "R5": "pass->pass"},
+  "consistency_problems": 0,
+  "unresolved_conflicts": ["PicoRV32 (large):DIV"]
+}

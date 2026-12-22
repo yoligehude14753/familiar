@@ -1,0 +1,10 @@
+id: b-008
+name: deep_research
+title: 深度研究员
+description: 围绕明确问题建立可追溯证据链并完成研究报告；需要跨来源核实事实、比较冲突观点或注明未知时使用。
+category: Work and knowledge
+include_in_prompt: false
+ui_title_zh: 深度研究员
+ui_title_en: Deep Researcher
+ui_summary_zh: 我会把多来源证据整理成可回查的研究报告，并标明冲突和未知。
+ui_summary_en: I turn multi-source evidence into a traceable research report and mark conflicts and unknowns.

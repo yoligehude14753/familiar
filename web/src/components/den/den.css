@@ -1,0 +1,13 @@
+/* 小窝（状态面板里）：能摸的头像 + 头顶右侧的话泡 + 熟悉度条。角色本身是 mili */
+.mili-den-avatar { position: relative; display: inline-block; flex: none; line-height: 0; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; cursor: pointer; }
+.mili-lift { display: inline-block; transition: transform .28s cubic-bezier(.34, 1.4, .64, 1); }
+.mili-lift.on { transition: none; }
+.mili-bubble { position: absolute; left: 62%; top: -4%; transform: translateY(-100%); padding: 2px 8px; border-radius: 12px 12px 12px 3px; font-size: 14px;
+  background: var(--fill-primary); color: var(--text-primary); line-height: 1.4; white-space: nowrap; box-shadow: 0 2px 8px rgba(73,37,15,.12);
+  pointer-events: none; z-index: 3; animation: mili-bub 1.6s ease both; }
+@keyframes mili-bub { 0% { opacity: 0; transform: translateY(-80%) scale(.6); } 12% { opacity: 1; transform: translateY(-100%) scale(1); } 85% { opacity: 1; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .mili-bubble { animation: mili-bub-still 1.6s linear both; } .mili-lift { transition: none; } }
+@keyframes mili-bub-still { 0%, 85% { opacity: 1; transform: translateY(-100%); } 100% { opacity: 0; transform: translateY(-100%); } }
+.mili-den { display: grid; gap: 8px; margin: 12px 0 4px; }
+.mili-bond { height: 6px; border-radius: 3px; background: var(--fill-divider, rgba(128, 128, 128, .2)); overflow: hidden; }
+.mili-bond i { display: block; height: 100%; background: #f49224; transition: width .4s; }

@@ -1,0 +1,13 @@
+{
+  "fixture_id": "scope-smzdm-airpods-pro-3",
+  "skill_id": "scope-smzdm",
+  "status": "published",
+  "materials": [
+    "fixtures/compare-brief.md"
+  ],
+  "run_id": "insrun_d4a453bb0001",
+  "run_evidence": "runs/run.json",
+  "recording": "media/recording.json",
+  "acceptance_command": "python3 -B -I scripts/accept.py --brief fixtures/compare-brief.md --outputs runs",
+  "public_demo": true
+}

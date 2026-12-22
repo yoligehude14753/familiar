@@ -1,0 +1,14 @@
+{
+  "catalog_id": "scene-local-052",
+  "run_id": "insrun_77f363678726",
+  "session_id": "ses_d08f7d2d3e4a",
+  "recorded_at": "2026-11-04T04:06:11+00:00",
+  "recording_kind": "actual_run",
+  "source": "Familiar web chat page of this run's session",
+  "duration_seconds": 10.24,
+  "bytes": {
+    "demo.mp4": 250325,
+    "demo.gif": 774069,
+    "poster.png": 153747
+  }
+}

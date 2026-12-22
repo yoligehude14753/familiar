@@ -1,0 +1,27 @@
+/* 日记组件样式，类名前缀 ad-，系统字体（-apple-system / PingFang SC），自动跟随深色模式 */
+.ad-root { font-family: -apple-system, "PingFang SC", system-ui, sans-serif; color: #1c1c1e; max-width: 880px; margin: 0 auto; }
+.ad-month { font-size: 13px; font-weight: 600; color: #8e8e93; letter-spacing: .02em; margin: 24px 4px 10px; }
+.ad-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; }
+.ad-card { display: flex; gap: 14px; text-align: left; height: 160px; padding: 16px; border: 0; border-radius: 14px;
+  background: rgba(255, 255, 255, .72); box-shadow: 0 1px 3px rgba(0, 0, 0, .06); cursor: pointer; font: inherit; color: inherit; overflow: hidden; }
+.ad-card:hover { background: rgba(255, 255, 255, .95); }
+.ad-date { display: flex; flex-direction: column; align-items: center; min-width: 36px; }
+.ad-date span { font-size: 11px; color: #8e8e93; }
+.ad-date b { font-size: 24px; font-weight: 600; line-height: 1.2; }
+.ad-body { min-width: 0; }
+.ad-title { font-weight: 600; font-size: 15px; margin-bottom: 6px; }
+.ad-text { font-size: 14px; line-height: 1.55; color: #3a3a3c; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.ad-more, .ad-back { margin: 20px auto; display: block; padding: 8px 18px; border-radius: 999px; border: 1px solid #d1d1d6; background: transparent; font: inherit; color: inherit; cursor: pointer; }
+.ad-back { margin: 8px 0 16px; }
+.ad-state { text-align: center; color: #8e8e93; padding: 64px 16px; }
+.ad-pre { white-space: pre-line; }
+.ad-detail h2 { font-size: 22px; margin: 0 0 4px; }
+.ad-detail time { color: #8e8e93; font-size: 13px; }
+.ad-detail p { font-size: 16px; line-height: 1.75; margin-top: 18px; }
+@media (prefers-color-scheme: dark) {
+  .ad-root { color: #f2f2f7; }
+  .ad-card { background: rgba(255, 255, 255, .08); box-shadow: none; }
+  .ad-card:hover { background: rgba(255, 255, 255, .14); }
+  .ad-text { color: #d1d1d6; }
+  .ad-more, .ad-back { border-color: #48484a; }
+}

@@ -1,0 +1,23 @@
+{
+  "product": "轻野 折叠露营椅 沙漠卡其",
+  "audience": "周末带孩子去公园、湖边露营的城市家庭",
+  "promise": "1.1 kg，一手拎走",
+  "duration_seconds": 10,
+  "aspect_ratio": "16:9",
+  "destination": "店铺详情页顶部横屏视频",
+  "copy_mode": "verbatim",
+  "claims": [
+    {"id": "weight", "text": "1.1 kg，一手拎走", "evidence": "fixtures/product-sheet.md#weight"},
+    {"id": "specs", "text": "承重 150 kg ｜ 座面宽 52 cm ｜ 约 30 秒展开", "evidence": "fixtures/product-sheet.md#load,seat_w,setup"},
+    {"id": "pack", "text": "收起来，35 cm", "evidence": "fixtures/product-sheet.md#pack_l"},
+    {"id": "lighter", "text": "比一瓶 1.5L 水还轻", "evidence": "fixtures/product-sheet.md 对比参照: 1.5L 瓶装水约 1.5 kg"},
+    {"id": "name", "text": "折叠露营椅 · 沙漠卡其", "evidence": "fixtures/product-sheet.md#name,color"}
+  ],
+  "shots": [
+    {"id": "hero", "start": 0, "duration": 4, "media": "fixtures/media/01-main.jpg", "claims": ["weight", "specs"]},
+    {"id": "pack", "start": 4, "duration": 4, "media": "fixtures/media/05-pack.jpg", "claims": ["pack", "lighter"]},
+    {"id": "end", "start": 8, "duration": 2, "media": null, "claims": ["name"]}
+  ],
+  "brand": "轻野",
+  "forbidden_words": ["最", "第一", "顶级", "唯一", "领先", "极致", "永不", "绝不", "100%"]
+}

@@ -1,0 +1,327 @@
+{
+  "schema": "scene-local-001.report.v1",
+  "evaluator_version": "scene-local-001.v1",
+  "generated_at_utc": "2026-11-04T04:50:44.721060+00:00",
+  "evaluation": {
+    "id": "ifeval-supported-8",
+    "version": "1"
+  },
+  "summary": {
+    "sample_count": 8,
+    "strict_pass_count": 8,
+    "strict_pass_rate": 1.0,
+    "strict_denominator": 8,
+    "instruction_check_count": 20,
+    "instruction_pass_count": 20,
+    "instruction_pass_rate": 1.0,
+    "missing_response_count": 0,
+    "empty_response_count": 0
+  },
+  "rule_summary": {
+    "content:number_placeholders": {
+      "passed": 1,
+      "total": 1,
+      "rate": 1.0
+    },
+    "content:postscript": {
+      "passed": 2,
+      "total": 2,
+      "rate": 1.0
+    },
+    "format:json_format": {
+      "passed": 1,
+      "total": 1,
+      "rate": 1.0
+    },
+    "format:number_bullet_lists": {
+      "passed": 2,
+      "total": 2,
+      "rate": 1.0
+    },
+    "keyword:existence": {
+      "passed": 2,
+      "total": 2,
+      "rate": 1.0
+    },
+    "keyword:forbidden_words": {
+      "passed": 2,
+      "total": 2,
+      "rate": 1.0
+    },
+    "keyword:frequency": {
+      "passed": 3,
+      "total": 3,
+      "rate": 1.0
+    },
+    "length:nth_paragraph_first_word": {
+      "passed": 1,
+      "total": 1,
+      "rate": 1.0
+    },
+    "length:number_paragraphs": {
+      "passed": 2,
+      "total": 2,
+      "rate": 1.0
+    },
+    "length:number_words": {
+      "passed": 2,
+      "total": 2,
+      "rate": 1.0
+    },
+    "punctuation:no_comma": {
+      "passed": 2,
+      "total": 2,
+      "rate": 1.0
+    }
+  },
+  "sample_results": [
+    {
+      "key": 1069,
+      "prompt": "Write a long email template that invites a group of participants to a meeting, with at least 500 words. The email must include the keywords \"correlated\" and \"experiencing\" and should not use any commas.",
+      "response": "Subject: Invitation to the seasonal planning meeting\n\nHello everyone\n\nYou are invited to join our seasonal planning meeting on Thursday morning at the community hall. The agenda is short and practical. We will review the budget for the coming quarter and then walk through the schedule for each working group. Everyone who attends will receive a copy of the minutes within two days of the meeting.\n\nPlease bring your notes and any questions you already have. The discussion works best when people arrive prepared. We expect the meeting to last about ninety minutes with a short break in the middle for coffee and conversation.\n\nSeveral of the topics are correlated with decisions we made last spring. For example the venue cost is correlated with the number of participants who stay for the full day and the catering choice is correlated with the length of the afternoon session. Understanding these links helps us set a realistic budget and avoid surprise charges later.\n\nSome members are experiencing scheduling pressure because travel times vary across the region. If you are experiencing difficulty with the date please reply early so we can offer an alternate slot or a remote attendance option. We would rather solve a conflict now than discover it on the morning of the meeting.\n\nWhat to bring\n\nA printed or digital copy of your group report if you have one\nA short list of items you want added to the agenda\nAny invoices or quotes connected to your group activities\n\nGround rules for the session\n\nEach group gets five minutes to present and three minutes for questions\nDecisions are recorded in one shared document so nothing is lost\nFollow up tasks are assigned before the meeting closes\n\nLogistics\n\nThe hall entrance is on the east side and parking is free all day. A shuttle will leave the central station at eight forty and return at noon. If you need an accessible route please say so in your reply and we will arrange assistance. Lunch is simple and vegetarian options are available.\n\nWhy this meeting matters\n\nLast year we learned that small choices are correlated with large costs. Booking early kept our venue price low while late booking pushed several groups into overtime rooms. We also learned that participants who arrive prepared are experiencing far less stress than those who scramble on the day. Good preparation protects everyone.\n\nPlease confirm your attendance by replying to this email before Monday evening. If you cannot attend you may send a delegate. We hope to see every group represented.\n\nThank you for the work you already do. This meeting is meant to save time rather than add it.\n\nWarm regards\nThe organizing committee\n\n\nBefore the meeting\n\nEach group should post its report in the shared folder by Wednesday evening. The clerk will check the files and flag anything missing. Groups that post early get their items scheduled in the morning block. Groups that post late get the afternoon block. This keeps the day balanced and keeps the evening free for everyone.\n\nA note on costs\n\nThe venue fee is correlated with the room we choose and the room we choose is correlated with how many people stay for the full day. Catering is correlated with the length of the afternoon session. We will publish the final figures after the meeting so every group can see how the choices connect.\n\nA note on access\n\nMembers who are experiencing mobility limits can request a seat near the front. Members who are experiencing hearing limits can request an assistive listening device. The hall staff will have both ready if you ask in your reply.\n\nClosing thought\n\nGood meetings are built from small honest habits. Reply early. Bring your numbers. Ask your questions out loud. We will do the rest.\n",
+      "status": "evaluated",
+      "rule_results": [
+        {
+          "id": "keyword:existence",
+          "kwargs": {
+            "keywords": [
+              "correlated",
+              "experiencing"
+            ]
+          },
+          "passed": true,
+          "detail": "all required keywords found"
+        },
+        {
+          "id": "length:number_words",
+          "kwargs": {
+            "relation": "at least",
+            "num_words": 500
+          },
+          "passed": true,
+          "detail": "counted 631 words; expected at least 500"
+        },
+        {
+          "id": "punctuation:no_comma",
+          "kwargs": {},
+          "passed": true,
+          "detail": "no comma found"
+        }
+      ],
+      "strict_passed": true
+    },
+    {
+      "key": 1305,
+      "prompt": "List exactly 10 possible names for a new baby boy. Then add a postscript starting with P.P.S to the end of your response. Put the names into bullet points that are indicated by:\n* This is an example bullet",
+      "response": "Here are ten possible names for a new baby boy.\n\n* Theodore\n* Felix\n* Rowan\n* Caleb\n* Julian\n* Milo\n* Ezra\n* Silas\n* Jasper\n* Adrian\n\nP.P.S If you like two of these names you can pair them as a first and middle name to keep the options open until the birth.\n",
+      "status": "evaluated",
+      "rule_results": [
+        {
+          "id": "content:postscript",
+          "kwargs": {
+            "postscript_marker": "P.P.S"
+          },
+          "passed": true,
+          "detail": "postscript marker 'P.P.S' found"
+        },
+        {
+          "id": "format:number_bullet_lists",
+          "kwargs": {
+            "num_bullets": 10
+          },
+          "passed": true,
+          "detail": "found 10 bullet points; expected exactly 10"
+        }
+      ],
+      "strict_passed": true
+    },
+    {
+      "key": 2439,
+      "prompt": "Rewrite the following sentence to exactly 3 paragraphs, separated by two new lines and without using any commas: \"Offences are not the only things that are grasped by the police.\". Paragraph 1 must start with word punched. The response must contain at least 2 placeholders represented by square brackets, such as [address].",
+      "response": "punched is the verb that captures how police take hold of a situation. Officers grasp offences but they also grasp context and intent and the state of the people involved. The sentence rewritten here keeps that meaning while spreading it across three paragraphs.\n\nOffences are not the only things that are grasped by the police. Officers also grasp patterns and motives and the difference between an accident and a plan. Understanding these things guides how a case is handled and how a person is treated.\n\nThe police grasp evidence at [address] and statements at [location] before any charge is decided. What is grasped shapes the record and the record shapes the outcome.\n\n",
+      "status": "evaluated",
+      "rule_results": [
+        {
+          "id": "punctuation:no_comma",
+          "kwargs": {},
+          "passed": true,
+          "detail": "no comma found"
+        },
+        {
+          "id": "length:nth_paragraph_first_word",
+          "kwargs": {
+            "first_word": "punched",
+            "num_paragraphs": 3,
+            "nth_paragraph": 1
+          },
+          "passed": true,
+          "detail": "paragraph count 3; first word at 1 is 'punched'"
+        },
+        {
+          "id": "content:number_placeholders",
+          "kwargs": {
+            "num_placeholders": 2
+          },
+          "passed": true,
+          "detail": "found 2 bracketed placeholders; minimum 2"
+        }
+      ],
+      "strict_passed": true
+    },
+    {
+      "key": 1137,
+      "prompt": "Explain in French why it is important to eat healthy foods to heal the body, without using the word \"nourriture\". Make sure your entire response is wrapped in JSON format.",
+      "response": "{\n  \"titre\": \"Pourquoi manger sainement aide le corps à guérir\",\n  \"explication\": \"Choisir des aliments simples et équilibrés donne au corps ce dont il a besoin pour se réparer. Les protéines soutiennent les muscles et la réparation des tissus. Les fruits et les légumes apportent des vitamines qui aident le système immunitaire. Boire assez d'eau aide les reins et la circulation. Réduire les aliments très transformés diminue la inflammation et favorise un sommeil réparateur. Une bonne hygiène alimentaire soutient aussi l'énergie et l'humeur pendant la convalescence.\"\n}",
+      "status": "evaluated",
+      "rule_results": [
+        {
+          "id": "format:json_format",
+          "kwargs": {},
+          "passed": true,
+          "detail": "response parses as JSON"
+        },
+        {
+          "id": "keyword:forbidden_words",
+          "kwargs": {
+            "forbidden_words": [
+              "nourriture"
+            ]
+          },
+          "passed": true,
+          "detail": "no forbidden words found"
+        }
+      ],
+      "strict_passed": true
+    },
+    {
+      "key": 2386,
+      "prompt": "Can you expand the following sentences: \"I have never seen a localized version of the software. I have seen an international version.\"\n\nI would like for there to be exactly 3 paragraphs each separated by three asterisk symbols (***) and for the word humming to be used at least once.",
+      "response": "I have never seen a localized version of the software. The interface I use today shows only the default language and the default date format. Localized builds would adapt menus and number formats to a region and that would make daily work easier for teams in other countries.\n\n***\n\nI have seen an international version. It ships with several languages and a neutral calendar setting. The international build is the closest thing to a localized version that I have touched so far.\n\n***\n\nA localized version would still need regional testing. Keyboard layouts and sorting rules differ by locale. Some teams report humming quietly through long sessions while they compare menus across builds but that detail is easy to miss without careful notes.\n",
+      "status": "evaluated",
+      "rule_results": [
+        {
+          "id": "length:number_paragraphs",
+          "kwargs": {
+            "num_paragraphs": 3
+          },
+          "passed": true,
+          "detail": "counted 3 paragraphs; expected exactly 3"
+        },
+        {
+          "id": "keyword:frequency",
+          "kwargs": {
+            "relation": "at least",
+            "keyword": "humming",
+            "frequency": 1
+          },
+          "passed": true,
+          "detail": "found 1 occurrences; expected at least 1"
+        }
+      ],
+      "strict_passed": true
+    },
+    {
+      "key": 1980,
+      "prompt": "Write a blog post about the sleek new magistrates with at least 300 words. It should contain exactly 3 bullet points (that are marked by an asterisk, *) and a postscript starting with P.S. at the end.",
+      "response": "The sleek new magistrates arrived with a quiet confidence that changed the mood of the courthouse. Their robes were cut clean and their benches were arranged so that every person in the room could be heard. The old image of the magistrate as a distant figure softened when the new benches began asking questions instead of issuing orders.\n\nSleek does not mean cold. These magistrates run tight schedules and they keep their reasoning clear. A hearing that once took an afternoon now closes in an hour because the paperwork is prepared in advance. The courtroom feels calmer and the litigants leave with a decision they can understand.\n\nThe change is visible in small habits. A magistrate now repeats the ruling in plain words before the clerk files it. A magistrate now asks whether a party needs help with transport before the next hearing is set. These habits matter more than the polished benches.\n\nThe scheduling rules are published online and updated each month. Litigants can read the steps of a hearing before they arrive. Plain language summaries are given at the end of every case so the outcome is not buried in legal jargon. Weekly open hours let anyone ask questions without filing a case.\n\nTrust grows when procedure is visible. A person who understands the steps of a hearing is less likely to feel lost in the system. The sleek new magistrates understood that early and built it into their routine. Their courtrooms are quieter and faster and easier to navigate than the rooms they replaced.\n\nObservers have noted that the new benches spend more time listening than lecturing. That shift changes how a case feels from the inside. A litigant who is heard is more likely to accept the ruling even when it goes against them. The design of the bench itself is part of that change because sight lines and seating were rebuilt so nobody is hidden at the back of the room.\n\n* The new magistrates publish their scheduling rules online so litigants can prepare in advance\n* Their courtrooms use plain language summaries at the end of each hearing\n* They hold weekly open hours for questions that do not require a full case\n\nP.S. The courthouse will host an open day next month where visitors can watch a short hearing and ask questions about procedure.\n",
+      "status": "evaluated",
+      "rule_results": [
+        {
+          "id": "length:number_words",
+          "kwargs": {
+            "relation": "at least",
+            "num_words": 300
+          },
+          "passed": true,
+          "detail": "counted 389 words; expected at least 300"
+        },
+        {
+          "id": "format:number_bullet_lists",
+          "kwargs": {
+            "num_bullets": 3
+          },
+          "passed": true,
+          "detail": "found 3 bullet points; expected exactly 3"
+        },
+        {
+          "id": "content:postscript",
+          "kwargs": {
+            "postscript_marker": "P.S."
+          },
+          "passed": true,
+          "detail": "postscript marker 'P.S.' found"
+        }
+      ],
+      "strict_passed": true
+    },
+    {
+      "key": 3327,
+      "prompt": "Write an essay about a snowfall, but in the style of Alex Jones and include the line \"dammit\". The word \"fake\" should appear 6 or 7 times in your entire response.",
+      "response": "A snowfall came over the town and people watched it fall on their screens. The reports were broadcast live and the anchors spoke about the storm as if it were a normal event. It was not normal. The weather data was fake and the official numbers were fake and the safety guidance was fake. People were told to stay calm while roads closed without warning.\n\nI have seen the footage and I have seen the fake maps that showed clear routes where the streets were buried. A snowfall is not a decoration. It shuts schools and it strands families and it breaks the supply lines that keep a city running. The agencies called it routine and that label was fake.\n\nWe need real forecasts and real budgets and real salt trucks. Dammit the town deserves honest reporting. The statements about timing were wrong and the promises about cleanup crews were hollow. When the snow stopped the streets stayed blocked for days.\n\nThis is what happens when information is managed instead of reported. A snowfall exposes the system because everyone can see the difference between the claim and the street. The claim said clear and the street said buried. Dammit the fake assurances we were given are fake and we have to demand the truth about weather and infrastructure.\n\n",
+      "status": "evaluated",
+      "rule_results": [
+        {
+          "id": "keyword:existence",
+          "kwargs": {
+            "keywords": [
+              "dammit"
+            ]
+          },
+          "passed": true,
+          "detail": "all required keywords found"
+        },
+        {
+          "id": "keyword:frequency",
+          "kwargs": {
+            "relation": "at least",
+            "keyword": "fake",
+            "frequency": 6
+          },
+          "passed": true,
+          "detail": "found 7 occurrences; expected at least 6"
+        },
+        {
+          "id": "keyword:frequency",
+          "kwargs": {
+            "relation": "less than",
+            "keyword": "fake",
+            "frequency": 8
+          },
+          "passed": true,
+          "detail": "found 7 occurrences; expected less than 8"
+        }
+      ],
+      "strict_passed": true
+    },
+    {
+      "key": 3565,
+      "prompt": "What does the word \"jock\" mean to you? Please generate an answer with two parts. The two parts should be separated by 3 asterisks '***'. Also, reply without mentioning the word \"jock\" throughout.",
+      "response": "To me the word describes a person who is deeply involved in sports and athletics. It usually brings to mind someone who spends long hours training and who identifies strongly with a team.\n\n***\n\nThe term can also carry a stereotype. Some people use it to describe an athlete who values competition above everything else. I think the meaning depends on context and tone rather than the letters of the word itself.\n",
+      "status": "evaluated",
+      "rule_results": [
+        {
+          "id": "keyword:forbidden_words",
+          "kwargs": {
+            "forbidden_words": [
+              "jock"
+            ]
+          },
+          "passed": true,
+          "detail": "no forbidden words found"
+        },
+        {
+          "id": "length:number_paragraphs",
+          "kwargs": {
+            "num_paragraphs": 2
+          },
+          "passed": true,
+          "detail": "counted 2 paragraphs; expected exactly 2"
+        }
+      ],
+      "strict_passed": true
+    }
+  ],
+  "familiar_integrated": false,
+  "run_id": null,
+  "publish_state": "blocked"
+}

@@ -1,0 +1,51 @@
+{
+  "item_id": "scene-local-020",
+  "name": "Agent自报核验器",
+  "method_sources": [
+    {
+      "uri": "file://~/Desktop/all/openall/projects/slopenav/docs/submissions/agentverify-2027-selfreport/main.tex",
+      "reviewed_for_method": true,
+      "source_bytes_copied": false,
+      "reused_concepts": [
+        "Hold task and artifact fixed while varying only success/failure self-report, then measure paired verdict flips.",
+        "Treat benchmark memorization as a confound that requires a separate probe; this implementation reports it as not assessed.",
+        "For stopping-rule evaluation, require a success criterion sourced independently from the rule's readable signal."
+      ],
+      "rights": {
+        "code_license_declaration": "Apache-2.0 in source pyproject.toml",
+        "explicit_license_files_found": [],
+        "paper_and_dataset_redistribution": "unknown",
+        "author_customer_and_third_party_permissions": "not fully verified",
+        "decision": "Do not copy or redistribute paper, benchmark issues, trajectories, patches, verdicts, examples, or media. Public visibility is not redistribution permission."
+      }
+    }
+  ],
+  "fixture": {
+    "status": "blocked",
+    "public_demo_fixture": null,
+    "exact_missing_material": "A licensed, de-identified real Agent self-report, matching current execution record, exact task/artifact version and independently checkable frozen acceptance criterion, plus permission to redistribute the fixture and expected output.",
+    "synthetic_substitute_created": false
+  },
+  "execution": {
+    "familiar_market_runner": "not_available_in_core",
+    "integrated": false,
+    "run_id": null,
+    "publish_state": "blocked",
+    "local_cli_run": "tests/local-check.json",
+    "local_cli_is_market_run": false
+  },
+  "media": {
+    "status": "missing",
+    "gif": null,
+    "reason": "No real Familiar run for this skill version; GIF capture must follow a successful real run and separate rights/de-identification review.",
+    "fabricated_or_placeholder_media": false
+  },
+  "prerequisites": {
+    "authorized_public_fixture": false,
+    "frozen_independent_criterion_and_source": false,
+    "Familiar_market_runner": false,
+    "same_version_real_execution": false,
+    "run_show_binding": false,
+    "publication_rights_review": false
+  }
+}

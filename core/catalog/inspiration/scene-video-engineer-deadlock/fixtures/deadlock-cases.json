@@ -1,0 +1,61 @@
+{
+  "top": "ring_tb",
+  "routers": 4,
+  "depth": 4,
+  "min_persist_cycles": 100,
+  "sources": [
+    "ring_tb.v",
+    "rtl/axis_fifo.v",
+    "rtl/axis_arb_mux.v",
+    "rtl/arbiter.v",
+    "rtl/priority_encoder.v"
+  ],
+  "expected_derivation": "Written from flow-control reasoning before running the analyzer. Every router injects 16 packets that travel 3 hops, so traffic loops the whole ring. The arbiter gives port 0 (local injection) priority over transit. Without injection limits all four injectors can fill all four 4-entry buffers with packets that still need to move forward, so every buffer waits on the next one around the ring: an 8-resource cycle of 4 buffers and 4 arbiters. Bubble flow control only injects while the downstream buffer keeps a free entry after the injected packet. Each arbiter also holds one beat in its own register, so the ring needs BUBBLE_FREE >= 3 to keep one slot free for transit. BUBBLE_FREE = 2 is insufficient and is still expected to deadlock, BUBBLE_FREE = 3 must deliver all 64 packets. Correction after the first run: the first draft also required the testbench's last progress cycle to be exactly one before the cycle formed. The trace showed that in the formation cycle each router still pushes one local packet into its arbiter port-0 input register, which is outside the wait-for cycle, so that check was replaced with: zero hand-offs on any cycle edge after formation, and testbench progress stopping in the formation cycle or the one before it.",
+  "cases": [
+    {
+      "id": "no_flow_control",
+      "description": "credit-only injection, no bubble rule",
+      "plusargs": [
+        "+bubble=0"
+      ],
+      "parameters": {},
+      "expected": {
+        "deadlock": true,
+        "cycle_length": 8,
+        "injected": 40,
+        "delivered": 0
+      }
+    },
+    {
+      "id": "bubble_free2",
+      "description": "bubble rule with BUBBLE_FREE=2, one slot short of the arbiter register",
+      "plusargs": [
+        "+bubble=1"
+      ],
+      "parameters": {
+        "BUBBLE_FREE": 2
+      },
+      "expected": {
+        "deadlock": true,
+        "cycle_length": 8,
+        "injected": 36,
+        "delivered": 0
+      }
+    },
+    {
+      "id": "bubble_free3",
+      "description": "bubble rule with BUBBLE_FREE=3",
+      "plusargs": [
+        "+bubble=1"
+      ],
+      "parameters": {
+        "BUBBLE_FREE": 3
+      },
+      "expected": {
+        "deadlock": false,
+        "injected": 64,
+        "delivered": 64
+      }
+    }
+  ]
+}

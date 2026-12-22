@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 聊天页整页「没加载出来」说清原因 + 「查看网络路径」（ui/ChatScreen.kt LoadFailedPage、ui/ConnIssueUi.kt NetworkPathDialog）；zh 在 main，en 在 global，名字一一对应 -->
+<resources>
+    <string name="cl_fail_switching">正在换线路重新连接，连上后会自动加载。</string>
+    <string name="cl_fail_no_network">当前网络连不上你的 Familiar。检查一下手机网络，或换个网络再试。</string>
+    <string name="cl_fail_slow">线上服务暂时没有响应。稍后再试，或看看网络路径。</string>
+    <string name="cl_view_path">查看网络路径</string>
+    <string name="np_title">网络路径</string>
+    <string name="np_current_fmt">现在连着：%1$s（%2$s）</string>
+    <string name="np_not_connected">现在还没有连上。</string>
+</resources>

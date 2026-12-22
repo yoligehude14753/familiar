@@ -1,0 +1,291 @@
+{
+  "status": "analysed",
+  "method": "wait-for graph sampled at every rising clock edge from full VCD traces",
+  "min_persist_cycles": 100,
+  "cases": [
+    {
+      "samples": 601,
+      "last_cycle": 600,
+      "max_wait_edges": 8,
+      "deadlock": true,
+      "deadlock_cycles": [
+        {
+          "cycle_nodes": [
+            "r[0].arb",
+            "r[1].buffer",
+            "r[1].arb",
+            "r[2].buffer",
+            "r[2].arb",
+            "r[3].buffer",
+            "r[3].arb",
+            "r[0].buffer"
+          ],
+          "length": 8,
+          "first_seen_cycle": 12,
+          "formed_cycle": 12,
+          "persisted_samples": 589,
+          "evidence": {
+            "r[0].arb->r[1].buffer": "out_valid=1 out_ready=0",
+            "r[1].buffer->r[1].arb": "fwd_valid=1 arb_s_ready[1]=0",
+            "r[1].arb->r[2].buffer": "out_valid=1 out_ready=0",
+            "r[2].buffer->r[2].arb": "fwd_valid=1 arb_s_ready[1]=0",
+            "r[2].arb->r[3].buffer": "out_valid=1 out_ready=0",
+            "r[3].buffer->r[3].arb": "fwd_valid=1 arb_s_ready[1]=0",
+            "r[3].arb->r[0].buffer": "out_valid=1 out_ready=0",
+            "r[0].buffer->r[0].arb": "fwd_valid=1 arb_s_ready[1]=0"
+          },
+          "buffer_depths_at_end": {
+            "r[0].buffer": 4,
+            "r[1].buffer": 4,
+            "r[2].buffer": 4,
+            "r[3].buffer": 4
+          },
+          "cycle_edge_transfers_after_formation": 0,
+          "all_buffers_in_cycle_full": true
+        }
+      ],
+      "transient_cycles": 0,
+      "transient_examples": [],
+      "id": "no_flow_control",
+      "description": "credit-only injection, no bubble rule",
+      "testbench_summary": {
+        "bubble": 0,
+        "injected": 40,
+        "delivered": 0,
+        "last_progress_cycle": 12,
+        "depth": [
+          4,
+          4,
+          4,
+          4
+        ]
+      },
+      "vcd_sha256": "da1fcee29ef7e2efe88a42a1c7383ae2b286b2f35c5fdd58bf8148dd524a35fe",
+      "vcd_bytes": 105005,
+      "acceptance": {
+        "passed": true,
+        "checks": {
+          "deadlock_verdict": true,
+          "testbench_injected": true,
+          "testbench_delivered": true,
+          "cycle_length": true,
+          "cycle_buffers_full": true,
+          "no_cycle_edge_transfer_after_formation": true,
+          "testbench_progress_stops_at_formation": true
+        }
+      }
+    },
+    {
+      "samples": 601,
+      "last_cycle": 600,
+      "max_wait_edges": 8,
+      "deadlock": true,
+      "deadlock_cycles": [
+        {
+          "cycle_nodes": [
+            "r[0].arb",
+            "r[1].buffer",
+            "r[1].arb",
+            "r[2].buffer",
+            "r[2].arb",
+            "r[3].buffer",
+            "r[3].arb",
+            "r[0].buffer"
+          ],
+          "length": 8,
+          "first_seen_cycle": 12,
+          "formed_cycle": 12,
+          "persisted_samples": 589,
+          "evidence": {
+            "r[0].arb->r[1].buffer": "out_valid=1 out_ready=0",
+            "r[1].buffer->r[1].arb": "fwd_valid=1 arb_s_ready[1]=0",
+            "r[1].arb->r[2].buffer": "out_valid=1 out_ready=0",
+            "r[2].buffer->r[2].arb": "fwd_valid=1 arb_s_ready[1]=0",
+            "r[2].arb->r[3].buffer": "out_valid=1 out_ready=0",
+            "r[3].buffer->r[3].arb": "fwd_valid=1 arb_s_ready[1]=0",
+            "r[3].arb->r[0].buffer": "out_valid=1 out_ready=0",
+            "r[0].buffer->r[0].arb": "fwd_valid=1 arb_s_ready[1]=0"
+          },
+          "buffer_depths_at_end": {
+            "r[0].buffer": 4,
+            "r[1].buffer": 4,
+            "r[2].buffer": 4,
+            "r[3].buffer": 4
+          },
+          "cycle_edge_transfers_after_formation": 0,
+          "all_buffers_in_cycle_full": true
+        }
+      ],
+      "transient_cycles": 0,
+      "transient_examples": [],
+      "id": "bubble_free2",
+      "description": "bubble rule with BUBBLE_FREE=2, one slot short of the arbiter register",
+      "testbench_summary": {
+        "bubble": 1,
+        "injected": 36,
+        "delivered": 0,
+        "last_progress_cycle": 11,
+        "depth": [
+          4,
+          4,
+          4,
+          4
+        ]
+      },
+      "vcd_sha256": "96e705acda87526b1b69f87855cc4e83eca11543d30a2b52a887fa5259f1f8ba",
+      "vcd_bytes": 105237,
+      "acceptance": {
+        "passed": true,
+        "checks": {
+          "deadlock_verdict": true,
+          "testbench_injected": true,
+          "testbench_delivered": true,
+          "cycle_length": true,
+          "cycle_buffers_full": true,
+          "no_cycle_edge_transfer_after_formation": true,
+          "testbench_progress_stops_at_formation": true
+        }
+      }
+    },
+    {
+      "samples": 601,
+      "last_cycle": 600,
+      "max_wait_edges": 4,
+      "deadlock": false,
+      "deadlock_cycles": [],
+      "transient_cycles": 0,
+      "transient_examples": [],
+      "id": "bubble_free3",
+      "description": "bubble rule with BUBBLE_FREE=3",
+      "testbench_summary": {
+        "bubble": 1,
+        "injected": 64,
+        "delivered": 64,
+        "last_progress_cycle": 92,
+        "depth": [
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "vcd_sha256": "531da05abae3bb0f5da7c780c69b2ff2c71c4f5fb083f3437b6b290c3f9ffd40",
+      "vcd_bytes": 182550,
+      "acceptance": {
+        "passed": true,
+        "checks": {
+          "deadlock_verdict": true,
+          "testbench_injected": true,
+          "testbench_delivered": true,
+          "all_delivered": true
+        }
+      }
+    }
+  ],
+  "steps": [
+    {
+      "command": [
+        "iverilog",
+        "-g2012",
+        "-DDUMP_ALL",
+        "-s",
+        "ring_tb",
+        "-o",
+        "no_flow_control.vvp",
+        "ring_tb.v",
+        "axis_fifo.v",
+        "axis_arb_mux.v",
+        "arbiter.v",
+        "priority_encoder.v"
+      ],
+      "returncode": 0,
+      "stdout_tail": [],
+      "stderr_tail": []
+    },
+    {
+      "command": [
+        "vvp",
+        "-n",
+        "no_flow_control.vvp",
+        "+bubble=0",
+        "+vcd=no_flow_control.vcd"
+      ],
+      "returncode": 0,
+      "stdout_tail": [
+        "SUMMARY bubble=0 injected=40 delivered=0 last_progress_cycle=12 depth=4,4,4,4",
+        "ring_tb.v:118: $finish called at 6005000 (1ps)"
+      ],
+      "stderr_tail": []
+    },
+    {
+      "command": [
+        "iverilog",
+        "-g2012",
+        "-DDUMP_ALL",
+        "-Pring_tb.BUBBLE_FREE=2",
+        "-s",
+        "ring_tb",
+        "-o",
+        "bubble_free2.vvp",
+        "ring_tb.v",
+        "axis_fifo.v",
+        "axis_arb_mux.v",
+        "arbiter.v",
+        "priority_encoder.v"
+      ],
+      "returncode": 0,
+      "stdout_tail": [],
+      "stderr_tail": []
+    },
+    {
+      "command": [
+        "vvp",
+        "-n",
+        "bubble_free2.vvp",
+        "+bubble=1",
+        "+vcd=bubble_free2.vcd"
+      ],
+      "returncode": 0,
+      "stdout_tail": [
+        "SUMMARY bubble=1 injected=36 delivered=0 last_progress_cycle=11 depth=4,4,4,4",
+        "ring_tb.v:118: $finish called at 6005000 (1ps)"
+      ],
+      "stderr_tail": []
+    },
+    {
+      "command": [
+        "iverilog",
+        "-g2012",
+        "-DDUMP_ALL",
+        "-Pring_tb.BUBBLE_FREE=3",
+        "-s",
+        "ring_tb",
+        "-o",
+        "bubble_free3.vvp",
+        "ring_tb.v",
+        "axis_fifo.v",
+        "axis_arb_mux.v",
+        "arbiter.v",
+        "priority_encoder.v"
+      ],
+      "returncode": 0,
+      "stdout_tail": [],
+      "stderr_tail": []
+    },
+    {
+      "command": [
+        "vvp",
+        "-n",
+        "bubble_free3.vvp",
+        "+bubble=1",
+        "+vcd=bubble_free3.vcd"
+      ],
+      "returncode": 0,
+      "stdout_tail": [
+        "SUMMARY bubble=1 injected=64 delivered=64 last_progress_cycle=92 depth=0,0,0,0",
+        "ring_tb.v:118: $finish called at 6005000 (1ps)"
+      ],
+      "stderr_tail": []
+    }
+  ]
+}

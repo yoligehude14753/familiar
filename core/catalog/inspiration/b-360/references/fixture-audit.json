@@ -1,0 +1,16 @@
+{
+  "candidates": [
+    {
+      "source": "file://~/Documents/CAD/runs/101/REPORT.md",
+      "exists_now": true,
+      "role": "input",
+      "license": "unknown",
+      "public": false,
+      "copied": false,
+      "blocker": "Exact file redistribution and privacy permission not established"
+    }
+  ],
+  "selected_fixture": null,
+  "selection_reason": "No candidate has established public redistribution rights. No synthetic replacement created.",
+  "contract_material_gaps": []
+}

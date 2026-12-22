@@ -1,0 +1,77 @@
+{
+  "adapter_version": "1.0.0",
+  "run_id": "rest-261d5b582ae547a4971c1130fecf33c6",
+  "created_at": "2026-11-04T03:07:41+00:00",
+  "input_sha256": "d5d9d7a2fadf525a241068eba0280aeea7e4b5eb76fefa46d72120709213f07d",
+  "as_of": "2026-11-06T09:00+01:00",
+  "timezone": "Europe/Berlin",
+  "routine_basis": {
+    "work_sessions_read": 6,
+    "latest_work_end": "2026-11-06T07:30:00+01:00",
+    "record_sources": [
+      "fictional example: night shift with handover overrun",
+      "fictional example: ward nurse early shift roster",
+      "fictional example: ward nurse late shift roster",
+      "fictional example: ward nurse night shift roster"
+    ]
+  },
+  "rest_option": {
+    "start": "2026-11-06T15:00:00+01:00",
+    "end": "2026-11-06T15:45:00+01:00",
+    "duration_minutes": 45,
+    "available_window_label": "afternoon after recovery sleep",
+    "basis": "earliest user-confirmed available window after the latest recorded work session and a 15 minute transition buffer",
+    "medical_assessment": false
+  },
+  "nearby_activity_candidates": [
+    {
+      "name": "Guided stretching video at home",
+      "kind": "stretch",
+      "start": "2026-11-06T16:00:00+01:00",
+      "end": "2026-11-06T16:20:00+01:00",
+      "location_label": "home (fictional)",
+      "distance_km": 0.0,
+      "source": {
+        "kind": "user",
+        "label": "user statement: saved stretching routine",
+        "url": null,
+        "checked_at": null,
+        "verification": "user_supplied_not_independently_verified"
+      },
+      "reservation_confirmed": false
+    },
+    {
+      "name": "Saturday canal ride",
+      "kind": "cycling",
+      "start": "2026-11-07T11:00:00+01:00",
+      "end": "2026-11-07T11:50:00+01:00",
+      "location_label": "canal path (fictional)",
+      "distance_km": 3.2,
+      "source": {
+        "kind": "user",
+        "label": "user statement: planned with a neighbour",
+        "url": null,
+        "checked_at": null,
+        "verification": "user_supplied_not_independently_verified"
+      },
+      "reservation_confirmed": false
+    }
+  ],
+  "activity_exclusions_by_reason": {
+    "overlaps_rest_option": 1,
+    "outside_distance_limit": 1,
+    "web_source_older_than_24_hours": 1,
+    "outside_available_window": 1,
+    "distance_unknown_under_distance_limit": 1,
+    "not_in_activity_preferences": 1
+  },
+  "limitations": [
+    "Work sessions, availability, activity details and source labels are user-provided, not independently authenticated.",
+    "The adapter does not fetch web pages or verify venue location, opening hours, current availability, route, or booking status.",
+    "Suggestions are not medical advice or an exercise prescription.",
+    "This local adapter run does not establish Familiar integration or demo readiness."
+  ],
+  "network_calls": 0,
+  "familiar_verified": false,
+  "publish_state": "blocked"
+}

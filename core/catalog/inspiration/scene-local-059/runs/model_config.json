@@ -1,0 +1,1 @@
+{"provider": "familiar-local", "model": "qwen3.8-flash", "temperature": 0, "max_tokens": 1024, "route": "direct-chat-no-tool-use"}

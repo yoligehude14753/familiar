@@ -1,0 +1,28 @@
+{
+  "progress": {"fixtures":"succeeded","catalog":"succeeded","demo":"succeeded","recording":"succeeded","publish":"succeeded","generalization":"succeeded_with_trace_finding","evidence":"succeeded","tests":"succeeded"},
+  "demo": {
+    "run_id": "insrun_023f29ff1b71",
+    "session_id": "ses_fe2194ca5b4c",
+    "fixture": "penguins-folder-organize v2（palmerpenguins penguins.csv 344 行，CC0；3 个冻结任务 + 维护者独立计算的 expected.json）",
+    "status": "succeeded",
+    "model": "Qwen3.8-Flash（Agent 在 run.json 自报）",
+    "outputs": ["runs/demo/run.json","runs/demo/report.json","runs/demo/summary.csv","runs/demo/mean_body_mass.json","runs/demo/organized/Biscoe.csv","runs/demo/organized/Dream.csv","runs/demo/organized/Torgersen.csv"],
+    "independent_check": "拆分 168/124/52=344 行与原表逐行一致、表头保留；summary 5 行合计 344；均值 Adelie 3700.7/Chinstrap 3733.1/Gentoo 5076.0，排除 NA 2 行；均与 penguins.csv 独立重算一致；run.json 中 seq 1-4 与会话真实 pam.exec 第 1-4 次一一对应，每次只写本任务文件；包脚本重算 report 与产物逐字段相同（runs/demo/independent-rescore.json）：3/3 任务成功、6/6 调用 ok、0 违规",
+    "previous_attempts": [{"run_id":"insrun_9179cc4d9e5d","session_id":"ses_1418f88d22dd","status":"failed","reason":"数值正确，但 run.json 轨迹声称 12 次调用，会话真实 5 次且 3 个任务在一次调用中完成；prompt 改为 v2 逐步单独调用后重跑","evidence":"runs/attempt1/"}]
+  },
+  "generalization": {
+    "session_id": "ses_36f9afb032c7",
+    "path": "添加灵感后在普通旁聊用 inspiration_ids 选用，上传不同的数据集与任务定义",
+    "input": "generalize/input（UCI Iris 150 行，CC BY 4.0；按类拆分、筛选 petal_length>5.0、各类最大花瓣长 3 个任务）",
+    "outputs": ["generalize/output/run.json","generalize/output/report.json","generalize/output/by_class/","generalize/output/long_petal.csv","generalize/output/max_petal.json"],
+    "independent_check": "数值通过：各类 50/50/50 行且与原表一致，long_petal 42 行（versicolor 1、virginica 41），最大值 1.9/5.1/6.9，输入未改，包脚本重算 report 一致；轨迹不通过：run.json 声称 9 次调用（seq 1-9），会话真实 8 次 pam.exec，任务分别在第 2/3/4 次完成。见 generalize/output/independent-check.json"
+  },
+  "recording": "media/recording.json：run insrun_023f29ff1b71 会话 ses_fe2194ca5b4c 的 Familiar 网页实录（10.12 s），poster 显示该会话的产物卡片",
+  "environment": "隔离 Familiar Core（PAM_HOME=~/.pam-kb-demo，127.0.0.1:18877），本分支代码",
+  "limits": [
+    "evaluate_agent_runs.py 只核对 Agent 自报的 run.json，无法发现轨迹与会话真实调用不符；轨迹须另与会话记录人工对照（首次运行与泛化均发现自报轨迹失真）",
+    "elapsed_ms、token_usage、cost_usd 未被 Agent 测得，如实填 null，报告保留 readiness blocker",
+    "artifact.publish 按路径去重：第 2 次运行里 5 个同路径文件的产物记录沿用了第 1 次的 artifact_id，核对以工作区文件和 runs/demo 副本为准",
+    "任务规模小（3+3 个确定性文件任务），不代表长链路复杂任务的表现"
+  ]
+}

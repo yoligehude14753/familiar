@@ -1,0 +1,14 @@
+{
+  "assets": [
+    {
+      "source": "~/Documents/试用期转正-本机产物对照清单.md",
+      "sha256": "f45e545c35e34242e50df987461b87a433d8fc4d04713342a396585351b0348b",
+      "role": "private_method_reference",
+      "license": "unknown",
+      "permission_basis": "本机历史材料。文件无许可声明，作者、客户和第三方权利未核实。",
+      "transformation": "none; no content copied",
+      "public_status": "blocked",
+      "blocker": "不得因本机存在而公开再分发。"
+    }
+  ]
+}

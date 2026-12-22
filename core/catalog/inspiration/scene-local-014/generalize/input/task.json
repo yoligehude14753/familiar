@@ -1,0 +1,87 @@
+{
+  "task_id": "gen-image-edit-contrast-bottom",
+  "version": "1.0",
+  "kind": "image_edit",
+  "prompt": "Increase contrast of the bottom half of the flower image; keep the top half unchanged.",
+  "inputs": [
+    {
+      "path": "original.jpg",
+      "sha256": "be9eca73ef99491132546a9d634b12ff2a45e5130c2892904dcfbd0b0a5930bd",
+      "version": "wikimedia-commons-2002-01-28-q95"
+    }
+  ],
+  "criteria": {
+    "dimensions": [
+      {
+        "id": "contrast_increase",
+        "definition": "Bottom half shows clearly higher contrast than the original."
+      },
+      {
+        "id": "sharpness",
+        "definition": "No blur or softening introduced in the image."
+      }
+    ],
+    "protection": {
+      "metric": "protected_rgb_changed_fraction",
+      "channel_delta": 10,
+      "max_fraction": 0.05,
+      "source_input": 0,
+      "standard_basis": "Top half must remain unchanged; at most 5% of protected pixels may differ by more than 10 in any RGB channel.",
+      "protected_mask": {
+        "path": "protected_mask.png",
+        "sha256": "c13654b56c7ba39402342365aaa78cf2de00d114279330eb71ba49ebf795a520"
+      },
+      "edit_mask": {
+        "path": "edit_mask.png",
+        "sha256": "d58a93456573d7cee84767d55c34785f67ff08a1a8a45b44362f1d3d6751c5db"
+      }
+    }
+  },
+  "candidates": [
+    {
+      "id": "cand_contrast_bottom",
+      "status": "succeeded",
+      "model": "synthetic_pil",
+      "model_version": "1.0",
+      "config": {
+        "method": "contrast_bottom_half",
+        "factor": 1.4
+      },
+      "output": {
+        "path": "cand_contrast_bottom.jpg",
+        "sha256": "f08f63fd5f19b80d60f472b53873276cc8d4db0a947844ae2a78f27cf44357e8"
+      },
+      "execution_evidence": {
+        "path": "log_a.json",
+        "sha256": "f4b440569f1d87e6aa94450a639612e53ff076e9d9136096d61ace14248fa8a7"
+      },
+      "elapsed_seconds": 0.3,
+      "usage": {
+        "note": "local PIL"
+      }
+    },
+    {
+      "id": "cand_global_blur",
+      "status": "succeeded",
+      "model": "synthetic_pil",
+      "model_version": "1.0",
+      "config": {
+        "method": "global_contrast_plus_blur",
+        "factor": 1.4,
+        "blur_radius": 2
+      },
+      "output": {
+        "path": "cand_global_blur.jpg",
+        "sha256": "5865f22f2bf3d4ce47ee63a4da35387a137f2d3865c2cb23162965d35f5d9531"
+      },
+      "execution_evidence": {
+        "path": "log_b.json",
+        "sha256": "4c9bdea95e7414ce9e0399c89af1a5dee678ce01f6db2ed29f2537ca06e9ca04"
+      },
+      "elapsed_seconds": 0.4,
+      "usage": {
+        "note": "local PIL"
+      }
+    }
+  ]
+}

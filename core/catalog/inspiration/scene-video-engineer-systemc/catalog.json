@@ -1,0 +1,171 @@
+{
+ "schema_version": 1,
+ "entry": {
+  "id": "scene-video-engineer-systemc",
+  "version": "1.0.0",
+  "name": "SystemC仿真工作台",
+  "summary": "模型文件、编译运行记录及瓶颈结果",
+  "market_category": "多模态",
+  "tags": [
+   "SystemC",
+   "仿真",
+   "验证"
+  ],
+  "icon": "cpu",
+  "skill_ref": "inspiration_scene_video_engineer_systemc",
+  "source": [
+   {
+    "url": "file://~/Downloads/%E5%9C%BA%E6%99%AF%E6%BC%94%E7%A4%BA%E8%A7%86%E9%A2%91/%E5%B7%A5%E7%A8%8B%E5%B8%88.mp4",
+    "license": "unknown; scenario reference only, not copied"
+   },
+   {
+    "url": "https://github.com/accellera-official/systemc/tree/3.0.1",
+    "license": "Apache-2.0 (Accellera SystemC 3.0.1)"
+   }
+  ],
+  "publish_state": "package_ready"
+ },
+ "prerequisites": [
+  {
+   "id": "systemc_model",
+   "type": "material",
+   "required": true,
+   "description": "SystemC模型源文件及其许可和上游golden日志",
+   "accepts": [
+    ".cpp",
+    ".cc",
+    ".hpp",
+    ".h",
+    ".log",
+    ".txt"
+   ],
+   "setup": "提供可编译的SystemC模型和工程自带的golden输出"
+  },
+  {
+   "id": "expected_result",
+   "type": "material",
+   "required": true,
+   "description": "独立于SystemC推导的指标和瓶颈答案及比较配置",
+   "accepts": [
+    ".json",
+    ".py"
+   ],
+   "setup": "用不依赖SystemC的方法写出预期指标，并列出要扫的参数"
+  },
+  {
+   "id": "python",
+   "type": "runtime",
+   "required": true,
+   "description": "Python 3 标准库运行脚本",
+   "command": "python3",
+   "setup": "安装 Python 3.10 或更新版本"
+  },
+  {
+   "id": "cxx",
+   "type": "runtime",
+   "required": true,
+   "description": "支持C++17的编译器",
+   "command": "c++",
+   "setup": "安装 clang 或 gcc"
+  },
+  {
+   "id": "cmake",
+   "type": "runtime",
+   "required": true,
+   "description": "未配置SYSTEMC_HOME时用于构建SystemC 3.0.1",
+   "command": "cmake",
+   "setup": "安装 CMake 3.5 或更新版本，或设置 SYSTEMC_HOME 指向已安装的 SystemC"
+  },
+  {
+   "id": "make",
+   "type": "runtime",
+   "required": true,
+   "description": "构建SystemC库",
+   "command": "make",
+   "setup": "安装 make"
+  }
+ ],
+ "fixture": {
+  "id": "accellera-simple-perf-fifo-sizing",
+  "version": "1",
+  "prompt": "用 fixtures 里的 Accellera SystemC 示例编译运行 simple_fifo 并对照上游 golden.log，再按尺寸扫描 simple_perf，找出平均每字符传输时间不超过 110 ns 和 105 ns 所需的最小 FIFO 深度，并与独立复算结果对照。",
+  "files": [
+   {
+    "path": "fixtures/model/simple_fifo.cpp",
+    "prerequisite_id": "systemc_model",
+    "source": "https://raw.githubusercontent.com/accellera-official/systemc/3.0.1/examples/sysc/simple_fifo/simple_fifo.cpp",
+    "license": "Apache-2.0 (Accellera SystemC 3.0.1, unmodified)",
+    "public": true
+   },
+   {
+    "path": "fixtures/model/golden.log",
+    "prerequisite_id": "systemc_model",
+    "source": "https://raw.githubusercontent.com/accellera-official/systemc/3.0.1/examples/sysc/simple_fifo/golden.log",
+    "license": "Apache-2.0 (Accellera SystemC 3.0.1, unmodified)",
+    "public": true
+   },
+   {
+    "path": "fixtures/model/simple_perf.cpp",
+    "prerequisite_id": "systemc_model",
+    "source": "https://raw.githubusercontent.com/accellera-official/systemc/3.0.1/examples/sysc/simple_perf/simple_perf.cpp",
+    "license": "Apache-2.0 (Accellera SystemC 3.0.1, unmodified)",
+    "public": true
+   },
+   {
+    "path": "fixtures/model/LICENSE.txt",
+    "prerequisite_id": "systemc_model",
+    "source": "https://raw.githubusercontent.com/accellera-official/systemc/3.0.1/LICENSE",
+    "license": "Apache-2.0 license text",
+    "public": true
+   },
+   {
+    "path": "fixtures/model/NOTICE.txt",
+    "prerequisite_id": "systemc_model",
+    "source": "https://raw.githubusercontent.com/accellera-official/systemc/3.0.1/NOTICE",
+    "license": "Apache-2.0 NOTICE",
+    "public": true
+   },
+   {
+    "path": "fixtures/independent_replica.py",
+    "prerequisite_id": "expected_result",
+    "source": "references/provenance.json",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)",
+    "public": true
+   },
+   {
+    "path": "fixtures/expected.json",
+    "prerequisite_id": "expected_result",
+    "source": "references/provenance.json",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)",
+    "public": true
+   },
+   {
+    "path": "fixtures/systemc-case.json",
+    "prerequisite_id": "expected_result",
+    "source": "references/provenance.json",
+    "license": "用户授权内部与公开demo使用 (2026-11-04)",
+    "public": true
+   }
+  ],
+  "expected": [
+   "simple_fifo 输出与 Accellera golden.log 完全一致",
+   "110 ns 目标最小 FIFO 深度为 18，105 ns 目标为 32",
+   "各尺寸的平均深度、最大深度、传输字符数、总时间与独立复算一致"
+  ],
+  "acceptance": "脚本真实编译运行 SystemC 3.0.1 模型，systemc-report.json 中 acceptance 六项全部为 true。rand 探针不是 Park-Miller 时状态为 platform_mismatch，不算失败也不算通过。",
+  "restrictions": [
+   "只使用本包fixtures中的模型源码",
+   "独立复算只在 rand 为 Park-Miller 的平台上有效",
+   "本地运行结果不代表 Familiar demo已验证"
+  ],
+  "estimated_seconds": 90,
+  "cost_note": "已配置 SYSTEMC_HOME 时约15秒，需要现场构建 SystemC 时本机约82秒，脚本不调用模型，Familiar 执行时的模型费用另计。"
+ },
+ "media": null,
+ "evidence": {
+  "run_id": null,
+  "verified": false,
+  "license_verified": false,
+  "acceptance_result": "本地用 SystemC 3.0.1 编译运行 Accellera simple_fifo 与 simple_perf，golden.log 一致，扫描得到 110 ns 需 18、105 ns 需 32，与纯Python独立复算逐项一致，见 references/local-run/run-record.json。尚无 Familiar run。"
+ }
+}

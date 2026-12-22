@@ -1,0 +1,20 @@
+{
+ "catalog_id": "b-007",
+ "run_id": "insrun_2cb741cb54db",
+ "session_id": "ses_aa652ce6bff8",
+ "status": "succeeded",
+ "error": null,
+ "outputs": [
+  "research",
+  "receipt"
+ ],
+ "acceptance_exit": 0,
+ "acceptance": "✓ research.md exists\n✓ receipt.json exists\n✓ Ticker matches (ACME)\n✓ Receipt status is local_input_checked\n✓ No network fetch\n✓ No investment recommendation\n✓ Found 4 derived metric(s)\n✓ Metric FY2022 has formula: net_income / revenue\n✓ Metric FY2022 has 2 source(s)\n✓ Net margin correct for actual FY2022: 0.06\n✓ Metric FY2023 has formula: net_income / revenue\n✓ Metric FY2023 has 2 source(s)\n✓ Net margin correct for actual FY2023: 0.07\n✓ Metric FY2025 has formula: net_income / revenue\n✓ Metric FY2025 has 2 source(s)\n✓ Net margin correct for assumption FY2025: 0.088815789\n✓ Metric FY2024 has formula: net_income / revenue\n✓ Metric FY2024 has 2 source(s)\n✓ Net margin correct for estimate FY2024: 0.079710145\n✓ Ticker ACME found in research.md\n✓ Source attribution found in research.md\n✓ Disclosure dates found in research.md\n✓ Found 3 kind label(s) in research.md\n\n✓ All acceptance checks passed",
+ "seconds": 416,
+ "core_data_dir": "/tmp/pam-insp-b-007",
+ "model": "qwen3.8-flash-next-gyro-gyro-s",
+ "media": {
+  "duration_s": 98.4,
+  "gif_speed": 2.46
+ }
+}

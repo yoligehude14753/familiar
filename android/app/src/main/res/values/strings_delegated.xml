@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 交办的事（T-021，ui/DelegatedView.kt）；英文在 global/res/values/strings_delegated.xml -->
+<resources>
+    <string name="dlg_title">交办的事</string>
+    <string name="dlg_head_one">1 件事在后台做</string>
+    <string name="dlg_head_fmt">%1$d 件事在后台做</string>
+    <string name="dlg_kind_subagent">子任务</string>
+    <string name="dlg_kind_command">后台命令</string>
+    <string name="dlg_kind_workflow">工作流</string>
+    <string name="dlg_kind_browser">浏览器任务</string>
+    <string name="dlg_kind_phone">手机任务</string>
+    <string name="dlg_queued">排着，前面的做完就开始</string>
+    <string name="dlg_needs_user">等你处理</string>
+    <string name="dlg_paused">已暂停</string>
+    <string name="dlg_running">在做</string>
+    <string name="dlg_just_started">刚开始</string>
+    <string name="dlg_mins_fmt">已做 %1$d 分钟</string>
+    <string name="dlg_hours_fmt">已做 %1$d 小时 %2$d 分</string>
+    <string name="dlg_stop">停止</string>
+    <string name="dlg_stop_once">停止这一次</string>
+    <string name="dlg_stopping">正在停…</string>
+    <string name="dlg_loading">加载中…</string>
+    <string name="dlg_no_output">还没有输出</string>
+    <string name="dlg_no_progress">刚开始，还没有进展</string>
+</resources>

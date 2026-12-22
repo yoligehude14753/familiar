@@ -1,0 +1,8 @@
+{
+  "checked_at": "2026-11-04",
+  "catalog_validate": [],
+  "skills_validate": [],
+  "get_for_run_publish_state": "package_ready",
+  "local_run": "references/local-run/run-record.json",
+  "scope": "local package verification only, no Familiar run"
+}

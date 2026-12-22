@@ -1,0 +1,45 @@
+{
+  "checks": [
+    {
+      "check": "file",
+      "pass": true,
+      "detail": "['h264', 'aac'] 21.908s vs timeline 21.908s"
+    },
+    {
+      "check": "subtitle text equals plan",
+      "pass": true,
+      "detail": "7 cues"
+    },
+    {
+      "check": "ordered non-overlapping",
+      "pass": true,
+      "detail": "cue order checked"
+    },
+    {
+      "check": "reading speed <= 9 han/s",
+      "pass": true,
+      "detail": "max 3.74"
+    },
+    {
+      "check": "cue length 0.83-7s",
+      "pass": true,
+      "detail": "1.62-3.58s"
+    },
+    {
+      "check": "loudness -14+-1 LUFS, peak <= -1 dBFS",
+      "pass": true,
+      "detail": "-14.7 LUFS -1.9 dBFS"
+    },
+    {
+      "check": "voice over bed >= 18 dB",
+      "pass": true,
+      "detail": "voice -22.3 LUFS bed -41.0 LUFS"
+    },
+    {
+      "check": "burned subtitle visible at every cue midpoint",
+      "pass": true,
+      "detail": "white pixels per cue [4542, 6484, 3555, 7807, 7357, 10073, 8152]"
+    }
+  ],
+  "pass": true
+}

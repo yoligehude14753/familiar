@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 互装建议（ui/InstallHint.kt）：还没有电脑时建议在电脑上也装 Familiar，并接上手机现在用的这台 -->
+<resources>
+    <string name="ih_computer_title">在电脑上也装 Familiar</string>
+    <string name="ih_computer_body">装到电脑上，它能看你的文件、浏览记录和 AI 会话，帮得更准。</string>
+    <string name="ih_share_link">发到电脑</string>
+    <string name="ih_shared">在电脑上照着这段话做就行</string>
+    <string name="ih_no_link">加入链接没生成出来，先只给了下载地址</string>
+    <string name="ih_send_text">在电脑上装 Familiar，接上我手机上的这个 Familiar：\n1. 用电脑浏览器打开 %1$s ，下载安装。\n2. 打开后粘贴下面这条加入链接，点「连接」（装好后首屏就能粘）。\n%2$s\n这条链接 24 小时内有效（1 天），只能用一次，别发给别人。</string>
+    <string name="ih_send_text_no_link">在电脑上装 Familiar：用电脑浏览器打开 %1$s ，下载安装。装好后回到手机首屏这张卡，再点一次「发到电脑」拿加入链接。</string>
+    <string name="ih_no_thanks">不用了</string>
+</resources>

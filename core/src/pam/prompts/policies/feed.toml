@@ -1,0 +1,39 @@
+# feed 领域参数（负责：feed.py / feed_card.py / tasks.py；含义见 docs/design/feed.md）
+# 代码用 design.policy("feed").get("<键>", 默认值) 现取，改了下一期就生效。[feed] max_units、aha_radar_url 是部署配置，留在 config.toml。
+
+[card]                  # 每帖分两层：给用户看的（标题、一句结论、几条要点、一个类目词、一句为什么）和 Familiar 自己读的（全文、核对提示、来源、选题）
+                        # 长度口径：汉字、全角标点各算 1，字母、数字、半角标点两个算 1
+title_max_chars = 24    # 标题
+summary_max_chars = 40  # 一句结论
+points_max = 3          # 要点最多几条，每条一行
+point_max_chars = 30
+tag_min_chars = 2       # 类目词（kicker）：合这个长度才显示，不合的不截、直接不显示
+tag_max_chars = 6
+why_max_chars = 50      # 那句「为什么给我看这条」
+body_min_chars = 120    # 后台层全文的写作长度（只进写作提示，不校验）
+body_max_chars = 300
+fallback_summary_max_chars = 60     # 旧帖没有一句结论时，读的时候取全文开头放得下的整句
+fallback_summary_max_sentences = 2
+
+[card.en]               # 英文实例（[locale] language = "en"）用这一套，按字符数算
+title_max_chars = 70
+summary_max_chars = 120
+points_max = 3
+point_max_chars = 80
+tag_min_chars = 3
+tag_max_chars = 16
+why_max_chars = 140
+body_min_chars = 500
+body_max_chars = 1500
+fallback_summary_max_chars = 160
+fallback_summary_max_sentences = 2
+
+[first_screen]          # 首次打开、主聊天还空着时，首屏那张「正在为你做的事」卡
+auto_start = true       # true = 页面一打开 Core 就联网检索并写第一期动态（旧行为，旧数据目录没有这个键也是它）；false = 首屏不替他开写，等他打开动态页再写。新装值由配置档定（profiles/*.toml [defaults.policies.feed.first_screen]）
+
+[refresh]               # 不按固定时刻分早报 / 午报 / 晚报。这里只管调度；值不值得写新一期由选题那一步看事实判断（上一期什么时候写的、之后他这边新增了什么）
+check_schedule = "interval@20m"   # 多久看一次条件（只查库，不调模型）
+min_gap_minutes = 60    # 防抖：后台两次让模型判断之间至少隔这么久（写没写都算；手动刷新不受限）
+idle_seconds = 300      # 用户这么久内发过消息或有回合在跑就先不写
+quiet_start = "23:00"   # 夜里不写（本地时间），早上第一次检查时补
+quiet_end = "07:00"

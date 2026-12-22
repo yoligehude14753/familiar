@@ -1,0 +1,41 @@
+{
+  "package": {
+    "status": "package_ready",
+    "checks": [
+      "catalog validates and get_for_run returns package_ready",
+      "SKILL.md passes Skills.validate",
+      "fixture files public with recorded licenses",
+      "package tests and shared multimodal test pass"
+    ]
+  },
+  "execution": {
+    "status": "local_run_passed",
+    "command": "python3 -I scripts/deadlock_analyze.py run --fixture fixtures --out references/local-run",
+    "exit_code": 0,
+    "actual_output": "Three Icarus Verilog 13.0 simulations with full VCD dumps. no_flow_control and bubble_free2 both deadlock with an 8-resource cycle (4 buffers, 4 arbiters) forming at cycle 12, persisting 589 samples, zero transfers on cycle edges after formation, delivered=0. bubble_free3 delivers all 64 packets with no persistent cycle.",
+    "record": "references/local-run/run-record.json"
+  },
+  "generalization": {
+    "status": "partial",
+    "evidence": "analyzer samples rising edges of any clock signal and builds a wait-for graph from any valid/ready handshake pairs listed in the config, then finds elementary cycles via DFS",
+    "blockers": [
+      "channel config and resource types are declared per testbench rather than inferred",
+      "only tested on synchronous single-clock designs with AXI-stream style valid/ready",
+      "no real PCIe protocol model included, only a credit-based ring interconnect"
+    ]
+  },
+  "familiar_run": {
+    "status": "blocked",
+    "run_id": null,
+    "blockers": [
+      "no Familiar run recorded yet, coordinator must run the fixture prompt in Familiar and record run_id"
+    ]
+  },
+  "recording": {
+    "status": "blocked",
+    "media": null,
+    "blockers": [
+      "no actual-run recording exists, needs the Familiar run above"
+    ]
+  }
+}

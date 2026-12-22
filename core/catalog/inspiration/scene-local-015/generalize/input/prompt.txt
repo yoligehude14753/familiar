@@ -1,0 +1,1 @@
+用技能包脚本 check_action_plan.py 对附件 action_plan_gen.json 和 interface_audit.json 进行静态准备检查。将附件中的源码文件重建为目录结构，传递 --source-root 参数进行源码哈希核验。初始图像 initial_image_gen.png 与计划中的路径和哈希对应。把检查报告保存为产物 preflight_report_gen.json，并独立计算总动作帧数、计划的 rollouts 数、prompt 文本的 UTF-8 sha256 和初始图像的实际 sha256，保存为 independent_check_gen.json。

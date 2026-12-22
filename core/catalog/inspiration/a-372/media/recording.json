@@ -1,0 +1,14 @@
+{
+  "catalog_id": "a-372",
+  "run_id": "insrun_b704497052a4",
+  "session_id": "ses_6756816021ae",
+  "recorded_at": "2026-11-04T04:28:10+00:00",
+  "recording_kind": "actual_run",
+  "source": "Familiar web chat page of this run's session",
+  "duration_seconds": 10.24,
+  "bytes": {
+    "demo.mp4": 194824,
+    "demo.gif": 720539,
+    "poster.png": 144330
+  }
+}

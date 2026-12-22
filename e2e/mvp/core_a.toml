@@ -1,0 +1,320 @@
+# MVP 核心集-甲：临时 Core + 假模型就能判的检查项。每项对应 MVP 要交付的一项能力（编号见
+# pam-muse-ref/product/FAMILIAR-MVP测试样例-2026-11-10.md §1）。
+# tests = core/ 下的 pytest 节点；任何一个不过，该项不过，闸门和发版前都拦。
+# missing = 这项能力在当前分支上还没有可判的测试，写清缺什么、等哪个包；不拦，但每次都列出来。
+# note = 可选，写进报告「说明」一栏（如用户对这项判定的决定）。
+# 新增或改名测试时同步改这里；core/tests/test_mvp_core_manifest.py 会检查节点是否还在。
+
+[[item]]
+id = "A1-models-test"
+cap = "A1"
+title = "模型自检三项各有结果和原因"
+tests = [
+  "tests/test_model_sources.py::test_set_runs_three_checks_and_saves",
+  "tests/test_model_sources.py::test_failed_test_explains_error_keeps_raw_in_detail_and_saves_nothing",
+  "tests/test_model_sources.py::test_unreachable_provider_explained_not_raw",
+]
+
+[[item]]
+id = "A1-engine-selftest"
+cap = "A1"
+title = "引擎自检覆盖输出上限、上下文真实大小、闲置卸载、tool call 后超时取消，每项有结果和人话原因（假引擎）"
+tests = [
+  "tests/test_engine_selftest.py::test_quick_good_engine_all_four_pass",
+  "tests/test_engine_selftest.py::test_quick_bad_engine_reports_reasons_without_failing_ok",
+  "tests/test_engine_selftest.py::test_cloud_source_marks_idle_and_cancel_not_applicable",
+  "tests/test_engine_selftest.py::test_full_measures_output_cap_and_real_context",
+  "tests/test_engine_selftest.py::test_ollama_idle_unload_and_cancel_by_follow_up",
+  "tests/test_engine_selftest.py::test_rpc_level_and_set_stays_basic",
+]
+note = "真引擎上的同一组检查在核心集-乙 A1-engine-*（run_core_b.py --engine-url）"
+
+[[item]]
+id = "A1-failover"
+cap = "A1"
+title = "来源不可用时按顺序切到下一个，恢复后切回"
+tests = [
+  "tests/test_model_sources.py::test_failover_to_next_source_and_back",
+  "tests/test_model_sources.py::test_connect_error_switches_immediately",
+  "tests/test_model_sources.py::test_platform_disabled_never_falls_back_to_platform",
+]
+
+[[item]]
+id = "A1-share-redeem"
+cap = "A1"
+title = "分享口令兑换后能聊天，错口令给出原因"
+tests = [
+  "tests/test_share_receive.py::test_redeem_preview_then_add_and_chat",
+  "tests/test_share_receive.py::test_wrong_code_reports_reason",
+]
+
+[[item]]
+id = "A1-share-chain"
+cap = "A1"
+title = "分享方、中继、接收方整条链走通"
+tests = ["tests/test_compute_share.py::test_e2e_fake_relay"]  # 真中继那条（test_share_e2e_relay，要 SHARE_RELAY）属于核心集-乙
+
+[[item]]
+id = "A1-share-kick"
+cap = "A1"
+title = "撤销和踢人立即生效，被踢者得到明确提示"
+tests = [
+  "tests/test_compute_share.py::test_revoke_and_kick_take_effect_immediately",
+  "tests/test_share_receive.py::test_kicked_drops_token_and_asks_for_new_code",
+]
+
+[[item]]
+id = "A1-share-concurrency"
+cap = "A1"
+title = "分享的并发数和额度计算正确"
+tests = [
+  "tests/test_compute_share.py::test_concurrency_limit",
+  "tests/test_compute_share.py::test_daily_and_total_limits",
+  "tests/test_share_receive.py::test_daily_limit_falls_back_and_marks_row",
+]
+
+[[item]]
+id = "A1-share-isolation"
+cap = "A1"
+title = "两个接收方共用一个口令，聊天、文件、记忆互不可见"
+tests = ["tests/test_compute_share.py::test_two_members_one_code_cannot_see_each_other"]  # 分享方只转发模型请求、不落内容；各接收方的聊天 / 文件 / 记忆在自己的 Core
+
+[[item]]
+id = "A1-paid-stop"
+cap = "A1"
+title = "顺序链在付费来源前停下并提示，不自动切"
+tests = [
+  "tests/test_paid_fallback.py::test_stops_before_paid_explains_primary_and_asks",
+  "tests/test_paid_fallback.py::test_answer_once_is_remembered",
+  "tests/test_paid_fallback.py::test_paid_first_or_free_behind_not_held",
+  "tests/test_paid_fallback.py::test_background_blocked_posts_one_chat_notice",
+  "tests/test_paid_fallback.py::test_foreground_turn_asks_in_failure_not_extra_notice",
+]
+
+[[item]]
+id = "A1-free-compute"
+cap = "A1"
+title = "官方免费算力入口：开关关时完全不展示，开时一点即用"
+note = "用户 11-10 21:27 定：本阶段不开放、不展示（默认关，web / Android 不出这一行，开关和代码保留）"
+tests = [
+  "tests/test_free_compute.py::test_switch_off_hides_entry_and_changes_nothing",
+  "tests/test_free_compute.py::test_switch_on_one_tap_uses_same_path_as_code",
+  "tests/test_free_compute.py::test_env_switch_overrides_config",
+]  # 不依赖账号：开关和官方口令在 Core config.toml [free_compute]，开时走口令兑换同一条路；web test/modelSource.test.ts、Android ModelSourceTest 验关时不显示
+
+[[item]]
+id = "A1-source-label"
+cap = "A1"
+title = "每条回复记下实际由哪个来源提供（界面：消息菜单里一行；回复下面只在换了来源时说一句）"
+tests = [
+  "tests/test_reply_model_source.py::test_reply_labels_actual_source_after_failover",
+  "tests/test_reply_model_source.py::test_platform_and_share_labels",
+]  # 三端显示由 web test/modelSource.test.ts、Android ModelSourceTest 判；真部署下可见属于核心集-乙
+
+[[item]]
+id = "A3-first-screen"
+cap = "A3"
+title = "装完首屏列出接上的来源和条数，下面是点一下就发的推荐（所有人同一组，不读已读数据、不调模型）"
+tests = [
+  "tests/test_first_screen.py::test_first_screen_lists_sources_and_counts_without_reading_them_into_picks",
+  "tests/test_first_screen.py::test_data_trickling_in_refreshes_only_while_first_screen_is_open",
+  "tests/test_first_screen.py::test_no_data_still_gets_the_same_picks",
+  "tests/test_first_screen.py::test_old_clients_and_old_override_keys_still_work",
+  "tests/test_first_screen_ideas.py::test_new_user_gets_the_three_fixed_prompts_once",
+]  # 三端首屏渲染：web/test/firstScreen.test.ts、android FirstScreenTest；真机上「与设备实际有的对照」属于核心集-乙
+
+[[item]]
+id = "A3-ingest-count"
+cap = "A3"
+title = "能列出接上了哪些数据来源、各读到多少条"
+tests = [
+  "tests/test_ingest_model.py::test_sources_list_counts_each_source_against_what_was_read",
+  "tests/test_ingest_model.py::test_sources_observations_pages_by_source_and_time",
+]  # 与设备实际有的对照属于核心集-乙
+
+[[item]]
+id = "B3-browser-routing"
+cap = "B3"
+title = "点名云电脑时走浏览器工具"
+tests = ["tests/test_browser_explicit_routing.py"]
+
+[[item]]
+id = "B4-web-search"
+cap = "B4"
+title = "联网搜索：web_search、web_fetch 已注册、默认开、聊天里常驻；多个搜索后端竞速、一个挂了用另一个、全挂给清楚的报错；会变的事实（时间、价格、新闻、天气、版本）先联网再答"
+tests = [
+  "tests/test_search_basics.py::test_web_skill_tool_search_registered_default_on_and_resident_in_chat",
+  "tests/test_search_basics.py::test_time_sensitive_facts_rule_in_browser_routing",
+  "tests/test_web_search.py::test_both_ok_rank_merge_dedup",
+  "tests/test_web_search.py::test_grok_fails_uses_bing",
+  "tests/test_web_search.py::test_all_fail_raises_clear_error",
+  "tests/test_web_search.py::test_search_config_defaults_and_validation",
+]
+note = "真搜索后端（grok / bing）不在假模型核心集里；线上 config.toml 的 [search] backends 由运维定"
+
+[[item]]
+id = "B4-tool-search"
+cap = "B4"
+title = "工具按需加载：tool_search.load 加载一个按需组后，下一步该组的工具能直接调用；提示词里被按需的工具都写了先加载；漏填 action 的报错带可选动作"
+tests = [
+  "tests/test_search_basics.py::test_tool_search_load_makes_deferred_group_callable_next_step",
+  "tests/test_search_basics.py::test_every_deferred_chat_tool_is_told_how_to_load_in_prompts",
+  "tests/test_search_basics.py::test_missing_action_error_lists_options_for_every_action_tool",
+  "tests/test_s1_harness.py::test_lazy_group_loads_next_step_and_survives_turn",
+  "tests/test_s1_basic_tools.py::test_tool_search_load",
+]
+
+[[item]]
+id = "B5-skill"
+cap = "B5"
+title = "skill（灵感）的发现、安装、调用：常驻 skill 列表后面列出灵感库里没装的、skill_search 带出灵感库没装的候选，skill_install 装上（幂等、不跑脚本、记 Agent 装的），装完能搜到、能读 SKILL.md；模块默认开、关掉工具不出现；用户也能添加、在聊天里选用"
+tests = [
+  "tests/test_skill_find.py::test_search_finds_catalog_install_then_search_hits_installed",
+  "tests/test_skill_find.py::test_agent_turn_searches_installs_and_reads",
+  "tests/test_skill_find.py::test_user_added_stays_user_and_disabled_is_not_reenabled",
+  "tests/test_skill_find.py::test_install_cap_per_turn_and_unknown_id",
+  "tests/test_skill_find.py::test_worker_and_researcher_can_install",
+  "tests/test_skill_find.py::test_inspiration_off_drops_install_and_catalog",
+  "tests/test_skill_find.py::test_prompt_lists_uninstalled_catalog_until_installed",
+  "tests/test_skill_find.py::test_inspiration_on_by_default",
+  "tests/test_skill_find.py::test_config_false_keeps_inspiration_off",
+  "tests/test_inspiration.py::test_add_idempotent_installs_without_execution_and_preserves_disabled",
+  "tests/test_inspiration.py::test_chat_selection_binds_only_enabled_installed_skills",
+  "tests/test_skills.py::test_skills_rpc",
+]
+note = "真模型自己找、装、读的场景证据在 T4 第 2 阶段（相册来了海边火舞视频 → 素材剪辑台）"
+
+[[item]]
+id = "B8-stop"
+cap = "B8"
+title = "停止后已发生的工具调用留在记录里；没跑完的那张标「已停止」不标成功（K9）"
+tests = [
+  "tests/test_history_stop_toolcards.py::test_cancel_after_tool_keeps_tool_card_without_text",
+  "tests/test_history_stop_toolcards.py::test_cancel_while_tool_running_keeps_tool_card",
+  "tests/test_history_stop_toolcards.py::test_cancel_mid_text_keeps_tool_card_on_partial",
+]
+
+[[item]]
+id = "B8-stop-report"
+cap = "B8"
+title = "停止后如实汇报做完了什么、停在哪"
+tests = [
+  "tests/test_stop_report.py::test_stop_after_steps_reports_progress",
+  "tests/test_stop_report.py::test_stop_after_send_reports_sent",
+  "tests/test_stop_report.py::test_stop_while_pending_voids_card",
+  "tests/test_stop_report.py::test_stop_after_draft_says_not_sent",
+  "tests/test_stop_report.py::test_stop_before_any_step_writes_no_report",
+]
+
+[[item]]
+id = "B9-continue"
+cap = "B9"
+title = "断开或重启后回合状态正确，进行中的内容不丢"
+tests = [
+  "tests/test_turn_recover.py::test_restart_closes_half_turn",
+  "tests/test_chat_live_history.py::test_history_includes_live_segments",
+]
+
+[[item]]
+id = "B10-local-concurrency"
+cap = "B10"
+title = "本机多个任务同时跑互不卡死"
+tests = ["tests/test_parallel_sessions.py::test_parallel_sessions_do_not_block_each_other"]  # 真模型下的并发属于核心集-乙
+
+[[item]]
+id = "B11-attachment"
+cap = "B11"
+title = "附件上传后进历史并进入模型输入"
+tests = ["tests/test_uploads.py::test_upload_stream_history_and_model_input"]
+
+[[item]]
+id = "C1-dedup"
+cap = "C1"
+title = "主动产出同一件事不重复送"
+tests = ["tests/test_proactive_dedup.py::test_open_card_is_updated_not_duplicated"]
+
+[[item]]
+id = "C1-event-replay"
+cap = "C1"
+title = "三个不同触发得到三份不同产出；同一触发可重放"
+tests = [
+  "tests/test_proactive_triggers.py::test_three_triggers_make_three_outputs_and_replay_is_judged_again",
+  "tests/test_proactive_replay.py::test_replay_three_triggers_three_outputs_not_swallowed_by_dedup",
+  "tests/test_proactive_replay.py::test_replay_params_and_permission",
+  "tests/test_proactive_replay.py::test_trace_reads_everything_a_replay_left",
+]
+
+[[item]]
+id = "C4-cron"
+cap = "C4"
+title = "聊天里建出定时任务，立即运行后结果发回主聊天，并与目标互相链接；后台自建、带结束条件、条件达成自停"
+tests = [
+  "tests/test_tasks.py::test_create_daily_task_in_chat_and_run_posts_to_main",
+  "tests/test_tasks.py::test_manual_run_now_always_posts_result_first_time",
+  "tests/test_goals_cron_linkage.py::test_goal_cron_linkage_from_chat_and_task_detail_links_back",
+  "tests/test_cron_self.py::test_background_work_creates_tracking_task_visible_and_stoppable",
+  "tests/test_cron_self.py::test_same_object_not_created_twice_and_active_cap",
+  "tests/test_cron_self.py::test_plan_step_follow_links_goal",
+  "tests/test_cron_self.py::test_delivery_audience_add_goes_through_guard",
+  "tests/test_cron_self.py::test_done_when_met_delivers_then_finishes",
+  "tests/test_cron_self.py::test_finish_requested_but_delivery_failed_does_not_finish",
+  "tests/test_cron_self.py::test_deadline_stops_task",
+  "tests/test_cron_self.py::test_worker_can_only_touch_itself",
+  "tests/test_cron_self.py::test_chat_add_with_done_when_and_until",
+]
+
+[[item]]
+id = "D1-approval"
+cap = "D1"
+title = "对外发送先确认：起草不问，同意才发，拒绝不发"
+tests = [
+  "tests/test_message_tool.py::test_draft_no_approval",
+  "tests/test_message_tool.py::test_email_send_after_edit",
+  "tests/test_message_tool.py::test_email_deny_not_sent",
+  "tests/test_workflows.py::test_stop_while_waiting_for_approval",
+]
+
+[[item]]
+id = "D1-grants"
+cap = "D1"
+title = "常设授权只在用户同意后生效，过期的不算，能看到"
+tests = [
+  "tests/test_settings_permissions.py::test_always_allow_listed_with_source_then_revoke_asks_again",
+  "tests/test_consent.py::test_grant_needs_the_users_own_message_not_a_quote",
+  "tests/test_consent.py::test_outside_content_through_the_agent_loop_cannot_self_authorize",
+  "tests/test_s1_misc.py::test_active_permissions_excludes_expired_and_other_turn_grants",
+  "tests/test_settings_permissions.py::test_node_permissions_and_grants",
+]
+
+[[item]]
+id = "D3-correction"
+cap = "D3"
+title = "说了不要之后重放同一触发不再提，其他触发照常"
+tests = [
+  "tests/test_proactive_triggers.py::test_said_no_in_chat_then_replay_stays_quiet_other_triggers_still_work",
+  "tests/test_proactive_triggers.py::test_irrelevant_never_and_thumbs_down",
+  "tests/test_proactive_replay.py::test_replay_after_saying_no_stays_quiet_others_still_work",
+  "tests/test_proactive_replay.py::test_replay_sees_his_own_recent_words_and_hides_the_natural_verdict_on_the_same_event",
+]
+
+[[item]]
+id = "D4-findable"
+cap = "D4"
+title = "成果在产物列表和目标列表里找得回"
+tests = [
+  "tests/test_artifacts_list.py::test_list_type_pin_share_remove",
+  "tests/test_rpc_core.py::test_call_artifacts_list_returns_list",
+  "tests/test_rpc_core.py::test_call_goals_list_returns_list",
+]
+
+[[item]]
+id = "D5-proactive-switch"
+cap = "D5"
+title = "主动关掉、暂停或调到最低时不产出（重放也一样），安静时段各处一致，设置可读可改"
+tests = [
+  "tests/test_proactive_settings.py::test_rpc_update_roundtrip_keeps_hand_keys_and_backup",
+  "tests/test_proactive_replay.py::test_replay_respects_switch_and_snooze",
+  "tests/test_proactive_replay.py::test_replay_card_quiet_hours_and_rate_limits",
+  "tests/test_proactive_replay.py::test_quiet_hours_new_process_every_path_uses_learned_window",
+  "tests/test_proactive_replay.py::test_quiet_hours_not_enough_messages_is_retried_within_the_hour",
+]

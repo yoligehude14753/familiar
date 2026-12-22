@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+evidence/lo-profile*/
+evidence/familiar-demo-data/*
+!evidence/familiar-demo-data/workspace/
+evidence/familiar-demo-data/workspace/*
+!evidence/familiar-demo-data/workspace/artifacts/

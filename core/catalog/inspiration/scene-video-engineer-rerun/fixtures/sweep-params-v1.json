@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "revision": "v1",
+  "model": "fixtures/picorv32.v + fixtures/tb_sweep.v",
+  "shifter_configs": {
+    "cfg_default": {"BARREL_SHIFTER": 0, "TWO_STAGE_SHIFT": 1},
+    "cfg_single": {"BARREL_SHIFTER": 0, "TWO_STAGE_SHIFT": 0},
+    "cfg_barrel": {"BARREL_SHIFTER": 1, "TWO_STAGE_SHIFT": 1}
+  },
+  "shift_amounts": {
+    "shamt_a": 1,
+    "shamt_b": 16,
+    "shamt_c": 31
+  },
+  "note": "shamt_b was meant to be 15 (an odd amount that exercises both shifter stages) but was entered as 16."
+}

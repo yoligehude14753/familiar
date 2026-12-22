@@ -1,0 +1,9 @@
+name: video_finetune_evidence_review
+title: 视频微调实验台
+description: 审阅视频模型微调记录，定位可追溯实验事实与证据缺口；用户提供训练会话、配置或运行材料时使用。
+category: Work and knowledge
+include_in_prompt: false
+ui_title_zh: 视频微调实验台
+ui_title_en: Video fine-tuning review
+ui_summary_zh: 我会把微调实验材料整理成可追溯记录，并标明证据缺口。
+ui_summary_en: I organize fine-tuning evidence and identify what is still missing.

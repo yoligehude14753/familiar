@@ -1,0 +1,5 @@
+name: b_007
+title: 公司投研分析师
+description: 根据指定披露材料重算历史指标并生成可追溯研究底稿
+category: Finance
+include_in_prompt: false

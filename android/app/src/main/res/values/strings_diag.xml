@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 崩溃安全模式、长文本转附件、长消息折叠等（diag/、ui/LongText.kt）；英文在 global/res/values/strings_diag.xml -->
+<resources>
+    <string name="crash_safe_title">Familiar 最近连续崩溃</string>
+    <string name="crash_safe_body">为免反复崩溃，Familiar 暂时没有连接你的主机。可以先把崩溃记录分享出来，再点「继续打开」正常启动。</string>
+    <string name="crash_safe_continue">继续打开</string>
+    <string name="crash_safe_channel">崩溃提醒</string>
+    <string name="crash_safe_notify">为免反复崩溃，后台先停了：收不到消息，定时的事也不跑。点开看原因，可以「继续打开」。</string>
+    <string name="crash_safe_reason">最近一次的原因：%1$s</string>
+    <string name="crash_safe_share">分享崩溃记录</string>
+    <string name="log_export">导出日志</string>
+    <string name="log_export_desc">把这台手机最近两天的运行记录（不含聊天内容）存成文本，用微信、邮件等发给帮你排查的人。连不上服务器时也能用。</string>
+    <string name="long_fold_fmt">内容较长（%1$d KB），只显示了开头 · 展开全文</string>
+    <string name="long_fold_expand">展开全文</string>
+    <string name="copy_markdown">复制 Markdown</string>
+</resources>

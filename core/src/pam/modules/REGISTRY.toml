@@ -1,0 +1,927 @@
+# 功能模块注册表（docs/design/modules.md）：每个可选功能登记一条，写清它拥有的 RPC / 工具 / 后台作业 / HTTP 路由 / 提示块 / 客户端入口。
+# Core 只在 pam.modules 一处判断开关（app.modules.enabled(id)）：RPC 调用、工具下发、提示拼装、调度、HTTP 路由、搜索分组都查这里。
+# 加新模块：在末尾追加 [[module]]，然后跑 uv run pytest tests/test_modules.py（检查字段、归属不重叠、提示单元 id 存在、关掉后真的拿掉）。
+#
+# 字段
+#   id        稳定 id，小写加下划线；config.toml [modules] <id> = true|false 用它
+#   name_zh / name_en / summary_zh / summary_en   设置 › 开发者选项 › 功能模块 里显示的名字和一句话
+#   core      true = 基础功能，不能关（只登记给客户端看，不写 owns）
+#   default   没有配置时开不开
+#   hidden    功能还没做完（F38）：关着时不进 modules.list / 助理的 setup.module 列表，界面和聊天都打不开它（回「还没做好」）；
+#             已经开着的（config.toml [modules] 或老用户配置过）照常显示、能关；代码和数据保留，去掉 hidden 即重新开放
+#   requires  依赖的模块 id：依赖关着时本模块也算关着；打开本模块会一并打开依赖
+#   group     功能开关页和设置根页里归哪个用途组（用户 11-12 定的 B 方案）：main 主功能 / assistant 助理能力 / background 后台与主动 /
+#             sources 数据来源 / models 模型与算力 / security 安全与隐私 / appearance 外观与人格（不写 = appearance）。
+#             默认关（default = false）的一律归折叠的「实验」组，不看 group（T-524：不在支持范围内，打开前先确认）；sensitive = true 的除外
+#   sensitive true = 高敏手机能力（用户 11-30：正式版最小权限）：默认关但不是实验功能，照 group 正常显示在功能开关页；
+#             无限制模式开着时由派生层打开（不写用户选择，Modules.layered_value），打开时一次开全。要和 default = false 一起写（不这样写加载时报错）
+#   platforms 只在这些端上有用（android / macos / web）；不写 = 各端都有。客户端在管理页只列本端用得上的
+#   [module.owns]
+#     rpc      RPC 方法：以 "." 结尾按前缀匹配（"feed." 管 feed.*），否则精确匹配
+#     tools    模型工具：组名（"feed"）管 feed 和 feed.<动作>（显示名）；以 "." 结尾按前缀匹配（旧写法 workflows.run）
+#     jobs     tasks 表的 kind（内置心跳作业与用户定时任务都按 kind 归属）
+#     job_ids  只按 job_id 归属的作业（同 kind 里只有这一条属于本模块时用）
+#     http     HTTP 路径前缀（"/v1/diaries" 管 /v1/diaries 和 /v1/diaries/...）
+#     prompts  prompts/REGISTRY.toml 的 prompt_block 单元 id：模块关着时 assemble / turn_directives 不拼
+#     search   search 结果分组（search.TYPES）
+#     proactive 主动消息的候选类目（proactive.producers 的 category_on 键）
+#     events   只属于本模块的事件名（关着时 Core 不发）
+#   [module.client]  客户端入口（只是登记，客户端用 useModule(id) / LocalModules 判断）
+#     nav      主导航 tab / 抽屉项（页面 key）
+#     settings 设置页的行 key
+#     cards    聊天卡片类型（presentation kind）
+#     routes   深链 / 路由 page key
+
+# ---------- 基础功能（不能关） ----------
+[[module]]
+id = "chat"
+name_zh = "聊天"
+name_en = "Chat"
+summary_zh = "主聊天、旁聊、审批与附件"
+summary_en = "Main chat, side chats, approvals and attachments"
+core = true
+
+[[module]]
+id = "memory"
+name_zh = "记忆"
+name_en = "Memory"
+summary_zh = "常驻文件、遗忘"
+summary_en = "Persona files, forgetting"
+core = true
+
+[[module]]
+id = "auth"
+name_zh = "登录与设备"
+name_en = "Sign-in and devices"
+summary_zh = "登录、设备、联网方式"
+summary_en = "Sign-in, devices, network mode"
+core = true
+
+[[module]]
+id = "settings"
+name_zh = "设置"
+name_en = "Settings"
+summary_zh = "通知、外观、权限"
+summary_en = "Notifications, appearance, permissions"
+core = true
+
+[[module]]
+id = "artifacts"
+name_zh = "产物"
+name_en = "Artifacts"
+summary_zh = "文件、网页与卡片的存储和预览"
+summary_en = "Storage and preview of files, pages and cards"
+core = true
+
+# ---------- 可选模块 ----------
+# 首次打开引导（docs/design/first-run-guide.md）：两版都有，默认开。它只是首次打开时的覆盖层状态机
+# （最多五屏、一屏一个决定、答过的下次不问），关掉等于端上不再出引导，已有记录原样留着。
+[[module]]
+id = "onboarding"
+name_zh = "首次打开引导"
+name_en = "First-run guide"
+group = "main"
+summary_zh = "第一次打开时最多五屏，一屏一个决定；答过或跳过的，下次不再问"
+summary_en = "At most five screens when you first open it, one decision each; what you answered or skipped is not asked again"
+default = true
+[module.owns]
+rpc = ["onboarding."]
+events = ["onboarding.updated"]
+[module.client]
+
+[[module]]
+id = "model_sources"
+name_zh = "用自己的模型"
+name_en = "Use your own model"
+group = "models"
+summary_zh = "在 设置 › 模型 里填模型来源给的地址、密钥和模型名，试通后和平台模型一起按顺序用"
+summary_en = "In Settings › Model, add the address, key and model name from your model source; once it passes a test it's used in order with the platform model"
+default = true
+[module.owns]
+rpc = ["models."]
+events = ["models.updated"]
+[module.client]
+
+[[module]]
+id = "desk_hybrid"
+name_zh = "在这台 Mac 上运行"
+name_en = "Run on this Mac"
+summary_zh = "对话在这台 Mac 上跑，需要时用云端的能力；Mac 睡眠前把对话交回云端接着跑"
+summary_en = "Run chats on this Mac and use the cloud when needed; chats move back to the cloud before the Mac sleeps"
+default = false
+hidden = true  # 混合模式暂停提供：只关入口，代码与数据保留；重新开放时去掉这行
+[module.owns]
+# desktop.*：WS 上四个方法都归本模块，关着回 module_disabled（bugs-0.3.8 C7，原先只有 configure 归，status 落到「只允许本机 Mac」的 denied）。
+# 本机 Mac 走 POST /v1/desktop（不经 Rpc.call），模块关着照样能查 status（module_enabled=false）。
+rpc = ["tools.", "sessions.claim", "sessions.renew", "sessions.release", "sessions.push", "sessions.snapshot", "memory.flush", "desktop."]
+[module.client]
+
+[[module]]
+id = "diaries"
+name_zh = "日记"
+name_en = "Diary"
+summary_zh = "每晚按当天对话写一篇日记"
+summary_en = "A nightly diary written from the day's chats"
+# 日记已下线（D7 彻底封死）：下面这两行让它永远关、永远不显示；模块代码与数据先留着，老库 modules.overrides 里的残留开关
+# 由 pam.modules 初始化时清掉（NEW-07：老机升级漏日记）。重新开放时去掉这两行，并从 RETIRED_MODULES 里拿掉。
+default = false
+hidden = true
+[module.owns]
+rpc = ["diaries."]
+jobs = ["diary"]
+http = ["/v1/diaries"]
+events = ["diaries.updated"]
+[module.client]
+nav = ["diaries"]
+routes = ["diaries"]
+
+[[module]]
+id = "feed"
+name_zh = "动态"
+name_en = "Feed"
+group = "main"
+summary_zh = "有新内容就按你的兴趣整理成卡片，按日期排"
+summary_en = "Cards picked for you whenever there is something new, grouped by day"
+# 11-09 MVP V0.1 定为默认开（11-05 曾下线）；11-12 用户定主入口是 主要聊天/动态/目标/产物，保持默认开；动态无限流 feed_stream 仍默认关
+default = true
+[module.owns]
+rpc = ["feed."]
+tools = ["feed"]
+jobs = ["feed"]
+prompts = ["feed.discuss"]
+search = ["feed"]
+proactive = ["feed"]
+events = ["feed.updated"]
+[module.client]
+nav = ["feed"]
+routes = ["feed"]
+
+[[module]]
+id = "feed_stream"
+name_zh = "动态无限流"
+name_en = "Endless feed"
+summary_zh = "期刊下面接着刷：按你的口味从公开新闻、漫画、B 站热门里挑，带看图和视频点播；关掉只剩按日期排的动态卡片"
+summary_en = "Keep scrolling below the editions: news, comics and videos picked from public sources for your taste; off = editions only"
+default = false
+requires = ["feed"]
+[module.owns]
+rpc = ["feedstream."]
+
+[[module]]
+id = "ideas"
+name_zh = "点子"
+name_en = "Ideas"
+summary_zh = "按你最近在做的事，在「主动发现」的建议栏里放可以替你做的事，点一下就去做"
+summary_en = "Things I could do for you, based on what you're up to, in the Suggestions column of Discoveries"
+default = false
+[module.owns]
+rpc = ["ideas."]
+tools = ["idea"]
+jobs = ["ideas"]
+prompts = ["ideas.execute", "ideas.execute_card"]
+search = ["idea"]
+proactive = ["idea"]
+events = ["ideas.updated"]
+[module.client]
+cards = ["idea"]
+routes = ["ideas"]
+
+[[module]]
+id = "goals"
+name_zh = "目标"
+name_en = "Goals"
+group = "main"
+summary_zh = "目标、在跟进的事和留意清单"
+summary_en = "Goals, things being followed up and the watch list"
+default = true
+[module.owns]
+rpc = ["goals.", "goal_prompt"]
+tools = ["goal", "tracking"]
+jobs = ["goals_bookkeeping"]
+prompts = ["goals.goal_support", "goals.tracking", "studying.leads_pointer", "tasks.run_goal", "turn_context.goals", "turn_context.goal_thread", "turn_context.tracking"]
+search = ["goal"]
+proactive = ["goal"]
+events = ["goal.updated"]
+[module.client]
+nav = ["goals"]
+routes = ["goals"]
+
+[[module]]
+id = "cron"
+name_zh = "定时任务"
+name_en = "Scheduled tasks"
+group = "background"
+summary_zh = "按时间表替你跑任务，结果发回建任务的对话"
+summary_en = "Runs tasks on a schedule and posts the results back to the chat where they were created"
+default = true
+[module.owns]
+rpc = ["tasks."]
+tools = ["cron"]
+jobs = ["agent"]
+prompts = ["tasks.recurring_work"]
+proactive = ["task"]
+events = ["tasks.updated"]
+
+[[module]]
+id = "browser"
+name_zh = "云电脑浏览器"
+name_en = "Cloud browser"
+group = "assistant"
+summary_zh = "在云端浏览器里替你打开网页、登录和操作"
+summary_en = "Opens, signs in and works in a cloud browser for you"
+default = true
+[module.owns]
+rpc = ["browser.", "browser_task.", "browser_stream.", "computer."]
+tools = ["browser"]
+http = ["/v1/browser"]
+prompts = ["tools.browser_routing", "tools.browser_routing_detached"]
+[module.client]
+cards = ["browser_task"]
+routes = ["browser"]
+
+# 联网搜索和读网页走接口（web.py 多个后端同时搜），不经云电脑浏览器；单独一个开关，默认开（DEC-73）。
+[[module]]
+id = "web_search"
+name_zh = "搜索和读网页"
+name_en = "Web search and reading"
+summary_zh = "上网搜索、打开网页读内容；要在网页上操作或读不到时才用云电脑浏览器"
+summary_en = "Search the web and read pages; the cloud browser is only used when a page needs clicking or can't be read directly"
+default = true
+group = "assistant"
+[module.owns]
+tools = ["web_search", "web_fetch"]
+
+[[module]]
+id = "soul"
+name_zh = "形象与情绪"
+name_en = "Avatar and mood"
+group = "appearance"
+summary_zh = "顶部会动的形象和回复里的情绪"
+summary_en = "The animated avatar and its moods"
+default = true
+[module.owns]
+rpc = ["soul."]
+tools = ["avatar"]
+prompts = ["soul.expression", "soul.tag_reminder"]
+events = ["soul.state"]
+[module.client]
+
+[[module]]
+id = "pupu_persona"
+name_zh = "性格"
+name_en = "Persona"
+summary_zh = "让助理以好奇、嘴快、靠谱的性格说话；叠在你的人设文件上，不改文件"
+summary_en = "Let the assistant speak with a curious, quick-tongued, dependable personality; layered on your persona files, which stay unchanged"
+default = false
+requires = ["soul"]
+[module.owns]
+prompts = ["pupu.persona"]
+
+[[module]]
+id = "pupu_avatar"
+name_zh = "小窝"
+name_en = "Den"
+summary_zh = "点我的头像打开的那一页里，可以摸摸我、逗逗我，也能看到我们有多熟"
+summary_en = "On the page that opens when you tap my avatar, you can pet me, tease me, and see how close we've become"
+default = false
+requires = ["soul"]
+# 保留客户端已有的模块 ID，只控制小窝互动。衣橱和每日穿搭不依赖这个开关。
+
+[[module]]
+id = "companion"
+name_zh = "陪伴与成长"
+name_en = "Companionship"
+group = "appearance"
+summary_zh = "按相处的熟悉程度调整语气，性格随相处慢慢变，设置里可撤销；关掉回到普通助理语气，记忆和人设文件都保留"
+summary_en = "Tone that follows how well you know each other, personality that slowly adapts (undoable); off = plain assistant tone, memory and persona files kept"
+default = false
+requires = []
+[module.owns]
+rpc = ["persona.changes."]
+prompts = ["persona.dials", "persona.acquaintance", "persona.change_mention", "persona.grow"]
+events = ["persona.changes.updated"]
+[module.client]
+
+[[module]]
+id = "proactive"
+name_zh = "主动消息"
+name_en = "Proactive messages"
+group = "background"
+summary_zh = "后台按目标、承诺和留意清单主动来找你"
+summary_en = "Reaches out on its own about goals, promises and the watch list"
+default = true
+[module.owns]
+rpc = ["proactive."]
+tools = ["proactivity"]
+jobs = ["proactive", "heartbeat"]
+prompts = ["proactive.main_chat", "turn_context.proactivity"]
+[module.client]
+
+[[module]]
+id = "relationships"
+name_zh = "人物关系"
+name_en = "People"
+group = "main"
+summary_zh = "按对话整理你生活里的人和圈子"
+summary_en = "Pages for the people and groups in your life"
+default = true
+[module.owns]
+rpc = ["people."]
+jobs = ["relationships"]
+prompts = ["relationships.main_chat", "relationships.person_records"]
+[module.client]
+routes = ["people"]
+
+[[module]]
+id = "inspiration"
+name_zh = "灵感库"
+name_en = "Inspiration"
+group = "main"
+summary_zh = "整理好的做事方法，可以先看示例再用，也会推荐给你"
+summary_en = "Ready-made ways to get things done, with examples to try and suggestions for you"
+# 11-10 用户定 T4 前提「skills（灵感）模块默认开」；config.toml [modules] 和运行时覆盖里写了 false 的照旧关
+default = true
+requires = ["skills"]
+[module.owns]
+rpc = ["inspiration."]
+# skill_install：Agent 自己从灵感库装 skill；skill_search 里的灵感库候选也跟着本模块
+tools = ["skill_install"]
+http = ["/v1/inspiration", "/inspiration"]
+events = ["inspiration.updated", "inspiration.run_updated"]
+[module.client]
+nav = ["inspiration"]
+routes = ["inspiration"]
+
+[[module]]
+id = "inspiration_demo_run"
+name_zh = "运行演示"
+name_en = "Run demo"
+# 子功能（web / Android CHILD_OF 挂在 inspiration 下，只在 设置 › 管理 › 灵感库 里开关）；行名即按钮文字（用户 11-17 15:38 指定），不写说明。
+# 没有 owns：只决定 inspiration.list / get 的 actions.run_demo；inspiration.demo.* 四个接口不受它限制（制作灵感包的工具在用）。
+default = false
+requires = ["inspiration"]
+
+[[module]]
+id = "skills"
+name_zh = "技能"
+name_en = "Skills"
+group = "main"
+summary_zh = "记住学会的做事方法，下次照着做，每天检查一遍"
+summary_en = "Remembers ways of doing things it has learned, reuses them and reviews them daily"
+default = true
+[module.owns]
+rpc = ["skills."]
+tools = ["skill_search"]
+jobs = ["skill_audit"]
+events = ["skills.updated"]
+[module.client]
+
+[[module]]
+id = "connectors"
+name_zh = "服务"
+name_en = "Services"
+group = "assistant"
+summary_zh = "接入你用的其他服务，让 Familiar 替你在那边办事"
+summary_en = "Connect other services you use so Familiar can get things done there"
+default = true
+[module.owns]
+rpc = ["connectors."]
+# mcp.<server>.<tool>：MCP 工具归连接器（T-108）
+tools = ["connector_search", "mcp."]
+[module.client]
+
+[[module]]
+id = "search"
+name_zh = "应用内搜索"
+name_en = "Search"
+group = "main"
+summary_zh = "搜聊天、动态、点子、目标、产物和记忆"
+summary_en = "Search chats, feed, ideas, goals, artifacts and memory"
+default = true
+[module.owns]
+rpc = ["search"]
+[module.client]
+nav = ["search"]
+routes = ["search"]
+
+[[module]]
+id = "data_controls"
+name_zh = "数据控制"
+name_en = "Data controls"
+group = "security"
+summary_zh = "下载、恢复、重置你的数据，报告问题"
+summary_en = "Download, restore or reset your data; report a problem"
+default = true
+[module.owns]
+rpc = ["data.", "reports."]
+tools = ["feedback"]
+http = ["/v1/exports"]
+[module.client]
+
+[[module]]
+id = "app_lock"
+name_zh = "应用锁"
+name_en = "App lock"
+summary_zh = "打开 Familiar 要先解锁；关掉后不能再在设备上打开，已经上了锁的设备照常锁着，要在那台设备上解锁后自己关"
+summary_en = "Unlock to open Familiar; turning this off stops devices from turning it on, but a device that already has the lock keeps it until it's turned off on that device"
+default = false
+[module.client]
+
+[[module]]
+id = "default_assistant"
+name_zh = "默认助理"
+name_en = "Default assistant"
+summary_zh = "设成 Android 的默认数字助理，长按电源键唤起"
+summary_en = "Set as Android's default digital assistant"
+default = false
+platforms = ["android"]
+[module.client]
+
+# 语音输入（docs/design/voice-input.md）：输入栏麦克风，本机识别成文字填进输入框（Mac 系统 SFSpeechRecognizer 本机模式、Android 系统本机识别、浏览器只认 processLocally）。
+# 默认值以下面的 default 为准（11-09 MVP V0.1 曾定默认关，现已放开）：默认在端上识别，音频不出设备；端上识别不了时才交给自己的 Core（见下行 11-12 的决定），不走云端模型，也没有新的后台作业或提示块。
+# 打开后第一次点才弹系统权限框。关着：输入栏不放麦克风（空输入是灰掉的发送键），已给的系统权限不动
+# 识别模型清单在握手里常驻下发（带公开镜像地址）；Core 自己那份模型用到时才下，不在启动时下；有这份模型时托管文件（/v1/app/asr-models，读 <PAM_HOME>/dist/asr/），关着时回 404 module_disabled；端上已下的模型不删
+# 用户 11-12 定：Android 本机识别不了（没下完模型、引擎起不来、内存低、跟不上）时自动交给自己的 Core 识别（voice/stream_asr.py，总开关 policies/voice.toml [server]）；录音只在内存、识别完就丢
+[[module]]
+id = "voice_input"
+name_zh = "语音输入"
+name_en = "Voice input"
+group = "assistant"
+summary_zh = "点输入栏的麦克风说话转成文字：在这台设备上识别，识别不了时交给你自己的 Familiar 服务器，录音不保存"
+summary_en = "Tap the mic in the composer to dictate; speech is recognized on this device, or by your own Familiar server when the device can't, and recordings are never kept"
+default = true
+[module.owns]
+http = ["/v1/app/asr-models"]
+# Core 侧流式听写（voice.dictation.*）也归它；停止类（voice.dictation.cancel）永远放行（T-108）
+rpc = ["voice.dictation.", "voice.model."]
+# Core 自己那份识别模型的下载状态事件
+events = ["voice.model"]
+
+# ---------- 跨会话通信（docs/design/collab.md §2，claude/mod-session-comm）----------
+[[module]]
+id = "session_comm"
+name_zh = "跨会话通信"
+name_en = "Cross-session messages"
+summary_zh = "对话之间互相传话：旁聊里的事做完会告诉主聊天，并注明从哪来"
+summary_en = "Chats pass messages to each other, e.g. a side chat tells the main chat when it's done and says where it came from"
+default = false
+[module.owns]
+rpc = ["comm."]
+tools = ["comm"]
+prompts = ["comm.inbound"]
+[module.client]
+cards = ["comm_message"]
+
+[[module]]
+id = "workflows"
+name_zh = "工作流"
+name_en = "Workflows"
+summary_zh = "让助理把一件大事拆开，同时派几个帮手在后台做，能看进度，也能存下来下次再用"
+summary_en = "Let the assistant split a big job and run several helpers in the background, with progress you can watch and plans you can save to reuse"
+default = false
+[module.owns]
+rpc = ["workflows."]
+tools = ["workflow"]
+prompts = ["workflows.guide"]
+[module.client]
+nav = ["workflows"]
+cards = ["workflow_run"]
+routes = ["workflows", "workflow_run"]
+# ---------- 协作类（collab.md §3，claude/mod-bots-groups）----------
+[[module]]
+id = "bots"
+name_zh = "多 Bot"
+name_en = "Multiple Bots"
+summary_zh = "除了主 Bot，再建几个有各自人设的 Bot，单独聊"
+summary_en = "Create more Bots with their own persona besides your main Bot"
+default = false
+[module.owns]
+rpc = ["bots."]
+events = ["bots.updated"]
+[module.client]
+nav = ["bots"]
+
+[[module]]
+id = "groups"
+name_zh = "群聊"
+name_en = "Group chats"
+summary_zh = "把几个 Bot 拉进一个群，每条消息可能由多个 Bot 处理"
+summary_en = "Put several Bots in one chat; each message may be handled by more than one Bot"
+default = false
+requires = ["bots", "session_comm"]
+[module.owns]
+rpc = ["groups."]
+tools = ["groups."]
+prompts = ["groups.group_member", "groups.group_member_en"]
+events = ["groups.updated", "groups.typing"]
+[module.client]
+nav = ["groups"]
+routes = ["group", "newgroup"]
+
+# ---------- 事件触发（T23，pam.tools.hooks）----------
+[[module]]
+id = "hooks"
+name_zh = "事件触发"
+name_en = "Event triggers"
+summary_zh = "某件事发生时（收到短信、目标有变化）自动跑一轮你交代的事，有结果才发进聊天"
+summary_en = "When something happens (an SMS arrives, a goal changes), run what you asked for and post only if there's a result"
+default = false
+[module.owns]
+rpc = ["hooks."]
+tools = ["hooks"]
+
+[[module]]
+id = "permissions"
+name_zh = "聊天里管授权"
+name_en = "Manage permissions in chat"
+group = "security"
+summary_zh = "查看等你批准的事、批过的记录和长期允许的事；你在聊天里说「以后给 X 发不用问我」「还是先问我」时直接设好或撤销"
+summary_en = "See what is waiting for your OK, what you approved before and what is always allowed; set or undo it when you say so in chat"
+default = true
+[module.owns]
+tools = ["permissions"]
+
+[[module]]
+id = "trash"
+name_zh = "产物回收站"
+name_en = "Artifact trash"
+group = "main"
+summary_zh = "列出移入回收站的产物，并恢复保留的文件"
+summary_en = "List trashed artifacts and restore the retained files"
+default = true
+[module.owns]
+rpc = ["artifacts.trash", "trash."]
+tools = ["trash"]
+jobs = ["trash_purge"]
+
+# ---------- 邮件、日历、联系人（dev-contract S5：T32 mail、T33 calendar、contacts）----------
+[[module]]
+id = "accounts"
+name_zh = "邮件、日历和联系人"
+name_en = "Mail, calendar and contacts"
+summary_zh = "让 Familiar 读写你的邮箱、日历和手机通讯录；发邮件前先经你批准"
+summary_en = "Let Familiar work with your mailbox, calendars and phone contacts; it asks you before sending mail"
+default = false
+hidden = true  # 邮箱、日历连接器目前没有完整功能（F38）：不对用户和模型露出，重新开放时去掉这行
+[module.owns]
+# 另按用途归它（modules.call_owner，T-107）：device.invoke 写改删手机通讯录（写手机日历归 phone_calendar_write）、message.use 的邮件渠道；内置邮箱 / 日历连接器和「邮件和日程晨报」技能写 module: accounts
+tools = ["mail.", "calendar.", "contacts."]
+
+# 发邮件这条路径（起草、发送、回复、转发，审批卡，「以后都允许」）；读邮件、整理归档仍归 accounts，所以可以只关发送。
+# 归属按这一次调用的用途算（modules.call_owner）：mail.use 的 draft / send / reply / forward、message.use 的邮件渠道、设备命令 email.send；
+# 下发给模型的说明和参数由 Tool.view 按开关裁掉发送部分；关着时不出邮件审批卡、不建邮件放权、「邮件收发」技能不列。
+[[module]]
+id = "mail_send"
+name_zh = "发邮件"
+name_en = "Send email"
+summary_zh = "让 Familiar 起草、回复、转发和发出邮件；发出前先经你批准，可以设成以后都不用问"
+summary_en = "Let Familiar draft, reply to, forward and send email; it asks you before sending, and you can allow it ahead of time"
+default = false
+hidden = true
+requires = ["accounts"]
+
+# ---------- 手机能力（S3，claude/agent-android-node）----------
+[[module]]
+id = "phone"
+name_zh = "手机能力"
+name_en = "Phone actions"
+group = "assistant"
+summary_zh = "让助理经已配对的安卓手机查照片、位置、闹钟提醒、读日程。短信、通话、通知、替你操作手机等高敏能力在下面单独开关，关掉这一项它们也一起停"
+summary_en = "Let the assistant use your paired Android phone to check photos, location, alarms and calendar. Messages, calls, notifications, using apps for you and other sensitive abilities have their own switches below and stop too when this is off"
+default = true
+requires = []
+[module.owns]
+# 高敏能力拆到下面 8 个 phone_* 子模块（用户 11-30）；这里只留照片、位置（读）、闹钟、Familiar 页面跳转
+tools = ["phone.photos", "phone.location", "phone.alarm", "phone.ui", "phone.audio"]
+rpc = ["device.data."]
+events = ["device.data"]
+[module.client]
+
+# ---------- 高敏手机能力（用户 11-30：正式版最小权限）----------
+# 每项单独开关（sensitive：不进「实验」组）。没有固定默认值：用户没选过时跟着无限制模式走（开着就开、关着就关），选过按选的；
+# 打开无限制模式时八项一次开全（之前选过的「关」被盖住，不删），关掉后回到用户选择 / config.toml / 默认关；无限制模式下用户自己打开过的不动（Modules.layered_value）。
+# id 与 Android 端写死的一致（node/PhoneModules.kt），不能改。
+# 归属：整个工具归它的写在 owns.tools；部分动作 / 设备命令 / 手机上报的数据源归它的登记在 modules/sensitive.toml（单一事实来源，
+# PHONE_COMMAND_MODULE 由它生成，和 Android 的命令 → 模块表逐条一致），各处闸门都调 sensitive_owner；经别的工具间接发到手机的命令在下发前再查一次（Modules.device_off）。
+# 老用户不迁移：升级后没开无限制模式的实例这些都关着，要用的到 设置 › 关于 › 开发者选项 里打开（CHANGELOG 已写明）。
+[[module]]
+id = "phone_sms"
+name_zh = "短信"
+name_en = "Text messages"
+group = "assistant"
+summary_zh = "让助理搜你手机上的短信、取彩信附件、拟短信稿，并在你批准后替你发短信"
+summary_en = "Let the assistant search texts on your phone, open MMS attachments, draft texts and send them after you approve"
+default = false
+sensitive = true
+requires = ["phone"]
+[module.owns]
+# 另按用途归它：device.invoke 的 message.search / message.attachment.get / message.draft / message.send（和旧名 sms.send）、message.use 的短信渠道
+tools = ["phone.sms"]
+
+[[module]]
+id = "phone_calls"
+name_zh = "通话记录和打电话"
+name_en = "Call log and calls"
+group = "assistant"
+summary_zh = "让助理查你手机的通话记录，并在你批准后替你拨号"
+summary_en = "Let the assistant look up your phone's call log and dial a number after you approve"
+default = false
+sensitive = true
+requires = ["phone"]
+[module.owns]
+# 另按用途归它：device.invoke 的 call_log.search / phone.dial（和旧名 call.place）
+tools = ["phone.call_log"]
+
+[[module]]
+id = "phone_calendar_write"
+name_zh = "改手机日程"
+name_en = "Edit phone calendar"
+group = "assistant"
+summary_zh = "让助理在你手机的系统日历里新建、修改、删除日程和设提醒；只看日程不需要打开这项"
+summary_en = "Let the assistant create, change and delete events and set reminders in your phone's calendar; reading the calendar works without this"
+default = false
+sensitive = true
+requires = ["phone"]
+# 不拥有整个工具：device.invoke 的 calendar.events.create / update / delete、calendar.reminders.set / remove 按用途归它，calendar.use 写手机日历时发的也是这几条命令（下发前拦）；
+# 读（calendar.search / calendar.range / calendar.reminders.list）照常可用
+
+[[module]]
+id = "phone_geofence"
+name_zh = "到某地提醒"
+name_en = "Location reminders"
+group = "assistant"
+summary_zh = "让助理在手机上设「到了 / 离开某地时提醒我」，需要手机在后台用定位"
+summary_en = "Let the assistant set reminders for when you arrive at or leave a place; the phone uses location in the background"
+default = false
+sensitive = true
+requires = ["phone"]
+# 不拥有整个工具：phone.location 的 geofence_* 动作和 device.invoke 的 geofence.* 按用途归它；查当前位置（get）仍归 phone
+
+[[module]]
+id = "phone_notifications"
+name_zh = "读其他 App 的通知"
+name_en = "Read other apps' notifications"
+group = "sources"
+summary_zh = "让助理读你手机通知栏里其他 App 的通知，并在你批准后用通知回复或点通知上的按钮"
+summary_en = "Let the assistant read other apps' notifications on your phone, and reply or tap a notification button after you approve"
+default = false
+sensitive = true
+requires = ["phone"]
+[module.owns]
+# 另按用途归它：device.invoke 的 notifications.get / notifications.action
+tools = ["phone.notifications"]
+
+[[module]]
+id = "phone_usage"
+name_zh = "手机使用情况"
+name_en = "Phone usage"
+group = "sources"
+summary_zh = "让助理看你手机上装了哪些 App、最近用了哪些、各用了多久，用来判断事情该去哪个 App 办"
+summary_en = "Let the assistant see which apps are on your phone, which you used recently and for how long, to pick the right app for a task"
+default = false
+sensitive = true
+requires = ["phone"]
+# 不拥有工具：device.invoke 的 usage.summary / apps.list 按用途归它；关着时 Core 也不去手机拉已装 App 列表（turn/venue.ensure_apps），端上报来的 App 清单不记（chat/intro）
+
+[[module]]
+id = "phone_health"
+name_zh = "健康数据"
+name_en = "Health data"
+group = "sources"
+summary_zh = "让助理读手机 Health Connect 里的步数、睡眠、心率、运动等健康数据"
+summary_en = "Let the assistant read steps, sleep, heart rate, exercise and other health data from Health Connect on your phone"
+default = false
+sensitive = true
+requires = ["phone"]
+[module.owns]
+# 另按用途归它：device.invoke 的 health.read
+tools = ["phone.health"]
+
+[[module]]
+id = "phone_control"
+name_zh = "替你操作手机"
+name_en = "Use apps on your phone"
+group = "assistant"
+summary_zh = "让助理经无障碍读屏和点按，替你在手机上的 App 里查快递订单、看消息、下单评价等；付款和对外发送前先经你批准"
+summary_en = "Let the assistant read the screen and tap through accessibility to check orders, read messages, order or review in apps on your phone; it asks you before paying or sending"
+default = false
+sensitive = true
+requires = ["phone"]
+[module.owns]
+# phone.use 派手机任务；phone.task.* / phone.vision.*：手机任务的回调（要批准、进度、问用户、截图模式）；phone.tasks.*：设备页的任务中心。停止类（phone.tasks.stop）永远放行
+# 另按用途归它：设备命令 phone.task / phone.observe（phone.task.status / cancel / pause / resume / attach 不拦：关掉后还要能查到、停下在跑的那件）；
+# llm_proxy 的 phone.task 用途；手机任务里的审批卡 phone.task.tap
+tools = ["phone.use"]
+rpc = ["phone.task.", "phone.tasks.", "phone.vision."]
+prompts = ["tools.phone_routing", "tools.phone_routing_detached"]
+
+# ---------- 操作电脑与剪贴板（dev-contract S4 T13、§3 clipboard；computer_tool.py、clipboard_tool.py）----------
+# 默认值以下面的 default 为准（11-09 MVP V0.1 曾定默认关，现已放开），可在「功能模块」里关。和 browser 的 computer.* RPC（云端浏览器任务）不是一回事。
+[[module]]
+id = "computer_use"
+name_zh = "操作电脑"
+name_en = "Computer control"
+group = "assistant"
+summary_zh = "在开着的 Mac 上截屏、点按、打字，读写 Mac 或手机上复制的内容"
+summary_en = "Take screenshots, click and type on a Mac that is on; read and write what is copied on the Mac or phone"
+default = true
+[module.owns]
+# 另按用途归它（modules.call_owner，T-108）：device.invoke 发给 Mac 的命令和剪贴板命令、带 device_id 的 file / exec
+tools = ["computer", "clipboard"]
+prompts = ["tools.local_device"]
+
+# ---------- 共享算力·接收方（model_sources.py type=share + share_receive.py，CONTRACT「共享算力 v1」）----------
+# 默认开。通道地址只读 <数据目录>/familiar.env 的 PAM_SHARE_RELAY_URL（用户在 设置 › 模型 › 共享算力 里采用的地址 share.relay.set 写的也是它；没写 = 默认，docs/config-table.md）；
+# Core 带一条推荐中继（share.relay.get 的 recommended）：分享方要自己「采用」才连；接收方都没设时兑换口令直接走它（朋友的口令就建在它上面）。口令兑换后进使用顺序。
+# RPC 名在 models. 下（models.share_redeem / share_add / share_quota），归属登记在 model_sources；关着时这几个方法回 module_disabled，已加的共享来源不进顺序、数据不删。
+[[module]]
+id = "share_receive"
+name_zh = "用别人的共享算力"
+name_en = "Use shared compute"
+group = "models"
+summary_zh = "设置 › 模型 › 添加模型来源 里输入朋友给的口令，用对方分享的算力；额度用完自动用下一个来源"
+summary_en = "Enter a friend's share code in Settings › Model › Add model source to use their compute; falls back to the next source when the quota runs out"
+default = true
+requires = ["model_sources"]
+[module.client]
+
+# ---------- 共享算力·分享方（compute_share/，CONTRACT「共享算力 v1」）----------
+# 默认开，但只有配了中继地址（同上优先级，share.relay.get / share.relay.set）才主动连出到 relay；没配就不连。关掉断开 relay、RPC 不可用，分享和用量记录不删。
+# 兑换方（用别人分享的算力）不在这里，归 share-client / model-byok。
+[[module]]
+id = "compute_share"
+name_zh = "共享算力"
+name_en = "Share compute"
+group = "models"
+summary_zh = "用口令把本机的模型算力分享给别人在 Familiar 里用，可设每天和总共能用多少、到期时间、人数和同时使用的数量，随时移出某人或收回"
+summary_en = "Share this machine's model compute with others in Familiar via a code; set daily and total limits, expiry, how many people and how many at once, and remove someone or take it back any time"
+default = true
+[module.owns]
+rpc = ["share.create", "share.update", "share.list", "share.usage", "share.revoke", "share.kick", "share.delete"]
+events = ["share.updated"]
+[module.client]
+
+# ---------- 其他 agent 会话持续摄取（agent_ingest/，C0-4；<REF_DIR>/product/FAMILIAR-C0-C1 设计 §2.1 B 行、§10 #4）----------
+# 注册表默认开（旧用户不变）；新装的 config.toml 写 [modules] agent_ingest = false（Q11 默认关，用户经 agents.ingest.enable 主动开启并选工具）。本机核（Mac / Windows 上的 Core）读 Claude Code、Codex、Cursor 等十几家 agent 的会话文件进 observations，
+# 并在 Claude Code / Codex / Cursor 的 hook 配置里装会话结束回调（备份原文件，可撤销）；关掉模块或 agents.ingest.set {hooks:false} 即移除 hook、停止读取，已写的 observation 不删。
+# 不在本机的 Core 由 Mac / Windows 客户端按 agents.ingest.plan / diff / push 传原始会话的新增部分、Core 解析（remote.py）；旧的 agents.ingest.publish 仍收。
+[[module]]
+id = "agent_ingest"
+name_zh = "读取其他 AI 助手的会话"
+name_en = "Read other AI agents' sessions"
+group = "sources"
+summary_zh = "持续读取这台电脑上 Claude Code、Codex、Cursor 等的对话和设置，用来更了解你；它们每次对话结束会告诉 Familiar"
+summary_en = "Keep reading chats and settings of Claude Code, Codex, Cursor and others on this computer to understand you better; they tell Familiar when a chat ends"
+default = true
+requires = ["ingest"]
+[module.owns]
+rpc = ["agents.ingest."]
+http = ["/v1/ingest/agent_hook"]
+events = ["agents.session_ended"]
+
+# ---------- 数据摄取（C0，status/mvp/contracts/ingest-schema.md；pam/ingest/）----------
+# 默认开（MVP 默认开清单）：能拿到系统权限的数据源默认读、只在设置 › 数据源里逐源可关。关掉模块：采集写入不落库、sources.* 回 module_disabled、
+# 摘要与 TTL 作业不调度；已有观察、水位、开关原样保留。
+[[module]]
+id = "ingest"
+name_zh = "数据来源"
+name_en = "Data sources"
+group = "sources"
+summary_zh = "读手机和电脑上的通讯录、日历、浏览记录、文件、其他 AI 助手的对话等，用来更了解你；每个来源都能单独关掉或整个删除"
+summary_en = "Reads contacts, calendar, browsing, files, other AI assistants' chats and more on your phone and computer to understand you; each source can be turned off or deleted"
+default = true
+[module.owns]
+rpc = ["sources."]
+jobs = ["ingest"]
+events = ["ingest.updated", "ingest.sync_requested"]
+[module.client]
+
+# ---------- 消息巡检（im-patrol，docs/design/im-patrol.md；im_patrol.py）----------
+# 默认开。关掉：巡检不补看消息、不提示「通知不显示详情」/ 免打扰、im_patrol.plan 回 module_disabled（手机不主动读未读）；
+# 刚到的消息照常走主动链路（那是 proactive 模块的事）。policies/im_patrol.toml enabled=false 也能热关。
+[[module]]
+id = "im_patrol"
+name_zh = "巡检消息"
+name_en = "Message patrol"
+group = "background"
+summary_zh = "巡检时把最近的私聊、群聊和短信过一遍，看有没有要回、要办、要提醒的；手机上定时读一下聊天 App 的未读，只看不发"
+summary_en = "Each patrol goes over recent chats, group chats and texts for anything to reply to, do or remember; the phone checks chat apps' unread lists on a schedule, read only"
+default = true
+requires = ["proactive"]
+[module.owns]
+rpc = ["im_patrol."]
+
+
+# ---------- Familiar Group（团队核，Group 计划 §2.1；默认全关、B1 起分批落地）----------
+# 五个域模块一套写法：default = false、sensitive = false、group = "main"（默认关的按 T-524 一律归折叠的「实验」组，
+# 所以 group 这里只是登记用途，不放宽显示规则）。关掉 = RPC 回 module_disabled、工具不下发、事件不发、后台作业不调度，
+# 数据原样保留；0.6.1 单用户行为零变化。
+# owns 只写已经落地、可核验的归属：RPC 方法（entry/rpc.py 的 DOMAINS 已登记 team.rpc / project.rpc / iteration.rpc /
+# review.rpc / share_sync.rpc）+ 事件名。工具（tools）五个域都还没有，不写（写了会把门禁打红）。
+#   team       rpc = ["team.", "member.", "audit."]                      tools = []
+#   project    rpc = 11 条精确方法名（不能用 "projects." 前缀：0.6.1 的云电脑页占了 projects.list / versions / rekey）
+#   iteration  rpc = ["iterations.", "sessions.read"]                   tools = []
+#   review     rpc = ["reviews."]                                       tools = []
+#   share_sync rpc = ["shares.", "sync."]                               tools = []
+# http 五个模块全部留空。share_sync 的访客只读路由 /v1/shared/<tok>/… 与 0.6.1 的产物分享（entry/files_http.py）
+# 共用同一个前缀，而 modules.http_ok 是按前缀裁决的（identity/trust.admit 里一处）：只要这里写 "/v1/shared"，
+# 关掉 share_sync 就会把产物分享链接一起 404（打开时又把两个功能绑在同一个开关上）。所以访客端点按「代码里注册、
+# 开关在处理器里判」（entry/shared_http.py 里查 app.modules.enabled("share_sync")，关着时原样交回产物分享）。
+
+[[module]]
+id = "team"
+name_zh = "团队"
+name_en = "Team"
+group = "main"
+summary_zh = "多人共用一台 Familiar：邀请成员、绑定设备、查看成员操作记录"
+summary_en = "Several people share one Familiar: invite members, bind devices, review what members did"
+default = false
+sensitive = false
+[module.owns]
+rpc = ["team.", "member.", "audit."]
+# 这里原来写着 events = ["member.updated", "audit.appended"]，两条都是假登记：源码里没有发布点（app.bus.emit 查不到，
+# proto/events.json 也没有这两个事件）。member.updated 目前只有订阅方（team/directory.py 的 MemberDirectory.bind 在等它，
+# 名字是 MEMBER_UPDATED），改名后的失效靠 team/rpc.py 写路径自己显式失效顶着；audit.appended 连订阅方都没有。
+# 要发得先补发布点（产品行为，不在登记表里加）再 PAM_CONTRACT_WRITE=1 重新生成 events.json，然后在这里登记。
+events = []
+[module.client]
+
+[[module]]
+id = "project"
+name_zh = "项目"
+name_en = "Projects"
+group = "main"
+summary_zh = "把一个文件夹变成一个项目：谁能看、谁能改、项目体检"
+summary_en = "Turn a folder into a project: who can read, who can write, and a health check"
+default = false
+sensitive = false
+[module.owns]
+# 精确名单，不用 "projects." 前缀：那个前缀还管着 0.6.1 云电脑页的 projects.list / projects.versions / projects.rekey
+# （works.projects，托管网页与工作区项目），把它们算进来等于「关掉组模块，云电脑页也一起 404」。
+rpc = [
+  "projects.page", "projects.get", "projects.create", "projects.update", "projects.delete",
+  "projects.members.list", "projects.members.add", "projects.members.remove", "projects.members.role",
+  # projects.acl.list / projects.acl.set 已下线（WP-02：project_acl 与路径级 ACL 一起移除，方法不再登记）
+  "projects.doctor",
+]
+events = ["project.updated"]
+[module.client]
+
+[[module]]
+id = "iteration"
+name_zh = "迭代记录"
+name_en = "Iteration log"
+group = "main"
+summary_zh = "每一轮收尾自动记一条版本，生成一份能直接读的进度表，可以按当时的版本重跑"
+summary_en = "Every turn is recorded as a version automatically, rendered into a readable timeline you can re-run from"
+default = false
+sensitive = false
+[module.owns]
+# sessions.read 一条精确名（不用 "sessions." 前缀：那管着 chat.sessions 的会话列表 / 归档 / 删除）。
+# WP-02：sessions.context.set_visibility 已随单会话 Private 下线，不再登记（调用走 unknown_method）。
+rpc = ["iterations.", "sessions.read"]
+events = ["iteration.recorded"]
+[module.client]
+
+[[module]]
+id = "review"
+name_zh = "检视"
+name_en = "Review"
+group = "main"
+summary_zh = "交付前自动挑毛病：上下文够不够、数字有没有出处、有没有绕开要求"
+summary_en = "Before delivery, checks whether context was sufficient, numbers were sourced, and constraints were honoured"
+default = false
+sensitive = false
+[module.owns]
+rpc = ["reviews."]
+events = ["review.started", "review.updated", "review.done"]
+[module.client]
+
+[[module]]
+id = "share_sync"
+name_zh = "上传与只读链接"
+name_en = "Upload and view-only links"
+group = "main"
+summary_zh = "把项目打包发给另一台电脑，断了能接着传；也能给团队外的人一条只读链接"
+summary_en = "Pack a project to another computer with resumable transfer, and share read-only links with people outside the team"
+default = false
+sensitive = false
+[module.owns]
+rpc = ["shares.", "sync."]
+events = ["sync.state"]
+[module.client]
+
+# ---------- 企业版（Enterprise，Downloads/familiar_20261212.md §2.2 契约 D / WP-01） ----------
+# edition = "enterprise"：这一条只在企业版清单里出现。standard 下 load_registry 整条剔除 ——
+# 不进清单 = 不进 modules.list = 前端拿不到这个 id、界面上没有任何入口文案；代码侧装配层也不会 import pam.enterprise.*。
+# 治理平面由装的版本决定，不交给用户开关，所以 core = true。
+# 它拥有的 admin.* RPC 与 /v1/admin/* 由 WP-09 ~ WP-12 分头登记，登记好之前 owns 留空：
+# owns.rpc 写了却还没有对应方法时 tests/test_modules.py 会红（「前缀至少管着一个已注册的方法」）。
+[[module]]
+id = "enterprise"
+name_zh = "企业版治理"
+name_en = "Enterprise governance"
+summary_zh = "整机多用户时的统一巡检与留痕：实例与设备总览、只读查看同事的项目、每次查看都留记录，外加全局合规策略"
+summary_en = "Unified inspection and records on multi-user machines: instance and device overview, read-only access to colleagues' projects with a record of every view, plus a machine-wide compliance policy"
+core = true
+edition = "enterprise"

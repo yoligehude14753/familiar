@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 高敏手机能力的功能模块（node/PhoneModules.kt）：关着时执行兜底的提示，Core 没下发模块名时的本机兜底名 -->
+<resources>
+    <string name="pm_module_off_fmt">这个功能在 设置 › 管理 › 功能开关 里没开：%1$s</string>
+    <string name="pm_name_sms">短信</string>
+    <string name="pm_name_calls">通话与通话记录</string>
+    <string name="pm_name_calendar_write">修改日程</string>
+    <string name="pm_name_geofence">到达 / 离开提醒</string>
+    <string name="pm_name_notifications">读取通知</string>
+    <string name="pm_name_usage">应用使用情况</string>
+    <string name="pm_name_health">健康数据</string>
+    <string name="pm_name_control">操作手机</string>
+    <!-- 在本机打开模块时逐项问授权（ui/PhoneModuleAsk.kt） -->
+    <string name="pm_ask_title_fmt">「%1$s」还要开一项授权</string>
+    <string name="pm_ask_body_fmt">要用这个功能，需要在手机上允许：%1$s。不开也行，之后可以在 设置 › 权限 里再开。</string>
+    <string name="pm_ask_skip">先不开</string>
+</resources>

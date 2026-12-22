@@ -1,0 +1,161 @@
+{
+ "label": "baseline",
+ "policy": "old",
+ "tokens": 300,
+ "token_ms": 15.0,
+ "prefill_ms": 300.0,
+ "model_link_ms": 10.0,
+ "at": "2026-10-28 17:17:19",
+ "turns": [
+  {
+   "rtt_ms": 0,
+   "loss": 0.0,
+   "runs": 3,
+   "ttft_ms": 364.5,
+   "turn_ms": 5073.9,
+   "tok_p50_ms": 12.0,
+   "tok_p95_ms": 13.2,
+   "frames": 304,
+   "delta_frames": 300,
+   "down_bytes": 6247,
+   "db_rows": 304,
+   "complete": true
+  },
+  {
+   "rtt_ms": 100,
+   "loss": 0.0,
+   "runs": 3,
+   "ttft_ms": 469.6,
+   "turn_ms": 5132.1,
+   "tok_p50_ms": 62.5,
+   "tok_p95_ms": 63.6,
+   "frames": 304,
+   "delta_frames": 300,
+   "down_bytes": 6249,
+   "db_rows": 304,
+   "complete": true
+  },
+  {
+   "rtt_ms": 0,
+   "loss": 0.02,
+   "runs": 3,
+   "ttft_ms": 363.1,
+   "turn_ms": 5066.1,
+   "tok_p50_ms": 12.5,
+   "tok_p95_ms": 166.9,
+   "frames": 304,
+   "delta_frames": 300,
+   "down_bytes": 6246,
+   "db_rows": 304,
+   "complete": true
+  },
+  {
+   "rtt_ms": 100,
+   "loss": 0.02,
+   "runs": 3,
+   "ttft_ms": 470.3,
+   "turn_ms": 5161.2,
+   "tok_p50_ms": 62.7,
+   "tok_p95_ms": 216.7,
+   "frames": 304,
+   "delta_frames": 300,
+   "down_bytes": 6300,
+   "db_rows": 304,
+   "complete": true
+  }
+ ],
+ "codec": {
+  "frames": 304,
+  "json": 52421,
+  "json_deflate": 5084,
+  "msgpack": 37800,
+  "msgpack_deflate": 4189,
+  "cbor": 37800,
+  "json_decode_us_per_frame": 1.91
+ },
+ "fault": [
+  {
+   "policy": "old_web",
+   "fault": "kill",
+   "rtt_ms": 0,
+   "loss": 0.0,
+   "detect_s": 0.0,
+   "rehello_s": 1.01,
+   "stall_s": 1.02,
+   "complete": true
+  },
+  {
+   "policy": "old_web",
+   "fault": "kill",
+   "rtt_ms": 100,
+   "loss": 0.02,
+   "detect_s": 0.02,
+   "rehello_s": 1.41,
+   "stall_s": 1.41,
+   "complete": true
+  },
+  {
+   "policy": "old_web",
+   "fault": "blackhole",
+   "rtt_ms": 100,
+   "loss": 0.02,
+   "detect_s": null,
+   "rehello_s": null,
+   "stall_s": null,
+   "complete": false,
+   "note": ">60s 未检出"
+  },
+  {
+   "policy": "old_android",
+   "fault": "kill",
+   "rtt_ms": 0,
+   "loss": 0.0,
+   "detect_s": 0.0,
+   "rehello_s": 1.01,
+   "stall_s": 1.01,
+   "complete": true
+  },
+  {
+   "policy": "old_android",
+   "fault": "kill",
+   "rtt_ms": 100,
+   "loss": 0.02,
+   "detect_s": 0.0,
+   "rehello_s": 1.31,
+   "stall_s": 1.33,
+   "complete": true
+  },
+  {
+   "policy": "old_android",
+   "fault": "blackhole",
+   "rtt_ms": 100,
+   "loss": 0.02,
+   "detect_s": 43.11,
+   "rehello_s": 44.43,
+   "stall_s": 44.52,
+   "complete": true
+  }
+ ],
+ "model_link": {
+  "calls": 10,
+  "mean_ms": 174.2,
+  "first_ms": 169.6,
+  "tcp_connects": 10
+ },
+ "multipath": [
+  {
+   "mode": "reset",
+   "first_ms": 4049.7,
+   "first_via": "direct",
+   "second_ms": 3852.7,
+   "second_via": "direct"
+  },
+  {
+   "mode": "hang",
+   "first_ms": 34178.5,
+   "first_via": "direct",
+   "second_ms": 34901.3,
+   "second_via": "direct"
+  }
+ ]
+}

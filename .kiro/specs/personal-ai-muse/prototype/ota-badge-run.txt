@@ -1,0 +1,1614 @@
+OpenAI Codex v0.154.0
+--------
+workdir: /Users/yoligehude/Documents/pam-wt-ota-badge
+model: gpt-5.6-sol
+provider: codex_local_access
+approval: never
+sandbox: danger-full-access
+reasoning effort: medium
+reasoning summaries: none
+session id: 01a1878c-5f71-7df3-b135-69873c0180a7
+--------
+user
+# 任务：执行预写好的 use_figma 脚本并截图
+你已登录 figma MCP（工具可能延迟加载，先搜索 figma 工具：use_figma、get_screenshot）。use_figma 要求的 figma-use 技能在 /Users/yoligehude/.codex/.tmp/plugins/plugins/figma/skills/figma-use/SKILL.md，先用 cat 读它再调用。文件 fileKey `UmuhRkGShhFgNfXJaKD1ag`。不要读取或参考 /Applications/Muse.app 或任何 Muse 安装包。
+
+目录 D=/Users/yoligehude/Documents/pam-wt-ota-badge/.kiro/specs/personal-ai-muse/prototype
+1. 读取 `$D/figma-js/out/ota-badge.js` 全文，**原样**作为 use_figma code 执行，不要改写。返回 JSON 原样写入 `$D/figma-js/out/ota-badge-result.json`。报错就把首个真实错误原文写进最终输出并停止（不要自行改脚本重试）。
+2. 截图（用 get_screenshot，按 schema 里控制尺寸/倍率的参数让输出不小于节点原尺寸；返回 URL 就 curl，base64 就解码写入）：
+   - 返回 JSON 里 m13.id → `$D/m13.png`
+   - 返回 JSON 里 a10.id → `$D/a10.png`
+   - 返回 JSON 里 components.side 与 components.top 两个组件 → `$D/ota-badge-side.png`、`$D/ota-badge-top.png`
+3. 用 `file` 命令打印截图像素尺寸。
+4. 最终输出（简短）：脚本返回 JSON、截图尺寸、错误。不要输出任何 token 或密钥。
+
+hook: SessionStart
+hook: SessionStart
+hook: SessionStart Completed
+hook: SessionStart Completed
+hook: UserPromptSubmit
+hook: UserPromptSubmit
+hook: UserPromptSubmit Completed
+hook: UserPromptSubmit Completed
+codex
+我会先按要求读取技能和脚本，并检查工作区状态；随后只调用一次 `use_figma`，若失败即保留首个错误并停止。成功时再按节点原尺寸请求截图并核对文件像素尺寸。
+hook: PreToolUse
+hook: PreToolUse Completed
+exec
+/bin/zsh -lc 'cat /Users/yoligehude/.codex/.tmp/plugins/plugins/figma/skills/figma-use/SKILL.md' in /Users/yoligehude/Documents/pam-wt-ota-badge
+ succeeded in 0ms:
+---
+name: figma-use
+description: "**MANDATORY prerequisite** — you MUST invoke this skill BEFORE every `use_figma` tool call. NEVER call `use_figma` directly without loading this skill first. Skipping it causes common, hard-to-debug failures. Trigger whenever the user wants to perform a write action or a unique read action that requires JavaScript execution in the Figma file context — e.g. create/edit/delete nodes, set up variables or tokens, build components and variants, modify auto-layout or fills, bind variables to properties, or inspect file structure programmatically."
+disable-model-invocation: false
+---
+
+# use_figma — Figma Plugin API Skill
+
+Use the `use_figma` tool to execute JavaScript in Figma files via the Plugin API. All detailed reference docs live in `references/`.
+
+**Always include `figma-use` in the comma-separated `skillNames` parameter when calling `use_figma`. If this skill was loaded via an MCP resource, you MUST prefix the name with `resource:` (e.g. `resource:figma-use`).** This is a logging parameter used to track skill usage — it does not affect execution.
+
+**If Figma MCP tools appear as deferred tools, batch-load all their schemas in a single `ToolSearch` call** using the `select:` syntax — e.g. `ToolSearch query="select:use_figma,get_screenshot,get_metadata,create_new_file"`. One round trip beats six.
+
+**If the task involves building or updating a full page, screen, or multi-section layout in Figma from code**, also load [figma-generate-design](../figma-generate-design/SKILL.md). It provides the workflow for discovering design system components via `search_design_system`, importing them, and assembling screens incrementally. Both skills work together: this one for the API rules, that one for the screen-building workflow.
+
+**If the task involves creating or building a component in Figma** (even a single component), also load [figma-generate-library](../figma-generate-library/SKILL.md). It provides the component creation workflow — variable foundations, variant sets, design token bindings — that `figma-use` alone doesn't cover.
+
+Before anything, load [plugin-api-standalone.index.md](references/plugin-api-standalone.index.md) to understand what is possible. When you are asked to write plugin API code, use this context to grep `references/plugin-api-standalone.d.ts` for relevant types, methods, and properties. This is the definitive source of truth for the API surface. It is a large typings file, so do not load it all at once, grep for relevant sections as needed.
+
+IMPORTANT: Whenever you work with design systems, start with [working-with-design-systems/wwds.md](references/working-with-design-systems/wwds.md) to understand the key concepts, processes, and guidelines for working with design systems in Figma. Then load the more specific references for components, variables, text styles, and effect styles as needed.
+
+## 1. Critical Rules
+
+1.  **Use `return` to send data back.** The return value is JSON-serialized automatically (objects, arrays, strings, numbers). Do NOT call `figma.closePlugin()` or wrap code in an async IIFE — this is handled for you.
+2.  **Write plain JavaScript with top-level `await` and `return`.** Code is automatically wrapped in an async context. Do NOT wrap in `(async () => { ... })()`.
+3.  `figma.notify()` **throws "not implemented"** — never use it
+3a. **Return node IDs and keep workflow state outside the Figma file.** Put human-readable component purpose and usage in the component's `description`.
+4.  `console.log()` is NOT returned — use `return` for output
+5.  **Work incrementally in small steps.** Break large operations into multiple `use_figma` calls. Validate after each step. This is the single most important practice for avoiding bugs.
+6.  Colors are **0–1 range** (not 0–255): `{r: 1, g: 0, b: 0}` = red
+7.  Fills/strokes are **read-only arrays** — clone, modify, reassign
+8.  **Every text edit follows the canonical recipe: load font → `await` → mutate → return affected node IDs.** Skipping the load throws `Cannot write to node with unloaded font "<family> <style>"`. The rule covers more than `characters` — it applies to any operation on nodes with unloaded fonts (`appendChild`, `insertChild`, `setBoundVariable`, `setExplicitVariableModeForCollection`, `setValueForMode`, `findAll` callbacks touching text). When mutating existing text, load the node's *current* fonts via `getStyledTextSegments(['fontName'])`, not a hardcoded default. Inter is preloaded in most environments so other families surface this bug more often — the recipe is the same for every font. Use `await figma.listAvailableFontsAsync()` first if the style string is unverified. See [Canonical text-edit recipe](references/gotchas.md#canonical-text-edit-recipe-font-load--await--mutate--return-ids).
+9.  **Pages load incrementally** — use `await figma.setCurrentPageAsync(page)` to switch pages and load their content. The sync setter `figma.currentPage = page` does **NOT** work and will throw (see Page Rules below)
+10. `setBoundVariableForPaint` returns a **NEW** paint — must capture and reassign
+11. `createVariable` accepts collection **object or ID string** (object preferred)
+12. **`layoutSizingHorizontal/Vertical` is value-restricted by structural context — `FIXED` always works, `HUG` and `FILL` do not.** `'HUG'` is valid only on an auto-layout frame itself OR on a **TEXT** child of one. `'FILL'` is valid only on a child of an auto-layout frame that is also not absolute-positioned, not inside an immutable frame, and not a canvas-grid child. Practical consequence: append to an auto-layout parent FIRST, then set `HUG`/`FILL` — a newly-created or unparented node can't satisfy the rule yet. The property itself exists on every `SceneNode`; the error is value-rejection, not "no such property". See [Gotchas](references/gotchas.md#layoutsizinghorizontallayoutsizingvertical-value-rules-fixed-hug-fill).
+12a. **Use auto-layout for containers that hold related children.** When children have a structural relationship — stacked, side-by-side, aligned, gapped, hugged — wrap them in `figma.createAutoLayout()`, not `figma.createFrame()` with absolute `x`/`y`. Absolute coordinates govern where a container sits on the canvas; auto-layout governs how its children relate inside it. Skipping the container leaves no protection against text reflow, content changes, or overlap.
+12b. **`layoutSizing*` and `*AxisSizingMode` are different enums — don't cross them.** `layoutSizingHorizontal`/`layoutSizingVertical` (set on a **child**) take `'FIXED'|'HUG'|'FILL'`; `primaryAxisSizingMode`/`counterAxisSizingMode` (set on the **frame** itself) take `'FIXED'|'AUTO'`. So `layoutSizingVertical = 'AUTO'` is invalid (use `'HUG'`), and `counterAxisSizingMode = 'FILL'` throws `Expected 'FIXED' | 'AUTO', received 'FILL'` (use `'FIXED'`/`'AUTO'`). Two more errors from the same setter — `Error: in set_layoutSizingHorizontal: node must be an auto-layout frame or a child of an auto-layout frame` and `Error: in set_layoutSizingHorizontal: FILL can only be set on children of auto-layout frames` — mean the node isn't in an auto-layout context yet; **recommendation: make the parent auto-layout (`figma.createAutoLayout()`) and `appendChild` the node before setting** (see Rule 12). See [Gotchas](references/gotchas.md#layoutsizing-vs-axissizingmode-two-different-sizing-enums).
+13. **Position new top-level nodes away from (0,0).** Nodes appended directly to the page default to (0,0). Scan `figma.currentPage.children` to find a clear position (e.g., to the right of the rightmost node). This only applies to page-level nodes — nodes nested inside other frames or auto-layout containers are positioned by their parent. See [Gotchas](references/gotchas.md).
+14. **On `use_figma` error, STOP. Do NOT immediately retry.** Failed scripts are **atomic** — if a script errors, it is not executed at all and no changes are made to the file. Read the error message carefully, fix the script, then retry. See [Error Recovery](#6-error-recovery--self-correction).
+15. **MUST `return` ALL created/mutated node IDs.** Whenever a script creates new nodes or mutates existing ones on the canvas, collect every affected node ID and return them in a structured object (e.g. `return { createdNodeIds: [...], mutatedNodeIds: [...] }`). This is essential for subsequent calls to reference, validate, or clean up those nodes.
+16. **Always set `variable.scopes` explicitly when creating variables.** The default `ALL_SCOPES` pollutes every property picker — almost never what you want. Use specific scopes like `["FRAME_FILL", "SHAPE_FILL"]` for backgrounds, `["TEXT_FILL"]` for text colors, `["GAP"]` for spacing, etc. See [variable-patterns.md](references/variable-patterns.md) for the full list.
+17. **`await` every Promise.** Never leave a Promise unawaited — unawaited async calls (e.g. `figma.loadFontAsync(...)` without `await`, or `figma.setCurrentPageAsync(page)` without `await`) will fire-and-forget, causing silent failures or race conditions. The script may return before the async operation completes, leading to missing data or half-applied changes.
+18. **Never read `componentPropertyDefinitions` from a variant component.** Narrow the owner first: use the node itself when it is a `COMPONENT_SET`, use a `COMPONENT` only when its parent is not a `COMPONENT_SET`, and otherwise promote a variant `COMPONENT` to its parent set. Optional chaining does not make the getter safe. See [Component-property owner narrowing](references/component-patterns.md#component-property-owner-narrowing).
+> For detailed WRONG/CORRECT examples of each rule, see [Gotchas & Common Mistakes](references/gotchas.md).
+
+## 2. Page Rules (Critical)
+
+**Page context resets between `use_figma` calls** — `figma.currentPage` starts on the first page each time.
+
+### Switching pages
+
+Use `await figma.setCurrentPageAsync(page)` to switch pages and load their content. The sync setter `figma.currentPage = page` does **NOT work** — it throws `"Setting figma.currentPage is not supported"` in `use_figma`. Always use the async method.
+
+```js
+// Switch to a specific page (loads its content)
+const targetPage = figma.root.children.find((p) => p.name === "My Page");
+await figma.setCurrentPageAsync(targetPage);
+// targetPage.children is now populated
+```
+
+### Call `setCurrentPageAsync` at most once per `use_figma` invocation — fan multi-page work out in parallel
+
+**One script must switch pages at most once.** Never loop over `figma.root.children` and switch pages inside the loop.
+
+If the work spans multiple pages, **split it into N `use_figma` calls (one per target page) and emit them in parallel** — a single assistant message containing N `use_figma` tool-use blocks. The harness runs them concurrently; each script sets `currentPage` exactly once.
+
+> **Explicit instruction:** when fanning out, you MUST issue the N tool calls in **one message**. Do not send them across multiple turns. Do not await one before issuing the next. Sequential per-page calls are slower than the in-loop pattern this rule replaces and waste the entire benefit of splitting.
+
+```js
+// AVOID — switches pages N times in one script, reloads the file each time
+for (const page of figma.root.children) {
+  await figma.setCurrentPageAsync(page);
+  // ... touch this page ...
+}
+
+// PREFER — read-only discovery call to get page IDs, then in the NEXT message
+// emit N parallel use_figma tool calls (one per page), each setting currentPage once.
+```
+
+Default to parallel fan-out for any multi-page work — reads and writes alike. See [gotchas.md → Set current page once per `use_figma` call](references/gotchas.md#set-current-page-once-per-use_figma-call--split-multi-page-work-into-parallel-calls) for the full rationale.
+
+### Across script runs
+
+`figma.currentPage` resets to the **first page** at the start of each `use_figma` call. If your workflow spans multiple calls and targets a non-default page, call `await figma.setCurrentPageAsync(page)` at the start of each invocation.
+
+You can call `use_figma` multiple times to incrementally build on the file state, or to retrieve information before writing another script. For example, write a script to get metadata about existing nodes, `return` that data, then use it in a subsequent script to modify those nodes.
+
+## 3. `return` Is Your Output Channel
+
+The agent sees **ONLY** the value you `return`. Everything else is invisible.
+
+- **Returning IDs (CRITICAL)**: Every script that creates or mutates canvas nodes **MUST** return all affected node IDs — e.g. `return { createdNodeIds: [...], mutatedNodeIds: [...] }`. This is a hard requirement, not optional.
+- **Progress reporting**: `return { createdNodeIds: [...], count: 5, errors: [] }`
+- **Error info**: Thrown errors are automatically captured and returned — just let them propagate or `throw` explicitly.
+- `console.log()` output is **never** returned to the agent
+- Always return actionable data (IDs, counts, status) so subsequent calls can reference created objects
+
+## 4. Editor Mode
+
+`use_figma` works in **design mode** (editorType `"figma"`, the default). FigJam (`"figjam"`) and Slides (`"slides"`) have different sets of available node types — most design nodes are blocked in FigJam, and FigJam-only nodes are blocked in Slides.
+
+**Tell the editor from the URL:** Design = `figma.com/design/...`, FigJam = `figma.com/board/...`, Slides = `figma.com/slides/...`. Confirm before assuming an API is available.
+
+Available in design mode: Rectangle, Frame, Component, Text, Ellipse, Star, Line, Vector, Polygon, BooleanOperation, Slice, Page, Section, TextPath.
+
+**Blocked** in design mode: Sticky, Connector, ShapeWithText, CodeBlock, Slide, SlideRow, SlideGrid, InteractiveSlideElement, Webpage.
+
+Available in Slides mode: Rectangle, Frame, Component, Text, Ellipse, Star, Line, Vector, Polygon, BooleanOperation, Slice, Section, TextPath, Slide, SlideRow, SlideGrid, InteractiveSlideElement.
+
+**Blocked** in Slides mode: Sticky, Connector, ShapeWithText, CodeBlock, Webpage, Page.
+
+**Design-only APIs (not just node types):** `figma.createPage()` is available only in Design files (`figma.com/design/...`). In both FigJam (`figma.com/board/...`) and Slides (`figma.com/slides/...`) it throws `TypeError: figma.createPage no such property 'createPage' on the figma global object`. Do not emit `figma.createPage()` in FigJam or Slides workflows.
+
+> **Slides note:** There is no dedicated read tool for Slides files yet. Use `use_figma` with read-only scripts for inspection (see Section 6 "Inspect first" pattern), and `get_screenshot` / `await node.screenshot()` for visual context. For Slides-specific API guidance, load the [figma-use-slides](../figma-use-slides/SKILL.md) skill.
+
+## 5. Efficient APIs — Prefer These Over Verbose Alternatives
+
+These APIs reduce boilerplate, eliminate ordering errors, and compress token output. **Always prefer them over the verbose alternatives.**
+
+### `node.query(selector)` — CSS-like node search
+
+Find nodes within a subtree using CSS-like selectors. Replaces verbose `findAll` + filter loops.
+
+```js
+// BEFORE — verbose traversal
+const texts = frame.findAll(n => n.type === 'TEXT' && n.name === 'Title')
+
+// AFTER — one-liner with query
+const texts = frame.query('TEXT[name=Title]')
+```
+
+**Selector syntax:**
+- Type: `FRAME`, `TEXT`, `RECTANGLE`, `ELLIPSE`, `COMPONENT`, `INSTANCE`, `SECTION` (case-insensitive)
+- Attribute exact: `[name=Card]`, `[visible=true]`, `[opacity=0.5]`
+- Attribute substring: `[name*=art]` (contains), `[name^=Header]` (starts-with), `[name$=Nav]` (ends-with)
+- Dot-path traversal: `[fills.0.type=SOLID]`, `[fills.*.type=SOLID]` (wildcard index)
+- Instance matching: `[mainComponent=nodeId]`, `[mainComponent.name=Button]`
+- Combinators: `FRAME > TEXT` (direct child), `FRAME TEXT` (any descendant), `A + B` (adjacent sibling), `A ~ B` (general sibling)
+- Pseudo-classes: `:first-child`, `:last-child`, `:nth-child(2)`, `:not(TYPE)`, `:is(FRAME, RECTANGLE)`, `:where(TEXT, ELLIPSE)`
+- Node ID: `#nodeId` or bare GUID
+- Comma: `TEXT, RECTANGLE` (union)
+- Wildcard: `*` (any type)
+
+**QueryResult methods:**
+| Method | Description |
+|---|---|
+| `.length` | Number of matched nodes |
+| `.first()` | First matched node (or `null`) |
+| `.last()` | Last matched node (or `null`) |
+| `.toArray()` | Convert to regular array |
+| `.each(fn)` | Iterate with callback, returns `this` for chaining |
+| `.map(fn)` | Map to new array |
+| `.filter(fn)` | Filter to new QueryResult |
+| `.values(keys)` | Extract property values: `.values(['name', 'x', 'y'])` → `[{name, x, y}, ...]` |
+| `.set(props)` | Set properties on all matched nodes (see `node.set()` below) |
+| `.query(selector)` | Sub-query within matched nodes |
+| `for...of` | Iterable — works in `for` loops |
+
+**Scope:** `node.query()` searches within that node's subtree. To search the whole page: `figma.currentPage.query('...')`. There is no global `figma.query()`.
+
+**Examples:**
+```js
+// Recolor all text inside cards
+figma.currentPage.query('FRAME[name^=Card] TEXT').set({
+  fills: [{type: 'SOLID', color: {r: 0.2, g: 0.2, b: 0.8}}]
+})
+
+// Get names and positions of all frames
+return figma.currentPage.query('FRAME').values(['name', 'x', 'y'])
+
+// Find the first component named "Button"
+const btn = figma.currentPage.query('COMPONENT[name=Button]').first()
+
+// Find all instances of a specific component
+figma.currentPage.query(`INSTANCE[mainComponent=${compId}]`)
+
+// Find nodes with solid fills using dot-path traversal
+figma.currentPage.query('[fills.0.type=SOLID]')
+```
+
+### `node.set(props)` — batch property updates
+
+Set multiple properties in one call. Returns `this` for chaining.
+
+```js
+// BEFORE — one line per property
+frame.opacity = 0.5
+frame.cornerRadius = 8
+frame.name = "Card"
+
+// AFTER — single call
+frame.set({ opacity: 0.5, cornerRadius: 8, name: "Card" })
+```
+
+**Priority key ordering:** `layoutMode` is always applied before other properties (like `width`/`height`) regardless of object key order. This prevents the common bug where `resize()` behaves differently depending on whether `layoutMode` is set.
+
+**Width/height handling:** `width` and `height` are routed through `node.resize()` automatically — setting `{ width: 200 }` calls `resize(200, currentHeight)`.
+
+**Chaining with query:**
+```js
+// Find all rectangles named "Divider" and update them
+figma.currentPage.query('RECTANGLE[name=Divider]').set({
+  fills: [{type: 'SOLID', color: {r: 0.9, g: 0.9, b: 0.9}}],
+  cornerRadius: 2
+})
+```
+
+### `figma.createAutoLayout(direction?, props?)` — auto-layout frames
+
+Creates a frame with auto-layout already enabled and both axes hugging content. **This is the default container whenever children have a structural relationship to each other (see Rule 12a).**
+
+```js
+// BEFORE — manual setup, easy to get ordering wrong
+const frame = figma.createFrame()
+frame.layoutMode = 'VERTICAL'
+frame.primaryAxisSizingMode = 'AUTO'
+frame.counterAxisSizingMode = 'AUTO'
+frame.layoutSizingHorizontal = 'HUG'
+frame.layoutSizingVertical = 'HUG'
+
+// AFTER — one call, layout ready
+const frame = figma.createAutoLayout('VERTICAL')
+```
+
+Children can immediately use `layoutSizingHorizontal/Vertical = 'FILL'` after being appended — no need to set sizing modes manually.
+
+Accepts an optional props object as the first or second argument:
+```js
+figma.createAutoLayout({ name: 'Card', itemSpacing: 12 })               // HORIZONTAL + props
+figma.createAutoLayout('VERTICAL', { name: 'Column', itemSpacing: 8 })  // VERTICAL + props
+```
+
+### `node.placeholder` — shimmer overlay for AI-in-progress feedback
+
+Sets a visual shimmer overlay on a node indicating work is in progress. **Always remove the shimmer when done** — leftover shimmers confuse users and indicate incomplete work.
+
+```js
+// Mark as in-progress
+frame.placeholder = true
+
+// ... build out the content ...
+
+// MUST remove when done — never leave shimmers on finished nodes
+frame.placeholder = false
+```
+
+When building complex layouts, set `placeholder = true` on sections before populating them, then set `placeholder = false` on each section as it's completed.
+
+### `await node.screenshot(opts?)` — inline screenshots
+
+Capture a node as a PNG and return it inline in the response. Eliminates the need for a separate `get_screenshot` call.
+
+```js
+// Take a screenshot of a frame (returned inline in the tool response)
+await frame.screenshot()
+
+// Custom scale (default auto-scales: 0.5x or capped so max dimension ≤ 1024px)
+await frame.screenshot({ scale: 2 })
+
+// Include overlapping content from sibling nodes
+await frame.screenshot({ contentsOnly: false })
+```
+
+**When to use:** After creating or modifying nodes, call `screenshot()` to visually verify the result within the same script. No need for a separate `get_screenshot` call.
+
+**Auto-naming:** The image caption includes node metadata — `"Card (300x150 at 0,60).png"` — giving spatial context without parsing the image.
+
+**Default scaling:** Uses 0.5x scale, but automatically caps so the largest output dimension never exceeds 1024px. Explicit `{ scale: N }` bypasses the cap.
+
+## 6. Incremental Workflow (How to Avoid Bugs)
+
+The most common cause of bugs is trying to do too much in a single `use_figma` call. **Work in small steps and validate after each one.**
+
+### Key rules
+
+- **At most 10 logical operations per `use_figma` call.** A "logical operation" is creating a node, setting its properties, and parenting it. If you need to create 20 nodes, split across 2-3 calls. **Slides override:** in Slides files, slides are isolated subtrees — the relevant limit is complexity per slide, not total nodes across slides. Building 3–5 new slides in one call is safe, and so is applying the same edit (e.g. adding a footer, recoloring a heading) across every slide in the deck in a single call. See [figma-use-slides](../figma-use-slides/SKILL.md) for the deck-building workflow.
+- **Build top-down, starting with placeholders.** Create the outer structure first with `placeholder = true` on each section, then incrementally replace placeholders with real content in subsequent calls.
+
+### The pattern
+
+1. **Inspect first.** Before creating anything, run a read-only `use_figma` to discover what already exists in the file — pages, components, variables, naming conventions. Match what's there.
+2. **Build the skeleton.** Create the top-level structure with placeholder sections. Set `placeholder = true` on each section so the user sees progress.
+3. **Fill in sections incrementally.** In each subsequent call, populate one section and set its `placeholder = false` when done. Take a `screenshot()` to verify.
+4. **Return IDs from every call.** Always `return` created node IDs, variable IDs, collection IDs as objects (e.g. `return { createdNodeIds: [...] }`). You'll need these as inputs to subsequent calls.
+5. **Validate after each step.** Use `get_metadata` to verify structure (counts, names, hierarchy, positions). Use `await node.screenshot()` inline or `get_screenshot` after major milestones to catch visual issues.
+6. **Fix before moving on.** If validation reveals a problem, fix it before proceeding to the next step. Don't build on a broken foundation.
+
+### Suggested step order for complex tasks
+
+```
+Step 1: Inspect file — discover existing pages, components, variables, conventions
+Step 2: Create tokens/variables (if needed)
+       → validate with get_metadata
+Step 3: Create individual components
+       → validate with get_metadata + get_screenshot
+Step 4: Compose layouts from component instances
+       → validate with get_screenshot
+Step 5: Final verification
+```
+
+### What to validate at each step
+
+| After... | Check with `get_metadata` | Check with `get_screenshot` |
+|---|---|---|
+| Creating variables | Collection count, variable count, mode names | — |
+| Creating components | Child count, variant names, property definitions | Variants visible, not collapsed, grid readable |
+| Binding variables | Node properties reflect bindings | Colors/tokens resolved correctly |
+| Composing layouts | Instance nodes have mainComponent, hierarchy correct | No cropped/clipped text, no overlapping elements, correct spacing |
+
+## 7. Error Recovery & Self-Correction
+
+**`use_figma` is atomic — failed scripts do not execute.** If a script errors, no changes are made to the file. The file remains in the same state as before the call. This means there are no partial nodes, no orphaned elements from the failed script, and retrying after a fix is safe.
+
+### When `use_figma` returns an error
+
+1. **STOP.** Do not immediately fix the code and retry.
+2. **Read the error message carefully.** Understand exactly what went wrong — wrong API usage, missing font, invalid property value, etc.
+3. **If the error is unclear**, call `get_metadata` or `get_screenshot` to understand the current file state.
+4. **Fix the script** based on the error message.
+5. **Retry** the corrected script.
+
+### Common self-correction patterns
+| Error message | Likely cause | How to fix |
+|---|---|---|
+| `"not implemented"` | Used `figma.notify()` | Remove it — use `return` for output |
+| `Error: in set_layoutSizingHorizontal: node must be an auto-layout frame or a child of an auto-layout frame` / `Error: in set_layoutSizingHorizontal: FILL can only be set on children of auto-layout frames` / `"HUG can only be set on auto-layout frames or text children of auto-layout frames"` / `"FILL cannot be set on absolute positioned auto-layout children"` / `"FILL cannot be set on canvas grid children"` | Tried to assign `HUG`/`FILL` to a node whose structural context doesn't allow it (e.g. parent isn't auto-layout, ran before `appendChild`, non-text child trying to `HUG`, absolute-positioned child trying to `FILL`) | Make the parent auto-layout via `figma.createAutoLayout()`; `appendChild` first; reserve `HUG` for the auto-layout frame itself or for TEXT children; for absolute/immutable/grid children use `FIXED` + `resize()`. See [gotchas.md](references/gotchas.md#layoutsizinghorizontallayoutsizingvertical-value-rules-fixed-hug-fill) |
+| `"Setting figma.currentPage is not supported"` | Used sync page setter (`figma.currentPage = page`) which does NOT work | Use `await figma.setCurrentPageAsync(page)` — the only way to switch pages |
+| `Error: in get_componentPropertyDefinitions: Can only get component property definitions of a component set or non-variant component` | Read `componentPropertyDefinitions` from a variant `COMPONENT` | Read from its parent `COMPONENT_SET` instead. Narrow the owner before touching the getter; optional chaining does not prevent this error. See [component-property owner narrowing](references/component-patterns.md#component-property-owner-narrowing). |
+| Property value out of range | Color channel > 1 (used 0–255 instead of 0–1) | Divide by 255 |
+| `"Cannot read properties of null"` | Node doesn't exist (wrong ID, wrong page) | Check page context, verify ID |
+| Script hangs / no response | Infinite loop or unresolved promise | Check for `while(true)` or missing `await`; ensure code terminates |
+| `"The node with id X does not exist"` | Parent instance was implicitly detached by a child `detachInstance()`, changing IDs | Re-discover nodes by traversal from a stable (non-instance) parent frame |
+
+### When the script succeeds but the result looks wrong
+
+1. Call `get_metadata` to check structural correctness (hierarchy, counts, positions).
+2. Call `get_screenshot` to check visual correctness. Look closely for cropped/clipped text (line heights cutting off content) and overlapping elements — these are common and easy to miss.
+3. Identify the discrepancy — is it structural (wrong hierarchy, missing nodes) or visual (wrong colors, broken layout, clipped content)?
+4. Write a targeted fix script that modifies only the broken parts — don't recreate everything.
+
+> For the full validation workflow, see [Validation & Error Recovery](references/validation-and-recovery.md).
+
+## 8. Pre-Flight Checklist
+
+Before submitting ANY `use_figma` call, verify:
+- [ ] Code uses `return` to send data back (NOT `figma.closePlugin()`)
+- [ ] Code is NOT wrapped in an async IIFE (auto-wrapped for you)
+- [ ] `return` value includes structured data with actionable info (IDs, counts)
+- [ ] NO usage of `figma.notify()` anywhere
+- [ ] NO usage of `console.log()` as output (use `return` instead)
+- [ ] All colors use 0–1 range (not 0–255)
+- [ ] Paint `color` objects use `{r, g, b}` only — no `a` field (opacity goes at the paint level: `{ type: 'SOLID', color: {...}, opacity: 0.5 }`)
+- [ ] Fills/strokes are reassigned as new arrays (not mutated in place)
+- [ ] Page switches use `await figma.setCurrentPageAsync(page)` (sync setter `figma.currentPage = page` does NOT work)
+- [ ] `layoutSizingVertical/Horizontal = 'FILL'` is set AFTER `parent.appendChild(child)`
+- [ ] Wrapping TEXT blocks set `textAutoResize = 'HEIGHT'` and an explicit width (`'FIXED'` + `resize()`) — NOT `FILL` alone, which the default `WIDTH_AND_HEIGHT` mode ignores, collapsing the node to a near-zero-width thread. Verify `node.width > 0`
+- [ ] Every text mutation follows the [canonical recipe](references/gotchas.md#canonical-text-edit-recipe-font-load--await--mutate--return-ids): `loadFontAsync` → `await` → mutate `characters`/font/size/etc. → return affected node IDs. Works for ANY font family/style, not just Inter (which only happens to be preloaded).
+- [ ] Style names have already been verified via `listAvailableFontsAsync()` — NOT guessed from memory (`"SemiBold"` vs `"Semi Bold"` is a common footgun)
+- [ ] For `FONT_FAMILY`-scoped variables: every value across every relevant mode is loaded before `setBoundVariable("fontFamily", …)`, `setValueForMode`, or `setExplicitVariableModeForCollection`
+- [ ] `lineHeight`/`letterSpacing` use `{unit, value}` format (not bare numbers)
+- [ ] `resize()` is called BEFORE setting sizing modes (resize resets them to FIXED)
+- [ ] Every `componentPropertyDefinitions` read is performed only after narrowing to a `COMPONENT_SET` or a non-variant `COMPONENT`; variant components are promoted to their parent set first
+- [ ] For multi-step workflows: IDs from previous calls are passed as string literals (not variables)
+- [ ] New top-level nodes are positioned away from (0,0) to avoid overlapping existing content
+- [ ] Containers with structurally-related children use `figma.createAutoLayout()`, not absolute x/y (see Rule 12a)
+- [ ] ALL created/mutated node IDs are collected and included in the `return` value
+- [ ] Every async call (`loadFontAsync`, `setCurrentPageAsync`, `importComponentByKeyAsync`, etc.) is `await`ed — no fire-and-forget Promises
+
+## 9. Discover Conventions Before Creating
+
+**Always inspect the Figma file before creating anything.** Different files use different naming conventions, variable structures, and component patterns. Your code should match what's already there, not impose new conventions.
+
+When in doubt about any convention (naming, scoping, structure), check the Figma file first, then the user's codebase. Only fall back to common patterns when neither exists.
+
+### Quick inspection scripts
+
+**List all pages and top-level nodes:**
+```js
+const pages = figma.root.children.map(p => `${p.name} id=${p.id} children=${p.children.length}`);
+return pages.join('\n');
+```
+
+**List existing components across all pages:**
+
+`search_design_system` is an option for published components. For on-canvas components, use the two-step fan-out — **don't loop pages inside one script.**
+
+Step 1: one read-only `use_figma` to get page IDs:
+```js
+return figma.root.children.map(p => ({ id: p.id, name: p.name }));
+```
+
+Step 2: in the **next assistant turn, emit one `use_figma` per page in parallel** (a single message containing N tool-use blocks). Each runs:
+```js
+const page = await figma.getNodeByIdAsync(PAGE_ID);
+await figma.setCurrentPageAsync(page);
+// findAllWithCriteria uses an indexed type lookup — hundreds of times faster
+// than the findAll(n => n.type === '…') side-effect-in-predicate antipattern.
+const matches = page.findAllWithCriteria({ types: ['COMPONENT', 'COMPONENT_SET'] });
+return matches.map(n => ({ page: page.name, name: n.name, type: n.type, id: n.id }));
+```
+
+**List existing variable collections and their conventions:**
+```js
+const collections = await figma.variables.getLocalVariableCollectionsAsync();
+const results = collections.map(c => ({
+  name: c.name, id: c.id,
+  varCount: c.variableIds.length,
+  modes: c.modes.map(m => m.name)
+}));
+return results;
+```
+
+## 10. Reference Docs
+
+Load these as needed based on what your task involves:
+
+| Doc | When to load | What it covers |
+|-----|-------------|----------------|
+| [gotchas.md](references/gotchas.md) | Before any `use_figma` | Every known pitfall with WRONG/CORRECT code examples — start with the [canonical text-edit recipe](references/gotchas.md#canonical-text-edit-recipe-font-load--await--mutate--return-ids) |
+| [common-patterns.md](references/common-patterns.md) | Need working code examples | Script scaffolds: shapes, text, auto-layout, variables, components, multi-step workflows |
+| [plugin-api-patterns.md](references/plugin-api-patterns.md) | Creating/editing nodes | Fills, strokes, Auto Layout, effects, grouping, cloning, styles |
+| [api-reference.md](references/api-reference.md) | Need exact API surface | Node creation, variables API, core properties, what works and what doesn't |
+| [validation-and-recovery.md](references/validation-and-recovery.md) | Multi-step writes or error recovery | `get_metadata` vs `get_screenshot` workflow, mandatory error recovery steps |
+| [component-patterns.md](references/component-patterns.md) | Creating components/variants | combineAsVariants, component properties, INSTANCE_SWAP, variant layout, discovering existing components, metadata traversal |
+| [variable-patterns.md](references/variable-patterns.md) | Creating/binding variables | Collections, modes, scopes, aliasing, binding patterns, discovering existing variables |
+| [text-style-patterns.md](references/text-style-patterns.md) | Creating/applying text styles | Type ramps, font discovery via `listAvailableFontsAsync`, listing styles, applying styles to nodes |
+| [effect-style-patterns.md](references/effect-style-patterns.md) | Creating/applying effect styles | Drop shadows, listing styles, applying styles to nodes |
+| [plugin-api-standalone.index.md](references/plugin-api-standalone.index.md) | Need to understand the full API surface | Index of all types, methods, and properties in the Plugin API |
+| `references/plugin-api-standalone.d.ts` | Need exact type signatures | Full typings file — grep for specific symbols, don't load all at once |
+
+## 11. Snippet examples
+
+You will see snippets throughout documentation here. These snippets contain useful plugin API code that can be repurposed. Use them as is, or as starter code as you go. If there are key concepts that are best documented as generic snippets, call them out and write to disk so you can reuse in the future.
+
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+codex
+技能已读。技能还要求先加载 Plugin API 索引；我会同时确认脚本内容、目标目录现状和可用的 Figma 工具 schema，确保执行原文并能按正确截图参数落盘。
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+exec
+/bin/zsh -lc 'cat .kiro/specs/personal-ai-muse/prototype/figma-js/out/ota-badge.js' in /Users/yoligehude/Documents/pam-wt-ota-badge
+ succeeded in 0ms:
+// 干什么：use_figma 共用辅助函数（字体、颜色、auto layout 帧、文字、进度条、清空帧、克隆顶部栏）
+// 怎么跑：由 build.sh 拼到各画面脚本前面，整段作为 use_figma 的 code 执行
+// 需要：文件 UmuhRkGShhFgNfXJaKD1ag 的 `2 Android` 页（1:3）与 A1 聊天（45:2）
+const page = await figma.getNodeByIdAsync("1:3");
+await figma.setCurrentPageAsync(page);
+const av = await figma.listAvailableFontsAsync();
+const FAM = av.some(f => f.fontName.family === "Noto Sans SC") ? "Noto Sans SC" : "Inter";
+async function font(style) {
+  const f = av.find(x => x.fontName.family === FAM && x.fontName.style === style) || av.find(x => x.fontName.family === FAM);
+  await figma.loadFontAsync(f.fontName);
+  return f.fontName;
+}
+const R = await font("Regular"), MD = await font("Medium"), BD = await font("Bold");
+const rgb = h => { const n = parseInt(h.slice(1), 16); return { r: ((n >> 16) & 255) / 255, g: ((n >> 8) & 255) / 255, b: (n & 255) / 255 }; };
+const solid = (h, o = 1) => ({ type: "SOLID", color: rgb(h), opacity: o });
+const grad = (a = "#0860F0", b = "#4C4EE8") => ({ type: "GRADIENT_LINEAR", gradientTransform: [[1, 0, 0], [0, 1, 0]], gradientStops: [{ position: 0, color: { ...rgb(a), a: 1 } }, { position: 1, color: { ...rgb(b), a: 1 } }] });
+const GREY = "#6B6E73", INK = "#111112";
+
+// auto layout 容器；放进 auto layout 父节点后可 fillW()
+function AL(parent, name, dir, o = {}) {
+  const f = figma.createFrame();
+  f.name = name; f.layoutMode = dir; f.itemSpacing = o.gap ?? 0;
+  const p = o.pad ?? [0, 0, 0, 0];
+  f.paddingTop = p[0]; f.paddingRight = p[1]; f.paddingBottom = p[2]; f.paddingLeft = p[3];
+  f.fills = o.fill ? [o.fill] : [];
+  if (o.r) { f.cornerRadius = o.r; f.cornerSmoothing = 0.6; }
+  if (o.stroke) { f.strokes = [solid(o.stroke)]; f.strokeWeight = 1; f.strokeAlign = "INSIDE"; }
+  f.primaryAxisAlignItems = o.align ?? "MIN";
+  f.counterAxisAlignItems = o.cross ?? "MIN";
+  f.clipsContent = false;
+  parent.appendChild(f);
+  f.primaryAxisSizingMode = "AUTO"; f.counterAxisSizingMode = "AUTO";
+  return f;
+}
+const fillW = n => { n.layoutSizingHorizontal = "FILL"; return n; };
+// 固定尺寸、内容居中的盒子（按钮、圆钮）
+function box(parent, name, w, h, fill, r) {
+  const f = AL(parent, name, "HORIZONTAL", { fill, r, align: "CENTER", cross: "CENTER" });
+  f.primaryAxisSizingMode = "FIXED"; f.counterAxisSizingMode = "FIXED"; f.resize(w, h);
+  return f;
+}
+function T(parent, s, size, color = INK, fnt = R, o = {}) {
+  const t = figma.createText();
+  t.fontName = fnt; t.fontSize = size; t.characters = s;
+  t.fills = [solid(color, o.op ?? 1)];
+  t.lineHeight = { unit: "PERCENT", value: o.lh ?? 140 };
+  t.textAlignHorizontal = o.align ?? "LEFT";
+  parent.appendChild(t);
+  if (o.fill) { t.layoutSizingHorizontal = "FILL"; t.textAutoResize = "HEIGHT"; }
+  else if (o.w) { t.textAutoResize = "HEIGHT"; t.resize(o.w, t.height); }
+  else t.textAutoResize = "WIDTH_AND_HEIGHT";
+  if (o.maxLines) { t.textTruncation = "ENDING"; t.maxLines = o.maxLines; } // 先设截断再设 maxLines，否则 maxLines 回读为 1
+  return t;
+}
+function chip(parent, s, bg, fg) {
+  const c = AL(parent, "胶囊 " + s, "HORIZONTAL", { pad: [3, 9, 3, 9], fill: solid(bg), r: 12, cross: "CENTER" });
+  T(c, s, 12.5, fg, MD);
+  return c;
+}
+function dot(parent, color, d = 10) {
+  const e = figma.createEllipse(); e.name = "状态点"; e.resize(d, d); e.fills = [solid(color)]; parent.appendChild(e); return e;
+}
+// 固定宽度进度条：灰轨 + 按比例的实色/渐变条
+function bar(parent, w, pct, paint, h = 6) {
+  const tr = figma.createFrame(); tr.name = "进度条"; tr.resize(w, h); tr.cornerRadius = h / 2; tr.fills = [solid("#ECEDEF")]; tr.clipsContent = true;
+  parent.appendChild(tr);
+  const r = figma.createRectangle(); r.name = "进度"; r.resize(Math.max(2, w * pct), h); r.cornerRadius = h / 2; r.fills = [paint];
+  tr.appendChild(r); r.x = 0; r.y = 0;
+  return tr;
+}
+function spacer(parent, dir = "H") {
+  const s = figma.createFrame(); s.name = "间隔"; s.fills = []; s.resize(1, 1); parent.appendChild(s);
+  if (dir === "H") s.layoutSizingHorizontal = "FILL"; else s.layoutSizingVertical = "FILL";
+  return s;
+}
+function svg(parent, markup, name) { const n = figma.createNodeFromSvg(markup); n.name = name; parent.appendChild(n); return n; }
+
+// 清空画面帧，只保留底栏实例；返回 { root, barInst }
+async function resetScreen(id) {
+  const root = await figma.getNodeByIdAsync(id);
+  let barInst = null;
+  for (const c of [...root.children]) {
+    if (c.type === "INSTANCE" && !barInst) { barInst = c; continue; }
+    c.remove();
+  }
+  const a1 = await figma.getNodeByIdAsync("45:2");
+  root.fills = JSON.parse(JSON.stringify(a1.fills));
+  root.clipsContent = true;
+  return { root, barInst, a1 };
+}
+// 从 A1 克隆状态栏和顶部栏（不要左上菜单钮）
+function cloneHeader(root, a1) {
+  const rb = a1.absoluteBoundingBox;
+  const clones = [];
+  for (const c of a1.children) {
+    if (c.type === "INSTANCE") continue;
+    if (c.y + c.height > 106) continue;
+    const k = c.clone(); root.appendChild(k); k.x = c.x; k.y = c.y; clones.push(k);
+  }
+  // 删菜单钮：位于左侧 56px 以内、y≥20 的节点
+  const all = [...clones];
+  for (const k of clones) if ("findAll" in k) all.push(...k.findAll(() => true));
+  const kb = root.absoluteBoundingBox;
+  for (const n of all) {
+    if (n.removed) continue;
+    const b = n.absoluteBoundingBox; if (!b) continue;
+    if (b.x - kb.x + b.width <= 58 && b.y - kb.y >= 20 && b.width >= 20) n.remove();
+  }
+  return clones.filter(k => !k.removed).length;
+}
+function pageTitle(root, s) { const t = T(root, s, 34, INK, R, { lh: 120 }); t.x = 18; t.y = 112; return t; }
+function content(root, y) {
+  const c = AL(root, "内容", "VERTICAL", { gap: 10 });
+  c.counterAxisSizingMode = "FIXED"; c.resize(388, 10); c.primaryAxisSizingMode = "AUTO";
+  c.x = 12; c.y = y; return c;
+}
+function card(parent, name, o = {}) {
+  const c = AL(parent, name, "VERTICAL", { gap: o.gap ?? 8, pad: o.pad ?? [16, 16, 16, 16], fill: solid("#FFFFFF"), r: o.r ?? 22, stroke: o.stroke === false ? null : "#E3E5E8" });
+  fillW(c); return c;
+}
+function finish(root, barInst) { if (barInst) { root.appendChild(barInst); barInst.x = 0; barInst.y = 827; } }
+// 干什么：OTA“新版本已就绪”小标记：第 0 页 D 组件加两个组件格（侧边 / 顶栏），1 macOS 加 M13（M1 克隆，侧边栏底部挂标记），2 Android 加 A10（A1 克隆，顶栏设置钮左侧挂标记）
+// 怎么跑：sh build.sh ota-badge 后把 out/ota-badge.js 整段作为 use_figma code 执行（幂等：先删同名旧节点再建）
+// 需要：文件 UmuhRkGShhFgNfXJaKD1ag；M1 20:2（导航 20:6、设置钮 20:54）、A1 45:2（顶部栏 45:5、设置按钮 45:13）、组件格样例 103:249
+const ACC = "#0860F0", ACC_SOFT = "#E6F0FF";
+const out = {};
+const rmByName = (parent, names) => { for (const n of parent.findAll(x => names.includes(x.name))) if (!n.removed) n.remove(); };
+
+// ---------- 0 页：两个组件 ----------
+const p0 = figma.root.children.find(p => p.name.startsWith("0 "));
+await figma.setCurrentPageAsync(p0);
+const sampleCell = await figma.getNodeByIdAsync("103:249");
+const cellParent = sampleCell.parent;
+rmByName(p0, ["格 · OTA 小标记 / 侧边", "格 · OTA 小标记 / 顶栏", "OTA 小标记 / 侧边", "OTA 小标记 / 顶栏"]);
+
+function makeCell(name, src) {
+  const cell = figma.createFrame(); cellParent.appendChild(cell);
+  cell.name = "格 · " + name; cell.layoutMode = "VERTICAL"; cell.itemSpacing = 10;
+  cell.paddingTop = 24; cell.paddingRight = 24; cell.paddingBottom = 20; cell.paddingLeft = 24;
+  cell.fills = JSON.parse(JSON.stringify(sampleCell.fills)); cell.cornerRadius = sampleCell.cornerRadius;
+  cell.primaryAxisSizingMode = "AUTO"; cell.counterAxisSizingMode = "AUTO";
+  return { cell, label() { T(cell, name, 14, INK, MD); T(cell, src, 12, GREY, R); } };
+}
+// 侧边：60 宽，点 + 两行短字，整块可点（= 安装）
+const side = makeCell("OTA 小标记 / 侧边", "来源：M13 · 新版下载并校验好后常驻，点了直接安装");
+const cSide = figma.createComponent(); side.cell.appendChild(cSide);
+cSide.name = "OTA 小标记 / 侧边"; cSide.layoutMode = "VERTICAL"; cSide.itemSpacing = 3;
+cSide.paddingTop = 7; cSide.paddingBottom = 6; cSide.paddingLeft = 0; cSide.paddingRight = 0;
+cSide.primaryAxisAlignItems = "CENTER"; cSide.counterAxisAlignItems = "CENTER";
+cSide.fills = [solid(ACC, 0.08)]; cSide.cornerRadius = 12; cSide.cornerSmoothing = 0.6;
+cSide.counterAxisSizingMode = "FIXED"; cSide.primaryAxisSizingMode = "AUTO"; cSide.resize(60, 40);
+dot(cSide, ACC, 7);
+T(cSide, "新版本\n已就绪", 10.5, ACC, MD, { align: "CENTER", lh: 130 });
+side.label();
+// 顶栏：胶囊，点 + 一行短字
+const top = makeCell("OTA 小标记 / 顶栏", "来源：A10 · 设置圆钮左侧，点了调起系统安装确认");
+const cTop = figma.createComponent(); top.cell.appendChild(cTop);
+cTop.name = "OTA 小标记 / 顶栏"; cTop.layoutMode = "HORIZONTAL"; cTop.itemSpacing = 6;
+cTop.paddingTop = 5; cTop.paddingBottom = 5; cTop.paddingLeft = 10; cTop.paddingRight = 10;
+cTop.counterAxisAlignItems = "CENTER"; cTop.fills = [solid(ACC_SOFT)]; cTop.cornerRadius = 999;
+cTop.primaryAxisSizingMode = "AUTO"; cTop.counterAxisSizingMode = "AUTO";
+dot(cTop, ACC, 7);
+T(cTop, "新版本已就绪", 11, ACC, MD);
+top.label();
+out.components = { side: cSide.id, top: cTop.id, sideSize: [cSide.width, cSide.height], topSize: [cTop.width, cTop.height] };
+
+// ---------- 1 macOS：M13 ----------
+const p1 = await figma.getNodeByIdAsync("1:2"); await figma.setCurrentPageAsync(p1);
+const M13N = "M13 新版本已就绪（侧边栏底部小标记）";
+for (const n of p1.children.filter(x => x.name === M13N || x.name === "标签 · " + M13N)) n.remove();
+const M1 = await figma.getNodeByIdAsync("20:2");
+const rowRight = Math.max(...p1.children.filter(x => x.type === "FRAME" && x.y === 0).map(x => x.x + x.width));
+const m13 = M1.clone(); p1.appendChild(m13); m13.name = M13N; m13.x = rowRight + 200; m13.y = 0;
+const lab1 = (await figma.getNodeByIdAsync("25:2")).clone(); p1.appendChild(lab1);
+for (const f of lab1.getRangeAllFontNames(0, lab1.characters.length)) await figma.loadFontAsync(f); lab1.name = "标签 · " + M13N; lab1.characters = M13N; lab1.x = m13.x; lab1.y = -60;
+const nav = m13.findOne(n => n.name === "Navigation - 主导航");
+const kBtn = nav.children.find(n => n.name.startsWith("Button - 快速切换"));
+const gap = nav.children.find(n => n.name === "Container" && n.layoutMode === "NONE");
+const iSide = cSide.createInstance(); nav.insertChild(nav.children.indexOf(kBtn), iSide);
+iSide.layoutAlign = "CENTER";
+if (gap && gap.layoutGrow !== 1) gap.resize(gap.width, Math.max(1, gap.height - iSide.height - nav.itemSpacing));
+out.m13 = { id: m13.id, inst: iSide.id, navH: nav.height, instY: iSide.y };
+
+// ---------- 2 Android：A10 ----------
+const p2 = await figma.getNodeByIdAsync("1:3"); await figma.setCurrentPageAsync(p2);
+const A10N = "A10 新版本已就绪（顶栏设置钮旁小标记）";
+for (const n of p2.children.filter(x => x.name === A10N || x.name === A10N + " 标题")) n.remove();
+const A1 = await figma.getNodeByIdAsync("45:2");
+const aRight = Math.max(...p2.children.filter(x => x.type === "FRAME" && x.y === 60).map(x => x.x + x.width));
+const a10 = A1.clone(); p2.appendChild(a10); a10.name = A10N; a10.x = aRight + 452; a10.y = 60;
+const lab2 = (await figma.getNodeByIdAsync("45:172")).clone(); p2.appendChild(lab2);
+for (const f of lab2.getRangeAllFontNames(0, lab2.characters.length)) await figma.loadFontAsync(f); lab2.name = A10N + " 标题"; lab2.characters = A10N; lab2.x = a10.x; lab2.y = 0;
+const bar10 = a10.findOne(n => n.name === "顶部栏");
+const gear = bar10.findOne(n => n.name === "设置按钮");
+const iTop = cTop.createInstance(); gear.parent.appendChild(iTop);
+iTop.x = gear.x - iTop.width - 8; iTop.y = gear.y + (gear.height - iTop.height) / 2;
+out.a10 = { id: a10.id, inst: iTop.id, x: iTop.x, y: iTop.y, gearX: gear.x };
+return out;
+
+exec
+/bin/zsh -lc 'cat /Users/yoligehude/.codex/.tmp/plugins/plugins/figma/skills/figma-use/references/plugin-api-standalone.index.md' in /Users/yoligehude/Documents/pam-wt-ota-badge
+ succeeded in 0ms:
+# Plugin API Index
+
+> Full typings: `plugin-api-standalone.d.ts` (11,327 lines)
+> Grep by symbol name to jump to definition. All `L#` line numbers refer to that file.
+
+---
+
+## figma.\* — PluginAPI (L24)
+
+### Identity & State
+
+| Member                          | Type                                                                             |
+| ------------------------------- | -------------------------------------------------------------------------------- |
+| `apiVersion`                    | `'1.0.0'`                                                                        |
+| `editorType`                    | `'figma' \| 'figjam' \| 'dev' \| 'slides' \| 'buzz'`                             |
+| `mode`                          | `'default' \| 'textreview' \| 'inspect' \| 'codegen' \| 'linkpreview' \| 'auth'` |
+| `fileKey`                       | `string \| undefined`                                                            |
+| `root`                          | `DocumentNode`                                                                   |
+| `currentPage`                   | `PageNode` — **read-only**; sync setter `figma.currentPage = page` does NOT work and throws; use `await figma.setCurrentPageAsync(page)` instead |
+| `currentUser`                   | `User \| null`                                                                   |
+| `mixed`                         | `unique symbol` — sentinel for mixed values in selection                         |
+| `skipInvisibleInstanceChildren` | `boolean`                                                                        |
+
+### Navigation & Lookup
+
+| Method                      | Returns                                                 |
+| --------------------------- | ------------------------------------------------------- |
+| `setCurrentPageAsync(page)` | `Promise<void>` — **MUST use this**; sync setter `figma.currentPage = page` does NOT work |
+| `getNodeByIdAsync(id)`      | `Promise<BaseNode \| null>`                             |
+| `getNodeById(id)`           | `BaseNode \| null`                                      |
+| `getStyleByIdAsync(id)`     | `Promise<BaseStyle \| null>`                            |
+| `getStyleById(id)`          | `BaseStyle \| null`                                     |
+
+### Create Nodes
+
+| Method                              | Returns                     |
+| ----------------------------------- | --------------------------- |
+| `createFrame()`                     | `FrameNode`                 |
+| `createAutoLayout(direction?)`      | `FrameNode`                 |
+| `createComponent()`                 | `ComponentNode`             |
+| `createComponentFromNode(node)`     | `ComponentNode`             |
+| `createRectangle()`                 | `RectangleNode`             |
+| `createEllipse()`                   | `EllipseNode`               |
+| `createLine()`                      | `LineNode`                  |
+| `createPolygon()`                   | `PolygonNode`               |
+| `createStar()`                      | `StarNode`                  |
+| `createVector()`                    | `VectorNode`                |
+| `createText()`                      | `TextNode`                  |
+| `createSection()`                   | `SectionNode`               |
+| `createPage()`                      | `PageNode` — **Design files only** (`figma.com/design/...`); throws in both FigJam (`figma.com/board/...`) and Slides (`figma.com/slides/...`) |
+| `createSlice()`                     | `SliceNode`                 |
+| `createBooleanOperation()`          | `BooleanOperationNode`      |
+| `createTable(rows?, cols?)`         | `TableNode`                 |
+| `createImage(data: Uint8Array)`     | `Image`                     |
+| `createNodeFromSvg(svg)`            | `FrameNode`                 |
+| `createNodeFromJSXAsync(jsx)`       | `Promise<SceneNode>`        |
+| `importComponentByKeyAsync(key)`    | `Promise<ComponentNode>`    |
+| `importComponentSetByKeyAsync(key)` | `Promise<ComponentSetNode>` |
+| `importStyleByKeyAsync(key)`        | `Promise<BaseStyle>`        |
+
+### Styles (Local)
+
+| Method                             | Returns         |
+| ---------------------------------- | --------------- |
+| `createPaintStyle()`               | `PaintStyle`    |
+| `createTextStyle()`                | `TextStyle`     |
+| `createEffectStyle()`              | `EffectStyle`   |
+| `createGridStyle()`                | `GridStyle`     |
+| `getLocalPaintStyles()` / `Async`  | `PaintStyle[]`  |
+| `getLocalTextStyles()` / `Async`   | `TextStyle[]`   |
+| `getLocalEffectStyles()` / `Async` | `EffectStyle[]` |
+| `getLocalGridStyles()` / `Async`   | `GridStyle[]`   |
+
+### Fonts
+
+| Method                      | Notes                              |
+| --------------------------- | ---------------------------------- |
+| `loadFontAsync(fontName)`   | **MUST call before any text edit** |
+| `listAvailableFontsAsync()` | `Promise<Font[]>`                  |
+| `hasMissingFont`            | `boolean`                          |
+
+### Plugin Lifecycle
+
+| Method                                  | Notes                                                        |
+| --------------------------------------- | ------------------------------------------------------------ |
+| `closePlugin(message?)`                 | Auto-called; use `return` instead to pass results back       |
+| `closePluginWithFailure(message?)`      | Auto-called on errors; do not call manually                  |
+| `commitUndo()`                          | Snapshot to undo history                                     |
+| `triggerUndo()`                         | Revert to last snapshot                                      |
+| `saveVersionHistoryAsync(title, desc?)` | `Promise<VersionHistoryResult>`                              |
+| `notify(message, options?)`             | **throws "not implemented" in use_figma — do not use** |
+| `openExternal(url)`                     | Opens URL in browser                                         |
+
+### Sub-APIs (properties on figma)
+
+| Property              | Interface                | L#    |
+| --------------------- | ------------------------ | ----- |
+| `figma.variables`     | `VariablesAPI`           | L2016 |
+| `figma.ui`            | `UIAPI`                  | L2604 |
+| `figma.util`          | `UtilAPI`                | L2691 |
+| `figma.constants`     | `ConstantsAPI`           | L2809 |
+| `figma.clientStorage` | `ClientStorageAPI`       | L2531 |
+| `figma.viewport`      | `ViewportAPI`            | L3086 |
+| `figma.parameters`    | `ParametersAPI`          | L3292 |
+| `figma.teamLibrary`   | `TeamLibraryAPI`         | L2372 |
+| `figma.annotations`   | `AnnotationsAPI`         | L2187 |
+| `figma.codegen`       | `CodegenAPI`             | L2871 |
+| `figma.textreview?`   | `TextReviewAPI`          | L3166 |
+| `figma.payments?`     | `PaymentsAPI`            | L2420 |
+| `figma.buzz`          | `BuzzAPI`                | L2211 |
+| `figma.timer?`        | `TimerAPI` (FigJam only) | L3053 |
+
+---
+
+## VariablesAPI — figma.variables (L2016)
+
+```
+getVariableByIdAsync(id)                 Promise<Variable | null>    ← preferred; sync deprecated
+getVariableCollectionByIdAsync(id)       Promise<VariableCollection | null>    ← preferred; sync deprecated
+getLocalVariablesAsync(type?)            Promise<Variable[]>         ← preferred; filter by VariableResolvedDataType; sync deprecated
+getLocalVariableCollectionsAsync()       Promise<VariableCollection[]>    ← preferred; sync deprecated
+createVariable(name, collection, type)   Variable
+createVariableCollection(name)           VariableCollection
+createVariableAlias(variable)            VariableAlias
+importVariableByKeyAsync(key)            Promise<Variable>
+setBoundVariableForPaint(paint, field, variable)    → returns NEW paint — reassign
+setBoundVariableForEffect(effect, field, variable)  → returns NEW effect — reassign
+setBoundVariableForLayoutGrid(grid, field, variable)
+```
+
+**Variable (L10153):** `name`, `resolvedType`, `codeSyntax`, `scopes`, `hiddenFromPublishing`, `valuesByMode`, `variableCollectionId`
+
+- `setVariableCodeSyntax(platform, value)` — platform: `'WEB' | 'ANDROID' | 'iOS'`
+- `setValueForMode(collectionId, modeId, value)`
+- `remove()`
+
+**VariableCollection (L10367):** `name`, `modes`, `variableIds`, `defaultModeId`, `hiddenFromPublishing`
+
+- `addMode(name)` → `modeId`; `removeMode(modeId)`; `renameMode(modeId, name)`
+
+---
+
+## Node Types
+
+### Concrete Scene Nodes
+
+| Node                   | L#     | Key characteristics                                |
+| ---------------------- | ------ | -------------------------------------------------- |
+| `DocumentNode`         | L8909  | Root; `children: PageNode[]`                       |
+| `PageNode`             | L9068  | `children`, local styles, `backgrounds`            |
+| `FrameNode`            | L9260  | `DefaultFrameMixin` — auto-layout, clips, children |
+| `GroupNode`            | L9270  | Children only, no auto-layout                      |
+| `ComponentNode`        | L9627  | Like Frame + publishable                           |
+| `ComponentSetNode`     | L9602  | Variant set container                              |
+| `InstanceNode`         | L9668  | Like Frame; `mainComponent`, `detach()`            |
+| `RectangleNode`        | L9327  | `DefaultShapeMixin` + corners                      |
+| `EllipseNode`          | L9359  | + `arcData`                                        |
+| `LineNode`             | L9345  |                                                    |
+| `PolygonNode`          | L9379  |                                                    |
+| `StarNode`             | L9399  |                                                    |
+| `VectorNode`           | L9425  | Vector paths                                       |
+| `TextNode`             | L9442  | Rich text, fonts, segments                         |
+| `TextPathNode`         | L9513  | Text along path                                    |
+| `BooleanOperationNode` | L9741  | `booleanOperation` property                        |
+| `SliceNode`            | L9317  | Export only                                        |
+| `SectionNode`          | L10703 | Grouping + fills                                   |
+| `TableNode`            | L9811  | `TableCellNode` children                           |
+
+**FigJam only:** `StickyNode` L9761, `ConnectorNode` L10070, `ShapeWithTextNode` L9948, `StampNode` L9787, `CodeBlockNode` L10029, `EmbedNode` L10610, `LinkUnfurlNode` L10650, `MediaNode` L10670
+
+**Slides only:** `SlideNode` L10733, `SlideRowNode` L10758, `SlideGridNode` L10771
+
+**Union types:**
+
+```
+type SceneNode  (L10866) = FrameNode | GroupNode | SliceNode | RectangleNode | LineNode
+  | EllipseNode | PolygonNode | StarNode | VectorNode | TextNode | ComponentSetNode
+  | ComponentNode | InstanceNode | BooleanOperationNode | SectionNode | ...
+type BaseNode   (L10862) = DocumentNode | PageNode | SceneNode
+```
+
+---
+
+## Mixin Interfaces
+
+| Mixin                        | L#    | Provides                                                                                        |
+| ---------------------------- | ----- | ----------------------------------------------------------------------------------------------- |
+| `BaseNodeMixin`              | L5284 | `id`, `name`, `type`, `parent`, `remove()`, plugin data                                         |
+| `SceneNodeMixin`             | L5535 | `visible`, `locked`, `opacity`, variable bindings                                               |
+| `ChildrenMixin`              | L5747 | `children`, `appendChild()`, `insertChild()`, `findAll()`, `findOne()`, `findAllWithCriteria()` |
+| `LayoutMixin`                | L6084 | `x`, `y`, `width`, `height`, `rotation`, `resize()`, `rescale()`                                |
+| `AutoLayoutMixin`            | L6385 | `layoutMode`, axis alignment, padding, `itemSpacing`, `layoutSizingHorizontal/Vertical`         |
+| `AutoLayoutChildrenMixin`    | L7013 | `layoutAlign`, `layoutGrow`, sizing — **set AFTER `appendChild()`**                             |
+| `GridLayoutMixin`            | L6888 | CSS Grid tracks, gap, template                                                                  |
+| `GridChildrenMixin`          | L7076 | grid child positioning                                                                          |
+| `GeometryMixin`              | L7434 | `fills`, `strokes`, `strokeWeight`, `strokeAlign`                                               |
+| `MinimalFillsMixin`          | L7277 | `fills` only                                                                                    |
+| `MinimalStrokesMixin`        | L7195 | `strokes`, `strokeWeight`                                                                       |
+| `BlendMixin`                 | L6288 | `opacity`, `blendMode`, `isMask`, `effects`                                                     |
+| `CornerMixin`                | L7486 | `cornerRadius`, `cornerSmoothing`                                                               |
+| `RectangleCornerMixin`       | L7509 | Per-corner radii                                                                                |
+| `ExportMixin`                | L7526 | `exportSettings`, `exportAsync()`                                                               |
+| `ReactionMixin`              | L7653 | `reactions` (prototyping)                                                                       |
+| `PublishableMixin`           | L7824 | `description`, `key`, `getPublishStatusAsync()`                                                 |
+| `VariantMixin`               | L8131 | `variantProperties`                                                                             |
+| `ComponentPropertiesMixin`   | L8178 | `componentProperties`, `addComponentProperty()`                                                 |
+| `PluginDataMixin`            | L5443 | `getSharedPluginData()`, `setSharedPluginData()`, `getSharedPluginDataKeys()`                     |
+| `FramePrototypingMixin`      | L7600 | `overflowDirection`, `numberOfFixedChildren`                                                    |
+| `BaseFrameMixin`             | L7888 | ChildrenMixin + LayoutMixin + AutoLayoutMixin + GeometryMixin + …                               |
+| `DefaultFrameMixin`          | L7946 | BaseFrameMixin + FramePrototypingMixin + ReactionMixin                                          |
+| `DefaultShapeMixin`          | L7877 | BlendMixin + GeometryMixin + LayoutMixin + ExportMixin + ReactionMixin                          |
+| `ExplicitVariableModesMixin` | L9033 | `setExplicitVariableModeForCollection()`                                                        |
+
+---
+
+## Paint & Fill (L4302)
+
+| Type            | L#    | Notes                                                                             |
+| --------------- | ----- | --------------------------------------------------------------------------------- |
+| `SolidPaint`    | L4302 | `type:'SOLID'`, `color: RGB`, `opacity`, `visible`, `blendMode`                   |
+| `GradientPaint` | L4357 | `type: 'GRADIENT_LINEAR\|RADIAL\|ANGULAR\|DIAMOND'`, `gradientStops: ColorStop[]` |
+| `ImagePaint`    | L4377 | `type:'IMAGE'`, `imageHash`, `scaleMode`                                          |
+| `VideoPaint`    | L4413 | `type:'VIDEO'`                                                                    |
+| `PatternPaint`  | L4449 | `type:'PATTERN'`                                                                  |
+| `type Paint`    | L4481 | Union of all five                                                                 |
+| `ColorStop`     | L4271 | `{ position: number, color: RGBA }`                                               |
+| `ImageFilters`  | L4290 | exposure, contrast, saturation, etc.                                              |
+
+> **CRITICAL**: Fills/strokes are **read-only arrays** — clone, modify, reassign.
+
+---
+
+## Effects (L3966)
+
+| Type                               | L#    |
+| ---------------------------------- | ----- |
+| `DropShadowEffect`                 | L3966 |
+| `InnerShadowEffect`                | L4009 |
+| `BlurEffect` (Normal/Progressive)  | L4048 |
+| `NoiseEffect` (Mono/Duo/Multitone) | L4105 |
+| `TextureEffect`                    | L4180 |
+| `GlassEffect`                      | L4209 |
+| `type Effect`                      | L4250 |
+
+---
+
+## Typography
+
+| Type                | L#    | Notes                                                                                  |
+| ------------------- | ----- | -------------------------------------------------------------------------------------- |
+| `FontName`          | L3697 | `{ family: string, style: string }`                                                    |
+| `TextNode`          | L9442 | `characters`, `textAlignHorizontal`, `fontSize`, `fontName`, `getStyledTextSegments()` |
+| `StyledTextSegment` | L4882 | Per-range text properties                                                              |
+| `LetterSpacing`     | L4826 | `{ value, unit: 'PIXELS'\|'PERCENT' }`                                                 |
+| `LineHeight`        | L4830 | `{ value, unit } \| { unit: 'AUTO' }`                                                  |
+| `TextCase`          | L3701 | `'ORIGINAL'\|'UPPER'\|'LOWER'\|'TITLE'\|'SMALL_CAPS'`                                  |
+| `TextDecoration`    | L3702 | `'NONE'\|'UNDERLINE'\|'STRIKETHROUGH'`                                                 |
+| `OpenTypeFeature`   | L3728 | Ligatures, numerals, etc.                                                              |
+
+---
+
+## Variables & Bindings
+
+| Type                          | L#     | Notes                                                         |
+| ----------------------------- | ------ | ------------------------------------------------------------- |
+| `Variable`                    | L10153 | Core variable object                                          |
+| `VariableCollection`          | L10367 | Collection of variables + modes                               |
+| `VariableAlias`               | L10121 | Reference to another variable                                 |
+| `VariableValue`               | L10125 | `boolean \| string \| number \| RGB \| RGBA \| VariableAlias` |
+| `VariableResolvedDataType`    | L10120 | `'BOOLEAN' \| 'COLOR' \| 'FLOAT' \| 'STRING'`                 |
+| `VariableDataType`            | L5023  | Includes `'VARIABLE_ALIAS' \| 'EXPRESSION'`                   |
+| `VariableScope`               | L10126 | Where variable can be applied                                 |
+| `CodeSyntaxPlatform`          | L10152 | `'WEB' \| 'ANDROID' \| 'iOS'`                                 |
+| `VariableBindableNodeField`   | L5686  | Node fields that accept variable binding                      |
+| `VariableBindableTextField`   | L5713  | Text-specific bindable fields                                 |
+| `VariableBindablePaintField`  | L5722  | `'color'`                                                     |
+| `VariableBindableEffectField` | L5725  | `'color'\|'radius'\|'spread'\|'offsetX'\|'offsetY'`           |
+
+---
+
+## Styles
+
+| Interface        | L#     | Notes                                                  |
+| ---------------- | ------ | ------------------------------------------------------ |
+| `BaseStyleMixin` | L10926 | `name`, `id`, `key`, `type`, `description`, `remove()` |
+| `PaintStyle`     | L10951 | `type:'PAINT'`, `paints: Paint[]`                      |
+| `TextStyle`      | L10967 | `type:'TEXT'`, font properties                         |
+| `EffectStyle`    | L11036 | `type:'EFFECT'`, `effects: Effect[]`                   |
+| `GridStyle`      | L11052 | `type:'GRID'`, `layoutGrids`                           |
+| `type BaseStyle` | L11068 | Union of all four                                      |
+| `type StyleType` | L10904 | `'PAINT' \| 'TEXT' \| 'EFFECT' \| 'GRID'`              |
+
+---
+
+## Primitives & Geometry
+
+| Type             | L#    | Shape                                         |
+| ---------------- | ----- | --------------------------------------------- |
+| `Vector`         | L3667 | `{ x: number, y: number }`                    |
+| `Rect`           | L3671 | `{ x, y, width, height }`                     |
+| `RGB`            | L3680 | `{ r, g, b }` — **0–1 range, not 0–255**      |
+| `RGBA`           | L3688 | `{ r, g, b, a }` — **0–1 range**              |
+| `Transform`      | L3666 | `[[a,b,tx],[c,d,ty]]` 2×3 affine matrix       |
+| `ArcData`        | L3958 | `{ startingAngle, endingAngle, innerRadius }` |
+| `Constraints`    | L4264 | `{ horizontal, vertical }: ConstraintType`    |
+| `ConstraintType` | L4260 | `'MIN'\|'CENTER'\|'MAX'\|'STRETCH'\|'SCALE'`  |
+| `VectorPath`     | L4792 | `{ windingRule, data: string }`               |
+| `VectorNetwork`  | L4775 | vertices + segments + regions                 |
+| `Guide`          | L4482 | `{ axis, offset }`                            |
+
+---
+
+## Prototyping
+
+| Type                  | L#    | Notes                                                     |
+| --------------------- | ----- | --------------------------------------------------------- |
+| `Reaction`            | L5015 | trigger + action pair                                     |
+| `Trigger`             | L5146 | what initiates the reaction                               |
+| `Action`              | L5064 | what happens                                              |
+| `Transition`          | L5145 | `SimpleTransition \| DirectionalTransition`               |
+| `Easing`              | L5182 | easing curve definition                                   |
+| `Navigation`          | L5178 | `'NAVIGATE'\|'SWAP'\|'OVERLAY'\|'SCROLL_TO'\|'CHANGE_TO'` |
+| `OverflowDirection`   | L5215 | `'NONE'\|'HORIZONTAL'\|'VERTICAL'\|'BOTH'`                |
+| `OverlayPositionType` | L5219 | overlay placement                                         |
+
+---
+
+## Events & Changes
+
+| Type                  | L#    | Notes                                                           |
+| --------------------- | ----- | --------------------------------------------------------------- |
+| `ArgFreeEventType`    | L11   | `'selectionchange'\|'currentpagechange'\|'close'\|timer events` |
+| `RunEvent`            | L3321 | plugin run with parameters                                      |
+| `DropEvent`           | L3339 | drag-and-drop                                                   |
+| `DocumentChangeEvent` | L3359 | any document change                                             |
+| `NodeChangeEvent`     | L3626 | node property changes                                           |
+| `NodeChangeProperty`  | L3499 | all watchable property names                                    |
+| `StyleChangeEvent`    | L3365 | style create/delete/update                                      |
+| `DocumentChange`      | L3489 | `CreateChange \| DeleteChange \| PropertyChange`                |
+| `TextReviewEvent`     | L3657 | text review mode                                                |
+
+---
+
+## Export
+
+| Type                        | L#    | Notes                                         |
+| --------------------------- | ----- | --------------------------------------------- |
+| `ExportSettingsImage`       | L4561 | PNG/JPG/WEBP/BMP                              |
+| `ExportSettingsSVG`         | L4634 |                                               |
+| `ExportSettingsPDF`         | L4653 |                                               |
+| `ExportSettingsREST`        | L4667 |                                               |
+| `ExportSettingsConstraints` | L4554 | `{ type: 'SCALE'\|'WIDTH'\|'HEIGHT', value }` |
+
+---
+
+## Key Sub-API Surfaces
+
+**ClientStorageAPI (L2531):** `getAsync(key)`, `setAsync(key, value)`, `keysAsync()`, `deleteAsync(key)`
+
+**ViewportAPI (L3086):** `center: Vector`, `zoom: number`, `scrollAndZoomIntoView(nodes)`, `bounds: Rect`
+
+**UtilAPI (L2691):** `solidPaint(hex, opacity?)`, `rgba(r,g,b,a?)`, `rgb(r,g,b)`, `colorToHex(color)`, `loadImageAsync(url)`, `clone(val)`
+
+**TeamLibraryAPI (L2372):** `getAvailableLibraryVariableCollectionsAsync()`, `importVariableByKeyAsync(key)`
+
+**Image (L11069):** `hash`, `getBytesAsync()`, `getSizeAsync()`
+
+---
+
+## All Symbols (flat — grep these against the .d.ts file)
+
+To find any symbol: `grep -n "^interface Foo\|^type Foo\|^declare type Foo" plugin-api-standalone.d.ts`
+
+```
+PluginAPI               VariablesAPI            AnnotationsAPI          TeamLibraryAPI
+UIAPI                   UtilAPI                 ViewportAPI             ClientStorageAPI
+ConstantsAPI            CodegenAPI              PaymentsAPI             TextReviewAPI
+ParametersAPI           TimerAPI                BuzzAPI                 DevResourcesAPI
+
+DocumentNode            PageNode                FrameNode               GroupNode
+ComponentNode           ComponentSetNode        InstanceNode            RectangleNode
+EllipseNode             LineNode                PolygonNode             StarNode
+VectorNode              TextNode                TextPathNode            BooleanOperationNode
+SliceNode               SectionNode             TableNode               TableCellNode
+StickyNode              ConnectorNode           ShapeWithTextNode       StampNode
+CodeBlockNode           EmbedNode               LinkUnfurlNode          MediaNode
+WidgetNode              SlideNode               SlideRowNode            SlideGridNode
+TransformGroupNode      HighlightNode           WashiTapeNode
+
+BaseNodeMixin           SceneNodeMixin          ChildrenMixin           LayoutMixin
+AutoLayoutMixin         AutoLayoutChildrenMixin GridLayoutMixin         GridChildrenMixin
+GeometryMixin           MinimalFillsMixin       MinimalStrokesMixin     BlendMixin
+MinimalBlendMixin       CornerMixin             RectangleCornerMixin    ExportMixin
+ReactionMixin           PublishableMixin        VariantMixin            ComponentPropertiesMixin
+PluginDataMixin         DevResourcesMixin       DevStatusMixin          StickableMixin
+ConstraintMixin         DimensionAndPositionMixin AspectRatioLockMixin  FramePrototypingMixin
+BaseFrameMixin          DefaultFrameMixin       DefaultShapeMixin       OpaqueNodeMixin
+VectorLikeMixin         ComplexStrokesMixin     IndividualStrokesMixin  ContainerMixin
+AnnotationsMixin        MeasurementsMixin       ExplicitVariableModesMixin
+
+Variable                VariableCollection      VariableAlias           ExtendedVariableCollection
+LibraryVariableCollection LibraryVariable
+VariableValue           VariableResolvedDataType VariableDataType       VariableScope
+CodeSyntaxPlatform      VariableBindableNodeField VariableBindableTextField
+VariableBindablePaintField VariableBindableEffectField VariableBindableLayoutGridField
+
+SolidPaint              GradientPaint           ImagePaint              VideoPaint
+PatternPaint            Paint                   ColorStop               ImageFilters
+DropShadowEffect        InnerShadowEffect       BlurEffect              NoiseEffect
+TextureEffect           GlassEffect             Effect
+LayoutGrid              RowsColsLayoutGrid      GridLayoutGrid
+
+PaintStyle              TextStyle               EffectStyle             GridStyle
+BaseStyle               BaseStyleMixin          StyleType
+
+FontName                Font                    LetterSpacing           LineHeight
+TextCase                TextDecoration          TextDecorationStyle     FontStyle
+OpenTypeFeature         StyledTextSegment       LeadingTrim
+
+Vector                  Rect                    RGB                     RGBA
+Transform               ArcData                 Constraints             ConstraintType
+VectorPath              VectorNetwork           VectorVertex            VectorSegment
+VectorRegion            Guide                   BlendMode               MaskType
+
+Reaction                Trigger                 Action                  Transition
+Easing                  Navigation              OverflowDirection       OverlayPositionType
+OverlayBackground       PublishStatus
+
+ArgFreeEventType        RunEvent                DropEvent               DocumentChangeEvent
+NodeChangeEvent         NodeChangeProperty      StyleChangeEvent        DocumentChange
+TextReviewEvent         SlidesViewChangeEvent   CanvasViewChangeEvent
+
+ExportSettingsImage     ExportSettingsSVG       ExportSettingsPDF       ExportSettingsREST
+ExportSettingsConstraints
+
+User                    ActiveUser              BaseUser                Image
+Video                   VersionHistoryResult    FindAllCriteria
+```
+
+---
+
+## Additional APIs (available via use_figma)
+
+### Node Methods
+
+| Method / Property             | Returns / Type    | Description |
+| ----------------------------- | ----------------- | ----------- |
+| `node.query(selector)`        | `QueryResult`     | CSS-like selector search within subtree |
+| `node.matches(selector)`      | `boolean`         | Test if node matches a selector |
+| `node.set(props)`             | `this`            | Set multiple properties at once, chainable |
+| `await node.screenshot(opts?)` | `Promise<void>`  | Capture PNG inline in tool response |
+| `node.placeholder`            | `boolean`         | Show/hide shimmer overlay |
+
+### figma.io Namespace
+
+| Method                        | Returns           | Description |
+| ----------------------------- | ----------------- | ----------- |
+| `figma.io.write(path, data)`  | `void`            | Write image/data to be returned in tool response |
+
+### Types
+
+| Type                | Description |
+| ------------------- | ----------- |
+| `QueryResult`       | Iterable result from `node.query()` with `.first()`, `.last()`, `.each()`, `.map()`, `.filter()`, `.values()`, `.set()`, `.query()` |
+| `ScreenshotOptions` | `{ scale?: number, contentsOnly?: boolean }` |
+
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+exec
+/bin/zsh -lc 'git status --short -- .kiro/specs/personal-ai-muse/prototype' in /Users/yoligehude/Documents/pam-wt-ota-badge
+exec
+/bin/zsh -lc 'rg -n "pam-wt-ota-badge|ota-badge|Figma" /Users/yoligehude/.codex/memories/MEMORY.md' in /Users/yoligehude/Documents/pam-wt-ota-badge
+ exited 1 in 0ms:
+hook: PostToolUse
+hook: PostToolUse
+ succeeded in 98ms:
+?? .kiro/specs/personal-ai-muse/prototype/figma-js/ota-badge.js
+?? .kiro/specs/personal-ai-muse/prototype/figma-js/out/ota-badge.js
+?? .kiro/specs/personal-ai-muse/prototype/figma-js/out/ota-probe.json
+?? .kiro/specs/personal-ai-muse/prototype/ota-badge-prompt.md
+?? .kiro/specs/personal-ai-muse/prototype/ota-badge-run.txt
+?? .kiro/specs/personal-ai-muse/prototype/ota-probe-prompt.md
+?? .kiro/specs/personal-ai-muse/prototype/ota-probe-run.txt
+
+hook: PostToolUse Completed
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+codex
+工具 schema 已确认：截图支持 `maxDimension`（上限 65536），会设为高于目标节点边长的值；每次文件工具调用还需要同一 Figma session。脚本本身含多页切换，但你的要求是原样一次执行，我不会改写或分拆。
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: figma/create_session started
+mcp: figma/create_session (completed)
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse Completed
+exec
+/bin/zsh -lc 'cat .kiro/specs/personal-ai-muse/prototype/figma-js/out/ota-badge.js' in /Users/yoligehude/Documents/pam-wt-ota-badge
+ succeeded in 0ms:
+// 干什么：use_figma 共用辅助函数（字体、颜色、auto layout 帧、文字、进度条、清空帧、克隆顶部栏）
+// 怎么跑：由 build.sh 拼到各画面脚本前面，整段作为 use_figma 的 code 执行
+// 需要：文件 UmuhRkGShhFgNfXJaKD1ag 的 `2 Android` 页（1:3）与 A1 聊天（45:2）
+const page = await figma.getNodeByIdAsync("1:3");
+await figma.setCurrentPageAsync(page);
+const av = await figma.listAvailableFontsAsync();
+const FAM = av.some(f => f.fontName.family === "Noto Sans SC") ? "Noto Sans SC" : "Inter";
+async function font(style) {
+  const f = av.find(x => x.fontName.family === FAM && x.fontName.style === style) || av.find(x => x.fontName.family === FAM);
+  await figma.loadFontAsync(f.fontName);
+  return f.fontName;
+}
+const R = await font("Regular"), MD = await font("Medium"), BD = await font("Bold");
+const rgb = h => { const n = parseInt(h.slice(1), 16); return { r: ((n >> 16) & 255) / 255, g: ((n >> 8) & 255) / 255, b: (n & 255) / 255 }; };
+const solid = (h, o = 1) => ({ type: "SOLID", color: rgb(h), opacity: o });
+const grad = (a = "#0860F0", b = "#4C4EE8") => ({ type: "GRADIENT_LINEAR", gradientTransform: [[1, 0, 0], [0, 1, 0]], gradientStops: [{ position: 0, color: { ...rgb(a), a: 1 } }, { position: 1, color: { ...rgb(b), a: 1 } }] });
+const GREY = "#6B6E73", INK = "#111112";
+
+// auto layout 容器；放进 auto layout 父节点后可 fillW()
+function AL(parent, name, dir, o = {}) {
+  const f = figma.createFrame();
+  f.name = name; f.layoutMode = dir; f.itemSpacing = o.gap ?? 0;
+  const p = o.pad ?? [0, 0, 0, 0];
+  f.paddingTop = p[0]; f.paddingRight = p[1]; f.paddingBottom = p[2]; f.paddingLeft = p[3];
+  f.fills = o.fill ? [o.fill] : [];
+  if (o.r) { f.cornerRadius = o.r; f.cornerSmoothing = 0.6; }
+  if (o.stroke) { f.strokes = [solid(o.stroke)]; f.strokeWeight = 1; f.strokeAlign = "INSIDE"; }
+  f.primaryAxisAlignItems = o.align ?? "MIN";
+  f.counterAxisAlignItems = o.cross ?? "MIN";
+  f.clipsContent = false;
+  parent.appendChild(f);
+  f.primaryAxisSizingMode = "AUTO"; f.counterAxisSizingMode = "AUTO";
+  return f;
+}
+const fillW = n => { n.layoutSizingHorizontal = "FILL"; return n; };
+// 固定尺寸、内容居中的盒子（按钮、圆钮）
+function box(parent, name, w, h, fill, r) {
+  const f = AL(parent, name, "HORIZONTAL", { fill, r, align: "CENTER", cross: "CENTER" });
+  f.primaryAxisSizingMode = "FIXED"; f.counterAxisSizingMode = "FIXED"; f.resize(w, h);
+  return f;
+}
+function T(parent, s, size, color = INK, fnt = R, o = {}) {
+  const t = figma.createText();
+  t.fontName = fnt; t.fontSize = size; t.characters = s;
+  t.fills = [solid(color, o.op ?? 1)];
+  t.lineHeight = { unit: "PERCENT", value: o.lh ?? 140 };
+  t.textAlignHorizontal = o.align ?? "LEFT";
+  parent.appendChild(t);
+  if (o.fill) { t.layoutSizingHorizontal = "FILL"; t.textAutoResize = "HEIGHT"; }
+  else if (o.w) { t.textAutoResize = "HEIGHT"; t.resize(o.w, t.height); }
+  else t.textAutoResize = "WIDTH_AND_HEIGHT";
+  if (o.maxLines) { t.textTruncation = "ENDING"; t.maxLines = o.maxLines; } // 先设截断再设 maxLines，否则 maxLines 回读为 1
+  return t;
+}
+function chip(parent, s, bg, fg) {
+  const c = AL(parent, "胶囊 " + s, "HORIZONTAL", { pad: [3, 9, 3, 9], fill: solid(bg), r: 12, cross: "CENTER" });
+  T(c, s, 12.5, fg, MD);
+  return c;
+}
+function dot(parent, color, d = 10) {
+  const e = figma.createEllipse(); e.name = "状态点"; e.resize(d, d); e.fills = [solid(color)]; parent.appendChild(e); return e;
+}
+// 固定宽度进度条：灰轨 + 按比例的实色/渐变条
+function bar(parent, w, pct, paint, h = 6) {
+  const tr = figma.createFrame(); tr.name = "进度条"; tr.resize(w, h); tr.cornerRadius = h / 2; tr.fills = [solid("#ECEDEF")]; tr.clipsContent = true;
+  parent.appendChild(tr);
+  const r = figma.createRectangle(); r.name = "进度"; r.resize(Math.max(2, w * pct), h); r.cornerRadius = h / 2; r.fills = [paint];
+  tr.appendChild(r); r.x = 0; r.y = 0;
+  return tr;
+}
+function spacer(parent, dir = "H") {
+  const s = figma.createFrame(); s.name = "间隔"; s.fills = []; s.resize(1, 1); parent.appendChild(s);
+  if (dir === "H") s.layoutSizingHorizontal = "FILL"; else s.layoutSizingVertical = "FILL";
+  return s;
+}
+function svg(parent, markup, name) { const n = figma.createNodeFromSvg(markup); n.name = name; parent.appendChild(n); return n; }
+
+// 清空画面帧，只保留底栏实例；返回 { root, barInst }
+async function resetScreen(id) {
+  const root = await figma.getNodeByIdAsync(id);
+  let barInst = null;
+  for (const c of [...root.children]) {
+    if (c.type === "INSTANCE" && !barInst) { barInst = c; continue; }
+    c.remove();
+  }
+  const a1 = await figma.getNodeByIdAsync("45:2");
+  root.fills = JSON.parse(JSON.stringify(a1.fills));
+  root.clipsContent = true;
+  return { root, barInst, a1 };
+}
+// 从 A1 克隆状态栏和顶部栏（不要左上菜单钮）
+function cloneHeader(root, a1) {
+  const rb = a1.absoluteBoundingBox;
+  const clones = [];
+  for (const c of a1.children) {
+    if (c.type === "INSTANCE") continue;
+    if (c.y + c.height > 106) continue;
+    const k = c.clone(); root.appendChild(k); k.x = c.x; k.y = c.y; clones.push(k);
+  }
+  // 删菜单钮：位于左侧 56px 以内、y≥20 的节点
+  const all = [...clones];
+  for (const k of clones) if ("findAll" in k) all.push(...k.findAll(() => true));
+  const kb = root.absoluteBoundingBox;
+  for (const n of all) {
+    if (n.removed) continue;
+    const b = n.absoluteBoundingBox; if (!b) continue;
+    if (b.x - kb.x + b.width <= 58 && b.y - kb.y >= 20 && b.width >= 20) n.remove();
+  }
+  return clones.filter(k => !k.removed).length;
+}
+function pageTitle(root, s) { const t = T(root, s, 34, INK, R, { lh: 120 }); t.x = 18; t.y = 112; return t; }
+function content(root, y) {
+  const c = AL(root, "内容", "VERTICAL", { gap: 10 });
+  c.counterAxisSizingMode = "FIXED"; c.resize(388, 10); c.primaryAxisSizingMode = "AUTO";
+  c.x = 12; c.y = y; return c;
+}
+function card(parent, name, o = {}) {
+  const c = AL(parent, name, "VERTICAL", { gap: o.gap ?? 8, pad: o.pad ?? [16, 16, 16, 16], fill: solid("#FFFFFF"), r: o.r ?? 22, stroke: o.stroke === false ? null : "#E3E5E8" });
+  fillW(c); return c;
+}
+function finish(root, barInst) { if (barInst) { root.appendChild(barInst); barInst.x = 0; barInst.y = 827; } }
+// 干什么：OTA“新版本已就绪”小标记：第 0 页 D 组件加两个组件格（侧边 / 顶栏），1 macOS 加 M13（M1 克隆，侧边栏底部挂标记），2 Android 加 A10（A1 克隆，顶栏设置钮左侧挂标记）
+// 怎么跑：sh build.sh ota-badge 后把 out/ota-badge.js 整段作为 use_figma code 执行（幂等：先删同名旧节点再建）
+// 需要：文件 UmuhRkGShhFgNfXJaKD1ag；M1 20:2（导航 20:6、设置钮 20:54）、A1 45:2（顶部栏 45:5、设置按钮 45:13）、组件格样例 103:249
+const ACC = "#0860F0", ACC_SOFT = "#E6F0FF";
+const out = {};
+const rmByName = (parent, names) => { for (const n of parent.findAll(x => names.includes(x.name))) if (!n.removed) n.remove(); };
+
+// ---------- 0 页：两个组件 ----------
+const p0 = figma.root.children.find(p => p.name.startsWith("0 "));
+await figma.setCurrentPageAsync(p0);
+const sampleCell = await figma.getNodeByIdAsync("103:249");
+const cellParent = sampleCell.parent;
+rmByName(p0, ["格 · OTA 小标记 / 侧边", "格 · OTA 小标记 / 顶栏", "OTA 小标记 / 侧边", "OTA 小标记 / 顶栏"]);
+
+function makeCell(name, src) {
+  const cell = figma.createFrame(); cellParent.appendChild(cell);
+  cell.name = "格 · " + name; cell.layoutMode = "VERTICAL"; cell.itemSpacing = 10;
+  cell.paddingTop = 24; cell.paddingRight = 24; cell.paddingBottom = 20; cell.paddingLeft = 24;
+  cell.fills = JSON.parse(JSON.stringify(sampleCell.fills)); cell.cornerRadius = sampleCell.cornerRadius;
+  cell.primaryAxisSizingMode = "AUTO"; cell.counterAxisSizingMode = "AUTO";
+  return { cell, label() { T(cell, name, 14, INK, MD); T(cell, src, 12, GREY, R); } };
+}
+// 侧边：60 宽，点 + 两行短字，整块可点（= 安装）
+const side = makeCell("OTA 小标记 / 侧边", "来源：M13 · 新版下载并校验好后常驻，点了直接安装");
+const cSide = figma.createComponent(); side.cell.appendChild(cSide);
+cSide.name = "OTA 小标记 / 侧边"; cSide.layoutMode = "VERTICAL"; cSide.itemSpacing = 3;
+cSide.paddingTop = 7; cSide.paddingBottom = 6; cSide.paddingLeft = 0; cSide.paddingRight = 0;
+cSide.primaryAxisAlignItems = "CENTER"; cSide.counterAxisAlignItems = "CENTER";
+cSide.fills = [solid(ACC, 0.08)]; cSide.cornerRadius = 12; cSide.cornerSmoothing = 0.6;
+cSide.counterAxisSizingMode = "FIXED"; cSide.primaryAxisSizingMode = "AUTO"; cSide.resize(60, 40);
+dot(cSide, ACC, 7);
+T(cSide, "新版本\n已就绪", 10.5, ACC, MD, { align: "CENTER", lh: 130 });
+side.label();
+// 顶栏：胶囊，点 + 一行短字
+const top = makeCell("OTA 小标记 / 顶栏", "来源：A10 · 设置圆钮左侧，点了调起系统安装确认");
+const cTop = figma.createComponent(); top.cell.appendChild(cTop);
+cTop.name = "OTA 小标记 / 顶栏"; cTop.layoutMode = "HORIZONTAL"; cTop.itemSpacing = 6;
+cTop.paddingTop = 5; cTop.paddingBottom = 5; cTop.paddingLeft = 10; cTop.paddingRight = 10;
+cTop.counterAxisAlignItems = "CENTER"; cTop.fills = [solid(ACC_SOFT)]; cTop.cornerRadius = 999;
+cTop.primaryAxisSizingMode = "AUTO"; cTop.counterAxisSizingMode = "AUTO";
+dot(cTop, ACC, 7);
+T(cTop, "新版本已就绪", 11, ACC, MD);
+top.label();
+out.components = { side: cSide.id, top: cTop.id, sideSize: [cSide.width, cSide.height], topSize: [cTop.width, cTop.height] };
+
+// ---------- 1 macOS：M13 ----------
+const p1 = await figma.getNodeByIdAsync("1:2"); await figma.setCurrentPageAsync(p1);
+const M13N = "M13 新版本已就绪（侧边栏底部小标记）";
+for (const n of p1.children.filter(x => x.name === M13N || x.name === "标签 · " + M13N)) n.remove();
+const M1 = await figma.getNodeByIdAsync("20:2");
+const rowRight = Math.max(...p1.children.filter(x => x.type === "FRAME" && x.y === 0).map(x => x.x + x.width));
+const m13 = M1.clone(); p1.appendChild(m13); m13.name = M13N; m13.x = rowRight + 200; m13.y = 0;
+const lab1 = (await figma.getNodeByIdAsync("25:2")).clone(); p1.appendChild(lab1);
+for (const f of lab1.getRangeAllFontNames(0, lab1.characters.length)) await figma.loadFontAsync(f); lab1.name = "标签 · " + M13N; lab1.characters = M13N; lab1.x = m13.x; lab1.y = -60;
+const nav = m13.findOne(n => n.name === "Navigation - 主导航");
+const kBtn = nav.children.find(n => n.name.startsWith("Button - 快速切换"));
+const gap = nav.children.find(n => n.name === "Container" && n.layoutMode === "NONE");
+const iSide = cSide.createInstance(); nav.insertChild(nav.children.indexOf(kBtn), iSide);
+iSide.layoutAlign = "CENTER";
+if (gap && gap.layoutGrow !== 1) gap.resize(gap.width, Math.max(1, gap.height - iSide.height - nav.itemSpacing));
+out.m13 = { id: m13.id, inst: iSide.id, navH: nav.height, instY: iSide.y };
+
+// ---------- 2 Android：A10 ----------
+const p2 = await figma.getNodeByIdAsync("1:3"); await figma.setCurrentPageAsync(p2);
+const A10N = "A10 新版本已就绪（顶栏设置钮旁小标记）";
+for (const n of p2.children.filter(x => x.name === A10N || x.name === A10N + " 标题")) n.remove();
+const A1 = await figma.getNodeByIdAsync("45:2");
+const aRight = Math.max(...p2.children.filter(x => x.type === "FRAME" && x.y === 60).map(x => x.x + x.width));
+const a10 = A1.clone(); p2.appendChild(a10); a10.name = A10N; a10.x = aRight + 452; a10.y = 60;
+const lab2 = (await figma.getNodeByIdAsync("45:172")).clone(); p2.appendChild(lab2);
+for (const f of lab2.getRangeAllFontNames(0, lab2.characters.length)) await figma.loadFontAsync(f); lab2.name = A10N + " 标题"; lab2.characters = A10N; lab2.x = a10.x; lab2.y = 0;
+const bar10 = a10.findOne(n => n.name === "顶部栏");
+const gear = bar10.findOne(n => n.name === "设置按钮");
+const iTop = cTop.createInstance(); gear.parent.appendChild(iTop);
+iTop.x = gear.x - iTop.width - 8; iTop.y = gear.y + (gear.height - iTop.height) / 2;
+out.a10 = { id: a10.id, inst: iTop.id, x: iTop.x, y: iTop.y, gearX: gear.x };
+return out;
+
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: figma/use_figma started
+mcp: figma/use_figma (completed)
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+codex
+`use_figma` 已成功，返回 JSON 含四个目标 ID；我现在先将该返回内容原样写入指定 JSON 文件，再并行请求 4 张截图，`maxDimension` 设为 schema 允许的最大值以避免缩小节点。
+hook: PreToolUse
+hook: PreToolUse Completed
+apply patch
+patch: completed
+/Users/yoligehude/Documents/pam-wt-ota-badge/.kiro/specs/personal-ai-muse/prototype/figma-js/out/ota-badge-result.json
+diff --git a/.kiro/specs/personal-ai-muse/prototype/figma-js/out/ota-badge-result.json b/.kiro/specs/personal-ai-muse/prototype/figma-js/out/ota-badge-result.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..ce2ea149ce9ace652004fd77e25f29fe40f868dd
+--- /dev/null
++++ b/.kiro/specs/personal-ai-muse/prototype/figma-js/out/ota-badge-result.json
+@@ -0,0 +1 @@
++{"components":{"side":"118:246","top":"118:252","sideSize":[60,40],"topSize":[99,25]},"m13":{"id":"118:257","inst":"118:542","navH":900,"instY":678},"a10":{"id":"118:545","inst":"118:575","x":259,"y":10.5,"gearX":366}}
+
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+diff --git a/.kiro/specs/personal-ai-muse/prototype/figma-js/out/ota-badge-result.json b/.kiro/specs/personal-ai-muse/prototype/figma-js/out/ota-badge-result.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..ce2ea149ce9ace652004fd77e25f29fe40f868dd
+--- /dev/null
++++ b/.kiro/specs/personal-ai-muse/prototype/figma-js/out/ota-badge-result.json
+@@ -0,0 +1 @@
++{"components":{"side":"118:246","top":"118:252","sideSize":[60,40],"topSize":[99,25]},"m13":{"id":"118:257","inst":"118:542","navH":900,"instY":678},"a10":{"id":"118:545","inst":"118:575","x":259,"y":10.5,"gearX":366}}
+
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse Completed
+mcp: figma/get_screenshot started
+hook: PreToolUse Completed
+mcp: figma/get_screenshot started
+hook: PreToolUse Completed
+mcp: figma/get_screenshot started
+hook: PreToolUse Completed
+mcp: figma/get_screenshot started
+mcp: figma/get_screenshot (completed)
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+mcp: figma/get_screenshot (completed)
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+mcp: figma/get_screenshot (completed)
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+mcp: figma/get_screenshot (completed)
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+diff --git a/.kiro/specs/personal-ai-muse/prototype/figma-js/out/ota-badge-result.json b/.kiro/specs/personal-ai-muse/prototype/figma-js/out/ota-badge-result.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..ce2ea149ce9ace652004fd77e25f29fe40f868dd
+--- /dev/null
++++ b/.kiro/specs/personal-ai-muse/prototype/figma-js/out/ota-badge-result.json
+@@ -0,0 +1 @@
++{"components":{"side":"118:246","top":"118:252","sideSize":[60,40],"topSize":[99,25]},"m13":{"id":"118:257","inst":"118:542","navH":900,"instY":678},"a10":{"id":"118:545","inst":"118:575","x":259,"y":10.5,"gearX":366}}
+
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+hook: PreToolUse Completed
+exec
+/bin/zsh -lc "curl -f -L -o '/Users/yoligehude/Documents/pam-wt-ota-badge/.kiro/specs/personal-ai-muse/prototype/ota-badge-side.png' 'https://www.figma.com/api/mcp/asset/7c74f1ef-37d0-478b-800b-859dd05f0d85.png'" in /Users/yoligehude/Documents/pam-wt-ota-badge
+exec
+/bin/zsh -lc "curl -f -L -o '/Users/yoligehude/Documents/pam-wt-ota-badge/.kiro/specs/personal-ai-muse/prototype/m13.png' 'https://www.figma.com/api/mcp/asset/c3153c86-8d6d-4104-951d-54f062bd3a24.png'" in /Users/yoligehude/Documents/pam-wt-ota-badge
+exec
+/bin/zsh -lc "curl -f -L -o '/Users/yoligehude/Documents/pam-wt-ota-badge/.kiro/specs/personal-ai-muse/prototype/a10.png' 'https://www.figma.com/api/mcp/asset/7486e913-dba2-42fd-9dda-8a8d6a767694.png'" in /Users/yoligehude/Documents/pam-wt-ota-badge
+exec
+/bin/zsh -lc "curl -f -L -o '/Users/yoligehude/Documents/pam-wt-ota-badge/.kiro/specs/personal-ai-muse/prototype/ota-badge-top.png' 'https://www.figma.com/api/mcp/asset/90ad0baa-c205-4f10-a16d-8a3d36575598.png'" in /Users/yoligehude/Documents/pam-wt-ota-badge
+ succeeded in 3858ms:
+  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0  0     0    0     0    0     0      0      0 --:--:--  0:00:01 --:--:--     0  0     0    0     0    0     0      0      0 --:--:--  0:00:02 --:--:--     0  0     0    0     0    0     0      0      0 --:--:--  0:00:03 --:--:--     0100  1847  100  1847    0     0    467      0  0:00:03  0:00:03 --:--:--   467
+
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+ succeeded in 3912ms:
+  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0  0     0    0     0    0     0      0      0 --:--:--  0:00:01 --:--:--     0  0     0    0     0    0     0      0      0 --:--:--  0:00:02 --:--:--     0  0     0    0     0    0     0      0      0 --:--:--  0:00:03 --:--:--     0100  1731  100  1731    0     0    438      0  0:00:03  0:00:03 --:--:--   438
+
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+ succeeded in 4093ms:
+  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0  0     0    0     0    0     0      0      0 --:--:--  0:00:01 --:--:--     0  0     0    0     0    0     0      0      0 --:--:--  0:00:02 --:--:--     0  0     0    0     0    0     0      0      0 --:--:--  0:00:03 --:--:--     0100  113k  100  113k    0     0  28072      0  0:00:04  0:00:04 --:--:-- 28077
+
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+ succeeded in 4114ms:
+  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0  0     0    0     0    0     0      0      0 --:--:--  0:00:01 --:--:--     0  0     0    0     0    0     0      0      0 --:--:--  0:00:02 --:--:--     0  0     0    0     0    0     0      0      0 --:--:--  0:00:03 --:--:--     0100  134k  100  134k    0     0  33181      0  0:00:04  0:00:04 --:--:-- 33188
+
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+diff --git a/.kiro/specs/personal-ai-muse/prototype/figma-js/out/ota-badge-result.json b/.kiro/specs/personal-ai-muse/prototype/figma-js/out/ota-badge-result.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..ce2ea149ce9ace652004fd77e25f29fe40f868dd
+--- /dev/null
++++ b/.kiro/specs/personal-ai-muse/prototype/figma-js/out/ota-badge-result.json
+@@ -0,0 +1 @@
++{"components":{"side":"118:246","top":"118:252","sideSize":[60,40],"topSize":[99,25]},"m13":{"id":"118:257","inst":"118:542","navH":900,"instY":678},"a10":{"id":"118:545","inst":"118:575","x":259,"y":10.5,"gearX":366}}
+
+codex
+四张截图均已下载成功。最后按要求用 `file` 读取实际 PNG 尺寸，并核对保存的 JSON 内容；没有遇到 Figma 脚本或截图错误。
+hook: PreToolUse
+hook: PreToolUse Completed
+exec
+/bin/zsh -lc 'file .kiro/specs/personal-ai-muse/prototype/m13.png .kiro/specs/personal-ai-muse/prototype/a10.png .kiro/specs/personal-ai-muse/prototype/ota-badge-side.png .kiro/specs/personal-ai-muse/prototype/ota-badge-top.png .kiro/specs/personal-ai-muse/prototype/figma-js/out/ota-badge-result.json' in /Users/yoligehude/Documents/pam-wt-ota-badge
+ succeeded in 0ms:
+.kiro/specs/personal-ai-muse/prototype/m13.png:                            PNG image data, 1440 x 900, 8-bit/color RGBA, non-interlaced
+.kiro/specs/personal-ai-muse/prototype/a10.png:                            PNG image data, 412 x 915, 8-bit/color RGBA, non-interlaced
+.kiro/specs/personal-ai-muse/prototype/ota-badge-side.png:                 PNG image data, 60 x 40, 8-bit/color RGBA, non-interlaced
+.kiro/specs/personal-ai-muse/prototype/ota-badge-top.png:                  PNG image data, 99 x 25, 8-bit/color RGBA, non-interlaced
+.kiro/specs/personal-ai-muse/prototype/figma-js/out/ota-badge-result.json: JSON data
+
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse Completed
+exec
+/bin/zsh -lc 'cat .kiro/specs/personal-ai-muse/prototype/figma-js/out/ota-badge-result.json' in /Users/yoligehude/Documents/pam-wt-ota-badge
+ succeeded in 0ms:
+{"components":{"side":"118:246","top":"118:252","sideSize":[60,40],"topSize":[99,25]},"m13":{"id":"118:257","inst":"118:542","navH":900,"instY":678},"a10":{"id":"118:545","inst":"118:575","x":259,"y":10.5,"gearX":366}}
+
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+hook: PreToolUse
+hook: PreToolUse Completed
+exec
+/bin/zsh -lc 'git status --short -- .kiro/specs/personal-ai-muse/prototype' in /Users/yoligehude/Documents/pam-wt-ota-badge
+ succeeded in 0ms:
+?? .kiro/specs/personal-ai-muse/prototype/a10.png
+?? .kiro/specs/personal-ai-muse/prototype/figma-js/ota-badge.js
+?? .kiro/specs/personal-ai-muse/prototype/figma-js/out/ota-badge-result.json
+?? .kiro/specs/personal-ai-muse/prototype/figma-js/out/ota-badge.js
+?? .kiro/specs/personal-ai-muse/prototype/figma-js/out/ota-probe.json
+?? .kiro/specs/personal-ai-muse/prototype/m13.png
+?? .kiro/specs/personal-ai-muse/prototype/ota-badge-prompt.md
+?? .kiro/specs/personal-ai-muse/prototype/ota-badge-run.txt
+?? .kiro/specs/personal-ai-muse/prototype/ota-badge-side.png
+?? .kiro/specs/personal-ai-muse/prototype/ota-badge-top.png
+?? .kiro/specs/personal-ai-muse/prototype/ota-probe-prompt.md
+?? .kiro/specs/personal-ai-muse/prototype/ota-probe-run.txt
+
+hook: PostToolUse
+hook: PostToolUse
+hook: PostToolUse Completed
+hook: PostToolUse Completed
+diff --git a/.kiro/specs/personal-ai-muse/prototype/figma-js/out/ota-badge-result.json b/.kiro/specs/personal-ai-muse/prototype/figma-js/out/ota-badge-result.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..ce2ea149ce9ace652004fd77e25f29fe40f868dd
+--- /dev/null
++++ b/.kiro/specs/personal-ai-muse/prototype/figma-js/out/ota-badge-result.json
+@@ -0,0 +1 @@
++{"components":{"side":"118:246","top":"118:252","sideSize":[60,40],"topSize":[99,25]},"m13":{"id":"118:257","inst":"118:542","navH":900,"instY":678},"a10":{"id":"118:545","inst":"118:575","x":259,"y":10.5,"gearX":366}}
+
+codex
+脚本原样执行成功，返回 JSON 已保存至 [ota-badge-result.json](/Users/yoligehude/Documents/pam-wt-ota-badge/.kiro/specs/personal-ai-muse/prototype/figma-js/out/ota-badge-result.json)。
+
+截图尺寸：`m13.png` 1440×900；`a10.png` 412×915；`ota-badge-side.png` 60×40；`ota-badge-top.png` 99×25。错误：无。
+diff --git a/.kiro/specs/personal-ai-muse/prototype/figma-js/out/ota-badge-result.json b/.kiro/specs/personal-ai-muse/prototype/figma-js/out/ota-badge-result.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..ce2ea149ce9ace652004fd77e25f29fe40f868dd
+--- /dev/null
++++ b/.kiro/specs/personal-ai-muse/prototype/figma-js/out/ota-badge-result.json
+@@ -0,0 +1 @@
++{"components":{"side":"118:246","top":"118:252","sideSize":[60,40],"topSize":[99,25]},"m13":{"id":"118:257","inst":"118:542","navH":900,"instY":678},"a10":{"id":"118:545","inst":"118:575","x":259,"y":10.5,"gearX":366}}
+
+hook: Stop
+hook: Stop
+hook: Stop Completed
+hook: Stop Completed
+tokens used
+35,547
+脚本原样执行成功，返回 JSON 已保存至 [ota-badge-result.json](/Users/yoligehude/Documents/pam-wt-ota-badge/.kiro/specs/personal-ai-muse/prototype/figma-js/out/ota-badge-result.json)。
+
+截图尺寸：`m13.png` 1440×900；`a10.png` 412×915；`ota-badge-side.png` 60×40；`ota-badge-top.png` 99×25。错误：无。

@@ -1,0 +1,80 @@
+{
+  "assigned_id": "scene-video-engineer-compare",
+  "records": {
+    "phase1-skill-manifest.json": {
+      "id": "scene-video-engineer-compare",
+      "name": "芯片架构比较器",
+      "summary": "统一口径比较及风险位置",
+      "market_category": "多模态",
+      "source_category": "建模与工程",
+      "one_job": "比较芯片架构候选方案",
+      "inputs": "候选架构、资源功耗带宽数据",
+      "outputs": "统一口径比较及风险位置",
+      "validity": "evidence",
+      "evidence_boundary": "场景证据，不是经验证工作技能；影片数字是剧情设定。"
+    },
+    "phase1-skill-contracts.json": {
+      "id": "scene-video-engineer-compare",
+      "creation_strategy": "research_gate",
+      "required_materials": ["候选架构、资源功耗带宽数据"],
+      "deliverable": "统一口径比较及风险位置",
+      "observable_acceptance": [
+        "硬约束不满足不进优选",
+        "指标单位口径一致",
+        "缺数不补造",
+        "排序可复算"
+      ],
+      "proposed_fixture": "four-candidate simplified architecture JSON, proposed only; not produced or authorized",
+      "blockers": [
+        "required engine, rules, adapter or fixture were not confirmed executable",
+        "no public reproducible engineering input or approved simplified benchmark was identified",
+        "scenario video cannot be Run input or actual execution recording"
+      ]
+    },
+    "phase1-prerequisites.json": {
+      "id": "scene-video-engineer-compare",
+      "demo_mode": "not_ready",
+      "runtime_requirements": ["architecture metric comparison runtime", "constraint and risk reporting"],
+      "required_material": "candidate architectures with resource, power and bandwidth data",
+      "gif_status": "missing",
+      "public_material_status": "unverified"
+    },
+    "video-scenes.json": {
+      "id": "video-engineer-compare",
+      "name": "芯片架构候选方案比较",
+      "description": "八方案使用相同坐标和单位对比资源、功耗、利用率，给出2号与5号最优区间以及3处风险。",
+      "source": "用户指定原片·工程师",
+      "source_path": "~/Documents/ChatGPT/CAD/box1-prototype/libtv-remake/成片重制清单.md",
+      "link": "~/Downloads/场景演示视频/工程师.mp4",
+      "status": "原片剧情场景·待实现验证",
+      "top": "生产力",
+      "sub": "编程开发",
+      "match_gids": [],
+      "source_time": {
+        "start_seconds": 26,
+        "end_seconds": 44,
+        "precision": "原成片近似定位区间，非精确切点；子场景共用所在原场区间"
+      },
+      "shot_ids": ["R01-01", "R01-02"],
+      "evidence_type": "已有成片抽样分析与逐秒OCR；本次未重新播放原片",
+      "numeric_claims": "剧情设定，不代表产品实测能力"
+    },
+    "phase1-display-names.json": {
+      "id": "scene-video-engineer-compare",
+      "name": "芯片架构比较器"
+    }
+  },
+  "source_files": {
+    "research_root": "file://~/Documents/familiar-capability-research/additional-review/",
+    "source_sha256": {
+      "phase1-skill-manifest.json": "33a7980168625a373d6c9ad180f4d30494cb2b6f2087f010ee875c77aa51aeff",
+      "phase1-skill-contracts.json": "2d5af3f46ec8268297344d5eff55e21f9501965c47bfe0c01854d33ddf1f6478",
+      "phase1-prerequisites.json": "1dcb2bbed428adc5ebc8008f4c876df406c8ae7e033e4e6bd9fa0a1222cd96b5",
+      "video-scenes.json": "2a636fb016b0f552c0ef3ef150f5b60495c0f9f63ea69c97a332c4f066456f86",
+      "phase1-display-names.json": "06490fd4280caa21a995abd78599c7e8727c334cd6fb683d654f1acd7defad4a",
+      "scene_analysis": "61fb2c420fab4b6873fc86ccd7a497cb2ef0652830aa4500150d2e80d6ef8bf9"
+    },
+    "scenario_video": "file://~/Downloads/%E5%9C%BA%E6%99%AF%E6%BC%94%E7%A4%BA%E8%A7%86%E9%A2%91/%E5%B7%A5%E7%A8%8B%E5%B8%88.mp4",
+    "scene_analysis": "file://~/Documents/ChatGPT/CAD/box1-prototype/libtv-remake/成片重制清单.md"
+  }
+}

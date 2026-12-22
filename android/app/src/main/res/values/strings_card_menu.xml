@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="card_actions">卡片操作</string>
+    <!-- 统一卡片外壳（docs/design/unified-card-shell.md）：⋯ 菜单里没有任何可用项时的一句说明（项和确认文字都由 Core 的 menu 给） -->
+    <string name="card_menu_empty">这张卡现在没有可用的操作</string>
+</resources>

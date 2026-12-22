@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 聊天输入框与设置共用同一组 Agent 执行权限。英文见 global/res/values/strings_execution_mode.xml。 -->
+<resources>
+    <string name="em_zone_above">软件权限与安全底线</string>
+    <string name="em_zone_above_desc">全局最高：这里关掉的能力与守住的红线（凭据保护、对外发送与付款审批、外泄拦截），Agent 切到完全权限也不会放开。</string>
+    <string name="em_zone_agent">默认 Agent 执行权限</string>
+    <string name="em_zone_agent_desc">控制 Agent 可以读写的文件和执行的命令。</string>
+    <string name="em_tier_read_only">仅查看</string>
+    <string name="em_tier_read_only_desc">Agent 只能查看工作区和已授权目录中的文件，执行只读命令。</string>
+    <string name="em_tier_workspace">工作区修改</string>
+    <string name="em_tier_workspace_desc">Agent 可以修改工作区文件，在沙箱中执行安全命令。越界或危险操作需要确认。</string>
+    <string name="em_tier_full">完全权限</string>
+    <string name="em_tier_full_desc">Agent 可以读写工作区以外的文件并执行命令。软件权限和安全限制仍然生效。</string>
+    <string name="em_full_title">开启完全权限？</string>
+    <string name="em_full_warning">Agent 将能读写工作区以外的文件并执行命令，可能造成数据丢失。软件权限、凭据保护和对外发送、付款审批仍然生效。</string>
+    <string name="em_full_confirm">开启完全权限</string>
+    <string name="em_retry">重试读取权限</string>
+    <string name="em_switch_failed">权限切换失败，请重试</string>
+    <string name="authz_device_limit">已达 16 台设备上限，请先在设置 › 设备移除一台</string>
+</resources>

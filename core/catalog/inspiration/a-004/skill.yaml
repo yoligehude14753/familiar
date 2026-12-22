@@ -1,0 +1,5 @@
+name: sales_opportunity_diagnostics
+title: 销售商机诊断师
+description: 依据经确认的阶段退出标准和跟进时间线定位停滞商机、证据缺口与下一步，不预测无依据成交率。
+category: Business
+include_in_prompt: false

@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "note": "旧名的「只减不增」基线（二进制字节噪声 + 别名债务）。binary：含 NUL 的二进制文件里旧名的字节命中次数，绝大多数是 PNG/GIF 压缩流里碰巧对上的字节；alias：昵称候选表等处的历史昵称出现次数。规则：出现基线里没有的文件、或次数变多 → 门禁失败；次数变少 → --update 收紧。不许手工加条目，只许用 --update。",
+  "binary": {
+    "android/screenshots/en/02-feed.png": 1,
+    "core/catalog/inspiration/scene-local-053/media/poster.png": 1,
+    "core/catalog/inspiration/scene-local-060/media/poster.png": 1,
+    "core/src/pam/data/inspiration-seed/media/scene-local-053/media/poster.png": 1,
+    "core/src/pam/data/inspiration-seed/media/scene-local-060/media/poster.png": 1,
+    "web/screenshots/goal-detail/before/03-detail-bottom__w768__light.png": 1,
+    "web/screenshots/goal-detail/before/04-detail-expanded__w768__light.png": 1
+  },
+  "alias": {}
+}

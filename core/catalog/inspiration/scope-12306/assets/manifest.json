@@ -1,0 +1,10 @@
+{
+  "assets": [
+    "media/demo.gif",
+    "media/poster.png",
+    "media/demo.mp4",
+    "media/icon.gif"
+  ],
+  "status": "public",
+  "note": "Recording of this package's own Familiar run session page; contains no account, passenger or identity data."
+}

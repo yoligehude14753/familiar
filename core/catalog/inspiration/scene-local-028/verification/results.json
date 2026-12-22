@@ -1,0 +1,32 @@
+{
+  "execution_kind": "local_lightweight_verification",
+  "run_id": null,
+  "publish_state": "blocked",
+  "shared_runner_connected": false,
+  "boundary_tests": {
+    "command": "python3 -I core/catalog/inspiration/scene-local-028/tests/test_compare.py",
+    "exit_code": 0,
+    "tests": 14,
+    "result": "OK",
+    "fixtures": "temporary package-local boundary assertions, not a public demo or playable video"
+  },
+  "skill_validation": {"entry": "pam.skills.Skills.validate", "descriptor": "skill.yaml", "markdown": "SKILL.md", "problems": [], "result": "PASS"},
+  "real_history_check": {
+    "import_command": "python3 -I core/catalog/inspiration/scene-local-028/scripts/import_history.py --source-root ~/Documents/video/output/k3_model_comparison_20260717 --glm52-video ~/Desktop/K3视频/GLM52_K3_Architecture_Explainer_1080p.mp4 --v4flash-video ~/Desktop/K3视频/V4Flash_K3_Architecture_Explainer_1080p.mp4 --output core/catalog/inspiration/scene-local-028/verification/history-input.json",
+    "check_command": "python3 -I core/catalog/inspiration/scene-local-028/scripts/compare_explainers.py --input core/catalog/inspiration/scene-local-028/verification/history-input.json --output core/catalog/inspiration/scene-local-028/verification/local-check.json --probe",
+    "exit_code": 0,
+    "bound_evidence_count": 22,
+    "matching_hash_count": 22,
+    "copied_private_material_files": 0,
+    "video_metadata": "both h264 1920x1080 with AAC stream and 270.000 seconds",
+    "timeline_and_text": "both route caption timeline, scene timeline and narration-caption text comparison completed",
+    "glm52": {"applicable_checks": 24, "completed": 12, "failed": 1, "missing": 7, "unknown": 4, "historical_audio_state": "PREVIEW_ONLY", "known_call_seconds": 56.289, "complete_call_total_seconds": null},
+    "v4flash": {"applicable_checks": 24, "completed": 12, "failed": 0, "missing": 7, "unknown": 5, "known_call_seconds": 116.901, "complete_call_total_seconds": null, "unknown_attempt_ids": [4], "selected_attempt": 3, "request_attempt": 4},
+    "not_evaluated": ["independent fact baseline", "semantic correctness", "actual screen content", "full-frame decoding", "black-frame detection", "loudness", "subtitle pixel layout", "continuous listening and viewing", "true audio-video alignment", "complete render and phase timing evidence", "marketplace integration"],
+    "evidence_report": "local-check.json",
+    "input_locators": "history-input.json"
+  },
+  "public_demo": {"fixture": null, "familiar_run_id": null, "recording": null, "gif": null},
+  "committed": false,
+  "pushed": false
+}

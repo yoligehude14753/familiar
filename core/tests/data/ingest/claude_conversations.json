@@ -1,0 +1,22 @@
+[
+  {
+    "uuid": "c-1",
+    "name": "搬家清单",
+    "created_at": "2026-10-01T08:00:00Z",
+    "updated_at": "2026-10-01T09:00:00Z",
+    "chat_messages": [
+      {"uuid": "m1", "sender": "human", "text": "我月底要从上海搬到杭州，帮我列个清单", "content": [{"type": "text", "text": "我月底要从上海搬到杭州，帮我列个清单"}], "created_at": "2026-10-01T08:00:00Z"},
+      {"uuid": "m2", "sender": "assistant", "text": "好的，清单如下……", "content": [{"type": "text", "text": "好的，清单如下……"}], "created_at": "2026-10-01T08:00:10Z"},
+      {"uuid": "m3", "sender": "human", "text": "", "content": [{"type": "text", "text": "我养了一只猫，要带上"}], "created_at": "2026-10-01T08:01:00Z"}
+    ]
+  },
+  {
+    "uuid": "c-2",
+    "name": "空会话",
+    "created_at": "2026-10-02T08:00:00Z",
+    "updated_at": "2026-10-02T08:00:00Z",
+    "chat_messages": [
+      {"uuid": "m9", "sender": "assistant", "text": "你好", "content": [], "created_at": "2026-10-02T08:00:00Z"}
+    ]
+  }
+]

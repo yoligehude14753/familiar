@@ -1,0 +1,37 @@
+{
+  "id": "scene-local-054",
+  "public_assets": [],
+  "source_records": [
+    {
+      "source": "~/Documents/video/hyperframes/docs/engineering/MODEL_AB_YUNWU.md",
+      "role": "frozen_method_reference_only",
+      "permission": "unknown",
+      "copy_status": "not_copied",
+      "transformation": "用独立实现表达冻结方法边界，不复制文档原文、源码或历史样本。",
+      "public_state": "blocked_pending_rights_review"
+    },
+    {
+      "source": "~/Documents/video/hyperframes/packages/provider-router/src/model-ab.ts",
+      "role": "research_lead_only",
+      "permission": "unverified_private_package",
+      "copy_status": "not_copied",
+      "public_state": "blocked"
+    },
+    {
+      "source": "~/Documents/video/hyperframes/packages/agent-runtime/src/model-ab.ts",
+      "role": "research_lead_only",
+      "permission": "unverified_private_package",
+      "copy_status": "not_copied",
+      "public_state": "blocked"
+    },
+    {
+      "source": "~/Documents/video/hyperframes/packages/provider-router/evidence/YUNWU_MODEL_CANARY_20260720.json",
+      "role": "historical_summary_lead_not_replay_fixture",
+      "permission": "unknown",
+      "copy_status": "not_copied",
+      "public_state": "blocked"
+    }
+  ],
+  "media": {"recording": null, "gif": null, "state": "missing"},
+  "policy": "本地存在或公开可见不代表可再分发。未知许可不复制、不展示，不自动生产替代夹具。"
+}

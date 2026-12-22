@@ -1,0 +1,29 @@
+{
+  "package": {
+    "status": "ready",
+    "publish_state": "published"
+  },
+  "execution": {
+    "status": "familiar_run_verified",
+    "actual_output": "Familiar 运行登记了 cut-list.csv、qc-report.md 和 8 张中点帧；references/local-run 仍是本地 plan 与 verify 的记录",
+    "blockers": [
+      "成片未编码：按包内规则 render 要等用户批准，本次运行停在批准前"
+    ]
+  },
+  "generalization": {
+    "status": "partial",
+    "evidence": "同一脚本处理横竖混拍、25 与 60fps、无音轨素材、BGM 不足时自交叉淡化接长",
+    "blockers": [
+      "选段与字幕仍由技能对话决定，脚本只执行与核对"
+    ]
+  },
+  "familiar_run": {
+    "status": "verified",
+    "run_id": "insrun_1d7b2ff0ce60",
+    "run_record": "media/run.json"
+  },
+  "recording": {
+    "status": "actual_run",
+    "media": "media/demo.gif"
+  }
+}

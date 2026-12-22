@@ -1,0 +1,42 @@
+{
+  "id": "scene-local-012",
+  "checked_at": "2026-11-04T01:52:08.428482+00:00",
+  "schema_validation": {
+    "status": "passed",
+    "errors": [],
+    "validator": "pam.inspiration_catalog.Catalog.validate",
+    "validator_sha256": "2254b7df91cbe9deb2c6a1c70b2e72d9642000ec9a703757413edba2cd99c181"
+  },
+  "local_tests": {
+    "command": [
+      "/opt/homebrew/opt/python@3.14/bin/python3.14",
+      "-I",
+      "-B",
+      "-m",
+      "unittest",
+      "discover",
+      "-s",
+      "core/catalog/inspiration/scene-local-012/tests",
+      "-q"
+    ],
+    "passed": true,
+    "count": 13,
+    "exit_code": 0,
+    "output": "----------------------------------------------------------------------\nRan 13 tests in 0.043s\n\nOK\n"
+  },
+  "execution": {
+    "status": "blocked",
+    "run_id": null,
+    "fixture": null,
+    "media": null,
+    "reason": "当前检查器只比对调用者提供的逐周期记录，不编译或执行 RTL，也不解析波形时序；任务与工具链未选定，隔离仿真 runner 尚未接入。 材料的正式许可及公开再分发范围尚未核实，缺获准公开的固定 fixture 与独立预期结果；本包尚未完成共享运行接入、同版本真实 Familiar run 验收及连续实录，因此无可发布 GIF。旧 catalog 仅保存在 references/catalog-development.json 供查阅开发来源与方法细节，不作为运行契约或运行证据。"
+  },
+  "publish_state": "blocked",
+  "file_sha256": {
+    "catalog.json": "8b89a51a82794578d616f2034d83f54f781cb866ccf47225e194a5801b8d88f6",
+    "scripts/rtl_check.py": "0a7fa439d28d309d63c7ccf4a87671d3a7563f009d96fc95b9c745cf64018b9e",
+    "scripts/verify_local.py": "d39aeb6c058758c64b6d78dd1917a5f2b49719a5a84a90d289f2f12cc85f0a38",
+    "skill.yaml": "35f9a0644a6659fe9dc5b021fe65d909c75bc8f641343b90bbc529670893d321",
+    "tests/test_rtl_check.py": "7618acc7cc9248ab9818401248db97883caac3bd4d24925405da97e163667a0b"
+  }
+}

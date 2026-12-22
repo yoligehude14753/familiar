@@ -1,0 +1,23 @@
+{"conversation_id": "travel-desk", "at": 0, "session": "s1", "speaker": "user", "text": "你好，我要规划一次出差。"}
+{"conversation_id": "travel-desk", "at": 1, "session": "s1", "speaker": "user", "text": "目的地先定东京。", "event_id": "g01"}
+{"conversation_id": "travel-desk", "at": 2, "session": "s1", "speaker": "assistant", "text": "好的，目的地东京。"}
+{"conversation_id": "travel-desk", "at": 3, "session": "s1", "speaker": "user", "text": "同事老周去的是大阪，别搞混。"}
+{"conversation_id": "travel-desk", "at": 4, "session": "s1", "speaker": "user", "text": "航司偏好全日空。", "event_id": "g02"}
+{"conversation_id": "travel-desk", "at": 5, "session": "s1", "speaker": "user", "text": "酒店预算每晚800元。", "event_id": "g03"}
+{"conversation_id": "travel-desk", "at": 6, "session": "s1", "speaker": "assistant", "text": "记下：全日空、每晚800元。"}
+{"conversation_id": "travel-desk", "at": 7, "session": "s1", "speaker": "user", "text": "目的地改成首尔，东京那边会议取消了。", "event_id": "g04"}
+{"conversation_id": "travel-desk", "at": 8, "session": "s1", "speaker": "assistant", "text": "目的地更新为首尔。"}
+{"conversation_id": "travel-desk", "at": 9, "session": "s2", "speaker": "user", "text": "酒店预算提到每晚1200元。", "event_id": "g05"}
+{"conversation_id": "travel-desk", "at": 10, "session": "s2", "speaker": "user", "text": "等一下，东京那条记录本来就作废了，删掉吧。", "event_id": "g06"}
+{"conversation_id": "travel-desk", "at": 11, "session": "s2", "speaker": "assistant", "text": "已删除旧的东京记录，当前目的地仍是首尔。"}
+{"conversation_id": "travel-desk", "at": 12, "session": "s2", "speaker": "user", "text": "航司偏好那条撤回，哪家便宜就订哪家。", "event_id": "g07"}
+{"conversation_id": "travel-desk", "at": 13, "session": "s2", "speaker": "assistant", "text": "好的，航司不再限制。"}
+{"conversation_id": "travel-desk", "at": 14, "session": "s2", "speaker": "user", "text": "酒店预算这条也撤回，财务还没批。", "event_id": "g08"}
+{"conversation_id": "travel-desk", "at": 15, "session": "s2", "speaker": "assistant", "text": "酒店预算清空。"}
+{"conversation_id": "travel-desk", "at": 16, "session": "s3", "speaker": "user", "text": "财务批了，酒店预算每晚1000元。", "event_id": "g09"}
+{"conversation_id": "travel-desk", "at": 17, "session": "s3", "speaker": "user", "text": "出发日期是9月3日。", "event_id": "g10"}
+{"conversation_id": "travel-desk", "at": 18, "session": "s3", "speaker": "assistant", "text": "出发9月3日。"}
+{"conversation_id": "travel-desk", "at": 19, "session": "s3", "speaker": "user", "text": "老周说他想要靠窗座位。"}
+{"conversation_id": "travel-desk", "at": 20, "session": "s3", "speaker": "user", "text": "我的出发日期推到9月10日。", "event_id": "g11"}
+{"conversation_id": "travel-desk", "at": 21, "session": "s3", "speaker": "assistant", "text": "出发改为9月10日。"}
+{"conversation_id": "travel-desk", "at": 22, "session": "s3", "speaker": "user", "text": "好了，就这些。"}

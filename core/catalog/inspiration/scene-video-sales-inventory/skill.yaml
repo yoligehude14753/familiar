@@ -1,0 +1,4 @@
+name: inspiration_scene_video_sales_inventory
+title: 库存借样参谋
+description: 只读核对库存和订单快照，按用途、时间和保留量计算保守可借数量，输出可追溯依据及过期阻塞。
+category: Business

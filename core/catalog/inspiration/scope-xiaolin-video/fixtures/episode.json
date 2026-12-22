@@ -1,0 +1,135 @@
+{
+  "meta": {
+    "title": "硅谷银行：三天里发生了什么",
+    "channel": "灵感库示例",
+    "theme": "v2-glass",
+    "fps": 30,
+    "width": 1920,
+    "height": 1080,
+    "facts": "fixtures/facts.json"
+  },
+  "voice": {
+    "engine": "macOS say",
+    "voice": "Tingting",
+    "rate": 200,
+    "note": "系统声音, 不模仿任何真人主播"
+  },
+  "lexicon": {
+    "FDIC": "F D I C",
+    "BTFP": "B T F P"
+  },
+  "beats": [
+    {
+      "id": "b01",
+      "kind": "chapter",
+      "duration": 2.4,
+      "bg": "gen:title_card",
+      "title": "硅谷银行",
+      "subtitle": "MARCH 2023"
+    },
+    {
+      "id": "b02",
+      "narration": "二〇二三年三月十号，[[d1]]硅谷银行被加州监管机构关闭，[[d2]]联邦存款保险公司接手。",
+      "host": "off",
+      "bg": "gen:title_card",
+      "facts": [
+        "f1"
+      ],
+      "overlays": [
+        {
+          "type": "datestack",
+          "items": [
+            {
+              "at": "d1",
+              "date": "3月10日",
+              "label": "银行被关闭",
+              "strike": true
+            },
+            {
+              "at": "d2",
+              "date": "3月10日",
+              "label": "FDIC 任接管人"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "b03",
+      "narration": "它有多大？[[n1]]到二〇二二年底，总资产大约两千零九十亿美元，[[n2]]存款大约一千七百五十四亿美元。",
+      "host": "pip",
+      "facts": [
+        "f2",
+        "f3"
+      ],
+      "stage": {
+        "type": "bars",
+        "title": "2022 年末规模",
+        "source": "FDIC 2023-03-10 公告",
+        "bars": [
+          {
+            "label": "总资产",
+            "value": 2090,
+            "unit": "亿美元",
+            "at": "n1",
+            "hot": true,
+            "fact": "f2",
+            "scale": 10
+          },
+          {
+            "label": "总存款",
+            "value": 1754,
+            "unit": "亿美元",
+            "at": "n2",
+            "fact": "f3",
+            "scale": 10
+          }
+        ]
+      }
+    },
+    {
+      "id": "b04",
+      "narration": "两天后的周日，[[s1]]监管宣布所有存款人都会得到全额保护，[[s2]]美联储还开了一个新的贷款工具。",
+      "host": "pip",
+      "facts": [
+        "f5",
+        "f6"
+      ],
+      "stage": {
+        "type": "steps",
+        "title": "3 月 12 日 周日",
+        "source": "美联储 2023-03-12 联合声明",
+        "items": [
+          {
+            "at": "s1",
+            "text": "存款全额保护",
+            "sub": "含超过保险上限的部分"
+          },
+          {
+            "at": "s2",
+            "text": "BTFP 贷款工具",
+            "sub": "期限最长一年"
+          }
+        ]
+      }
+    },
+    {
+      "id": "b05",
+      "narration": "[[q1]]周一上午，受保存款已经可以全额取用。",
+      "host": "off",
+      "bg": "gen:title_card",
+      "facts": [
+        "f4"
+      ],
+      "overlays": [
+        {
+          "type": "kinetic",
+          "at": "q1",
+          "text": "3月13日 周一",
+          "sub": "受保存款可全额取用",
+          "pos": "center"
+        }
+      ]
+    }
+  ]
+}

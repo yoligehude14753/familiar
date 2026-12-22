@@ -1,0 +1,342 @@
+{
+  "schema": "benchmark-gradebook-report.v1",
+  "model": {
+    "id": "meta-llama/Llama-3.1-8B-Instruct",
+    "route": "hf:meta-llama/Llama-3.1-8B-Instruct@0e9e39f249a16976918f6564b8830bc894c89659"
+  },
+  "recorded_at": "2025-02-06T09:22:09.046033+00:00",
+  "task_version": "a781a6b",
+  "benchmarks": [
+    {
+      "id": "leaderboard_bbh_navigate",
+      "selected_n": 250,
+      "selection": {
+        "version": "0.0/efbe1d5cd251225268bb6c171fb42cdd7fd00413308b16f7e40effbe7466a35c",
+        "sha256": "1e7e8dfce4f71d13697a709852e1ecae151df7b69a5687d4627b60d908a310cc",
+        "path": "llama-3.1-8b-instruct_results_2025-02-13T18-27-04.338360.json",
+        "count_pointer": "/n-samples/leaderboard_bbh_navigate/effective"
+      },
+      "evaluator": {
+        "name": "lm-evaluation-harness",
+        "revision": "a781a6b"
+      },
+      "permission": "public-approved",
+      "status": "SCORED_NATIVE",
+      "reason": null,
+      "counts": {
+        "effective": {
+          "value": 250,
+          "unit": "tasks"
+        }
+      },
+      "metrics": [
+        {
+          "name": "acc_norm,none",
+          "value": 0.552,
+          "scope": "selected_native",
+          "unit": "tasks",
+          "numerator": null,
+          "denominator": 250,
+          "source": {
+            "path": "llama-3.1-8b-instruct_results_2025-02-13T18-27-04.338360.json",
+            "pointer": "/results/leaderboard_bbh_navigate/acc_norm,none",
+            "denominator_pointer": "/n-samples/leaderboard_bbh_navigate/effective"
+          },
+          "verification": "field_matched"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "llama-3.1-8b-instruct_results_2025-02-13T18-27-04.338360.json",
+          "sha256": "1e7e8dfce4f71d13697a709852e1ecae151df7b69a5687d4627b60d908a310cc"
+        }
+      ],
+      "checked_evidence": [
+        {
+          "path": "llama-3.1-8b-instruct_results_2025-02-13T18-27-04.338360.json",
+          "sha256": "1e7e8dfce4f71d13697a709852e1ecae151df7b69a5687d4627b60d908a310cc",
+          "observed_sha256": "1e7e8dfce4f71d13697a709852e1ecae151df7b69a5687d4627b60d908a310cc",
+          "available": true
+        },
+        {
+          "path": "llama-3.1-8b-instruct_results_2025-02-13T18-27-04.338360.json",
+          "sha256": "1e7e8dfce4f71d13697a709852e1ecae151df7b69a5687d4627b60d908a310cc",
+          "role": "selection",
+          "observed_sha256": "1e7e8dfce4f71d13697a709852e1ecae151df7b69a5687d4627b60d908a310cc",
+          "available": true
+        }
+      ],
+      "issues": [],
+      "validation": "field_checks_passed"
+    },
+    {
+      "id": "leaderboard_musr_team_allocation",
+      "selected_n": 250,
+      "selection": {
+        "version": "1.0/6b7002ab90355299248aa46998a537090489ed84eede681d0672a6a513d35c83",
+        "sha256": "1e7e8dfce4f71d13697a709852e1ecae151df7b69a5687d4627b60d908a310cc",
+        "path": "llama-3.1-8b-instruct_results_2025-02-13T18-27-04.338360.json",
+        "count_pointer": "/n-samples/leaderboard_musr_team_allocation/effective"
+      },
+      "evaluator": {
+        "name": "lm-evaluation-harness",
+        "revision": "a781a6b"
+      },
+      "permission": "public-approved",
+      "status": "SCORED_NATIVE",
+      "reason": null,
+      "counts": {
+        "effective": {
+          "value": 250,
+          "unit": "tasks"
+        }
+      },
+      "metrics": [
+        {
+          "name": "acc_norm,none",
+          "value": 0.304,
+          "scope": "selected_native",
+          "unit": "tasks",
+          "numerator": null,
+          "denominator": 250,
+          "source": {
+            "path": "llama-3.1-8b-instruct_results_2025-02-13T18-27-04.338360.json",
+            "pointer": "/results/leaderboard_musr_team_allocation/acc_norm,none",
+            "denominator_pointer": "/n-samples/leaderboard_musr_team_allocation/effective"
+          },
+          "verification": "field_matched"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "llama-3.1-8b-instruct_results_2025-02-13T18-27-04.338360.json",
+          "sha256": "1e7e8dfce4f71d13697a709852e1ecae151df7b69a5687d4627b60d908a310cc"
+        }
+      ],
+      "checked_evidence": [
+        {
+          "path": "llama-3.1-8b-instruct_results_2025-02-13T18-27-04.338360.json",
+          "sha256": "1e7e8dfce4f71d13697a709852e1ecae151df7b69a5687d4627b60d908a310cc",
+          "observed_sha256": "1e7e8dfce4f71d13697a709852e1ecae151df7b69a5687d4627b60d908a310cc",
+          "available": true
+        },
+        {
+          "path": "llama-3.1-8b-instruct_results_2025-02-13T18-27-04.338360.json",
+          "sha256": "1e7e8dfce4f71d13697a709852e1ecae151df7b69a5687d4627b60d908a310cc",
+          "role": "selection",
+          "observed_sha256": "1e7e8dfce4f71d13697a709852e1ecae151df7b69a5687d4627b60d908a310cc",
+          "available": true
+        }
+      ],
+      "issues": [],
+      "validation": "field_checks_passed"
+    },
+    {
+      "id": "leaderboard_mmlu_pro",
+      "selected_n": 12032,
+      "selection": {
+        "version": "0.1/c1b085484895deba7ebdd937c71c17a2ee6c4fc647c421c357b0afd3541ac9d5",
+        "sha256": "1e7e8dfce4f71d13697a709852e1ecae151df7b69a5687d4627b60d908a310cc",
+        "path": "llama-3.1-8b-instruct_results_2025-02-13T18-27-04.338360.json",
+        "count_pointer": "/n-samples/leaderboard_mmlu_pro/effective"
+      },
+      "evaluator": {
+        "name": "lm-evaluation-harness",
+        "revision": "a781a6b"
+      },
+      "permission": "public-approved",
+      "status": "SCORED_NATIVE",
+      "reason": null,
+      "counts": {
+        "effective": {
+          "value": 12032,
+          "unit": "tasks"
+        }
+      },
+      "metrics": [
+        {
+          "name": "acc,none",
+          "value": 0.37982047872340424,
+          "scope": "selected_native",
+          "unit": "tasks",
+          "numerator": null,
+          "denominator": 12032,
+          "source": {
+            "path": "llama-3.1-8b-instruct_results_2025-02-13T18-27-04.338360.json",
+            "pointer": "/results/leaderboard_mmlu_pro/acc,none",
+            "denominator_pointer": "/n-samples/leaderboard_mmlu_pro/effective"
+          },
+          "verification": "field_matched"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "llama-3.1-8b-instruct_results_2025-02-13T18-27-04.338360.json",
+          "sha256": "1e7e8dfce4f71d13697a709852e1ecae151df7b69a5687d4627b60d908a310cc"
+        }
+      ],
+      "checked_evidence": [
+        {
+          "path": "llama-3.1-8b-instruct_results_2025-02-13T18-27-04.338360.json",
+          "sha256": "1e7e8dfce4f71d13697a709852e1ecae151df7b69a5687d4627b60d908a310cc",
+          "observed_sha256": "1e7e8dfce4f71d13697a709852e1ecae151df7b69a5687d4627b60d908a310cc",
+          "available": true
+        },
+        {
+          "path": "llama-3.1-8b-instruct_results_2025-02-13T18-27-04.338360.json",
+          "sha256": "1e7e8dfce4f71d13697a709852e1ecae151df7b69a5687d4627b60d908a310cc",
+          "role": "selection",
+          "observed_sha256": "1e7e8dfce4f71d13697a709852e1ecae151df7b69a5687d4627b60d908a310cc",
+          "available": true
+        }
+      ],
+      "issues": [],
+      "validation": "field_checks_passed"
+    },
+    {
+      "id": "leaderboard_math_algebra_hard",
+      "selected_n": 307,
+      "selection": {
+        "version": "3.0/81a66af80ac30fd6bec5a46d21aaa2e061efdb05fea6ea5809eabcb08ebac50a",
+        "sha256": "1e7e8dfce4f71d13697a709852e1ecae151df7b69a5687d4627b60d908a310cc",
+        "path": "llama-3.1-8b-instruct_results_2025-02-13T18-27-04.338360.json",
+        "count_pointer": "/n-samples/leaderboard_math_algebra_hard/effective"
+      },
+      "evaluator": {
+        "name": "lm-evaluation-harness",
+        "revision": "a781a6b"
+      },
+      "permission": "public-approved",
+      "status": "SCORED_NATIVE",
+      "reason": null,
+      "counts": {
+        "effective": {
+          "value": 307,
+          "unit": "tasks"
+        }
+      },
+      "metrics": [
+        {
+          "name": "exact_match,none",
+          "value": 0.32247557003257327,
+          "scope": "selected_native",
+          "unit": "tasks",
+          "numerator": null,
+          "denominator": 307,
+          "source": {
+            "path": "llama-3.1-8b-instruct_results_2025-02-13T18-27-04.338360.json",
+            "pointer": "/results/leaderboard_math_algebra_hard/exact_match,none",
+            "denominator_pointer": "/n-samples/leaderboard_math_algebra_hard/effective"
+          },
+          "verification": "field_matched"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "llama-3.1-8b-instruct_results_2025-02-13T18-27-04.338360.json",
+          "sha256": "1e7e8dfce4f71d13697a709852e1ecae151df7b69a5687d4627b60d908a310cc"
+        }
+      ],
+      "checked_evidence": [
+        {
+          "path": "llama-3.1-8b-instruct_results_2025-02-13T18-27-04.338360.json",
+          "sha256": "1e7e8dfce4f71d13697a709852e1ecae151df7b69a5687d4627b60d908a310cc",
+          "observed_sha256": "1e7e8dfce4f71d13697a709852e1ecae151df7b69a5687d4627b60d908a310cc",
+          "available": true
+        },
+        {
+          "path": "llama-3.1-8b-instruct_results_2025-02-13T18-27-04.338360.json",
+          "sha256": "1e7e8dfce4f71d13697a709852e1ecae151df7b69a5687d4627b60d908a310cc",
+          "role": "selection",
+          "observed_sha256": "1e7e8dfce4f71d13697a709852e1ecae151df7b69a5687d4627b60d908a310cc",
+          "available": true
+        }
+      ],
+      "issues": [],
+      "validation": "field_checks_passed"
+    },
+    {
+      "id": "leaderboard_bbh",
+      "selected_n": null,
+      "selection": {
+        "version": null,
+        "sha256": "1e7e8dfce4f71d13697a709852e1ecae151df7b69a5687d4627b60d908a310cc",
+        "path": "llama-3.1-8b-instruct_results_2025-02-13T18-27-04.338360.json"
+      },
+      "evaluator": {
+        "name": "lm-evaluation-harness",
+        "revision": "a781a6b"
+      },
+      "permission": "public-approved",
+      "status": "SCORED_NATIVE",
+      "reason": "group aggregate without native n-samples",
+      "counts": {
+        "effective": {
+          "value": null,
+          "unit": "tasks"
+        }
+      },
+      "metrics": [
+        {
+          "name": "acc_norm,none",
+          "value": 0.5077243534108662,
+          "scope": "selected_native",
+          "unit": "tasks",
+          "numerator": null,
+          "denominator": null,
+          "source": {
+            "path": "llama-3.1-8b-instruct_results_2025-02-13T18-27-04.338360.json",
+            "pointer": "/results/leaderboard_bbh/acc_norm,none"
+          },
+          "verification": "blocked"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "llama-3.1-8b-instruct_results_2025-02-13T18-27-04.338360.json",
+          "sha256": "1e7e8dfce4f71d13697a709852e1ecae151df7b69a5687d4627b60d908a310cc"
+        }
+      ],
+      "checked_evidence": [
+        {
+          "path": "llama-3.1-8b-instruct_results_2025-02-13T18-27-04.338360.json",
+          "sha256": "1e7e8dfce4f71d13697a709852e1ecae151df7b69a5687d4627b60d908a310cc",
+          "observed_sha256": "1e7e8dfce4f71d13697a709852e1ecae151df7b69a5687d4627b60d908a310cc",
+          "available": true
+        },
+        {
+          "path": "llama-3.1-8b-instruct_results_2025-02-13T18-27-04.338360.json",
+          "sha256": "1e7e8dfce4f71d13697a709852e1ecae151df7b69a5687d4627b60d908a310cc",
+          "role": "selection",
+          "observed_sha256": "1e7e8dfce4f71d13697a709852e1ecae151df7b69a5687d4627b60d908a310cc",
+          "available": true
+        }
+      ],
+      "issues": [
+        {
+          "code": "selection_count_invalid",
+          "detail": "None"
+        },
+        {
+          "code": "selection_version_missing",
+          "detail": "selection version and SHA256 required"
+        },
+        {
+          "code": "selection_count_binding_missing",
+          "detail": "bind selected_n to an array or native count"
+        },
+        {
+          "code": "denominator_missing",
+          "detail": "acc_norm,none"
+        }
+      ],
+      "validation": "blocked"
+    }
+  ],
+  "issues": [],
+  "run_id": null,
+  "publish_state": "blocked",
+  "execution_kind": "local_import_only",
+  "new_model_evaluation": "not_run",
+  "familiar_integration": "not_connected"
+}

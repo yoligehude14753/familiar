@@ -1,0 +1,49 @@
+{
+ "source": "示例公司「澜川传感」WMS 只读导出 SZ 库存池（虚构去标识示例）",
+ "snapshot_at": "2026-11-02T18:00:00+08:00",
+ "stock_basis": "gross_before_reservations",
+ "reservations_complete": true,
+ "stock": [
+  {
+   "sku": "VX-200",
+   "warehouse": "SZ-1",
+   "unit": "piece",
+   "on_hand": 12,
+   "protected": 2
+  }
+ ],
+ "reservations": [
+  {
+   "sku": "VX-200",
+   "warehouse": "SZ-1",
+   "unit": "piece",
+   "reservation_id": "R-201",
+   "order_ref": "SO-2026-1150",
+   "quantity": 4,
+   "start": "2026-11-03T00:00:00+08:00",
+   "end": "2026-11-06T00:00:00+08:00",
+   "status": "reserved"
+  }
+ ],
+ "rules": {
+  "max_age_seconds": 3600,
+  "allowed_purposes": [
+   "客户样机测试",
+   "兼容性验证"
+  ],
+  "max_loan_quantity": 5,
+  "max_loan_seconds": 604800
+ },
+ "requests": [
+  {
+   "sku": "VX-200",
+   "warehouse": "SZ-1",
+   "unit": "piece",
+   "request_id": "LR-06",
+   "quantity": 2,
+   "purpose": "客户样机测试",
+   "start": "2026-11-05T09:00:00+08:00",
+   "return_by": "2026-11-06T18:00:00+08:00"
+  }
+ ]
+}

@@ -1,0 +1,1916 @@
+<!DOCTYPE html>
+<html lang="zh" data-render="inline">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>Familiar Replay</title>
+<style>
+*{box-sizing:border-box}
+:root{--stage:#efece4;--stage-ink:#241b32;--tone:#513376;--card-h:min(calc(100dvh - 148px),88vw);--card-w:calc(var(--card-h)*.5625);--side:36%;--surface:#00000010;--f:"Helvetica Neue","PingFang SC","Microsoft YaHei",sans-serif}
+:root.dark{--stage:#0c0b11;--stage-ink:#f9f5ff;--surface:#ffffff12}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--stage);color:var(--stage-ink);font:500 14px/1.3 var(--f);-webkit-font-smoothing:antialiased}
+/* 浅色舞台：暖灰底 + 深字，亮/暗切换肉眼分明；底部动作栏同步换成浅底深字。 */
+html:not(.dark) #stage{background:radial-gradient(ellipse 57% 78% at 50% 47%,color-mix(in srgb,var(--tone) 18%,var(--stage)),transparent 92%),var(--stage)}
+html:not(.dark) #stage::before{background:#00000014}
+html:not(.dark) #actions button{background:#ffffffd9;color:#2b2038;box-shadow:inset 0 0 0 1px #00000016}
+html:not(.dark) #actions button:hover{background:#fff;color:#241b32}
+html:not(.dark) #actions button.primary{background:#241b32;color:#fdf9ff}
+html:not(.dark) #actions button.primary:hover{background:#3a2b4f}
+html:not(.dark) #actions button[data-reangle]{background:transparent;color:#5a3fa8}
+html:not(.dark) #empty-guide{color:#4a3b5c}html:not(.dark) #empty-guide h1{color:#241b32}
+html:not(.dark) #save-dialog{background:#fffdf8;color:#241b32}
+html:not(.dark) #save-dialog button{background:#241b321a;color:#241b32}
+button{appearance:none;background:none;font:inherit;color:inherit;cursor:pointer;border:0;padding:0;display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;touch-action:manipulation;transition:background .18s,transform .18s,color .18s}
+button:focus-visible,.slide:focus-visible{outline:2px solid #dcc7ff;outline-offset:3px}
+button:active{transform:scale(.95)}[hidden]{display:none!important}
+#stage{position:absolute;inset:0;display:grid;place-items:center;isolation:isolate;overflow:hidden;touch-action:pan-y;overscroll-behavior:contain;user-select:none;-webkit-user-select:none;background:radial-gradient(ellipse 57% 78% at 50% 47%,color-mix(in srgb,var(--tone) 46%,var(--stage)),transparent 90%),var(--stage)}
+#stage::before{content:"";position:absolute;width:67%;height:22%;bottom:-9%;border-radius:50%;background:#0008;filter:blur(45px);z-index:-1}
+#spill{display:none}
+#deck{width:var(--card-w);height:var(--card-h);position:relative}
+.slide{overflow:hidden;border-radius:clamp(13px,2.5vmin,26px);box-shadow:0 24px 45px #03010982,0 3px 6px #0005;isolation:isolate;background:#1a1133}
+.slide{position:absolute;inset:0;cursor:pointer;transition:transform .48s cubic-bezier(.2,.78,.24,1),filter .38s,opacity .35s;transform-origin:50% 59%;will-change:transform;backface-visibility:hidden}
+.slide>svg{width:100%;height:100%;display:block;pointer-events:none}
+.slide::after{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 1px #fff2,inset 0 1px 3px #fff2;pointer-events:none}
+.slide[data-pos="-2"]{transform:translate(-57%,2.4%) rotate(-14deg) scale(.78);filter:brightness(.45) saturate(.83);z-index:1}
+.slide[data-pos="2"]{transform:translate(57%,2.4%) rotate(14deg) scale(.78);filter:brightness(.45) saturate(.83);z-index:1}
+.slide[data-pos="-1"]{transform:translate(calc(-1 * var(--side)),.6%) rotate(-8deg) scale(.89);filter:brightness(.65);z-index:2}
+.slide[data-pos="1"]{transform:translate(var(--side),.6%) rotate(8deg) scale(.89);filter:brightness(.65);z-index:2}
+.slide[data-pos="0"]{transform:none;z-index:4;cursor:default}
+.slide:not(.active):hover{filter:brightness(.87)}
+.slide text,#actions,.toast{font-variant-numeric:tabular-nums}
+#bill-receipt{font-variant-numeric:tabular-nums}#day-latest{font-variant-numeric:tabular-nums}#mini-stats{font-variant-numeric:tabular-nums}#agent-ranking,#model-ranking{font-variant-numeric:tabular-nums}
+#actions{display:flex;align-items:center;gap:6px}
+#actions button:hover{background:#ffffff23;color:#fff}
+button svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+#actions{position:fixed;bottom:max(14px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);z-index:7;gap:8px}
+#actions button{font-size:13px;height:39px;min-width:40px;border-radius:25px;padding:0 16px;background:#ffffff10;color:#eee9f9;box-shadow:inset 0 0 0 1px #ffffff0b}
+#actions button.primary{background:#f0ebff;color:#261b3c;font-weight:650}#actions button.primary:hover{background:#fff}
+#actions button[data-reangle]{border-radius:9px;background:transparent;box-shadow:none;padding:0 8px;color:#d9c4ff}
+#actions small{font:550 11px var(--f);opacity:.72;margin-left:1px}
+#actions button[data-reangle]:hover{color:white}
+.toast{position:fixed;z-index:20;bottom:80px;left:50%;transform:translateX(-50%);background:#12101bf2;padding:11px 18px;border-radius:24px;max-width:90vw;text-align:center;color:white;font-size:13px;pointer-events:none}
+#save-dialog{position:fixed;background:#211f29;color:#fff;max-width:96vw;max-height:96dvh;border:none;padding:14px;border-radius:21px;box-shadow:0 30px 80px #000b}
+#save-dialog::backdrop{background:#090711cb;backdrop-filter:blur(8px)}#save-dialog img{max-width:87vw;max-height:75dvh;display:block;margin:auto;object-fit:contain;border-radius:9px}
+#save-dialog .save-row{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-top:12px;font-size:13px}
+#save-dialog button{background:#ffffff1f;padding:8px 12px;border-radius:18px}
+#empty-guide{max-width:500px;padding:40px;text-align:center;line-height:1.6;color:#d8cbe8}
+#empty-guide h1{font-size:clamp(26px,5vw,48px);line-height:1.15;letter-spacing:-.035em;color:white;text-wrap:balance}
+#empty-guide svg{width:72px;display:block;margin:0 auto 30px}
+#empty-guide .cutoff-note{margin:20px 0 0;font-size:13px;font-weight:600;letter-spacing:.02em;opacity:.82}
+@media(max-aspect-ratio:1/1),(max-width:930px){
+  :root{--card-h:min(calc(100dvh - 127px),calc(100vw * 16/9))}
+  #deck{transform:none}#actions{bottom:max(12px,env(safe-area-inset-bottom))}
+}
+@media(max-aspect-ratio:3/4),(max-width:600px){
+  #actions{width:100%;justify-content:center;gap:6px;padding:0 8px}
+  #actions button{padding:0 11px;height:40px;font-size:12px;gap:4px}#actions small{display:none}#actions button[data-reangle]{padding:0 6px}
+  #actions button svg{width:16px;height:16px}#actions button[data-reangle] svg{display:none}
+  .slide{border-radius:0;box-shadow:none}.slide:not(.active){opacity:0;pointer-events:none}.slide::after{display:none}
+  #spill{display:block;position:absolute;z-index:-1;width:108vw;height:112dvh;filter:blur(16px);opacity:.86}
+  body.empty #spill{display:none}
+  #stage{background:var(--tone)}#stage::before{display:none}
+  #actions button[data-reangle]{color:#fff}#actions button{background:#100f1c70;color:white}
+  body[data-card="4"] #actions button:not(.primary),body.pale #actions button:not(.primary){color:#241634;background:#28173b1a}
+}
+@media(max-height:510px) and (orientation:landscape){:root{--card-h:calc(100dvh - 52px)}#deck{transform:translateY(-17px)}#actions{bottom:5px}#actions button{height:30px;font-size:11px;padding:0 10px}}
+/* 浅色模式在窄屏（手机）里的同一套深字浅底：媒体查询里的 id 权重更高，这里必须用 id + 类压住。 */
+html:not(.dark) #actions button{background:#ffffffd9;color:#2b2038}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<main id="stage" tabindex="-1">
+  <svg id="spill" aria-hidden="true" viewBox="0 0 540 960" preserveAspectRatio="none"><use/></svg>
+  <div id="deck">
+    <section class="slide" id="p1" data-screen="1" aria-hidden="true">
+      <svg viewBox="0 0 540 960" width="1080" height="1920" role="img" aria-labelledby="bill-a11y-title bill-a11y-desc"><title id="bill-a11y-title">年度账单</title><desc id="bill-a11y-desc"></desc><g id="art1"></g><g id="bill-receipt"></g><g id="finish1"></g></svg>
+    </section>
+    <section class="slide" id="p2" data-screen="2" aria-hidden="true">
+      <svg viewBox="0 0 540 960" width="1080" height="1920" role="img"><g id="art2"></g><g id="agent-ranking"></g><g id="model-ranking"></g><g id="finish2"></g></svg>
+    </section>
+    <section class="slide" id="p3" data-screen="3" aria-hidden="true">
+      <svg viewBox="0 0 540 960" width="1080" height="1920" role="img"><g id="art3"></g><g id="day-latest"></g><g id="heatmap"></g><g id="day-busiest"></g><g id="finish3"></g></svg>
+    </section>
+    <section class="slide" id="p4" data-screen="4" aria-hidden="true">
+      <svg viewBox="0 0 540 960" width="1080" height="1920" role="img"><g id="art4"></g><g id="labels"></g><g id="themes"></g><g id="prompts"></g><g id="finish4"></g></svg>
+    </section>
+    <section class="slide" id="p5" data-screen="5" aria-hidden="true">
+      <svg viewBox="0 0 540 960" width="1080" height="1920" role="img"><g id="art5"></g><g id="angle"></g><g id="golden-quote"></g><g id="insights"></g><g id="mini-stats"></g><g id="finish5"></g></svg>
+    </section>
+  </div>
+  <div id="empty-guide" hidden></div>
+</main>
+<div id="actions">
+  <button data-share="9:16" class="primary"><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg><span></span><small>9:16</small></button>
+  <button data-reangle hidden><svg viewBox="0 0 24 24"><path d="M20 10a8 8 0 0 0-14-4L3 9m0-6v6h6m-5 5a8 8 0 0 0 14 4l3-3m0 6v-6h-6"/></svg><span></span></button>
+</div>
+<div class="toast" id="toast" role="status" hidden></div>
+<dialog id="save-dialog"><img id="save-image" alt="PNG"><div class="save-row"><span id="save-tip"></span><button id="close-save"></button></div></dialog>
+<script id="pam-wrapped-data" type="application/json">__PAM_WRAPPED_DATA__</script>
+<script id="pam-wrapped-copy">window.PAM_WRAPPED_COPY = __PAM_WRAPPED_COPY__;</script>
+<script id="pam-wrapped-render" data-sidecar="__PAM_WRAPPED_SIDECAR__">
+/*@pam-render:src-begin*/
+/* 5 屏渲染 + 交互。所有数字只来自注入 JSON，这里不写死任何业务数值。
+   这份源码是**唯一源**：落盘时 render.py 从下面两个标记之间原样切出一份 `<hash>.render.js`，
+   内联的这份和拆出去的那份逐字节相同，谁执行由脚本尾部的引导决定。 */
+(function () {
+  "use strict";
+
+  // 整段渲染收进 `paint()`：内联的这份在被外置脚本顶替时**不会被执行**（只被语法预解析），
+  // 所以「单文件自包含」和「外置脚本可缓存」是同一份代码的两种执行方式，不是两套逻辑。
+  function paint() {
+
+  var boot = {};
+  try {
+    var node = document.getElementById("pam-wrapped-data");
+    boot = JSON.parse((node && node.textContent) || "{}") || {};
+  } catch (err) {
+    boot = {};
+  }
+
+  var LANG = boot.lang === "en" ? "en" : "zh";
+  var CEN = boot.census || {};
+  var NARR = boot.narrative || {};
+  var SEM = boot.semantics || {};
+  var THM = boot.themes || {};
+  var ANG = boot.angles || {};
+  var STATE = { i: 1, theme: boot.theme || 'auto' };
+  // 可见文案统一由 localization.py 注入；这里只消费目标语言的一份词表，不保留双语文案。
+  var T = window.PAM_WRAPPED_COPY || {};
+
+  /* ------------------------------------------------------------ 取值与格式化 */
+  function get(obj, path, fallback) {
+    var cur = obj;
+    var parts = String(path).split(".");
+    for (var i = 0; i < parts.length; i++) {
+      if (cur == null || typeof cur !== "object") { return fallback; }
+      cur = cur[parts[i]];
+    }
+    return cur == null ? fallback : cur;
+  }
+  function num(v) { var n = Number(v); return isFinite(n) ? n : 0; }
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+  function trimZero(s) { return s.replace(/\.0+$/, "").replace(/(\.\d)0+$/, "$1"); }
+  function tok(v) {
+    var n = num(v);
+    if (n <= 0) { return "0"; }
+    var units = [[1e12, "T"], [1e9, "B"], [1e6, "M"], [1e3, "K"]];
+    for (var i = 0; i < units.length; i++) {
+      if (n >= units[i][0]) {
+        var x = n / units[i][0];
+        return trimZero(x.toFixed(2)) + units[i][1];
+      }
+    }
+    return trimZero(n.toFixed(0));
+  }
+  function cash(v) {
+    var n = num(v);
+    var d = n >= 1000 ? 0 : 2;
+    return "$" + trimZero(n.toFixed(d)).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  }
+  function int(v) { return Math.round(num(v)).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ","); }
+  function pct(v, d) {
+    var n = num(v);
+    if (n <= 0) { return ""; }
+    var digits = d == null ? 1 : d;
+    var text = (n * 100).toFixed(digits);
+    if (Math.abs(n * 100) < 0.05 && digits < 2) { text = (n * 100).toFixed(2); }
+    return trimZero(text) + "%";
+  }
+  function text(v) {
+    var s = String(v == null ? "" : v).replace(/\s+/g, " ").trim();
+    return s;
+  }
+  // 用户原话 / 真实引用上屏前只做合理空白归一：按字面保留所有字符。
+  // `__init__`、`2*3*4`、项目名和代码都是内容，不能当 Markdown 标记剥掉。
+  // p3 原话、p4 气泡、p5 金句三个出口都走这一个函数。
+  function plainQuote(v) {
+    return String(v == null ? "" : v)
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+  // 只有模型新写的正文才允许脱去真正的强调标记，而且必须避开代码、标识符与算式。
+  function plainCopy(v) {
+    const codes = [];
+    let s = String(v == null ? "" : v).replace(/`[^`\n]*`/g, m => {
+      codes.push(m);
+      return "\u0002" + (codes.length - 1) + "\u0003";
+    });
+    s = s
+      .replace(/(?<![A-Za-z0-9*])\*\*\*(?!\s)([^*\n]*?\S)\*\*\*(?![A-Za-z0-9*])/g, "$1")
+      .replace(/(?<![A-Za-z0-9*])\*\*(?!\s)([^*\n]*?\S)\*\*(?![A-Za-z0-9*])/g, "$1")
+      .replace(/(^|[^A-Za-z0-9_])__(?!\s)([^_\n]*?(?:\s|[\u3400-\u9fff])[^_\n]*?\S)__(?![A-Za-z0-9_])/g, "$1$2")
+      .replace(/(^|[^A-Za-z0-9*])\*(?!\s)([^*\n]*?(?:\s|[\u3400-\u9fff])[^*\n]*?\S)\*(?![A-Za-z0-9*])/g, "$1$2");
+    for (let i = 0; i < codes.length; i++) s = s.replace("\u0002" + i + "\u0003", codes[i]);
+    return s.replace(/\s+/g, " ").trim();
+  }
+  function nar(path) { return text(get(NARR, path, "")); }
+  function el(id) { return document.getElementById(id); }
+  function fmt(template, values) {
+    return String(template == null ? "" : template).replace(/\{(\w+)\}/g, function (_, key) {
+      return values && values[key] != null ? String(values[key]) : "";
+    });
+  }
+  // `generated_at` 是扫描开始所在的本地时间（带偏移的 ISO 串）：直接取它的本地墙钟展示，
+  // 不按浏览器时区重算。旧数据缺时间时 Python 层保留空串，这里只显示未知文案，不造当前时间。
+  function cutoffLabel() {
+    var raw = text(get(CEN, 'generated_at', ''));
+    var match = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}(?::\d{2})?)/.exec(raw);
+    if (!match) return text(T.cutoffUnknown);
+    return fmt(T.cutoffLabel, {time: match[1] + ' ' + match[2]});
+  }
+  function html(id, value) { var e = el(id); if (e) { e.innerHTML = value; } return e; }
+  const YEAR = String(CEN.year || "");
+  const YY = YEAR.slice(-2);
+  const SANS = "'Helvetica Neue',Arial,'PingFang SC','Microsoft YaHei',sans-serif";
+  const MONO = "'SF Mono',Menlo,Consolas,monospace";
+  const SERIF = "Georgia,'Songti SC',serif";
+  const dark = () => document.documentElement.classList.contains('dark');
+  // The displayed vector artwork doubles as the print master for the PNG.
+  const measure = document.createElement('canvas').getContext('2d');
+  // 测量缓存：canvas 的 `font` 是**上下文状态**，切走再切回来不会让已经量过的结果变味，
+  // 所以键里必须带全字体签名（weight / size / family），否则「同字号不同字重」会串味；
+  // tracking 不进字体，但它加在返回值上，同样进键。
+  // 失效只有一处：字体迟到（`document.fonts` 的 loadingdone）——同一串在新字体下的宽度会变，
+  // 那时整表清空、并把 `measureFont` 复位成空串，逼下一次调用重新 `measure.font = …`。
+  const widthCache = new Map();
+  let measureFont = '';
+  try {
+    document.fonts.addEventListener('loadingdone', () => { widthCache.clear(); measureFont = ''; });
+  } catch (err) { /* 老 WebView 没有 FontFaceSet：没有迟到字体，也就不需要失效 */ }
+  // 命中判定用 `Map.has`（不用「不等于某空值」的写法）：产物 HTML 有静态检查
+  // （test_no_dirty_numbers）不许出现那几个空值字面量，用来抓 JS 拼串漏值。
+  function widthOf(value, size, weight, family, tracking = 0) {
+    const word = String(value);
+    const key = size + '\u0000' + weight + '\u0000' + tracking + '\u0000' + family + '\u0000' + word;
+    if (widthCache.has(key)) return widthCache.get(key);
+    const font = `${weight} ${size}px ${family}`;
+    if (measureFont !== font) { measure.font = font; measureFont = font; }
+    const width = measure.measureText(word).width + Math.max(0, Array.from(word).length - 1) * tracking;
+    widthCache.set(key, width);
+    return width;
+  }
+  function txt(value, x, y, size, fill, weight = 500, anchor = 'start', family = SANS, tracking = 0, maxWidth = 0) {
+    const word = String(value == null ? '' : value);
+    if (!word) return '';
+    if (maxWidth > 0) {
+      const scale = Math.min(1, maxWidth / Math.max(1, widthOf(word, size, weight, family, tracking)));
+      size *= scale;
+      tracking *= scale;
+    }
+    return `<text x="${x}" y="${y}" font-family="${esc(family)}" font-size="${size}" font-weight="${weight}" text-anchor="${anchor}" letter-spacing="${tracking}" fill="${fill}">${esc(word)}</text>`;
+  }
+  // 分行只插入换行，不消费、不改写、不静默丢弃原字符。数字千分位由 breakUnits 整词处理（旧实现用 \u0001 占位）。旧实现用“非标点 + 一个可选标点”
+  // 切句，且按 UTF-16 slice(0,-1) 截断，`!!flag` / `a ?? b` 会少一个标点；下面统一按
+  // 字素遍历，并在文字超宽时逐字素拆英文长词，任何返回值的 join('') 都与输入逐字一致。
+  let graphemeSegmenter = null;
+  try {
+    if (typeof Intl === 'object' && Intl && typeof Intl.Segmenter === 'function') {
+      graphemeSegmenter = new Intl.Segmenter('zh', { granularity: 'grapheme' });
+    }
+  } catch (err) { graphemeSegmenter = null; }
+  function graphemes(value) {
+    const s = String(value == null ? '' : value);
+    if (!s) return [];
+    if (graphemeSegmenter) return Array.from(graphemeSegmenter.segment(s), part => part.segment);
+    return Array.from(s);
+  }
+  function breakUnits(value) {
+    const gs = graphemes(value), units = [];
+    let word = '';
+    const isWordChar = g => /^[A-Za-z0-9$_]$/.test(g);
+    const isJoin = g => /^[.,'’\-:]$/.test(g);
+    for (let i = 0; i < gs.length; i++) {
+      const g = gs[i];
+      if (isWordChar(g)) { word += g; continue; }
+      if (word && isJoin(g) && i + 1 < gs.length && isWordChar(gs[i + 1])) { word += g; continue; }
+      if (word) { units.push(word); word = ''; }
+      if (/\s/.test(g)) {
+        if (units.length && /^\s+$/.test(units[units.length - 1])) units[units.length - 1] += g;
+        else units.push(g);
+      } else {
+        units.push(g);
+      }
+    }
+    if (word) units.push(word);
+    return units;
+  }
+  function wrapExact(value, width, size, weight = 500, family = SANS, tracking = 0) {
+    const raw = String(value == null ? '' : value);
+    if (!raw) return [];
+    const units = [];
+    for (const unit of breakUnits(raw)) {
+      if (graphemes(unit).length > 1 && widthOf(unit, size, weight, family, tracking) > width) {
+        units.push(...graphemes(unit));
+      } else {
+        units.push(unit);
+      }
+    }
+    const out = [];
+    let line = '';
+    for (const unit of units) {
+      if (line && widthOf(line + unit, size, weight, family, tracking) > width) {
+        out.push(line);
+        line = unit;
+      } else {
+        line += unit;
+      }
+    }
+    if (line || !out.length) out.push(line);
+    return out;
+  }
+  function lines(value, width, size, weight = 500, maxLines = 3, family = SANS) {
+    const wrapped = wrapExact(text(value), width, size, weight, family);
+    if (!Number.isFinite(maxLines) || wrapped.length <= maxLines) return wrapped;
+    const kept = wrapped.slice(0, Math.max(0, maxLines - 1));
+    const rest = wrapped.slice(Math.max(0, maxLines - 1)).join('');
+    const chars = graphemes(rest);
+    let prefix = '';
+    for (let n = chars.length; n >= 0; n--) {
+      const candidate = chars.slice(0, n).join('');
+      if (widthOf(candidate + '…', size, weight, family) <= width || n === 0) {
+        prefix = candidate;
+        break;
+      }
+    }
+    return kept.concat(prefix + '…');
+  }
+  function barcode(x, y, w, h, ink) {
+    const bits = Array.from(YEAR + '-' + num(get(CEN, 'sessions.total', 0)) + '-' + num(get(CEN, 'tokens.total', 0)))
+      .map(v => (v.charCodeAt(0) * 37 + 119).toString(2)).join('01');
+    let path = '';
+    for (let n = 0; n < bits.length; n++) if (bits[n] === '1') path += `M${n} 0h1v1h-1Z`;
+    return `<path fill="${ink}" shape-rendering="crispEdges" transform="translate(${x} ${y}) scale(${w / bits.length} ${h})" d="${path}"/>`;
+  }
+  const angles = ['diagnosis', 'roast', 'hype', 'magazine'];
+// ===== C08 · card5-poster =====
+// Offline fallback for the "another angle" control, then the card-5 poster painter.
+// Order matters for the Lead assembly: localAngle first, paint5 last.
+// The skin slug only drives colours and layout; the offline fallback never prints it.
+
+function localAngle(id) {
+  const slug = text(id);
+  const kind = slug === 'diagnosis' || slug === 'roast' || slug === 'hype' ? slug : 'magazine';
+  const activity = CEN.activity || {}, cost = CEN.cost || {};
+  const late = text(get(activity, 'latest_night.local_time', ''));
+  const days = num(activity.days_active), streak = num(activity.streak_days);
+  const nightShare = num(activity.night_share);
+  const top = text(get(CEN, 'agents.0.name', ''));
+  const BV = NARR.billing && typeof NARR.billing === 'object' ? NARR.billing : null;
+  const billOk = !BV || (BV.total && BV.total.available === true);
+  const amount = BV ? (billOk ? num(BV.total.value) : 0) : num(get(CEN, 'tokens.total', 0));
+  const projects = num(get(CEN, 'projects.count', 0));
+  const hit = BV ? (BV.ratios ? num(BV.ratios.cache_hit_ratio) : 0) : num(get(CEN, 'tokens.cache_hit_ratio', 0));
+  const feature = text(get(THM, 'themes.0.title', ''));
+
+  const A = T.localAngle || {};
+  if (kind === 'diagnosis') {
+    const c = A.diagnosis || {};
+    // 作息 / 节奏 / 依赖度：只描述节律，任何一条都不带标题式判断。
+    const notes = [];
+    notes.push(late ? fmt(c.lateNote, {late: late}) : text(c.nightNote));
+    notes.push(streak ? fmt(c.streakNote, {streak: int(streak)}) : text(c.steadyNote));
+    notes.push(amount ? fmt(c.tokensNote, {tokens: tok(amount)}) : text(c.tokensPlain));
+    return {
+      verdict_title: text(c.title),
+      golden_quote: late ? fmt(c.quoteLate, {late: late}) : text(c.quotePlain),
+      insights: notes
+    };
+  }
+
+  if (kind === 'roast') {
+    const c = A.roast || {};
+    // 自嘲式调侃，不刻薄：不评价人，只复盘动作。
+    const notes = [];
+    notes.push(text(c.quoteOne));
+    notes.push(hit ? fmt(c.hitNote, {hit: pct(hit)}) : text(c.noHitNote));
+    notes.push(projects ? fmt(c.projectsNote, {projects: int(projects)}) : text(c.noProjectsNote));
+    return {
+      verdict_title: text(c.title),
+      golden_quote: text(c.golden),
+      insights: notes
+    };
+  }
+
+  if (kind === 'hype') {
+    const c = A.hype || {};
+    // 夸张赞美，但每个数字都真的来自 CEN；没有数字就换一句不带数字的。
+    const notes = [];
+    notes.push(amount ? fmt(c.tokensNote, {tokens: tok(amount)}) : text(c.tokensPlain));
+    notes.push(hit ? fmt(c.hitNote, {hit: pct(hit)}) : text(c.noHitNote));
+    notes.push(streak ? fmt(c.streakNote, {streak: int(streak)}) : text(c.noStreakNote));
+    return {
+      verdict_title: text(c.title),
+      golden_quote: amount ? fmt(c.goldenTokens, {tokens: tok(amount)}) : text(c.goldenPlain),
+      insights: notes
+    };
+  }
+
+  // magazine：人物白描，只写看到的，不写评价。
+  const c = A.magazine || {};
+  const notes = [];
+  notes.push(top ? fmt(c.topTool, {top: top}) : text(c.noTopTool));
+  notes.push(feature ? fmt(c.feature, {feature: feature}) : text(c.noFeature));
+  notes.push(days ? fmt(nightShare > 0 ? c.daysNight : c.days,
+    {days: int(days), night: pct(nightShare, 0)}) : text(c.noDays));
+  return {
+    verdict_title: text(c.title),
+    golden_quote: days ? fmt(c.goldenDays, {days: int(days)}) : text(c.goldenPlain),
+    insights: notes
+  };
+}
+  function currentAngle() {
+    const supplied = Object.assign({}, ANG, NARR.p5 || {});
+    const id = STATE.angle || supplied.angle || 'magazine';
+    const variant = get(ANG, 'variants.' + id, null) || (id !== (supplied.angle || 'magazine') ? localAngle(id) : {});
+    return Object.assign({}, supplied, variant, {angle:id});
+  }
+  function imprint(n) {
+    const ink = n === 4 || (n === 5 && currentAngle().angle === 'diagnosis') ? '#241b29' : '#fffaf5';
+    const noise = `<defs><filter id="film${n}" x="0%" y="0%" width="100%" height="100%" color-interpolation-filters="sRGB"><feTurbulence type="fractalNoise" baseFrequency=".73" numOctaves="3" stitchTiles="stitch" seed="9"/><feColorMatrix type="saturate" values="0"/></filter></defs>
+      <rect width="540" height="960" filter="url(#film${n})" opacity=".095" pointer-events="none"/>`;
+    // 品牌标统一为 Familiar 同心圆（与卡 2 徽章 / 空态同一套几何）。
+    const stamp = `<g fill="none" stroke="${ink}" stroke-width="2.7"><circle cx="45.5" cy="44" r="15.2"/><circle cx="45.5" cy="44" r="8.4"/></g><circle cx="45.5" cy="44" r="3" fill="${ink}"/>` +
+      txt('FAMILIAR', 71, 51, 20, ink, 850, 'start', SANS, -.6) + txt(T.yearInReview, 510, 50, 14, ink, 650, 'end', MONO, 1.5) +
+      `<path d="M30 923h18m-9-9v18M492 923h18m-9-9v18" fill="none" stroke="${ink}" stroke-width="1.5"/>` +
+      // 每屏 SVG 都带同一句扫描起点说明：页面浏览、分享页和“保存竖屏海报”的 PNG 导出都不会丢掉它。
+      txt(cutoffLabel(), 270, 906, 14, ink, 700, 'middle', SANS, .12, 476) +
+      txt(`FAMILIAR  /  ${YEAR}`, 64, 929, 14, ink, 700, 'start', MONO, 1.15) +
+      txt(`0${n} — 05`, 476, 929, 15, ink, 600, 'end', MONO, 1.2);
+    html('finish' + n, noise + stamp);
+  }
+  // ---------- v5 · 图标系统（图形库在 Python：`brand_marks.py`；模板只按 brand_id 查注入表） ----------
+  // 匹配顺序固定三步，顺序不许换（查表只有一个入口 `brandResolve`）：
+  //   1) **精确 brand_id 查注入表**：`CEN.brands[kind][brand_id]`，键是数据层原样值（`claude_code` / `anthropic`）。
+  //      新产物 100% 走这一步——渲染层已经把本次盘面出现过的每个 brand_id 都注了进来，一行不少。
+  //   2) **旧正则（只为老产物兼容）**：`LEGACY_AGENT_ROUTES` / `LEGACY_MODEL_ROUTES` 只把「名字」折成 brand_id
+  //      再回表查，**绝不直接出图**。新产物 100% 走精确查表，永远用不到这两张表；它们存在的唯一理由是
+  //      v5 之前生成的 payload 没有 `brands` 键、行上也没有 brand_id，只剩名字可用。
+  //   3) **`unknown` 中性标**：数据层认不出的行（brand_id 回落成了行 id）画这枚中性圆环，不冒充任何品牌。
+  //   4) 三步全落空才轮到字母兜底（中性底板 + 首字母）；面板路径上它不可达，见 `iconOf()` 上的注释。
+  // 写死在模板里的品牌图形表已经删干净：模板不持有任何品牌图形，图形资产只存在 Python 库里。
+  var BRAND_TABLE = (CEN && CEN.brands && typeof CEN.brands === 'object') ? CEN.brands : {};
+  var BRAND_NEUTRAL = '#5B5B6B';
+
+  // 旧正则 → brand_id：**只为老产物兼容，新产物 100% 走精确查表**。新产物面板上每一行的 brand_id 都在
+  // 注入表里，第一步就命中，这两张表永远轮不到；留着只是给 v5 之前的 payload（有行没 brand_id、只剩名字）一条退路。
+  // 折叠目标与 pricing.py 的闭集一致：agent 侧 claude_code / gemini_cli，模型侧 anthropic / google，两侧永不互串。
+  var LEGACY_AGENT_ROUTES = [
+    [/\bwork[ _-]?buddy\b/i, 'workbuddy'],
+    [/\bgrok[ _-]?bot\b/i, 'grok_bot'],
+    [/\b(?:ompi?|oh[ _-]?my[ _-]?pi)\b/i, 'omp'],
+    [/\bz[ _-]?code\b/i, 'zcode'],
+    [/\bcraft(?:[ _-]?agents)?\b/i, 'craft_agents'],
+    [/\bkilo(?:[ _-]?code)?\b/i, 'kilo'],
+    [/\bmimo(?:[ _-]?code)?\b/i, 'mimo_code'],
+    [/familiar/i, 'familiar'],
+    [/muse/i, 'muse'],
+    [/anti[ _-]?gravity/i, 'antigravity'],
+    [/deep[ _-]?seek[ _-]?harness|deep[ _-]?shell|\bdsh\b/i, 'dsh'],
+    [/claude[ _-]?code|claude|anthropic|sonnet|opus|haiku/i, 'claude_code'],
+    [/codex|chatgpt|\bgpt(?:\b|[-_0-9])|openai|\bo[134](?:\b|[-_])/i, 'codex'],
+    [/cursor/i, 'cursor'],
+    [/windsurf|codeium/i, 'windsurf'],
+    [/kiro/i, 'kiro'],
+    [/open[ _-]?code/i, 'opencode'],
+    [/(?:^|[\s/:._-])pi(?:$|[\s/:._-])/i, 'pi'],
+    [/devin|swe[ _-]?agent/i, 'devin'],
+    [/qoder/i, 'qoder'],
+    [/grok|\bxai\b/i, 'grok'],
+    [/gemini|google[ _-]?(?:ai|antigravity)|bard/i, 'gemini_cli'],
+    [/kimi|moonshot/i, 'kimi'],
+    [/cline/i, 'cline'],
+    [/copilot|github[ _-]?copilot/i, 'copilot'],
+    [/codebuddy/i, 'codebuddy'],
+    [/hermes/i, 'hermes'],
+    [/openclaw/i, 'openclaw'],
+    [/droid|factory[ _-]?ai/i, 'droid']
+  ];
+
+  // 模型家族路由 → 模型侧 brand_id（顺序：最具体的在前；同属「只为老产物兼容」，新产物不走这里）。
+  var LEGACY_MODEL_ROUTES = [
+    [/claude|anthropic|sonnet|opus|haiku/i, 'anthropic'],
+    [/deep[ _-]?seek/i, 'deepseek'],
+    [/gemini|google|bard|palm/i, 'google'],
+    [/grok|\bxai\b/i, 'xai'],
+    [/kimi|moonshot/i, 'moonshot'],
+    [/qwen|tongyi|通义|千问/i, 'alibaba'],
+    [/llama|\bmeta\b|meta[ _-]?llama/i, 'meta'],
+    [/mistral|mixtral|codestral|devstral|magistral/i, 'mistral'],
+    [/glm|chatglm|zhipu|智谱|清言/i, 'zhipu'],
+    [/minimax|abab|hailuo|海螺/i, 'minimax'],
+    [/doubao|seed[ _-]|bytedance|豆包/i, 'bytedance'],
+    [/cohere|command[ _-]?r/i, 'cohere'],
+    [/nova|amazon|bedrock/i, 'amazon'],
+    [/\bgpt(?:\b|[-_0-9])|openai|chatgpt|\bo[134](?:\b|[-_])|davinci|codex/i, 'openai']
+  ];
+
+  // 正则用的探针串：所有可能带着名字的字段拼起来。
+  function c03Probe(item) {
+    if (item === null || typeof item !== 'object') { return text(item); }
+    const rows = [item.brand_id, item.id, item.name, item.model, item.family, item.label];
+    const seen = [];
+    for (let i = 0; i < rows.length; i += 1) {
+      const v = text(rows[i]);
+      if (v && seen.indexOf(v) < 0) { seen.push(v); }
+    }
+    return seen.join(' / ');
+  }
+
+  function brandSide(kind) {
+    const t = BRAND_TABLE[kind];
+    return t && typeof t === 'object' ? t : {};
+  }
+
+  // 第 1 步：精确查注入表。只认 `brand_id` 原样值——对象取 `item.brand_id`，字符串就是它自己。
+  // 这里**不做**归一化、不做名字模糊匹配：名字归第 2 步的旧正则管，精确查表的面不许被撑大。
+  function brandExact(table, item) {
+    const raw = item !== null && typeof item === 'object' ? item.brand_id : item;
+    const key = text(raw);
+    return key && table[key] ? key : '';
+  }
+
+  function c03Route(routes, probe) {
+    const k = text(probe);
+    if (!k) { return ''; }
+    for (let i = 0; i < routes.length; i += 1) {
+      if (routes[i][0].test(k)) { return routes[i][1]; }
+    }
+    return '';
+  }
+
+  // 三步查表（+ 字母兜底）：精确 brand_id → 旧正则（老产物）→ `unknown` 中性标 → 空。
+  // 分侧靠 `brandSide(kind)` 一处收口：Agent 列只读 `brands.agent`，模型列只读 `brands.model`，两侧永不互串。
+  function brandResolve(kind, item) {
+    const table = brandSide(kind);
+    let key = brandExact(table, item);
+    let hit = key ? table[key] : null;
+    if (!hit || !hit.art) {
+      const routed = c03Route(kind === 'model' ? LEGACY_MODEL_ROUTES : LEGACY_AGENT_ROUTES, c03Probe(item));
+      hit = routed && table[routed] ? table[routed] : null;
+      key = hit ? routed : '';
+    }
+    if ((!hit || !hit.art) && table.unknown && table.unknown.art) {
+      hit = table.unknown;
+      key = 'unknown';
+    }
+    if (!hit || !hit.art) { return { key: '', c: '', art: '', light: false }; }
+    return { key: key, c: text(hit.color) || BRAND_NEUTRAL, art: hit.art, light: hit.light === true };
+  }
+
+  // 字母兜底：名字的首字母 / 首字，取不到就用「+」。
+  function c03Letter(item) {
+    const raw = item !== null && typeof item === 'object'
+      ? text(item.name || item.id || item.brand_id || item.model || item.label)
+      : text(item);
+    const chars = Array.from(raw.replace(/[^0-9a-zA-Z\u4e00-\u9fff]/g, ''));
+    const head = chars.length ? chars[0] : '+';
+    return head.toUpperCase();
+  }
+
+  function c03LetterArt(item) {
+    return `<text x="50" y="69" text-anchor="middle" fill="#FFFFFF" font-family="${esc(SANS)}" font-size="56" font-weight="900">${esc(c03Letter(item))}</text>`;
+  }
+
+  // 底板（方块给 Agent / 圆形给模型）+ 库里的图形。
+  //
+  // 「字母兜底」这条路径在面板上 **0 命中**，原因是渲染层的注入契约而不是运气：
+  // `render._brand_marks_of()` 把本次盘面出现过的每个 brand_id 都注进来，闭集认不出的行额外补一枚
+  // `unknown`——所以 `hit.art` 在 Agent 列 / 模型列上恒为真，`c03LetterArt` 的短路分支永远走不到。
+  // 唯一会走到它的是「手工塞进 HTML 的、既没有 brands、名字也认不出」的 payload（不是本产物形态）。
+  function iconOf(kind, item, x, y, size, round) {
+    const hit = brandResolve(kind, item);
+    const c = hit.art ? hit.c : BRAND_NEUTRAL;
+    const art = hit.art || c03LetterArt(item); // LETTER_FALLBACK（全模板唯一调用点，受 hit.art 短路保护）
+    return `<g aria-hidden="true" transform="translate(${num(x)} ${num(y)}) scale(${num(size)/100})"><rect width="100" height="100" rx="${round ? 50 : 23}" fill="${c}"/>${art}</g>`;
+  }
+
+  // 两个入口，严格分侧，不许互相转调：Agent 列只查 `brands.agent`，模型列只查 `brands.model`。
+  function agentIcon(item, x, y, size, round) { return iconOf('agent', item, x, y, size, round); }
+  function modelIcon(item, x, y, size, round) { return iconOf('model', item, x, y, size, round); }
+  // Artwork 1
+function paint1() {
+  const t = CEN.tokens || {}, bill = CEN.cost || {}, total = num(t.total);
+  const BV = NARR.billing && typeof NARR.billing === 'object' ? NARR.billing : null;
+  const BVrows = BV && Array.isArray(BV.rows) ? BV.rows : [];
+  const BVtotal = BV && BV.total && typeof BV.total === 'object' ? BV.total : null;
+  const BVcost = BV && BV.cost && typeof BV.cost === 'object' ? BV.cost : null;
+  const BVratios = BV && BV.ratios && typeof BV.ratios === 'object' ? BV.ratios : null;
+  const BVdisplay = BV && BV.ratio_display && typeof BV.ratio_display === 'object' ? BV.ratio_display : null;
+  function billTokens(row) {
+    if (!row) return '—';
+    if (row.compact) return row.compact;
+    if (row.available === true && row.value != null) return tok(row.value);
+    return row.id === 'total' && row.known_sum != null && row.display && row.display !== '—'
+      ? tok(row.known_sum) : '—';
+  }
+  const billTotalText = BV ? billTokens(BVtotal) : (t.total != null ? tok(total) : '—');
+  const agents = (CEN.agents || []).filter(a => num(a.tokens) > 0 || num(a.sessions) > 0).length;
+  const read = BV ? (BVratios ? num(BVratios.input_ratio) : 0) : num(t.input_ratio);
+  const write = BV ? (BVratios ? num(BVratios.output_ratio) : 0) : num(t.output_ratio);
+  const hit = BV ? (BVratios ? num(BVratios.cache_hit_ratio) : 0) : num(t.cache_hit_ratio), ink = '#241c31', chalk = '#fffaf3';
+  const readText = BV && BVdisplay && text(BVdisplay.input_ratio) ? text(BVdisplay.input_ratio)
+    : (read > 0 ? pct(read) : '');
+  const writeText = BV && BVdisplay && text(BVdisplay.output_ratio) ? text(BVdisplay.output_ratio)
+    : (write > 0 ? pct(write) : '');
+  const hitText = BV && BVdisplay && text(BVdisplay.cache_hit_ratio) ? text(BVdisplay.cache_hit_ratio)
+    : (hit > 0 ? pct(hit) : '');
+  const a11yTitle = el('bill-a11y-title'), a11yDesc = el('bill-a11y-desc');
+  if (a11yTitle) a11yTitle.textContent = BV ? text(BV.accessible_title) || T.p1receipt : T.p1receipt;
+  if (a11yDesc) a11yDesc.textContent = BV ? text(BV.accessible) : '';
+  const core = dark() ? '#130c24' : '#241539';
+  /* ---------------- 舞台：紫色叠卡 + 票据底（沿用 v4 版式，不改风格） ---------------- */
+  let page = `<defs>
+      <radialGradient id="ledgerHalo" cx="20%" cy="48%" r="68%"><stop stop-color="#c96eff"/><stop offset=".38" stop-color="#692ac6"/><stop offset=".8" stop-color="${core}"/><stop offset="1" stop-color="#100d19"/></radialGradient>
+      <radialGradient id="ember"><stop stop-color="#fff9bf"/><stop offset=".15" stop-color="#ff9a4d"/><stop offset=".49" stop-color="#ff4a35" stop-opacity=".8"/><stop offset="1" stop-color="#fa4b39" stop-opacity="0"/></radialGradient>
+      <linearGradient id="thread" x1="0" x2="1" y1="0" y2=".1"><stop stop-color="#efa4ff"/><stop offset=".4" stop-color="#ffdbde"/><stop offset="1" stop-color="#ff8e54"/></linearGradient>
+      <linearGradient id="ledgerPaper" x1="0" x2=".9" y1="0" y2="1"><stop stop-color="#fffbee"/><stop offset=".55" stop-color="#f7f1df"/><stop offset="1" stop-color="#fff8e9"/></linearGradient>
+      <filter id="ledgerShadow" x="-25%" width="150%" y="-20%" height="150%"><feGaussianBlur stdDeviation="11"/></filter>
+    </defs><rect width="540" height="960" fill="url(#ledgerHalo)"/>
+    <ellipse cx="540" cy="378" rx="248" ry="205" fill="url(#ember)"/><ellipse cx="-42" cy="783" rx="166" ry="300" fill="url(#ember)" opacity=".64"/>
+    <g opacity=".073" transform="rotate(-13 382 130)">${txt('’' + YY, 558, 220, 318, chalk, 900, 'end', SANS, -28)}</g>`;
+  for (let i=0;i<38;i++) {
+    page += `<path d="M-110 ${496 + i * 3.5} C 42 ${274-i*1.1} 307 ${686+i*3.6} 639 ${89+i*4.3}" fill="none" stroke="url(#thread)" opacity="${.13 + .5*Math.pow(1-i/38,4)}" stroke-width="${i===0?2.6:.92}"/>`;
+  }
+  const sparkle = (x,y,r) => `<path transform="translate(${x} ${y}) scale(${r/10})" fill="#fff0ca" d="M0-14Q1-1 11 0Q1 1 0 14Q-1 1-11 0Q-1-1 0-14"/>`;
+  page += sparkle(464,104,11) + sparkle(489,93,4) + sparkle(19,411,8);
+  const opener = agents ? fmt(T.openerAgents, {count: int(agents)}) : T.openerPlain;
+  page += txt(opener, 31, 133, 28, chalk, 650, 'start', SANS, -.5, 411);
+  page += `<g transform="rotate(-2.8 270 217)">${txt(billTotalText, 26, 265, 144, '#fffcf0', 950, 'start', SANS, -4.2, 482)}</g>`;
+  page += txt('T O K E N S', 36, 308, 20, '#f4e9ff', 780, 'start', MONO, 1.3);
+  if (hitText) page += txt(T.cacheHitPrefix + hitText, 506, 308, 19, '#fff9fa', 620, 'end', SANS, -.2, 250);
+  const outW = write ? Math.max(6, Math.min(472, 472 * write)) : 0;
+  if (read || write) {
+    page += `<rect x="34" y="340" width="472" height="20" fill="#e3cbff"/>`;
+    if (write) page += `<rect x="${506-outW}" y="338" width="${outW}" height="24" fill="#e8ff64"/><path d="M${506-outW/2} 363v10h-12" stroke="#f2ff94" stroke-width="1.8" fill="none"/>`;
+  }
+  if (readText) page += txt(readText+'  '+T.contextRead,34,394,22,chalk,750,'start',SANS,-.3,278);
+  if (writeText) page += txt(writeText+'  '+T.written,506,394,24,'#f5ff9b',800,'end',SANS,-.4,178);
+  html('art1', page);
+
+  /* ---------------- 票据：四维账单事实 → 有价明细 → 官方 API 价 → 原价 / 缓存差额 ---------------- */
+  let netCost = 0, saved = 0, rawCost = 0, knownCost = 0, costComplete = true;
+  let costShowTotal = false;
+  let costLabel = T.listApiTotal;
+  const rows = [];
+  for (const model of bill.by_model || []) {
+    const name = text(model.name || model.model), usd = num(model.usd);
+    if (!name || usd <= 0) { continue; }
+    if (/^(unknown|<synthetic>)$/i.test(name)) continue;
+    rows.push([name, text(model.usd_display) || cash(usd)]);
+    if (rows.length === 5) break;
+  }
+  const modelItems = [];
+  rows.forEach(row => modelItems.push({ kind: 'model', label: row[0], value: row[1] }));
+  const items = [];
+  let caption = '';
+  const blocks = [{ kind: 'caption', h: 18 }];
+  if (BV) {
+    const cv = BVcost || {};
+    costComplete = cv.available === true;
+    const knownRaw = cv.known_subtotal;
+    const knownValid = knownRaw != null && isFinite(Number(knownRaw));
+    const hasPricedUsage = typeof cv.has_priced_usage === 'boolean'
+      ? cv.has_priced_usage === true
+      : (costComplete || (knownValid && num(knownRaw) > 0));
+    const amountValid = cv.amount != null && isFinite(Number(cv.amount));
+    knownCost = hasPricedUsage && knownValid ? Number(knownRaw) : 0;
+    netCost = costComplete && amountValid ? Number(cv.amount) : 0;
+    costShowTotal = hasPricedUsage && (costComplete ? amountValid : knownValid);
+    saved = num((cv.cache_savings || {}).value);
+    rawCost = num((cv.raw_cost || {}).value);
+    costLabel = costComplete ? (text(cv.label) || T.listApiTotal)
+      : (text(cv.subtotal_label) || T.subtotalLabel);
+    caption = text(BV.caption) || T.billingTitle;
+    const billRows = BVrows.filter(r => r && text(r.label));
+    const dimRows = billRows.filter(r => text(r.id) !== 'total');
+    const totalRow = billRows.find(r => text(r.id) === 'total') || BVtotal;
+    dimRows.forEach(r => {
+      const detail = r.status && r.status !== 'reported' && r.status !== 'empty' && r.status !== 'derived'
+        ? text(r.status_text) : '';
+      blocks.push({ kind: 'bill', h: detail ? 25 : 21, label: text(r.label),
+        value: billTokens(r), detail: detail, muted: r.available !== true });
+    });
+    blocks.push({ kind: 'rule', h: 10, compact: true });
+    modelItems.slice(0, 2).forEach(it => blocks.push({ kind: 'model', h: 18, compact: true, label: it.label, value: it.value }));
+    if (totalRow) {
+      const detail = text(totalRow.status_text) || (totalRow.available === true ? T.derivedComponents : '');
+      blocks.push({ kind: 'bill_total', h: detail ? 36 : 31, label: text(totalRow.label),
+        value: billTokens(totalRow), detail: detail, muted: totalRow.available !== true });
+    }
+    if (costShowTotal || (hasPricedUsage && (rawCost > 0 || saved > 0))) blocks.push({ kind: 'rule', h: 10, compact: true });
+    if (costShowTotal) blocks.push({ kind: 'total', h: 32, compact: true });
+    if (hasPricedUsage && rawCost > 0) blocks.push({ kind: 'raw', h: 18, compact: true });
+    if (hasPricedUsage && saved > 0) blocks.push({ kind: 'saved', h: 18, compact: true });
+    const noteBits = [];
+    if (text(BV.note)) noteBits.push(text(BV.note));
+    if (text(BV.price_snapshot)) noteBits.push(text(BV.price_snapshot));
+    if (noteBits.length) blocks.push({ kind: 'note', h: 16, compact: true, label: noteBits.join(' · ') });
+  } else {
+    netCost = num(bill.usd); knownCost = netCost;
+    costShowTotal = netCost > 0;
+    saved = num(bill.cache_savings_usd); rawCost = num(bill.raw_cost_usd);
+    modelItems.forEach(it => items.push(it));
+    if (!items.length) {
+      [[T.fSession, num(get(CEN,'sessions.total',0))],
+       [T.activeDays, num(get(CEN,'activity.days_active',0))],
+       [text(T.p3streak), num(get(CEN,'activity.streak_days',0))]].forEach(pair => {
+        const label = text(pair[0]), v = num(pair[1]);
+        if (!label || v <= 0) { return; }
+        items.push({ kind: 'fact', label: label, value: int(v) });
+      });
+    }
+    const hasMoney = netCost > 0 || rawCost > 0 || saved > 0;
+    caption = rows.length ? T.receiptPriced
+      : items.length ? T.receiptActivity : T.receiptNoItems;
+    items.forEach(it => blocks.push({ kind: it.kind, h: 30, label: it.label, value: it.value }));
+    if (hasMoney) blocks.push({ kind: 'rule', h: 15 });
+    if (netCost > 0) blocks.push({ kind: 'total', h: 48 });
+    if (rawCost > 0) blocks.push({ kind: 'raw', h: 29 });
+    if (saved > 0) blocks.push({ kind: 'saved', h: 25 });
+    if (rows.length) {
+      // 老形状（没有 billing 视图）保持原行为：有价明细齐全时不再重复原价 / 省下两行。
+      for (let i = blocks.length - 1; i >= 0; i--) {
+        if (blocks[i].kind === 'raw' || blocks[i].kind === 'saved') blocks.splice(i, 1);
+      }
+    }
+    if (!items.length && !hasMoney) {
+      for (let i = 0; i < 4; i++) blocks.push({ kind: 'blank', h: 34 });
+      blocks.push({ kind: 'note', h: 30, label: text(T.eptK) || T.receiptNoUsage });
+    }
+  }
+
+  // 纵坐标全部按块高 + 均分余隙算：内容多少都不会留空、也不会撞行。
+  const TOP = 74, BAR_H = 30, BAR_BOTTOM = 420;
+  let stackH = 0;
+  blocks.forEach(b => { stackH += b.h; });
+  const gaps = Math.max(0, blocks.length - 1);
+  const spare = (BAR_BOTTOM - BAR_H - 16) - TOP - stackH;
+  let step = gaps > 0 ? Math.max(0, spare / gaps) : 0;
+  let startY = TOP;
+  if (blocks.length < 4 && gaps > 0) {
+    // 只有一两块时不要被余隙拉成互相遥望：间距离封顶，整摞在版心居中。
+    step = Math.min(step, 22);
+    startY = TOP + Math.max(0, (spare + 16 - step * gaps) * 0.42);
+  }
+  let cursor = startY;
+  const faint = '#7d6b78';
+
+  let cuts = 'M0 8';
+  for (let i=0;i<33;i++) cuts += 'l7-7 7 7';
+  cuts += 'V437';
+  for (let i=0;i<33;i++) cuts += 'l-7 7 -7 -7';
+  cuts += 'Z';
+
+  let ticket = `<g transform="translate(39 432) rotate(-2.6 231 220)">
+      <path d="${cuts}" fill="#130920" opacity=".72" transform="translate(6 13)" filter="url(#ledgerShadow)"/>
+      <path d="${cuts}" fill="url(#ledgerPaper)"/>
+      <path d="M19 60H443" stroke="#564357" stroke-width="1.4" stroke-dasharray="6 5"/>`;
+  const serial = YEAR + '-' + String(num(get(CEN,'sessions.total',0))).padStart(5,'0');
+  ticket += txt(T.receiptTitle,21,45,23,ink,850,'start',SANS,-.5,215) +
+    txt('Nº '+serial,440,44,15,ink,600,'end',MONO,.3,182);
+
+  blocks.forEach(b => {
+    const y = cursor;
+    if (b.kind === 'caption') {
+      const capW = Math.min(300, widthOf(caption, 11.5, 700, SANS, 1.15));
+      ticket += txt(caption, 21, y + 13, 11.5, faint, 700, 'start', SANS, 1.15, 330);
+      ticket += `<path d="M${21 + capW + 9} ${y + 9}H441" stroke="${faint}" stroke-width="1.1" stroke-dasharray="1.6 4.4" opacity=".7"/>`;
+    }
+    if (b.kind === 'model') {
+      const cap = b.compact === true, base = y + (cap ? 14 : 20), fs = cap ? 14.5 : 18;
+      const left = 21 + Math.min(268, widthOf(text(b.label), fs, 550, MONO));
+      const right = 441 - Math.min(126, widthOf(b.value, fs + 1, 700, MONO, -.4));
+      ticket += txt(b.label, 21, base, fs, ink, 550, 'start', MONO, 0, 268) +
+        txt(b.value, 441, base, fs + 1, ink, 700, 'end', MONO, -.4, 126);
+      if (right > left) ticket += `<path d="M${left} ${y + (cap ? 10 : 16)}H${right}" stroke="#887b7b" stroke-dasharray="1.7 4" stroke-width="1.5"/>`;
+    }
+    if (b.kind === 'fact') {
+      ticket += txt(b.label, 21, y + 20, 19, ink, 650, 'start', SANS, -.2, 268) +
+        txt(b.value, 441, y + 20, 22, ink, 750, 'end', MONO, -.5, 140);
+    }
+    if (b.kind === 'bill') {
+      ticket += txt(b.label, 21, y + 14, 14, ink, 650, 'start', SANS, -.1, 236) +
+        txt(b.value, 441, y + 14, 15, b.muted ? '#783f4e' : ink, 750, 'end', MONO, -.4, 174);
+      if (b.detail) ticket += txt(b.detail, 21, y + 23, 9.6, faint, 600, 'start', SANS, 0, 320);
+    }
+    if (b.kind === 'bill_total') {
+      ticket += txt(b.label, 21, y + 20, 16, ink, 750, 'start', SANS, -.2, 180) +
+        txt(b.value, 441, y + 20, 22, b.muted ? '#783f4e' : ink, 850, 'end', MONO, -.8, 218);
+      if (b.detail) ticket += txt(b.detail, 21, y + 31, 9.6, faint, 600, 'start', SANS, 0, 260);
+    }
+    if (b.kind === 'rule') {
+      ticket += `<path d="M19 ${y + (b.compact === true ? 5 : 8)}H443" stroke="#564357" stroke-width="1.4" stroke-dasharray="6 5"/>`;
+    }
+    if (b.kind === 'total' && costShowTotal) {
+      const cap = b.compact === true;
+      const totalLabel = cap ? costLabel : T.listApiTotal;
+      const totalValue = cap ? (costComplete ? cash(netCost) : (text(BVcost && BVcost.known_subtotal_display) || cash(knownCost))) : cash(netCost);
+      ticket += txt(totalLabel, 21, y + (cap ? 22 : 33), cap ? 15.5 : 19, ink, 750, 'start', SANS, -.2, 240) +
+        txt(totalValue, 441, y + (cap ? 22 : 33), cap ? 22 : 32, ink, 900, 'end', MONO, cap ? -.7 : -1.2, 196);
+    }
+    if (b.kind === 'raw' && rawCost > 0) {
+      const cap = b.compact === true;
+      ticket += txt(text(T.p1raw) || T.p1raw, 21, y + (cap ? 14 : 19), cap ? 14 : 18, ink, 500, 'start', SANS, -.2, 220) +
+        txt(cap ? (text((BVcost && BVcost.raw_cost && BVcost.raw_cost.display)) || cash(rawCost)) : cash(rawCost), 441, y + (cap ? 14 : 19), cap ? 14.5 : 19, ink, 600, 'end', MONO, 0, 176);
+    }
+    if (b.kind === 'saved' && saved > 0) {
+      const cap = b.compact === true;
+      const savedText = cap ? (text((BVcost && BVcost.cache_savings && BVcost.cache_savings.display)) || cash(saved)) : cash(saved);
+      ticket += txt(T.promptCacheSaved + '−' + savedText, 21, y + (cap ? 14 : 18), cap ? 13.5 : 17, '#4b3a52', 600, 'start', SANS, -.1, 408);
+    }
+    if (b.kind === 'blank') {
+      ticket += `<path d="M21 ${y + 17}H441" stroke="#8d7f86" stroke-width="1.3" stroke-dasharray="1.7 5" opacity=".45"/>`;
+    }
+    if (b.kind === 'note') {
+      const cap = b.compact === true;
+      ticket += txt(b.label, 21, y + (cap ? 12 : 20), cap ? 10.2 : 17, faint, 600, 'start', SANS, -.1, 420);
+    }
+    cursor = y + b.h + step;
+  });
+
+  const barY = Math.min(BAR_BOTTOM - BAR_H, cursor + 16);
+  ticket += barcode(21, barY, 420, BAR_H, ink) + '</g>';
+  html('bill-receipt', ticket);
+}
+  // Artwork 2
+function paint2() {
+  const ink = '#fffbef', citrus = '#ddff60', pale = '#e1deff';
+  const BV = NARR.billing && typeof NARR.billing === 'object' ? NARR.billing : null;
+  const billTokensOk = !BV || (BV.total && BV.total.available === true);
+
+  /* 排行取数：只留真名条目，Token 优先 / Session 兜底，最多 5 位 */
+  const listOf = key => { const raw = get(CEN, key, []); return Array.isArray(raw) ? raw : []; };
+  const ranked = key => listOf(key).filter(item => item && text(item.name || item.id) &&
+    !/^(?:<synthetic>|unknown)$/i.test(text(item.name || item.id)) && (num(item.tokens) > 0 || num(item.sessions) > 0))
+    .sort((a, b) => (billTokensOk ? num(b.tokens) - num(a.tokens) : 0) || num(b.sessions) - num(a.sessions)).slice(0, 5);
+  const agents = ranked('agents'), models = ranked('models');
+  const count = Math.max(agents.length, models.length);
+  const both = agents.length > 0 && models.length > 0;
+  const solo = count === 1, bare = count === 0;
+  const rowStep = count > 1 ? 313 / (count - 1) : 0;
+
+  const nameOf = item => text(item && (item.name || item.id));
+  const metric = item => billTokensOk && num(item.tokens) > 0 ? tok(item.tokens) + ' ' + T.unitToken : int(item.sessions) + T.unitSessionSuffix;
+  const valueOf = item => billTokensOk && num(item.tokens) > 0 ? tok(item.tokens) : int(item.sessions);
+  const unitOf = item => billTokensOk && num(item.tokens) > 0 ? T.unitToken : T.unitSession;
+  const subOf = item => billTokensOk && num(item.tokens) > 0 && num(item.sessions) > 0 ? int(item.sessions) + T.unitSessionSuffix : '';
+  const heroLine = item => billTokensOk && num(item.share) > 0 ? pct(item.share) + ' ' + T.shareOfYear : metric(item);
+
+  /* 图标严格分调：Agent 列只走 agentIcon，模型列只走 modelIcon，item 原样交给查表函数读 brand_id */
+  const agentMark = (item, x, y, size, round) => agentIcon(item, x, y, size, round);
+  const modelMark = (item, x, y, size, round) => modelIcon(item, x, y, size, round);
+
+  const spangle = (x, y, r) => `<path transform="translate(${x} ${y}) scale(${r})" d="M0 -1Q.1 -.1 1 0Q.1 .1 0 1Q-.1 .1 -1 0Q-.1 -.1 0 -1" fill="${ink}"/>`;
+  const block = (value, x, y, w, size, weight, fill, lead, maxLines) =>
+    lines(value, w, size, weight, maxLines == null ? 2 : maxLines)
+      .map((row, i) => txt(row, x, y + i * lead, size, fill, weight, 'middle', SANS, -.45, w)).join('');
+
+  /* 冠军位：金箔徽章底先画，图标叠在上面；方形给 Agent，圆形给模型 */
+  function crest(item, isModel, x, y, size) {
+    const half = size / 2, round = isModel;
+    const shell = round
+      ? `<circle cy="11" r="${half + 7}" fill="#190e58"/><circle cy="6" r="${half + 7}" fill="#8f71dc"/><circle r="${half + 7}" fill="url(#crewFoil)"/>`
+      : `<rect x="${-half - 7}" y="${-half - 4}" width="${size + 14}" height="${size + 14}" rx="38" fill="#190e58"/>` +
+        `<rect x="${-half - 7}" y="${-half - 9}" width="${size + 14}" height="${size + 14}" rx="38" fill="#8f71dc"/>` +
+        `<rect x="${-half - 7}" y="${-half - 7}" width="${size + 14}" height="${size + 14}" rx="38" fill="url(#crewFoil)"/>`;
+    const glyph = round ? modelMark(item, -half, -half, size, true) : agentMark(item, -half, -half, size, false);
+    return `<g transform="translate(${x} ${y}) rotate(${round ? 9 : -9})">${shell}${glyph}</g>`;
+  }
+
+  /* 轻度用户的大指标面板：小标 / 大数 / 单位 / 另一维度的补充 */
+  function statCard(item, isModel, cx, y, w) {
+    const half = w / 2, sub = subOf(item);
+    return `<rect x="${cx - half}" y="${y}" width="${w}" height="210" rx="16" fill="url(#crewGlass)"/>` +
+      `<rect x="${cx - half}" y="${y}" width="${w}" height="210" rx="16" fill="none" stroke="${pale}" stroke-opacity=".2"/>` +
+      txt(isModel ? T.p2fav : T.p2tools, cx, y + 44, 15, pale, 750, 'middle', SANS, .35, w - 40) +
+      txt(valueOf(item), cx, y + 112, 46, ink, 850, 'middle', MONO, -1.8, w - 34) +
+      txt(unitOf(item), cx, y + 140, 16, citrus, 700, 'middle', MONO, 1, w - 40) +
+      `<path d="M${cx - 26} ${y + 162}h52" stroke="${pale}" stroke-opacity=".4" stroke-width="1.4"/>` +
+      (sub ? txt(sub, cx, y + 190, 17, pale, 600, 'middle', MONO, -.2, w - 40) : '');
+  }
+
+  /* 只有两位搭档时，第二位并进同一块玻璃面板，版面高度与轻度用户对齐 */
+  function runnerPanel(item, isModel, cx, y, w) {
+    const half = w / 2, share = billTokensOk ? Math.max(0, Math.min(1, num(item.share))) : 0;
+    const bar = share > 0
+      ? `<rect x="${cx - half + 24}" y="${y + 182}" width="${w - 48}" height="6" rx="3" fill="#241a52" fill-opacity=".55"/>` +
+        `<rect x="${cx - half + 24}" y="${y + 182}" width="${(w - 48) * share}" height="6" rx="3" fill="${citrus}"/>` +
+        txt(pct(share), cx + half - 24, y + 166, 13, pale, 700, 'end', MONO, .2)
+      : '';
+    return `<rect x="${cx - half}" y="${y}" width="${w}" height="210" rx="16" fill="url(#crewGlass)"/>` +
+      `<rect x="${cx - half}" y="${y}" width="${w}" height="210" rx="16" fill="none" stroke="${pale}" stroke-opacity=".2"/>` +
+      txt(isModel ? T.p2secondModel : T.p2secondTools, cx, y + 40, 15, pale, 750, 'middle', SANS, .35, w - 40) +
+      (isModel ? modelMark(item, cx - 26, y + 54, 52, true) : agentMark(item, cx - 26, y + 54, 52, false)) +
+      txt(nameOf(item), cx, y + 136, 21, ink, 750, 'middle', SANS, -.6, w - 36) +
+      txt(metric(item), cx, y + 162, 16, pale, 650, 'middle', MONO, -.3, w - 40) + bar;
+  }
+
+  /* 舞台：紫色渐变 + 玻璃 + 金箔，深浅两套底 */
+  let art = `<defs>
+      <linearGradient id="crewSky" x2=".85" y2="1"><stop stop-color="${dark() ? '#351c8e' : '#6827ee'}"/><stop offset=".51" stop-color="${dark() ? '#1c136a' : '#3e16c1'}"/><stop offset="1" stop-color="#0f0a46"/></linearGradient>
+      <radialGradient id="crewHaze"><stop stop-color="#ac85ff" stop-opacity=".91"/><stop offset="1" stop-color="#7756ff" stop-opacity="0"/></radialGradient>
+      <linearGradient id="crewFoil" x2=".85" y2="1"><stop stop-color="#fff"/><stop offset=".3" stop-color="#c6baff"/><stop offset=".55" stop-color="#fff5cf"/><stop offset=".78" stop-color="#fffbff"/><stop offset="1" stop-color="#928dff"/></linearGradient>
+      <linearGradient id="crewGlass"><stop stop-color="#e3d4ff" stop-opacity=".19"/><stop offset=".6" stop-color="#d6d6ff" stop-opacity=".065"/><stop offset="1" stop-color="#e2deff" stop-opacity=".15"/></linearGradient>
+      <pattern id="crewGrid" width="39" height="39" patternUnits="userSpaceOnUse" patternTransform="rotate(-27)"><path d="M0 39V0H39" stroke="#ddd1ff" stroke-opacity=".18" stroke-width="1.1" fill="none"/></pattern>
+      </defs><rect width="540" height="960" fill="url(#crewSky)"/><ellipse cx="398" cy="284" rx="377" ry="365" fill="url(#crewHaze)"/>
+      <rect width="540" height="960" fill="url(#crewGrid)"/><g transform="rotate(-10 332 315)" opacity=".075">${txt("'" + YY, 565, 443, 442, ink, 900, 'end', SANS, -38)}</g>
+      <path d="M-90 428Q426 273 640 133M-90 442Q431 284 640 146" fill="none" stroke="#f8f4ff" stroke-opacity=".24" stroke-width="2"/>
+      <g transform="rotate(-3 270 135)">${txt(T.yearTeam, 268, 165, 100, ink, 950, 'middle', SANS, -5, 465)}
+      <path d="M355 182q68 -14 137 -12q-93 7 -139 19Z" fill="${citrus}"/></g>`;
+  art += spangle(44, 199, 13) + spangle(491, 378, 17) + spangle(508, 359, 6) + spangle(170, 77, 6);
+
+  if (both) {
+    const burst = Array.from({ length: 32 }, (_, i) => {
+      const theta = Math.PI * i / 16, r = i % 2 ? 34 : 43;
+      return `${Math.cos(theta) * r},${Math.sin(theta) * r}`;
+    }).join(' ');
+    art += `<g transform="translate(270 ${count <= 2 ? 310 : 301}) rotate(-9)"><polygon points="${burst}" fill="${ink}"/>${txt('01', 0, 12, 35, '#231153', 950, 'middle', SANS, -2)}</g>`;
+  }
+
+  if (count > 2) {
+    art += `<path d="M0 503L540 478V960H0Z" fill="#110940" fill-opacity=".37"/>`;
+    for (let i = 1; i < count; i++) {
+      const y = 558 + (i - .5) * rowStep;
+      art += `<rect x="23" y="${y - 34}" width="494" height="68" rx="12" fill="url(#crewGlass)"/>` +
+        txt(String(i + 1).padStart(2, '0'), 270, y + 13, 38, '#ddceff', 900, 'middle', SANS, -2.1);
+    }
+  } else if (count > 0) {
+    /* 一位或两位搭档：徽章坐上方，玻璃面板撑住中段，句子垫到底部 */
+    const head = text(get(NARR, 'p2.headline', '')) || T.onePartnerHead;
+    const note = text(get(NARR, 'p2.model_note', '')) || text(get(NARR, 'p2.agent_note', '')) ||
+      T.nextYearRoster;
+    art += `<path d="M74 494H466" stroke="${pale}" stroke-opacity=".2" stroke-width="1.2" stroke-dasharray="5 7"/>`;
+    art += block(head, 270, 766, 452, 31, 780, ink, 38, 2);
+    art += `<path d="M234 822h72" stroke="${citrus}" stroke-width="3" stroke-linecap="round"/>`;
+    art += block(note, 270, 856, 436, 18, 600, pale, 24, 2);
+    art += spangle(36, 492, 7) + spangle(504, 492, 7);
+  } else {
+    /* 名单为空：不编数字，只上 headline + 两个事实量 */
+    const head = text(get(NARR, 'p2.headline', '')) || T.nothingToRank;
+    const sess = num(get(CEN, 'sessions.total', 0));
+    const amount = billTokensOk ? num(get(CEN, 'tokens.total', 0)) : 0;
+    const secondValue = billTokensOk ? (amount > 0 ? tok(amount) : '—') : (sess > 0 ? int(sess) : '—');
+    const secondUnit = billTokensOk ? T.unitToken : T.unitSession;
+    art += block(head, 270, 352, 448, 33, 780, ink, 42, 3);
+    art += `<path d="M120 470H420" stroke="${pale}" stroke-opacity=".26" stroke-width="1.4"/>`;
+    art += `<rect x="40" y="496" width="460" height="196" rx="16" fill="url(#crewGlass)"/>` +
+      `<rect x="40" y="496" width="460" height="196" rx="16" fill="none" stroke="${pale}" stroke-opacity=".2"/>` +
+      `<path d="M270 530V660" stroke="${pale}" stroke-opacity=".18" stroke-width="1.2"/>` +
+      txt(sess > 0 ? int(sess) : '—', 155, 600, 42, ink, 850, 'middle', MONO, -1.4, 190) +
+      txt(T.unitSession, 155, 634, 17, pale, 700, 'middle', MONO, .9) +
+      txt(secondValue, 385, 600, 42, ink, 850, 'middle', MONO, -1.4, 190) +
+      txt(secondUnit, 385, 634, 17, pale, 700, 'middle', MONO, .9);
+    art += block(T.emptyCrewHint, 270, 748, 430, 19, 600, pale, 26, 2);
+    art += txt(YEAR + ' ' + T.yearTeamFooter, 270, 828, 15, pale, 650, 'middle', MONO, 1.4);
+  }
+  html('art2', art);
+
+  function column(list, isModel) {
+    if (!list.length) return '';
+    const lead = list[0], label = isModel ? T.columnModels : T.columnTools;
+    const snug = count <= 2, panelY = both ? 512 : 508;
+    const heroY = snug ? 310 : 301, size = snug ? 158 : 159;
+    const x = both ? (snug ? (isModel ? 388 : 152) : (isModel ? 400 : 140)) : 270;
+    const cx = both ? (isModel ? 394 : 146) : 270;
+    const leadName = nameOf(lead), y = snug ? 441 : 430;
+    let v = crest(lead, isModel, x, heroY, size);
+    v += txt(leadName, x, y, snug ? (leadName.length < 11 ? 28 : 21) : (leadName.length < 11 ? 34 : 25), ink, 850, 'middle', SANS, -.95, both ? (snug ? 216 : 230) : 445) +
+      txt(snug && list.length === 1 ? heroLine(lead) : metric(lead), x, y + 31, snug ? 19 : 21, citrus, 700, 'middle', MONO, -.85, snug ? 214 : 222);
+    if (snug) {
+      return v + (list.length === 1 ? statCard(lead, isModel, cx, panelY, both ? 236 : 484)
+        : runnerPanel(list[1], isModel, cx, panelY, both ? 236 : 484));
+    }
+    v += txt(label, x, 544, 26, ink, 850, 'middle', SANS, -.8);
+    list.slice(1).forEach((item, j) => {
+      // 列内图标 56 而不是 46：46 时在手机上只有 33 css px，编织结的中心环 / 鲸眼最先糊掉（复审实测）。
+      const size = 56;
+      const cy = 558 + (j + .5) * rowStep, ix = both ? (isModel ? 307 : 34) : 123;
+      v += (isModel ? modelMark(item, ix, cy - size / 2, size, true) : agentMark(item, ix, cy - size / 2, size, false)) +
+        txt(nameOf(item), ix + 66, cy - 2, 21, ink, 720, 'start', SANS, -.55, 138) +
+        txt(metric(item), ix + 66, cy + 21, 18, pale, 550, 'start', SANS, -.3, 133);
+    });
+    return v;
+  }
+  html('agent-ranking', column(agents, false));
+  html('model-ranking', column(models, true));
+}
+  // Artwork 3
+  function paint3() {
+    const a = (CEN || {}).activity || {}, late = (SEM || {}).latest_night || {}, raw = a.latest_night || {};
+    const busy = a.busiest_day || {}, streak = num(a.streak_days), nights = num(a.night_share);
+    const BV = NARR.billing && typeof NARR.billing === 'object' ? NARR.billing : null;
+    const billTokensOk = !BV || (BV.total && BV.total.available === true);
+    const ice = dark() ? '#aaddff' : '#c4eeff', light = '#f7faff';
+    const ink = dark() ? '#03081c' : '#091336', blue = dark() ? '#234590' : '#375eb8';
+    // One scene from the first star to the desk. The skyline lights are decorative, independent of the calendar.
+    let field = '', city = '';
+    for (let i = 1; i <= 92; i++) {
+      const x = (i * 179 + i * i * 53) % 547, y = (i * 97 + i * i * 31) % 418;
+      field += `<circle cx="${x}" cy="${y}" r="${i % 11 ? .85 : 1.55}" opacity="${.15 + (i % 6) * .11}"/>`;
+    }
+    for (let x = -8, i = 1; x < 540; i++) {
+      const w = 12 + i * 17 % 26, y = 411 + (i * 37 % 47) - (i % 6 ? 0 : 24);
+      city += `<path fill="${i % 3 ? '#101945' : '#182458'}" d="M${x} 513V${y}h${w}V513Z"/>`;
+      if (!(i % 3)) city += `<path stroke="#222861" stroke-width="2" d="M${x + w/2} ${y}v-16"/><circle cx="${x + w/2}" cy="${y-16}" r="1.6" fill="#ffc2a8"/>`;
+      for (let dy = 8; y + dy < 488; dy += 9) for (let dx = 4; dx < w - 3; dx += 7) {
+        if ((dy + dx * 3 + i) % 7 > 2) continue;
+        city += `<rect x="${x+dx}" y="${y+dy}" width="3.5" height="4.5" fill="${(i+dy+dx)%4 ? '#9eacff' : '#ffda9e'}" opacity="${(dy+i)%4 ? .43 : .88}"/>`;
+      }
+      x += w + 1;
+    }
+    const art = `<defs>
+      <linearGradient id="nightSky" x2="0" y2="1">
+        <stop stop-color="${ink}"/><stop offset=".29" stop-color="${blue}"/><stop offset=".45" stop-color="#8782df"/><stop offset=".51" stop-color="#fac29c"/><stop offset=".55" stop-color="#14173f"/><stop offset=".68" stop-color="${ink}"/><stop offset="1" stop-color="#0c0c2a"/>
+      </linearGradient>
+      <radialGradient id="nightMoon"><stop stop-color="#e0fdff" stop-opacity=".95"/><stop offset=".27" stop-color="#a3dcff" stop-opacity=".54"/><stop offset="1" stop-color="#78c5ff" stop-opacity="0"/></radialGradient>
+      <radialGradient id="nightViolet"><stop stop-color="#8578ff" stop-opacity=".5"/><stop offset="1" stop-color="#174ece" stop-opacity="0"/></radialGradient>
+      <linearGradient id="nightLight" x1="0" y1="0" x2=".35" y2="1"><stop stop-color="#fff6bf" stop-opacity=".72"/><stop offset="1" stop-color="#ff9354" stop-opacity="0"/></linearGradient>
+      <linearGradient id="nightScreen" x2="1" y2=".82"><stop stop-color="#94f6ff"/><stop offset=".36" stop-color="#7ab5ff"/><stop offset="1" stop-color="#815dee"/></linearGradient>
+      <linearGradient id="nightGlass" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#b0d7ff" stop-opacity=".25"/><stop offset=".5" stop-color="#8695ed" stop-opacity=".13"/><stop offset="1" stop-color="#8b69d3" stop-opacity=".2"/></linearGradient>
+      <linearGradient id="nightFade" x2="0" y2="1"><stop stop-color="#03081c" stop-opacity="0"/><stop offset="1" stop-color="${ink}"/></linearGradient>
+      <filter id="nightBlur" x="-30%" y="-60%" width="160%" height="220%"><feGaussianBlur stdDeviation="9"/></filter>
+      <filter id="nightClock" x="-20%" y="-50%" width="140%" height="200%"><feGaussianBlur stdDeviation="8"/><feComponentTransfer><feFuncA type="linear" slope=".46"/></feComponentTransfer><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+      <filter id="nightSoft" x="-20%" y="-35%" width="140%" height="170%"><feGaussianBlur stdDeviation="3"/></filter>
+      </defs>
+      <rect width="540" height="960" fill="url(#nightSky)"/>
+      <ellipse cx="90" cy="-8" rx="380" ry="255" fill="url(#nightMoon)" opacity=".27"/>
+      <ellipse cx="453" cy="723" rx="360" ry="240" fill="url(#nightViolet)" opacity=".46"/>
+      <g fill="#d7efff">${field}</g>
+      <circle cx="401" cy="362" r="122" fill="url(#nightMoon)"/><circle cx="401" cy="362" r="32" fill="#eafaff"/>
+      <path d="M408 331a32 32 0 1 0 24 39 28 28 0 0 1-24-39" fill="#fff6cc"/>
+      <g fill="none" stroke="#e9f3ff" stroke-linecap="round">
+        <path d="m74 357 104-40m-79 36 41-16" opacity=".36"/><path d="M168 326l11-10" opacity=".78"/>
+        <path d="M0 388q95-31 183-11t196-2 161 3M67 393q43-11 128-1m166-12q50-4 97-1" stroke-width="2" opacity=".25"/>
+      </g>
+      <path d="M0 389q39 0 49-9 27-28 64-5 35-10 84 12l94 9H0Zm319 15q32-9 48-6 21-13 39-6 32-18 56-7 29-23 78-23v39Z" fill="#d8ccf9" opacity=".34"/>
+      <path d="M0 423 43 406 74 414 105 392 156 419 205 403 234 411 267 392 303 406 325 397 379 414 415 401 452 413 540 389V499H0Z" fill="#504a86"/>
+      <path d="M0 430h18v-12h11v-4h23v21h22v-34h17v16h11v-6h11v18h14v-20h9v-9h18v20h22v-18h14v22h17v-24h17v-9h6v-12h3v12h5v13h9v16h23v-17h19v20h11v-12h13v-14h18v31h15v-11h10v-6h8v14h13v-24h18v24h16v-10h20v-7h14v15h20v-23h22v11h30v-17h19v95H0Z" fill="#2c326a"/>
+      ${city}
+      <path d="M0 465h46v15h42v-11h36v9h36v-24h40v22h18v-9h30v19h40v-34h30v22h62v5h19v-9h46v14h31v-25h23v20h41v63H0Z" fill="#0b1034"/>
+      <path d="M0 501H540V590H0Z" fill="#10132f"/><path d="M0 503h540" stroke="#827cc4" stroke-width="5"/>
+      <path d="M0 345 7 330l19 41-5 118 17 17H0zm540-71-25 102 5 61-10 66h30z" fill="#090e30"/><path d="M21 358v140m492-119v94" stroke="#b6abff" stroke-width="2" opacity=".65"/>
+      <path d="M0 515h540v42H0Z" fill="#171742"/><path d="M0 515h540" stroke="#7065b0" stroke-width="2"/>
+      <ellipse cx="134" cy="520" rx="108" ry="14" fill="#d97842" opacity=".5" filter="url(#nightBlur)"/>
+      <path d="m116 437-61 97h164l-64-105Z" fill="url(#nightLight)"/>
+      <path d="M86 519 43 451 115 410" fill="none" stroke="#0e1236" stroke-linejoin="round" stroke-width="9"/>
+      <path d="M89 516 49 452 115 415" fill="none" stroke="#d4937a" stroke-width="2.5"/>
+      <circle cx="45" cy="451" r="7" fill="#332d57" stroke="#a28297" stroke-width="2"/>
+      <path d="M64 520q13-12 45-2l5 6H60Zm50-110q24-20 44 10l7 12-59 14Z" fill="#242244"/>
+      <path d="m106 446 59-14q-16 15-59 14" fill="#ffe0a6"/><circle cx="135" cy="441" r="5" fill="#fff8c3"/>
+      <path d="m113 411 16-8 10 3" fill="none" stroke="#c99a9f" stroke-width="2"/>
+      <ellipse cx="278" cy="508" rx="130" ry="94" fill="url(#nightMoon)" opacity=".36"/>
+      <path d="m202 516 9-79q0-7 8-7h134q8 0 7 7l-5 79Z" fill="#121337" stroke="#a4c5ff" stroke-width="2"/>
+      <path d="m211 507 8-68h133l-5 68Z" fill="url(#nightScreen)"/>
+      <path d="M227 451h58l-5 48h-59Zm65 0h51l-4 48h-51Z" fill="#25265a" opacity=".62"/>
+      <g stroke-linecap="round" stroke-width="2" fill="none"><path d="M231 457h30m-24 5h30m-29 6h22m-25 6h31m-35 5h14m-17 9h27m38-28h21m-19 5h35m-35 7h30m-30 12h23" stroke="#dcf5ff" opacity=".8"/><path d="M261 479h8m-19 0h8m37-1h33" stroke="#ffcc9e"/></g>
+      <path d="M202 516h153l20 12-6 5H175l-2-5Z" fill="#9b97da"/><path d="m202 518-18 7h173l-10-7Z" fill="#282950"/>
+      <path d="M177 529h195" stroke="#d6edff" stroke-width="2"/>
+      <path d="m126 492 3 31q17 7 34 0l3-31Z" fill="#cd948d"/><ellipse cx="146" cy="492" rx="20" ry="4" fill="#392845" stroke="#ffce97" stroke-width="2"/>
+      <path d="M166 498q17-2 11 10-2 6-13 7" stroke="#d9927d" stroke-width="4" fill="none"/>
+      <path d="M137 484q-6-9 1-17t-3-14m15 28q7-11-1-20" stroke="#ffe9ca" stroke-width="2" fill="none" opacity=".68"/>
+      <path d="M390 515q-3-33 17-65-15-17-8-46l18 17q10-5 21-1l19-15q5 33-8 46 19 28 18 53 15-8 23-1 12 17-21 24l-72 1Z" fill="#060c25"/>
+      <path d="M390 514q-3-35 17-64-15-17-8-46l18 17q10-5 21-1l19-15" stroke="#b6caff" opacity=".8" fill="none" stroke-width="2.2"/>
+      <path d="M457 413q5 21-8 38 16 24 17 56m-47-49q-10 13-12 27m31 35q33 4 47-11" stroke="#5f5384" opacity=".55" fill="none" stroke-width="2"/>
+      <path d="M0 538h540v11H0Z" fill="#272453"/><path d="M0 548h540v55H0Z" fill="${ink}"/><rect y="524" width="540" height="68" fill="url(#nightFade)"/>`;
+    html('art3', art);
+
+    const dayLabel = value => /^\d{4}-\d{2}-\d{2}$/.test(value) ? value.slice(5).replace('-', '.') : text(value);
+    const semBusy = (SEM || {}).busiest_day || {};
+    const days = num(a.days_active);
+    // ---- 三种讲法：真实的凌晨 / 真实的峰值日 / 只讲节奏本身 ----
+    const clock = text(late.local_time || raw.local_time);
+    const clockHour = Number(clock.slice(0, 2));
+    const nightOk = /^\d{2}:\d{2}$/.test(clock) && isFinite(clockHour) && clockHour >= 0 && clockHour < 6;
+    // 只使用语义层已核验的凌晨样本；没有合格样本时不回读 census 原始引文。
+    const nightQuote = text(late.quote);
+    // 聚合行盘面（census 标了 project_unnamed）：项目位一律印 census 落盘的那句展示名（UNNAMED_PROJECT_LABEL），
+    // 不让上游语义行的自然说法顶替 —— 同一屏上下两处说法打架，比少说一句更糟。这一屏本来就不印项目计数。
+    const censusProject = row => (row && row.project_unnamed ? text(row.project) : '');
+    const nightName = censusProject(raw) || text(late.name) || text(raw.project);
+    const nightStamp = [dayLabel(text(late.date) || text(raw.date)), text(raw.agent) || text(late.agent)].filter(Boolean).join('  /  ');
+    const busyName = censusProject(busy) || text(semBusy.name) || text(busy.project) || text(busy.name);
+    const busyQuote = text(semBusy.quote) || text(busy.quote) || text(busy.text);
+    const busyDate = text(semBusy.date) || text(busy.date);
+    const busyTokens = billTokensOk ? num(busy.tokens) : 0, busySessions = num(busy.sessions);
+    const busyTokenText = billTokensOk && busyTokens > 0 ? tok(busyTokens) + ' ' + T.unitToken : '';
+    const busyStrong = (billTokensOk && busyTokens >= 2000000) || busySessions >= 3;
+    const mode = nightOk ? 'night' : (busyStrong && (busyName || busyQuote) ? 'busy' : 'streak');
+    // 文案表只是垫底：带未替换占位符的句子一律当空，宁可换一句也不把 {xxx} 送上屏。
+    const note = key => { const value = text(get(NARR, 'p3.' + key, '')); return value.indexOf('{') >= 0 ? '' : value; };
+    const nightSource = nightQuote ? plainQuote(nightQuote)
+      : (note('late_note') ? plainCopy(note('late_note')) : T.latestRecordOnly);
+    const busySource = busyQuote ? plainQuote(busyQuote)
+      : (note('busiest_note') ? plainCopy(note('busiest_note')) : T.heaviestDayHere);
+    const quoting = mode === 'night' ? nightSource
+      : mode === 'busy' ? busySource
+        : plainCopy(note('headline') || note('busiest_note') || T.rhythmAllYear);
+    const quotingIsQuote = mode === 'night' ? !!nightQuote : mode === 'busy' ? !!busyQuote : false;
+    // 原话一个字都不改：wrapExact 只加换行，任何字号下 join('') 都等于原句；
+    // 字号缩小到能完整放进引文区为止，不用省略号截断用户原话。
+    const QUOTE_W = 470, QUOTE_TOP = 262, QUOTE_BOTTOM = 424;
+    const fit = value => {
+      const body = quotingIsQuote ? plainQuote(value) : plainCopy(value);
+      if (!body) return { rows: [], size: 22, lh: 29 };
+      const plans = [[23, 3], [20, 4], [18, 4], [16, 5], [14, 6], [13, 6], [12, 7], [11, 8], [10, 9]];
+      for (let i = 0; i < plans.length; i++) {
+        const size = plans[i][0], cap = plans[i][1], lh = Math.round(size * 1.3);
+        const rows = wrapExact(body, QUOTE_W, size, 600, SANS);
+        if (rows.length > cap) continue;
+        if (QUOTE_TOP + Math.round(size * .95) + (rows.length - 1) * lh > QUOTE_BOTTOM) continue;
+        return { rows: rows, size: size, lh: lh };
+      }
+      for (let size = 10; size >= 6; size--) {
+        const lh = Math.round(size * 1.3);
+        const rows = wrapExact(body, QUOTE_W, size, 600, SANS);
+        if (QUOTE_TOP + Math.round(size * .95) + (rows.length - 1) * lh <= QUOTE_BOTTOM || size === 6) {
+          return { rows: rows, size: size, lh: lh };
+        }
+      }
+      return { rows: wrapExact(body, QUOTE_W, 6, 600, SANS), size: 6, lh: 8 };
+    };
+    const block = fit(quoting);
+    const lead = mode === 'night' ? T.latestNightLead
+      : mode === 'busy' ? (text(T.p3busy) || T.busiestDayShort)
+      : (text(T.p3streak) || T.activityByDay);
+    let hero = '';
+    if (mode === 'night') {
+      hero = txt(clock, 270, 224, 158, light, 900, 'middle', SANS, -5, 490);
+    } else if (mode === 'busy') {
+      const busyFallback = dayLabel(busyDate)
+        || (busySessions > 0 ? int(busySessions) + T.unitSessionSuffix : (busyTokenText || T.busiestDayShort));
+      const title = busyName || busyFallback;
+      const glyphs = Array.from(title).length;
+      const size = glyphs <= 5 ? 166 : glyphs <= 9 ? 112 : glyphs <= 16 ? 76 : 56;
+      hero = txt(title, 270, 224, size, light, 900, 'middle', /^[\x20-\x7E]+$/.test(title) ? MONO : SANS, glyphs > 9 ? -1.6 : -3, 484);
+    } else {
+      const digits = int(streak), unit = T.daysUnit;
+      const digitsW = Math.min(420, widthOf(digits, 150, 900, MONO, -4));
+      const unitW = widthOf(unit, 34, 700, SANS);
+      hero = `<g transform="translate(${(-unitW / 2).toFixed(1)} 0)">` +
+        txt(digits, 270, 224, 150, light, 900, 'middle', MONO, -4, 420) +
+        txt(unit, 270 + digitsW / 2 + 10, 218, 34, ice, 700, 'start', SANS, 0, 96) + '</g>';
+    }
+    let story = txt(lead, 270, 92, 23, ice, 650, 'middle', SANS, 2.2, 466) +
+      `<g filter="url(#nightClock)">${hero}</g>`;
+    if (mode === 'night' && nightName) story += txt(nightName, 32, 250, 15, '#dce8ff', 650, 'start', MONO, .6, 316);
+    // 长原话会压到月亮上：落行越低，先垫一层散开的夜色，保证白字始终读得清。
+    let lastLine = QUOTE_TOP + Math.round(block.size * .95) + Math.max(0, block.rows.length - 1) * block.lh;
+    if (block.rows.length && lastLine > 316) {
+      const top = QUOTE_TOP + 2, band = lastLine - top + block.size * .7;
+      story += `<ellipse cx="270" cy="${(top + band / 2).toFixed(1)}" rx="258" ry="${(band / 2 + 9).toFixed(1)}" fill="#050a24" opacity=".52" filter="url(#nightBlur)"/>`;
+    }
+    lastLine = QUOTE_TOP;
+    block.rows.forEach((row, i) => {
+      const y = QUOTE_TOP + Math.round(block.size * .95) + i * block.lh;
+      lastLine = y;
+      story += txt(row, 270, y, block.size, '#ffffff', 600, 'middle', SANS, 0, QUOTE_W);
+    });
+    const stamp = mode === 'night' ? nightStamp
+      : mode === 'busy' ? [dayLabel(busyDate), busyTokenText || (busySessions > 0 ? int(busySessions) + T.unitSessionSuffix : '')].filter(Boolean).join('  /  ')
+      : [int(days) + T.daysPresent, nights > 0 ? pct(nights) + T.afterMidnight : ''].filter(Boolean).join('  /  ');
+    if (stamp) story += txt(stamp, 32, Math.max(352, lastLine + 26), 15, '#eff5ff', 600, 'start', MONO, 1, 330);
+    html('day-latest', story);
+
+    // ---- 热力图：档位优先读后端，缺了就地补算，绝不把空白格涂成深色 ----
+    const cells = Array.isArray(a.heatmap) ? a.heatmap : [], levels = Array.isArray(a.heatmap_levels) ? a.heatmap_levels : [];
+    let cuts = [];
+    if (!levels.length && cells.length) {
+      const marks = cells.map(cell => num(cell && cell.tokens)).filter(v => v > 0).sort((p, q) => p - q);
+      const pick = q => marks.length ? marks[Math.min(marks.length - 1, Math.round((marks.length - 1) * q))] : 0;
+      cuts = [pick(.25), pick(.5), pick(.75), pick(.9)];
+    }
+    const tier = value => {
+      if (value <= 0) return 0;
+      let level = 1;
+      for (let i = 0; i < cuts.length; i++) if (cuts[i] > 0 && value > cuts[i]) level++;
+      return Math.min(4, level);
+    };
+    const year = Number(YEAR), origin = Date.UTC(year, 0, 1), offset = (new Date(origin).getUTCDay() + 6) % 7;
+    const total = Math.round((Date.UTC(year + 1, 0, 1) - origin) / 86400000), columns = Math.ceil((offset + total) / 7);
+    const step = columns > 0 ? 474 / columns : 0, palette = ['#233056', '#56439b', '#8460ee', '#afa6ff', '#edffff'];
+    let grid = '', glints = '';
+    if (cells.length && step > 0 && isFinite(step)) {
+      grid = txt(T.activityByDay, 32, 605, 21, '#e4e9ff', 650) +
+        (days > 0 ? txt(int(days) + T.activeDaysSuffix, 508, 605, 19, ice, 600, 'end', SANS, 0, 217) : '');
+      (T.months || []).forEach((m, i) => {
+        const n = Math.round((Date.UTC(year, i, 1) - origin) / 86400000);
+        grid += txt(m, 33 + Math.floor((n + offset) / 7) * step, 634, 13, '#b8c5ee', 550, 'start', SANS, 0, 33);
+      });
+      cells.forEach((item, i) => {
+        const day = text(get(item, 'date', ''));
+        const n = Math.round((Date.parse(day + 'T00:00:00Z') - origin) / 86400000);
+        if (!isFinite(n) || n < 0 || n >= total) return;
+        const level = levels.length ? Math.max(0, Math.min(4, Math.round(num(levels[i])))) : tier(num(get(item, 'tokens', 0)));
+        const x = 33 + Math.floor((n + offset) / 7) * step, y = 646 + ((n + offset) % 7) * 12;
+        const pixel = `<rect x="${x.toFixed(2)}" y="${y}" width="${(step - 2).toFixed(2)}" height="8.8" rx="1.85" fill="${palette[level]}"/>`;
+        if (level >= 3) glints += pixel;
+        grid += pixel;
+      });
+    }
+    html('heatmap', `<g filter="url(#nightSoft)" opacity=".72">${glints}</g>` + grid);
+
+    // ---- 底部两块玻璃砖：永远有字，永远不空，宽度只有 476 / 230 两档 ----
+    const tiles = [];
+    const addTile = (label, value) => {
+      const key = text(label), val = text(value);
+      if (!key || !val || tiles.length >= 2) return;
+      for (let i = 0; i < tiles.length; i++) if (tiles[i][0] === key) return;
+      tiles.push([key, val]);
+    };
+    const streakLabel = text(T.p3streak) || T.p3streak;
+    const busyLabel = text(T.p3busy) || T.busiestDayShort;
+    const peakLabel = T.peakDaySessions;
+    const nightLabel = T.afterMidnightShare;
+    const dayLabel2 = T.activeDays;
+    const dayValue = int(days) + T.daysUnit;
+    if (mode === 'streak') {
+      addTile(dayLabel2, dayValue);
+      if (busySessions > 0) addTile(peakLabel, int(busySessions));
+      if (tiles.length < 2 && nights > 0) addTile(nightLabel, pct(nights));
+    } else {
+      addTile(streakLabel, streak > 0 ? int(streak) + T.daysUnit : '');
+      addTile(busyLabel, dayLabel(busyDate));
+      if (tiles.length < 2) addTile(peakLabel, busySessions > 0 ? int(busySessions) : '');
+      if (tiles.length < 2) addTile(nightLabel, nights > 0 ? pct(nights) : '');
+    }
+    addTile(dayLabel2, dayValue);
+    addTile(peakLabel, int(busySessions));
+    html('day-busiest', tiles.map((pair, index) => {
+      const w = tiles.length > 1 ? 230 : 476, x = 32 + index * 246;
+      return `<g transform="translate(${x} 758)"><rect width="${w}" height="124" rx="23" fill="url(#nightGlass)" stroke="#c8dcff" stroke-opacity=".24"/>
+        <path d="M22 1H${w - 22}" stroke="#edffff" stroke-opacity=".42"/>` +
+        txt(pair[0], 20, 37, 20, ice, 550, 'start', SANS, 0, w - 40) + txt(pair[1], 18, 98, 53, light, 800, 'start', SANS, -1.9, w - 36) + '</g>';
+    }).join(''));
+  }
+  // Artwork 4
+// ─────────────────────────────────────────────────────────────────────────────
+// C07 · 卡 4「这很像我」竖卡竖切面
+//   上半区：米黄纸张 / 半调网点 / 大标题 + 5 张形状固定的贴纸（橙色涂鸦收边）
+//   下半区：①「今年在忙什么」主题清单  ②「常对 AI 说的话」原话气泡
+// 只读 CEN / NARR / SEM / THM；后端缺字段就安静跳过，绝不臆造、绝不回填。
+// ─────────────────────────────────────────────────────────────────────────────
+function paint4() {
+  const ink = '#20192a', violet = dark() ? '#5732d7' : '#6535eb', orange = dark() ? '#ff682e' : '#ff6126';
+  const paper = dark() ? '#f2dfbb' : '#fff3d4', lilac = '#c3b5ff';
+
+  /* ── 1. 贴纸数据：NARR → CEN → THM → badges，谁有非空的就用谁 ───────────── */
+  const tags = [NARR.labels, CEN.labels, THM.labels, CEN.badges].find(a => Array.isArray(a) && a.length) || [];
+  const labels = tags.filter(b => b && text(b.label) && b.unlocked !== false).slice(0, 5);
+  const projects = num(get(CEN, 'projects.count', 0));
+  // 项目位（P4）：聚合行（`unnamed: true`）的展示名只有一个来源 —— census 落盘的那句
+  // （`projects.top[].unnamed_label` = census.UNNAMED_PROJECT_LABEL，模板不许写第二份同义文案）；
+  // 具名项目的盘面走原路径，逐字不变。
+  const projectRows = get(CEN, 'projects.top', []);
+  const unnamedRow = (Array.isArray(projectRows) ? projectRows : []).find(row => row && row.unnamed);
+  const unnamedLabel = text(unnamedRow && unnamedRow.unnamed_label);
+
+  /* ── 2. 纸张 + 主标（纸纹、半调斜带、笑脸章全部沿用，不重画风格）─────────── */
+  const art = '<defs><pattern id="paperHalftone" width="6" height="6" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.1" fill="' + ink + '"/></pattern>' +
+    '<radialGradient id="paperLight" cx=".17" cy=".27" r=".86"><stop stop-color="#fffbde"/><stop offset="1" stop-color="' + paper + '"/></radialGradient></defs>' +
+    '<rect width="540" height="960" fill="url(#paperLight)"/>' +
+    '<g opacity=".068" transform="rotate(-8 380 100)">' + txt("’" + YY, 546, 224, 226, ink, 900, 'end', SANS, -17) + '</g>' +
+    '<path d="M0 258 540 212v132L0 390Z" fill="url(#paperHalftone)" opacity=".16"/>' +
+    '<g transform="rotate(-2 220 112)">' + txt(labels.length ? T.soMe : T.myYear, 29, 151, 82, ink, 950, 'start', SANS, -5, 430) +
+    '<path d="M34 165Q151 152 317 168Q180 163 32 174Z" fill="' + orange + '"/></g>' +
+    '<g transform="translate(462 115) rotate(12)" fill="none" stroke="' + ink + '" stroke-width="4"><circle r="37" fill="#ffce35"/><ellipse cx="-11" cy="-8" rx="3" ry="8" fill="' + ink + '"/><ellipse cx="10" cy="-8" rx="3" ry="8" fill="' + ink + '"/><path d="M-21 5Q0 35 22 4m-25 15 6 10m0-10 8 7" stroke-linecap="round"/></g>';
+  html('art4', art);
+
+  /* ── 3. 贴纸：形状数组固定（最多 5 张），切线与油墨投影保留 ─────────────── */
+  const shapes = [
+    [30, 190, 287, 83, -4, violet, '#fffbea', 'M0 5 270 0 287 19 283 80 2 83Z', 40],
+    [325, 184, 180, 106, 3, orange, ink, 'M0 47 14 36 3 21 33 21 36 6 61 13 77 0 95 11 117 1 129 16 160 12 157 29 180 37 169 53 180 67 157 76 163 93 133 90 123 106 100 96 83 106 65 95 40 104 34 88 8 87 18 69 0 62Z', 32],
+    [46, 278, 210, 60, 2, '#ffce35', ink, 'M30 0H180A30 30 0 0 1 180 60H30A30 30 0 0 1 30 0Z', 30],
+    [248, 288, 257, 71, -3, ink, '#fff4d3', 'M0 1 13 7 20 0 32 6 45 1 236 0 257 10 251 23 257 37 248 52 254 66 239 69 0 71 6 59 0 44 5 29Z', 31],
+    [107, 351, 243, 65, -2, lilac, ink, 'M1 0H242V21C228 22 228 44 242 45V64H1V45C16 44 16 22 1 21Z', 29]
+  ];
+  let stickers = labels.map((item, i) => {
+    const [x, y, w, h, angle, bg, fg, path, size] = shapes[i];
+    return '<g transform="translate(' + x + ' ' + y + ') rotate(' + angle + ' ' + w / 2 + ' ' + h / 2 + ')"><title>' + esc(text(item.desc)) + '</title>' +
+      '<path d="' + path + '" transform="translate(4 5)" fill="' + ink + '" stroke="' + ink + '" stroke-width="4"/>' +
+      '<path d="' + path + '" fill="' + bg + '" stroke="#fff9df" stroke-width="9" stroke-linejoin="round"/>' +
+      '<path d="' + path + '" fill="' + bg + '" stroke="' + ink + '" stroke-width="3.5" stroke-linejoin="round"/>' +
+      txt(text(item.label), w / 2, h / 2 + size * .34, size, fg, 900, 'middle', SANS, -1.2, w - (i === 1 ? 48 : 32)) + '</g>';
+  }).join('');
+  if (labels.length > 3) {
+    stickers += '<g fill="none" stroke="' + orange + '" stroke-width="6" stroke-linecap="round"><path d="m375 384 72-9m-66 23 59-8m-53 22 32-9M83 366l-23-16m14 33-34-4m43 21-20 11"/></g>';
+  }
+  // 贴纸区的实际落底：贴纸本身 / 补上去的说明行，取更低的那条，后面所有版面从这里往下排。
+  let deskBottom = 0;
+  for (let i = 0; i < labels.length; i++) { deskBottom = Math.max(deskBottom, shapes[i][1] + shapes[i][3]); }
+  if (labels.length < 5) {
+    const baseY = labels.length < 3 ? 300 : 376;
+    const desc = text(get(labels, '0.desc', '')) || nar('p4.headline');
+    const rows = lines(desc, 454, 22, 750, 2, SANS);
+    if (rows.length) {
+      stickers += rows.map((line, i) => txt(line, 37, baseY + 24 + i * 27, 22, ink, 750, 'start', SANS, -.25, 452)).join('');
+      deskBottom = Math.max(deskBottom, baseY + 24 + (rows.length - 1) * 27 + 6);
+    }
+  }
+  html('labels', stickers);
+
+  /* ── 4. 主题：后端说了算；THM.themes 空就退到已人话化的项目名，两者都空就整块收起 ── */
+  const rawThemes = get(THM, 'themes', []);
+  let entries = Array.isArray(rawThemes) ? rawThemes : [];
+  if (!entries.length) {
+    const total = num(get(CEN, 'sessions.total', 0));
+    const seeds = get(SEM, 'projects', []);
+    entries = (Array.isArray(seeds) ? seeds : []).map(p => ({
+      title: (p && p.unnamed && unnamedLabel) ? unnamedLabel : (p && p.name),
+      share: total ? num(p.sessions) / total : 0
+    }));
+  }
+  const topics = [];
+  for (const t2 of entries) {
+    if (!t2) { continue; }
+    const title = text(t2.title);              // 后端标题原样上屏，不裁剪、不替换后缀
+    if (!title) { continue; }
+    const share = num(t2.share);
+    const summary = text(t2.summary);
+    if (share <= 0 && !summary) { continue; }  // 零值且无摘要的行整条隐藏
+    topics.push({ title, share, summary });
+  }
+
+  /* ── 5. 原话：忠实展示 p.text，只按 23px/两行折行，不改字 ───────────────── */
+  const rawPrompts = get(THM, 'prompts', []);
+  const phrases = (Array.isArray(rawPrompts) ? rawPrompts : [])
+    .filter(p => p && text(p.text) && num(p.count) > 0)
+    .sort((a, b) => num(b.count) - num(a.count));
+  const excerpts = [];
+  for (const p of phrases) {
+    const raw = plainQuote(p.text);             // 用户原话按字面保留，只归一空白（唯一出口见 plainQuote）
+    if (!raw) { continue; }
+    // 最后一道闸：疑似系统注入碎片的整条「不展示」（只丢弃，绝不改写字面）。
+    // 原话里的星号也是字面内容，所以这里不拿 `\*\*` 当丢弃条件。
+    if (/(?:^用户要求[：:]|another .*session sent|system[-_ ]reminder|tool[_ -]call|^you are\b|^你是\s*\w|【先做】|[<>`{}]|(?:curl|python3?|npm|ssh|bash|git)\s|^检查[：:]|\d+\.\s+【)/i.test(raw)) { continue; }
+    if (!excerpts.includes(raw)) { excerpts.push(raw); }
+    if (excerpts.length === 2) { break; }
+  }
+
+  const hasTopics = topics.length > 0, hasQuotes = excerpts.length > 0;
+  // 「今年在忙什么」基线：贴纸带 ±4° 旋转的角会多探出 4–10px，+30 是给旋转换算留的实距。
+  const headY = Math.max(380, Math.round(deskBottom) + 30);
+
+  /* ── 6. 主题清单 ───────────────────────────────────────────────────────── */
+  let index = '';
+  if (hasTopics) {
+    // 有气泡时把下半截让给「常对 AI 说的话」（边线收到 630）；气泡收起则一路站到 862。
+    // 有气泡时列表收到 612：给「常对 AI 说的话」的标题线与字顶留出实距（612 < 线 626 < 字顶 636）。
+    const edge = hasQuotes ? 612 : 862;
+    let count = Math.min(topics.length, hasQuotes ? 4 : 6);    // 气泡收起时放大到 6 行
+    let step = (edge - headY - 34) / Math.max(1, count);
+    while (count > 1 && step < 30) { count -= 1; step = (edge - headY - 34) / count; }
+    const numSize = step >= 56 ? 33 : step < 40 ? 27 : 31;
+    const nameSize = step >= 56 ? 25 : step < 40 ? 21 : 23;
+    index += '<path d="M32 ' + (headY - 17) + 'H508" stroke="' + ink + '" stroke-width="3"/>' +
+      txt(T.inTheWorks, 32, headY + 17, 26, ink, 900, 'start', SANS, -.6, 305);
+    // 只印后端归并好的真实项目数，后面不再拼模板自造的说明词。
+    if (projects > 0) { index += txt(int(projects) + T.projectsSuffix, 506, headY + 16, 19, violet, 750, 'end', SANS, -.2, 196); }
+    if (projects <= 0 && unnamedLabel) { index += txt(unnamedLabel, 506, headY + 17, 13, violet, 750, 'end', SANS, -.1, 200); }
+    topics.slice(0, count).forEach((t, i) => {
+      const y = headY + 36 + (i + .72) * step;
+      index += '<g><title>' + esc(t.summary) + '</title>' +
+        txt(String(i + 1).padStart(2, '0'), 32, y, numSize, i === 0 ? orange : ink, 900, 'start', SANS, -1.7) +
+        txt(t.title, 90, y - 2, nameSize, ink, 700, 'start', SANS, -.4, 327) +
+        (t.share > 0 ? txt(pct(t.share, 1), 506, y - 2, numSize - 6, ink, 750, 'end', MONO, -.7, 82) : '') +
+        '</g>';
+    });
+  }
+  if (!hasTopics && !hasQuotes) {
+    // 两区一起收起（脱敏语料 / 没开词料）会在大半张纸上留个空洞：这里用真实账本事实把下半区撑住，
+    // 一个数字都不编，全部来自 CEN；连账本都空时才说一句「还没有可统计的记录」。
+    const rows = [];
+    const days = num(get(CEN, 'activity.days_active', 0));
+    const sess = num(get(CEN, 'sessions.total', 0));
+    const proj = num(get(CEN, 'projects.count', 0));
+    const top = text(get(CEN, 'agents.0.name', ''));
+    const model = text(get(CEN, 'models.0.name', ''));
+    if (days) rows.push([T.activeDays, int(days) + T.daysUnit]);
+    if (sess) rows.push([T.sessionsTotal, int(sess)]);
+    if (proj) rows.push([T.projectFolders, int(proj)]);
+    if (top) rows.push([T.topTool, top]);
+    else if (model) rows.push([T.topModel, model]);
+    const from = Math.max(436, Math.round(deskBottom) + 30), foot = 776;
+    index += '<path d="M32 ' + (from - 17) + 'H508" stroke="' + ink + '" stroke-width="3"/>' +
+      txt(T.yearInNumbers, 32, from + 17, 26, ink, 900, 'start', SANS, -.6, 305);
+    if (!proj && unnamedLabel) { index += txt(unnamedLabel, 506, from + 17, 13, violet, 750, 'end', SANS, -.1, 200); }
+    if (rows.length) {
+      const gap = Math.min(118, (foot - from - 56) / rows.length);
+      rows.forEach((row, i) => {
+        const y = from + 64 + i * gap;
+        index += '<path d="M32 ' + (y + 22) + 'H508" stroke="' + ink + '" stroke-opacity=".16" stroke-width="1.2"/>' +
+          txt(row[0], 32, y - 22, 17, ink, 600, 'start', SANS, .2, 300) +
+          txt(row[1], 32, y + 10, 34, ink, 850, 'start', SANS, -.9, 452);
+      });
+    } else {
+      index += txt(T.noLocalRecords, 32, from + 78, 24, ink, 700, 'start', SANS, -.3, 452);
+    }
+    const note = nar('p4.headline');
+    if (note) {
+      lines(note, 454, 20, 600, 2, SANS).forEach((line, i) => {
+        index += txt(line, 32, 816 + i * 25, 20, ink, 600, 'start', SANS, -.2, 452);
+      });
+    }
+  }
+  html('themes', index);
+
+  /* ── 7. 原话气泡 + 与「今年在忙什么」同语汇的小标题 ─────────────────────── */
+  const speech = (x, y, w, h, a, bg, fg, value) => {
+    // 原话逐字保留；字号先降到两行能完整放下，极长原话再按实际行数分配行距，不截断。
+    let qSize = 23, words = [];
+    for (; qSize >= 10; qSize--) {
+      words = wrapExact(value, w - 82, qSize, 750, SANS, -qSize * .02);
+      if (words.length <= 2) break;
+    }
+    if (!words.length) words = wrapExact(value, w - 82, 10, 750, SANS, -.2);
+    const qLead = words.length > 1 ? Math.min(27, (h - 16) / (words.length - 1)) : 27;
+    return '<g transform="translate(' + x + ' ' + y + ') rotate(' + a + ' ' + w / 2 + ' ' + h / 2 + ')"><path d="M0 0H' + w + 'V' + h + 'H54L30 ' + (h + 14) + ' 31 ' + h + 'H0Z" fill="' + bg + '"/>' +
+      txt('“', 14, 67, 83, fg, 900, 'start', SERIF, -1) +
+      words.map((line, i) => txt(line, 59, h / 2 + 8 + (i - (words.length - 1) / 2) * qLead, qSize, fg, 750, 'start', SANS, -qSize * .02, w - 76)).join('') + '</g>';
+  };
+  let quotes = '';
+  if (hasQuotes) {
+    const n = excerpts.length;
+    let firstY;
+    if (hasTopics) {
+      firstY = 696;                                   // 两个气泡：y=696 / y=790
+    } else {
+      // 主题区整块收起：小标题带 + 气泡组在纸面下半区垂直居中，不留空洞也不留孤线。
+      const from = Math.max(436, Math.round(deskBottom) + 26) + 62;
+      const groupH = n * 74 + (n - 1) * 20;
+      firstY = from + Math.max(0, Math.round((872 - from - groupH) / 2));
+    }
+    // 小标题基线在 firstY-34、字顶在 firstY-60，横线必须落在字顶上方 ≥10px（即 firstY-70 或更高）。
+    const headLineY = firstY - 34, headRuleY = headLineY - 36;
+    quotes += '<path d="M32 ' + headRuleY + 'H508" stroke="' + ink + '" stroke-width="3"/>' +
+      txt(T.whatYouSayMost, 32, headLineY, 26, ink, 900, 'start', SANS, -.6, 305);
+    quotes += speech(30, firstY, 432, 74, -2, violet, '#fff7e0', excerpts[0]);
+    if (n > 1) {
+      quotes += speech(73, firstY + 94, 432, 74, 2, orange, ink, excerpts[1]);
+    } else {
+      quotes += txt(T.inMyOwnWords, 504, Math.min(849, firstY + 153), 24, ink, 750, 'end', SANS);
+    }
+  }
+  html('prompts', quotes);
+}
+  // Artwork 5
+function paint5() {
+  const page = currentAngle() || {};
+  const named = text(page.skin) || text(page.angle) || 'magazine';
+  const id = named === 'diagnosis' || named === 'roast' || named === 'hype' ? named : 'magazine';
+  const medical = id === 'diagnosis', roast = id === 'roast', hot = id === 'hype';
+  const ink = medical ? '#221d2a' : '#fff9ed';
+  const accent = medical ? '#b82252' : roast ? '#dfff36' : hot ? '#fff495' : '#ebc485';
+  const tone = medical ? '#613477' : roast ? '#b89bff' : hot ? '#ffe6d1' : '#e6caab';
+  const face = medical || roast || hot ? SANS : SERIF;
+  // 兜底标题上的年份只能来自注入盘面（`CEN.year` → 文件顶部那个 `YEAR` 常量），不许写死：
+  // 同一份产物换台机器 / 换一年打开，标题还印着原来的年份就是一句假话。`YEAR` 为空时退成不带年份的说法，
+  // 免得拼出「你的  AI 年度侧写」这种双空格。
+  const neutral = YEAR ? fmt(T.neutralWithYear, {year: YEAR}) : T.neutralPlain;
+  const recap = T.recap;
+  // Copy comes only from user-facing fields; the slug above stays a pure visual switch.
+  const badge = text(page.card_badge) || text(page.verdict_title) || neutral;
+  const opener = nar('headline');
+  let sub = text(page.subtitle) || text(page.angle_title) || neutral;
+  if (sub === badge) sub = opener && opener !== badge ? opener : recap;
+  const given = plainQuote(page.golden_quote);   // 金句也是他的原话：按字面保留（唯一出口见 plainQuote）
+  // 金句来源：`user` = 逐字引他的原话；`fact` = 没有原话时用他数据里的一句事实兜底。
+  // 事实句**不是他的话**，不许占这张卡的标题位——它还和下面数据带里的同一格数字重复（最晚一次 04:35）。
+  // 这种盘面改推他的第一条洞察：它同样是他这一年的事实，且不重复。推上去之后它的数字已进 `seen`，
+  // 下面的清单会自动跳过它、从 01 重新编号，所以两处不会各说一遍。
+  const givenIsFact = !!given && text(page.golden_quote_source) === 'fact';
+  const leadRaw = givenIsFact ? text(((page.insights || [])[0] || {}).text || (page.insights || [])[0]) : '';
+  // 洞察自带「战果：」这种小标签与句末句号——那是列表里的语法，搬到大标题上要摘掉，否则像没写完的一行。
+  const lead = leadRaw.replace(/^[^：:]{1,4}[：:]\s*/, '').replace(/[。．.]\s*$/, '');
+  let quote = lead || given || text(page.verdict_title) || opener || recap;
+  if (!given && (quote === badge || quote === sub)) {
+    quote = opener && opener !== badge && opener !== sub ? opener : recap;
+  }
+  if (quote === badge || quote === sub) quote = T.machineRecordLine;
+
+  // Fits a title inside a fixed slot: one row scales down, two rows only where a slot exists.
+  function plate(value, x, y, maxW, size, weight, family, tracking, rows, fill, anchor) {
+    const word = text(value) || neutral;
+    const width = (v, s) => widthOf(v, s, weight, family, tracking * (s / size));
+    // Two rows beat one squashed row: only shrink to a readable floor before breaking.
+    const floor = rows > 1 ? size * 0.78 : size * 0.6;
+    let fit = size;
+    while (fit > floor && width(word, fit) > maxW) fit -= 1;
+    const put = (v, yy, s) => txt(v, x, yy, s, fill, weight, anchor, family, tracking * (s / size), maxW);
+    if (rows < 2 || width(word, fit) <= maxW) return put(word, y, fit);
+    const two = lines(word, maxW, fit * 0.86, weight, 2, family);
+    const gap = fit * 0.94, top = y - gap * (two.length - 1) / 2;
+    return two.map((line, i) => put(line, top + i * gap, fit * 0.86)).join('');
+  }
+
+  const numbers = s => (s.match(/\d[\d,]*(?:[.:]\d+)?[BMKT%]?/g) || []).map(n => n.replace(/,/g, ''));
+  const seen = new Set(numbers(quote));
+  const fresh = s => !numbers(s).some(n => seen.has(n));
+  function reserve(s) { numbers(s).forEach(n => seen.add(n)); return s; }
+  const title = fresh(sub) ? reserve(sub) : sub;
+  const bar = (x, y, w, h, c) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${c}"/>`;
+  const star = (x, y, r, c) => `<path transform="translate(${x} ${y}) scale(${r / 40})" fill="${c}" d="M0-40Q2-2 36 0Q2 2 0 40Q-2 2-36 0Q-2-2 0-40"/>`;
+  // Neutral geometry instead of a year stamp: no digits, no wordmarks.
+  const water = `<g opacity="${medical ? '.055' : '.085'}" transform="rotate(-12 260 195)" fill="none" stroke="${ink}">` +
+    Array.from({ length: 6 }, (_, i) => `<circle cx="252" cy="326" r="${104 + i * 44}" stroke-width="${i % 2 ? 1.2 : 2}" stroke-opacity="${(.82 - i * .115).toFixed(2)}"/>`).join('') +
+    `<path d="M-30 508H570M-30 552H570M-30 596H570" stroke-width="1.4" opacity=".7"/></g>`;
+  let art = '', heading = '', words = '', notes = '', strip = '';
+  if (medical) {
+    art = `<defs><pattern id="coverGrid" width="18" height="18" patternUnits="userSpaceOnUse"><path d="M0 18V0H18" fill="none" stroke="#9a6381" stroke-opacity=".16"/></pattern></defs>` +
+      bar(0, 0, 540, 960, dark() ? '#e5d8c9' : '#fff2df') + bar(0, 0, 540, 960, 'url(#coverGrid)') + water +
+      `<path d="M28 79H512V893H28ZM28 130H512M28 255H512M28 570H512M28 806H512M313 79V130" fill="none" stroke="${ink}" stroke-width="3"/>` +
+      barcode(328, 89, 169, 30, ink) + txt('FILE  /  F–' + String(num(get(CEN, 'sessions.total', 0))).padStart(5, '0'), 44, 112, 17, ink, 650, 'start', MONO, 1, 255);
+    heading = plate(badge, 43, 185, 306, 36, 900, SANS, -1.5, 2, ink, 'start') +
+      plate(title, 44, 226, 316, 24, 700, SANS, -.7, 1, tone, 'start') +
+      `<g transform="translate(435 190) rotate(-17)" fill="none" stroke="${accent}" opacity=".96"><circle r="66" stroke-width="4"/><circle r="60" stroke-width="1.5"/><circle r="54" stroke-width="2" stroke-dasharray="1 4"/><path d="M-55-21H55M-55 21H55" stroke-width="2"/></g>` +
+      `<g transform="translate(435 190) rotate(-17)">` + txt('FAMILIAR', 0, -30, 11, accent, 800, 'middle', MONO, 1.3) +
+      txt(T.onFile, 0, 10, 26, accent, 900, 'middle', SANS, -.6, 103) + txt('ON FILE', 0, 41, 10, accent, 800, 'middle', MONO, 1.6) + '</g>';
+  } else if (roast) {
+    art = bar(0, 0, 540, 960, dark() ? '#090711' : '#18131e') + water +
+      `<path d="M-28 375 485 102l3 24-135 114 237-92-3 87-242 131 212-55-24 85-483 170 220-155-322 94Z" fill="#7031e3"/>
+        <path d="m-24 572 610-148-38 80L-34 634Z" fill="#8a47fc"/>
+        <path d="M-11 585 548 496M-9 590 536 503" stroke="#a880ff" stroke-width="1.4"/>
+        <g transform="rotate(-5 144 124)"><path d="m21 95 288 1-6 8 8 5-7 5 6 8-7 6 5 5-7 8 4 6-285 4 5-10-7-8 6-9-5-5 7-8-7-7Z" fill="#dcff37"/>` +
+      plate(badge, 41, 130, 244, 32, 900, SANS, -1, 2, '#120d19', 'start') + `</g>
+        <g transform="translate(444 145) rotate(13)"><path d="M-46-32 7-67 47-40 60 4 38 51-7 60-60 20Z" fill="#a17af7"/>
+        <g fill="none" stroke="#17101c" stroke-width="6" stroke-linecap="round"><path d="m-24-24 14 13m-14 0 14-13m21 0 14 13m-14 0 14-13M-28 7Q-5 53 29 6M-34 11l12-8M22 4l12 7"/></g></g>`;
+    heading = plate(title, 32, 213, 358, 23, 700, SANS, -.5, 1, ink, 'start');
+  } else if (hot) {
+    art = `<defs><linearGradient id="coverLava" x1=".85" x2=".1" y1="0" y2="1"><stop stop-color="#ff9741"/><stop offset=".31" stop-color="#ff4a1e"/><stop offset=".65" stop-color="#dc1268"/><stop offset="1" stop-color="${dark() ? '#381056' : '#681458'}"/></linearGradient>
+        <linearGradient id="coverFlash" x1="0" x2="1" y1="1" y2="0"><stop stop-color="#fff799"/><stop offset=".55" stop-color="#fffdf6"/><stop offset="1" stop-color="#ffefab"/></linearGradient></defs>` + bar(0, 0, 540, 960, 'url(#coverLava)') + water +
+      `<g fill="none" transform="rotate(-22 270 370)">` + Array.from({ length: 24 }, (_, i) => `<ellipse cx="269" cy="381" rx="${277 + i * 4}" ry="${125 + i * 6}" transform="rotate(${i * 2} 270 376)" stroke="#ffc183" stroke-opacity="${.12 + .014 * i}" stroke-width="1.6"/>`).join('') + '</g>' +
+      star(459, 122, 52, '#fff784') + star(407, 95, 13, ink) + star(73, 518, 33, accent) + star(456, 543, 21, ink);
+    heading = plate(badge, 270, 152, 339, 47, 900, SANS, -2, 2, ink, 'middle') +
+      plate(title, 270, 214, 459, 24, 650, SANS, -.6, 1, ink, 'middle');
+  } else {
+    art = `<defs><linearGradient id="coverDusk" x1=".1" y1="0" x2=".96" y2="1"><stop stop-color="#130f1b"/><stop offset=".5" stop-color="#3b2147"/><stop offset="1" stop-color="${dark() ? '#100f18' : '#231425'}"/></linearGradient>
+        <linearGradient id="coverGilt"><stop stop-color="#977444"/><stop offset=".46" stop-color="#fff1c0"/><stop offset="1" stop-color="#c2935b"/></linearGradient></defs>` + bar(0, 0, 540, 960, 'url(#coverDusk)') + water +
+      `<g fill="none" stroke="url(#coverGilt)">` + Array.from({ length: 22 }, (_, i) => `<path d="M${-75 + i * 7} 546C${26 + i * 5} ${285 - i * 4} ${543 + i * 8} ${344 + i * 6} ${465 + i * 6} 41" stroke-opacity="${.12 + .009 * i}"/>`).join('') + `</g>` +
+      bar(31, 77, 478, 1, 'url(#coverGilt)') + bar(31, 170, 478, 1, 'url(#coverGilt)') + star(464, 123, 27, accent) + star(76, 123, 27, accent);
+    heading = plate(badge, 270, 138, 316, 46, 800, SERIF, -2, 2, 'url(#coverGilt)', 'middle') +
+      plate(title, 270, 212, 455, 23, 550, SERIF, 0, 1, ink, 'middle');
+  }
+  // Preserve the complete line. wrapExact inserts line breaks only; every grapheme
+  // (including repeated/closing punctuation and thousands commas) stays in sequence.
+  const center = hot || (!roast && !medical), fontWeight = center && !hot ? 700 : 900;
+  const heroW = medical ? 446 : roast ? 463 : 475;
+  let size = lead ? 54 : 90, parts = [];
+  for (; size >= 24; size -= 2) {
+    const wrapped = wrapExact(quote, heroW, size, fontWeight, face, -size * .045);
+    if (wrapped.length <= 4 && wrapped.length * size * 1.03 <= 284) { parts = wrapped; break; }
+  }
+  if (!parts.length) {
+    for (size = 22; size >= 10; size--) {
+      const wrapped = wrapExact(quote, heroW, size, fontWeight, face, -size * .045);
+      if (wrapped.length * size * 1.03 <= 284) { parts = wrapped; break; }
+    }
+  }
+  if (!parts.length) {
+    size = 9;
+    parts = wrapExact(quote, heroW, size, fontWeight, face, -size * .045);
+  }
+  const leading = size * 1.036, base = (medical ? 416 : 402) + size * .34 - leading * (parts.length - 1) / 2;
+  const heroGroup = parts.map((part, i) => {
+    const x = center ? 270 : medical ? 44 : 31 + (i % 2) * 9, y = base + i * leading;
+    const color = roast ? (i === parts.length - 1 ? accent : ink) : hot ? 'url(#coverFlash)' : medical && i === parts.length - 1 ? tone : ink;
+    const write = (dx, dy, c) => txt(part, x + dx, y + dy, size, c, fontWeight, center ? 'middle' : 'start', face, -size * .045, heroW);
+    return (roast ? write(3, 4, '#180f27') : hot ? write(0, 4, '#e32c46') : '') + write(0, 0, color);
+  }).join('');
+  words = `<g transform="rotate(${roast ? -3 : hot ? -4 : 0} 270 402)">${heroGroup}</g>`;
+  // currentAngle() already merged the offline variant; only an empty list needs the fallback once.
+  const raw = (page.insights || []).map(i => text(i && (i.text || i))).filter(Boolean);
+  if (!raw.length) {
+    const local = localAngle(id) || {};
+    (local.insights || []).forEach(v => { const line = text(v); if (line) raw.push(line); });
+  }
+  const remarks = [];
+  // `lead`（fact 盘面推上标题位的那条洞察）已经占了大标题位，清单从它后面那条开始：
+  // 它若是不带数字的纯文字句，下面的 `fresh()` 去重拦不住它，会在同一屏上印两遍。
+  for (const original of (lead ? raw.slice(1) : raw)) {
+    const source = original.replace(/^工具这块[：:]/, '').replace(/[，,]主要在 .+$/, '。');
+    const brief = source.split(/[，；。！？]/).map(v => v.trim()).filter(v => v && fresh(v));
+    let row = source;
+    if (!fresh(row) || widthOf(row, 20, 580, SANS) > 810) row = brief.filter(v => numbers(v).length).slice(0, 2).join('，') || brief[0] || '';
+    if (row && fresh(row) && !remarks.includes(row)) remarks.push(reserve(row));
+    if (remarks.length === 3) break;
+  }
+  // 项目格只在**真有具名项目**时印：聚合行盘面（G2）的 count 恒为 0，印一格「0 项目」等于同一张海报上
+  // 既说「没有项目」又把那一行当项目展示。有具名项目的盘面数组完全不变（逐字不动）。
+  const namedProjects = int(get(CEN, 'projects.count', 0));
+  const BVP = NARR.billing && typeof NARR.billing === 'object' ? NARR.billing : null;
+  const billTokensOkP = !BVP || (BVP.total && BVP.total.available === true);
+  const billCostOkP = !BVP || (BVP.cost && BVP.cost.available === true);
+  const facts = []
+    .concat(billTokensOkP ? [[tok(get(CEN, 'tokens.total', 0)), T.factToken]] : [])
+    .concat([[int(get(CEN, 'sessions.total', 0)), T.factSession],
+    [int((CEN.agents || []).length), T.factTool]])
+    .concat(billCostOkP ? [[cash(get(CEN, 'cost.usd', 0)), T.factListPrice]] : [])
+    .concat([[int(get(CEN, 'activity.days_active', 0)), T.activeDays]])
+    .concat(namedProjects > 0 ? [[namedProjects, T.factProjects]] : [])
+    .concat([[int((CEN.models || []).length), T.factModels]]);
+  if (!remarks.length) {
+    const name = text(get(CEN, 'agents.0.name', '')), model = text(get(CEN, 'models.0.name', ''));
+    if (name) remarks.push(T.topToolWas + name);
+    if (model) remarks.push(T.topModelWas + model);
+  }
+  // 见解区：每条按**真实字宽**逐词断行（标点粘在前一个词上，绝不以标点开头），
+  // 再把 221px 的竖向空间按每条的实际行数分配——行数多的那条拿得多，行数少的拿得少。
+  // 老实现先把多行用空格硬拼回两行，`txt()` 只能把 20px 压到约 7px；这里不再拼行，也不再截断。
+  const noteTop = 580, noteBand = 221, noteWeight = 550;
+  const noteX = medical ? 90 : 73, noteWidth = (medical ? 492 : 505) - noteX;
+  function wrapNote(value, width, size) {
+    // 英文整词 + 尾随标点作为一个不可拆单元；中文按字断行，闭标点回粘到前一个单元。
+    const tokens = text(value).match(/[A-Za-z0-9$]+(?:[.,'’\-:][A-Za-z0-9]+)*%?[)\]}”’.,!?;:]*|\s+|./gu) || [];
+    const units = [];
+    for (const token of tokens) {
+      if (/^\s+$/.test(token)) { if (units.length) units[units.length - 1] += ' '; continue; }
+      if (units.length && /^[。，、；：！？,.;:!?%”’」』）)\]}…]+$/.test(token)) units[units.length - 1] += token;
+      else units.push(token);
+    }
+    const out = [];
+    let line = '';
+    for (const unit of units) {
+      if (line && widthOf(line + unit, size, noteWeight, SANS) > width) { out.push(line.trim()); line = unit.trimStart(); }
+      else line += unit;
+    }
+    if (line.trim()) out.push(line.trim());
+    return out.length ? out : [''];
+  }
+  let noteSize = 20, noteRows = [], noteTotal = 0, noteLead = 0;
+  for (; noteSize >= 16; noteSize -= 1) {
+    noteRows = remarks.map(s => wrapNote(s, noteWidth, noteSize));
+    noteTotal = noteRows.reduce((sum, row) => sum + row.length, 0);
+    // 行距随可用高度走：内容多就压到 1.05×字号，内容少则最多 1.34×，不出现断行后的空洞。
+    noteLead = Math.min(noteSize * 1.34, Math.max(noteSize * 1.05, noteBand / Math.max(1, noteTotal)));
+    if (noteTotal * noteLead <= noteBand + 0.01) break;
+  }
+  if (!noteTotal) { noteRows = remarks.map(() => ['']); noteTotal = Math.max(1, noteRows.length); noteLead = noteSize * 1.2; }
+  if (!medical) notes += bar(32, noteTop, 476, 1, tone);
+  let noteCursor = noteTop;
+  remarks.forEach((s, i) => {
+    const row = noteRows[i] || [''];
+    const block = noteBand * row.length / noteTotal, mid = noteCursor + block / 2;
+    if (medical) {
+      // 表格线落在段与段的分界上，不侵入正文；首段上方仍留 10px 呼吸位。
+      const top = i ? noteCursor : noteTop - 10;
+      notes += `<path d="M28 ${top}H512M76 ${top}v${noteCursor + block - top}" stroke="${ink}" stroke-width="1.8"/>`;
+    }
+    else if (i) notes += `<path d="M32 ${noteCursor}H508" stroke="${tone}" stroke-opacity=".38" stroke-dasharray="${roast ? '5 4' : '0'}"/>`;
+    notes += txt(String(i + 1).padStart(2, '0'), medical ? 52 : 46, mid + 6, 19, accent, 750, 'middle', MONO, -.6);
+    const first = mid + noteSize * .35 - noteLead * (row.length - 1) / 2;
+    row.forEach((line, j) => { notes += txt(line, noteX, first + j * noteLead, noteSize, ink, noteWeight, 'start', SANS, -.3, noteWidth); });
+    noteCursor += block;
+  });
+  // 迷你数字条：**数据层给什么就印什么**。`narrative.p5.mini_stats` 是「卡上格数」的唯一来源
+  // （数据侧：非空盘 ≥4 条、至多 `MINI_STAT_CAP` = 5 条，每项 `{label, value}`），这里只负责画。
+  // 两条纪律：
+  //   · 这一排**不走 `fresh()` 去重**——它是「核对数字」，跟上面的大标题 / 洞察重复才是对账；被当重复吃掉
+  //     就是 bug（daheng 实测：数据 5 条、卡面只剩 Session/活跃天数/模型 3 格）；
+  //   · 不按格数再切：478px 均分 + `txt()` 的 maxWidth 缩字号就够了，缩到放不下才算真放不下。
+  // 只有老产物没有这个字段时，才回落到下面这套按 census 自算的兜底（保持原样，别往里再加规则）。
+  const givenStats = (Array.isArray(page.mini_stats) ? page.mini_stats : [])
+    .map(row => [text(row && row.value), text(row && row.label)])
+    .filter(pair => pair[0] || pair[1]);
+  const selected = givenStats.length ? givenStats.slice(0, 5)
+    : facts.filter(([v]) => num(String(v).replace(/[^\d.]/g, '')) > 0 && fresh(v)).slice(0, 4);
+  if (!medical) strip += bar(30, 807, 480, 82, roast ? '#dfff36' : hot ? '#761341' : '#1b111e');
+  if (!selected.length) {
+    // Nothing to count: keep the slot drawn and say so, instead of leaving a hole.
+    strip += txt(T.noLocalRecords, 270, 856, 20, roast ? '#15121a' : ink, 650, 'middle', SANS, -.4, 420);
+  }
+  selected.forEach(([v, label], i) => {
+    // 478px 均分；5 格时值字号退到 21、标签退到 13（实测 5 格下 26px 的 `114.73B` 会缩到 ~20.7px，
+    // 与其让 txt() 各自缩到不同大小，不如整排统一退一档，格子间才齐）。
+    const width = 478 / selected.length, x = 31 + i * width, c = roast ? '#15121a' : ink;
+    const valueSize = selected.length > 4 ? 21 : 26, labelSize = selected.length > 4 ? 13 : 15;
+    if (i) strip += `<path d="M${x} 813v70" stroke="${c}" opacity="${medical ? 1 : .35}" stroke-width="1.5"/>`;
+    strip += txt(v, x + width / 2, 847, valueSize, c, 850, 'middle', SANS, -1, width - 12) + txt(label, x + width / 2, 873, labelSize, c, 550, 'middle', SANS, 0, width - 8);
+  });
+  html('art5', art); html('angle', heading); html('golden-quote', words); html('insights', notes); html('mini-stats', strip);
+}
+  // Both the viewer and the export use the same SVG, including the brand, type and grain.
+  const slides = [...document.querySelectorAll('.slide')];
+  const shareButton = document.querySelector('[data-share="9:16"]');
+  const changeAngle = document.querySelector('[data-reangle]');
+  const inViewer = window.parent !== window;
+  const root = document.documentElement;
+  const dialog = el('save-dialog');
+  const billingAria = text(get(NARR, 'billing.accessible', '')) || T.p1receipt;
+  const names = [billingAria,T.p2head,T.p3late,T.p4labels,T.mySentenceTitle].map(name => name + ' · ' + cutoffLabel());
+  const post = value => { if (inViewer) parent.postMessage(value, '*'); };
+  let toastClock;
+  function toast(message) {
+    clearTimeout(toastClock);
+    el('toast').textContent = message;
+    el('toast').hidden = false;
+    toastClock = setTimeout(()=>el('toast').hidden = true, 2500);
+  }
+  function labelButton(btn, label) {
+    btn.setAttribute('aria-label',label);
+    btn.title = label;
+    const span = btn.querySelector('span');
+    if (span) span.textContent = label;
+  }
+  function displayCard(n) {
+    STATE.i = Math.max(1,Math.min(slides.length,n));
+    const angle = currentAngle().angle;
+    const tones = ['#241439','#321688','#0d1537','#ffe6af',({diagnosis:'#eedecd',roast:'#1c1427',hype:'#932254',magazine:'#2c172e'})[angle]];
+    root.style.setProperty('--tone', tones[STATE.i-1]);
+    document.body.dataset.card = STATE.i;
+    el('spill').firstElementChild.setAttribute('href', '#art' + STATE.i);
+    el('toast').hidden=true;
+    document.body.classList.toggle('pale',STATE.i===5 && angle==='diagnosis');
+    slides.forEach((slide,index) => {
+      const gap = (index + 1 - STATE.i + 7) % 5 - 2;
+      slide.dataset.pos = gap;
+      slide.classList.toggle('active',gap === 0);
+      slide.setAttribute('aria-hidden',String(gap !== 0));
+      slide.setAttribute('aria-label',names[index]);
+    });
+    changeAngle.hidden = STATE.i !== 5;
+  }
+  function drawCards() {
+    [paint1,paint2,paint3,paint4,paint5].forEach((paint,i)=>{paint();imprint(i+1);});
+  }
+  function setTheme(theme) {
+    STATE.theme = theme;
+    root.classList.toggle('dark', theme==='dark' || (theme==='auto' && matchMedia('(prefers-color-scheme:dark)').matches));
+    drawCards();
+  }
+  async function drawPoster() {
+    const svg = document.querySelector(`#p${STATE.i} svg`);
+    const xml = new XMLSerializer().serializeToString(svg);
+    const image = new Image();
+    image.src = 'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(xml);
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = 1080;
+    canvas.height = 1920;
+    canvas.getContext('2d').drawImage(image,0,0,canvas.width,canvas.height);
+    return canvas;
+  }
+  function previewFile(canvas, name, ratio) {
+    // The panel is the only success signal: we never claim a download happened.
+    // Both our own served page (`CSP: sandbox allow-scripts …`, no allow-modals)
+    // and the share-site frame (`sandbox="allow-scripts"`) can drop `showModal`,
+    // so the `open` attribute is the fallback that always renders.
+    let dataUrl;
+    try { dataUrl = canvas.toDataURL('image/png'); } catch (err) { dataUrl = ''; }
+    if (!dataUrl || dataUrl.indexOf('data:image/png;base64,') !== 0) {
+      toast(T.imageFailed);
+      return false;
+    }
+    post({ pam: "annual-report-png", dataUrl, ratio, name });
+    el('save-image').src = dataUrl;
+    el('save-tip').textContent = T.saveTip;
+    el('close-save').textContent = T.done;
+    if (!dialog.open) {
+      if (inViewer) {
+        try { dialog.showModal(); } catch (err) { dialog.setAttribute('open',''); }
+      } else {
+        dialog.setAttribute('open','');
+      }
+      if (!dialog.open) dialog.setAttribute('open','');
+    }
+    return true;
+  }
+  // `dialog.close()` alone is not enough: an element opened through the `open`
+  // attribute is not a modal, and some engines skip the `close` event for it, so
+  // the attribute and the image are cleared by hand. Idempotent on purpose.
+  function closePanel() {
+    try { dialog.close(); } catch (err) { /* already closed */ }
+    dialog.removeAttribute('open');
+    el('save-image').removeAttribute('src');
+  }
+  async function share() {
+    const ratio = '9:16';
+    const name = `Familiar-${YEAR}-0${STATE.i}-9x16.png`;
+    try {
+      // The shared HTML uses a sandbox CSP without allow-downloads. Show the
+      // visible long-press/right-click save panel instead of claiming a blocked
+      // synthetic download succeeded.
+      previewFile(await drawPoster(),name,ratio);
+    } catch (err) {
+      toast(T.imageFailed);
+    }
+  }
+  function bind() {
+    labelButton(shareButton,T.p5share);
+    labelButton(changeAngle,T.p5reangle);
+    shareButton.onclick = ()=>share();
+    changeAngle.onclick = ()=>{
+      STATE.angle = angles[(angles.indexOf(currentAngle().angle)+1)%angles.length];
+      paint5();imprint(5);displayCard(5);
+      post({ pam: "annual-report-reangle", angle: STATE.angle });
+    };
+    el('close-save').onclick = ()=>closePanel();
+    // Clicking the dimmed area around the panel closes it too (the dialog box is
+    // the target only when the click lands outside the inner image/row).
+    dialog.addEventListener('click',e=>{ if (e.target === dialog) closePanel(); });
+    dialog.addEventListener('close',()=>{ dialog.removeAttribute('open'); el('save-image').removeAttribute('src'); });
+    // Inside an iframe keyboard events only reach this document while the frame
+    // itself holds focus, so take focus on load and on any pointer/touch contact
+    // (`tabindex="-1"` on #stage makes it focusable without joining tab order).
+    function takeFocus() {
+      try { window.focus(); el('stage').focus({ preventScroll: true }); } catch (err) { /* frame refused focus */ }
+    }
+    takeFocus();
+    el('stage').addEventListener('pointerdown',takeFocus,{passive:true});
+    let start, lastSwipe = 0;
+    function turn(step) { displayCard((STATE.i-1+step+5)%5+1); }
+    el('deck').addEventListener('click',e=>{
+      const card=e.target.closest('.slide');
+      if (!card || performance.now()-lastSwipe < 350) return;
+      const pos=Number(card.dataset.pos);
+      if (pos) { displayCard(Number(card.dataset.screen)); return; }
+      const box=card.getBoundingClientRect(), fraction=(e.clientX-box.left)/box.width;
+      if (fraction<.24) turn(-1);
+      else if(fraction>.76) turn(1);
+    });
+    // The same five-screen card is used standalone and in sandboxed viewers.
+    // Handle swipe locally in both contexts instead of relying on a host bridge.
+    // Why the frame does not swallow this inside a sandboxed iframe:
+    //   · `touch-action:pan-y` on #stage keeps the browser's native horizontal
+    //     pan (which would cancel the gesture with `touchcancel`) out of the way;
+    //   · `overscroll-behavior:contain` stops a mostly-vertical drag from being
+    //     chained to the parent document's scroller, so `touchend` still arrives
+    //     here even when the parent page itself scrolls;
+    //   · listeners stay `passive`, so scrolling is never blocked and the parent
+    //     has nothing to fight with.
+    el('stage').addEventListener('touchstart', e=>{start=e.touches[0];},{passive:true});
+    el('stage').addEventListener('touchend', e=>{
+      if(!start)return;
+      const dx=e.changedTouches[0].clientX-start.clientX, dy=e.changedTouches[0].clientY-start.clientY;
+      if(!dialog.open && Math.abs(dx)>38 && Math.abs(dx)>Math.abs(dy)*1.4){e.stopPropagation();lastSwipe=performance.now();turn(dx<0?1:-1);}
+      start=null;
+    },{passive:true});
+    el('stage').addEventListener('touchcancel',()=>{start=null;},{passive:true});
+    function onKey(k) {
+      if (k==='Escape') { if (dialog.open) { closePanel(); return true; } post({ pam: "esc" }); return true; }
+      if(k==='ArrowRight'||k==='ArrowDown'||k==='PageDown'||k===' ')displayCard(STATE.i+1);
+      else if(k==='ArrowLeft'||k==='ArrowUp'||k==='PageUp')displayCard(STATE.i-1);
+      else if(k==='Home')displayCard(1);
+      else if(k==='End')displayCard(5);
+      else return false;
+      return true;
+    }
+    document.addEventListener('keydown',e=>{
+      if(e.metaKey || e.ctrlKey || e.altKey)return;
+      if(dialog.open && e.key!=='Escape')return;
+      if (e.key===' ' && e.target.closest('button'))return;
+      if(!onKey(e.key))return;
+      e.preventDefault();
+    });
+    // Host bridge: when the frame never gets keyboard focus, the embedding page
+    // can forward keys and screen jumps. Data is shape-checked; only these
+    // three messages move the deck.
+    window.addEventListener('message',e=>{
+      const data=e.data;
+      if(!data || typeof data!=='object')return;
+      if(data.pam==='annual-report-key' && typeof data.key==='string')onKey(data.key);
+      else if(data.pam==='annual-report-screen'){
+        const n=Number(data.screen);
+        if(n>=1 && n<=5)displayCard(n);
+      }
+      else if(data.pam==='annual-report-close-save')closePanel();
+    });
+    window.addEventListener('hashchange',openFragment);
+  }
+  function openFragment() {
+    const match=/^#p([1-5])$/.exec(location.hash);
+    displayCard(match?Number(match[1]):1);
+  }
+  if (LANG==='en') root.setAttribute("lang", "en");
+  document.title = `Familiar ’${YY}`;
+  if (CEN.empty || !Object.keys(CEN).length) {
+    document.body.classList.add('empty');
+    el('actions').hidden = el('deck').hidden = true;
+    // 空盘引导上的这枚标是**自家字标**（与卡 5 的 stamp 同一套同心圆几何），不是某一行的品牌图标：
+    // 空盘时 `CEN.brands` 是空的，走查表只会落到字母兜底，所以这里直接画几何、用 currentColor 跟主题走。
+    const wordmark = `<svg viewBox="0 0 100 100" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-linecap="round"><circle cx="50" cy="50" r="32" stroke-width="7.4"/><path d="M69.8 47.4A20.4 20.4 0 1 1 51.6 29.6" stroke-width="6.2"/></g><circle cx="50" cy="50" r="7.4" fill="currentColor"/></svg>`;
+    const empty = html('empty-guide',`${wordmark}FAMILIAR ’${esc(YY)}<h1>${esc(T.eptT)}</h1><p>${esc(T.emptyConnect)}</p><p class="cutoff-note">${esc(cutoffLabel())}</p>`);
+    empty.hidden = false;
+  } else {
+    setTheme(STATE.theme);bind();openFragment();
+  }
+  }
+  // 引导（探测 / 回落，10 行）：先探同源外置渲染脚本并跑它；file:// / 404 / 抛错一律回落本文件内联的 paint()。
+  var host = document.documentElement, selfTag = document.currentScript, gate = { done: false };
+  var isSidecar = !!(selfTag && selfTag.src), sidecar = isSidecar ? "" : (selfTag ? selfTag.getAttribute("data-sidecar") : "");
+  function run(as) {
+    if (gate.done) return; gate.done = true; host.setAttribute("data-render", as);
+    try { paint(); } catch (err) { if (as === "inline") throw err; gate.done = false; run("inline"); } }
+  if (!sidecar || !/^https?:$/.test(location.protocol)) { run(isSidecar ? "sidecar" : "inline"); }
+  else { var tag = document.createElement("script");
+    tag.src = sidecar; tag.async = false; tag.onerror = function () { run("inline"); };
+    document.head.appendChild(tag); setTimeout(function () { run("inline"); }, 1500); }
+})();
+/*@pam-render:src-end*/
+</script>
+</body>
+</html>

@@ -1,0 +1,110 @@
+{
+  "schema": 1,
+  "note": "改名前的历史标识符：只许出现在这张表里，不许出现在任何逻辑里。迁移层（core/src/pam/conf/pre_rename_migration.py）与运行判定（datalife/uninstall.py）都从这里读。新增条目必须同时说明对应的迁移动作。",
+  "product_names": [
+    "Puse"
+  ],
+  "launchd_managers": [
+    "puse-desktop"
+  ],
+  "env_files": [
+    "puse.env"
+  ],
+  "data_dirs": [
+    ".puse-official",
+    ".puse-official-global"
+  ],
+  "mac_app_names": [
+    "Puse.app",
+    "Puse Global.app",
+    "Puse 正式版.app",
+    "Puse Official.app",
+    "Puse治理版.app",
+    "Puse Parallel.app"
+  ],
+  "mac_bundle_ids": [
+    "app.puse.mac",
+    "app.puse.mac.global"
+  ],
+  "launchd_labels": [
+    "app.puse.core",
+    "app.puse.core.global"
+  ],
+  "url_schemes": [
+    "puse",
+    "puseofficial",
+    "puseofficialglobal",
+    "pusegov",
+    "pusepar"
+  ],
+  "share_code_prefixes": [
+    "PUSE"
+  ],
+  "android_app_ids": [
+    "app.puse.android",
+    "app.puse.android.global"
+  ],
+  "windows_app_ids": [
+    "app.puse.windows",
+    "app.puse.windows.global",
+    "org.example.puse.par"
+  ],
+  "windows_updater_dirs": [
+    "puseofficial-windows-updater",
+    "puseofficialglobal-windows-updater",
+    "pusegov-windows-updater",
+    "pusepar-windows-updater"
+  ],
+  "windows_updater_dirs_legacy": [
+    "puse-updater",
+    "puse-windows-updater"
+  ],
+  "mac_executables": [
+    "PamMac"
+  ],
+  "windows_install_dirs": [
+    "puse-windows",
+    "puseofficial-windows",
+    "puseofficialglobal-windows",
+    "pusegov-windows",
+    "pusepar-windows"
+  ],
+  "windows_product_names": [
+    "Puse",
+    "Puse 正式版",
+    "Puse Official",
+    "Puse治理版",
+    "Puse Parallel"
+  ],
+  "notes": {
+    "product_names": "年报读取改名前的会话时，用历史产品名剔除系统人设、回归测试语和模板关键词，不改写用户项目名。",
+    "launchd_managers": "macOS 治理历史登录项时，只认本档 label 且 PAMManagedBy 为当前或历史管理者的登记。",
+    "share_code_prefixes": "改名前的共享算力口令前缀（大写、无分隔符）：口令本体不含前缀，code_hash 只对 16 位本体做 sha256，所以旧口令本来就命中旧行。迁移动作：各端输入侧在字母映射之前按长度降序剥掉本档前缀与这里的历史前缀（只剥一次），输出一律规范化为当前前缀；历史前缀只许出现在本表，生成器（ops/ci/gen_codes.py）把它的字面量注入各端生成物，逻辑里不许手写",
+    "mac_app_names": "0.6.0 之前的 .app 目录名；0.6.0 已把 open 档装成 Familiar.app，迁移时要按 bundle id 区分同名的两个产品",
+    "mac_bundle_ids": "official 两档在 0.6.0 已换成 app.familiar.mac(.global)，升级时新 App 会与 0.6.0 的 Familiar.app 同名不同 bundle",
+    "launchd_labels": "0.6.0 已 bootout 的责任在迁移层；open 档 uk.yoliyoli.pam-solo 未变，不在本表",
+    "url_schemes": "旧 scheme 连字符写法没有，注册点要按新表注册；旧 scheme 在迁移层登记为历史别名",
+    "mac_executables": "历史上每个 .app 的 CFBundleExecutable。Puse 时代（0.5.0 起）到改名之后一直是 PamMac：改名没有动可执行名，所以 macos/Resources/Info.plist 里那一个值就覆盖了所有装出去过的包，卸载清单的 mac-app 守卫串（require_text.contains）取的就是它。将来若换可执行名，新旧两个都要留在这里——但那需要执行器支持多值守卫（现在只收一个字符串），所以生成器发现当前值与这里不一致会直接失败而不是悄悄漏删",
+    "windows_updater_dirs_legacy": "不是从 scheme 推出来的旧 electron-updater 目录：puse-windows-updater 是改名前的日常版（package.json name = puse-windows），puse-updater 是更早那份清单里记的目录（改名时被机械替换成 familiar-updater，而代码不产生那个目录）。迁移动作：无——这些目录只可能在老机器上残留，卸载时一并删掉；不许再派生新的同类目录名",
+    "windows_install_dirs": "改名前的 NSIS 安装目录：老 build_win.mjs 用 ${exe_name.toLowerCase()}-windows 拼，exe 名分别是 Puse / PuseOfficial / PuseOfficialGlobal / PuseGov / PusePar。改名后由 extraMetadata.name（<scheme>-windows）决定，不再由 exe 名拼；迁移动作：卸载时按这里删旧目录，安装沿用新目录",
+    "windows_product_names": "改名前的 windows product_name（%APPDATA%/<product_name> 就是这个产品的 userData 目录）：Puse / Puse 正式版 / Puse Official / Puse治理版 / Puse Parallel。迁移动作：卸载时删旧 userData 目录；新装用新名字建，不迁移旧目录内容",
+    "profile_url_schemes": "按档的历史 scheme 别名：macOS / Android / Windows 构建期据此注册与解析旧链接（旧包已经发出去的链接在新包里仍能打开）；不是新命名，只是别名。"
+  },
+  "profile_url_schemes": {
+    "open": [
+      "puse"
+    ],
+    "official-cn": [
+      "puseofficial"
+    ],
+    "official-global": [
+      "puseofficialglobal"
+    ],
+    "internal": [
+      "pusegov"
+    ],
+    "parallel": [
+      "pusepar"
+    ]
+  }
+}

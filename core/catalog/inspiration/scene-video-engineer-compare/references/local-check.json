@@ -1,0 +1,18 @@
+{
+  "status": "passed",
+  "checked_at": "2026-11-04",
+  "validator": "pam.skills.Skills.validate",
+  "skill_errors": [],
+  "catalog_validate": "Catalog.validate returned [], get_for_run returns publish_state package_ready",
+  "local_run": {
+    "command": "python3 -I scripts/run_picorv32_compare.py --out-dir references/local-run",
+    "exit_code": 0,
+    "reproduced_byte_identical": true,
+    "run_record": "references/local-run/run-record.json"
+  },
+  "focused_tests": {
+    "command": "uv run --project core pytest -q --import-mode=importlib core/catalog/inspiration/scene-video-engineer-compare/tests core/tests/test_inspiration_multimodal_packages.py -k scene-video-engineer-compare",
+    "result": "14 passed, 24 deselected"
+  },
+  "familiar_run": "not performed, no Familiar run ID or recording"
+}

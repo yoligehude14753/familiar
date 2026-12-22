@@ -1,0 +1,101 @@
+{
+  "schema_version": 1,
+  "entry": {
+    "id": "scene-video-sales-bom",
+    "version": "1.0.0",
+    "name": "BOM降本分析师",
+    "summary": "在性能硬约束下比较BOM替代及成本",
+    "market_category": "生产力",
+    "tags": [
+      "BOM",
+      "降本"
+    ],
+    "icon": "calculator",
+    "skill_ref": "inspiration_scene_video_sales_bom",
+    "source": [
+      {
+        "url": "references/source-review.json",
+        "license": "MIT（本仓库示例数据）"
+      }
+    ],
+    "publish_state": "published"
+  },
+  "prerequisites": [
+    {
+      "id": "bom",
+      "type": "material",
+      "required": true,
+      "description": "授权原BOM、候选规格、硬约束、产地、兼容性依据和同口径报价",
+      "accepts": [
+        ".json",
+        ".md"
+      ],
+      "setup": "按工作契约提供真实可回查数据；原剧情影片不能作输入"
+    },
+    {
+      "id": "python",
+      "type": "runtime",
+      "required": true,
+      "description": "Python 3 标准库",
+      "command": "python3",
+      "setup": "安装 Python 3"
+    }
+  ],
+  "fixture": {
+    "id": "scene-video-sales-bom-gpu-workstation",
+    "version": "1",
+    "prompt": "附件 bom-candidates.json 是一份 GPU 工作站 BOM 及其候选清单，来自 nv-bom-list.md 的 BOM-1 方案（RTX PRO 4500 Blackwell 工作站版配置，基准总额 ¥35,708）。请按 scene-video-sales-bom 技能比较该 BOM 的候选替代：读取 JSON 输入，运行 scripts/compare_bom.py --input <附件路径> --as-of 2026-10-28 --output outputs/bom-result.json 生成对比结果；根据 result JSON 编写 outputs/bom-report.md 对照表，逐行列出原器件与候选的硬约束检查、兼容性状态、报价可比性和成本计算；用 artifact.publish 分别登记 result JSON 和 report markdown。回复里简述基准总额、提议总额、节省金额，以及哪些候选因硬约束失败、兼容性待测或报价过期而被阻塞。",
+    "files": [
+      {
+        "path": "fixtures/demo/bom-candidates.json",
+        "prerequisite_id": "bom",
+        "source": "本仓库从 nv-bom-list.md (来源 ~/Documents/Qoder/2026-10-28/3edb2e9e/strata-price/) 转录，引用其 BOM-1、prices.py、perf.py 的报价与性能数据",
+        "license": "MIT（本仓库示例数据，转录自公开硬件报价与性能基准）",
+        "public": true
+      },
+      {
+        "path": "fixtures/demo/materials/nv-bom-list.md",
+        "prerequisite_id": "bom",
+        "source": "复制自 ~/Documents/Qoder/2026-10-28/3edb2e9e/strata-price/nv-bom-list.md，公开硬件选型与报价参考",
+        "license": "MIT（本仓库示例数据，源自公开市场报价）",
+        "public": true
+      }
+    ],
+    "expected": [
+      "outputs/ 下恰好 1 个 bom-result.json，包含 baseline_total、proposed_total、saving、lines 数组",
+      "baseline_total 为 35708（7 行原器件成本之和）",
+      "lines 数组有 7 个元素，line_id 为 L1-GPU 至 L7-机箱",
+      "每个 candidate 有 eligible_on_supplied_evidence 和 blockers 字段",
+      "GPU 候选 RTX 4090 因 VRAM 不足、量化不符、无官方保而阻塞",
+      "GPU 候选 RTX 5080 因 VRAM 不足而阻塞",
+      "GPU 候选 RTX 5090 因产地未验证（水货）、报价过高而阻塞",
+      "CPU 候选 R9 9950X 因报价高于原件而未提议",
+      "无合格且更便宜的候选，proposed_total 等于 baseline_total，saving 为 0",
+      "outputs/ 下恰好 1 个 bom-report.md，含基准总额 35708、逐行对照表、待测与阻塞原因"
+    ],
+    "acceptance": "scripts/accept.py --outputs <产物目录> 从 fixtures/demo/bom-candidates.json 复算预期基准总额 35708，检查 result JSON 的 lines 行数、baseline_total、proposed_total、saving 字段，验证每个候选的 eligible 和 blocker 逻辑（硬约束失败必有 hard_constraint_failed，兼容性非 verified 不能 eligible），确认 report markdown 含总额、候选型号、待测状态，全部 PASS 才通过。",
+    "restrictions": [
+      "只读取本次附件，不扫描其他目录或连接供应商",
+      "不保证降本 15% 或性能不变，原视频数字只属剧情",
+      "不采购、不联系供应商、不修改业务源",
+      "报价过期、兼容性未验证或硬约束失败的候选不得提议替换"
+    ],
+    "estimated_seconds": 180,
+    "cost_note": "一次模型对话加本地计算脚本，约 2-3 分钟，按所用模型的 token 计费；compare_bom.py 不调用网络。"
+  },
+  "media": {
+    "gif": "media/demo.gif",
+    "poster": "media/poster.png",
+    "source_video": "media/demo.mp4",
+    "run_id": "insrun_8aada6b74a2b",
+    "recorded_at": "2026-11-04T09:56:40+00:00",
+    "recording_kind": "actual_run",
+    "public": true
+  },
+  "evidence": {
+    "run_id": "insrun_8aada6b74a2b",
+    "verified": true,
+    "license_verified": true,
+    "acceptance_result": "_failed blocker\nPASS L1-GPU cand1 RTX 5080 16GB fail status 需有 hard_constraint_failed blocker\nPASS L1-GPU cand1 RTX 5080 16GB compatibility 非 verified 不能 eligible\nPASS L1-GPU cand2 RTX 5090 32GB 海外原版 fail status 需有 hard_constraint_failed blocker\nPASS L1-GPU cand2 RTX 5090 32GB 海外原版 fail status 需有 hard_constraint_failed blocker\nPASS L1-GPU cand2 RTX 5090 32GB 海外原版 compatibility 非 verified 不能 eligible\nPASS L2-CPU quantity | 1\nPASS L2-CPU original part\nPASS L2-CPU candidates 数量 | 1\nPASS L2-CPU baseline_cost | 3200 == 3200\nPASS L2-CPU cand0 AMD R9 9950X compatibility 非 verified 不能 eligible\nPASS L3-主板 quantity | 1\nPASS L3-主板 original part\nPASS L3-主板 candidates 数量 | 0\nPASS L3-主板 baseline_cost | 2100 == 2100\nPASS L4-内存 quantity | 1\nPASS L4-内存 original part\nPASS L4-内存 candidates 数量 | 0\nPASS L4-内存 baseline_cost | 4000 == 4000\nPASS L5-SSD quantity | 1\nPASS L5-SSD original part\nPASS L5-SSD candidates 数量 | 0\nPASS L5-SSD baseline_cost | 1500 == 1500\nPASS L6-电源 quantity | 1\nPASS L6-电源 original part\nPASS L6-电源 candidates 数量 | 0\nPASS L6-电源 baseline_cost | 500 == 500\nPASS L7-机箱 quantity | 1\nPASS L7-机箱 original part\nPASS L7-机箱 candidates 数量 | 0\nPASS L7-机箱 baseline_cost | 550 == 550\nPASS baseline_total 复算一致 | 35708 == 35708\nPASS baseline_total 与逐行累计一致\nPASS proposed_total 与逐行累计一致\nPASS saving 计算正确 | 0 == 0\nPASS report 含 baseline 总额 35708\nPASS report 含 L1-GPU\nPASS report 含候选 4090\nPASS report 含候选 5080\nPASS report 含候选 5090\nPASS report 含待测/pending状态\nPASS report 长度合理 | 2196 chars\n\nSUMMARY 62/62 passed"
+  }
+}

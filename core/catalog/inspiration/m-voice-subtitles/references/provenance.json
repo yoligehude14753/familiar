@@ -1,0 +1,38 @@
+{
+  "files": {
+    "fixtures/bgm-store-guitar.wav": {
+      "original": "qd-voiceover-captions 自制演示 generalize/input/bgm-store-guitar.wav",
+      "original_sha256": "7f5f09f074ba1433733c80d2976c048f2ff030d5a690647a6161a305a77d06aa",
+      "transform": "ffmpeg -af pan=mono|c0=c0 -c:a pcm_s16le",
+      "license": "用户授权内部与公开demo使用 (2026-11-04)"
+    },
+    "fixtures/pics/pic1-open.png": {
+      "original": "qd-voiceover-captions 自制演示 generalize/input/pics/pic1-open.png",
+      "transform": "copied unchanged",
+      "license": "用户授权内部与公开demo使用 (2026-11-04)"
+    },
+    "fixtures/pics/pic2-espresso.png": {
+      "original": "qd-voiceover-captions 自制演示 generalize/input/pics/pic2-espresso.png",
+      "transform": "copied unchanged",
+      "license": "用户授权内部与公开demo使用 (2026-11-04)"
+    },
+    "fixtures/NotoSansCJKsc-Regular-voice-subset.ttf": {
+      "original": "qd-voiceover-captions materials/vendor/NotoSansCJKsc-Regular-subset.ttf",
+      "original_sha256": "51b718c820b1381f9d0ad27848494ed8c5c3a924b6ddef6ceba3b5cd8de5a32a",
+      "upstream": "Noto Sans CJK SC 2.004 (Homebrew cask font-noto-sans-cjk), https://github.com/notofonts/noto-cjk",
+      "transform": "uv run --with fonttools==4.60.1 pyftsubset --text-file=<subtitle characters>",
+      "license": "SIL OFL 1.1"
+    }
+  },
+  "fixture_sha256": {
+    "fixtures/NotoSansCJKsc-Regular-voice-subset.ttf": "296243e82804133cf5d9a64959bc676a89216fec9356a13d8a21f508ace57963",
+    "fixtures/OFL-NotoSansCJK.txt": "6a73f9541c2de74158c0e7cf6b0a58ef774f5a780bf191f2d7ec9cc53efe2bf2",
+    "fixtures/bgm-store-guitar.wav": "3d90df78d4515894fd64dd2876d7c651b36a38e44a12353c2c4ef582186a7478",
+    "fixtures/narration.json": "944e3494803c1d346eec7f08e12935cacea260f4b75c60054478917e4d43678b",
+    "fixtures/pics/pic1-open.png": "863958cb5723097f2a84a87d4740dc9830da5467dbc3e5202c86573b51046bec",
+    "fixtures/pics/pic2-espresso.png": "d708215adccd86aa8e884898be87703244ef9337390a18901d74d71796f24e8f"
+  },
+  "ephemeral_envs": [
+    "uv run --with fonttools==4.60.1 (font subset only)"
+  ]
+}

@@ -1,0 +1,305 @@
+{
+ "note": "人工逐行对照 fixtures/generalize/ 原文写成；只保留请求.md 列出的10项；2025 第1页异常汇总与明细重复，按明细页登记；2021 拍照转文字中尿酸 3OO 原样保留为 needs_review；单位写法不同（umol/L、μmol/L、m2、m²、μIU/mL、mIU/L、mg/dL、g/dL、mmol/mol）一律原样保留不换算。",
+ "method_default": "报告未注明方法（用户确认按同一方法比较）",
+ "alias_basis": "请求.md 列出的10项与各报告印刷名称的对应，由复核人逐项对照原文确认",
+ "aliases": {
+  "葡萄糖(空腹)": "空腹血糖",
+  "空腹血糖 GLU": "空腹血糖",
+  "GLU葡萄糖": "空腹血糖",
+  "Glucose (fasting)": "空腹血糖",
+  "糖化血红蛋白 HbA1c": "糖化血红蛋白",
+  "HbA1c糖化血红蛋白": "糖化血红蛋白",
+  "HbA1c (IFCC)": "糖化血红蛋白",
+  "总胆固醇 TC": "总胆固醇",
+  "TC总胆固醇": "总胆固醇",
+  "Total Cholesterol": "总胆固醇",
+  "低密度脂蛋白": "LDL-C",
+  "低密度脂蛋白胆固醇 LDL-C": "LDL-C",
+  "LDL-C低密度脂蛋白胆固醇": "LDL-C",
+  "LDL-Cholesterol": "LDL-C",
+  "甘油三脂": "甘油三酯",
+  "甘油三酯 TG": "甘油三酯",
+  "TG甘油三酯": "甘油三酯",
+  "Triglycerides": "甘油三酯",
+  "肌酐 Cr（酶法）": "肌酐",
+  "CREA肌酐": "肌酐",
+  "Creatinine": "肌酐",
+  "估算肾小球滤过率 eGFR": "eGFR",
+  "eGFR(CKD-EPI)": "eGFR",
+  "尿酸 UA": "尿酸",
+  "UA尿酸": "尿酸",
+  "Uric Acid": "尿酸",
+  "血红蛋白 HGB": "血红蛋白",
+  "HGB血红蛋白": "血红蛋白",
+  "Haemoglobin": "血红蛋白",
+  "促甲状腺激素 TSH": "TSH",
+  "TSH促甲状腺激素": "TSH"
+ },
+ "reports": [
+  {
+   "source": "fixtures/generalize/2021-03-社区化验单-拍照转文字.txt",
+   "kind": "txt",
+   "report_id": "cd2021",
+   "date": "2021-03-12",
+   "review_note": "日期按单据 送检日期:2021.3.12 登记；第19行注明甲功、eGFR 未开单，不补值；谷丙转氨酶不在请求10项内",
+   "keep": [
+    {
+     "loc": "line 8",
+     "metric": "葡萄糖(空腹)",
+     "value": "5.8",
+     "unit": "mmol/L",
+     "reference": "3.9-6.1"
+    },
+    {
+     "loc": "line 9",
+     "metric": "糖化血红蛋白",
+     "value": "5.9",
+     "unit": "%",
+     "reference": "4.0-6.0"
+    },
+    {
+     "loc": "line 10",
+     "metric": "总胆固醇",
+     "value": "5.6",
+     "unit": "mmol/L",
+     "reference": "<5.20"
+    },
+    {
+     "loc": "line 11",
+     "metric": "甘油三脂",
+     "value": "1.9",
+     "unit": "mmol/L",
+     "reference": "0.45-1.70"
+    },
+    {
+     "loc": "line 12",
+     "metric": "低密度脂蛋白",
+     "value": "3.6",
+     "unit": "mmol/L",
+     "reference": "<3.37"
+    },
+    {
+     "loc": "line 13",
+     "metric": "肌酐",
+     "value": "62",
+     "unit": "umol/L",
+     "reference": "44-133"
+    },
+    {
+     "loc": "line 14",
+     "metric": "尿酸",
+     "value": "3OO",
+     "unit": "umol/L",
+     "reference": "155-357",
+     "review_status": "needs_review"
+    },
+    {
+     "loc": "line 16",
+     "metric": "血红蛋白",
+     "value": "128",
+     "unit": "g/L",
+     "reference": "110-150"
+    }
+   ]
+  },
+  {
+   "source": "fixtures/generalize/2022-06-市一院体检.pdf",
+   "kind": "pdf",
+   "report_id": "sy2022",
+   "date": "2022-06-08",
+   "keep": [
+    {
+     "loc": "page 1, line 5"
+    },
+    {
+     "loc": "page 1, line 6"
+    },
+    {
+     "loc": "page 1, line 11"
+    },
+    {
+     "loc": "page 1, line 12"
+    },
+    {
+     "loc": "page 1, line 13"
+    },
+    {
+     "loc": "page 1, line 18",
+     "method": "酶法"
+    },
+    {
+     "loc": "page 1, line 19"
+    },
+    {
+     "loc": "page 1, line 20"
+    },
+    {
+     "loc": "page 2, line 5"
+    },
+    {
+     "loc": "page 2, line 10"
+    }
+   ]
+  },
+  {
+   "source": "fixtures/generalize/2023-06-区中心医院App导出.csv",
+   "kind": "csv",
+   "report_id": "qz2023",
+   "date": "2023-06-21",
+   "review_note": "三张报告单号同一采样时间 2023-06-21 08:12，作为同一次检查；ALT、WBC 不在请求10项内",
+   "keep": [
+    {
+     "loc": "line 2",
+     "metric": "GLU葡萄糖",
+     "value": "6.30",
+     "unit": "mmol/L",
+     "reference": "3.90--6.10"
+    },
+    {
+     "loc": "line 3",
+     "metric": "HbA1c糖化血红蛋白",
+     "value": "6.1",
+     "unit": "%",
+     "reference": "4.0--6.0"
+    },
+    {
+     "loc": "line 4",
+     "metric": "TC总胆固醇",
+     "value": "5.20",
+     "unit": "mmol/L",
+     "reference": "3.10--5.70"
+    },
+    {
+     "loc": "line 5",
+     "metric": "LDL-C低密度脂蛋白胆固醇",
+     "value": "3.30",
+     "unit": "mmol/L",
+     "reference": "0.00--3.36"
+    },
+    {
+     "loc": "line 6",
+     "metric": "TG甘油三酯",
+     "value": "2.10",
+     "unit": "mmol/L",
+     "reference": "0.40--1.88"
+    },
+    {
+     "loc": "line 9",
+     "metric": "CREA肌酐",
+     "value": "68",
+     "unit": "μmol/L",
+     "reference": "45--84"
+    },
+    {
+     "loc": "line 10",
+     "metric": "eGFR(CKD-EPI)",
+     "value": "84",
+     "unit": "mL/min/1.73m2",
+     "reference": ">90",
+     "method": "CKD-EPI"
+    },
+    {
+     "loc": "line 11",
+     "metric": "UA尿酸",
+     "value": "345",
+     "unit": "μmol/L",
+     "reference": "150--360"
+    },
+    {
+     "loc": "line 12",
+     "metric": "HGB血红蛋白",
+     "value": "121",
+     "unit": "g/L",
+     "reference": "115--150"
+    },
+    {
+     "loc": "line 13",
+     "metric": "TSH促甲状腺激素",
+     "value": "3.40",
+     "unit": "μIU/mL",
+     "reference": "0.35--4.94"
+    }
+   ]
+  },
+  {
+   "source": "fixtures/generalize/2024-07-HK-clinic-lab-report.pdf",
+   "kind": "pdf",
+   "report_id": "hk2024",
+   "date": "2024-07-15",
+   "review_note": "日期按原文 Collected: 15 Jul 2024；第17行注明 HbA1c 为 IFCC 单位、eGFR 用 CKD-EPI 2021",
+   "keep": [
+    {
+     "loc": "page 1, line 6"
+    },
+    {
+     "loc": "page 1, line 7",
+     "method": "IFCC"
+    },
+    {
+     "loc": "page 1, line 8"
+    },
+    {
+     "loc": "page 1, line 9"
+    },
+    {
+     "loc": "page 1, line 10"
+    },
+    {
+     "loc": "page 1, line 11"
+    },
+    {
+     "loc": "page 1, line 12",
+     "method": "CKD-EPI 2021"
+    },
+    {
+     "loc": "page 1, line 13"
+    },
+    {
+     "loc": "page 1, line 14"
+    },
+    {
+     "loc": "page 1, line 15"
+    }
+   ]
+  },
+  {
+   "source": "fixtures/generalize/2025-06-市一院体检.pdf",
+   "kind": "pdf",
+   "report_id": "sy2025",
+   "date": "2025-06-10",
+   "keep": [
+    {
+     "loc": "page 2, line 5"
+    },
+    {
+     "loc": "page 2, line 6"
+    },
+    {
+     "loc": "page 2, line 11"
+    },
+    {
+     "loc": "page 2, line 12"
+    },
+    {
+     "loc": "page 2, line 13"
+    },
+    {
+     "loc": "page 2, line 18",
+     "method": "酶法"
+    },
+    {
+     "loc": "page 2, line 19"
+    },
+    {
+     "loc": "page 2, line 20"
+    },
+    {
+     "loc": "page 3, line 5"
+    },
+    {
+     "loc": "page 3, line 10"
+    }
+   ]
+  }
+ ]
+}

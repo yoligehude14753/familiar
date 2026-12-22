@@ -1,0 +1,38 @@
+{
+  "package": {
+    "status": "ready",
+    "checks": [
+      "public ISC PicoRV32 fixture with pinned commit and sha256",
+      "fixture wired to material prerequisites, runtime commands python3 iverilog vvp present",
+      "get_for_run returns package_ready"
+    ]
+  },
+  "execution": {
+    "status": "local_run_passed",
+    "actual_input": "fixtures/picorv32-candidates.json + comparison-rules.json + picorv32.v + tb_sweep.v",
+    "actual_output": "references/local-run/compare-result.json",
+    "run_record": "references/local-run/run-record.json"
+  },
+  "generalization": {
+    "status": "partial",
+    "evidence": "Cycle counts match an analytic model derived from README CPI table and the picorv32.v shifter (expected-result.json).",
+    "blockers": [
+      "area numbers are transcribed from the upstream README, not re-synthesized here (no Vivado or yosys on this Mac)",
+      "cycle metric covers one five-instruction loop only"
+    ]
+  },
+  "familiar_run": {
+    "status": "blocked",
+    "run_id": null,
+    "blockers": [
+      "no Familiar run recorded yet, coordinator must run the demo and record run_id"
+    ]
+  },
+  "recording": {
+    "status": "blocked",
+    "media": null,
+    "blockers": [
+      "no actual Familiar run exists to record"
+    ]
+  }
+}

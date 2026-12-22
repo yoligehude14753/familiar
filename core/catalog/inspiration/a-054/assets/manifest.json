@@ -1,0 +1,29 @@
+{
+  "skill_id": "a-054",
+  "assets": [
+    {
+      "id": "muse-framework-note",
+      "path": "unavailable-source:familiar-capability-research/muse-framework.md",
+      "role": "method_reference_only",
+      "permission": "unknown",
+      "included": false,
+      "allowed_use": "Not runtime input or public example. Rights and private-content review are incomplete."
+    },
+    {
+      "id": "ai-shopping-auto-source",
+      "path": "https://github.com/Vael-KY/AI-Shopping-auto/tree/03d4de22d684dcac7b78d7c278c5de63c5528f27",
+      "role": "method_reference_only",
+      "permission": "license_review_required",
+      "included": false,
+      "allowed_use": "Research record states Apache-2.0 and an additional README restriction. No source code or demo assets copied."
+    },
+    {
+      "id": "historical-local-order-demo",
+      "path": "unavailable-source:b2-order-stop-before-pay",
+      "role": "method_reference_only",
+      "permission": "unknown_for_this_package",
+      "included": false,
+      "allowed_use": "Fictional-account local simulation, not Taobao execution or fixture."
+    }
+  ]
+}

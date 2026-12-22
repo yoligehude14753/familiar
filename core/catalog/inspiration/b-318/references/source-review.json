@@ -1,0 +1,59 @@
+{
+  "catalog_id": "b-318",
+  "display_name": "销售提案设计师",
+  "review_date": "2026-11-04",
+  "scope": "source_review_only",
+  "status": "blocked_for_public_demo",
+  "frozen_requirements": {
+    "root": "~/Documents/familiar-capability-research",
+    "entries_read_in_full": ["additional-review/phase1-skill-manifest.json#skills[id=b-318]", "additional-review/phase1-skill-contracts.json#skills[id=b-318]", "additional-review/phase1-prerequisites.json#skills[id=b-318]", "additional-review/phase1-display-names.json#names[id=b-318]"],
+    "file_sha256": {
+      "additional-review/development-batches.json": "653268535a4818ed0efe9b1a4a4a2468fe835ed6c0154ea92bd8daecd33f4869",
+      "additional-review/phase1-skill-manifest.json": "33a7980168625a373d6c9ad180f4d30494cb2b6f2087f010ee875c77aa51aeff",
+      "additional-review/phase1-skill-contracts.json": "2d5af3f46ec8268297344d5eff55e21f9501965c47bfe0c01854d33ddf1f6478",
+      "additional-review/phase1-prerequisites.json": "1dcb2bbed428adc5ebc8008f4c876df406c8ae7e033e4e6bd9fa0a1222cd96b5",
+      "additional-review/phase1-display-names.json": "06490fd4280caa21a995abd78599c7e8727c334cd6fb683d654f1acd7defad4a",
+      "PHASE1_PRODUCT_PLAN.md": "b01db654580663f23741bdb0c03dc0bf25aea72f8219fef83dec9abbe701ed40",
+      "PHASE1_ENGINEERING_PLAN.md": "d85db04942d1bf6cc9b38356c926787ae309253496a778e0cd9d4b690597946e"
+    },
+    "acceptance": ["ROI每个值有公式或标假设", "价格与范围不隐藏", "后续行动具体可修改"],
+    "prerequisites": {"connections": [], "runtime": ["deck-sales设计流程", "HTML/PPT交付适配，先选择真实交付类型", "浏览器/文稿渲染"], "execution_location": "mac", "demo_mode": "fixture_local"}
+  },
+  "files_read": [
+    {"path": "~/.agents/skills/fluiddocs-deck-sales/SKILL.md", "sha256": "2d256838183998672ff904a88678bc15eff44bfef547fb2a19926bfa8aa116f3", "role": "method", "finding": "销售deck专属type pack，继承deck-builder core；交付为11页HTML，Mode A/B按brief。要求ROI声明引用，价格不隐藏，客户证明实名，明确next steps"},
+    {"path": "~/.agents/skills/fluiddocs-deck-sales/references/content-spine.md", "sha256": "91f0f19ae5aa622ea35db8309e7bc3917ec48b1e3e36e9f621228678c5c3a03e", "role": "method", "finding": "11页销售流程，详列Buyer discovery、问题、urgency、solution、proof、ROI、implementation、pricing、next steps；文本密度提示及实名客户/明确日期要求须在无证据时改为阻塞或占位，不得生造"},
+    {"path": "~/.agents/skills/fluiddocs-deck-builder/SKILL.md", "sha256": "1d5481907d3dfb6f5eb34dcb55d42f12051ff132f1189b6c018a3a72ec1c91c9", "role": "shared_method", "finding": "固定1440x810 HTML canvas；用户brief批准后制作；不编造名字、日期、指标、报价、客户引用。原流程有外部FluidDocs部署要求，不适用于本项 Familiar source-review且不可自动执行"},
+    {"path": "~/.agents/skills/fluiddocs-deck-builder/references/mechanical-checks.md", "sha256": "e5738dda9ef2500674ca6775fbc00461b7e3d2cc9c073391d0667d0c917c2476", "role": "validation_method", "finding": "定义HTML脚本语法、DOM target、声明slide数量、字体规模、隐藏内容等机械检查"},
+    {"path": "~/Desktop/pitch/2026-06-30_褐蚁_办公场景实证_deck_standalone_v1.1.html", "sha256": "d2b9101519c7b4902c64b0995c720e48a5598a9e41ad043460df677e0a8af61d", "role": "historical_reference_output", "inspection": "30,870,842字节，可见文本提取检查。12页办公产品场景演示，非客户销售deck、非PPTX、非本次 Familiar 运行。HTML文字展示客户行业、软件功能和部分业务案例；多个媒体/截图与品牌/产品涉及第三方权利"},
+    {"path": "~/Desktop/pitch/2026-06-30_褐蚁办公场景实证_可直接打开版/localmodel-office_working/deck.html", "sha256": "c2f6f52802293aeab5acf1719fc653b301421fff2c62b8463d31af613548269a", "role": "working_source_variant", "finding": "83,039字节的非独立工作源；standalone版本是另一份30.8MB交付。没有认定它们为 Familiar 执行输入或同一个Run产物"},
+    {"path": "~/Documents/familiar-capability-research/additional-review/local-scenes.json#local-037", "role": "source_registry", "finding": "对应办公场景Deck。记录明确标注本机引用路径已定位、本次未复跑或验收；历史存在不能证明技能通过"},
+    {"path": "~/Documents/familiar-capability-research/additional-review/phase1-prerequisites.json#skills[id=b-318]", "role": "fixture_and_acceptance", "finding": "旧HTML只为reference_output。精确demo fixture尚未定位；需要客户、客群、报价和数据，缺实际运行GIF"}
+  ],
+  "license_review": {
+    "source_code": {"status": "MIT_for_upstream_deck_builder", "evidence": "FluidDocs core/type-pack SKILL.md footer declares MIT. GitHub API repos/FluidForm-ai/fluiddocs-deck-builder/license returned LICENSE path, SPDX MIT, Git blob sha f2774443d7a2fe27f54324250912a2c8bb47dd00; https://github.com/FluidForm-ai/fluiddocs-deck-builder/blob/main/LICENSE", "scope": "Only upstream repository code/documentation covered by its LICENSE; confirms repo license not ownership of this local installed copy, customer claims, screenshots, product marks, media, or external assets"},
+    "local_install": {"status": "not_a_git_checkout", "evidence": "git -C on cb_teams_marketplace/plugins/ppt-implement returned not a git repository and stopped the chained checks. No upstream revision was established for the installed FluidDocs files. Do not infer revision identity from the upstream repository license"},
+    "historical_materials": {"status": "unknown_no_redistribution_evidence", "evidence": "Local file is historical output. Neither presence nor upstream MIT license grants rights to company/customer content, products, trademarks, photos, screenshots, embedded video or voices", "allowed_distribution": "Do not package or publicly serve source deck, its screenshots/video, logo/product marks, or source project until each item is right-cleared and identities redacted"},
+    "recording": {"status": "missing", "evidence": "No Familiar run id or same-version execution recording identified; local-scene record says historical output not rerun/verified"}
+  },
+  "specified_actual_inputs": [
+    {"path": null, "needed": "prospect/customer-provided discovery notes or brief, approved product scope and claims, licensed proof/customer references, price and scope, ROI inputs/formula/assumptions, named next-step owner/date", "status": "not_located"},
+    {"path": "~/Desktop/pitch/2026-06-30_褐蚁_办公场景实证_deck_standalone_v1.1.html", "usable_for": "historical output structure/reference only", "public_demo_approved": false, "not_an_input": "Its displayed filenames (e.g. PDF/MD/XLS) are in-screen labels, not evidence those input files exist in the local fixture"}
+  ],
+  "production_reuse_recommendation": {
+    "entrypoint": "~/.agents/skills/fluiddocs-deck-sales/SKILL.md",
+    "method": "Migrate only the sales narrative spine, evidence/source notes, transparent ROI computation and pricing/next-step checks. Keep buyer identity, quotes, named proof, price and dates as explicit required inputs. Missing values become blockers/placeholders, never sample facts. Existing standalone HTML can inform structure only after rights review. The inherited framework emits HTML; native PPTX output needs a separately selected/verified Familiar document renderer and must not be reported as HTML source converted to editable PPTX without an actual check.",
+    "parameters": ["source materials directory", "buyer/persona and meeting context", "approved product scope", "evidence/reference documents", "ROI variables and units", "price/scope", "target output format and path"],
+    "suggested_build_command_not_executed": "node -e 'const fs=require(\"fs\");const h=fs.readFileSync(process.argv[1],\"utf8\");for(const m of h.matchAll(/<script[^>]*>([\\s\\S]*?)<\\/script>/g))new Function(m[1]);console.log(\"scripts parse\")' \"$RUN_OUTPUT/sales-proposal.html\"",
+    "command_context": "Only validates generated HTML script syntax. It is not a build command. Upstream deck-builder's build process is guided interactive skill instructions; no local deterministic adapter/CLI was found.",
+    "validation_commands_not_executed": ["HTML: use the exact script-parse command above, then port only relevant mechanical checks with absolute --deck/--brief paths; confirm slide count equals brief and all source/ROI/price claims against input ledger", "PPTX: python3 -I -c 'import sys,zipfile,re; z=zipfile.ZipFile(sys.argv[1]); n=[x for x in z.namelist() if re.fullmatch(r\"ppt/slides/slide[0-9]+[.]xml\",x)]; print(len(n)); assert n; print(\"slides exist\")' \"$RUN_OUTPUT/sales-proposal.pptx\"; then use a slide renderer to verify each slide and inspect text/figures against sources"],
+    "validation_limit": "HTML syntax and pptx package slide count do not establish source support, ROI correctness, native editability, visual quality, or user approval. Require each ROI figure to recompute from provided values and every factual slide claim to map to exact source/page/row/timecode."
+  },
+  "blockers": [
+    "No exact customer-specific source inputs for a real sales proposal; historical deck targets generic office-model product context, not a buyer-specific deal",
+    "No lawful public demo fixture or rights-cleared customer names, logos, quotes, screenshots, product imagery, audio/video identified",
+    "Pricing, supported scope, ROI values and named next steps need verified inputs; no fabricated details allowed",
+    "The selected source workflow produces HTML, while catalog contract permits HTML/PPT output depending on supported renderer; actual output type and editability unverified",
+    "No current Familiar run, acceptance result or same-version recording; no eligible GIF"
+  ],
+  "actions_performed": "Read-only source investigation, metadata/hash checks, GitHub license lookup, and this source-review record only. No source execution, downloads, installs, publishing, remote writes, or git commit."
+}

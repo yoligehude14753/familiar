@@ -1,0 +1,135 @@
+# soul 状态引擎参数（B:soul-engine）。代码只经 pam.design.policy("soul").get(键, 默认值) 读，改了下一轮生效。
+# 说明见 docs/design/soul.md。lifecycle.debounce_ms / lifecycle.error_ttl_ms 取值和工具 emoji 对照的做法
+# adapted from OpenClaw src/channels/status-reactions.ts (MIT, Copyright (c) 2026 OpenClaw Foundation)。
+
+moods = ["idle", "listening", "thinking", "working", "sleepy",
+         "happy", "excited", "surprised", "concerned", "sad", "proud", "playful"]
+actions = ["nod", "wave", "bounce", "tilt", "look_away", "sparkle", "type", "sleep"]
+
+[intensity]
+min = 0.2            # 情绪类 intensity 下限
+max = 0.85           # 上限：再高的请求也钳到这里
+lifecycle = 0.5      # listening / thinking / working / idle 固定用这个
+
+[pacing]
+min_action_gap_ms = 1200   # 两个动作之间最短间隔，期间来的合并
+max_events_per_min = 30    # 每会话每分钟最多发多少条 soul.state
+
+[lifecycle]
+debounce_ms = 700          # thinking ↔ working 切换防抖（OpenClaw）
+visible_origins = ["chat", "voice", "idea", "proactive", "todo"]   # 只有这些回合驱动形象。不含 feed：动态归另一模块；App 里在动态讨论页发的消息走 chat.send，origin 是 chat，照常驱动
+mood_only_origins = ["proactive", "todo"]   # 这些回合只出回复情绪，不亮 thinking / working（主动推送在后台组稿，大多 nothing_to_do；todo 续跑真发出消息才出情绪，B:goals-tasks-prompts）
+error_ttl_ms = 2500        # 出错后 concerned 停多久（OpenClaw errorHoldMs）
+error_intensity = 0.4
+slot_idle_gc_min = 30      # 旁聊的状态槽安静超过这么久就回收（会话已删 / 归档的下次检查就回收）；主聊天的槽一直留着
+
+[approval]
+mood = "listening"
+action = "tilt"
+
+[typing]
+ping_interval_ms = 3000    # 客户端节流：敲字时多久发一次 soul.typing（经 hello_ok.soul.typing_ping_ms 下发）
+idle_timeout_ms = 6000     # 多久没收到 ping 回 idle
+stop_grace_ms = 800        # 收到 typing:false 后等这么久再回 idle（发送时 typing:false 先到，免得 thinking 前闪一下 idle）
+
+[working]
+default = { emoji = "🛠️", action = "" }
+
+[working.by_prefix]        # 工具显示名前缀 → emoji / action，最长前缀优先；pam.* / user_goal.* 是旧名，保留一个版本
+"browser." = { emoji = "🌐", action = "type" }
+"web_search" = { emoji = "🌐", action = "" }
+"web_fetch" = { emoji = "🌐", action = "" }
+"memory." = { emoji = "🧠", action = "" }
+"date." = { emoji = "🗓️", action = "" }
+"file.read" = { emoji = "📖", action = "" }
+"file.write" = { emoji = "✍️", action = "type" }
+"file.edit" = { emoji = "📝", action = "type" }
+"exec." = { emoji = "🛠️", action = "type" }
+"goal." = { emoji = "🎯", action = "" }
+"tracking." = { emoji = "🎯", action = "" }
+"pam.memory_" = { emoji = "🧠", action = "" }
+"pam.read" = { emoji = "📖", action = "" }
+"pam.write" = { emoji = "✍️", action = "type" }
+"pam.edit" = { emoji = "📝", action = "type" }
+"pam.exec" = { emoji = "🛠️", action = "type" }
+"artifact." = { emoji = "✍️", action = "type" }
+"cron." = { emoji = "⏰", action = "" }
+"subagent." = { emoji = "🤖", action = "" }
+"device." = { emoji = "📱", action = "" }
+"widget." = { emoji = "🖼️", action = "" }
+"user_goal." = { emoji = "🎯", action = "" }
+
+[affect]
+allowed = ["happy", "excited", "surprised", "concerned", "sad", "proud", "playful"]  # 回复标签可用的情绪
+min_show_ms = 1500         # 情绪至少显示多久（Muse ACTIVITY_CLIP_ENTRY_DWELL_MS）
+repeat_cooldown_ms = 60000 # 同一会话这段时间内重复同一情绪只续 ttl，不重播动作
+aliases = { curious = "surprised", "开心" = "happy", "高兴" = "happy", "兴奋" = "excited", "激动" = "excited", "惊讶" = "surprised", "好奇" = "surprised", "担心" = "concerned", "关心" = "concerned", "难过" = "sad", "伤心" = "sad", "骄傲" = "proud", "自豪" = "proud", "调皮" = "playful" }   # 标签别名：模型偶尔写的 curious、中文情绪名按对应情绪显示（soul.expression 只教英文原词）。另外 [[soul:idle]] 表示明确没情绪、不走兜底，soul.expression 里写了什么时候用
+
+[affect.mood]              # 每种情绪的 intensity / ttl / 轮换的动作
+happy     = { intensity = 0.6,  ttl_ms = 6000,  actions = ["bounce", "nod"] }
+excited   = { intensity = 0.8,  ttl_ms = 6000,  actions = ["sparkle", "bounce"] }
+surprised = { intensity = 0.6,  ttl_ms = 3000,  actions = ["tilt"] }
+concerned = { intensity = 0.45, ttl_ms = 10000, actions = ["nod"] }
+sad       = { intensity = 0.35, ttl_ms = 10000, actions = [] }
+proud     = { intensity = 0.7,  ttl_ms = 6000,  actions = ["sparkle", "nod"] }
+playful   = { intensity = 0.6,  ttl_ms = 5000,  actions = ["tilt", "bounce"] }
+
+[tool]                     # avatar.set_state
+allowed_moods = ["happy", "excited", "surprised", "concerned", "sad", "proud", "playful"]   # 实际可设的是它和 affect.allowed 的交集，工具 schema 跟着变
+max_per_turn = 1           # 一轮最多调几次（陪伴层 design §2 定 1）；工具描述和 soul.md 里的次数都从这里取
+ttl_ms_default = 4000
+ttl_ms_min = 1000
+ttl_ms_max = 15000
+
+[reaction]
+emoji_echo = true          # 形象旁边回显用户点的表情
+mirror_assistant = true    # 模型自己点的表情也映射到形象
+default = { mood = "", action = "nod", intensity = 0.5, ttl_ms = 0 }   # mood 空 = 不改 mood
+
+[reaction.map]
+"❤️" = { mood = "happy", action = "bounce", intensity = 0.7, ttl_ms = 6000 }
+"😍" = { mood = "happy", action = "bounce", intensity = 0.7, ttl_ms = 6000 }
+"🥰" = { mood = "happy", action = "bounce", intensity = 0.7, ttl_ms = 6000 }
+"😂" = { mood = "playful", action = "bounce", intensity = 0.7, ttl_ms = 5000 }
+"🤣" = { mood = "playful", action = "bounce", intensity = 0.7, ttl_ms = 5000 }
+"😆" = { mood = "playful", action = "bounce", intensity = 0.6, ttl_ms = 5000 }
+"👍" = { mood = "happy", action = "nod", intensity = 0.5, ttl_ms = 3000 }
+"👌" = { mood = "happy", action = "nod", intensity = 0.5, ttl_ms = 3000 }
+"🎉" = { mood = "excited", action = "sparkle", intensity = 0.8, ttl_ms = 6000 }
+"🥳" = { mood = "excited", action = "sparkle", intensity = 0.8, ttl_ms = 6000 }
+"🔥" = { mood = "excited", action = "sparkle", intensity = 0.75, ttl_ms = 5000 }
+"😮" = { mood = "surprised", action = "tilt", intensity = 0.6, ttl_ms = 3000 }
+"😲" = { mood = "surprised", action = "tilt", intensity = 0.6, ttl_ms = 3000 }
+"🤯" = { mood = "surprised", action = "tilt", intensity = 0.7, ttl_ms = 3000 }
+"🙏" = { mood = "proud", action = "nod", intensity = 0.6, ttl_ms = 5000 }
+"😢" = { mood = "concerned", action = "nod", intensity = 0.45, ttl_ms = 8000 }
+"😭" = { mood = "concerned", action = "nod", intensity = 0.45, ttl_ms = 8000 }
+"🥺" = { mood = "concerned", action = "nod", intensity = 0.4, ttl_ms = 8000 }
+"👎" = { mood = "concerned", action = "look_away", intensity = 0.4, ttl_ms = 5000 }
+
+[rest]
+idle_to_sleepy_min = 30    # 白天连续多久没动静进困倦
+night_start = "23:00"      # 用户时区
+night_end = "07:00"
+night_idle_min = 5         # 夜里连续多久没动静进困倦
+sleep_action = "sleep"
+wake_mood = "surprised"
+wake_action = "wave"
+wake_ms = 1600             # 醒来停多久（Grok waking holdSeconds 1.6）
+check_interval_s = 60
+
+[milestone]                # 目标刚完成（goal.updated{completed:true}）：主聊天形象播一次庆祝，播完回常态（Muse delta.marker{kind:milestone}，改写）
+enabled = true
+mood = "excited"
+action = "sparkle"
+emoji = "🎉"
+intensity = 0.8
+ttl_ms = 6000
+
+[delivery]                 # 后台结果进主聊天时（bot_message）
+mood = "idle"
+action = "wave"
+ttl_ms = 3000
+
+[prompt]
+tag_reminder = true        # 每轮末尾追加 soul.tag_reminder

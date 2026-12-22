@@ -1,0 +1,14 @@
+[
+ {
+  "url": "file://~/.agents/skills/mermaid/SKILL.md",
+  "license": "unknown"
+ },
+ {
+  "url": "file://~/.codex/skills/archify/SKILL.md",
+  "license": "MIT (as declared by source; implementation not redistributed)"
+ },
+ {
+  "url": "file://~/Documents/pam-wt-inspiration/inspiration/catalog/demos/cx-mermaid-flowchart",
+  "license": "unknown"
+ }
+]

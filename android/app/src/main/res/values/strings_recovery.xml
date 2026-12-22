@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 换库待决恢复（data.recovery.status / data.recovery.decide）：文案与 web pages/DataControls.tsx RecoveryPanel 逐句一致 ——
+     「保留现在的数据」只做一致性收尾，「用这份备份恢复」拿那份旧备份覆盖、会丢掉备份之后的变化。 -->
+<resources>
+    <string name="rcv_title">上次换库没有做完</string>
+    <string name="rcv_what_legacy">上次换库没做完，留下一条旧版本的记录。当时有没有换过库、有没有取消之后又收下的新内容，都没法确认，所以 Familiar 不会自己回退。</string>
+    <string name="rcv_what_rollback">上次换库失败，回退也没做成。现在的数据和开始前的备份都还在，要你选一条。</string>
+    <string name="rcv_what_rollback_phase_fmt">上次换库（%1$s）失败，回退也没做成。现在的数据和开始前的备份都还在，要你选一条。</string>
+    <string name="rcv_what_phase_fmt">上次换库停在「%1$s」，没有得出结论。要你选一条。</string>
+    <string name="rcv_what_any">上次换库没有得出结论。要你选一条。</string>
+    <string name="rcv_phase_prepared">还没动数据</string>
+    <string name="rcv_phase_applying">正在换库</string>
+    <string name="rcv_phase_committed">换完了、还没收尾</string>
+    <string name="rcv_phase_rolled_back">回退过、还没收尾</string>
+    <string name="rcv_held">在选好之前，写数据的入口是关着的：聊天、记忆、文件现在只能读。</string>
+    <string name="rcv_backup_fmt">可以回到的备份：%1$s · %2$s</string>
+    <string name="rcv_backup_none">这条残留里没有能用的备份，只能选保留现在的数据。</string>
+    <string name="rcv_keep">保留现在的数据</string>
+    <string name="rcv_restore">用这份备份恢复</string>
+    <string name="rcv_confirm_keep_title">保留现在的数据？</string>
+    <string name="rcv_confirm_keep_1">保留现在的数据，只做一致性收尾：数据库里的任何一行都不动，也不会动开始前的那份备份。</string>
+    <string name="rcv_confirm_keep_2">清掉上次留下的半截记录和临时文件，换一代重新载入。取消之后又收下的聊天和记录都会留着。</string>
+    <string name="rcv_confirm_restore_title">用这份备份恢复？</string>
+    <string name="rcv_confirm_restore_fmt">用 %1$s 的这份备份覆盖现在的数据，备份之后的变化会丢掉。</string>
+    <string name="rcv_confirm_restore_any">用残留里记下的那份旧备份覆盖现在的数据，备份之后的变化会丢掉。</string>
+    <string name="rcv_confirm_restore_2">覆盖前会先在这台电脑上自动备份当前状态。登录的设备、服务和权限设置不受影响。</string>
+    <string name="rcv_done_keep">已保留现在的数据，正在重新载入…</string>
+    <string name="rcv_done_restore">已用这份备份恢复，正在重新载入…</string>
+    <string name="rcv_failed">没能完成，请重试。</string>
+</resources>

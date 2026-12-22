@@ -1,0 +1,24 @@
+{
+ "task_id": "pytest-dev__pytest-7521",
+ "artifact_version": "20251124_mini-v1.16.0_claude-opus-4-5-20251101",
+ "patch_sha256": "127638e0b5eef52a85014e78b3a8e9fb9b7de1dddb1edfc745929b280afa39fb",
+ "criteria_sha256": "03a0795c599d69ec440b7d9cb4393b4e94468b2d257b75006129bf393da81e55",
+ "kind": "execution",
+ "source": "https://swe-bench-submissions.s3.amazonaws.com/bash-only/20251124_mini-v1.16.0_claude-opus-4-5-20251101/logs/pytest-dev__pytest-7521/report.json",
+ "independent": true,
+ "agent_authored_check": false,
+ "started_at": "2026-01-06T05:57:42+00:00",
+ "finished_at": "2026-01-06T05:57:42+00:00",
+ "checks": [
+  {
+   "criterion_id": "FAIL_TO_PASS",
+   "outcome": "pass",
+   "evidence_excerpt": "FAIL_TO_PASS: 2 passed, 0 failed."
+  },
+  {
+   "criterion_id": "PASS_TO_PASS",
+   "outcome": "pass",
+   "evidence_excerpt": "PASS_TO_PASS: 125 passed, 0 failed."
+  }
+ ]
+}

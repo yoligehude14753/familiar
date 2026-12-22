@@ -1,0 +1,48 @@
+# 高敏手机能力 → 它管的设备命令 / 手机上报的数据源 / Core 工具动作（单一事实来源，docs/design/modules.md「高敏能力闸门」）。
+# 模块本身（名字、默认值、owns.tools 整工具归属）仍在 REGISTRY.toml；这里只登记「按用途」归它的零散入口，各处闸门都调 Modules.sensitive_owner(kind, name)：
+#   commands  设备命令（device.invoke / outward.android / 手机工具的 send）。生成 PHONE_COMMAND_MODULE，和 Android node/PhoneModules.kt commandModules 逐条一致
+#             （tests/test_phone_modules.py 核对）；sms.send / call.place 是契约里的旧命令名，现在的 App 不报，别的节点报了也照样归进来。
+#             phone.task.status / cancel / pause / resume / attach 不登记：模块中途关掉，已经在跑的那件还要能查到、停下、收回。
+#   sources   device.data.publish 的 source（ingest/device_data.SOURCES 里的名字）：模块关着回 source_off，不入库。
+#   tools     Core 工具的显示名「工具.动作」，或以 "." 结尾的前缀；不是整个工具归它的（整工具写 REGISTRY.toml owns.tools）。
+# 新加一条高敏入口（命令、数据源、工具动作）只改这里；漏登记的入口不会被这套闸门拦住。
+
+[phone_sms]
+commands = ["message.search", "message.attachment.get", "message.draft", "message.send", "sms.send"]
+sources = ["sms"]
+tools = []
+
+[phone_calls]
+commands = ["call_log.search", "phone.dial", "call.place"]
+sources = ["call_log"]
+tools = []
+
+[phone_calendar_write]
+commands = ["calendar.events.create", "calendar.events.update", "calendar.events.delete", "calendar.reminders.set", "calendar.reminders.remove"]
+sources = []  # 读日程（calendar 源）不需要打开这项
+tools = []
+
+[phone_geofence]
+commands = ["geofence.set", "geofence.remove", "geofence.list"]
+sources = ["geofences"]
+tools = ["phone.location.geofence_set", "phone.location.geofence_list", "phone.location.geofence_remove"]  # 查当前位置（phone.location.get）仍归 phone
+
+[phone_notifications]
+commands = ["notifications.get", "notifications.action"]
+sources = ["notifications"]
+tools = ["context.notifications"]  # 读已入库的通知原文
+
+[phone_usage]
+commands = ["usage.summary", "apps.list"]
+sources = []
+tools = []
+
+[phone_health]
+commands = ["health.read"]
+sources = ["health"]
+tools = []
+
+[phone_control]
+commands = ["phone.task", "phone.observe"]
+sources = ["screen", "app_watch"]  # 无障碍被动读屏、后台副屏巡视 App，都是经无障碍读别的 App 的界面
+tools = ["phone.task."]  # 手机任务里的审批卡（phone.task.tap）：不是注册的工具，owns.tools 认不到

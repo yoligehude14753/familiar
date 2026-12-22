@@ -1,0 +1,11 @@
+{
+  "id": "scope-auto-accounting",
+  "one_job": "从支持的手机账单来源采集并写入已适配账本",
+  "target_pilot": {"source": "待用户选定且授权的Android通知来源", "ledger": "钱迹候选，版本和测试账本未提供"},
+  "inputs": ["来源App与采集模式", "已授Android权限", "目标记账App及版本", "隔离测试账本", "币种时区及分类映射", "去重键规则"],
+  "outputs": ["可追溯解析候选", "已写账目回执和读回字段", "跳过及失败记录"],
+  "acceptance": ["重复通知至多写一次", "读回金额日期商户一致", "跳过与失败可见", "不发起支付", "无可读目标回执时不报写入成功"],
+  "upstream": {"repository": "https://github.com/AutoAccountingOrg/AutoAccounting", "commit": "ed5c2ad94b152f7351d76fcd33f9099a5f7532eb", "code_license": "GPL-3.0 per repo metadata and LICENSE", "license_conflict": "inspected Kotlin headers claim non-existent Apache License 3.0; clarify before copying these files"},
+  "material_license": "No bill fixture or target ledger was supplied. Code license does not grant rights to app logos, screenshots or sample notifications.",
+  "blockers": ["No Android device or permission", "No approved notification fixture", "No target test ledger/account", "No Familiar Android task/read-back bridge", "GPL file header conflict unresolved"]
+}

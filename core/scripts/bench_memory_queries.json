@@ -1,0 +1,430 @@
+{
+  "meta": {
+    "about": "memory.search 实测用的固定查询集（10L 迁移 §6 Gate 4 最后一项）。三档：sparse（低命中的长尾词，LIKE 退化为近全表）/ common（高命中，LIMIT 200 立刻填满）/ natural（用户真会说的话，切词后检索词最多、量词与否定的写法照 memory 工具的口径）。",
+    "picked_from": "~/work/familiar-eval/eval/world/local_snapshot/world_base.db（memory_items 53,579 行，2026-12-14 抽样 + 人工挑长尾词）",
+    "hits_at_pick": "每条的 hits 是挑词当天在快照库上 SELECT count(*) 现算的（OR 掉全部检索词、memory_items 全表）；跑批时脚本会重新算一遍写进结果，两边不一致说明库换了。",
+    "terms": "查询词原样给，检索词由 pam.mem.memory.query_terms 现切（中文按 2 字与 3 字滑窗），脚本会把切出来的词数记进结果。"
+  },
+  "queries": [
+    {
+      "id": "sparse-01",
+      "category": "sparse",
+      "query": "公积金 代扣",
+      "note": "工资单截图里的长尾词，只有几张截图提到",
+      "hits_at_pick": 96
+    },
+    {
+      "id": "sparse-02",
+      "category": "sparse",
+      "query": "工资单 个税",
+      "note": "工资单截图",
+      "hits_at_pick": 16
+    },
+    {
+      "id": "sparse-03",
+      "category": "sparse",
+      "query": "倍率表 卡网",
+      "note": "卡网价格表这类私人事项",
+      "hits_at_pick": 37
+    },
+    {
+      "id": "sparse-04",
+      "category": "sparse",
+      "query": "快递柜 物业",
+      "note": "小区生活琐事",
+      "hits_at_pick": 6
+    },
+    {
+      "id": "sparse-05",
+      "category": "sparse",
+      "query": "牙医 押金",
+      "note": "诊所预约与押金",
+      "hits_at_pick": 10
+    },
+    {
+      "id": "sparse-06",
+      "category": "sparse",
+      "query": "民宿 露台",
+      "note": "出行住宿细节",
+      "hits_at_pick": 17
+    },
+    {
+      "id": "sparse-07",
+      "category": "sparse",
+      "query": "签证 转机",
+      "note": "行程与材料",
+      "hits_at_pick": 3
+    },
+    {
+      "id": "sparse-08",
+      "category": "sparse",
+      "query": "花呗 白条",
+      "note": "消费账单通知",
+      "hits_at_pick": 40
+    },
+    {
+      "id": "sparse-09",
+      "category": "sparse",
+      "query": "报销 发票",
+      "note": "报销材料",
+      "hits_at_pick": 107
+    },
+    {
+      "id": "sparse-10",
+      "category": "sparse",
+      "query": "高铁 二等座",
+      "note": "车票细节",
+      "hits_at_pick": 58
+    },
+    {
+      "id": "sparse-11",
+      "category": "sparse",
+      "query": "值机 登机",
+      "note": "航班流程",
+      "hits_at_pick": 20
+    },
+    {
+      "id": "sparse-12",
+      "category": "sparse",
+      "query": "租约 房东",
+      "note": "租房事务",
+      "hits_at_pick": 35
+    },
+    {
+      "id": "sparse-13",
+      "category": "sparse",
+      "query": "空调 保修",
+      "note": "家电售后",
+      "hits_at_pick": 24
+    },
+    {
+      "id": "sparse-14",
+      "category": "sparse",
+      "query": "疫苗 体检",
+      "note": "医疗记录",
+      "hits_at_pick": 68
+    },
+    {
+      "id": "sparse-15",
+      "category": "sparse",
+      "query": "序列号 授权码",
+      "note": "设备与授权",
+      "hits_at_pick": 40
+    },
+    {
+      "id": "sparse-16",
+      "category": "sparse",
+      "query": "墓碑 遗忘",
+      "note": "记忆删除的内部说法（只有少量运行日志提到）",
+      "hits_at_pick": 80
+    },
+    {
+      "id": "sparse-17",
+      "category": "sparse",
+      "query": "倍率表 押金",
+      "note": "两个都稀有的词拼一起，命中个位数",
+      "hits_at_pick": 10
+    },
+    {
+      "id": "sparse-18",
+      "category": "sparse",
+      "query": "识字 拼写",
+      "note": "早教类记录",
+      "hits_at_pick": 8
+    },
+    {
+      "id": "sparse-19",
+      "category": "sparse",
+      "query": "山楂 卤味",
+      "note": "吃的细节",
+      "hits_at_pick": 4
+    },
+    {
+      "id": "sparse-20",
+      "category": "sparse",
+      "query": "车位 物业",
+      "note": "小区停车",
+      "hits_at_pick": 8
+    },
+    {
+      "id": "common-01",
+      "category": "common",
+      "query": "用户 项目",
+      "note": "几乎每类记录都带，命中四万条",
+      "hits_at_pick": 40559
+    },
+    {
+      "id": "common-02",
+      "category": "common",
+      "query": "明天 会议",
+      "note": "日程类",
+      "hits_at_pick": 593
+    },
+    {
+      "id": "common-03",
+      "category": "common",
+      "query": "文件 目录",
+      "note": "工程记录",
+      "hits_at_pick": 10821
+    },
+    {
+      "id": "common-04",
+      "category": "common",
+      "query": "测试 提交",
+      "note": "工程记录",
+      "hits_at_pick": 6960
+    },
+    {
+      "id": "common-05",
+      "category": "common",
+      "query": "会话 任务",
+      "note": "agent 运行记录",
+      "hits_at_pick": 14852
+    },
+    {
+      "id": "common-06",
+      "category": "common",
+      "query": "模型 分支",
+      "note": "工程记录",
+      "hits_at_pick": 6955
+    },
+    {
+      "id": "common-07",
+      "category": "common",
+      "query": "代码 修复",
+      "note": "工程记录",
+      "hits_at_pick": 5285
+    },
+    {
+      "id": "common-08",
+      "category": "common",
+      "query": "截图 记录",
+      "note": "设备记录",
+      "hits_at_pick": 6682
+    },
+    {
+      "id": "common-09",
+      "category": "common",
+      "query": "通知 消息",
+      "note": "手机通知",
+      "hits_at_pick": 3127
+    },
+    {
+      "id": "common-10",
+      "category": "common",
+      "query": "部署 上线",
+      "note": "发布记录",
+      "hits_at_pick": 1238
+    },
+    {
+      "id": "common-11",
+      "category": "common",
+      "query": "需求 设计",
+      "note": "产品文档",
+      "hits_at_pick": 2380
+    },
+    {
+      "id": "common-12",
+      "category": "common",
+      "query": "文档 报告",
+      "note": "文档类",
+      "hits_at_pick": 3128
+    },
+    {
+      "id": "common-13",
+      "category": "common",
+      "query": "接口 数据",
+      "note": "工程记录",
+      "hits_at_pick": 2873
+    },
+    {
+      "id": "common-14",
+      "category": "common",
+      "query": "手机 电脑",
+      "note": "设备类",
+      "hits_at_pick": 3158
+    },
+    {
+      "id": "common-15",
+      "category": "common",
+      "query": "微信 语音",
+      "note": "沟通类",
+      "hits_at_pick": 1291
+    },
+    {
+      "id": "common-16",
+      "category": "common",
+      "query": "计划 结果",
+      "note": "计划类",
+      "hits_at_pick": 2641
+    },
+    {
+      "id": "common-17",
+      "category": "common",
+      "query": "状态 设置",
+      "note": "状态类",
+      "hits_at_pick": 3426
+    },
+    {
+      "id": "common-18",
+      "category": "common",
+      "query": "审计 校验",
+      "note": "质量类",
+      "hits_at_pick": 1209
+    },
+    {
+      "id": "common-19",
+      "category": "common",
+      "query": "通话 短信",
+      "note": "手机通信",
+      "hits_at_pick": 971
+    },
+    {
+      "id": "common-20",
+      "category": "common",
+      "query": "记忆 订单",
+      "note": "记忆与订单",
+      "hits_at_pick": 1569
+    },
+    {
+      "id": "natural-01",
+      "category": "natural",
+      "query": "上次说的公积金代扣是不是四千多",
+      "note": "含「上次」与疑问口气；切词 27 个",
+      "hits_at_pick": 817
+    },
+    {
+      "id": "natural-02",
+      "category": "natural",
+      "query": "我不太想用 gpt-4o-mini 了，帮我换个",
+      "note": "含否定 + 英文标识符（gpt-4o-mini 单成一词）",
+      "hits_at_pick": 159
+    },
+    {
+      "id": "natural-03",
+      "category": "natural",
+      "query": "周四下午三点那个会还开吗",
+      "note": "相对日期 + 量词 + 指代",
+      "hits_at_pick": 1546
+    },
+    {
+      "id": "natural-04",
+      "category": "natural",
+      "query": "明天上午的会议改到几点了",
+      "note": "日程追问",
+      "hits_at_pick": 1594
+    },
+    {
+      "id": "natural-05",
+      "category": "natural",
+      "query": "帮我查一下韩彬工资单里社保和个税扣了多少",
+      "note": "人名 + 金额类长句，切词 37 个",
+      "hits_at_pick": 1904
+    },
+    {
+      "id": "natural-06",
+      "category": "natural",
+      "query": "西安半导体投资基金那个我查过吗",
+      "note": "专有名词 + 反问",
+      "hits_at_pick": 350
+    },
+    {
+      "id": "natural-07",
+      "category": "natural",
+      "query": "之前说好的不在主仓库改，是在哪个 worktree 来着",
+      "note": "工作约定 + 英文词",
+      "hits_at_pick": 4388
+    },
+    {
+      "id": "natural-08",
+      "category": "natural",
+      "query": "外卖放门口灰箱子这事我跟配送员说过没有",
+      "note": "否定疑问 + 具体细节",
+      "hits_at_pick": 1383
+    },
+    {
+      "id": "natural-09",
+      "category": "natural",
+      "query": "那次体检的牙医叫什么名字",
+      "note": "回忆人名",
+      "hits_at_pick": 826
+    },
+    {
+      "id": "natural-10",
+      "category": "natural",
+      "query": "民宿那个露台是不是能烧烤",
+      "note": "细节确认",
+      "hits_at_pick": 527
+    },
+    {
+      "id": "natural-11",
+      "category": "natural",
+      "query": "签证材料还差哪几样，我是不是交过机票了",
+      "note": "两个问句",
+      "hits_at_pick": 962
+    },
+    {
+      "id": "natural-12",
+      "category": "natural",
+      "query": "花呗这个月还了多少，白条还欠多少",
+      "note": "金额 + 比较",
+      "hits_at_pick": 1423
+    },
+    {
+      "id": "natural-13",
+      "category": "natural",
+      "query": "报销的发票我发过吗，还是只报了打车",
+      "note": "否定式回忆",
+      "hits_at_pick": 784
+    },
+    {
+      "id": "natural-14",
+      "category": "natural",
+      "query": "高铁改签成二等座靠窗那个是几点发车",
+      "note": "行程细节",
+      "hits_at_pick": 208
+    },
+    {
+      "id": "natural-15",
+      "category": "natural",
+      "query": "值机和登机口信息他发我了没有",
+      "note": "谁发过什么（M-SRC 口径）",
+      "hits_at_pick": 1982
+    },
+    {
+      "id": "natural-16",
+      "category": "natural",
+      "query": "房东说的押金退回来了吗",
+      "note": "生活事务",
+      "hits_at_pick": 393
+    },
+    {
+      "id": "natural-17",
+      "category": "natural",
+      "query": "空调保修到什么时候，要不要续",
+      "note": "到期日 + 建议",
+      "hits_at_pick": 1735
+    },
+    {
+      "id": "natural-18",
+      "category": "natural",
+      "query": "疫苗第二针是不是还没打",
+      "note": "序数 + 否定",
+      "hits_at_pick": 892
+    },
+    {
+      "id": "natural-19",
+      "category": "natural",
+      "query": "那个序列号我记在哪儿了，授权码是不是过期了",
+      "note": "两件事一起问",
+      "hits_at_pick": 1554
+    },
+    {
+      "id": "natural-20",
+      "category": "natural",
+      "query": "上次让我别提前优化的那句话是怎么说的",
+      "note": "引用自己说过的话",
+      "hits_at_pick": 1142
+    }
+  ]
+}
