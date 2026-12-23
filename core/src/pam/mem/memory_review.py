@@ -63,6 +63,11 @@ class MemoryReview:
         ids = sorted({x[4:] for r in refs for x in r.split(",")})
         if not ids:
             return set()
+        # 字面量 kind='image' 才能命中部分覆盖索引 ix_observations_image_ref：无图片观察时 O(1) 短路，避免回表扫冷页。
+        has_img = (cx.execute("SELECT 1 FROM observations WHERE kind='image' LIMIT 1").fetchone()
+                   if cx is not None else self.db.one("SELECT 1 FROM observations WHERE kind='image' LIMIT 1"))
+        if not has_img:
+            return set()
         chat = set()
         for k in range(0, len(ids), 500):
             part = ids[k:k + 500]

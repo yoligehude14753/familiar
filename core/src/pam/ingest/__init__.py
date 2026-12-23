@@ -505,18 +505,21 @@ class Ingest:
         if cursor is not None and not isinstance(cursor, dict):
             raise ValueError("cursor 必须是对象")
         max_chars = int(pol("text.max_chars", 100000))
+        from ..mem.privacy_scope import mask_entity
         from . import inbox
         from . import images
 
         clean = [images.intake(self, source, x) for x in (inbox.normalize(source, _clean(i, max_chars)) for i in items) if x]  # 敏感的图：文字抹掉、图删掉
         clean = images.by_content(self, source, clean)  # 换了手机同一张图不再入库、不再读
         red = getattr(self.app, "redactor", None)
+        mask_item = red.batch_masker() if red is not None and clean else None
         for x in clean:  # 材料里「密码是 / 验证码」后面的值不进观察（各采集端各自的脱敏之外再兜一层）；放在 intake 之后，敏感图照原文判
             x["text"] = credentials.redact(x["text"])[0]
-            if red is not None:  # 密钥规则（已知密钥、按格式认出的 key）：正文、实体、引用都过，入库的是遮盖词
-                for k in ("text", "raw_ref", "entities"):
+            if mask_item is not None:  # 密钥规则（已知密钥、按格式认出的 key）：正文、实体、引用都过，入库的是遮盖词
+                for k in ("text", "raw_ref"):
                     if x.get(k):
-                        x[k] = red.redact_obj(x[k], stash=False)
+                        x[k] = mask_item(x[k])
+                x["entities"] = [mask_entity(ent, mask_item) for ent in x["entities"]]
         if source in hygiene.FS_SOURCES:  # 没升级的客户端还在按旧规则报：这里挡掉，水位照常推进
             clean = hygiene.fs_filter(self.db, clean, source)
         t = now()
@@ -713,18 +716,16 @@ class Ingest:
                         log.warning("ingest summarizer %s 暂时没摘成（%s: %s），下次再试", source, type(e).__name__, str(e)[:120])
                     else:
                         log.exception("ingest summarizer failed for %s", source)
-                        self._failed(source, obs, batch, e)
+                        await write_off_loop(self._failed, source, obs, batch, e)
                     break
                 finally:
                     if tg is not None:
                         tg.release(gkey)
-                # 等待去抖/模型分组期间用户可能关闭了某台设备或来源：只消费此刻仍授权的观察，被取消的保持待摘要。
-                allowed_obs = [o for o in obs if self.source_allowed_now(source, o.get("device_id"))]
-                if allowed_obs:
-                    out["items"] += self._write_items(origin, allowed_obs, specs or [], looks_secret)
-                    out["observations"] += len(allowed_obs)
+                written, processed = await write_off_loop(self._write_items, origin, obs, specs or [], looks_secret)
+                out["items"] += written
+                out["observations"] += processed
                 if stuck:
-                    self._unstuck(source)
+                    await write_off_loop(self._unstuck, source)
                 if len(obs) < batch:
                     break
         if out["items"]:
@@ -812,19 +813,27 @@ class Ingest:
         except ValueError:
             return 0
 
-    def _write_items(self, origin: str, obs: list[dict], specs: list[dict], looks_secret) -> int:
-        t, n = now(), 0
+    def _write_items(self, origin: str, obs: list[dict], specs: list[dict], looks_secret) -> tuple[int, int]:
+        """每批一个来源。取得写锁后复核设备授权和待摘要状态，条目与观察标记一起提交。"""
+        source, t, n = obs[0]["source"], now(), 0
+        until = ttl_after(source, t)
+        prepared = []
+        for sp in specs:
+            text = str((sp or {}).get("text") or "").strip()
+            if text and not looks_secret(text):
+                prepared.append((sp, text))
         with self.db.write() as c:
-            ids = [o["id"] for o in obs]
+            devices = {o.get("device_id") for o in obs}
+            allowed = {device for device in devices if self.source_allowed_now(source, device)}
+            ids = [o["id"] for o in obs if o.get("device_id") in allowed]
+            # 仅按主键点查再过滤 summarized_at：避免无统计信息时优化器翻到 ix_observations_pending 扫全量待摘要行。
             alive = {r[0] for k in range(0, len(ids), 500) for r in c.execute(
-                f"SELECT id FROM observations WHERE id IN ({','.join('?' * len(ids[k:k + 500]))})", ids[k:k + 500]).fetchall()}
-            by_id = {o["id"]: o for o in obs}
-            for sp in specs:
-                text = str((sp or {}).get("text") or "").strip()
-                if not text or looks_secret(text):
-                    continue
-                refs = [x for x in ([x for x in (sp.get("refs") or list(by_id)) if x in by_id] or list(by_id)) if x in alive]
-                if not refs:  # 摘要期间被删掉的观察（删来源、过期）不再写出条目
+                f"SELECT id, summarized_at FROM observations WHERE id IN ({','.join('?' * len(ids[k:k + 500]))})", ids[k:k + 500])
+                if r[1] is None}
+            by_id = {o["id"]: o for o in obs if o["id"] in alive}
+            for sp, text in prepared:
+                refs = [x for x in (sp.get("refs") or by_id) if x in by_id]
+                if not refs:  # 撤权、删除或已处理的出处不能改挂到别的观察上
                     continue
                 kinds = {by_id[x]["kind"] for x in refs}
                 at = sp.get("observed_at") or max(by_id[x]["observed_at"] for x in refs)
@@ -832,8 +841,8 @@ class Ingest:
                 self.app.memory.item_put({"item_id": new_id("mem"), "text": text, "source": origin, "created_at": t,
                                                  "source_ref": ",".join(f"obs:{x}" for x in refs[:MAX_REFS]), "observed_at": float(at), "kind": kind}, c=c)
                 n += 1
-            c.executemany("UPDATE observations SET summarized_at=?, ttl_until=? WHERE id=?", [(t, ttl_after(o["source"], t), i) for i, o in by_id.items()])
-        return n
+            c.executemany("UPDATE observations SET summarized_at=?, ttl_until=? WHERE id=?", ((t, until, i) for i in by_id))
+        return n, len(by_id)
 
     # ---------- TTL ----------
     def purge_expired(self, at: float | None = None, stop: Callable[[], bool] | None = None) -> dict:

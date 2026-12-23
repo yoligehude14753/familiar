@@ -13,6 +13,7 @@ from .. import prompts
 from ..store.events import MEMORY_UPDATED
 from ..base.textsim import overlap
 from .memory import sensitivity_of
+from ..jobs import bg as jobs_bg
 from ..jobs.pipeline import NO_CHANGE, S, Workflow, obj
 
 if TYPE_CHECKING:
@@ -181,13 +182,22 @@ class Portrait:
         n = max(0, int(pol("page.portrait_low_signal_lines", 3)))
         return rows[:n], rows[n:]
 
+    def _source_ctx(self) -> tuple[list[str], list[str], list[str], list[str]]:
+        return self.sensitive_texts() + self.pending_texts(), self.hypotheses(), *self.low_signal()
+
+    def _sources(self) -> tuple[str, str]:
+        ctx = self._source_ctx()
+        return self._source_with("USER.md", ctx), self._source_with("MEMORY.md", ctx)
+
     def source(self, rel: str) -> str:
         """给模型看的文件：去掉边界节、注释、标题行，再去掉和敏感 / 待印证 claim 字面重合的行；高频低信息来源的行只留最新几行。"""
+        return self._source_with(rel, self._source_ctx())
+
+    def _source_with(self, rel: str, ctx: tuple[list[str], list[str], list[str], list[str]]) -> str:
         md = strip_boundary(self.ws.read(rel) or "")
         md = re.sub(r"<!--.*?-->", "", md, flags=re.S)
-        sens, hyp = self.sensitive_texts() + self.pending_texts(), self.hypotheses()
+        sens, hyp, low_keep, low_drop = ctx
         thr = pol("forget.claim_overlap", 0.5)
-        low_keep, low_drop = self.low_signal()
         keep = []
         for ln in md.splitlines():
             s = ln.strip()
@@ -254,7 +264,7 @@ class Portrait:
         p = self.ws.path(REL)
         if not p.exists() or not self.grouped(self.sentences(p.read_text(encoding="utf-8").strip())):
             why = "missing" if not p.exists() else "old_format"
-            return why if self._signal(self.source("USER.md"), self.source("MEMORY.md")) else ""
+            return why if self._signal(*self._sources()) else ""
         written = p.stat().st_mtime
         newer = max((f.stat().st_mtime for f in (self.ws.path("USER.md"), self.ws.path("MEMORY.md")) if f.exists()), default=0)
         if (changed or newer > written) and (at or time.time()) - written >= float(pol("page.portrait_min_gap_hours", 6)) * 3600:
@@ -263,7 +273,7 @@ class Portrait:
 
     async def run_if_due(self, trigger: str = "review", changed: bool = False) -> dict:
         """due() 说该写就写一遍：返回 run() 的结果加 why；不用写返回 {outcome: "idle"}。"""
-        why = self.due(changed=changed)
+        why = await jobs_bg.current().thread(lambda: self.due(changed=changed), kind="memory", name="memory.portrait.due")
         if not why:
             return {"outcome": "idle", "summary": "", "why": ""}
         return {**(await self.run(trigger=trigger)), "why": why}
@@ -274,7 +284,7 @@ class Portrait:
 
     async def _run(self, trigger: str) -> dict:
         wf = Workflow(self.app, "memory_portrait", trigger)
-        user, mem = self.source("USER.md"), self.source("MEMORY.md")
+        user, mem = await jobs_bg.current().thread(self._sources, kind="memory", name="memory.portrait.sources")
         wf.code("collect", {"user_chars": len(user), "memory_chars": len(mem)})
         if not self._signal(user, mem):
             return wf.end("no_signal", "USER.md 和 MEMORY.md 里还没有可写的内容")
@@ -310,7 +320,7 @@ class Portrait:
             else clip(re.sub(r"\[\d+\]", "", res["portrait"]).replace(HYP, ""), limit)
         import json
 
-        if (self.source("USER.md"), self.source("MEMORY.md")) != (user, mem):
+        if (await jobs_bg.current().thread(self._sources, kind="memory", name="memory.portrait.recheck")) != (user, mem):
             return wf.end("user_changed", "写画像的时候记忆变了（比如刚忘掉一件事）：这次的不写，下次按新的重写")
         # 画像正文和引用 sidecar 是同一笔：一起在短提交段里落，核用户代数；不再是「先写一边、再写另一边」
         committed = await mc.awrite_prompt(self.app, REL, text + "\n", why="portrait",  # 画像每轮注入：走 PromptSurface 通道（过密钥判定）

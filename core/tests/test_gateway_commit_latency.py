@@ -52,7 +52,7 @@ async def test_ping_during_stream_commit(client, app, fake_llm, event_type, mark
 
 
 @pytest.mark.parametrize(("method", "query"), [
-    ("proactive.triggers.run_now", "FROM observations WHERE source=? AND kind=?"),
+    ("proactive.triggers.run_now", "SELECT id, source, device_id, observed_at FROM observations"),
     ("goals.list", "FROM work_links WHERE ended_at IS NULL"),
 ])
 async def test_ping_while_reading_candidates(client, app, monkeypatch, method, query):

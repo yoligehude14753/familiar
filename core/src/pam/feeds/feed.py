@@ -24,6 +24,7 @@ from ..chat import user_text
 from ..store.db import dumps, new_id, now
 from ..store.events import FEED_UPDATED
 from ..store.tables import USER_DELETED  # units.deleted 的口径登记在数据面（store/tables.py）：遗忘执行器按同一个值守
+from ..jobs import bg as jobs_bg
 from ..jobs.pipeline import S, StepError, Workflow, obj, fail_running
 from ..tools.web.backend import web_search
 
@@ -464,6 +465,15 @@ class Feed:
             "SELECT u.title FROM units u JOIN editions e ON e.edition_id = u.edition_id"
             " WHERE e.kind != 'fill' AND u.deleted IN (0, ?) ORDER BY u.created_at DESC LIMIT ?", (USER_DELETED, RECENT_TITLES))]
 
+    def _context_prep(self, prompt: str) -> tuple[str, list[str], str]:
+        """同一轮选题 / 写作前的个人上下文：时区（USER.md）、记忆、目标、USER.md、最近标题（都只读）。
+        整批交给 jobs.bg.current().thread 的 goal_read 聚合读资源，不在事件循环里同步查库 / 读盘；顺序与可见范围不变。"""
+        day = datetime.now(self.app.tasks.tz).strftime("%Y-%m-%d")
+        mem = "\n".join(f"- {h['text'][:300]}" for h in self.app.memory.search(prompt, top_k=5)) or "（无）"
+        goals = "\n".join(f"- {g['title']}：{g['momentum'] or g['summary']}" for g in self.app.goals.own("active")) or "（无）"
+        context = f"USER.md：\n{self.ws.read('USER.md')[:1500]}\n\n记忆：\n{mem}\n\n目标：\n{goals}"
+        return context, self._recent_titles(), day
+
     async def collect(self, queries: list[str]) -> list[dict]:
         cands: list[dict] = []
         results = await asyncio.gather(*(web_search(self.cfg, q) for q in queries), return_exceptions=True)
@@ -574,13 +584,8 @@ class Feed:
         return "\n".join(f"- {'盯着' if m['kind'] == 'watch' else '这阵子'}：{m['what']}" for m in rows)
 
     async def _generate_one(self, p: dict, kind: str, trigger: str, since: float | None = None) -> dict:
-        ws = self.ws
         wf = Workflow(self.app, "feed", trigger, polite=True)
-        day = datetime.now(self.app.tasks.tz).strftime("%Y-%m-%d")
-        mem = "\n".join(f"- {h['text'][:300]}" for h in self.app.memory.search(p["prompt"], top_k=5)) or "（无）"
-        goals = "\n".join(f"- {g['title']}：{g['momentum'] or g['summary']}" for g in self.app.goals.own("active")) or "（无）"
-        context = f"USER.md：\n{ws.read('USER.md')[:1500]}\n\n记忆：\n{mem}\n\n目标：\n{goals}"
-        recent_titles = self._recent_titles()
+        context, recent_titles, day = await jobs_bg.current().thread(self._context_prep, p["prompt"], kind="goal_read", name="feed.context")
         recent = "\n".join(f"- {t}" for t in recent_titles) or "（无）"
         wf.code("window", {"prompt": p["name"], "kind": kind})
         taste = await self.taste(wf)
@@ -600,7 +605,7 @@ class Feed:
         wf.code("collect", {"queries": [b["query"] for b in beats], "candidates": len(cands)})
         if not [c for c in cands if c["type"] != "status"]:
             # 外部搜索都没拿到：改用记忆、目标、最近聊天当材料
-            cands += self.personal_material(p["prompt"])
+            cands += await jobs_bg.current().thread(self.personal_material, p["prompt"], kind="goal_read", name="feed.personal_material")
             for i, c in enumerate(cands, 1):
                 c["id"] = f"c{i}"
             wf.code("collect_personal", {"candidates": len(cands)})

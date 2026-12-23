@@ -1085,3 +1085,123 @@ async def test_preempted_friend_request_tells_friend_owner_is_busy(on, fake_llm)
     assert [n["pam_notice"] for n in notes] == [BUSY_NOTICE] and notes[0]["choices"][0]["delta"] == {}
     assert out[-1]["t"] == "end"
     assert model_gate.preempt_cb() is None
+
+
+# ---------- 满池反例：连接 / 保活判定走有界读通道 ----------
+async def test_share_link_full_read_pool_keeps_pending_and_retries_without_hot_loop(on, monkeypatch):
+    """模块缓存过期 + 读槽全部被占：_beat 的授权/分享判定经 control_read 失败时不能把 ControlReadBusy
+    抛给 every_s=0 的拍循环（每拍立即重试），也不能清掉待发队列；读槽归还后照常连上并清空队列。"""
+    import time
+
+    import pam.compute_share.link as lk
+    from pam.store.db import READ_POOL
+
+    monkeypatch.setattr("pam.store.db.CONTROL_READ_SECONDS", 0.05)
+    monkeypatch.setattr(lk, "IDLE_S", 0.05)
+    relay = FakeRelay()
+    url = await relay.start()
+    svc, db = on.compute_share, on.db
+    svc.relays, svc.relay = [url], url
+    svc.create("", {"total_tokens": 1000})
+    pending_before = list(svc.link._pending)
+    assert pending_before and any(f.get("t") == "share.put" for f in pending_before)  # 还没连上，share.put 留在待发队列
+    on.modules._cache = (0.0, {})
+    on.modules._choice_epoch_cache = (0.0, {})
+
+    readers = [db._readers.get_nowait() for _ in range(READ_POOL)]
+    reserve = db._loop_reader.get_nowait()
+    stop = asyncio.Event()
+    task = asyncio.ensure_future(svc.link.run(stop))
+    try:
+        await asyncio.sleep(0.3)
+        beats = next((row["beats"] for row in on.job_manager.bg.status()["loops"] if row["name"] == "share_link"), 0)
+        assert 1 <= beats <= 10, f"读忙时拍循环应立即重试成热循环（{beats} 拍 / 0.3 s）"
+        failures = [f for f in on.job_manager.bg.status()["failures"] if f["name"] == "share_link"]
+        assert failures == []  # ControlReadBusy 被 _beat 收口，不进后台失败账
+        assert not svc.link.connected and svc.link._pending  # 队列原地保留，没有丢待发帧
+        assert any(f.get("t") == "share.put" for f in svc.link._pending)
+
+        for reader in readers:
+            db._readers.put_nowait(reader)
+        db._loop_reader.put_nowait(reserve)
+        readers.clear()
+        deadline = time.monotonic() + 3
+        while time.monotonic() < deadline and not (svc.link.connected and not svc.link._pending):
+            await asyncio.sleep(0.05)
+        assert svc.link.connected and svc.link._pending == []  # 读槽恢复后连上，sync 覆盖待发队列
+    finally:
+        stop.set()
+        await asyncio.wait_for(task, 5)
+        if readers:
+            for reader in readers:
+                db._readers.put_nowait(reader)
+            db._loop_reader.put_nowait(reserve)
+        await relay.stop()
+
+
+async def test_share_link_keepalive_unconfirmed_auth_closes_instead_of_sharing(on, monkeypatch):
+    """已连上后授权读不确认（ControlReadBusy）：不能当成还开着继续挂在中继上，立即断开并保留待发队列。"""
+    import pam.compute_share.link as lk
+    from pam.store.db import ControlReadBusy
+
+    svc = on.compute_share
+    svc.relays, svc.relay = ["http://127.0.0.1:9"], "http://127.0.0.1:9"
+    svc.create("", {"total_tokens": 1000})
+    pending_before = list(svc.link._pending)
+    assert pending_before
+
+    class WS:
+        closed = False
+        closes = 0
+
+        async def close(self):
+            self.closes += 1
+            self.closed = True
+
+    ws = WS()
+    svc.link.ws = ws
+
+    async def busy(*args, **kwargs):
+        raise ControlReadBusy("pool saturated")
+
+    monkeypatch.setattr(on.db, "control_read", busy)
+    monkeypatch.setattr(lk, "PING_S", 0.01)
+    await asyncio.wait_for(svc.link._keepalive(ws, svc.relay_url()), 3)
+    assert ws.closed and ws.closes == 1 and not svc.link.connected
+    assert svc.link._pending == pending_before  # 待发队列不动，等下一轮重连 sync 覆盖 / 补发
+
+
+async def test_share_link_gate_prefetches_modules_off_loop_and_keeps_edition_on_main(on, monkeypatch):
+    """判定用的 modules 缓存经 control_read 在受控线程读；edition 的判定/结算副作用仍发生在主线程。"""
+    import threading
+
+    import pam.compute_share.link as lk
+    from pam.conf import edition
+
+    svc = on.compute_share
+    monkeypatch.setattr(svc, "relay_url", lambda: "")
+    svc.link._pending.append({"t": "share.put", "share": {}})
+    on.modules._cache = (0.0, {})
+    on.modules._choice_epoch_cache = (0.0, {})
+    on.modules._edition_seen = None
+    main = threading.get_ident()
+    reads, edition_calls = [], []
+    real_kv, real_unrestricted = on.db.kv_get, edition.unrestricted
+
+    def track_kv(key, default=None):
+        if key in ("modules.overrides", "modules.choice_epochs", "modules.edition_seen"):
+            reads.append((key, threading.get_ident()))
+        return real_kv(key, default)
+
+    def track_unrestricted():
+        edition_calls.append(threading.get_ident())
+        return real_unrestricted()
+
+    monkeypatch.setattr(on.db, "kv_get", track_kv)
+    monkeypatch.setattr(edition, "unrestricted", track_unrestricted)
+    monkeypatch.setattr(lk, "IDLE_S", 0.01)
+    svc.link._st = {"delay": lk.BACKOFF_START, "idx": 0, "fails": 0}
+    assert await asyncio.wait_for(svc.link._beat(asyncio.Event(), [None], {}), 2) == 0.0
+    assert all(tid != main for k, tid in reads if k in ("modules.overrides", "modules.choice_epochs"))
+    assert any(k in ("modules.overrides", "modules.choice_epochs") for k, _ in reads)
+    assert edition_calls and all(tid == main for tid in edition_calls)

@@ -22,6 +22,8 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from ..guard.egress import redact
 from ..jobs import bg
 from ..mesh.relay_link import FALLBACK_AFTER, relay_connector, relay_routes, tune_socket
+from ..modules import _apply_modules_prefetch, _modules_prefetch
+from ..store.db import ControlReadBusy
 
 log = logging.getLogger("pam.compute_share")
 PING_S = 5             # 心跳间隔
@@ -147,6 +149,19 @@ class ShareLink:
         except Exception:  # 库写不进 / 停机后总线已收：只是不推事件，重连照旧
             log.warning("共享算力：发 %s 失败（relay_connected=%s）", EVENT, state, exc_info=True)
 
+    async def _read_gate(self, *, with_sharing: bool = False) -> tuple[bool, bool | None]:
+        """连接 / 保活判定：modules 缓存（需要时连同分享表）走 control_read 的受控线程读，缓存回主线程提交，
+        edition 切换的写库 / 事件 / 作业副作用仍留在主线程。读忙或超时上抛 ControlReadBusy，由调用方按「授权未确认」处理。"""
+        app = self.svc.app
+
+        def read():
+            prefetch = _modules_prefetch(app)
+            return prefetch, (self.svc.sharing() if with_sharing else None)
+
+        prefetch, sharing = await app.db.control_read(read)
+        _apply_modules_prefetch(app, prefetch)
+        return self.svc.on(), sharing
+
     # ---------- 拍式循环（登记名 share_link）：一拍 = 一次「连中继 → 服务到断开 → 退避」，没事做的一拍 = 等 IDLE_S ----------
     def start(self, jm, stop: asyncio.Event):
         """登记到任务管理器；停时关掉出口的 HTTP 会话。"""
@@ -154,7 +169,7 @@ class ShareLink:
         self._sessions: dict | None = None
         self._routes: list[str | None] = []
         self._st = {"delay": BACKOFF_START, "idx": 0, "fails": 0}
-        log.info("共享算力 link task 已启动 relay=%r on=%s", self.svc.relay_url(), self.svc.on())
+        log.info("共享算力 link task 已启动 relay=%r", self.svc.relay_url())
         return jm.loop("share_link", self.beat, every_s=0, stop=stop, on_exit=self._close_sessions)
 
     async def run(self, stop: asyncio.Event) -> None:
@@ -181,7 +196,12 @@ class ShareLink:
         st = self._st
         delay, idx, fails = st["delay"], st["idx"], st["fails"]
         url = self.svc.relay_url()
-        if not (self.svc.on() and url and (self._pending or self.svc.sharing())):
+        try:
+            on, sharing = await self._read_gate(with_sharing=True)
+        except ControlReadBusy as exc:  # 读槽满 / 超时：先不连，也不丢待发队列；按原空闲间隔再试，不能落进 every_s=0 热重试
+            log.debug("共享算力：连接判定读取被占用，%ss 后重试：%s", IDLE_S, exc)
+            return IDLE_S
+        if not (on and url and (self._pending or sharing)):
             self._wake.clear()
             try:
                 await asyncio.wait_for(self._wake.wait(), IDLE_S)  # 没连着时有帧要发（刚建了第一份分享）：不等满，立即去连
@@ -240,14 +260,24 @@ class ShareLink:
             await asyncio.sleep(0.25)
             t = time.monotonic()
             dead = GRACE_S if t - connected_at < GRACE_S else DEAD_S  # 头 30 秒放宽
-            if t - self.last_rx > dead or not self.svc.on():
-                await ws.close()  # 没回音 / 模块被关掉：断开（模块关着时 relay 看到分享方离线）
+            if t - self.last_rx > dead:
+                await ws.close()  # 没回音：断开
                 return
-            if t - last_ping >= PING_S:
+            due_ping = t - last_ping >= PING_S
+            try:
+                on, sharing = await self._read_gate(with_sharing=due_ping)
+            except ControlReadBusy as exc:  # 授权读不确认（读槽满 / 超时）：已连着的不能继续共享，断开等下一轮
+                log.debug("共享算力：保活判定读取被占用，断开中继连接：%s", exc)
+                await ws.close()
+                return
+            if not on:
+                await ws.close()  # 模块被关掉：断开（模块关着时 relay 看到分享方离线）
+                return
+            if due_ping:
                 if self.svc.relay_url() != url:
                     await ws.close()  # 中继地址被清掉或改了：断开，下一轮按新地址连
                     return
-                if not (self.svc.sharing() or self.svc.forward.tasks or self._pending):
+                if not (sharing or self.svc.forward.tasks or self._pending):
                     await ws.close()  # 最后一份分享停了（share.revoke 上一拍已发出）、也没有在跑的请求：不再挂在中继上
                     return
                 last_ping = t
@@ -261,7 +291,9 @@ class ShareLink:
     async def _push_usage(self, t: float) -> None:
         """额度用量有变化（或隔了 USAGE_FORCE_S）就发一帧 usage 给中继：分享方这边的账是权威，中继的计数在取消 / 出错 / 重装之后会偏，靠这个拉回来。"""
         try:
-            sig = self._usage_signature()
+            sig = await self.svc.app.db.control_read(self._usage_signature)
+        except ControlReadBusy:
+            return  # 读槽忙：这一拍先不推用量，心跳里下一拍再取
         except Exception:  # 读库出错不影响心跳
             log.warning("共享算力：读取用量快照失败", exc_info=True)
             return

@@ -785,19 +785,33 @@ class Redactor:
         return obj
 
     # ---------- 遮 ----------
+    def batch_masker(self) -> Callable[[Any], Any]:
+        """一批观察共用一次已知密钥发现。只遮盖，不封存，下批重新核对文件和环境变量。"""
+        if not _p().get("secrets.redact", True):
+            return lambda obj: obj
+        forms = tuple(form for v in self.values() for form in _forms(v))
+        short, m = self._short, mask()
+
+        def one(text: str) -> str:
+            return self._redact(text, m, forms, short, stash=False) if text else text
+
+        return lambda obj: self._map(obj, one)
+
     def redact(self, text: Any, lang: str = "zh", *, stash: bool = True) -> Any:
         """stash=True（进模型、上屏、入库）：已知值换遮盖词，按格式认出的换代号；stash=False（日志、报错）：都换遮盖词。"""
         if not isinstance(text, str) or not text or not _p().get("secrets.redact", True):
             return text
+        forms = tuple(form for v in self.values() for form in _forms(v))
+        return self._redact(text, mask(lang), forms, self._short, stash=stash)
+
+    def _redact(self, text: str, m: str, forms: tuple[str, ...], short: re.Pattern | None, *, stash: bool) -> str:
         from .credentials import replace_spans, secret_spans, secretish
 
-        m = mask(lang)
-        for v in self.values():
-            for form in _forms(v):  # 原值，以及 JSON 字符串里的转义形式（值里有引号、反斜杠、非 ASCII 时两者不同）
-                if form in text:
-                    text = text.replace(form, m)
-        if self._short is not None:
-            text = self._short.sub(m, text)
+        for form in forms:  # 原值，以及 JSON 字符串里的转义形式（值里有引号、反斜杠、非 ASCII 时两者不同）
+            if form in text:
+                text = text.replace(form, m)
+        if short is not None:
+            text = short.sub(m, text)
         text = _SLOT.sub(m, text)  # 参数模板里的密文槽在界面 / 入库里也按遮盖词显示（真值不在里面，代号也不必露出来）
         vault = self._load_vault() if (stash or self._vault) else {}
         # 封存过的值在别处再出现也换成代号 / 遮盖词（C5-03）：真被认出来过的（这一版按格式认出的，或本身就像密钥的）不再问第二遍——
@@ -946,15 +960,6 @@ def install_excepthook(app_getter: Callable[[], Any] | None = None, stream: Any 
 
     sys.excepthook = hook
     return hook
-
-
-def install_log_redaction(app: "App") -> None:
-    import logging
-
-    f = LogRedactFilter(app.redactor)
-    for h in logging.getLogger().handlers:
-        if not any(isinstance(x, LogRedactFilter) for x in h.filters):
-            h.addFilter(f)
 
 
 def _tz_name(tz: tzinfo, dt: datetime) -> str:

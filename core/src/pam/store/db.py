@@ -21,9 +21,9 @@ import sqlite3
 import sys
 import threading
 import time
-import traceback
 import uuid
 from contextlib import contextmanager
+from itertools import islice
 from pathlib import Path
 from typing import Any, Callable, Iterable, Iterator
 
@@ -594,6 +594,18 @@ def _tx_category() -> str:
     return module_name.removeprefix("pam.")
 
 
+def _loop_read_callers(frame) -> Iterator[tuple[str, int, str]]:
+    """从内向外只取帧元数据，避免在事件循环里检查或读取源码文件。"""
+    for _ in range(LOOP_READ_STACK + 7):  # 从 _note_loop_read 的上一帧开始
+        if frame is None:
+            return
+        code = frame.f_code
+        filename = code.co_filename.replace("\\", "/")
+        if not filename.endswith("pam/store/db.py") and "/asyncio/" not in filename:
+            yield filename, frame.f_lineno, code.co_name
+        frame = frame.f_back
+
+
 class _LockStats:
     """等库锁与写事务持锁的度量（只加计数，不改行为）；都在持着库锁时更新，读的人拿到的是拷贝。"""
 
@@ -753,7 +765,7 @@ def _trigger_targets(sql: str | None) -> set[str]:
 
 RESERVE_QUERY_SECONDS = 0.1
 CONTROL_READ_SECONDS = 2.0
-READ_POOL = 4  # 只读连接数：先写死，有线上数据再调
+READ_POOL = 10  # 常规只读连接数，控制循环的保留连接另计
 
 WAL_AUTOCHECKPOINT_PAGES = 1000  # SQLite 默认的自动检查点阈值；冷初始化期间临时关掉（见 ColdInit），裸库用完恢复它
 
@@ -1499,18 +1511,22 @@ class DB:
             return
         self.loop_slow_reads += 1
         try:
-            frames = [f for f in traceback.extract_stack(limit=LOOP_READ_STACK + 8)[:-1] if not f.filename.replace("\\", "/").endswith("pam/store/db.py") and "/asyncio/" not in f.filename.replace("\\", "/")]
-            site = f"{frames[-1].filename}:{frames[-1].lineno}" if frames else sql[:60]
             now = time.monotonic()
             self._loop_warned_at = [t for t in self._loop_warned_at if now - t < 3600]
+            if len(self._loop_warned_at) >= LOOP_READ_WARN_MAX_PER_HOUR:
+                return
+            callers = _loop_read_callers(sys._getframe(1))
+            caller = next(callers, None)
+            site = f"{caller[0]}:{caller[1]}" if caller else sql[:60]
             last = self._loop_sites.get(site)
-            if (last is not None and now - last < LOOP_READ_WARN_EVERY_S) or len(self._loop_warned_at) >= LOOP_READ_WARN_MAX_PER_HOUR:
+            if last is not None and now - last < LOOP_READ_WARN_EVERY_S:
                 return
             if len(self._loop_sites) >= LOOP_READ_SITES_MAX:
                 self._loop_sites.clear()
             self._loop_sites[site] = now
             self._loop_warned_at.append(now)
-            where = "".join(f"  {f.filename.replace(chr(92), '/').rsplit('/src/', 1)[-1]}:{f.lineno} {f.name}\n" for f in frames[-LOOP_READ_STACK:])
+            frames = [caller, *islice(callers, LOOP_READ_STACK - 1)] if caller else []
+            where = "".join(f"  {fn.rsplit('/src/', 1)[-1]}:{line} {name}\n" for fn, line, name in reversed(frames))
             log.warning("事件循环线程里同步查库 %d ms（该放进线程或改走索引）：%s\n%s", ms, " ".join(sql.split())[:120], where)
         except Exception:  # 诊断出错不能拖累读库
             log.debug("同步查库报警失败", exc_info=True)

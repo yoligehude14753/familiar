@@ -34,6 +34,8 @@ def _line(m: dict) -> str:
 def _row(source: str, kind: str, text: str, ts: float, raw_ref: str, sid: str, entities: list[Any], part: Any,
          device_id: str | None, session_meta: dict | None) -> dict:
     text = redact(text)
+    if session_meta and session_meta.get("paths_redacted"):
+        raw_ref = session_meta["session_file"] + raw_ref[len(raw_ref.split("#", 1)[0]):]
     ents = ([session_meta] if session_meta else []) + [e for e in entities if e][:50]
     return {"source": source, "kind": kind, "observed_at": ts or time.time(), "text": text, "entities": ents,
             "raw_ref": raw_ref, "device_id": device_id, "content_hash": chash(source, sid, kind, part, text)}
@@ -55,8 +57,10 @@ def _session_meta(agent: str, st: dict, raw_ref: str, device_id: str | None, ext
     vals.extend(extra or [])
     files = list(dict.fromkeys(p for f in vals if isinstance(f, str) and f and (p := (resolve_path(f, cwd) or f))))
     sid = str(st.get("sid") or "")
+    masked = st.get("masked_session_file")
     return {"type": SESSION_ENTITY, "value": sid or raw_ref or agent, "agent": agent, "sid": sid, "cwd": cwd,
-            "device_id": device_id or "", "session_file": raw_ref.split("#", 1)[0], "files": files}
+            "device_id": device_id or "", "session_file": masked or raw_ref.split("#", 1)[0], "files": files,
+            **({"paths_redacted": True} if masked else {})}
 
 
 def _split(text: str, cap: int = TRANSCRIPT_CAP) -> list[str]:

@@ -1,8 +1,14 @@
 # DEC-130 密钥遮盖补全（T-040）：用户贴的、工具读到的、模型写出的、日志和报错里的 key 都遮；贴进来的换成代号，执行工具时换回真值。
 # C5-15 之后「换回真值」的通道是受控环境变量 PAM_SECRET_<代号>（真值不拼进 shell 命令文本），下面按这条通道断言。
+import io
 import json
 import logging
+import queue
 import re
+import threading
+import time
+from collections import deque
+from contextlib import contextmanager
 
 from pam.base import oscompat
 from pam.guard import safety
@@ -190,3 +196,145 @@ def test_ref_without_local_key_is_not_a_fixed_function_of_the_value(app, monkeyp
     legacy = "SECRET_" + hmac.new(b"pam-secret-ref", b"sk-guess-me-123456", hashlib.sha256).hexdigest()[:8]
     assert ra != legacy and rb != legacy and ra != rb
     assert a._ref_for("sk-guess-me-123456") == ra  # 同一进程内同一个值仍是同一个代号
+
+
+# ---------- 常驻日志装配：脱敏 / 异常格式化 / 实际输出都离开事件循环（cli 队列） ----------
+
+@contextmanager
+def _cli_logging_isolated(app, monkeypatch):
+    from pam import cli
+    from pam.datalife.data_controls import RING
+
+    root = logging.getLogger()
+    old_handlers = list(root.handlers)
+    old_level = root.level
+    old_lines = RING.lines
+    for h in list(root.handlers):
+        if type(h) is logging.StreamHandler:
+            root.removeHandler(h)
+    RING.lines = deque(maxlen=2000)
+    try:
+        yield cli, RING
+    finally:
+        for h in list(root.handlers):
+            if h not in old_handlers:
+                root.removeHandler(h)
+        for h in old_handlers:
+            if h not in root.handlers:
+                root.addHandler(h)
+        root.setLevel(old_level)
+        RING.lines = old_lines
+
+
+def test_resident_log_queue_prepare_does_not_format_on_caller_thread():
+    from pam import cli
+
+    calls = []
+
+    class SlowArg:
+        def __str__(self):
+            calls.append("str")
+            time.sleep(0.2)
+            return "rendered"
+
+    q = queue.SimpleQueue()
+    h = cli._LogQueueHandler(q)
+    rec = logging.LogRecord("pam.test", logging.ERROR, __file__, 1, "value=%s", (SlowArg(),), None)
+    out = h.prepare(rec)
+    assert calls == []  # prepare 不能走 QueueHandler 默认的 self.format(record)
+    assert out is not rec and out.msg == "value=%s" and out.args and q.empty()
+
+
+def test_resident_log_queue_offloads_slow_redaction_and_flushes_file_ring(app, monkeypatch):
+    calls = []
+    main_thread = threading.get_ident()
+    real = app.redactor.mask_text
+
+    def slow(text, *a, **k):
+        calls.append(threading.get_ident())
+        if "SLOW-MARKER" in str(text):
+            time.sleep(0.25)
+        return real(text, *a, **k)
+
+    monkeypatch.setattr(app.redactor, "mask_text", slow)
+    with _cli_logging_isolated(app, monkeypatch) as (cli, RING):
+        with cli._resident_logging(app, file=True):
+            t0 = time.perf_counter()
+            logging.getLogger("pam.audit").info("health 503 SLOW-MARKER %s", KEY)
+            elapsed = time.perf_counter() - t0
+            assert elapsed < 0.12, f"事件循环线程被脱敏阻塞了 {elapsed:.3f}s"
+        text = (app.cfg.data_dir / "logs" / "core.log").read_text(encoding="utf-8")
+        ring = "\n".join(RING.lines)
+        assert "health 503 SLOW-MARKER" in text and KEY not in text and "[已隐藏]" in text
+        assert "health 503 SLOW-MARKER" in ring and KEY not in ring
+        assert calls and all(t != main_thread for t in calls)
+        assert len(calls) == 1  # 一条记录只脱敏一次，不在流/文件/环上各读一遍配置
+
+
+def test_resident_log_queue_redacts_traceback_on_listener_thread(app, monkeypatch):
+    calls = []
+    main_thread = threading.get_ident()
+    real = app.redactor.mask_text
+
+    def record_thread(text, *a, **k):
+        calls.append((threading.get_ident(), str(text)))
+        return real(text, *a, **k)
+
+    monkeypatch.setattr(app.redactor, "mask_text", record_thread)
+    with _cli_logging_isolated(app, monkeypatch) as (cli, RING):
+        with cli._resident_logging(app, file=True):
+            try:
+                raise RuntimeError(f"upstream rejected key {KEY}")
+            except RuntimeError:
+                logging.getLogger("pam.audit").exception("health 503")
+        text = (app.cfg.data_dir / "logs" / "core.log").read_text(encoding="utf-8")
+        ring = "\n".join(RING.lines)
+        assert "health 503" in text and "Traceback" in text and "RuntimeError" in text
+        assert KEY not in text and "upstream rejected key" in text and "[已隐藏]" in text
+        assert "RuntimeError" in ring and KEY not in ring
+        assert calls and all(t != main_thread for t, _ in calls)
+        assert any("Traceback" in msg for _, msg in calls)  # 异常栈也在监听线程里格式化后再脱敏
+
+
+def test_resident_log_queue_filter_exception_fails_closed_and_listener_survives(app, monkeypatch):
+    class UncaughtRedactorError(Exception):
+        pass
+
+    real = app.redactor.mask_text
+
+    def boom(text, *a, **k):
+        if KEY in str(text):
+            raise UncaughtRedactorError("vault exploded")
+        return real(text, *a, **k)
+
+    monkeypatch.setattr(app.redactor, "mask_text", boom)
+    with _cli_logging_isolated(app, monkeypatch) as (cli, RING):
+        with cli._resident_logging(app, file=True):
+            log = logging.getLogger("pam.audit")
+            try:
+                raise RuntimeError(f"upstream {KEY}")
+            except RuntimeError:
+                log.exception("bad %s", KEY)
+            log.warning("after-filter-crash")
+        text = (app.cfg.data_dir / "logs" / "core.log").read_text(encoding="utf-8")
+        ring = "\n".join(RING.lines)
+        assert KEY not in text and KEY not in ring
+        assert "日志遮盖出错" in text
+        assert "after-filter-crash" in text and "after-filter-crash" in ring  # 监听线程没被异常杀掉，后续日志照常落盘
+
+
+def test_resident_log_windows_console_warning_keeps_file_and_ring_info(app, monkeypatch):
+    stream = io.StringIO()
+    monkeypatch.setattr("sys.stderr", stream)
+    monkeypatch.setenv("PAM_CORE_LOG", "pam-core.log")
+    with _cli_logging_isolated(app, monkeypatch) as (cli, RING):
+        with cli._resident_logging(app, file=True):
+            log = logging.getLogger("pam.audit")
+            log.info("info-marker %s", KEY)
+            log.warning("warn-marker %s", KEY)
+        err = stream.getvalue()
+        file_text = (app.cfg.data_dir / "logs" / "core.log").read_text(encoding="utf-8")
+        ring = "\n".join(RING.lines)
+        assert "info-marker" not in err and "warn-marker" in err and KEY not in err
+        assert "info-marker" in file_text and "warn-marker" in file_text and KEY not in file_text
+        assert "info-marker" in ring and "warn-marker" in ring and KEY not in ring

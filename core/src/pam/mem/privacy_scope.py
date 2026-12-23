@@ -10,7 +10,7 @@ import ntpath
 import os
 import re
 import sqlite3
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Callable
 from urllib.parse import unquote, urlparse
 
 if TYPE_CHECKING:
@@ -28,6 +28,14 @@ class PrivacyScopeUnavailable(RuntimeError):
 _SENTENCE = re.compile(r"[^。！？!?…\n]*[。！？!?…\n]|[^。！？!?…\n]+")  # 与 annual familiar_context 同一按句口径（只切标点 / 换行，不切 .）
 _POLICY_ERRORS = (OSError, ValueError, TypeError, RuntimeError, AttributeError, UnicodeError, sqlite3.Error)
 SESSION_ENTITY = "privacy_session"  # agent_ingest/obs 写进 observation.entities 的完整会话元数据（cwd / 全量文件集 / 身份）
+
+
+def mask_entity(entity: dict, mask: Callable[[Any], Any]) -> dict:
+    """路径因密钥遮盖而不能再匹配原目录时，保留会话身份并标明路径不可判定。"""
+    clean = mask(entity)
+    if entity.get("type") == SESSION_ENTITY and any(clean.get(k) != entity.get(k) for k in ("cwd", "session_file", "files")):
+        return {**clean, "type": SESSION_ENTITY, "paths_redacted": True}
+    return clean
 
 
 def _normalize_path(raw: Any, base: Any = None) -> str:
@@ -168,6 +176,8 @@ class PrivacyScope:
         return any(self.path_blocked(f, cwd=cwd) for f in values or [] if isinstance(f, str) and f)
 
     def _meta_blocked(self, ent: dict, observation: dict | None = None) -> bool:
+        if ent.get("paths_redacted"):
+            return True
         base = ent.get("cwd") or (observation or {}).get("cwd") or (observation or {}).get("project")
         if self.path_blocked(ent.get("cwd")) or self.path_blocked(ent.get("session_file")):
             return True

@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 from ..base import clock, design
 from ..base.rpc_base import Field, Route, RpcError, Schema
 from ..conf.client_config import rev_of
+from ..store.db import write_off_loop
 from ..store.events import CONFIG_UPDATED, DESIGN_UPDATED, WARDROBE_UPDATED
 
 if TYPE_CHECKING:
@@ -62,7 +63,7 @@ def _daily_outfit(day: date, mood: str, yesterday: str | None) -> tuple[str, str
     return mood, outfit
 
 
-def _wardrobe(app: "App", stamp: str, outfits: tuple[str, ...], wear: str | None = None) -> dict:
+def _wardrobe_day(stamp: str) -> tuple[date, date]:
     today = clock.now_local(UTC).date()
     try:
         day = date.fromisoformat(stamp)
@@ -71,26 +72,47 @@ def _wardrobe(app: "App", stamp: str, outfits: tuple[str, ...], wear: str | None
     # 不同时区的端可能同时处于相邻两天。保留所有合法本地日期，不让迟到的请求清除新一天的穿搭。
     if day.isoformat() != stamp or abs((day - today).days) > 1:
         raise RpcError("bad_request", "请使用设备今天的日期（YYYY-MM-DD）", param="date")
+    return today, day
+
+
+def _wardrobe_records(raw: str | None, today: date, outfits: tuple[str, ...]) -> dict[str, dict]:
+    try:
+        stored = json.loads(raw or "{}")
+    except ValueError:
+        stored = {}
+    records = {}
+    for offset in (-1, 0, 1):
+        key = (today + timedelta(days=offset)).isoformat()
+        row = stored.get(key) if isinstance(stored, dict) else None
+        if (isinstance(row, dict) and row.get("date") == key
+                and row.get("outfit") in outfits and isinstance(row.get("mood"), str)
+                and row["mood"] in _BY_MOOD and type(row.get("manual")) is bool
+                and type(row.get("rev")) is int and 0 < row["rev"] < 2**53):
+            records[key] = row
+    return records
+
+
+def _wardrobe_read(app: "App", stamp: str, outfits: tuple[str, ...]) -> dict | None:
+    today, _ = _wardrobe_day(stamp)
+    previous = _wardrobe_records(app.db.kv_get(WARDROBE_KV), today, outfits).get(stamp)
+    if not previous:
+        return None
+    return {"date": stamp, "outfit": previous["outfit"], "mood": previous["mood"],
+            "manual": previous["manual"], "rev": previous["rev"]}
+
+
+def _wardrobe(app: "App", stamp: str, outfits: tuple[str, ...], wear: str | None = None,
+              *, mood_hint: str | None = None) -> dict:
+    today, day = _wardrobe_day(stamp)
+    mood_now = mood_hint if mood_hint is not None else app.soul.snapshot("main")["states"][0]["mood"]
     with app.db.write() as conn:
-        try:
-            stored = json.loads(app.db.kv_get(WARDROBE_KV) or "{}")
-        except ValueError:
-            stored = {}
-        records = {}
-        for offset in (-1, 0, 1):
-            key = (today + timedelta(days=offset)).isoformat()
-            row = stored.get(key) if isinstance(stored, dict) else None
-            if (isinstance(row, dict) and row.get("date") == key
-                    and row.get("outfit") in outfits and isinstance(row.get("mood"), str)
-                    and row["mood"] in _BY_MOOD and type(row.get("manual")) is bool
-                    and type(row.get("rev")) is int and 0 < row["rev"] < 2**53):
-                records[key] = row
+        records = _wardrobe_records(app.db.kv_get(WARDROBE_KV), today, outfits)
         previous = records.get(stamp)
         if previous:
             mood, outfit = previous["mood"], previous["outfit"]
         else:
             yesterday = records.get((day - timedelta(days=1)).isoformat(), {})
-            mood, outfit = _daily_outfit(day, app.soul.snapshot("main")["states"][0]["mood"], yesterday.get("outfit"))
+            mood, outfit = _daily_outfit(day, mood_now, yesterday.get("outfit"))
         manual = wear is not None or bool(previous and previous["manual"])
         changed = not previous or (wear is not None and (not previous["manual"] or wear != outfit))
         rev = (previous["rev"] if previous else 0) + int(changed)
@@ -164,10 +186,18 @@ def routes(app) -> "list[Route]":
             raise RpcError("not_found", f"没有对客户端开放的领域：{d}") from None
 
     async def wardrobe_get(p, conn):
-        return _wardrobe(app, p["date"], outfits)
+        hit = _wardrobe_read(app, p["date"], outfits)
+        if hit is not None:
+            return hit
+        app.bus.bind_loop()
+        mood_hint = app.soul.snapshot("main")["states"][0]["mood"]
+        return await write_off_loop(_wardrobe, app, p["date"], outfits, mood_hint=mood_hint)
 
     async def wardrobe_wear(p, conn):
-        return _wardrobe(app, p["date"], outfits, p["outfit"])
+        _wardrobe_day(p["date"])
+        app.bus.bind_loop()
+        mood_hint = app.soul.snapshot("main")["states"][0]["mood"]
+        return await write_off_loop(_wardrobe, app, p["date"], outfits, p["outfit"], mood_hint=mood_hint)
 
     return [
         Route("design.policy.get", policy_get, owner="U14-session-persona", kind="read"),

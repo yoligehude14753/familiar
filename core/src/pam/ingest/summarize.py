@@ -22,7 +22,7 @@ from ..base import design
 from .. import prompts
 from ..conf import switches
 from ..jobs import bg as jobs_bg, run_center
-from ..store.db import ControlReadBusy, now
+from ..store.db import ControlReadBusy, now, write_off_loop
 from ..mem.memory_guard import busy_ahead
 from ..mem.memory_infer import clean_material, writer_rules
 from ..mem import privacy_scope
@@ -430,7 +430,7 @@ class Summarizer:
 
         tz = user_tz(self.app)
         try:
-            scope, groups = await jobs_bg.current().thread(self._prepare, obs, tz, kind="ingest_group", name="ingest.group")  # 查库 + 逐条正则 + 归并：一批浏览记录在 Windows 慢盘上占住事件循环 3 s（sunny 11-19）；会跑秒级，走登记线程（bg.py 三档第 2 档），不往默认线程池里塞
+            scope, groups = await self._in_group_thread(self._prepare, obs, tz)
         except privacy_scope.PrivacyScopeUnavailable as e:
             raise Deferred(f"隐私策略不可读（{e.reason}），整批留到下次") from e
         self._bind_cache(scope)
@@ -445,10 +445,12 @@ class Summarizer:
             wf.end("deferred" if isinstance(first, Deferred) else "error", str(first)[:300], status="succeeded" if isinstance(first, Deferred) else "failed")
             raise first
         specs = [s for r in res for s in r]  # type: ignore[union-attr]
-        specs += self.location_specs([o for o in obs if o["kind"] == "location"], tz, scope=scope)
+        locations = [o for o in obs if o["kind"] == "location"]
+        if locations:  # 位置归并还会写去重记录，已开工的写入必须结算完。
+            specs += await jobs_bg.current().thread(self.location_specs, locations, tz, scope, kind="ingest_group", name="ingest.location", settle=True)
         for g in groups:
             self.cache.pop(self._cache_key(scope, g), None)
-        self.db.kv_set(PROGRESS_KEY, str(now()))
+        await write_off_loop(self.db.kv_set, PROGRESS_KEY, str(now()))
         wf.end("ok", f"{len(obs)} 条观察 → {len(specs)} 条记忆（{len(groups)} 组）")
         return specs
 
@@ -473,52 +475,63 @@ class Summarizer:
             raise privacy_scope.PrivacyScopeUnavailable("forgotten_unreadable") from e
         return {k: scope.scrub(v, at=at) for k, v in raw.items()}
 
-    def _authorized_obs(self, obs: list[dict]) -> list[dict]:
-        """模型发送前按当前设备/来源授权重新过滤，不信任取批时的快照。"""
-        ing = getattr(self.app, "ingest", None)
-        checker = getattr(ing, "source_allowed_now", None)
-        if not callable(checker):
-            return list(obs)
-        return [o for o in obs if checker(str(o.get("source") or ""), o.get("device_id"))]
+    def _check_authorized(self, obs: list[dict]) -> None:
+        """归并单元可能混合多台设备，授权变化后须重新取批，不能只删掉出处。"""
+        checker = getattr(getattr(self.app, "ingest", None), "source_allowed_now", None)
+        devices = {(o["source"], o.get("device_id")) for o in obs}
+        if callable(checker) and any(not checker(source, device) for source, device in devices):
+            raise Deferred("来源或设备授权已变更，重新取批")
+
+    def _model_task(self, g: dict, tz, scope: privacy_scope.PrivacyScope) -> str:
+        task = self.task(g, tz, scope)
+        self._check_authorized(g["obs"])  # 路径检查和渲染期间也可能撤权
+        return task
+
+    @staticmethod
+    async def _in_group_thread(fn, *args):
+        """摘要里的隐私过滤 / 归并 / 清洗（含 realpath、正则）放已有 ingest_group 登记线程，事件循环只等结果。"""
+        return await jobs_bg.current().thread(fn, *args, kind="ingest_group", name="ingest.group")
+
+    @staticmethod
+    def _pass_specs(scope: privacy_scope.PrivacyScope, observation: dict) -> list[dict]:
+        clean = scope.sanitize_observation(observation)
+        if clean is None:
+            return []
+        text = scope.scrub(str(clean.get("text") or ""), at=clean.get("created_at") or clean.get("observed_at")).strip()
+        if not text:
+            return []
+        return [{"text": text, "refs": [clean["id"]], "observed_at": clean.get("observed_at"), "kind": clean["kind"]}]
 
     async def _group(self, wf: Workflow, g: dict, sem: anyio.CapacityLimiter, tz, scope: privacy_scope.PrivacyScope) -> list[dict]:
-        g = {**g, "obs": self._authorized_obs(list(g.get("obs") or []))}
-        if not g["obs"]:
+        if not g["obs"] or g["mode"] == rollup.SKIP:
             return []
         key = self._cache_key(scope, g)
-        if g["mode"] == rollup.SKIP:  # 电量、删除记录、没正文的系统通知、位置（另出）：不调模型，由 C0-1 标已读
-            return []
+        if key in self.cache or g["mode"] in ("image", "pass"):
+            await self._in_group_thread(self._check_authorized, g["obs"])
         if key in self.cache:
-            return self._sanitize_specs(scope, self.cache[key])
+            return await self._in_group_thread(self._sanitize_specs, scope, self.cache[key])
         if g["mode"] == "image":
             try:
                 specs = await images.read(self, wf, g, tz, scope=scope)
             except privacy_scope.PrivacyScopeUnavailable as e:
                 raise Deferred(f"隐私策略不可读（{e.reason}），整批留到下次") from e
-            specs = self._sanitize_specs(scope, specs)
+            specs = await self._in_group_thread(self._sanitize_specs, scope, specs)
             self.cache[key] = specs
             return specs
         if g["mode"] == "pass":
-            clean = scope.sanitize_observation(g["obs"][0])
-            if clean is None:
+            specs = await self._in_group_thread(self._pass_specs, scope, g["obs"][0])
+            if not specs:
                 return []
-            text = scope.scrub(str(clean.get("text") or ""), at=clean.get("created_at") or clean.get("observed_at")).strip()
-            if not text:
-                return []
-            specs = [{"text": text, "refs": [clean["id"]], "observed_at": clean.get("observed_at"), "kind": clean["kind"]}]
             self.cache[key] = specs
             return specs
         async with sem:
             await self.yield_to_user(self.asked(g["obs"]))
             self.check_share()
-            # 去抖/等待用户空闲之后、真正调模型之前再核一次当前设备授权；刚刚被关闭设备的组不能进入模型请求。
-            g = {**g, "obs": self._authorized_obs(list(g["obs"]))}
-            if not g["obs"]:
-                return []
             self.active += 1
             self.peak = max(self.peak, self.active)
             try:
-                data = await wf.model(f"{g['mode']}_{g['kind']}", role=ROLE, llm_kind="ingest.summarize", schema=ROWS, allow_no_change=not self.must(g), task=self.task(g, tz, scope=scope))
+                task = await self._in_group_thread(self._model_task, g, tz, scope)
+                data = await wf.model(f"{g['mode']}_{g['kind']}", role=ROLE, llm_kind="ingest.summarize", schema=ROWS, allow_no_change=not self.must(g), task=task)
             except privacy_scope.PrivacyScopeUnavailable as e:
                 raise Deferred(f"隐私策略不可读（{e.reason}），整批留到下次") from e
             except Exception as e:
@@ -527,7 +540,7 @@ class Summarizer:
                 raise
             finally:
                 self.active -= 1
-        specs = self.specs(g, data, scope=scope)
+        specs = await self._in_group_thread(self.specs, g, data, scope)
         self.cache[key] = specs
         return specs
 

@@ -122,7 +122,7 @@ class AgentIngest:
         self.cfg = cfg
         self.bus = bus
         self.h, self.plat = h, plat
-        self.scanner = Scanner(self.db, self.accept, h=h, plat=plat, enabled=self.agent_on)
+        self.scanner = Scanner(self.db, self.accept, h=h, plat=plat, enabled=self.agent_on, batch_masker=app.redactor.batch_masker)
         self.port: int | None = None
         self.last_scan: dict[str, Any] = {}
         self._wake = asyncio.Event()
@@ -516,7 +516,7 @@ class AgentIngest:
                 else:
                     paths, self._changed = (self._changed or set()), set()
                     if not paths and (self._watcher.done()):
-                        paths = self._hot()
+                        paths = await self.app.job_manager.thread(self._hot, kind="agent_ingest")
                     if paths:
                         await self.scan_once(paths=paths)
         finally:

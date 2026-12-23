@@ -235,3 +235,36 @@ def test_read_stats_a_file_at_most_once_per_ttl(tmp_path, monkeypatch):
     assert design._read(f, tomllib.loads, strict=True) == {"a": 1}  # TTL 内：还是旧值
     design._checked[f] -= 61  # 过了 TTL
     assert design._read(f, tomllib.loads, strict=True) == {"a": 22}
+
+
+def test_missing_policy_override_shares_stat_window(pkg, tmp_path, monkeypatch):
+    """默认没有覆盖文件。连续取策略只查一次磁盘，外部修改按窗口生效，设置页写入立即生效。"""
+    dd = tmp_path / "design"
+    design.configure(dd)
+    target = dd / "policies" / "demo.toml"
+    monkeypatch.setattr(design, "STAT_TTL_S", 1.0)
+    real_stat = Path.stat
+    calls = 0
+
+    def count_stat(path, *args, **kwargs):
+        nonlocal calls
+        if path == target:
+            calls += 1
+        return real_stat(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "stat", count_stat)
+    for _ in range(500):
+        assert design.policy("demo").get("daily_cap") == 3
+        assert not design.overridden("demo", "daily_cap")
+        assert design.policy_error("demo") is None
+    assert calls == 1
+
+    target.parent.mkdir(parents=True)
+    target.write_text("daily_cap = 7\n")
+    design._checked[target] -= 1
+    assert design.policy("demo").get("daily_cap") == 7
+    target.unlink()
+    design._checked[target] -= 1
+    assert design.policy("demo").get("daily_cap") == 3
+    design.write_override("policies/demo.toml", "daily_cap = 9\n")
+    assert design.policy("demo").get("daily_cap") == 9

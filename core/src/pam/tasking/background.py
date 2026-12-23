@@ -519,14 +519,14 @@ class Background:
 
     def _hand_over(self) -> None:
         """位子空出来：排着的主动工单马上接上，再叫目标 loop 看一眼（不等调度器的下一拍）。工单没有自己的轮询（只在入队、自己的单做完、
-        前台回合结束时看一眼队列），位子被目标 loop 的圈占着的时候入队的单，以前要等到下一个前台回合结束才被发现。出错不挡让位子的一方收尾。"""
+        前台回合结束时看一眼队列），位子被目标 loop 的圈占着的时候入队的单，以前要等到下一个前台回合结束才被发现。
+        只通知队列，查库和准入都不占用正在收尾的调用方。"""
         try:
             if (pw := getattr(self.app, "proactive_work", None)) is not None:
-                pw.pump()
+                pw.kick()
+        finally:
             if (loops := getattr(self.app, "loops", None)) is not None:
                 loops.kick()
-        except Exception:
-            log.exception("位子空出来后叫排着的活接上出错")
 
     @contextlib.asynccontextmanager
     async def slot(self, kind: str, key: str, name: str = ""):

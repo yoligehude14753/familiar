@@ -33,7 +33,7 @@ from ..runtime import shutdown
 from ..jobs import run_clock
 from . import proactive_settings as ps
 from ..tasking.background import OWNER, OWNER_KEY, PAUSED
-from ..store.db import dumps, now
+from ..store.db import ControlReadBusy, dumps, now
 from ..store.events import DELTA_TURN_DONE, PROACTIVE_OFFER_READY, PROACTIVE_WORK_DONE
 from ..jobs.consts import STRONG_KINDS
 from ..jobs.pipeline import NO_CHANGE, S, StepError, Workflow, obj, validate
@@ -420,6 +420,13 @@ class ProactiveWork:
         t = self.running.get(wid)
         return t is not None and not t.done()
 
+    def kick(self) -> None:
+        """后台位释放时通知队列，连续多个让位共用一次检查。"""
+        self._later(0)
+
+    def _has_queued(self) -> bool:
+        return self.db.one(f"SELECT 1 AS x FROM proactive_work WHERE {QUEUED_SQL} LIMIT 1") is not None
+
     def pump(self) -> int:
         """按容量开工排着的工单（同步，只建后台任务）；返回这次开了几个。没有事件循环时什么都不做。
         开工由固定的 card_make worker 从队列取（_pump_workers，docs/design/task-system.md）。"""
@@ -431,7 +438,7 @@ class ProactiveWork:
     # 区别只有「谁来开工」：老的是 pump 一次性给每张建一个 task，这里是 worker 做完一张自己再取下一张。判断（card_judge）仍只有一个（Triggers.process 串行）。
     def _queue_rows(self) -> tuple[list[dict], set[str]] | None:
         """现在能开的排着的工单（按开工顺序），以及其中「他这边的事引出的」那几张的 id；什么都开不了返回 None。和老 pump 开头那一段同一个口径。"""
-        if not self.db.one(f"SELECT 1 AS x FROM proactive_work WHERE {QUEUED_SQL} LIMIT 1"):
+        if not self._has_queued():
             return None
         if self.blocked():
             until = float(self.db.kv_get(PAUSE_KV) or 0)
@@ -487,7 +494,11 @@ class ProactiveWork:
         loop = asyncio.get_running_loop()
         try:
             while True:
-                got = self._take()
+                try:
+                    got = self._take()
+                except ControlReadBusy:
+                    self._later(float(pol("resume_delay_seconds", 5)))
+                    return
                 if got is None:
                     return
                 wid, ctx = got
@@ -509,12 +520,15 @@ class ProactiveWork:
             loop = asyncio.get_running_loop()
         except RuntimeError:
             return 0
-        before = self.active()
         for n, w in list(self._workers.items()):
             if w.done():
                 self._workers.pop(n, None)
+        # 空队列不用同步模型来源。
+        if not self._has_queued():
+            return 0
+        before = self.active()
         k = max(1, self.capacity())
-        while len(self._workers) < k and self.db.one(f"SELECT 1 AS x FROM proactive_work WHERE {QUEUED_SQL} LIMIT 1"):
+        while len(self._workers) < k:
             name = next(f"card_make#{i}" for i in range(k + len(self._workers) + 1) if f"card_make#{i}" not in self._workers)
             w = asyncio.Task(self._make_worker(name), loop=loop, eager_start=True, name=name)  # eager：跑到第一个 await 之前同步取单，pump 返回时 running 已登记
             if w.done():
@@ -549,11 +563,18 @@ class ProactiveWork:
             self._retry.cancel()  # 已排的更晚（等暂停到点）：换成更早的这次
 
         async def go():
-            await asyncio.sleep(delay)
-            self._retry = None  # 前台还忙时 pump 要能再排下一次
-            self.pump()
+            if delay > 0:
+                await asyncio.sleep(delay)
+            try:
+                queued = await self.db.control_read(self._has_queued)
+                self._retry = None  # 前台还忙时 pump 要能再排下一次
+                if queued:
+                    self.pump()  # 准入和登记仍由事件循环串行处理，重查当下队列
+            except ControlReadBusy:
+                self._retry = None
+                self._later(float(pol("resume_delay_seconds", 5)))
 
-        self._retry, self._retry_due = asyncio.get_running_loop().create_task(go()), due
+        self._retry, self._retry_due = bg.spawn(go(), name="proactive_work.pump", quiet=True), due
 
     def _on_event(self, ev: dict) -> None:
         """前台回合结束：排着的接着开（pump 自己再查一次前台）。进程起来后的第一个事件也排一次：上次留在队里的不用等下一个回合。"""
@@ -564,8 +585,7 @@ class ProactiveWork:
         except RuntimeError:
             return
         self._booted = True
-        if self.db.one(f"SELECT 1 AS x FROM proactive_work WHERE {QUEUED_SQL} LIMIT 1"):
-            self._later(float(pol("resume_delay_seconds", 5)))
+        self._later(float(pol("resume_delay_seconds", 5)))
 
     async def _guarded(self, wid: str) -> None:
         try:
@@ -577,7 +597,6 @@ class ProactiveWork:
             if (tg := getattr(getattr(self.app, "job_manager", None), "gate", None)) is not None:
                 tg.release(wid)  # 让出闸门的名额（排着的下一个由它叫醒）
             self.app.background.leave(wid)
-            self.pump()
 
     def cancel_queued(self, wid: str) -> None:
         """用户在运行中心取消排队的工单（任务闸门的 hooks["proactive_work"]）：还没开工的记 cancelled（原因 user_cancelled），对应的触发跟着取消。"""

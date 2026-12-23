@@ -225,6 +225,32 @@ async def test_agent_project_metadata_never_becomes_a_trigger_or_a_model_call(ap
     assert app.proactive.collect() == 1 and [t["subtype"] for t in trigs(app)] == ["agent_session"]
 
 
+def test_trigger_windows_skip_old_observations(app):
+    """只有一条新材料，未来日程按全局时间取前两条。往年的同源观察不应被逐行访问。"""
+    t = time.time()
+    tr = app.proactive
+    tr._set_cursor(obs=t)
+    with app.db.write() as c:
+        c.executemany("INSERT INTO observations(id,source,kind,observed_at,content_hash,created_at) VALUES(?, 'agent.codex', 'session', ?, ?, ?)",
+                      [(f"old{i}", t - i, f"old{i}", t - i) for i in range(1, 4097)])
+    obs(app, "new", "agent.codex", "session", "新会话", t + 1, created_at=t + 1)
+    for oid, source, offset in [("late", "a", 30), ("second", "b", 20), ("first", "z", 10), ("past", "z", 0)]:
+        obs(app, oid, source, "calendar.event", oid, t + offset, created_at=t - 1)
+    # 在同一连接上统计实际 SQLite 指令，避免依赖机器速度或 EXPLAIN 的版本措辞。
+    steps = []
+    with app.db.write() as c:
+        c.set_progress_handler(lambda: steps.append(1), 100)
+        try:
+            assert tr._observation_batch() == (t + 1, [("agent.codex", ["agent.codex"], 1, ["new"])])
+            ids = tr._calendar_rows(t, t + 30, 2, "o.id")
+            texts = tr._calendar_rows(t, t + 20, 3, "b.text")
+        finally:
+            c.set_progress_handler(None, 0)
+    assert [r["id"] for r in ids] == ["first", "second"]
+    assert [r["text"] for r in texts] == ["first", "second"]
+    assert len(steps) < 100
+
+
 def test_backfilled_history_is_not_material(app):
     """回填：入库时观察自身的发生时间已经过去很久（文件 mtime、邮件时间）。只有新发生的算，和采集落后多久无关。"""
     t = time.time()

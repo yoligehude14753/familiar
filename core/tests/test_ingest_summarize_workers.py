@@ -146,3 +146,168 @@ async def test_summary_batches_keep_origin_and_actual_counts(app, monkeypatch):
     assert {b[2] for b in batches} == {f"ingest:{SRC}", f"ingest:{CONTACTS}"}
     items = {r["source"]: r["text"] for r in app.db.all("SELECT source, text FROM memory_items")}
     assert items == {f"browser:{SRC}": f"来自 {SRC}", f"device:{CONTACTS}": f"来自 {CONTACTS}"}
+
+
+async def test_summarize_privacy_filtering_runs_on_ingest_group_thread(app, fake_llm, monkeypatch):
+    """摘要的 task / specs 隐私清洗（含 realpath）走 ingest_group 登记线程，事件循环不被占住。"""
+    from conftest import finish, mk
+    from pam.ingest.summarize import Summarizer
+    from pam.mem import privacy_scope
+
+    s = mk(app, Summarizer)
+    fake_llm.responder = lambda messages, role, tools: finish(rows=[{"text": "用户整理发布清单", "refs": ["o1"]}])
+    observation = {"id": "o1", "source": "import.mail", "kind": "file", "observed_at": 1762700000.0,
+                   "text": "发布清单.txt", "entities": []}
+    main = threading.get_ident()
+    loop = asyncio.get_running_loop()
+    calls: list[int] = []
+    entered, release = asyncio.Event(), threading.Event()
+    real = privacy_scope.PrivacyScope.sanitize_observation
+
+    def slow(self, row):
+        calls.append(threading.get_ident())
+        if len(calls) == 3:  # _prepare / task 之后，specs 里的清洗；这里在事件循环外阻塞，循环仍要能转
+            loop.call_soon_threadsafe(entered.set)
+            assert release.wait(5)
+        return real(self, row)
+
+    monkeypatch.setattr(privacy_scope.PrivacyScope, "sanitize_observation", slow)
+    task = asyncio.create_task(s.summarize(app, [observation]))
+    try:
+        await asyncio.wait_for(entered.wait(), 3)
+        assert not task.done()
+        rows = app.job_manager.bg.status()["threads"]
+        assert any(r["name"] == "ingest.group" and r["thread_kind"] == "ingest_group" and r["state"] == "running" for r in rows)
+        await asyncio.sleep(0.05)  # 事件循环没被等待里的隐私清洗卡住
+    finally:
+        release.set()
+    specs = await asyncio.wait_for(task, 5)
+    assert specs and calls and main not in calls
+    assert calls[2] != main
+    await _wait_threads_empty(app)
+
+
+async def test_summary_writeback_runs_on_db_writer_and_cancel_settles_once(app, monkeypatch):
+    """写回在 db_write 登记线程；取消时等这次事务提交/回滚后再上抛，不会重复写条目。"""
+    ing = app.ingest
+    ing.summarizers.clear()
+    ing.register_source(SRC, platform="macos", origin_kind="browser")
+    ing.put_observations(SRC, [{"kind": "visit", "text": "页面"}])
+
+    async def summarize(app_, obs):
+        return [{"text": "用户看了页面", "refs": [o["id"] for o in obs]}]
+
+    ing.register_summarizer(summarize, sources=[SRC])
+    real = ing._write_items
+    main = threading.get_ident()
+    loop = asyncio.get_running_loop()
+    entered, release = asyncio.Event(), threading.Event()
+    workers: list[int] = []
+
+    def slow(origin, obs, specs, looks_secret):
+        workers.append(threading.get_ident())
+        loop.call_soon_threadsafe(entered.set)
+        assert release.wait(5)
+        return real(origin, obs, specs, looks_secret)
+
+    monkeypatch.setattr(ing, "_write_items", slow)
+    task = asyncio.create_task(ing.observations_to_items())
+    try:
+        await asyncio.wait_for(entered.wait(), 3)
+        assert workers and workers[0] != main
+        rows = app.job_manager.bg.status()["threads"]
+        assert any(r["name"] == "db.write" and r["thread_kind"] == "db_write" and r["state"] == "running" for r in rows)
+        await asyncio.sleep(0.05)  # 写回阻塞时主循环仍可调度
+        task.cancel()
+        await asyncio.sleep(0.05)
+        assert not task.done(), "取消要等这次写事务结算完"
+    finally:
+        release.set()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    await _wait_threads_empty(app)
+    assert len(workers) == 1
+    assert app.db.one("SELECT COUNT(*) AS n FROM memory_items")["n"] == 1
+    assert ing.pending(SRC) == 0
+    again = await ing.observations_to_items()  # 已标摘要：重试不会把同一条再写一遍
+    assert again["items"] == 0 and again["observations"] == 0 and len(workers) == 1
+    assert app.db.one("SELECT COUNT(*) AS n FROM memory_items")["n"] == 1
+
+
+async def test_summary_writeback_rechecks_auth_pending_and_alive(app, monkeypatch):
+    """写回事务里按当前设备授权、未处理、存活复核：撤权的观察保持待摘要，不写出带撤权出处的条目，也不串到别的观察。"""
+    ing = app.ingest
+    ing.summarizers.clear()
+    ing.register_source(SRC, platform="macos", origin_kind="browser")
+    ing.put_observations(SRC, [{"kind": "visit", "text": "甲设备", "observed_at": 1762700001.0, "dedup_key": "a"}], device_id="phone-a")
+    ing.put_observations(SRC, [{"kind": "visit", "text": "乙设备", "observed_at": 1762700002.0, "dedup_key": "b"}], device_id="phone-b")
+    rows = {r["text"]: r["id"] for r in app.db.all(
+        "SELECT o.id, b.text FROM observations o JOIN observation_bodies b ON b.obs_id=o.id WHERE o.source=?", (SRC,))}
+    a_id, b_id = rows["甲设备"], rows["乙设备"]
+
+    async def summarize(app_, obs):
+        ing.set_device_switch(SRC, "phone-a", False)  # 模型调用期间撤掉甲设备
+        return [{"text": "只来自甲设备", "refs": [a_id]}, {"text": "两台设备都提到", "refs": [a_id, b_id]}]
+
+    ing.register_summarizer(summarize, sources=[SRC])
+    out = await ing.observations_to_items()
+    await _wait_threads_empty(app)
+    assert out["items"] == 1 and out["observations"] == 1
+    items = app.db.all("SELECT text, source_ref FROM memory_items")
+    assert [(i["text"], i["source_ref"]) for i in items] == [("两台设备都提到", f"obs:{b_id}")]
+    state = {r["id"]: r["summarized_at"] for r in app.db.all("SELECT id, summarized_at FROM observations WHERE source=?", (SRC,))}
+    assert state[a_id] is None and state[b_id] is not None
+
+
+async def test_summary_writeback_skips_deleted_and_already_processed_observations(app):
+    """取批后到写回前被删掉或已由别处处理完的观察：不再写出重复条目、不挂错出处，只消费仍待处理且存活的。"""
+    ing = app.ingest
+    ing.summarizers.clear()
+    ing.register_source(SRC, platform="macos", origin_kind="browser")
+    ing.put_observations(SRC, [{"kind": "visit", "text": text, "observed_at": 1762700000.0 + i, "dedup_key": str(i)}
+                               for i, text in enumerate(("保留", "已删", "已处理"))])
+    rows = {r["text"]: r["id"] for r in app.db.all(
+        "SELECT o.id, b.text FROM observations o JOIN observation_bodies b ON b.obs_id=o.id WHERE o.source=?", (SRC,))}
+    keep_id, gone_id, done_id = rows["保留"], rows["已删"], rows["已处理"]
+
+    async def summarize(app_, obs):
+        with app.db.write() as c:
+            c.execute("DELETE FROM observations WHERE id=?", (gone_id,))
+            c.execute("DELETE FROM observation_bodies WHERE obs_id=?", (gone_id,))
+            c.execute("UPDATE observations SET summarized_at=123, ttl_until=456 WHERE id=?", (done_id,))
+        return [{"text": "只留还在的", "refs": [gone_id, done_id, keep_id]},
+                {"text": "只引已删除", "refs": [gone_id]},
+                {"text": "只引已处理", "refs": [done_id]}]
+
+    ing.register_summarizer(summarize, sources=[SRC])
+    out = await ing.observations_to_items()
+    await _wait_threads_empty(app)
+    assert out["items"] == 1 and out["observations"] == 1
+    items = app.db.all("SELECT text, source_ref FROM memory_items")
+    assert [(i["text"], i["source_ref"]) for i in items] == [("只留还在的", f"obs:{keep_id}")]
+    done = app.db.one("SELECT summarized_at, ttl_until FROM observations WHERE id=?", (done_id,))
+    assert (done["summarized_at"], done["ttl_until"]) == (123, 456)
+    assert app.db.one("SELECT summarized_at FROM observations WHERE id=?", (keep_id,))["summarized_at"] is not None
+    assert ing.pending(SRC) == 0
+
+
+async def test_summary_rechecks_device_after_prompt_render(app, fake_llm, monkeypatch):
+    """渲染期间关闭来源时，已生成的提示词不能外发。"""
+    from conftest import mk
+    from pam.ingest.summarize import Deferred, Summarizer
+
+    app.ingest.register_source(SRC, platform="macos", origin_kind="browser")
+    s = mk(app, Summarizer)
+    render = s.task
+
+    def revoke_after_render(*args):
+        task = render(*args)
+        app.ingest.set_device_switch(SRC, "phone-a", False)
+        return task
+
+    monkeypatch.setattr(s, "task", revoke_after_render)
+    obs = {"id": "o1", "source": SRC, "device_id": "phone-a", "kind": "visit", "observed_at": 1762700000.0,
+           "text": "设备上的浏览记录", "entities": []}
+    with pytest.raises(Deferred, match="授权"):
+        await s.summarize(app, [obs])
+    assert fake_llm.calls == []

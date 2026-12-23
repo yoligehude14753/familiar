@@ -128,7 +128,7 @@ class Remote:
         sc = self._scanners.get(nid)
         if sc is None or sc.plat != plat:
             sc = Scanner(self.db, lambda rows, _p=dev.get("platform") or "macos", **kw: self.ai.accept(rows, platform=_p, **kw),
-                         plat=plat, device_id=nid, enabled=self.ai.agent_on, prefix=f"node:{nid}:")
+                         plat=plat, device_id=nid, enabled=self.ai.agent_on, prefix=f"node:{nid}:", batch_masker=self.app.redactor.batch_masker)
             self._scanners[nid] = sc
         return sc
 

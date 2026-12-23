@@ -4,12 +4,17 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import copy
 import json
 import logging
 import os
+import queue
 import sys
+import threading
 import time
+from contextlib import contextmanager, nullcontext
 from datetime import datetime
+from logging.handlers import QueueHandler, QueueListener, RotatingFileHandler
 
 if not __package__:
     __package__ = "pam"  # anyio 重活子进程以 __mp_main__ 按文件重跑本模块，无包上下文，相对导入会失败
@@ -607,12 +612,87 @@ async def cmd_artifacts(app: App, a) -> None:
         out(r["content"])
 
 
+class _LogQueueHandler(QueueHandler):
+    # 进程内传递。标准库默认的 prepare 会在调用线程提前格式化异常和参数。
+    def prepare(self, record):
+        return copy.copy(record)
+
+    def handleError(self, record):
+        # logging 的默认错误处理会把尚未脱敏的消息写到 stderr。
+        if sys.stderr is not None:
+            sys.stderr.write("[日志入队失败，原文已省略]\n")
+
+
+class _LogListener(QueueListener):
+    def __init__(self, app, channel, *handlers):
+        super().__init__(channel, *handlers, respect_handler_level=True)
+        self.redact = safety.LogRedactFilter(app.redactor)
+        self.worker_id = None
+
+    def handle(self, record):
+        self.worker_id = threading.get_ident()
+        try:
+            self.redact.filter(record)  # 异常栈也只遮盖一次，然后再分发给所有输出
+        except Exception as exc:  # 自定义脱敏器失败时不输出原文，监听线程继续处理下一条
+            record.msg = f"[日志遮盖出错（{type(exc).__name__}），原文已省略]"
+            record.args = record.exc_info = record.exc_text = record.stack_info = None
+        super().handle(record)
+
+
+@contextmanager
+def _resident_logging(app: App, *, file: bool):
+    """serve 和 daemon 共用一个日志线程，包含启动、业务和关停期间的日志。"""
+    from .datalife.data_controls import RING
+
+    root, pam = logging.getLogger(), logging.getLogger("pam")
+    original, level = root.handlers[:], root.level
+    fmt = "%(asctime)s %(name)s %(levelname)s %(message)s"
+    logging.basicConfig(level=logging.INFO, format=fmt)
+    root.setLevel(min(root.level, logging.INFO))
+    oscompat.utf8_logging()
+    if file:
+        _quiet_captured_stderr()
+    outputs = root.handlers[:]
+    if not any(type(h) is logging.StreamHandler for h in outputs):
+        stream = logging.StreamHandler()
+        stream.setFormatter(logging.Formatter(fmt))
+        if file and os.environ.get("PAM_CORE_LOG"):
+            stream.setLevel(logging.WARNING)
+        outputs.append(stream)
+    if file:
+        d = app.cfg.data_dir / "logs"
+        d.mkdir(parents=True, exist_ok=True)
+        log_file = RotatingFileHandler(d / "core.log", maxBytes=10 * 1024 * 1024, backupCount=5, encoding="utf-8")
+        log_file.setFormatter(logging.Formatter(fmt))
+        outputs.append(log_file)
+    attached = RING in pam.handlers
+    pam.removeHandler(RING)
+    only_pam = logging.Filter("pam")
+    RING.addFilter(only_pam)
+    channel = queue.SimpleQueue()
+    listener = _LogListener(app, channel, *outputs, RING)
+    sender = _LogQueueHandler(channel)
+    # 读取密钥配置时产生的日志不能重新触发配置读取。
+    sender.addFilter(lambda record: record.thread != listener.worker_id)
+    listener.start()
+    root.handlers = [sender]
+    try:
+        yield
+    finally:
+        listener.stop()  # 先排空，后关闭文件并恢复原处理器
+        root.handlers = original
+        root.setLevel(level)
+        RING.removeFilter(only_pam)
+        if attached:
+            pam.addHandler(RING)
+        for handler in outputs:
+            if handler not in original:
+                handler.close()
+
+
 async def cmd_daemon(app: App, a) -> None:
     from .tasking.tasks import Scheduler
 
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
-    oscompat.utf8_logging()
-    safety.install_log_redaction(app)
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     def on_stop() -> None:
@@ -625,17 +705,6 @@ async def cmd_daemon(app: App, a) -> None:
     out(f"pam daemon 启动：tick={app.cfg.tick_s}s，数据目录 {app.cfg.data_dir}")
     await Scheduler(app, app.db, app.cfg).run_forever(stop)
     out("pam daemon 退出")
-
-
-def _log_to_file(app: App) -> None:
-    """Core 日志另写一份到 <data_dir>/logs/core.log（10 MB × 5 轮转）：heyi 的 user journal 不落盘，断线、经哪条路连的事后要能查。"""
-    from logging.handlers import RotatingFileHandler
-
-    d = app.cfg.data_dir / "logs"
-    d.mkdir(parents=True, exist_ok=True)
-    h = RotatingFileHandler(d / "core.log", maxBytes=10 * 1024 * 1024, backupCount=5, encoding="utf-8")
-    h.setFormatter(logging.Formatter("%(asctime)s %(name)s %(levelname)s %(message)s"))
-    logging.getLogger().addHandler(h)
 
 
 def _quiet_captured_stderr() -> None:
@@ -651,11 +720,6 @@ def _quiet_captured_stderr() -> None:
 async def cmd_serve(app: App, a) -> None:
     from .entry.gateway import resolve_web_dir, serve
 
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
-    oscompat.utf8_logging()
-    _log_to_file(app)
-    _quiet_captured_stderr()
-    safety.install_log_redaction(app)  # 日志里的密钥（命令原文、上游报错）写之前遮掉
     explicit_hosts = list(a.host or [])
     hosts = explicit_hosts or list(app.cfg.gw_hosts)
     port = a.port or app.cfg.gw_port
@@ -1320,7 +1384,8 @@ def main(argv: list[str] | None = None) -> int:
             await closer()
 
     try:
-        asyncio.run(run())
+        with _resident_logging(app, file=a.cmd == "serve") if a.cmd in ("serve", "daemon") else nullcontext():
+            asyncio.run(run())
     except KeyboardInterrupt:
         return 130
     except lifecycle.StartFailed as e:

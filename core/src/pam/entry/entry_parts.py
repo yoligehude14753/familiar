@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import contextlib
 import contextvars
-import copy
 import hashlib
 import json
 import logging
@@ -21,6 +20,7 @@ from ..datalife import deps_status
 from ..base import diskspace, limits
 from ..chat import naming
 from ..identity import trust
+from ..modules import _apply_modules_prefetch, _modules_prefetch
 from ..voice.service import get_voice
 
 if TYPE_CHECKING:
@@ -198,44 +198,6 @@ def web_build(web_dir: Path | None) -> str:
     """web 构建 hash = index.html 的 sha256 前 12 位（vite 产物带内容 hash，index.html 变了就是新构建）；没构建时为空。"""
     f = web_dir / "index.html" if web_dir else None
     return hashlib.sha256(f.read_bytes()).hexdigest()[:12] if f and f.is_file() else ""
-
-
-def _modules_prefetch(app: "App") -> dict:
-    """hello 前把 modules 的三个缓存读一次性在受控线程里取好；不在这里结算模式切换。"""
-    mod = getattr(app, "modules", None)
-    if mod is None:
-        return {}
-    # 这些 getter 通过替换元组填充缓存。只在副本上读，超时、取消的请求不能修改共享状态。
-    view = copy.copy(mod)
-    previous = {key: getattr(view, key) for key in ("_cache", "_choice_epoch_cache") if hasattr(view, key)}
-    view.overrides()
-    view.choice_epochs()
-    out = {key: (old, getattr(view, key)) for key, old in previous.items() if getattr(view, key) is not old}
-    if getattr(mod, "_edition_seen", None) is None:
-        mark = getattr(mod, "_read_edition_mark", None)
-        out["edition_mark"] = mark() if callable(mark) else None
-    return out
-
-
-def _apply_modules_prefetch(app: "App", data: dict | None) -> None:
-    mod = getattr(app, "modules", None)
-    if mod is None or not data:
-        return
-    if "edition_mark" in data and getattr(mod, "_edition_seen", None) is None:
-        from ..conf import edition as edition_switch
-
-        current = edition_switch.unrestricted()
-        stored = data["edition_mark"]
-        if stored is None:
-            mod._edition_seen = (current, 0)
-        elif stored[0] == current:
-            mod._edition_seen = stored
-    # 只提交期间没有失效或被改写的缓存。沿用实际读取时刻，高频轮询也不能续期旧值。
-    for key in ("_cache", "_choice_epoch_cache"):
-        if key in data:
-            old, fresh = data[key]
-            if getattr(mod, key) is old:
-                setattr(mod, key, fresh)
 
 
 def _hello_safe_reads(app: "App", include_parts: bool) -> dict:

@@ -107,6 +107,30 @@ def test_one_in_event_loop_thread_warns_with_caller_and_does_not_raise(tmp_path,
     assert db.loop_reads == 1 and db.loop_slow_reads == 1
 
 
+async def test_slow_read_diagnostics_never_look_up_source(tmp_path, monkeypatch, caplog):
+    import linecache
+    import sys
+
+    db = _slow_db(tmp_path)
+    lookups = []
+
+    def read_setting():
+        line = sys._getframe().f_lineno + 1
+        return db.kv_get("absent"), line
+
+    with monkeypatch.context() as patch:
+        patch.setattr(linecache, "checkcache", lambda *args: lookups.append("checkcache"))
+        patch.setattr(linecache, "getline", lambda *args: lookups.append("getline") or "")
+        for _ in range(2):
+            value, line = read_setting()
+            assert value is None
+
+    assert lookups == []
+    warnings = _loop_warnings(caplog)
+    assert len(warnings) == 1 and db.loop_slow_reads == 2
+    assert warnings[0].rstrip().endswith(f"test_db_lock_stats.py:{line} read_setting")
+
+
 def test_read_outside_event_loop_does_not_warn(tmp_path, caplog):
     import logging
 

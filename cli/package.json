@@ -1,6 +1,6 @@
 {
   "name": "@yoliyoli/familiar",
-  "version": "0.6.1",
+  "version": "0.6.3",
   "description": "Install and completely remove Familiar with one command: npx @yoliyoli/familiar install / npx @yoliyoli/familiar uninstall",
   "type": "module",
   "bin": { "familiar": "bin/familiar.mjs" },

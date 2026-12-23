@@ -15,7 +15,7 @@ from test_goal_loop import goal_row, idle, no_presets, start  # noqa: F401  （�
 from test_proactive_work import BRIEF, TRIGGER, claim, daytime, quiet_front, responder  # noqa: F401  （夹具）
 
 from pam.initiative import proactive_work as pw
-from pam.store.db import now
+from pam.store.db import ControlReadBusy, now
 
 
 LIMIT = 30.0  # 每一处等待最多这么久（秒）：平时几毫秒就到，机器再忙也够；到了算失败
@@ -141,6 +141,7 @@ async def test_message_work_takes_the_slot_from_a_resident_round(idle, fake_llm,
     wid = app.proactive_work.enqueue(TRIGGER, [claim(app)], BRIEF)["work_id"]  # 中途进来一张工单：没位子
     # 没有调度器的下一拍、没有前台回合结束：常驻目标那一圈收工让出位子，位子一空工单就开工
     await until(lambda: status(app, wid) == "running")
+    await until(lambda: not app.loops.rounds)  # 让出来那一圈记完收尾再断言
     assert set(app.background.active) == {wid} and not app.loops.rounds
     g = goal_row(app, gid["portrait"])
     assert g["loop"] == "active" and not g["loop_stall"] and g["loop_next_at"]  # 让位子不算没进展，闲下来接着做
@@ -186,6 +187,7 @@ async def test_users_goal_finishes_its_step_then_gives_the_only_slot_to_message_
     assert status(app, wid) == "queued" and app.loops.rounds[gid].stop.is_set()  # 没位子：请他开的那一圈让，手上这一步先做完
     step_gate.set()
     await until(lambda: status(app, wid) == "running")  # 位子一空出来就开工，没有再 tick
+    await until(lambda: not app.loops.rounds)  # 让出来那一圈记完收尾再断言
     assert app.loops.state(gid)["progress"] == "查过物流：还在路上" and len(asked) == 1, asked  # 这一步做完了（状态存了），没有再调下一步
     g = goal_row(app, gid)
     assert g["loop"] == "active" and not g["loop_stall"] and g["loop_wake_why"] == "continue" and (app.loops.runs(gid)[0]["status"], app.loops.runs(gid)[0]["reason_code"]) == ("succeeded", "partial")
@@ -209,6 +211,7 @@ async def test_message_work_takes_one_slot_when_users_goals_fill_all(idle, fake_
     assert await app.loops.tick() == 1 and app.background.free() == 0
     wid = app.proactive_work.enqueue(TRIGGER, [claim(app)], BRIEF)["work_id"]
     await until(lambda: status(app, wid) == "running")
+    await until(lambda: set(app.loops.rounds) == set(first))  # 让的那一圈记完收尾再断言
     assert set(app.loops.rounds) == set(first) and not any(r.stop.is_set() for r in app.loops.rounds.values())
     assert goal_row(app, late)["loop_wake_why"] == "continue" and not goal_row(app, late)["loop_stall"]
     assert await app.loops.tick() == 0 and set(app.loops.rounds) == set(first)  # 没有空位：让的那一圈等着，不去挤别的
@@ -434,6 +437,7 @@ async def test_round_he_started_by_hand_gives_way_only_to_event_work(idle, fake_
     wid = app.proactive_work.enqueue(EVENT, [claim(app)], ASKED)["work_id"]
     assert [g for g, r in app.loops.rounds.items() if r.stop.is_set()] == [b]  # 只请一圈：后开工的那个
     await until(lambda: status(app, wid) == "running")  # 它做完手上这一步，位子一空工单就开工，没有再 tick
+    await until(lambda: set(app.loops.rounds) == {a})  # 让出来那一圈记完收尾再断言
     assert set(app.loops.rounds) == {a} and not app.loops.rounds[a].stop.is_set() and status(app, slow) == "queued"
     g = goal_row(app, b)
     assert g["loop"] == "active" and not g["loop_stall"] and g["loop_wake_why"] == "continue"
@@ -471,3 +475,89 @@ async def test_the_round_he_asked_for_goes_before_a_goal_that_is_due_earlier(idl
     assert set(app.loops.rounds) == {mine}  # 唯一的位子给了他点的那一圈，按时到的那个等下一拍
     hold.set()
     await rounds_done(app)
+
+
+async def test_empty_queue_hand_over_skips_model_lookup_and_still_kicks_loops(idle, monkeypatch):
+    """位子空出来、队列是空的：叫工单队列不该去算容量 / 模型来源，更不该因此漏掉目标 loop 的 kick。"""
+    app = idle
+    kicked = []
+    monkeypatch.setattr(app.loops, "kick", lambda: kicked.append(1))
+    monkeypatch.setattr(app.model_sources, "sync", lambda *a, **k: (_ for _ in ()).throw(
+        AssertionError("空队列不应同步模型来源")))
+    monkeypatch.setattr(app.background, "pick", lambda *a, **k: (_ for _ in ()).throw(
+        AssertionError("空队列不应挑模型")))
+    app.background.enter("proactive", "holder", "占着位子")
+    app.background.leave("holder")
+    await app.proactive_work._retry
+    assert kicked == [1]
+
+
+async def test_hand_over_resumes_queued_work_after_all_readers_were_busy(idle, fake_llm, monkeypatch):
+    """让位那一刻普通读槽和预留槽全满，读槽恢复后自己接上，不等新事件或目标轮询。"""
+    app, db = idle, idle.db
+    slots(monkeypatch, 1)
+    fake_llm.responder = responder()
+    app.background.enter("proactive", "holder")
+    wid = app.proactive_work.enqueue(TRIGGER, [claim(app)], BRIEF)["work_id"]
+    assert status(app, wid) == "queued"
+    kicked = []
+    monkeypatch.setattr(app.loops, "kick", lambda: kicked.append(1))
+    readers = [db._readers.get_nowait() for _ in range(db._readers_n)]
+    reserve = db._loop_reader.get_nowait()
+    try:
+        app.background.leave("holder")
+        assert kicked == [1] and not app.background.active
+        await asyncio.sleep(0.03)
+        assert not app.proactive_work._retry.done()
+    finally:
+        db._loop_reader.put_nowait(reserve)
+        for reader in readers:
+            db._readers.put_nowait(reader)
+    await until(lambda: status(app, wid) in ("running", "succeeded"))
+    await work_idle(app)
+    assert status(app, wid) == "succeeded"
+    assert app.proactive_work.get(wid)["attempts"] == 1
+
+
+async def test_hand_over_retries_if_capacity_read_loses_the_reader(idle, fake_llm, monkeypatch):
+    """确认有单后模型检查仍有可能读忙，不能丢掉这次接续。"""
+    app, ex = idle, idle.proactive_work
+    slots(monkeypatch, 1)
+    fake_llm.responder = responder()
+    app.background.enter("proactive", "holder")
+    wid = ex.enqueue(TRIGGER, [claim(app)], BRIEF)["work_id"]
+    original = ex.capacity
+    policy = pw.pol
+    monkeypatch.setattr(pw, "pol", lambda key, default: 0.02 if key == "resume_delay_seconds" else policy(key, default))
+
+    def busy_once():
+        monkeypatch.setattr(ex, "capacity", original)
+        raise ControlReadBusy("event loop reader unavailable")
+
+    monkeypatch.setattr(ex, "capacity", busy_once)
+    app.background.leave("holder")
+    await until(lambda: status(app, wid) in ("running", "succeeded"))
+    await work_idle(app)
+    assert status(app, wid) == "succeeded" and ex.get(wid)["attempts"] == 1
+
+
+async def test_full_pool_pump_keeps_queued_work_and_asks_loops_to_make_room(idle, fake_llm, monkeypatch):
+    """位子全满时工单仍留在队列里，并照旧请占着位子的目标让位；位子空出来就接上做完。"""
+    app = idle
+    slots(monkeypatch, 1)
+    fake_llm.responder = responder()
+    asked = []
+    real_make_room = app.loops.make_room
+
+    def make_room(n, hand=0):
+        asked.append((n, hand))
+        return real_make_room(n, hand=hand)
+
+    monkeypatch.setattr(app.loops, "make_room", make_room)
+    app.background.enter("proactive", "holder", "占着唯一的位子")
+    wid = app.proactive_work.enqueue(TRIGGER, [claim(app)], BRIEF)["work_id"]
+    assert status(app, wid) == "queued" and asked == [(1, 0)]
+    app.background.leave("holder")
+    await until(lambda: status(app, wid) in ("running", "succeeded"))
+    await work_idle(app)
+    assert status(app, wid) == "succeeded"

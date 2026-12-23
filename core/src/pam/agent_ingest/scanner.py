@@ -20,6 +20,7 @@ from typing import Any, Callable, Iterable, NamedTuple
 
 from ..guard import subproc
 from ..ingest import Accept
+from ..mem.privacy_scope import SESSION_ENTITY, mask_entity
 from . import obs, parse
 from .sources import BY_ID, SOURCES, WALK_SKIP, Source, owner, roots
 
@@ -182,8 +183,10 @@ def _lines(buf: bytes) -> list[dict]:
 
 class Scanner:
     def __init__(self, db, sink: Sink, *, h: Path | None = None, plat: str | None = None, device_id: str | None = None,
-                 now: Callable[[], float] = time.time, enabled: Callable[[str], bool] | None = None, prefix: str = ""):
+                 now: Callable[[], float] = time.time, enabled: Callable[[str], bool] | None = None, prefix: str = "",
+                 batch_masker: Callable[[], Callable[[Any], Any]] | None = None):
         self.db, self.sink, self.h, self.plat, self.device_id, self.now = db, sink, h, plat, device_id, now
+        self.batch_masker = batch_masker
         self.enabled = enabled or (lambda agent: True)
         self.prefix = prefix  # 本机读盘为空；客户端推来的是 node:<设备>:
         db.ensure(SCHEMA)
@@ -235,11 +238,11 @@ class Scanner:
             self._write(c, path, src, {"size": size, "mtime": mtime, "offset": offset, "state": st, "closed": closed}, added, error)
 
     # ---------- 批次提交 ----------
-    def _sync_session_meta(self, c: Any, src: Source, path: str, st: dict) -> None:
+    def _sync_session_meta(self, c: Any, src: Source, path: str, st: dict, *, added: int = 0) -> None:
         """晚到的工具读文件会扩充整会话隐私文件集：同事务回写先前批次的 privacy_session.files，
         让尚未摘要的早期 intent/project/transcript 观察也按最终会话文件集整体拦截。"""
         sid = str(st.get("sid") or "")
-        if not sid:
+        if not sid or st.get("masked_session_file"):
             return
         new_meta = obs._session_meta(src.agent, st, path, self.device_id)
         def like_pattern(raw: str) -> str:
@@ -271,6 +274,14 @@ class Scanner:
                     "AND (raw_ref = ? OR raw_ref LIKE ? ESCAPE '\\')",
                     (*sources, base, base + "$", base, like_pattern(base)),
                 ))
+        if not rows and added and self.batch_masker:
+            # 文件名本身含密钥时，已遮盖的 raw_ref 不再匹配原路径。只在同一水位内沿用遮盖后的文件名。
+            masked_path = self.batch_masker()(path)
+            if masked_path != path:
+                st["masked_session_file"] = masked_path
+            return
+        targets = []
+        restricted = None
         for row in rows:
             if str(row[1] or "") != str(self.device_id or ""):
                 continue
@@ -280,13 +291,23 @@ class Scanner:
                 continue
             if not isinstance(ents, list):
                 continue
-            changed = False
-            for i, ent in enumerate(ents):
-                if isinstance(ent, dict) and ent.get("type") == "privacy_session" and str(ent.get("sid") or "") == sid and ent != new_meta:
+            indices = [i for i, ent in enumerate(ents) if isinstance(ent, dict) and ent.get("type") == SESSION_ENTITY
+                       and str(ent.get("sid") or "") == sid]
+            if indices:
+                targets.append((row[0], ents, indices))
+                for i in indices:
+                    if ents[i].get("paths_redacted"):
+                        restricted = ents[i]
+        # 同一会话已有路径被遮盖，后续密钥轮换也不能把解析状态里的明文补回。
+        if restricted is not None:
+            new_meta = restricted
+        elif self.batch_masker and any(ents[i] != new_meta for _, ents, indices in targets for i in indices):
+            new_meta = mask_entity(new_meta, self.batch_masker())
+        for oid, ents, indices in targets:
+            if any(ents[i] != new_meta for i in indices):
+                for i in indices:
                     ents[i] = new_meta
-                    changed = True
-            if changed:
-                c.execute("UPDATE observations SET entities=? WHERE id=?", (json.dumps(ents, ensure_ascii=False), row[0]))
+                c.execute("UPDATE observations SET entities=? WHERE id=?", (json.dumps(ents, ensure_ascii=False), oid))
 
     def commit_chunk(self, src: Source, path: str, expected: dict, rows: list[dict], nxt: dict, *, error: str | None = None) -> Receipt:
         """一份文件的一批：观察写入、解析状态、offset/size/mtime/closed 在同一个 SQLite 写事务里完成或一起不写。
@@ -301,9 +322,9 @@ class Scanner:
             res = self.sink(rows, source=f"agent:{src.agent}", device_id=self.device_id, conn=c)
             if not res.committed:
                 return Receipt("deferred", 0, expected, res.reason)
-            self._write(c, key, src, nxt, res.added, error)
             sync_path = path.split("#", 1)[0] if src.fmt == "sqlite" else path
-            self._sync_session_meta(c, src, sync_path, nxt.get("state") or {})
+            self._sync_session_meta(c, src, sync_path, nxt.get("state") or {}, added=res.added)
+            self._write(c, key, src, nxt, res.added, error)
         return Receipt("committed", res.added, nxt)
 
     def commit_page(self, src: Source, head: str, expected: dict, parts: list[tuple[str, dict, list[dict], dict]], nxt_head: dict) -> Receipt:
@@ -328,10 +349,10 @@ class Scanner:
                     if not res.committed:  # 同一事务里同一来源：上面已经受理过，这里只可能是别的来源
                         raise _PageDeferred(res.reason)  # 抛出才能回滚同页先前会话的写入
                     added += res.added
-                    self._write(c, key, src, nxt, res.added)
                     st_part = nxt.get("state") if isinstance(nxt, dict) else None
                     if isinstance(st_part, dict):
-                        self._sync_session_meta(c, src, head, st_part)
+                        self._sync_session_meta(c, src, head, st_part, added=res.added)
+                    self._write(c, key, src, nxt, res.added)
                 self._write(c, head_key, src, nxt_head, 0)  # 库的 cursor / more 与这一页一起提交：半页不会让游标先跑
         except _PageDeferred as exc:
             return Receipt("deferred", 0, expected, exc.reason)

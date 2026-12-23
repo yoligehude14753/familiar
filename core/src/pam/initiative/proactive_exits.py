@@ -1584,9 +1584,13 @@ class ProactiveExits:
     def housekeep(self) -> dict:
         """每次判断之后的例行事：节制放开了就把存着的卡发出去；到期的自建目标、没动静的自建跟进收掉并说一声；模型出问题说一声。"""
         out = {"cards_flushed": self.flush(), "exits_retried": self._retry_exits()}
+        goals = self._self_goals()
         closed = 0
-        for x in self._self_goals():
-            if float(x.get("until") or 0) > now():
+        cutoff = now()
+        kept_goals = []
+        for x in goals:
+            if float(x.get("until") or 0) > cutoff:
+                kept_goals.append(x)
                 continue
             g = self.db.one("SELECT goal_id, title, status FROM goals WHERE goal_id=?", (x["goal_id"],))
             if g and g["status"] == "active":
@@ -1594,7 +1598,8 @@ class ProactiveExits:
                 self.post(exit="notice", seen=self._t(f"「{g['title']}」的日子过了", f"\"{g['title']}\" is past"), did=self._t("目标收起了", "Closed the goal"),
                           button=self.program_button("undo"), topic=g["title"], kind="goal", goal_id=g["goal_id"], payload={"reopen_goal": True})
                 closed += 1
-        self.db.kv_set(SELF_GOALS, json.dumps([x for x in self._self_goals() if float(x.get("until") or 0) > now()]))
+        if len(kept_goals) != len(goals):
+            self.db.kv_set(SELF_GOALS, json.dumps(kept_goals))
         # 不再按「几天没变化」替模型收掉跟进（F-04）：每次运行把跟了多久、最近几次看到什么给 worker，由它决定继续、放慢还是停掉
         out["closed"] = closed
         out["model_notice"] = bool(self.model_notice())

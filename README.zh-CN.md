@@ -9,7 +9,7 @@
 **接手你忙到一半的事，一路跟到办完的个人 Agent。**
 
 <p>
-  <a href="https://github.com/yoligehude14753/familiar/releases/tag/v0.6.2"><img alt="Release v0.6.2" src="https://img.shields.io/badge/Release-v0.6.2-F2B84B"></a>
+  <a href="https://github.com/yoligehude14753/familiar/releases/tag/v0.6.3"><img alt="Release v0.6.3" src="https://img.shields.io/badge/Release-v0.6.3-F2B84B"></a>
   <a href="LICENSE"><img alt="GPL-3.0" src="https://img.shields.io/badge/License-GPL--3.0-417C6C"></a>
   <img alt="macOS · Windows · Android" src="https://img.shields.io/badge/macOS%20%C2%B7%20Windows%20%C2%B7%20Android-574638">
 </p>
@@ -17,7 +17,7 @@
 Familiar 在你自己的电脑上运行。它能接着你和其他 AI 助手做过的工作往下做，<br>
 有了新进展，帮你把材料备好。出门后，拿起手机就能接着聊。
 
-**[下载 Familiar →](https://github.com/yoligehude14753/familiar/releases/tag/v0.6.2)**
+**[下载 Familiar →](https://github.com/yoligehude14753/familiar/releases/tag/v0.6.3)**
 
 [看看它能做什么](#它能做什么) · [选择安装包](#下载与安装) · [从源码开始](#从源码开始)
 
@@ -141,17 +141,17 @@ Familiar 可以读取 Claude Code、Codex、Cursor、Gemini CLI 等助手留在�
 
 ## 下载与安装
 
-在 [GitHub Releases · v0.6.2](https://github.com/yoligehude14753/familiar/releases/tag/v0.6.2) 查看发布说明，或直接下载适合你设备的安装包。
+在 [GitHub Releases · v0.6.3](https://github.com/yoligehude14753/familiar/releases/tag/v0.6.3) 查看发布说明，或直接下载适合你设备的安装包。
 
 | 平台 | 版本 | 下载安装包 |
 | :--- | :--- | :--- |
-| Windows x64 | 中文版 | [Familiar-windows-zh-v0.6.2.exe](https://github.com/yoligehude14753/familiar/releases/download/v0.6.2/Familiar-windows-zh-v0.6.2.exe) |
-| Windows x64 | 英文版 | [Familiar-windows-en-v0.6.2.exe](https://github.com/yoligehude14753/familiar/releases/download/v0.6.2/Familiar-windows-en-v0.6.2.exe) |
-| macOS · Apple Silicon | 中文版 | [Familiar-zh-v0.6.2.app.zip](https://github.com/yoligehude14753/familiar/releases/download/v0.6.2/Familiar-zh-v0.6.2.app.zip) |
-| Android 10+ | CN 渠道 | [Familiar-android-cn-v0.6.2.apk](https://github.com/yoligehude14753/familiar/releases/download/v0.6.2/Familiar-android-cn-v0.6.2.apk) |
-| Android 10+ | Global 渠道 | [Familiar-android-global-v0.6.2.apk](https://github.com/yoligehude14753/familiar/releases/download/v0.6.2/Familiar-android-global-v0.6.2.apk) |
+| Windows x64 | 中文版 | [Familiar-windows-zh-v0.6.3.exe](https://github.com/yoligehude14753/familiar/releases/download/v0.6.3/Familiar-windows-zh-v0.6.3.exe) |
+| Windows x64 | 英文版 | [Familiar-windows-en-v0.6.3.exe](https://github.com/yoligehude14753/familiar/releases/download/v0.6.3/Familiar-windows-en-v0.6.3.exe) |
+| macOS · Apple Silicon | 中文版 | [Familiar-zh-v0.6.3.app.zip](https://github.com/yoligehude14753/familiar/releases/download/v0.6.3/Familiar-zh-v0.6.3.app.zip) |
+| Android 10+ | CN 渠道 | [Familiar-android-cn-v0.6.3.apk](https://github.com/yoligehude14753/familiar/releases/download/v0.6.3/Familiar-android-cn-v0.6.3.apk) |
+| Android 10+ | Global 渠道 | [Familiar-android-global-v0.6.3.apk](https://github.com/yoligehude14753/familiar/releases/download/v0.6.3/Familiar-android-global-v0.6.3.apk) |
 
-安装前，请对照 [SHA256SUMS-v0.6.2.txt](https://github.com/yoligehude14753/familiar/releases/download/v0.6.2/SHA256SUMS-v0.6.2.txt) 核对同名文件的 SHA-256。校验不符，请勿安装。
+安装前，请对照 [SHA256SUMS-v0.6.3.txt](https://github.com/yoligehude14753/familiar/releases/download/v0.6.3/SHA256SUMS-v0.6.3.txt) 核对同名文件的 SHA-256。校验不符，请勿安装。
 
 - **Windows**：首装包包含 Core 运行时。安装包未签名，SmartScreen 可能提示风险。
 - **macOS**：解压后将 Familiar 拖入「应用程序」。中文版已用 Developer ID 签名，尚未通过 Apple 公证，系统可能阻止打开。
@@ -163,7 +163,7 @@ Familiar 可以读取 Claude Code、Codex、Cursor、Gemini CLI 等助手留在�
 在下载目录打开 PowerShell，以中文安装包为例：
 
 ```powershell
-Get-FileHash .\Familiar-windows-zh-v0.6.2.exe -Algorithm SHA256
+Get-FileHash .\Familiar-windows-zh-v0.6.3.exe -Algorithm SHA256
 ```
 
 将输出的 `Hash` 与校验清单中该文件对应的值逐位比对。

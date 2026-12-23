@@ -151,12 +151,14 @@ async def test_debounce_quiet_and_max_wait(app, fake_llm, policy, clock):
 async def test_debounce_timer_runs_once(app, policy):
     policy["debounce.quiet_s"], policy["retry_s"] = 0.05, 0.05
     runs = []
+    started = asyncio.Event()
 
     class Ing:
         left = 1
 
         async def observations_to_items(self):
             runs.append(sm.now())
+            started.set()
             self.left = 0
             return {"observations": 1}
 
@@ -172,7 +174,8 @@ async def test_debounce_timer_runs_once(app, policy):
         s.on_event({"event": "ingest.updated", "payload": {"source": "file.macos", "added": 1}})
         await asyncio.sleep(0.01)
     assert runs == []
-    await asyncio.sleep(0.15)
+    await asyncio.wait_for(started.wait(), 5)
+    await asyncio.wait_for(s._running, 5)
     assert len(runs) == 1 and s.first_pending is None and s._timer is None
 
 
@@ -302,6 +305,7 @@ def test_prompt_material_numbering(app):
 async def test_kick_during_run_reruns_right_away(app, policy):
     policy["retry_s"] = 60
     runs = []
+    started, release, reran = asyncio.Event(), asyncio.Event(), asyncio.Event()
 
     class Ing:
         left = 0
@@ -309,7 +313,10 @@ async def test_kick_during_run_reruns_right_away(app, policy):
         async def observations_to_items(self):
             runs.append(len(runs))
             if len(runs) == 1:
-                await asyncio.sleep(0.05)  # 第一轮还在跑时又来一批导入
+                started.set()
+                await release.wait()  # 让第二次 kick 确实发生在第一轮运行期间
+            else:
+                reran.set()
             return {}
 
         def pending(self):
@@ -321,9 +328,11 @@ async def test_kick_during_run_reruns_right_away(app, policy):
     app.ingest = Ing()
     s = mk(app, Summarizer)
     s.kick()
-    await asyncio.sleep(0.01)
+    await asyncio.wait_for(started.wait(), 5)
     s.kick()
-    await asyncio.sleep(0.15)
+    release.set()
+    await asyncio.wait_for(reran.wait(), 5)
+    await asyncio.wait_for(s._running, 5)
     assert runs == [0, 1] and s._timer is None and not s._rerun
 
 

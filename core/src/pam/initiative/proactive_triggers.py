@@ -4,7 +4,7 @@
 # 代码按证据分级硬改出口 → done / one_step 入队工作单（proactive_work 后台做），suggest / notice 直接交 proactive_exits。不要求先有画像 claim。
 # 不轮询外部源（那是 core-sched 的触发器），不新增任何固定时段作业：事件到达去抖后处理，每小时主动推送顺带补扫。
 from __future__ import annotations
-from ..jobs import bg as jobs_bg, gate_of
+from ..jobs import gate_of
 
 import asyncio
 import contextvars
@@ -13,6 +13,7 @@ import json
 import logging
 import re
 import sqlite3
+import threading
 from datetime import datetime
 from typing import TYPE_CHECKING, Awaitable, Callable
 
@@ -28,7 +29,7 @@ from ..jobs import wait as unified_wait
 from . import proactive_ledger as ledger
 from . import proactive_settings as ps
 from ..conf.switches import Yielded
-from ..store.db import missing_table, new_id, now
+from ..store.db import missing_table, new_id, now, write_off_loop
 from ..store.events import AGENTS_SESSION_ENDED, ARTIFACTS_UPDATED, DELTA_TURN_DONE, FEED_UPDATED, MEMORY_UPDATED, MESSAGE_REACTION
 from ..model.llm import LLMError
 from ..jobs.pipeline import S, StepError, Workflow, obj
@@ -283,6 +284,7 @@ class Triggers:
         self._event_wake: asyncio.TimerHandle | None = None
         self._held = False  # 给用户看得见的回合让过路：那一轮结束（turn_done）就接着判
         self._lock = asyncio.Lock()
+        self._loop_defer = threading.local()  # 工作线程批量准备时暂存需回到事件循环执行的 book / dispatch
         self._judging = False  # jobs.card.workers：card_judge 同一时刻只有一个在判（见 process）
         self._cols: dict[str, set[str]] = {}
         self.judging: set[str] = set()  # 正在判的触发：这时同一会话新到的话另起一条（proactive_events.on_event），不并进这条被吞掉
@@ -344,6 +346,9 @@ class Triggers:
 
     def _book(self, tid: str) -> None:
         """这条触发在登记表里的那一件（jobs/card.book）：入队、判完、改状态的每个地方叫一下，登记表出错不挡触发。"""
+        if (deferred := getattr(self._loop_defer, "book", None)) is not None:
+            deferred.append(tid)
+            return
         from ..jobs import card
 
         card.book(self.app, tid)
@@ -415,8 +420,9 @@ class Triggers:
         skip = [str(k) for k in tpol("material_skip_suffixes", MATERIAL_SKIP)]
         fresh_sql, fresh = self._fresh()
         cur = self._cursor().get("obs", now())
+        # 先按水位切出增量，避免 SQLite 为分组和来源等值条件选择遍历整段来源历史。
         groups = self.db.all(f"SELECT source, kind, MAX(created_at) AS last, SUM(CASE WHEN {fresh_sql} THEN 1 ELSE 0 END) AS fresh"
-                             " FROM observations WHERE created_at>? GROUP BY source, kind", (*fresh, cur))
+                             " FROM observations INDEXED BY ix_observations_created WHERE created_at>? GROUP BY source, kind", (*fresh, cur))
         if not groups:
             return None, []
         top = max(g["last"] for g in groups)
@@ -429,7 +435,8 @@ class Triggers:
         for name, gs in by.items():
             ids, skipped = [], 0
             for g in gs:
-                rows = self.db.all("SELECT id, source, device_id, observed_at FROM observations WHERE source=? AND kind=? AND created_at>? AND created_at<=?"
+                rows = self.db.all("SELECT id, source, device_id, observed_at FROM observations INDEXED BY ix_observations_created"
+                                   " WHERE source=? AND kind=? AND created_at>? AND created_at<=?"
                                    f" AND {fresh_sql} ORDER BY created_at DESC, id DESC LIMIT 50", (g["source"], g["kind"], cur, top, *fresh))
                 keep = [r["id"] for r in rows if not self._by_phone_task(r)]
                 skipped += len(rows) - len(keep)
@@ -828,8 +835,14 @@ class Triggers:
         kinds = [str(k) for k in tpol("calendar_kinds", CALENDAR_KINDS)]
         where, args = kind_like(kinds)
         join = "JOIN observation_bodies b ON b.obs_id=o.id" if "b.text" in cols else ""  # 只有要正文的那一处才读冷表
-        rows = self.db.all(f"SELECT o.kind, {cols} FROM observations o {join} WHERE {where} AND o.observed_at>? AND o.observed_at<=? ORDER BY o.observed_at LIMIT ?",
-                           (*args, t0, t1, limit * 4))
+        # 现有索引按 (source, observed_at) 排序。逐个跳到下一个来源，再只查各来源的时间窗，
+        # 不依赖已经登记的来源名单。所有来源合并后才排序、截断，同一时间按原表顺序取。
+        rows = self.db.all("WITH RECURSIVE sources(src) AS ("
+                           " SELECT MIN(source) FROM observations UNION ALL"
+                           " SELECT (SELECT MIN(source) FROM observations WHERE source>src) FROM sources WHERE src IS NOT NULL)"
+                           f" SELECT o.kind, {cols} FROM sources CROSS JOIN observations o {join}"
+                           f" WHERE o.source=src AND {where} AND o.observed_at>? AND o.observed_at<=?"
+                           " ORDER BY o.observed_at, o.rowid LIMIT ?", (*args, t0, t1, limit * 4))
         return [r for r in rows if material_class(r["kind"], kinds, CALENDAR_SKIP)][:limit]
 
     def _calendar_batch(self) -> tuple:
@@ -1103,21 +1116,49 @@ class Triggers:
         return True
 
     # ---------- 判断 ----------
+    def _tick_prepare(self) -> tuple[int, bool, list[str], list[str]]:
+        """在写工作线程内完成陈旧工单恢复、等待检查与新事实采集/推游标，依赖事件循环的登记与派发交回主循环收尾。"""
+        book: list[str] = []
+        dispatch: list[str] = []
+        self._loop_defer.book = book
+        self._loop_defer.dispatch = dispatch
+        try:
+            self._recover_stale()
+            has_waiting = bool(self.db.one(
+                "SELECT 1 AS x FROM proactive_triggers WHERE status='queued' AND work_id IS NULL AND reason LIKE ? LIMIT 1",
+                (WAIT_COMPUTE + "%",),
+            ))
+            found = self.collect(self._scan_sources()) if self.enabled() else 0
+            return found, has_waiting, book, dispatch
+        finally:
+            self._loop_defer.book = None
+            self._loop_defer.dispatch = None
+
     async def tick(self) -> dict:
         """扫一遍 + 处理待判的触发（事件去抖后、每小时主动推送前、「立即运行」各跑一次）；最后做出口的例行事：
         节制挡下、现在能发的卡发出去，到期 / 没动静的自建跟进收掉，模型出问题说一声（proactive_exits.housekeep）。"""
         async with self._lock:
-            self._recover_stale()
-            unified_wait.merge_waiting(self)  # 等待中内容完全一样的并进最早那条
-            self.expire_waiting()
-            sources = await jobs_bg.current().thread(self._scan_sources, kind="ingest_group", name="proactive.scan") if self.enabled() else []
-            found = self.collect(sources)
+            self.bus.bind_loop()
+            found, has_waiting, book, dispatch = await write_off_loop(self._tick_prepare)
+            for tid in dict.fromkeys(book):
+                self._book(tid)
+            for wid in dict.fromkeys(dispatch):
+                self._dispatch(wid)
+            if has_waiting:
+                unified_wait.merge_waiting(self)  # 等待中内容完全一样的并进最早那条
+                self.expire_waiting()
             res = await self.process()
-        return {"collected": found, **res, **self._housekeep()}
+        return {"collected": found, **res, **(await self._housekeep_async())}
 
     def _housekeep(self) -> dict:
         ex = getattr(self.app, "proactive_exits", None)
         return ex.housekeep() if ex is not None else {}
+
+    async def _housekeep_async(self) -> dict:
+        if getattr(self.app, "proactive_exits", None) is None:
+            return {}
+        self.bus.bind_loop()
+        return await write_off_loop(self._housekeep)
 
     async def run_now(self, wait: float = 0) -> dict:
         """「立即运行」（测试样例原则 5）：不等去抖，马上扫 + 判；wait>0 时再等后台工作单做完（最多 wait 秒）。"""
@@ -1131,7 +1172,7 @@ class Triggers:
                 await pw.wait_idle(wait)
             except TimeoutError:
                 res["timeout"] = True
-            res.update(self._housekeep())
+            res.update(await self._housekeep_async())
         return res
 
     def _pre_quiet(self, t: dict) -> str | None:
@@ -2034,6 +2075,9 @@ class Triggers:
             return c.execute("UPDATE proactive_triggers SET reason=? WHERE status='failed' AND (reason IS NULL OR reason='')", (reason,)).rowcount
 
     def _dispatch(self, wid: str) -> None:
+        if (deferred := getattr(self._loop_defer, "dispatch", None)) is not None:
+            deferred.append(wid)
+            return
         fn = self._executor
         if fn is None:
             return

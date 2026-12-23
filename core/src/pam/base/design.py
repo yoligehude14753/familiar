@@ -26,7 +26,7 @@ ID_RE = re.compile(r"^[a-z][a-z0-9_]*\.[a-z0-9_.]+$")
 DOMAIN_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 _BAD = object()  # 文件读坏了（不是 UTF-8 / TOML 语法错）
 _state: dict[str, Any] = {"design_dir": None, "workspace": None, "lang": "zh"}
-_cache: dict[Path, tuple[tuple[int, int], Any]] = {}
+_cache: dict[Path, tuple[tuple[int, int] | None, Any]] = {}
 STAT_TTL_S = 1.0  # 同一个文件两次 stat 之间至少隔这么久：prompt / policy 在热路径上一轮读成千上万次，每次 stat 在 Windows 杀软 / 慢盘上一慢就是秒级、全压在事件循环线程；热加载「下一轮对话生效」1 s 足够
 _checked: dict[Path, float] = {}  # 文件上次 stat 的 monotonic 时刻
 _errors: dict[Path, dict] = {}  # 覆盖文件 / 注册表读坏的原因（policy_error 读；文件修好或删掉就清）
@@ -57,10 +57,14 @@ def _read(p: Path | None, parse: Callable[[str], Any], *, strict: bool) -> Any:
         return hit[1]
     try:
         st = p.stat()
-    except OSError:
-        _cache.pop(p, None)
-        _errors.pop(p, None)
-        _checked.pop(p, None)
+    except OSError as exc:
+        if isinstance(exc, FileNotFoundError) and not strict and p.parent.name == "policies":
+            # 大多策略没有覆盖。缺失也只在同一复查窗口查一次，进程内写入仍由 write_override 立即失效。
+            _cache[p] = (None, None)
+            _checked[p] = now
+            _errors.pop(p, None)
+        else:
+            forget(p)
         return None
     _checked[p] = now
     key = (st.st_mtime_ns, st.st_size)
@@ -252,7 +256,7 @@ def merge(base: dict, over: dict) -> dict:
 
 
 def policy(domain: str) -> Policy:
-    """读一个领域的参数。每次调用都按 mtime 复查文件，所以在用到的地方现取（别在 __init__ 里存下来），改了下一轮就生效。
+    """读一个领域的参数。进程内写入立即生效，外部改动按原有间隔复查 mtime，在用到的地方现取。
     两个文件都没有时返回空 Policy，get() 一律回退到调用方给的默认值。"""
     if not DOMAIN_RE.match(domain or ""):
         raise ValueError(f"领域名只能是小写字母、数字、下划线：{domain!r}")
