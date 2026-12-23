@@ -373,15 +373,11 @@ private fun AnnualReportShareDialog(
                     }
                     AnnualReportShare.LinkState.READY -> if (readyUrl != null) {
                         val message = tr(R.string.annual_report_share_message)
-                        Text(message, style = MuseType.body)
                         androidx.compose.foundation.text.selection.SelectionContainer {
-                            Text(readyUrl, style = MuseType.caption.copy(color = Muse.textSecondary), modifier = Modifier.fillMaxWidth())
+                            Text(AnnualReportShare.payload(readyUrl, message), style = MuseType.body, modifier = Modifier.fillMaxWidth())
                         }
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             val pad = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                            TextButton(onClick = { dialogScope.launch { val r = onFresh(); val u = AnnualReportShare.usableUrl(r.second); if (r.first == AnnualReportShare.LinkState.READY && u != null) copy(AnnualReportShare.copyTextFor(u, link = true), R.string.cp_link_copied) } }, contentPadding = pad) {
-                                Text(tr(R.string.annual_report_copy_link))
-                            }
                             TextButton(onClick = { dialogScope.launch { val r = onFresh(); val u = AnnualReportShare.usableUrl(r.second); if (r.first == AnnualReportShare.LinkState.READY && u != null) copy(AnnualReportShare.copyTextFor(u, message, link = false), R.string.copied_short) } }, contentPadding = pad) {
                                 Text(tr(R.string.annual_report_copy_content))
                             }

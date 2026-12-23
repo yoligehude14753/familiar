@@ -19,7 +19,7 @@
     <string name="annual_report_share_system">Share with another app</string>
     <string name="annual_report_share_choose">Choose a sharing app</string>
     <string name="annual_report_copy_link">Copy link</string>
-    <string name="annual_report_copy_content">Copy full text</string>
+    <string name="annual_report_copy_content">Copy share message</string>
     <string name="annual_report_share_platforms">Open an app, then paste and send it yourself</string>
     <string name="annual_report_share_copied_hint">Copied. Paste and send it in that app</string>
     <string name="annual_report_platform_wechat">WeChat</string>

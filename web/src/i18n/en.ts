@@ -3576,6 +3576,8 @@ export const en: Record<string, string> = {
   '分享文案': 'Message',
   '复制分享内容': 'Copy message and link',
   '已复制分享内容': 'Share message and link copied',
+  '复制分享文案': 'Copy share message',
+  '已复制分享文案': 'Share message copied',
   '系统分享': 'System share',
   '打开分享平台': 'Open a sharing app',
   '已复制分享内容，打开 {0} 后粘贴': 'Copied. Open {0} and paste the message and link',

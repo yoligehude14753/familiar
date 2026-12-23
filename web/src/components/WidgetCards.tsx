@@ -16,7 +16,7 @@ import type { Presentation } from '../lib/types'
 import {
   ANNUAL_REPORT_SHARE_NO_LINK, ANNUAL_REPORT_SHARE_OPEN_LATEST, ANNUAL_REPORT_SHARE_STALE, ANNUAL_REPORT_SHARE_TARGETS,
   ANNUAL_REPORT_SHARE_TEXT, annualReportShareContent, annualReportShareVisible, canSystemShare,
-  copyValidatedShareContent, copyValidatedUrl, currentPlatformShareAvailable,
+  copyValidatedShareContent, currentPlatformShareAvailable,
   SharePanelController, cardShareTarget, sharePanelView, shareUrlOf, type ShareLinkState,
 } from '../lib/annualReportShare'
 import { WIDGET_SANDBOX, clientTz, pickCap, pickError, pickedOf, readHeightMsg, togglePick, widgetDoc, widgetHeight, type PickImage } from '../lib/widgetCards'
@@ -62,21 +62,11 @@ export function HtmlWidgetCard({ p }: { p: Presentation }) {
   const copyText = (value: string, done: string) => {
     void copyNow(value).then(() => toast(done, { tone: 'ok' }), () => toast(tr('复制失败'), { tone: 'bad' }))
   }
-  const copyLink = (done: string) => {
-    void controller.current?.withFreshLink(async (url) => {
-      const ok = await copyValidatedUrl(url, 'share', {
-        write: copyNow,
-        onCopied: () => toast(done, { tone: 'ok' }),
-        onFailed: () => toast(tr('复制失败'), { tone: 'bad' }),
-      })
-      if (!ok) toast(tr('复制失败'), { tone: 'bad' })
-    })
-  }
   const copyContent = () => {
     void controller.current?.withFreshLink(async (url) => {
       const ok = await copyValidatedShareContent(url, {
         write: copyNow,
-        onCopied: () => toast(tr('已复制分享内容'), { tone: 'ok' }),
+        onCopied: () => toast(tr('已复制分享文案'), { tone: 'ok' }),
         onFailed: () => toast(tr('复制失败'), { tone: 'bad' }),
       })
       if (!ok) toast(tr('复制失败'), { tone: 'bad' })
@@ -156,20 +146,11 @@ export function HtmlWidgetCard({ p }: { p: Presentation }) {
                 <button type="button" className="btn sm" onClick={() => void openShare(false)}>{tr('刷新')}</button>
               </div>
             )}
-            {view.showLink && (
-              <label className="annual-share-field">
-                <span className="t-caption">{tr('分享链接')}</span>
-                <div className="row wrap" style={{ gap: 8 }}>
-                  <textarea className="textarea sq t-body grow annual-share-url" rows={3} readOnly value={link} aria-label={tr('分享链接')}
-                    onFocus={(e) => e.currentTarget.select()} />
-                  <button type="button" className="btn sm" disabled={!link} onClick={() => copyLink(tr('已复制链接'))}>{tr('复制链接')}</button>
-                </div>
-              </label>
-            )}
             {view.showText && (
               <label className="annual-share-field">
                 <span className="t-caption">{tr('分享文案')}</span>
-                <textarea className="textarea sq t-body annual-share-copy" readOnly value={ANNUAL_REPORT_SHARE_TEXT} aria-label={tr('分享文案')}
+                <textarea className="textarea sq t-body annual-share-copy" rows={link ? 5 : 3} readOnly
+                  value={link ? annualReportShareContent(link) : ANNUAL_REPORT_SHARE_TEXT} aria-label={tr('分享文案')}
                   onFocus={(e) => e.currentTarget.select()} />
               </label>
             )}
@@ -183,7 +164,7 @@ export function HtmlWidgetCard({ p }: { p: Presentation }) {
             {view.showFullCopy && (
               <div className="row wrap annual-share-actions">
                 <button type="button" className="btn primary" disabled={!link} onClick={() => copyContent()}>
-                  {tr('复制分享内容')}
+                  {tr('复制分享文案')}
                 </button>
                 {view.showSystemShare && (
                   <button type="button" className="btn" onClick={() => void shareToSystem()}>{tr('系统分享')}</button>

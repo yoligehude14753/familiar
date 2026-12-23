@@ -19,7 +19,7 @@
     <string name="annual_report_share_system">系统分享</string>
     <string name="annual_report_share_choose">选择分享应用</string>
     <string name="annual_report_copy_link">复制链接</string>
-    <string name="annual_report_copy_content">复制全文</string>
+    <string name="annual_report_copy_content">复制分享文案</string>
     <string name="annual_report_share_platforms">打开应用后自己粘贴发送</string>
     <string name="annual_report_share_copied_hint">已复制分享内容，去应用里粘贴发送</string>
     <string name="annual_report_platform_wechat">微信</string>

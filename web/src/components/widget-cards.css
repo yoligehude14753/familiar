@@ -25,7 +25,7 @@
 .annual-share-dialog > .t-caption { margin: 0; color: var(--text-secondary); }
 .annual-share-field { display: grid; gap: 6px; min-width: 0; }
 .annual-share-url { min-width: 0; overflow-wrap: anywhere; word-break: break-all; }
-.annual-share-copy { min-height: 84px; resize: vertical; }
+.annual-share-copy { min-width: 0; min-height: 120px; overflow-wrap: anywhere; word-break: break-all; resize: vertical; }
 .annual-share-actions { gap: 8px; }
 .annual-share-platforms { display: flex; flex-wrap: wrap; gap: 8px; }
 /* 「这台还没有可分享链接」：明确状态，不是错误提示，也别画成报错红 */
