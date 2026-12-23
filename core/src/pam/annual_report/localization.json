@@ -157,7 +157,7 @@
       "yearTeam": "年度搭档",
       "yearTeamFooter": "年度搭档",
       "openerAgents": "{count} 个 AI Agent，全年烧掉",
-      "openerPlain": "这一年，你用掉了",
+      "openerPlain": "今年你用了",
       "cacheHitPrefix": "缓存命中 ",
       "contextRead": "读上下文",
       "written": "写出",
@@ -266,7 +266,7 @@
       },
       "topModels": "模型费用 · 前 {count} 名",
       "cacheRead": "缓存读取",
-      "measuredUsage": "实测用量",
+      "measuredUsage": "Token 消耗量",
       "outputShare": "输出占比",
       "totalUsage": "合计用量"
     },
@@ -472,7 +472,7 @@
       },
       "topModels": "Top {count} by cost",
       "cacheRead": "Cache reads",
-      "measuredUsage": "Measured usage",
+      "measuredUsage": "Token usage",
       "outputShare": "Output share",
       "totalUsage": "Total usage"
     }

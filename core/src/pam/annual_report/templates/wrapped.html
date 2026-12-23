@@ -623,7 +623,7 @@ function paint1() {
   }
   const sparkle = (x,y,r) => `<path transform="translate(${x} ${y}) scale(${r/10})" fill="#fff0ca" d="M0-14Q1-1 11 0Q1 1 0 14Q-1 1-11 0Q-1-1 0-14"/>`;
   page += sparkle(464,104,11) + sparkle(489,93,4) + sparkle(19,411,8);
-  const opener = !amount ? T.yearInReview : !exact ? T.measuredUsage : T.openerPlain;
+  const opener = !amount ? T.yearInReview : T.openerPlain;
   page += txt(opener, 31, 133, 28, chalk, 650, 'start', SANS, -.5, 411);
   page += `<g transform="rotate(-2.8 270 217)">${txt(hero, 26, 265, 144, '#fffcf0', 950, 'start', SANS, -4.2, 482)}</g>`;
   page += txt(amount ? 'T O K E N S' : sessions ? T.sessionsTotal : '', 36, 308, 20, '#f4e9ff', 780, 'start', MONO, 1.3);

@@ -224,7 +224,7 @@ def test_record_written_after_scan_start_but_read_in_scan_counts_and_copy_never_
     screens, labels, svgs = _visible_snapshot(render.render_html(data, {}, lang="zh"))
     measured = data["tokens"]["dimensions"]["total"]["known_sum"]
     assert measured == data["tokens"]["measured_tokens"] == 303
-    assert f"实测用量 {measured}" in screens["p1"]
+    assert f"Token 消耗量 {measured}" in screens["p1"]
     for key in screens:
         assert zh_expected in screens[key]
         assert zh_expected in labels[key]
@@ -233,7 +233,7 @@ def test_record_written_after_scan_start_but_read_in_scan_counts_and_copy_never_
 
     en_expected = "Scan started at 2026-12-20 16:11:00"
     en_screens, en_labels, _ = _visible_snapshot(render.render_html(data, {}, lang="en"))
-    assert f"Measured usage {measured}" in en_screens["p1"]
+    assert f"Token usage {measured}" in en_screens["p1"]
     for key in en_screens:
         assert en_expected in en_screens[key]
         assert en_expected in en_labels[key]

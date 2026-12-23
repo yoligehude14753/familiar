@@ -542,7 +542,7 @@ def test_partial_bill_is_explicitly_marked_in_real_render(tmp_path, monkeypatch)
     receipt = "\n".join(got["receipt"])
     for visible in (receipt, got["desc"]):
         assert "缓存写入" not in visible and "未上报" not in visible
-        assert "实测用量" in visible and "8" in visible and "—" not in visible
+        assert "Token 消耗量" in visible and "8" in visible and "—" not in visible
 
 
 @pytest.mark.parametrize("lang", ["zh", "en"])

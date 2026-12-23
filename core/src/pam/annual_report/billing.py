@@ -80,7 +80,7 @@ VIEW_LABELS: dict[str, dict[str, str]] = {
         "aria_cost_unavailable": "费用未能完整计价。",
         "note_partial": "部分分项未上报；只显示已知小计，精确总计与比例暂不计算。",
         "note_missing": "来源没有上报用量，不能当作 0。",
-        "note_estimated": "正文估算不计入实测用量或已计价小计。",
+        "note_estimated": "正文估算不计入 Token 消耗量或已计价小计。",
         "note_unverified": "旧缓存没有来源字段证据，无法判定未报分项是否为 0。",
         "note_unpriced": "有未计价模型：已保留其 Token，不给默认价格，金额仅为有价小计。",
         "note_cost_partial": "用量账单未完整上报，金额不当作完整账单。",
