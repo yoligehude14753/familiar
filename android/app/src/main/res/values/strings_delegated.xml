@@ -9,6 +9,7 @@
     <string name="dlg_kind_workflow">工作流</string>
     <string name="dlg_kind_browser">浏览器任务</string>
     <string name="dlg_kind_phone">手机任务</string>
+    <string name="dlg_kind_annual_report">年度总结</string>
     <string name="dlg_queued">排着，前面的做完就开始</string>
     <string name="dlg_needs_user">等你处理</string>
     <string name="dlg_paused">已暂停</string>

@@ -779,6 +779,13 @@ def routes(app, bg, rpc) -> "list[Route]":
                 raise RpcError("not_found", f"没有后台命令 {key}")
             tail = "\n".join(app.procs._text(item).splitlines()[-200:])
             return {"kind": kind, "status": item["status"], "output": app.redactor.redact(tail)[-20000:]}
+        if kind == "annual_report":
+            from ..annual_report import runner as annual_runner
+
+            info = annual_runner.delegated_view(key)
+            if info is None:
+                raise RpcError("not_found", f"没有年度总结任务 {key}")
+            return info
         raise RpcError("invalid_params", f"{kind} 在端上直接打开")
 
     return [

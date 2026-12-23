@@ -6,12 +6,14 @@ from __future__ import annotations
 
 
 def register_all(tools, app=None) -> None:
+    from ..annual_report import runner as annual_report_runner
     from ..phone import phone_use
     from ..browser import runtime as browser_runtime
 
     phone_use.register_phone_use(tools, app)  # app：交回来源登记表（X34）按 app 登记手机这一家
     phone_use.register_callbacks()
     browser_runtime.register_callbacks()
+    annual_report_runner.register_callbacks()
 
 
 def reset_all() -> None:

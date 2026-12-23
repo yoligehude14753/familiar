@@ -136,8 +136,8 @@ private fun DelegatedSheet(client: CoreClient, item: DelegatedItem, onDismiss: (
         runCatching { client.request("chat.delegated.view", jsonOf("kind" to item.kind, "key" to item.key)) }
             .onSuccess { data = it; err = null }.onFailure { if (it is CancellationException) throw it; err = userMessage(it) }
     }
-    LaunchedEffect(item.id) { client.events.collect { if (it.event == "subagents.updated" || it.event == "agent.status") tick++ } }
-    LaunchedEffect(item.id) { while (true) { delay(Delegated.sheetPollMs(item.kind)); tick++ } } // 后台命令的输出没有事件，定时重拉
+    LaunchedEffect(item.id) { client.events.collect { if (it.event == "subagents.updated" || it.event == "agent.status" || it.event == "tasks.updated") tick++ } }
+    LaunchedEffect(item.id) { while (true) { delay(Delegated.sheetPollMs(item.kind)); tick++ } } // 后台命令 / 年报进展定时重拉
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Muse.surface) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -145,7 +145,7 @@ private fun DelegatedSheet(client: CoreClient, item: DelegatedItem, onDismiss: (
             val d = data
             when {
                 d == null -> Text(err ?: tr(R.string.dlg_loading), style = MuseType.caption, color = Muse.textSecondary)
-                d.str("kind") == "command" -> Text(d.str("output")?.ifBlank { null } ?: tr(R.string.dlg_no_output),
+                d.str("kind") == "command" || d.str("kind") == "annual_report" -> Text(d.str("output")?.ifBlank { null } ?: tr(R.string.dlg_no_output),
                     style = MuseType.caption.copy(fontFamily = FontFamily.Monospace), color = Muse.text)
                 else -> {
                     val replies = d.objs("messages").filter { it.str("role") == "assistant" }

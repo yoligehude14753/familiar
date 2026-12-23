@@ -2219,6 +2219,7 @@ export const en: Record<string, string> = {
   '{0} 条会话间消息': '{0} messages between chats',
   '动态讨论': 'Feed discussion',
   '子任务': 'Subtask',
+  '年度总结': 'Year in review',
   '关联会话': 'Linked chats',
   '{0} · {1} 条': '{0} · {1}',
   '会话信息': 'Chat info',

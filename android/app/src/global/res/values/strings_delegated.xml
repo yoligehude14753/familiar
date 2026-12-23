@@ -8,6 +8,7 @@
     <string name="dlg_kind_workflow">Workflow</string>
     <string name="dlg_kind_browser">Browser task</string>
     <string name="dlg_kind_phone">Phone task</string>
+    <string name="dlg_kind_annual_report">Year in review</string>
     <string name="dlg_queued">Queued; starts when the earlier ones finish</string>
     <string name="dlg_needs_user">Needs you</string>
     <string name="dlg_paused">Paused</string>

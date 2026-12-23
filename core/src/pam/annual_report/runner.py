@@ -21,6 +21,8 @@ from ..base import clock
 from ..base.rpc_base import RpcError
 from ..chat.presentations import card_id
 from ..jobs import bg as jobs_bg
+from ..jobs import delegated
+from ..store.events import TASKS_UPDATED
 from . import rpc
 from .census import _RequestToken, _drop_scan_flights_for_token
 
@@ -32,6 +34,9 @@ log = logging.getLogger("pam.annual_report.runner")
 
 INLINE_WAIT_S = 20.0   # 短等窗口：命中缓存或小盘面直接当场出卡，超过则自动无缝转后台
 BG_TIMEOUT_S = 1800.0  # 独立后台长预算（30 分钟），脱离普通交互工具的 180s 限制
+_MAX_HISTORY = 80
+_MAX_RECENT = 16
+_PROGRESS_NOTIFY_GAP_S = 2.0
 
 _DELIVERY_ERRORS = (OSError, ValueError, TypeError, KeyError, AttributeError, RuntimeError, sqlite3.Error)
 _JOB_ERRORS = (*_DELIVERY_ERRORS, RpcError, TimeoutError)
@@ -44,11 +49,14 @@ class _ReportJob:
     year: int
     lang: str
     started_at: float
+    wall_started_at: float
     token: _RequestToken
     done_event: asyncio.Event = field(default_factory=asyncio.Event)
     stage: str = "queued"
     progress: str = ""
+    history: list[str] = field(default_factory=list)
     detached: bool = False
+    stopped_by: str = ""
     subscribers: set[str] = field(default_factory=set)
     delivered_sessions: set[str] = field(default_factory=set)
     result: dict[str, Any] | None = None
@@ -56,6 +64,8 @@ class _ReportJob:
 
 
 _JOBS: dict[tuple[str, int], _ReportJob] = {}
+_JOB_TASKS: dict[str, asyncio.Task[Any]] = {}
+_RECENT_JOBS: dict[str, _ReportJob] = {}
 _SEQ = 0
 
 
@@ -73,7 +83,154 @@ def _stage_label(stage: str, lang: str) -> str:
         return "Analyzing themes and narrative" if en else "正在整理项目主题与叙事"
     if stage == "rendering":
         return "Rendering 5-screen report" if en else "正在生成 5 屏年度总结"
+    if stage == "done":
+        return "Completed" if en else "已生成完成"
+    if stage == "cancelled":
+        return "Stopped" if en else "已停止"
+    if stage == "error":
+        return "Did not finish" if en else "未能完成"
     return "Preparing annual report" if en else "正在准备生成年度总结"
+
+
+def _record_progress(job: _ReportJob, stage: str, detail: str) -> bool:
+    """记录阶段与进度文本；仅在内容确实变化时追加一条带时间戳的进度日志。"""
+    clean = str(detail or "").strip()
+    stage_changed = bool(stage and stage != job.stage)
+    if stage:
+        job.stage = stage
+    if clean:
+        job.progress = clean
+    line_text = clean or _stage_label(job.stage, job.lang)
+    if line_text:
+        last_body = job.history[-1].split("] ", 1)[1] if job.history and "] " in job.history[-1] else ""
+        if line_text != last_body:
+            ts = time.strftime("%H:%M:%S")
+            job.history.append(f"[{ts}] {line_text}")
+            if len(job.history) > _MAX_HISTORY:
+                del job.history[:-_MAX_HISTORY]
+    return stage_changed
+
+
+def _remember_recent(job: _ReportJob) -> None:
+    _RECENT_JOBS[job.job_id] = job
+    while len(_RECENT_JOBS) > _MAX_RECENT:
+        oldest = next(iter(_RECENT_JOBS))
+        _RECENT_JOBS.pop(oldest, None)
+
+
+def _find_job(key: str) -> _ReportJob | None:
+    for job in list(_JOBS.values()):
+        if job.job_id == key:
+            return job
+    return _RECENT_JOBS.get(key)
+
+
+def _notify_delegated(app: "App", job: _ReportJob) -> None:
+    """通知输入框上方的「交办的事」任务条与顶部后台件数立刻刷新。"""
+    agent = getattr(app, "agent", None)
+    emit_status = getattr(agent, "emit_status", None) if agent is not None else None
+    if callable(emit_status):
+        for sid in list(job.subscribers):
+            if not sid:
+                continue
+            try:
+                emit_status(sid)
+            except _DELIVERY_ERRORS:
+                pass
+    bus = getattr(app, "bus", None)
+    emit = getattr(bus, "emit", None) if bus is not None else None
+    if callable(emit):
+        try:
+            emit(TASKS_UPDATED, {"kind": "annual_report", "job_id": job.job_id, "stage": job.stage})
+        except _DELIVERY_ERRORS:
+            pass
+
+
+def _delegated_title(job: _ReportJob) -> str:
+    progress = job.progress or _stage_label(job.stage, job.lang)
+    return f"{job.year} · {progress}"[:80]
+
+
+def delegated_view(key: str) -> dict[str, Any] | None:
+    """供 chat.delegated.view 只读查看年报后台任务的当前阶段、已耗时与进度日志。"""
+    job = _find_job(key)
+    if job is None:
+        return None
+    if job.stopped_by:
+        status = "cancelled"
+    elif not job.done_event.is_set():
+        status = "running"
+    elif job.error is not None or (isinstance(job.result, dict) and not job.result.get("ok")):
+        status = "error"
+    else:
+        status = "done"
+    elapsed = max(1, int(time.monotonic() - job.started_at))
+    stage_text = _stage_label(status if status != "running" else job.stage, job.lang)
+    if job.lang == "en":
+        header = f"{job.year} Year in Review · {stage_text} (elapsed {elapsed}s)"
+    else:
+        header = f"{job.year} 年度总结 · 当前状态：{stage_text}（已耗时 {elapsed} 秒）"
+    lines = [header]
+    if job.history:
+        lines.append("")
+        lines.extend(job.history[-40:])
+    return {"kind": "annual_report", "status": status, "output": "\n".join(lines)}
+
+
+class _DelegatedSource:
+    """把年报独立后台任务接入 Familiar 原生「交办的事」任务条（不连带停止当前对话，支持单停和只读看进度）。"""
+
+    def items(self, app: "App", sid: str) -> list[dict[str, Any]]:
+        data_key = rpc._data_dir_key(app)
+        out: list[dict[str, Any]] = []
+        for job in list(_JOBS.values()):
+            if job.key[0] != data_key or not job.detached or job.done_event.is_set() or job.stopped_by:
+                continue
+            if sid and sid not in job.subscribers:
+                continue
+            out.append(delegated.row(
+                "annual_report",
+                job.job_id,
+                _delegated_title(job),
+                job.wall_started_at,
+                "running",
+                job_id=job.job_id,
+            ))
+        return out
+
+    def started_by_user(self, app: "App", key: str) -> bool:
+        return False  # 年报走独立通道：点聊天停止键不连带杀掉，只有任务条单停或删对话时才停
+
+    def mark_stopped(self, app: "App", key: str, by: str) -> None:
+        job = _find_job(key)
+        if job is not None:
+            job.stopped_by = job.stopped_by or by
+
+    async def stop(self, app: "App", key: str, why: str) -> dict[str, str]:
+        job = _find_job(key)
+        if job is None:
+            raise KeyError(key)
+        if job.done_event.is_set():
+            return {"status": "cancelled" if job.stopped_by else "finished"}
+        job.stopped_by = job.stopped_by or "user"
+        _record_progress(job, "cancelled", "Stopped by user" if job.lang == "en" else "用户已停止后台生成")
+        job.token.cancel()
+        rpc._drop_flights_for_token(job.token)
+        _drop_scan_flights_for_token(job.token)
+        task = _JOB_TASKS.pop(job.job_id, None)
+        if task is not None and not task.done():
+            task.cancel()
+        if _JOBS.get(job.key) is job:
+            _JOBS.pop(job.key, None)
+        _remember_recent(job)
+        job.done_event.set()
+        _notify_delegated(app, job)
+        return {"status": "cancelled"}
+
+
+def register_callbacks() -> None:
+    """在 App 装配时把年报后台任务登记进「交办的事」（同名重复登记覆盖）。"""
+    delegated.register_source("annual_report", _DelegatedSource())
 
 
 def can_background(app: "App", ctx: "ToolContext") -> bool:
@@ -85,11 +242,6 @@ def can_background(app: "App", ctx: "ToolContext") -> bool:
     presentations = getattr(app, "presentations", None)
     return (store is not None and callable(getattr(store, "post_agent_message", None))
             and presentations is not None and callable(getattr(presentations, "attach_ids", None)))
-
-
-def active_job(app: "App", year: int | None = None) -> _ReportJob | None:
-    y = int(year) if year is not None else int(clock.now_local().year)
-    return _JOBS.get((rpc._data_dir_key(app), y))
 
 
 def prepare_delivery_card(app: "App", session_id: str, result: dict[str, Any]) -> tuple[dict[str, Any], str | None, str | None]:
@@ -182,15 +334,29 @@ def _deliver_to_session(app: "App", sid: str, job: _ReportJob) -> None:
 
 async def _run_job(app: "App", job: _ReportJob, *, force: bool, language: str | None,
                    exclude: dict[str, Any] | None) -> None:
+    loop = asyncio.get_running_loop()
+    last_notify = 0.0
+
+    def push_notify(force_push: bool = False) -> None:
+        nonlocal last_notify
+        now_m = time.monotonic()
+        if not force_push and (now_m - last_notify) < _PROGRESS_NOTIFY_GAP_S:
+            return
+        last_notify = now_m
+        if job.detached and not job.done_event.is_set() and not job.stopped_by:
+            try:
+                loop.call_soon_threadsafe(_notify_delegated, app, job)
+            except RuntimeError:
+                pass
+
     def on_progress(text: str) -> None:
         if text:
-            job.stage = "scanning"
-            job.progress = str(text)
+            changed = _record_progress(job, "scanning", str(text))
+            push_notify(force_push=changed)
 
     def on_stage(stage: str, detail: str) -> None:
-        job.stage = stage
-        if detail:
-            job.progress = detail
+        changed = _record_progress(job, stage, detail)
+        push_notify(force_push=changed or bool(detail))
 
     options: dict[str, Any] = {"language": language} if language in ("zh", "en") else {}
     if exclude:
@@ -207,10 +373,19 @@ async def _run_job(app: "App", job: _ReportJob, *, force: bool, language: str | 
             name="annual_report.generate",
             timeout_s=BG_TIMEOUT_S,
         )
+        if not job.stopped_by:
+            if isinstance(job.result, dict) and job.result.get("ok"):
+                _record_progress(job, "done", _stage_label("done", job.lang))
+            else:
+                detail = str((job.result or {}).get("note") or (job.result or {}).get("error") or "")
+                _record_progress(job, "error", detail or _stage_label("error", job.lang))
     except asyncio.CancelledError:
         job.token.cancel()
         rpc._drop_flights_for_token(job.token)
         _drop_scan_flights_for_token(job.token)
+        if not job.stopped_by:
+            job.stopped_by = "cancel"
+            _record_progress(job, "cancelled", _stage_label("cancelled", job.lang))
         job.error = RuntimeError("年度总结后台生成已取消")
         raise
     except _JOB_ERRORS as exc:
@@ -219,12 +394,19 @@ async def _run_job(app: "App", job: _ReportJob, *, force: bool, language: str | 
             rpc._drop_flights_for_token(job.token)
             _drop_scan_flights_for_token(job.token)
         job.error = exc
+        if not job.stopped_by:
+            _record_progress(job, "error", str(exc) or _stage_label("error", job.lang))
         log.warning("年报独立后台任务异常 job=%s year=%s: %r", job.job_id, job.year, exc)
     finally:
+        _JOB_TASKS.pop(job.job_id, None)
         if _JOBS.get(job.key) is job:
             _JOBS.pop(job.key, None)
+        _remember_recent(job)
         job.done_event.set()
+        _notify_delegated(app, job)
 
+    if job.stopped_by:
+        return
     # 让正在短等窗口内的调用方先拿到结果并记进 delivered_sessions，避免同一会话收到两份卡片。
     await asyncio.sleep(0)
     pending = [sid for sid in list(job.subscribers) if sid and sid not in job.delivered_sessions]
@@ -242,15 +424,15 @@ def _background_payload(job: _ReportJob, *, already_running: bool) -> dict[str, 
     if job.lang == "en":
         note = (
             f"Your {job.year} Year in Review is generating in a dedicated background pipeline "
-            f"({progress}, elapsed {elapsed}s). The 5-screen report card will be posted into this chat "
-            "automatically once finished. Let the user know they can keep chatting; "
-            "do NOT report failure, retry, or call annual_report.generate again."
+            f"({progress}, elapsed {elapsed}s). Live progress is shown in the background tasks bar above the input box, "
+            "and the 5-screen report card will be posted into this chat automatically once finished. "
+            "Let the user know they can keep chatting; do NOT report failure, retry, or call annual_report.generate again."
         )
     else:
         note = (
             f"{job.year} 年度总结已转入独立后台通道继续生成（当前：{progress}，已耗时 {elapsed} 秒），"
-            "完成后会自动把 5 屏报告卡片发到当前对话。请如实告知用户正在后台生成、期间可以正常继续聊天，"
-            "不要判为失败，也不要重试或重复调用 annual_report.generate。"
+            "输入框上方的「交办的事」任务条可随时查看实时进度或取消，完成后会自动把 5 屏报告卡片发到当前对话。"
+            "请如实告知用户正在后台生成、期间可以正常继续聊天，不要判为失败，也不要重试或重复调用 annual_report.generate。"
         )
     return {
         "ok": True,
@@ -275,31 +457,37 @@ async def run_generate(app: "App", ctx: "ToolContext", *, force: bool, language:
     key = (rpc._data_dir_key(app), year)
 
     existing = _JOBS.get(key)
-    already_running = existing is not None and not existing.done_event.is_set()
+    already_running = existing is not None and not existing.done_event.is_set() and not existing.stopped_by
     if already_running and existing is not None:
         job = existing
         if sid:
             job.subscribers.add(sid)
         if job.detached:
+            _notify_delegated(app, job)
             return False, _background_payload(job, already_running=True)
     else:
+        init_progress = _stage_label("scanning", lang)
         job = _ReportJob(
             job_id=_next_job_id(year),
             key=key,
             year=year,
             lang=lang,
             started_at=time.monotonic(),
+            wall_started_at=time.time(),
             token=_RequestToken(),
             stage="scanning",
-            progress=_stage_label("scanning", lang),
+            progress=init_progress,
         )
+        _record_progress(job, "scanning", init_progress)
         if sid:
             job.subscribers.add(sid)
         _JOBS[key] = job
-        jobs_bg.current().spawn(
+        task = jobs_bg.current().spawn(
             _run_job(app, job, force=force, language=language, exclude=exclude),
             name=f"annual_report.bg:{year}",
         )
+        if isinstance(task, asyncio.Task):
+            _JOB_TASKS[job.job_id] = task
 
     wait_budget = max(0.0, float(INLINE_WAIT_S))
     if wait_budget > 0:
@@ -307,9 +495,11 @@ async def run_generate(app: "App", ctx: "ToolContext", *, force: bool, language:
             await asyncio.wait_for(job.done_event.wait(), timeout=wait_budget)
         except asyncio.TimeoutError:
             job.detached = True
+            _notify_delegated(app, job)
             return False, _background_payload(job, already_running=already_running)
     elif not job.done_event.is_set():
         job.detached = True
+        _notify_delegated(app, job)
         return False, _background_payload(job, already_running=already_running)
 
     if sid:

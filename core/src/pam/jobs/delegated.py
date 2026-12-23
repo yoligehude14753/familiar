@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("pam.delegated")
 
-KINDS = ("subagent", "command", "workflow", "browser", "phone")
+KINDS = ("subagent", "command", "workflow", "browser", "phone", "annual_report")
 LIVE_BROWSER = frozenset({"queued", "starting", "running", "awaiting_user_input", "needs_user", "user_controlled"})
 
 

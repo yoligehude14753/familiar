@@ -216,3 +216,91 @@ def test_runner_slow_detaches_to_background_dedups_and_pushes_card(tmp_path, mon
     assert sid == "ses_slow" and "2026 年度总结" in text and meta["source"] == "reply"
     assert app.presentations.attached == [(["wgt_1"], "ses_slow", "msg_1")]
     assert runner._JOBS == {}
+
+
+def test_runner_integrates_with_delegated_bar_view_and_stop(tmp_path, monkeypatch):
+    """转后台后立即出现在「交办的事」任务条，支持 chat.delegated.view 看进度，并支持 runs.stop 单停且不再推卡。"""
+    from pam.jobs import delegated
+
+    class _FakeDb:
+        def one(self, *a, **k):
+            return None
+
+        def all(self, *a, **k):
+            return []
+
+    class _FakeBus:
+        def __init__(self):
+            self.events: list[tuple[str, dict]] = []
+
+        def emit(self, name: str, payload: dict) -> None:
+            self.events.append((name, payload))
+
+    class _FakeAgent:
+        def __init__(self):
+            self.emitted: list[str] = []
+
+        def emit_status(self, sid: str) -> None:
+            self.emitted.append(sid)
+
+    app = _fake_chat_app(tmp_path)
+    app.db = _FakeDb()
+    app.bus = _FakeBus()
+    app.agent = _FakeAgent()
+    bg = jobs_bg.Bg(None)
+    monkeypatch.setattr(jobs_bg, "_current", bg, raising=False)
+    monkeypatch.setattr(runner, "_JOBS", {})
+    monkeypatch.setattr(runner, "_JOB_TASKS", {})
+    monkeypatch.setattr(runner, "_RECENT_JOBS", {})
+    monkeypatch.setattr(runner, "INLINE_WAIT_S", 0.05)
+    runner.register_callbacks()
+    release = threading.Event()
+
+    def slow_generate(app_, **kw):
+        cb = rpc._PROGRESS_CB.get()
+        if cb:
+            cb("正在扫描 claude_code（3/10）")
+        release.wait(10)
+        return _fake_ok_result()
+
+    monkeypatch.setattr(rpc, "generate", slow_generate)
+    ctx = SimpleNamespace(session_id="ses_dlg", turn={})
+
+    async def scenario():
+        first = await tool_mod.annual_generate(app, ctx, {})
+        assert first["background"] is True
+        job_id = first["job_id"]
+
+        # 1. 出现在原生「交办的事」列表里（仅订阅会话可见）
+        rows = delegated.items(app, "ses_dlg")
+        assert len(rows) == 1
+        assert rows[0]["kind"] == "annual_report"
+        assert rows[0]["key"] == job_id
+        assert rows[0]["state"] == "running"
+        assert "正在扫描 claude_code" in rows[0]["title"]
+        assert rows[0]["started_at"] and rows[0]["started_at"] > 1_000_000_000_000
+        assert delegated.items(app, "other_ses") == []
+        assert "ses_dlg" in app.agent.emitted
+
+        # 2. 只读详情返回实时阶段与日志
+        view = runner.delegated_view(job_id)
+        assert view is not None and view["kind"] == "annual_report" and view["status"] == "running"
+        assert "正在扫描 claude_code" in view["output"]
+
+        # 3. 用户点聊天停止键（stop_with_turn）不连带杀掉年报任务
+        assert delegated.stop_with_turn(app, "ses_dlg") == []
+        assert len(delegated.items(app, "ses_dlg")) == 1
+
+        # 4. 在任务条点「停止」（delegated.stop）：立即消失且不推失败卡
+        res = await delegated.stop(app, "annual_report", job_id)
+        assert res["status"] == "cancelled"
+        assert delegated.items(app, "ses_dlg") == []
+        stopped_view = runner.delegated_view(job_id)
+        assert stopped_view is not None and stopped_view["status"] == "cancelled"
+
+        release.set()
+        await asyncio.sleep(0.05)
+
+    asyncio.run(scenario())
+    assert app.session_store.posted == [], "用户主动停止后不应再推送结果或失败卡"
+    assert runner._JOBS == {}

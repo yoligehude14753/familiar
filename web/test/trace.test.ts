@@ -159,5 +159,6 @@ test('交办的事：一行两行字，排着的不写第几个、不写已做�
   assert.equal(itemLine({ state: 'queued', started_at: t0 }, t0 + 5 * 60_000), '排着，前面的做完就开始')
   assert.equal(headLine(1), '1 件事在后台做')
   assert.equal(headLine(3), '3 件事在后台做')
-  assert.ok(opensInline('command') && opensInline('subagent') && !opensInline('browser'))
+  assert.equal(itemName({ kind: 'annual_report', title: '2026 · 正在扫描本机年度记录' }), '年度总结 · 2026 · 正在扫描本机年度记录')
+  assert.ok(opensInline('command') && opensInline('subagent') && opensInline('annual_report') && !opensInline('browser'))
 })

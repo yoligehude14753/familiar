@@ -64,15 +64,16 @@ export function Delegated({ sessionId, onJump }: { sessionId: string | null; onJ
   )
 }
 
-/** 只读看一件事做到哪了：子任务的对话（正文 + 每步一句），后台命令最后的输出 */
+/** 只读看一件事做到哪了：子任务的对话（正文 + 每步一句），后台命令 / 年报后台任务的实时进展输出 */
 function DelegatedView({ item, onClose }: { item: DelegatedItem; onClose: () => void }) {
   const q = useQuery<{ kind: string; status: string; messages?: Message[]; output?: string }>('chat.delegated.view', { kind: item.kind, key: item.key },
-    ['subagents.updated', 'agent.status'])
+    ['subagents.updated', 'agent.status', 'tasks.updated'])
+  usePoll(() => q.refetch(), 3000, item.kind === 'command' || item.kind === 'annual_report')
   const d = q.data
   return (
     <Dialog title={itemName(item)} onClose={onClose} wide>
       {!d ? <p className="t-caption muted">{q.error || tr('加载中…')}</p>
-        : d.kind === 'command' ? <pre className="dlg-out">{d.output || tr('还没有输出')}</pre>
+        : (d.kind === 'command' || d.kind === 'annual_report') ? <pre className="dlg-out">{d.output || tr('还没有输出')}</pre>
         : <div className="dlg-msgs">
           {(d.messages ?? []).filter((m) => m.role === 'assistant').map((m) => (
             <div key={m.message_id} className="dlg-msg">

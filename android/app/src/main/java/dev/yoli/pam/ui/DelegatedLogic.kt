@@ -40,7 +40,8 @@ object Delegated {
 
     fun kindRes(kind: String): Int? = when (kind) {
         "subagent" -> R.string.dlg_kind_subagent; "command" -> R.string.dlg_kind_command; "workflow" -> R.string.dlg_kind_workflow
-        "browser" -> R.string.dlg_kind_browser; "phone" -> R.string.dlg_kind_phone; else -> null
+        "browser" -> R.string.dlg_kind_browser; "phone" -> R.string.dlg_kind_phone
+        "annual_report" -> R.string.dlg_kind_annual_report; else -> null
     }
 
     /** 排着的不写第几个（用户 11-12 定：「排着，前面的做完就开始」） */
@@ -55,16 +56,16 @@ object Delegated {
         return if (m < 60) Elapsed.Mins(m) else Elapsed.Hours(m / 60, m % 60)
     }
 
-    /** 只读弹层开着时多久自己重拉一次：后台命令的输出没有事件推，不轮询就停在打开那一刻；子任务有事件，也留一个兜底（事件丢了不至于一直旧） */
-    fun sheetPollMs(kind: String): Long = if (kind == "command") POLL_MS else POLL_MS * 6
+    /** 只读弹层开着时多久自己重拉一次：后台命令 / 年报任务定时重拉进展；子任务有事件，也留一个兜底（事件丢了不至于一直旧） */
+    fun sheetPollMs(kind: String): Long = if (kind == "command" || kind == "annual_report") POLL_MS else POLL_MS * 6
 
-    /** 子任务和后台命令在底部弹层里只读看（chat.delegated.view），其余开各自的页 / 卡 */
-    fun opensInline(kind: String) = kind == "subagent" || kind == "command"
+    /** 子任务、后台命令和年报任务在底部弹层里只读看（chat.delegated.view），其余开各自的页 / 卡 */
+    fun opensInline(kind: String) = kind == "subagent" || kind == "command" || kind == "annual_report"
 
     /** 运行中心哪几种能单停（runs.stop）、按钮写什么：定时任务停的是「这一次」，任务本身照排程 */
     fun stopRes(kind: String): Int? = when (kind) {
         "scheduled" -> R.string.dlg_stop_once
-        "command", "subagent", "workflow", "browser", "phone" -> R.string.dlg_stop
+        "command", "subagent", "workflow", "browser", "phone", "annual_report" -> R.string.dlg_stop
         else -> null
     }
 }
