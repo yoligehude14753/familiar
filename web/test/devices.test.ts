@@ -12,7 +12,8 @@ import { readFileSync } from 'node:fs'
 import { createElement as h } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { CoreCtx } from '../src/lib/core'
-import { AddPhone, RunnerCard, auxWebLink, fmtRemaining, lanChanged, noEntryAtAll, pairFailOf, pairLink, pairingRefreshNeeded, reachabilityOf, reachabilityText, relayNoticeOf } from '../src/pages/Devices'
+import { AddPhone, NetworkMode, RemoteAccess, RunnerCard, auxWebLink, fmtRemaining, lanChanged, noEntryAtAll, pairFailOf, pairLink, pairingRefreshNeeded, reachabilityOf, reachabilityText, relayControlsHere, relayNoticeOf } from '../src/pages/Devices'
+import { cacheKey, queryCache } from '../src/lib/jobs'
 import { t } from '../src/lib/i18n'
 
 const CORE = 'familiar://join#AAAA'
@@ -21,7 +22,7 @@ const pairing = (extra: Record<string, unknown> = {}) => ({
   token: 'ppt', expires_in: 86_400, link: CORE,
   roster: [{ url: 'http://192.168.1.2:18810', kind: 'lan' }], ...extra,
 })
-const core = { info: { state: 'connected' }, on: () => () => {}, onState: () => () => {}, request: async () => pairing() } as any
+const core = { info: { state: 'connected' }, session: { base: 'http://192.168.1.2:18810' }, on: () => () => {}, onState: () => () => {}, request: async () => pairing() } as any
 const render = (el: any) => renderToStaticMarkup(h(CoreCtx.Provider, { value: core }, el))
 const textOf = (html: string) => html.replace(/<[^>]*>/g, '')
 
@@ -172,12 +173,14 @@ test('源码层面：倒计时按绝对截止时间算、reachability 走真实�
 const cardCore = (state: string) => ({ info: { state }, on: () => () => {}, onState: () => () => {}, request: async () => pairing() }) as any
 const card = (state: string) => textOf(renderToStaticMarkup(h(CoreCtx.Provider, { value: cardCore(state) }, h(RunnerCard))))
 
-test('页顶「运行主机（Agent Computer）」：没接外部主机时说这台电脑，主按钮进 own-machine', () => {
+test('页顶 Agent Computer：没接外部主机时说这台电脑，主按钮是「切换设备 ›」', () => {
   const html = card('connected')
-  assert.ok(html.includes('运行主机（Agent Computer）'), html)
+  assert.ok(html.includes('Agent Computer'), html)
+  assert.ok(!html.includes('运行主机'), '不再叫「运行主机」')
   assert.ok(html.includes('这台电脑'), html)
   assert.ok(html.includes('合盖或关机时手机暂停'), html)
-  assert.ok(html.includes('切换主机 ›'), '主按钮是「切换主机 ›」')
+  assert.ok(html.includes('切换设备 ›'), '主按钮是「切换设备 ›」')
+  assert.ok(!html.includes('切换主机'), '不再叫「切换主机」')
 })
 
 test('连着外部主机时：称呼 + 域名 · 在线', () => {
@@ -209,4 +212,62 @@ test('源码：加入码只有一个复制按钮（BUG-30/31），二维码仍�
   assert.ok(src.includes('text={pairLink(p)}'), '二维码保留短载荷')
   assert.ok(src.includes('keepAwakeGet()'), '按 hosting 判断这台电脑是不是运行主机')
   assert.ok(src.includes('合上笔记本盖子或关机以后，手机这边会暂时离线'), '笔记本 solo 明示合盖离线预期')
+})
+
+
+// ---- 联网方式：局域网 / 公网单选组（RemoteAccess）与 NetworkMode 去重 ----
+
+const relayData = (extra: Record<string, unknown> = {}) => ({
+  relay_url: 'https://relay.example', managed: true, configured: false, suggested: 'https://relay.example',
+  connected: true, available: true, source: 'default', custom: '', custom_key: false, ...extra,
+})
+const netData = (extra: Record<string, unknown> = {}) => ({ mode: 'public', public_available: false, via_public: false, ...extra })
+const renderCached = (entries: [string, unknown][], el: any) => {
+  for (const [k, v] of entries) queryCache.set(k, v)
+  try {
+    return renderToStaticMarkup(h(CoreCtx.Provider, { value: core }, el))
+  } finally {
+    for (const [k] of entries) queryCache.delete(k)
+  }
+}
+
+test('RemoteAccess：改成「联网方式」单选组，选「局域网和公网」调 set(true)、选「只用局域网」调 set(false)，高级保留', () => {
+  const html = renderCached([[cacheKey('relay.get', '{}'), relayData()]], h(RemoteAccess))
+  assert.ok(html.includes('role="radiogroup"') && html.includes('aria-label="联网方式"'), '单选组语义')
+  assert.ok(html.includes('局域网和公网') && html.includes('只用局域网'), '两个选项')
+  assert.ok(html.includes('radio-mark on'), '当前选中的一项有 RadioMark')
+  assert.ok(html.includes('已连上'), '选中且 connected 时显示简短状态')
+  assert.ok(html.includes('高级'), '高级入口保留')
+  assert.ok(!html.includes('在外面也能连回电脑'), '旧开关标题不再出现')
+  const src = readFileSync('src/pages/Devices.tsx', 'utf8')
+  const remote = src.slice(src.indexOf('export function RemoteAccess'), src.indexOf('/** 「添加手机」里还没有对外地址时'))
+  assert.ok(remote.includes('void set(true)') && remote.includes('void set(false)'), '两个选项分别调用 set(true) / set(false)')
+  assert.ok(!src.includes('在外面也能连回电脑'), 'RelayOptIn 里也改名，不再展示旧文案')
+})
+
+test('RemoteAccess 与 NetworkMode 同时挂载且都可显示时，只出现一组「联网方式」', () => {
+  assert.equal(relayControlsHere(relayData() as any), true)
+  assert.equal(relayControlsHere(relayData({ available: false }) as any), false)
+  const both = renderCached([
+    [cacheKey('relay.get', '{}'), relayData()],
+    [cacheKey('network.get', '{}'), netData({ public_available: true })],
+  ], h('div', null, h(RemoteAccess), h(NetworkMode)))
+  assert.equal((both.match(/role="radiogroup"/g) || []).length, 1, '只有一个联网方式单选组')
+  assert.ok(both.includes('局域网和公网') && both.includes('只用局域网'))
+  // 中继由配置文件管着 / 有 https 入口时 RemoteAccess 退场，NetworkMode 照常显示
+  const fallback = renderCached([
+    [cacheKey('relay.get', '{}'), relayData({ available: false })],
+    [cacheKey('network.get', '{}'), netData({ public_available: true })],
+  ], h('div', null, h(RemoteAccess), h(NetworkMode)))
+  assert.equal((fallback.match(/role="radiogroup"/g) || []).length, 1)
+  assert.ok(fallback.includes('联网方式'))
+})
+
+test('设备页文案：路由标签改叫「局域网」，保持常开 / 开机自启下方不再有说明小字', () => {
+  const src = readFileSync('src/pages/Devices.tsx', 'utf8')
+  assert.ok(src.includes("lan: t('局域网')"), 'lan 路由标签是「局域网」')
+  assert.ok(!src.includes("lan: t('同一网络直连')"), '不再叫「同一网络直连」')
+  assert.ok(!src.includes('这台电脑在运行 Familiar，你的手机和其他设备都连着它。'), '常开下方说明小字已删')
+  assert.ok(!src.includes('登录这台电脑后 Familiar 自动在后台运行'), '开机自启下方说明小字已删')
+  assert.ok(src.includes("t('保持这台电脑常开，让 Familiar 一直在线')") && src.includes("t('开机自启')"), '开关本身保留')
 })

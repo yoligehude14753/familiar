@@ -32,11 +32,13 @@ def test_order_and_groups_stable():
     flat = [(s["id"], r["key"]) for s in d["sections"] for r in s["rows"]]
     assert flat[:7] == [("main", k) for k in ("memory", "skills", "artifacts", "connectors", "feed", "goals", "workflows")]
     assert flat[7:11] == [("models", k) for k in ("model", "devices", "bots", "default-assistant")]
-    assert flat[11:15] == [("preferences", k) for k in ("naming", "appearance", "proactive", "notifications")]
-    assert flat[15:19] == [("security", k) for k in ("data-sources", "permissions", "app-lock", "data-controls")]
+    assert flat[11:14] == [("preferences", k) for k in ("appearance", "proactive", "notifications")]
+    assert flat[14:18] == [("security", k) for k in ("data-sources", "permissions", "app-lock", "data-controls")]
     assert flat[-2:] == [("about", "report-issue"), ("about", "about")]
-    assert len(flat) == 21  # 契约 1：7 主功能 + 4 模型与设备 + 4 提醒与偏好 + 4 数据与权限 + 2 关于
+    assert len(flat) == 20  # 7 主功能 + 4 模型与设备 + 3 提醒与偏好（称呼与回复偏好合并） + 4 数据与权限 + 2 关于
     keys = {k for _, k in flat}
+    assert "naming" not in keys  # 称呼并进 appearance 行（称呼与回复偏好），不再单独占一行
+    assert "appearance" in keys
     assert not ({"admin", "diaries", "vault", "own-machine"} & keys)  # 四个根行已下线，不许回来
     assert "own-machine" not in {sp["key"] for sp in d["subpages"]}  # 它不挂可选模块，不写进 [[subpage]]
     own = {r["key"] for s in d["sections"] for r in s["rows"] if r.get("own_page")}

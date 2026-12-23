@@ -35,7 +35,6 @@ import { useModule, useModules } from '../lib/modules'
 import { findHit, ROW_TEXT, rowOn, useRowDefs, visibleSections } from '../lib/settingsRows'
 import { useNavPinned } from '../lib/tabOrder'
 import { ModuleOff } from '../components/ui'
-import { NamingSettings } from '../components/Naming'
 import { SettingsFrame, openSetting } from '../components/SettingsFrame'
 import { useSettingsDirectory } from '../lib/hover'
 import { usePoll } from '../lib/poll'
@@ -77,7 +76,7 @@ function useHitHighlight(p: string | null, hl: string | null) {
 export function Settings() {
   const { q } = useRoute()
   const p = q.get('p')
-  const top = !!p && p in ROW_TEXT && [...q.keys()].every((k) => k === 'p' || k === 'hl')
+  const top = !!p && (p in ROW_TEXT || p === 'naming') && [...q.keys()].every((k) => k === 'p' || k === 'hl')
   const wide = useSettingsDirectory()
   useRowDefs() // 第一项要等 Core 的行定义（没拿到时用内置清单）才知道是哪一行
   useNavPinned()
@@ -105,15 +104,14 @@ function SettingsPage() {
   if (p && !rowOn(p)) return <ModuleOff />
   if (p === 'proactive') return <div className="page-inner settings"><ProactiveSettingsPage /></div>  // 主动消息（proactive-ui），设置根页「后台与主动」组
   if (p === 'connectors') return <Connectors id={q.get('id')} />  // 服务页自带居中页头（settings-connectors）
-  if (p === 'notifications') return <Notifications />  // 通知、回复偏好页同样自带居中页头（settings-notify-appearance）
-  if (p === 'appearance') return <ReplyPreferences />
+  if (p === 'notifications') return <Notifications />  // 通知页自带居中页头（settings-notify-appearance）
+  if (p === 'appearance' || p === 'naming') return <ReplyPreferences />  // 称呼与回复偏好合并页；旧链接 ?p=naming 也直达这里
   if (p === 'skills') return <Skills />  // 技能页自带居中页头（memory-ui）
   if (p === 'devices') return <Devices id={q.get('d')} />  // 设备页与详情（settings-devices）
   if (p === 'model') return <Models />  // 设置 › 模型（R24）：来源列表与添加 / 编辑（自带页头）
   if (p === 'own-machine') return <OwnMachine />  // 设置 › 用我自己的机器
   if (p === 'share') return <ShareCompute />  // 设置 › 模型 › 分享我的算力（compute_share 模块，自带页头；模块关着显示 ModuleOff）
   if (p === 'bots') return <BotsSettings id={q.get('b')} />  // 设置 › Bot 列表与编辑页（自带页头）
-  if (p === 'naming') return <Sub title={t('称呼')}><NamingSettings /></Sub>  // 设置 › 称呼：首次引导问过的两个名字和三个一键问题（components/Naming）
   // 开发者选项只在关于页连点版本 7 次后可进（§8.2）；直接改 URL 进来回关于页
   if (p === 'developer' && !isDevMode()) return <DevRedirect />
   if (p && TITLES[p]) {
@@ -153,7 +151,7 @@ function Root() {
   useRowDefs()
   const sections = visibleSections()
   useRootScroll()
-  // 根页就是目录本身（＜761px）：账号卡已删（D7），称呼是「提醒与偏好」组里的一行
+  // 根页就是目录本身（＜761px）：账号卡已删（D7），称呼与回复偏好是「提醒与偏好」组里的一行
   return (
     <div className="page-inner settings">
       <div className="cn-head"><h1 className="t-page-title">{t('设置')}</h1></div>

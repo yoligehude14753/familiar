@@ -23,21 +23,21 @@ const POLICY: [PermPolicy, string][] = [['ask', t('每次询问')], ['allow', t(
 
 // 4.3：行名照 Muse，能力映射自定；needs = 始终允许时还要开的系统授权（4.7 联动），按顺序提示第一项没开的。
 // 运行命令：辅助功能（osascript 点击、按键）、自动化（操作其他 App）都只在部分命令里用到，提示但不拦
-const ACTIONS: { key: string; label: string; desc: string; icon: string; needs?: string[] }[] = [
-  { key: 'computer_control', label: t('操作电脑'), desc: t('截取屏幕，看你屏幕上的内容'), icon: 'monitor', needs: ['screen_recording'] },
-  { key: 'system_run', label: t('运行命令'), desc: t('在这台 Mac 上运行命令'), icon: 'cmd', needs: ['accessibility', 'automation'] },
-  { key: 'files_read', label: t('读取文件'), desc: t('打开和列出这台 Mac 上的文件'), icon: 'file', needs: ['full_disk_access'] },
-  { key: 'files_write', label: t('修改文件'), desc: t('在这台 Mac 上新建或覆盖文件'), icon: 'edit', needs: ['full_disk_access'] },
-  { key: 'clipboard_read', label: t('读取剪贴板'), desc: t('读你复制的文字'), icon: 'copy' },
+const ACTIONS: { key: string; label: string; icon: string; needs?: string[] }[] = [
+  { key: 'computer_control', label: t('操作电脑'), icon: 'monitor', needs: ['screen_recording'] },
+  { key: 'system_run', label: t('运行命令'), icon: 'cmd', needs: ['accessibility', 'automation'] },
+  { key: 'files_read', label: t('读取文件'), icon: 'file', needs: ['full_disk_access'] },
+  { key: 'files_write', label: t('修改文件'), icon: 'edit', needs: ['full_disk_access'] },
+  { key: 'clipboard_read', label: t('读取剪贴板'), icon: 'copy' },
 ]
 
 // 4.5：只列当前能力用到的授权
-const SYSTEM: { key: string; label: string; desc: string; icon: string }[] = [
-  { key: 'screen_recording', label: t('屏幕录制'), desc: t('操作电脑时截取屏幕'), icon: 'monitor' },
-  { key: 'full_disk_access', label: t('完全磁盘访问权限'), desc: t('读取和修改受保护位置的文件'), icon: 'file' },
+const SYSTEM: { key: string; label: string; icon: string }[] = [
+  { key: 'screen_recording', label: t('屏幕录制'), icon: 'monitor' },
+  { key: 'full_disk_access', label: t('完全磁盘访问权限'), icon: 'file' },
   // 运行命令里用 osascript 点击、按键要辅助功能，操作其他 App 要自动化（-25211 / -1743）
-  { key: 'accessibility', label: t('辅助功能'), desc: t('运行命令时替你点击和按键'), icon: 'keyboard' },
-  { key: 'automation', label: t('自动化'), desc: t('运行命令时操作其他 App'), icon: 'grid' },
+  { key: 'accessibility', label: t('辅助功能'), icon: 'keyboard' },
+  { key: 'automation', label: t('自动化'), icon: 'grid' },
 ]
 const NEED_HINT: Record<string, string> = {
   screen_recording: t('还要开启屏幕录制。'),
@@ -46,48 +46,15 @@ const NEED_HINT: Record<string, string> = {
   automation: t('还要开启自动化。'),
 }
 
-/** 设置 › 权限：**严格两层**（P16，设计 2.5 节）。
- *  上层「软件权限与安全底线（全局最高）」= 各端 OS 能力开关 / 数据源开关 / 凭据保护 / 对外动作审批 / 疑似外泄拦截——
- *  这一层管整个软件的能力边界，Agent 任何挡位都越不过去；
- *  下层「Agent 执行模式（仅管文件与命令）」= read_only | workspace | full，只决定 Agent 读写本机文件与跑命令的自主范围。
- *  顺序照「谁是最高」排：上层在前、下层在后，别让人以为三挡是总开关。 */
+/** 设置 › 权限：本机能力开关、系统授权、被屏蔽的文件夹与记住的选择。
+ *  Agent 执行模式（read_only | workspace | full）只决定 Agent 读写本机文件与跑命令的自主范围。 */
 export function Permissions() {
   // 无限制模式在所有端都有（网页/桌面/手机同一份 Core 契约），所以放在外层：本机能力那几段各有各的空态，这一行照常在最底下
   return (
     <div className="stack perm">
-      <section>
-        <h2 className="t-section">{t('软件权限与安全底线（全局最高）')}</h2>
-        <p className="t-caption perm-desc">{t('这一层管整个软件的能力边界，任何 Agent 执行模式都越不过它：关掉的能力、凭据文件、对外发消息或付款都要过这里。')}</p>
-        <RedLines />
-      </section>
       <PermissionsBody />
       <ExecModeSwitch settings />
       <UnrestrictedModeRow />
-    </div>
-  )
-}
-
-/** 上层里永远不许动的三条底线（说明用，不可在此开关）：凭据隔离 / 对外动作审批 / 疑似外泄拦截。
- *  文案只讲事实，不讲概率——这三条在 full 挡位下同样生效（engineSetup 与 execMode 的注释是同一句铁律）。 */
-const RED_LINES: { key: string; label: string; desc: string }[] = [
-  { key: 'cred', label: t('凭据与私密文件保护'), desc: t('密码、密钥、私密文件在凭据目录里，Agent 切到完全权限也读不到、发不出去。') },
-  { key: 'outbound', label: t('对外动作要先问你'), desc: t('发消息、发邮件、付款、对外发布，每一步都单独审批，不受执行模式影响。') },
-  { key: 'leak', label: t('疑似外泄拦截'), desc: t('读到外部内容或本机文件之后，把大段编码数据往陌生地址送会被拦下来。') },
-]
-
-function RedLines() {
-  return (
-    <div className="list-rows sq set-group perm-redlines">
-      {RED_LINES.map((r) => (
-        <div key={r.key} className="set-row perm-row">
-          <Icon name="lock" size={20} />
-          <span className="grow perm-text">
-            <span className="t-body perm-name">{r.label}</span>
-            <span className="t-caption">{r.desc}</span>
-          </span>
-          <span className="chip">{t('始终生效')}</span>
-        </div>
-      ))}
     </div>
   )
 }
@@ -134,7 +101,6 @@ function PermissionsBody() {
                 <Icon name={a.icon} size={20} />
                 <span className="grow perm-text">
                   <span className="t-body perm-name">{a.label}</span>
-                  <span className="t-caption">{a.desc}</span>
                   {missing && <button className="t-caption perm-need" onClick={() => tapSystem(missing)}>{NEED_HINT[missing]}</button>}
                 </span>
                 {/* fixed：挂到 body。set-group 卡片 overflow:hidden，挂在行内会被卡片底边裁掉（0.3.7 B5：「始终拒绝」看不到） */}
@@ -148,7 +114,7 @@ function PermissionsBody() {
       <section>
         <h2 className="t-section">{t('系统授权')}</h2>
         <div className="list-rows sq set-group">
-          {SYSTEM.filter((s) => sys[s.key]).map((s) => <SystemRow key={s.key} label={s.label} desc={s.desc} icon={s.icon} state={sys[s.key]} restart={restart.has(s.key)} onTap={() => tapSystem(s.key)} />)}
+          {SYSTEM.filter((s) => sys[s.key]).map((s) => <SystemRow key={s.key} label={s.label} icon={s.icon} state={sys[s.key]} restart={restart.has(s.key)} onTap={() => tapSystem(s.key)} />)}
           <button type="button" className="set-row perm-row" onClick={() => go('settings', { p: 'notifications' })}>
             <Icon name="bell" size={20} />
             <span className="grow t-body">{t('通知设置')}</span>
@@ -159,7 +125,6 @@ function PermissionsBody() {
       {p.blocked_folders && (
         <section>
           <h2 className="t-section">{t('被屏蔽的文件夹')}</h2>
-          <p className="t-caption perm-desc">{t('即使开了完全磁盘访问权限，Familiar 也不会读取或修改这些文件夹里的文件。运行命令时会拦下写到这些文件夹的命令，但不能保证认出每一种写法；截取屏幕时，屏幕上正开着的这些文件夹里的内容也会被截到。')}</p>
           <div className="list-rows sq set-group">
             {p.blocked_folders.length === 0 && <div className="set-row perm-row"><span className="grow t-caption perm-desc">{t('还没有屏蔽的文件夹。')}</span></div>}
             {p.blocked_folders.map((f) => (
@@ -193,7 +158,7 @@ async function unblock(f: { path: string; name: string }) {
   toast(t('已不再屏蔽 {0}', f.name), { action: { label: t('撤销'), run: () => { void addBlockedFolder(f.path) } } })
 }
 
-function SystemRow({ label, desc, icon, state, restart, onTap }: { label: string; desc: string; icon: string; state: SysState; restart: boolean; onTap: () => void }) {
+function SystemRow({ label, icon, state, restart, onTap }: { label: string; icon: string; state: SysState; restart: boolean; onTap: () => void }) {
   // 4.7 状态表
   const [text, on, chev] = restart ? [t('重新打开'), true, false]
     : state === 'granted' ? [t('已开启'), false, true]
@@ -205,7 +170,6 @@ function SystemRow({ label, desc, icon, state, restart, onTap }: { label: string
       <Icon name={icon} size={20} />
       <span className="grow perm-text">
         <span className="t-body perm-name">{label}</span>
-        <span className="t-caption">{desc}</span>
         {restart && <span className="t-caption">{t('打开 Familiar 后才会生效。')}</span>}
       </span>
       <span className={`t-caption perm-state ${on ? 'on' : ''}`}>{text}</span>
@@ -307,7 +271,6 @@ function SavedChoices() {
     {danger.length > 0 && (
       <section>
         <h2 className="t-section">{t('危险命令的类')}</h2>
-        <p className="t-caption perm-desc">{t('在危险命令卡上点过「这一类以后不用问」的，当前这次会话里（8 小时、最多 20 次）直接执行；到期或次数用完会重新问你（C3）。撤掉后，下次立刻重新问你。')}</p>
         <div className="list-rows sq set-group">
           {danger.map((g) => (
             <div key={g.grant_id} className="set-row perm-row">
@@ -324,7 +287,7 @@ function SavedChoices() {
     <section>
       <h2 className="t-section">{t('记住的选择')}</h2>
       {q.data && !list.length
-        ? <div className="list-rows sq set-group"><div className="set-row perm-row"><span className="grow perm-text"><span className="t-body perm-none">{t('还没有记住的选择')}</span><span className="t-caption">{t('在审批卡上选了「以后都直接发」或始终拒绝，都会记在这里，随时可以撤销。付款每一笔都会问。')}</span></span></div></div>
+        ? <div className="list-rows sq set-group"><div className="set-row perm-row"><span className="grow perm-text"><span className="t-body perm-none">{t('还没有记住的选择')}</span></span></div></div>
         : (
           <div className="list-rows sq set-group">
             {list.map((g) => {
@@ -362,7 +325,6 @@ function TaskGrants() {
   return (
     <section>
       <h2 className="t-section">{t('这件事里不再问')}</h2>
-      <p className="t-caption perm-desc">{t('还在做的事里，你让它同类的不再逐条问的。撤销后，这件事里再做同类的会重新问你。')}</p>
       <div className="list-rows sq set-group">
         {list.map((g) => (
           <div key={g.grant_id} className="set-row perm-row">

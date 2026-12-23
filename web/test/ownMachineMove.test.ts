@@ -181,13 +181,14 @@ test('区 2 ①的聊天指令：三步照做就能换主机，且提醒密码�
 
 // ---- 源码层面：三区结构、过期词清理、区 2 三条入口、区 3 接线（OwnMachine.tsx）----
 
-test('OwnMachine 页：页头「运行主机（Agent Computer）」+ 三区（当前 / 配置新主机 / 后台自动搬数据）', () => {
+test('OwnMachine 页：页头 Agent Computer + 三区（当前 / 配置新主机 / 后台自动搬数据）', () => {
   const s = readFileSync('src/pages/OwnMachine.tsx', 'utf8')
-  assert.ok(s.includes("t('运行主机（Agent Computer）')"), '页头')
-  assert.ok(s.includes("t('当前运行主机')"), '区 1')
+  assert.ok(s.includes("t('Agent Computer')"), '页头')
+  assert.ok(!s.includes('运行主机'), '不再叫「运行主机」')
+  assert.ok(s.includes("t('当前 Agent Computer')"), '区 1')
   assert.ok(s.includes("t('配置新主机')"), '区 2')
   assert.ok(s.includes("t('后台自动搬数据')"), '区 3')
-  assert.ok(s.indexOf("t('当前运行主机')") < s.indexOf("t('配置新主机')") && s.indexOf("t('配置新主机')") < s.indexOf("t('后台自动搬数据')"), '三区按 1 / 2 / 3 排')
+  assert.ok(s.indexOf("t('当前 Agent Computer')") < s.indexOf("t('配置新主机')") && s.indexOf("t('配置新主机')") < s.indexOf("t('后台自动搬数据')"), '三区按 1 / 2 / 3 排')
 })
 
 test('OwnMachine 页：过期词清干净——「云电脑」→「浏览器」、「设置 › 数据控制」→「设置 › 备份与重置」', () => {

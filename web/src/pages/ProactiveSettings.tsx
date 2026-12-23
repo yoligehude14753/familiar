@@ -250,7 +250,12 @@ export function ProactiveSettingsPage() {
           {!showAll && s.noted_preferences.length > 20 && <button type="button" className="pro-link" onClick={() => setShowAll(true)}>{t('展开全部')}</button>}
           <button type="button" className="pro-link" onClick={() => {
             sessionStorage.setItem('pam.draft.' + MAIN, PREFILL)
-            go('chat'); setTimeout(() => window.dispatchEvent(new Event('pam:focus-composer')), 80)
+            sessionStorage.setItem('pam.open_agent_panel', '1')
+            go('chat')
+            setTimeout(() => {
+              window.dispatchEvent(new Event('pam:open-agent-panel'))
+              window.dispatchEvent(new Event('pam:focus-composer'))
+            }, 80)
           }}><span className="grow t-card-title">{t('在聊天里调整')}</span><Icon name="chev" size={16} /></button>
         </div>
       </section>

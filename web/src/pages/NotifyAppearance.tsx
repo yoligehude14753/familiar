@@ -1,6 +1,7 @@
-// 通知授权跟随本机。推送范围、产出偏好和忙时发送行为由 Core 保存。
+// 通知授权跟随本机。称呼（名字）、产出偏好和忙时发送行为由 Core 保存。
 import { useEffect, useState, type KeyboardEvent } from 'react'
 import { Icon } from '../components/Icon'
+import { NamingSettings } from '../components/Naming'
 import { RadioMark, Switch, toast } from '../components/ui'
 import { useConn, useCore, useEvents } from '../lib/core'
 import { router } from '../lib/router'
@@ -208,7 +209,9 @@ function BusySendPref() {
 export function ReplyPreferences() {
   return (
     <div className="page-inner settings cn">
-      <Head title={t('回复偏好')} />
+      <Head title={t('称呼与回复偏好')} />
+      <h2 className="t-section">{t('称呼')}</h2>
+      <NamingSettings />
       <OutputPref />
       <BusySendPref />
     </div>

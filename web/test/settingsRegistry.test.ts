@@ -1,5 +1,5 @@
 // 干什么：设置 SSOT 的契约测试（UI 根治 spec §4.1-§4.4）：Core 的行契约、构建期生成的 Web 键集、settingsRegistry 的穷举与兜底、
-//   D7 收口（契约 1）的扣除项（admin / diaries / vault / own-machine 下线，naming 新增）、
+//   D7 收口（契约 1）的扣除项（admin / diaries / vault / own-machine 下线）与「称呼与回复偏好」合并（沿用 appearance 键）、
 //   详情页四态 ResourceStateView。这几条就是「Core 声明了、端上漏配 → 空白页 / 静默丢行」的防回归闸门。
 // 怎么跑：web/node_modules/.bin/rolldown web/test/settingsRegistry.test.ts --file /tmp/pam-settingsRegistry.test.cjs --platform node --format cjs && node --test /tmp/pam-settingsRegistry.test.cjs
 // 需要：web/node_modules；python3（校验生成的键集没过期，没有 python3 时那条跳过）；不连 Core。
@@ -70,16 +70,13 @@ function entriesOf(name: string): Map<string, string> {
 }
 
 /**
- * D7 收口（契约 1）之后端上要实现的键：Web 键集减去下线的行（admin / diaries / vault / own-machine），
- * 加上新增的「称呼」（naming）。生成文件重生成前后都是同一组 21 个键：
- *   重生成前 Web 键集还是旧的 24 个（含四个已下线的），扣掉后 20 个再补 naming；
- *   重生成后 Web 键集就是 21 个（已含 naming，也没有下线的四行），扣不动、也不用补。
+ * D7 收口（契约 1）之后端上要实现的键：Web 键集减去下线的行（admin / diaries / vault / own-machine）。
+ * 「称呼」并进 appearance（称呼与回复偏好）后不再单独占一个键，生成的 Web 键集里也没有 naming。
  */
 const RETIRED_ROW_KEYS = ['admin', 'diaries', 'vault', 'own-machine']
 const expectedRowKeys = (): string[] => {
   const web = WEB_SETTINGS_ROW_KEYS as readonly string[]
-  const kept = web.filter((k) => !RETIRED_ROW_KEYS.includes(k))
-  return [...kept, ...(kept.includes('naming') ? [] : ['naming'])].sort()
+  return web.filter((k) => !RETIRED_ROW_KEYS.includes(k)).sort()
 }
 
 const rowEntries = entriesOf('SETTINGS_ROW_SPECS')
@@ -144,11 +141,11 @@ test('SettingsRowKey 与 SETTINGS_ROW_SPECS 键集合完全一致（编译期由
 })
 
 test('每一行的 kind 与 Core 一致；5 个整页行都是 own_page（admin / diaries 已随 D7 下线）', () => {
-  // 生成文件里还没有的行（重生成前只有新增的 naming）：kind 由契约 1 给，等生成文件跟上之后下面的循环就全覆盖了
+  // 生成文件已经重新生成：注册表里的每一行都应该是 Core 声明的行（没有生成文件里不存在的键）
   const notGenerated = [...rowEntries.keys()].filter((k) => !(k in SETTINGS_ROW_KINDS))
-  assert.deepEqual(notGenerated.sort(), (WEB_SETTINGS_ROW_KEYS as readonly string[]).includes('naming') ? [] : ['naming'])
+  assert.deepEqual(notGenerated, [])
+  assert.ok(!(WEB_SETTINGS_ROW_KEYS as readonly string[]).includes('naming'), '称呼并进 appearance，不再单独占一行')
   for (const [k, e] of rowEntries) {
-    if (!(k in SETTINGS_ROW_KINDS)) continue
     assert.equal(kindOf(e), SETTINGS_ROW_KINDS[k as keyof typeof SETTINGS_ROW_KINDS], `${k} 的形态和 Core 的 kind 不一致`)
   }
   assert.deepEqual([...ownPages].sort(), ['artifacts', 'feed', 'goals', 'memory', 'workflows'], 'spec §4.3 的整页行（D7 之后 5 个）')
@@ -185,7 +182,7 @@ test('subpage 每行都有 component；占位只有 about / developer 两个，�
 })
 
 test('EXTRA_SETTINGS_SUBPAGES 不重复、也不和 Core 行撞 key；ALL_SETTINGS_ENTRIES = 两者之和', () => {
-  assert.deepEqual([...extraEntries.keys()].sort(), ['developer', 'legal', 'own-machine', 'share']) // naming 升成 Core 行，own-machine 降成设备页的子页
+  assert.deepEqual([...extraEntries.keys()].sort(), ['developer', 'legal', 'own-machine', 'share']) // own-machine 降成设备页的子页；称呼沿用 appearance，不再单独占条目
   for (const k of extraEntries.keys()) assert.ok(!rowEntries.has(k), `同一个 key 既在 Core 行里又在 EXTRA 里：合并时会被静默覆盖（${k}）`)
   for (const [, e] of extraEntries) assert.equal(kindOf(e), 'subpage', 'EXTRA_SETTINGS_SUBPAGES 里只能放子页')
   // 合并：ALL_SETTINGS_ENTRIES 只由这两份合成，不许再手写第三份清单
@@ -204,13 +201,13 @@ test('defaultBack 需要的东西齐全：每个 subpage 都有合法的 fallbac
     assert.ok(fb!.page.length > 0, `${k} 的 fallbackBack.page 是空的`)
     for (const [qk, qv] of Object.entries(fb!.q ?? {})) assert.ok(qv && qv.length > 0, `${k} 的 fallbackBack.q.${qk} 是空的：返回键会回到一个空 ?p=`)
   }
-  // 静态树（spec §4.2）：开发者选项在关于里，导入记忆 / 法律与隐私在数据控制里，分享算力在模型里，称呼在设置根页
+  // 静态树（spec §4.2）：开发者选项在关于里，导入记忆 / 法律与隐私在数据控制里，分享算力在模型里，称呼与回复偏好在设置根页
   const fb = (k: string) => locOf((rowEntries.get(k) ?? extraEntries.get(k))!, 'fallbackBack')
   assert.deepEqual(fb('developer'), { page: 'settings', q: { p: 'about' } })
   assert.deepEqual(fb('import-memory'), { page: 'settings', q: { p: 'data-controls' } })
   assert.deepEqual(fb('legal'), { page: 'settings', q: { p: 'data-controls' } })
   assert.deepEqual(fb('share'), { page: 'settings', q: { p: 'model' } })
-  assert.deepEqual(fb('naming'), { page: 'settings' }) // 称呼升成 Core 行（提醒与偏好组）
+  assert.deepEqual(fb('appearance'), { page: 'settings' }) // 称呼与回复偏好（沿用 appearance 行键）
   assert.deepEqual(fb('own-machine'), { page: 'settings' }) // 用我自己的机器从设备页进，返回兜底到设置根页
   // 其余设置子页的父页就是设置根页
   for (const [k, e] of rowEntries) {
@@ -220,10 +217,10 @@ test('defaultBack 需要的东西齐全：每个 subpage 都有合法的 fallbac
 })
 
 test('设置根页要画的行：Core 行序、去掉只在 [[subpage]] 里登记的子页', () => {
-  // 契约 1 的五组共 21 行，Web 少 default-assistant（android 专属）= 20 行。
-  // 生成文件重生成前是旧的 23 行，扣掉已下线的 admin / diaries / vault / own-machine 之后是 19 行，加上新升上来的 naming 正好 20
+  // 契约 1 的五组：称呼并进 appearance 后共 20 行，Web 少 default-assistant（android 专属）= 19 行
   const root = [...WEB_SETTINGS_ROW_KEYS].filter((k) => SETTINGS_ROW_IN_ROOT_PAGE[k] && !RETIRED_ROW_KEYS.includes(k))
-  assert.equal(root.length + (root.includes('naming') ? 0 : 1), 20)
+  assert.equal(root.length, 19)
+  assert.ok(root.includes('appearance') && !root.includes('naming'), '称呼与回复偏好沿用 appearance 行键')
   assert.ok(!root.includes('import-memory'), 'import-memory 是数据控制页里的子页，不占设置根页的一行')
   for (const k of root) assert.ok(rowEntries.has(k), `根页的 ${k} 没有注册表条目 → 画不出来`)
   // 注册表不许 import Settings.tsx（环）也不许回头读 settingsRows.ts（第二份清单回潮）

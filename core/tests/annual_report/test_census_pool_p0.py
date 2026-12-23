@@ -263,6 +263,43 @@ def test_latest_night_skips_markdown_system_prompt(tmp_path, monkeypatch):
     assert all("Unified Memory" not in item for item in data["prompt_pool"])
 
 
+# ---------------------------------------------------------------- 4b. 定时任务触发信封不进凌晨原话与话题词
+
+
+def test_scheduled_task_envelope_never_becomes_night_or_topic_signal(tmp_path, monkeypatch):
+    """现场：`[定时任务运行] 这次是按计划运行。 这件事怎么来的：你自己建的跟进…` 漏进了凌晨原话与话题词。"""
+    root = _sandbox(monkeypatch, tmp_path, "night-scheduled")
+    monkeypatch.setattr(census, "PROJECT_NOISE_PREFIXES",
+                        tuple(p for p in census.PROJECT_NOISE_PREFIXES if not str(tmp_path).startswith(p)))
+    injected = ("[定时任务运行] 这次是按计划运行。 这件事怎么来的：你自己建的跟进，他没交代过。"
+                "当时看到的：他在等快递，到了就回话。")
+    human_line = "凌晨把年度报告的核对脚本补齐再睡。"
+    assert privacy.is_instruction_like(injected) is True
+
+    _write_claude(root, "proj-real", "real", [
+        _claude_row("assistant", "2026-09-02T02:10:00", session="real", cwd="/work/real"),
+        _claude_row("user", "2026-09-02T02:10:10", session="real", cwd="/work/real", text=human_line),
+    ])
+    _write_claude(root, "proj-sched", "sched", [
+        _claude_row("assistant", "2026-09-02T02:41:00", session="sched", cwd="/work/followup"),
+        _claude_row("user", "2026-09-02T02:41:10", session="sched", cwd="/work/followup", text=injected),
+    ])
+    data = _scan(root)
+    night = data["activity"]["latest_night"]
+    assert night is not None
+    assert night["text"] == human_line
+    assert night["local_time"] == "02:10"
+    assert "按计划运行" not in json.dumps(data["activity"], ensure_ascii=False)
+
+    evidence = data["topic_evidence"]
+    signals = {row["term"]: row for row in evidence["topic_signals"]}
+    for polluted in ("按计划运行", "交代过", "跟进", "回话", "等快递", "运行"):
+        assert polluted not in signals, f"定时任务信封污染了话题词：{polluted}"
+    assert "年度报告" in signals  # 真人原话照常入账
+    blob = json.dumps(evidence, ensure_ascii=False)
+    assert "定时任务运行" not in blob and "按计划运行" not in blob and injected not in blob
+
+
 # ---------------------------------------------------------------- 5. topic_evidence 双路候选账本
 
 

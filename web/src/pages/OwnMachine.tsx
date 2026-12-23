@@ -1,4 +1,4 @@
-// 设置 › 运行主机（Agent Computer）：三个区——① 当前运行主机（健康检查 / 只在这台设备断开 / 从服务器卸载）、
+// 设置 › Agent Computer：三个区——① 当前 Agent Computer（健康检查 / 只在这台设备断开 / 从服务器卸载）、
 // ② 配置新主机（让当前 Familiar 操办 / 接入已装好的主机 / 折叠的安装命令）、③ 后台自动搬数据（契约 3：空白新库免口令导入）。
 // 换主机的顺序是死的（lib/ownMachine.ts moveData）：旧主机 data.export 把包拿到手上 → 切新主机（新主机 hello_ok 握通前绝不覆写旧会话，
 // 失败零损伤留旧主机）→ 读新主机 core.status.is_empty，只有空库才分块上传 + data.import({file_id, confirm:true}) 并清暂存；
@@ -258,12 +258,12 @@ export function OwnMachine() {
     <div className="page-inner settings">
       <div className="cn-head">
         <button className="set-back" aria-label={t('返回')} title={t('返回')} onClick={() => router.back({ page: 'settings' })}><Icon name="back" /></button>
-        <h1 className="t-card-title">{t('运行主机（Agent Computer）')}</h1>
+        <h1 className="t-card-title">{t('Agent Computer')}</h1>
         <span aria-hidden />
       </div>
 
-      {/* ---- 区 1：当前运行主机 ---- */}
-      <h2 className="t-section">{t('当前运行主机')}</h2>
+      {/* ---- 区 1：当前 Agent Computer ---- */}
+      <h2 className="t-section">{t('当前 Agent Computer')}</h2>
       <div className="list-rows sq set-group">
         <div className="set-row dev-row">
           <Icon name="monitor" size={20} />
@@ -296,7 +296,7 @@ export function OwnMachine() {
         <h2 className="t-section">{t('不再使用这台机器')}</h2>
         <div className="list-rows sq set-group">
           <button className="set-row dev-row" onClick={() => setAsk('change')}>
-            <span className="grow dev-text"><span className="t-body">{t('换一台机器')}</span><span className="t-caption dev-sub">{t('退出这台设备上的连接，去别的电脑上装一台新的运行主机。')}</span></span>
+            <span className="grow dev-text"><span className="t-body">{t('换一台机器')}</span><span className="t-caption dev-sub">{t('退出这台设备上的连接，去别的电脑上装一台新的 Agent Computer。')}</span></span>
             <span className="set-chev"><Icon name="chev" /></span>
           </button>
           <button className="set-row dev-row" onClick={() => void remove()}>

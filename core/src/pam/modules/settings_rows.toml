@@ -43,8 +43,7 @@ rows = [
 [[section]]
 id = "preferences"
 rows = [
-    # 「称呼」：顶部假账号卡去掉之后放这里（端上唯一图标 'user'）
-    { key = "naming", kind = "subpage", platforms = ["all"] },
+    # 「称呼与回复偏好」：称呼（名字）和产出 / 排队偏好合成一行（端上唯一图标 'user'）；旧链接 ?p=naming 仍直达这一页
     { key = "appearance", kind = "subpage", platforms = ["all"] },
     { key = "proactive", module = "proactive", kind = "subpage", platforms = ["all"] },
     { key = "notifications", kind = "subpage", platforms = ["all"] },

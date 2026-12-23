@@ -71,6 +71,22 @@ export function TopBar({ avatar = defaultAvatar, activity, needsApproval, onMenu
   const update = !!useSyncExternalStore(nativeUpdateStore.subscribe, nativeUpdateStore.get)
   const menuLabel = update ? t('打开菜单，有新版本') : t('打开菜单')
   const [panel, setPanel] = useState(false)
+  // 外部页面（如「设置 › 主动消息 › 在聊天里调整」）跳回聊天后要打开右侧助手面板：
+  // 监听全局事件覆盖 TopBar 已挂载的情况；一次性 sessionStorage 标记覆盖 go('chat') 后 TopBar 才挂载、
+  // 80ms 事件先于挂载派发的情况。读到标记立刻清掉，避免下次进聊天又自动弹出。
+  useEffect(() => {
+    let open = false
+    try {
+      if (sessionStorage.getItem('pam.open_agent_panel') === '1') {
+        sessionStorage.removeItem('pam.open_agent_panel')
+        open = true
+      }
+    } catch { /* 存不上就只靠事件 */ }
+    if (open) setPanel(true)
+    const onOpen = () => setPanel(true)
+    window.addEventListener('pam:open-agent-panel', onOpen)
+    return () => window.removeEventListener('pam:open-agent-panel', onOpen)
+  }, [])
   // 有事等你批准（状态行、读屏文字已经写着）：头像换成等你处理的脸
   const cue: TaskCue | undefined = needsApproval || status === 'needs_approval' || pending > 0 ? 'waiting' : undefined
   const said = id.name + (activity ? t('，{0}', activity) : '') + (needsApproval ? t('，需要你批准') : '')

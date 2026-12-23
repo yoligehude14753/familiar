@@ -1,166 +1,132 @@
 {
- "sections": [
-  {
-   "id": "main",
-   "rows": [
+  "sections": [
     {
-     "key": "admin",
-     "section": "main"
+      "id": "main",
+      "rows": [
+        {
+          "key": "memory",
+          "section": "main"
+        },
+        {
+          "key": "skills",
+          "section": "main",
+          "module": "skills"
+        },
+        {
+          "key": "artifacts",
+          "section": "main",
+          "own_page": true
+        },
+        {
+          "key": "connectors",
+          "section": "main",
+          "module": "connectors"
+        },
+        {
+          "key": "feed",
+          "section": "main",
+          "module": "feed",
+          "own_page": true
+        },
+        {
+          "key": "goals",
+          "section": "main",
+          "module": "goals",
+          "own_page": true
+        },
+        {
+          "key": "workflows",
+          "section": "main",
+          "module": "workflows",
+          "own_page": true
+        }
+      ]
     },
     {
-     "key": "memory",
-     "section": "main"
+      "id": "models",
+      "rows": [
+        {
+          "key": "model",
+          "section": "models"
+        },
+        {
+          "key": "devices",
+          "section": "models"
+        },
+        {
+          "key": "bots",
+          "section": "models",
+          "module": "bots"
+        },
+        {
+          "key": "default-assistant",
+          "section": "models",
+          "module": "default_assistant"
+        }
+      ]
     },
     {
-     "key": "skills",
-     "section": "main",
-     "module": "skills"
+      "id": "preferences",
+      "rows": [
+        {
+          "key": "appearance",
+          "section": "preferences"
+        },
+        {
+          "key": "proactive",
+          "section": "preferences",
+          "module": "proactive"
+        },
+        {
+          "key": "notifications",
+          "section": "preferences"
+        }
+      ]
     },
     {
-     "key": "feed",
-     "section": "main",
-     "module": "feed",
-     "own_page": true
+      "id": "security",
+      "rows": [
+        {
+          "key": "data-sources",
+          "section": "security",
+          "module": "ingest"
+        },
+        {
+          "key": "permissions",
+          "section": "security"
+        },
+        {
+          "key": "app-lock",
+          "section": "security",
+          "module": "app_lock",
+          "native_only": true
+        },
+        {
+          "key": "data-controls",
+          "section": "security",
+          "module": "data_controls"
+        }
+      ]
     },
     {
-     "key": "goals",
-     "section": "main",
-     "module": "goals",
-     "own_page": true
-    },
-    {
-     "key": "artifacts",
-     "section": "main",
-     "own_page": true
-    },
-    {
-     "key": "diaries",
-     "section": "main",
-     "module": "diaries",
-     "own_page": true
-    },
-    {
-     "key": "workflows",
-     "section": "main",
-     "module": "workflows",
-     "own_page": true
+      "id": "about",
+      "rows": [
+        {
+          "key": "report-issue",
+          "section": "about",
+          "module": "data_controls"
+        },
+        {
+          "key": "about",
+          "section": "about"
+        }
+      ]
     }
-   ]
-  },
-  {
-   "id": "assistant",
-   "rows": [
+  ],
+  "subpages": [
     {
-     "key": "devices",
-     "section": "assistant"
-    },
-    {
-     "key": "connectors",
-     "section": "assistant",
-     "module": "connectors"
-    },
-    {
-     "key": "bots",
-     "section": "assistant",
-     "module": "bots"
-    },
-    {
-     "key": "default-assistant",
-     "section": "assistant",
-     "module": "default_assistant"
+      "key": "import-memory",
+      "module": "data_controls"
     }
-   ]
-  },
-  {
-   "id": "background",
-   "rows": [
-    {
-     "key": "proactive",
-     "section": "background",
-     "module": "proactive"
-    },
-    {
-     "key": "notifications",
-     "section": "background"
-    }
-   ]
-  },
-  {
-   "id": "sources",
-   "rows": [
-    {
-     "key": "data-sources",
-     "section": "sources",
-     "module": "ingest"
-    }
-   ]
-  },
-  {
-   "id": "models",
-   "rows": [
-    {
-     "key": "model",
-     "section": "models"
-    },
-    {
-     "key": "own-machine",
-     "section": "models"
-    }
-   ]
-  },
-  {
-   "id": "security",
-   "rows": [
-    {
-     "key": "permissions",
-     "section": "security"
-    },
-    {
-     "key": "app-lock",
-     "section": "security",
-     "module": "app_lock",
-     "native_only": true
-    },
-    {
-     "key": "vault",
-     "section": "security",
-     "native_only": true
-    },
-    {
-     "key": "data-controls",
-     "section": "security",
-     "module": "data_controls"
-    }
-   ]
-  },
-  {
-   "id": "appearance",
-   "rows": [
-    {
-     "key": "appearance",
-     "section": "appearance"
-    }
-   ]
-  },
-  {
-   "id": "about",
-   "rows": [
-    {
-     "key": "report-issue",
-     "section": "about",
-     "module": "data_controls"
-    },
-    {
-     "key": "about",
-     "section": "about"
-    }
-   ]
-  }
- ],
- "subpages": [
-  {
-   "key": "import-memory",
-   "module": "data_controls"
-  }
- ]
+  ]
 }

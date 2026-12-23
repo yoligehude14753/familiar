@@ -1,5 +1,6 @@
-// 干什么：设置根页按契约 1 的 15 项 5 组排（主功能 / 模型与设备 / 提醒与偏好 / 数据与权限 / 关于），不再有「云主机」「声音和虚拟形象」两个占位行；
-//   D7 下线管理页、日记、密码三行，新增「称呼」行（唯一用 user 图标的行），回复偏好保留原有行键，搜索只显示当前可用的设置。
+// 干什么：设置根页按契约 1 的 5 组排（主功能 / 模型与设备 / 提醒与偏好 / 数据与权限 / 关于），不再有「云主机」「声音和虚拟形象」两个占位行；
+//   D7 下线管理页、日记、密码三行；「称呼」与「回复偏好」合成一行（沿用 appearance 键，行名「称呼与回复偏好」，唯一用 user 图标的行），
+//   搜索只显示当前可用的设置。
 // 怎么跑：web/node_modules/.bin/rolldown web/test/settingsRows.test.ts --file /tmp/pam-settingsRows.test.cjs --platform node --format cjs && node --test /tmp/pam-settingsRows.test.cjs
 // 需要：web/node_modules；设置项搜索和行定义直接调公开函数，不连 Core。
 import './env-stub'
@@ -29,6 +30,10 @@ test('设置项搜索：标题命中排前，关键词命中带上命中的词�
   assert.deepEqual(searchSettings('queue', 'en').map((h) => h.key), ['appearance'])
   for (const term of ['外观', '深色', '浅色', '夜间', '主题']) assert.deepEqual(searchSettings(term, 'zh'), [], term)
   for (const term of ['appearance', 'dark', 'light', 'theme', 'night']) assert.deepEqual(searchSettings(term, 'en'), [], term)
+  // 称呼与回复偏好合并成一行：两边的常见叫法都要能搜到 appearance
+  for (const term of ['称呼', '名字', '怎么叫你', '回复偏好', '产出偏好', '排队', '插入']) {
+    assert.ok(searchSettings(term, 'zh').some((h) => h.key === 'appearance'), `${term} 应该搜到「称呼与回复偏好」`)
+  }
   assert.deepEqual(searchSettings('Quiet', 'en').map((h) => [h.key, h.word]), [['notifications', 'quiet hours']])
   // 消息频道已删，搜不到；技能页的 skills 模块按 MVP V0.1 默认开，搜得到
   assert.deepEqual(searchSettings('消息频道', 'zh'), [])
@@ -53,11 +58,11 @@ test('设置行图标：每行都在 Icon.tsx 里（没有的会回落成「··
     assert.ok(!seen.has(r.icon), `${r.key} 和 ${seen.get(r.icon)} 用了同一个图标 ${r.icon}`)
     seen.set(r.icon, r.key)
   }
-  assert.equal(ROW_TEXT.naming.icon, 'user') // 契约 1：称呼是唯一用 'user' 的行
+  assert.equal(ROW_TEXT.naming, undefined) // 称呼已并进 appearance 行，不再单列
+  assert.equal(ROW_TEXT.appearance.icon, 'user') // 合并行沿用 'user'（唯一用它的行）
   assert.equal(ROW_TEXT.connectors.label, '服务') // 原「连接器」：key 不变，只改显示名（en.ts 对应 Services）
   assert.equal(ROW_TEXT['data-controls'].label, '备份与重置') // 契约 1：原「数据控制」
-  assert.equal(ROW_TEXT.appearance.label, '回复偏好')
-  assert.equal(ROW_TEXT.appearance.icon, 'reply')
+  assert.equal(ROW_TEXT.appearance.label, '称呼与回复偏好')
   for (const k of ['admin', 'diaries', 'vault']) assert.equal(ROW_TEXT[k], undefined, `${k} 已随 D7 下线`)
 })
 
@@ -70,7 +75,7 @@ test('设置根页按契约 1 的 5 组排（不再是功能开关那套 7+1 组
   assert.equal(where('artifacts'), 'main')
   assert.equal(where('devices'), 'models')
   assert.equal(where('bots'), 'models')
-  assert.equal(where('naming'), 'preferences')
+  assert.equal(where('naming'), undefined) // 称呼并进 appearance，不再单独一行
   assert.equal(where('appearance'), 'preferences')
   assert.equal(where('proactive'), 'preferences')
   assert.equal(where('data-sources'), 'security')
@@ -149,7 +154,7 @@ test('内置默认行清单 = 契约 1 的 15 项 5 组（逐行锁死，Core �
   assert.deepEqual(DEFAULT_ROWS.sections.map((s) => [s.id, s.rows.map((r) => r.key)]), [
     ['main', ['memory', 'skills', 'artifacts', 'connectors', 'feed', 'goals', 'workflows']],
     ['models', ['model', 'devices', 'bots', 'default-assistant']],
-    ['preferences', ['naming', 'appearance', 'proactive', 'notifications']],
+    ['preferences', ['appearance', 'proactive', 'notifications']],
     ['security', ['data-sources', 'permissions', 'app-lock', 'data-controls']],
     ['about', ['report-issue', 'about']],
   ])
@@ -158,5 +163,6 @@ test('内置默认行清单 = 契约 1 的 15 项 5 组（逐行锁死，Core �
   for (const k of ['feed', 'goals', 'artifacts', 'workflows']) assert.equal(row(k).own_page, true, `${k} 是能移出主栏的功能`)
   assert.equal(row('app-lock').native_only, true)
   assert.equal(row('app-lock').module, 'app_lock')
-  assert.equal(row('naming').module, undefined) // 称呼不挂模块：哪个功能关着都得能改名字
+  assert.equal(row('appearance').module, undefined) // 称呼与回复偏好不挂模块：哪个功能关着都得能改名字和偏好
+  assert.equal(row('naming'), undefined) // 称呼并进 appearance 行，不再单独占一行
 })

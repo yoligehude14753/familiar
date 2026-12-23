@@ -21,7 +21,7 @@ export type Row = { key: string; label: string; icon: string; native?: boolean }
 // 现状的护栏：本表是端上认识的行；Core 的 settings.rows 里出现、这里没有的行不画（不认识的 key 不显示这一行），
 // 这里多出来的 key（Core 已删、端上还留着文案的）也不会被画：根页只画 Core 给的行。
 // 图标按 Muse 的语义自绘或取 Lucide（同规则，不用 Meta 素材）：
-// 服务插头、权限手、设备手机加眼镜、回复偏好箭头、应用锁带钥匙孔的房子、模型芯片（Bot 用机器人）、备份与重置数据库、报告问题旗子、关于圆圈 i、称呼人形。
+// 服务插头、权限手、设备手机加眼镜、称呼与回复偏好人形、应用锁带钥匙孔的房子、模型芯片（Bot 用机器人）、备份与重置数据库、报告问题旗子、关于圆圈 i。
 // 每行图标不重复（test/settingsRows.test.ts 查），且必须是 Icon.tsx 里有的名字（没有的会回落成「···」）。
 // 钱包、安全凭证存储库、账号页这一期不做，不在这里出现（「这一期不做」、F45、F46）。云主机、声音和虚拟形象两个占位行已删（旧链接 ?p=cloud-host / ?p=voice-avatar 回设置根页，DROPPED_P）。
 // D7 收口（契约 1）：管理页、日记、密码三行随「主栏与功能 / 日记 / Vault」下线；「用我自己的机器」不再是根页一行（从设备页进）。
@@ -35,7 +35,6 @@ const ROW_TEXT_SRC: Record<string, { label: string; icon: string }> = {
   devices: { label: t('设备'), icon: 'device-glasses' }, // 手机、电脑是助理的手脚（settings-devices）
   connectors: { label: t('服务'), icon: 'plug' },
   bots: { label: t('Bot'), icon: 'assistant' }, // 多 Bot（bots 模块，collab §3.2）：模块关着不显示
-  naming: { label: t('称呼'), icon: 'user' }, // 首次引导问过的两个名字和三个一键问题（components/Naming，契约 1 里唯一用 'user' 图标的行）
   proactive: { label: t('主动消息'), icon: 'sparkle' }, // 什么时候找你、想收到哪些（proactive-ui，ProactiveSettingsPage）
   notifications: { label: t('通知'), icon: 'bell' }, // 推到系统通知的事（settings-notify-appearance）
   'data-sources': { label: t('数据源'), icon: 'eye' }, // 我在读什么：每个来源的进度、读取开关、删除读到的内容（ingest 模块，pages/DataSources.tsx）
@@ -44,7 +43,7 @@ const ROW_TEXT_SRC: Record<string, { label: string; icon: string }> = {
   permissions: { label: t('权限'), icon: 'hand' }, // 浏览器里也显示：「记住的选择」三端都有，本机能力段只在原生壳里出现
   'app-lock': { label: t('应用锁'), icon: 'house-keyhole' }, // app-lock：原生壳声明 app_lock 能力才显示（hasAppLock）
   'data-controls': { label: t('备份与重置'), icon: 'database' }, // 下载你的数据、恢复、重置（pages/DataControls.tsx，F55）；旧名「数据控制」仍能搜到（WORDS）
-  appearance: { label: t('回复偏好'), icon: 'reply' }, // 沿用 Core 的行键，已有链接仍可打开产出与发送偏好
+  appearance: { label: t('称呼与回复偏好'), icon: 'user' }, // 沿用 Core 的行键；称呼（components/Naming）和回复偏好（产出 / 排队）合成这一行，旧链接 ?p=naming 仍可打开
   'report-issue': { label: t('报告问题'), icon: 'flag' }, // 只存在这台电脑上（pages/DataControls.tsx，F55）
   about: { label: t('关于'), icon: 'info' },
 }
@@ -80,7 +79,6 @@ export const DEFAULT_ROWS: RowsDoc = {
       { key: 'default-assistant', section: 'models', module: 'default_assistant' },
     ] },
     { id: 'preferences', rows: [
-      { key: 'naming', section: 'preferences' },
       { key: 'appearance', section: 'preferences' },
       { key: 'proactive', section: 'preferences', module: 'proactive' },
       { key: 'notifications', section: 'preferences' },
@@ -202,8 +200,7 @@ const WORDS: Record<string, { zh: string[]; en: string[] }> = {
   model: { zh: ['API key', '密钥', '模型来源', '算力', '分享算力', 'DeepSeek', 'OpenAI'], en: ['api key', 'model source', 'provider', 'compute', 'share compute', 'deepseek', 'openai'] },
   notifications: { zh: ['推送', '弹窗', '安静时段', '免打扰'], en: ['push', 'alert', 'quiet hours', 'do not disturb'] },
   proactive: { zh: ['主动', '找你', '频率', '想收到哪些', '巡检消息'], en: ['proactive', 'reach out', 'frequency', 'what to receive', 'message patrol'] },
-  naming: { zh: ['称呼', '名字', '怎么叫你', '头像'], en: ['name', 'nickname', 'what to call you', 'avatar'] },
-  appearance: { zh: ['产出偏好', '卡片', '文档', '回复过程中再发消息', '排队', '插入'], en: ['reply preferences', 'output preference', 'cards', 'documents', 'send while replying', 'queue', 'insert'] },
+  appearance: { zh: ['称呼', '名字', '怎么叫你', '头像', '回复偏好', '产出偏好', '卡片', '文档', '回复过程中再发消息', '排队', '插入'], en: ['name', 'nickname', 'what to call you', 'avatar', 'reply preferences', 'output preference', 'cards', 'documents', 'send while replying', 'queue', 'insert'] },
   'app-lock': { zh: ['密码', '面容', '指纹', '锁定', 'Touch ID'], en: ['passcode', 'face id', 'fingerprint', 'lock', 'touch id'] },
   memory: { zh: ['记住', '关于你', '人物', '忘记', '长期记忆'], en: ['remember', 'about you', 'people', 'forget', 'long-term memory'] },
   'data-sources': { zh: ['截图', '照片', '浏览记录', '读取', '正在读', '删除读到的内容'], en: ['screenshots', 'photos', 'browsing history', 'reading', 'delete what was read'] },

@@ -8,7 +8,7 @@
 export type SettingsRowKind = 'subpage' | 'own_page'
 
 /** Core 声明的全部设置行 key（含当前端不支持的平台行） */
-export type CoreSettingsRowKey = 'memory' | 'skills' | 'artifacts' | 'connectors' | 'feed' | 'goals' | 'workflows' | 'model' | 'devices' | 'bots' | 'default-assistant' | 'naming' | 'appearance' | 'proactive' | 'notifications' | 'data-sources' | 'permissions' | 'app-lock' | 'data-controls' | 'report-issue' | 'about' | 'import-memory'
+export type CoreSettingsRowKey = 'memory' | 'skills' | 'artifacts' | 'connectors' | 'feed' | 'goals' | 'workflows' | 'model' | 'devices' | 'bots' | 'default-assistant' | 'appearance' | 'proactive' | 'notifications' | 'data-sources' | 'permissions' | 'app-lock' | 'data-controls' | 'report-issue' | 'about' | 'import-memory'
 
 /** 同一份键的运行时数组：顺序 = Core 的显示顺序（根页按它排行，契约测试按它比对） */
 export const CORE_SETTINGS_ROW_KEYS = [
@@ -23,7 +23,6 @@ export const CORE_SETTINGS_ROW_KEYS = [
   'devices',
   'bots',
   'default-assistant',
-  'naming',
   'appearance',
   'proactive',
   'notifications',
@@ -37,7 +36,7 @@ export const CORE_SETTINGS_ROW_KEYS = [
 ] as const
 
 /** Web 端要实现的设置行 key：toml 里 platforms 含 'web' 或 'all'（缺省视为 ['all']） */
-export type WebSettingsRowKey = 'memory' | 'skills' | 'artifacts' | 'connectors' | 'feed' | 'goals' | 'workflows' | 'model' | 'devices' | 'bots' | 'naming' | 'appearance' | 'proactive' | 'notifications' | 'data-sources' | 'permissions' | 'app-lock' | 'data-controls' | 'report-issue' | 'about' | 'import-memory'
+export type WebSettingsRowKey = 'memory' | 'skills' | 'artifacts' | 'connectors' | 'feed' | 'goals' | 'workflows' | 'model' | 'devices' | 'bots' | 'appearance' | 'proactive' | 'notifications' | 'data-sources' | 'permissions' | 'app-lock' | 'data-controls' | 'report-issue' | 'about' | 'import-memory'
 
 export const WEB_SETTINGS_ROW_KEYS = [
   'memory',
@@ -50,7 +49,6 @@ export const WEB_SETTINGS_ROW_KEYS = [
   'model',
   'devices',
   'bots',
-  'naming',
   'appearance',
   'proactive',
   'notifications',
@@ -82,7 +80,6 @@ export const SETTINGS_ROW_PLATFORMS: Record<CoreSettingsRowKey, readonly string[
   'devices': ['all'],
   'bots': ['all'],
   'default-assistant': ['android'],
-  'naming': ['all'],
   'appearance': ['all'],
   'proactive': ['all'],
   'notifications': ['all'],
@@ -108,7 +105,6 @@ export const SETTINGS_ROW_KINDS: Record<CoreSettingsRowKey, SettingsRowKind> = {
   'devices': 'subpage',
   'bots': 'subpage',
   'default-assistant': 'subpage',
-  'naming': 'subpage',
   'appearance': 'subpage',
   'proactive': 'subpage',
   'notifications': 'subpage',
@@ -134,7 +130,6 @@ export const SETTINGS_ROW_SECTIONS: Record<CoreSettingsRowKey, string> = {
   'devices': 'models',
   'bots': 'models',
   'default-assistant': 'models',
-  'naming': 'preferences',
   'appearance': 'preferences',
   'proactive': 'preferences',
   'notifications': 'preferences',
@@ -160,7 +155,6 @@ export const SETTINGS_ROW_IN_ROOT_PAGE: Record<CoreSettingsRowKey, boolean> = {
   'devices': true,
   'bots': true,
   'default-assistant': true,
-  'naming': true,
   'appearance': true,
   'proactive': true,
   'notifications': true,

@@ -18,7 +18,7 @@ test('根页结构快照：组 id → 行 key', () => {
   assert.deepEqual(snap, [
     ['main', ['memory', 'skills', 'artifacts', 'connectors', 'feed', 'goals', 'workflows']],
     ['models', ['model', 'devices', 'bots']],
-    ['preferences', ['naming', 'appearance', 'proactive', 'notifications']],
+    ['preferences', ['appearance', 'proactive', 'notifications']],
     ['security', ['data-sources', 'permissions', 'app-lock', 'data-controls']],
     ['about', ['report-issue', 'about']],
   ])
@@ -91,8 +91,16 @@ test('两栏（BUG-10 / BUG-33）：目录只剩侧栏这一份，SettingsFrame 
   assert.match(hover, /export const SETTINGS_DIR_Q = '\(min-width: 761px\)'/)
 })
 
-test('设置根页不再有账号卡（D7）：称呼是「提醒与偏好」组里的一行', () => {
+test('设置根页不再有账号卡（D7）：称呼与回复偏好合成「提醒与偏好」组里的一行，旧链接 ?p=naming 直达合并页', () => {
   const settings = rd('src/pages/Settings.tsx')
   assert.ok(!settings.includes('function Account()') && !settings.includes('set-account'))
-  assert.match(rd('src/lib/settingsRows.ts'), /naming: \{ label: t\('称呼'\), icon: 'user' \}/)
+  assert.match(rd('src/lib/settingsRows.ts'), /appearance: \{ label: t\('称呼与回复偏好'\), icon: 'user' \}/)
+  assert.match(settings, /p === 'appearance' \|\| p === 'naming'\) return <ReplyPreferences \/>/)
+  // 合并页：称呼小节在最上面，下面紧跟产出偏好和回复过程中再发消息
+  const notify = rd('src/pages/NotifyAppearance.tsx')
+  const reply = notify.slice(notify.indexOf('export function ReplyPreferences()'))
+  assert.match(reply, /<Head title=\{t\('称呼与回复偏好'\)\} \/>/)
+  assert.ok(reply.indexOf("{t('称呼')}") < reply.indexOf('<NamingSettings />'))
+  assert.ok(reply.indexOf('<NamingSettings />') < reply.indexOf('<OutputPref />'))
+  assert.ok(reply.indexOf('<OutputPref />') < reply.indexOf('<BusySendPref />'))
 })

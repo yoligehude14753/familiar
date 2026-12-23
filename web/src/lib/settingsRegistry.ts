@@ -2,7 +2,7 @@
 // 原来散在 4 处的清单（lib/settingsRows.ts 的 ROW_TEXT / isOwnPage、pages/Settings.tsx 的 TITLES 与 20 个 `?p=` 分支）在这里合成 1 份：
 //   - 有哪些行：Core 的 settings_rows.toml（结构 / 平台真源）→ ../generated/settingsRowKeys.ts（构建期生成，勿手改）；
 //   - 行名 / 图标 / 点进去是子页还是整页 / 子页挂哪个模块：本文件。
-// SETTINGS_ROW_SPECS 用 `satisfies Record<SettingsRowKey, SettingsEntrySpec>`（= Web 键集减去 D7 下线的行，外加新增的 naming）：Core 新增一行而这里没配 → tsc 直接报错，
+// SETTINGS_ROW_SPECS 用 `satisfies Record<SettingsRowKey, SettingsEntrySpec>`（= Web 键集减去 D7 下线的行）：Core 新增一行而这里没配 → tsc 直接报错，
 // 不再出现「Core 声明了、端上静默丢一行」（F-01）或「?p=<key> 画空白页」（F-07）。
 // 只给设置页用：不要把本文件 import 进主包里的东西（搜索页用 lib/settingsRows.ts），否则设置子页会全被拉进首包。
 // 写法约定：每个设置项写在一行里（test/settingsRegistry.test.ts 按行读这份字面量做契约校验；拆成多行会让那条测试漏读）。
@@ -31,7 +31,6 @@ import { AppLockPage } from '../pages/AppLock'
 import { DataControls, ImportMemory, ReportIssue } from '../pages/DataControls'
 import { Legal } from '../pages/Legal'
 import { ShareCompute } from '../pages/ShareCompute'
-import { NamingSettings } from '../components/Naming'
 
 /** 功能模块 id（core/src/pam/modules/REGISTRY.toml）：端上只拿来判开关（lib/modules.moduleOn），不在这里穷举；
  *  写成 string 别名是为了标出「这个字段是模块 id」，不是随便一个说法 */
@@ -41,8 +40,8 @@ export type ModuleId = string
  *  「用我自己的机器」不再占根页一行（从设备页「切换主机」进，#/settings?p=own-machine 仍直达）。
  *  生成文件重生成（cd web && npm run gen:settings）之后这几个 key 就不在 WebSettingsRowKey 里了，这里留着也无害 */
 export const RETIRED_ROW_KEYS = ['admin', 'diaries', 'vault', 'own-machine'] as const
-/** 端上要实现的设置行：Core 的 Web 键集减去已下线的行，加上契约 1 新增的「称呼」（naming） */
-export type SettingsRowKey = Exclude<WebSettingsRowKey, (typeof RETIRED_ROW_KEYS)[number]> | 'naming'
+/** 端上要实现的设置行：Core 的 Web 键集减去已下线的行（「称呼与回复偏好」沿用 appearance 键） */
+export type SettingsRowKey = Exclude<WebSettingsRowKey, (typeof RETIRED_ROW_KEYS)[number]>
 
 /** 一个设置项：要么是「自己有一整页」的行（?p=<key> 必须 replace 过去），要么是设置内的子页 */
 export type SettingsEntrySpec =
@@ -112,7 +111,6 @@ export const SETTINGS_ROW_SPECS = {
   devices: { kind: 'subpage', titleKey: '设备', icon: 'device-glasses', fallbackBack: { page: 'settings' }, component: DevicesEntry },
   connectors: { kind: 'subpage', titleKey: '服务', icon: 'plug', module: 'connectors', fallbackBack: { page: 'settings' }, component: ConnectorsEntry },
   bots: { kind: 'subpage', titleKey: 'Bot', icon: 'assistant', module: 'bots', fallbackBack: { page: 'settings' }, component: BotsEntry },
-  naming: { kind: 'subpage', titleKey: '称呼', icon: 'user', fallbackBack: { page: 'settings' }, component: NamingSettings },
   proactive: { kind: 'subpage', titleKey: '主动消息', icon: 'sparkle', module: 'proactive', fallbackBack: { page: 'settings' }, component: ProactiveSettingsPage },
   notifications: { kind: 'subpage', titleKey: '通知', icon: 'bell', fallbackBack: { page: 'settings' }, component: Notifications },
   'data-sources': { kind: 'subpage', titleKey: '数据源', icon: 'eye', module: 'ingest', fallbackBack: { page: 'settings' }, component: DataSources },
@@ -120,7 +118,7 @@ export const SETTINGS_ROW_SPECS = {
   permissions: { kind: 'subpage', titleKey: '权限', icon: 'hand', fallbackBack: { page: 'settings' }, component: Permissions },
   'app-lock': { kind: 'subpage', titleKey: '应用锁', icon: 'house-keyhole', module: 'app_lock', fallbackBack: { page: 'settings' }, component: AppLockPage },
   'data-controls': { kind: 'subpage', titleKey: '备份与重置', icon: 'database', module: 'data_controls', fallbackBack: { page: 'settings' }, component: DataControls },
-  appearance: { kind: 'subpage', titleKey: '回复偏好', icon: 'reply', fallbackBack: { page: 'settings' }, component: ReplyPreferences },
+  appearance: { kind: 'subpage', titleKey: '称呼与回复偏好', icon: 'user', fallbackBack: { page: 'settings' }, component: ReplyPreferences },
   'report-issue': { kind: 'subpage', titleKey: '报告问题', icon: 'flag', module: 'data_controls', fallbackBack: { page: 'settings' }, component: ReportIssue },
   // TODO(第二批): About 还在 Settings.tsx 内部（function About），拆成 pages/About.tsx 后换成真组件
   about: { kind: 'subpage', titleKey: '关于', icon: 'info', fallbackBack: { page: 'settings' }, component: SettingsInternalPlaceholder },
@@ -130,7 +128,7 @@ export const SETTINGS_ROW_SPECS = {
 
 /**
  * 2. 仅作为二级子页存在、Core 没登记也没有自己 key 的入口（由别的页面推进入口，不占设置根页的行）
- *    fallbackBack 写静态树上的父页：developer 在关于里，导入记忆 / 法律与隐私在备份与重置里，称呼在设置根页，分享算力在模型里
+ *    fallbackBack 写静态树上的父页：developer 在关于里，导入记忆 / 法律与隐私在备份与重置里，分享算力在模型里
  */
 export const EXTRA_SETTINGS_SUBPAGES = {
   // TODO(第二批): Developer 还在 Settings.tsx 内部（function Developer），拆成 pages/Developer.tsx 后换成真组件
@@ -153,11 +151,10 @@ export function settingsEntry(key: string | null | undefined): SettingsEntrySpec
 }
 
 /** 设置根页上要实现的键（Core 行序 + Web 平台支持）：不含只在 [[subpage]] 里登记的子页（import-memory 这类由父页推进入口），
- *  去掉 D7 下线的 admin / diaries / vault / own-machine；生成文件重生成前 naming 还不在键集里，这里补上
+ *  去掉 D7 下线的 admin / diaries / vault / own-machine
  *  （根页上的先后顺序由 Core 的 settings.rows 给，这里只管集合） */
 export const SETTINGS_ROOT_ROW_KEYS: readonly string[] = [
   ...(WEB_SETTINGS_ROW_KEYS as readonly string[]).filter((k) => SETTINGS_ROW_IN_ROOT_PAGE[k as WebSettingsRowKey] && !(RETIRED_ROW_KEYS as readonly string[]).includes(k)),
-  ...((WEB_SETTINGS_ROW_KEYS as readonly string[]).includes('naming') ? [] : ['naming']),
 ]
 
 /** Core 声明了、但当前 Web 端不支持的设置行（platforms 不含 web/all）：目前只有 default-assistant（仅 android，产品待确认）。

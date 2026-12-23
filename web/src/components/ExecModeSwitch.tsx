@@ -48,7 +48,7 @@ export function ExecModeSwitch({ settings = false }: { settings?: boolean }) {
       )}
       {confirming !== undefined && confirming === key && st.mode !== 'full' && (
         <Dialog title={t('开启完全权限？')} onClose={() => setConfirming(undefined)}>
-          <p className="t-body exec-mode-warning">{t('Agent 将能读写工作区以外的文件并执行命令，可能造成数据丢失。软件权限、凭据保护和对外发送、付款审批仍然生效。')}</p>
+          <p className="t-body exec-mode-warning">{t('Agent 将能读写工作区以外的文件并执行命令，可能造成数据丢失。')}</p>
           <div className="row exec-mode-actions">
             <button type="button" className="btn" data-autofocus onClick={() => setConfirming(undefined)}>{t('取消')}</button>
             <button type="button" className="btn danger" onClick={() => void pick('full', true)}>{t('开启完全权限')}</button>
@@ -63,7 +63,6 @@ export function ExecModeSwitch({ settings = false }: { settings?: boolean }) {
       <div className="set-row perm-row">
         <span className="grow perm-text">
           <span className="t-body perm-name">{title}</span>
-          <span className="t-caption">{t('控制 Agent 可以读写的文件和执行的命令。')}</span>
         </span>
         {control}
       </div>

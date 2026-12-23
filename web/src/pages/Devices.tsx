@@ -55,7 +55,7 @@ function permsOf(d: Device): string | null {
   return miss.length ? t('缺少：{0}', miss.join(t('、'))) : t('都已开启')
 }
 /** 列表只显示连接方式，具体版本留在详情页。 */
-const ROUTE_LABEL: Record<string, string> = { lan: t('同一网络直连'), tailscale: t('经 Tailscale'), public: t('经互联网'), relay: t('远程连接'), local: t('本机') }
+const ROUTE_LABEL: Record<string, string> = { lan: t('局域网'), tailscale: t('经 Tailscale'), public: t('经互联网'), relay: t('远程连接'), local: t('本机') }
 /** §4.6：在线在前，再按最近在线倒序，同时间按名称 */
 const order = (a: Device, b: Device) =>
   Number(!!b.online) - Number(!!a.online) || Number(b.last_seen_at ?? 0) - Number(a.last_seen_at ?? 0) || nameOf(a).localeCompare(nameOf(b))
@@ -226,7 +226,7 @@ export function reachabilityText(r: Reachability): string {
   return t('准备中…')
 }
 
-/** 页顶「运行主机（Agent Computer）」状态卡（D4）：这套 Familiar 现在跑在哪台机器上——
+/** 页顶「Agent Computer」状态卡（D4）：这套 Familiar 现在跑在哪台机器上——
  *  这台电脑（合盖或关机时手机暂停），还是连着一台外部 Agent Computer（域名 · 在线 / 离线）。
  *  主按钮进 #/settings?p=own-machine 换主机（那边的区 3 顺手把记忆与聊天搬过去）。
  *  外部主机没握上时按 runnerOf 分两档：那台电脑自己不在（合盖 / 关机）照实说，只有本机断网才说「网络错误」（D11）——
@@ -236,7 +236,7 @@ export function RunnerCard() {
   const r = runnerOf(customEntry(), conn, navigator.onLine !== false)
   return (
     <>
-      <h2 className="t-section">{t('运行主机（Agent Computer）')}</h2>
+      <h2 className="t-section">{t('Agent Computer')}</h2>
       <div className="list-rows sq set-group">
         <div className="set-row dev-row">
           <Icon name="monitor" size={20} />
@@ -244,7 +244,7 @@ export function RunnerCard() {
             <span className="t-body">{runnerTitle(r)}</span>
             <span className="t-caption dev-sub">{runnerSub(r)}</span>
           </span>
-          <button className="btn sm" onClick={() => go('settings', { p: 'own-machine' })}>{t('切换主机 ›')}</button>
+          <button className="btn sm" onClick={() => go('settings', { p: 'own-machine' })}>{t('切换设备 ›')}</button>
         </div>
       </div>
     </>
@@ -271,15 +271,12 @@ function KeepAwakeRow() {
     if (r) setSt(r)
   }
   return (
-    <>
-      <div className="list-rows sq set-group">
-        <div className="set-row">
-          <span className="grow t-body">{label}</span>
-          <Switch on={st.on} label={label} disabled={busy} onChange={toggle} />
-        </div>
+    <div className="list-rows sq set-group">
+      <div className="set-row">
+        <span className="grow t-body">{label}</span>
+        <Switch on={st.on} label={label} disabled={busy} onChange={toggle} />
       </div>
-      <p className="t-caption al-foot">{t('这台电脑在运行 Familiar，你的手机和其他设备都连着它。打开后电脑不会自己睡着，屏幕照常熄灭。合上笔记本或电池快没电时仍会睡着，最好接上电源。')}</p>
-    </>
+    </div>
   )
 }
 
@@ -304,15 +301,12 @@ function LoginItemRow() {
     if (!r?.ok) toast(t('没能保存，请再试一次'), { tone: 'bad' })
   }
   return (
-    <>
-      <div className="list-rows sq set-group">
-        <div className="set-row">
-          <span className="grow t-body">{label}</span>
-          <Switch on={st.on} label={label} disabled={busy} onChange={toggle} />
-        </div>
+    <div className="list-rows sq set-group">
+      <div className="set-row">
+        <span className="grow t-body">{label}</span>
+        <Switch on={st.on} label={label} disabled={busy} onChange={toggle} />
       </div>
-      <p className="t-caption al-foot">{t('登录这台电脑后 Familiar 自动在后台运行，手机和其他设备随时连得上。关掉后，需要时自己打开 Familiar。')}</p>
-    </>
+    </div>
   )
 }
 
@@ -330,7 +324,7 @@ export function AddPhone({ known, onClose }: { known: string[]; onClose: () => v
   const c = useCore()
   const [p, setP] = useState<Pairing | null>(null)
   const [err, setErr] = useState<string | null>(null)
-  /** 这台电脑自己就是运行主机（壳的 keep_awake.get：hosting）时，加入码旁边得先说清合盖 / 关机的后果：
+  /** 这台电脑自己就是 Agent Computer（壳的 keep_awake.get：hosting）时，加入码旁边得先说清合盖 / 关机的后果：
    *  笔记本当常开主机（solo）合盖就睡，手机上这时是「离线」而不是网坏了 */
   const [hosting, setHosting] = useState(false)
   useEffect(() => { let live = true; void keepAwakeGet().then((s) => { if (live) setHosting(!!s?.hosting) }); return () => { live = false } }, [])
@@ -415,7 +409,7 @@ export function AddPhone({ known, onClose }: { known: string[]; onClose: () => v
       {showJoinHelp && (
         <p className="t-caption dev-muted dev-pair-note">{t('设备加入链接仅供自己的设备使用，有效期最长 1 天。')}</p>
       )}
-      {/* 这台电脑自己就是运行主机：先把合盖 / 关机的后果说在前面（solo 笔记本不然会以为「手机连不上」是坏了） */}
+      {/* 这台电脑自己就是 Agent Computer：先把合盖 / 关机的后果说在前面（solo 笔记本不然会以为「手机连不上」是坏了） */}
       {showJoinHelp && hosting && (
         <p className="t-caption dev-muted">{t('这台电脑在运行 Familiar：合上笔记本盖子或关机以后，手机这边会暂时离线，打开盖子会自己接回来。')}</p>
       )}
@@ -451,10 +445,10 @@ export function AddPhone({ known, onClose }: { known: string[]; onClose: () => v
 
 type Relay = { relay_url: string; managed: boolean; configured: boolean; suggested: string; connected: boolean; available?: boolean; source?: 'file' | 'default'; error?: string; custom?: string; custom_key?: boolean }
 
-/** 在外面也能连回电脑（relay.get / relay.enable / relay.disable / relay.custom.set，Core self_relay.py）。
- *  Core 默认自动接上官方连接服务（没配公网入口、用户没关过时），这里给一个开关。
+/** 联网方式（relay.get / relay.enable / relay.disable / relay.custom.set，Core self_relay.py）。
+ *  Core 默认自动接上官方连接服务（没配公网入口、用户没关过时），这里给「局域网和公网 / 只用局域网」单选组。
  *  自建地址收在「高级」：填了立刻写进 Core 的 familiar.env（唯一来源，没有别的层）并重新连、验证，连不上就还原、说原因；留空 = 删掉这一行，用默认的。
- *  配置文件管着连接、或有自己的 https 入口时（available=false）不显示。 */
+ *  配置文件管着连接、或有自己的 https 入口时（available=false）不显示，交给 NetworkMode。 */
 export const RELAY_ERRORS: Record<string, string> = {
   bad_request: t('地址要写成 https://域名'),
   relay_unreachable: t('连不上这个地址，检查地址和网络后再试。'),
@@ -485,25 +479,38 @@ function useRelay() {
   return { r: q.data, busy, err, set, saveCustom }
 }
 
+/** 这台电脑的联网方式是否由 RemoteAccess 接管：中继能由用户开关，且不是配置文件管着。
+ *  NetworkMode 同屏时靠它让位，避免两个「联网方式」区块同时出现。 */
+export function relayControlsHere(r: Relay | null | undefined): boolean {
+  return !!r && r.available !== false && !r.configured
+}
+
 export function RemoteAccess() {
   const { r, busy, err, set, saveCustom } = useRelay()
   const [adv, setAdv] = useState(false)
   const [url, setUrl] = useState<string | null>(null)
   const [key, setKey] = useState('')
-  if (!r || r.available === false || r.configured) return null
+  if (!r || !relayControlsHere(r)) return null
   const on = !!r.relay_url
   const cur = url ?? r.custom ?? ''
   const changed = cur.trim() !== (r.custom ?? '') || !!key.trim()
+  const choosePublic = () => { if (busy || on) return; void set(true) }
+  const chooseLan = () => { if (busy || !on) return; void set(false) }
   return (
     <>
-      <div className="list-rows sq set-group">
-        <div className="set-row dev-row">
+      <h2 className="t-section net-title">{t('联网方式')}</h2>
+      <div className="list-rows sq set-group" role="radiogroup" aria-label={t('联网方式')}>
+        <button type="button" className="set-row net-opt" role="radio" aria-checked={on} disabled={busy} onClick={choosePublic}>
+          <RadioMark on={on} />
           <span className="grow dev-text">
-            <span className="t-body">{t('在外面也能连回电脑')}</span>
+            <span className="t-body">{t('局域网和公网')}</span>
             {on && <span className="t-caption dev-sub">{relayStatusLine(on, r.connected)}</span>}
           </span>
-          <Switch on={on} label={t('在外面也能连回电脑')} disabled={busy} onChange={(v) => void set(v)} />
-        </div>
+        </button>
+        <button type="button" className="set-row net-opt" role="radio" aria-checked={!on} disabled={busy} onClick={chooseLan}>
+          <RadioMark on={!on} />
+          <span className="grow t-body">{t('只用局域网')}</span>
+        </button>
       </div>
       {err && <p className="t-caption dev-warn">{err}</p>}
       <button className="btn ghost sm" aria-expanded={adv} onClick={() => setAdv(!adv)}>{t('高级')}</button>
@@ -528,17 +535,17 @@ export function RemoteAccess() {
 
 /** 「添加手机」里还没有对外地址时：说明一句 + 打开通道的入口；打开后重新生成二维码（带上新地址）。
  *  连接已由配置文件管着 / 自己填过地址 / 通道本来就开着（available=false、configured、relay_url）时不显示开关，只照实说
- *  「这里改不了、得在那台电脑上改」——旧文案「到 设置 › 设备 › 在外面也能连回电脑 打开通道后再回来」是过期指引：
+ *  「这里改不了、得在那台电脑上改」——旧指引会把人推去别处，已经过期：
  *  那两个开关现在就在这一页（NoEntryFix / 本组件的按钮），改不了的情况也不该再把人指去别处。 */
 function RelayOptIn({ onEnabled }: { onEnabled: () => void }) {
   const { r, busy, err, set } = useRelay()
   if (!r) return null
   if (r.available === false || r.configured || r.relay_url) return (
-    <p className="t-caption dev-warn">{t('远程通道由运行主机自己管着（配置文件或自填地址），这里改不了；在那台电脑上改好以后，上面的二维码会自动换一张。')}</p>
+    <p className="t-caption dev-warn">{t('远程通道由 Agent Computer 自己管着（配置文件或自填地址），这里改不了；在那台电脑上改好以后，上面的二维码会自动换一张。')}</p>
   )
   return (
     <div className="dev-relay">
-      <p className="t-caption dev-warn">{t('「在外面也能连回电脑」关着，手机不在同一个网络时连不上这台电脑。打开后这里会重新生成能用的二维码。')}</p>
+      <p className="t-caption dev-warn">{t('「局域网和公网」关着，手机不在同一个网络时连不上这台电脑。打开后这里会重新生成能用的二维码。')}</p>
       <div className="row dev-actions">
         <button className="btn primary" disabled={busy} onClick={() => void set(true).then((ok) => { if (ok) onEnabled() })}>{t('打开通道')}</button>
       </div>
@@ -552,7 +559,7 @@ type Net = { mode: 'public' | 'lan'; public_available: boolean; via_public: bool
 /** WP-2（修 D9）：Core 回 no_reachable_entry —— 一条别的设备连得上的入口都没有，二维码谁也扫不通。
  *  以前这里只有一句「先连同一个 Wi-Fi，或去打开通道」，开关却在别的页面。现在页内直给两条：
  *  ① 局域网：联网方式被设成「只用局域网」时，别的设备经公网 / 远程通道一律连不上（network.get / network.set）；
- *  ② 远程通道：直接复用既有的 RelayOptIn（relay.get / relay.enable，在外面也能连回电脑），不复制第二套开关。
+ *  ② 远程通道：直接复用既有的 RelayOptIn（relay.get / relay.enable，局域网和公网），不复制第二套开关。
  *  任何一个开关成功后立刻重生成二维码；打开期间 Core 发 network.updated，上面那个监听也会自动刷（不需要用户再点一次）。 */
 function NoEntryFix({ onEnabled }: { onEnabled: () => void }) {
   const c = useCore()
@@ -592,8 +599,10 @@ function NoEntryFix({ onEnabled }: { onEnabled: () => void }) {
 export function NetworkMode() {
   const c = useCore()
   const q = useQuery<Net>('network.get', {}, ['network.updated'])
+  const rq = useQuery<Relay>('relay.get', {}, ['network.updated'])
   const [ask, setAsk] = useState(false)
   const n = q.data
+  if (relayControlsHere(rq.data)) return null
   if (!n || (!n.public_available && n.mode === 'public')) return null
   const set = async (mode: Net['mode']) => {
     try { await c.request('network.set', { mode }); toast(t('已保存'), { tone: 'ok' }) } catch { toast(t('没能保存，请稍后再试'), { tone: 'bad' }) }

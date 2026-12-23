@@ -214,6 +214,20 @@ _SHELL_TAG = re.compile(
     r")",
     re.I,
 )
+# 结构化信号①b：Familiar 自己的定时任务 / 目标推进 / 运行时触发信封。
+# 现场：`[定时任务运行] 这次是按计划运行。 这件事怎么来的：你自己建的跟进，他没交代过。`
+# 被当成用户原话，占住了凌晨原话并污染话题词。这些都是程序写给执行者的任务单，不是他本人的话；
+# 只认明确的内部标签与固定触发句，不按「运行 / 任务 / 跟进 / 交代」这类普通词封杀，免得误伤真人聊天。
+_TRIGGER_ENVELOPE = re.compile(
+    r"^\s*(?:"
+    r"[\[【(（]\s*(?:定时任务运行|目标推进|运行时|补充指示|手机任务(?:\s+[^\]】)）]*)?)\s*[\]】)）]"
+    r"|[\[【(（]\s*scheduled[-\s]?(?:task|run)(?:[-\s]?run)?\s*[\]】)）]"
+    r"|这次是(?:按计划运行|上次失败后接着做|上次中断后接着做|用户批准后接着做|上次失败后的重试)[。.]"
+    r"|这次是(?:用户刚在界面上点了立即运行|前几次运行都没成功)"
+    r"|this\s+is\s+(?:a\s+)?scheduled\s+(?:run|task)\b"
+    r")",
+    re.I,
+)
 # 结构化信号②：工具调用壳（键名本身就是证据，不需要看语义）
 _TOOL_SHELL = re.compile(
     r"\"type\"\s*:\s*\"tool|tool_use_id|tool_result\b|<\/?function_calls\b|<\/?invoke\s+name=",
@@ -277,8 +291,10 @@ def is_instruction_like(text: str) -> bool:
 
     判据分四类。前两类是**结构化信号**（信封与键名，命中即机器，不看语义也能判）：
       1) 信封标签开头 / 包裹：`[子任务]`、`[系统]`、`[任务]`、`[subagent]`、`<system-reminder>`、`<task>`、
-         `System:`、`role: system`。人不会给自己的话贴「派单 / 系统」这类标签；这几种标签在真实语料里
-         只出现在宿主注入与子任务派单上。（`[图片]` / `[链接]` 这类人也打的不在其中。）
+         `System:`、`role: system`，以及 Familiar 自己的定时任务 / 目标推进 / 运行时触发信封
+         （`[定时任务运行] 这次是按计划运行。`、`[目标推进]`、`[Scheduled task]` 等）。人不会给自己的话贴
+         「派单 / 系统 / 定时任务运行」这类标签；这几种标签在真实语料里只出现在宿主注入与后台任务单上。
+         （`[图片]` / `[链接]` 这类人也打的不在其中；单说「按计划运行 / 跟进」的普通聊天也不在其中。）
       2) 工具调用壳：`"type": "tool_use"`、`tool_use_id`、`tool_result`、`<function_calls>`、`<invoke name=`。
          工具回执与调用参数是程序写的，键名本身就是证据。
     后两类是**文本兜底**（结构化信号缺席时才用得上）：
@@ -291,7 +307,7 @@ def is_instruction_like(text: str) -> bool:
     body = " ".join(str(text or "").split())
     if not body:
         return False
-    if _SHELL_TAG.match(body) or _TOOL_SHELL.search(body):
+    if _SHELL_TAG.match(body) or _TRIGGER_ENVELOPE.match(body) or _TOOL_SHELL.search(body):
         return True
     if _MD_HEADING.match(body):
         return True
