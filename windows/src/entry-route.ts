@@ -24,7 +24,7 @@
 //     也可能连不上，但那都是开发者明确要的地址 —— 不许被改成分流页、也不许被换成「本机核已退休」的出口。
 import { FIRST_OPEN_URL, entryUrl, isFirstOpen, isRelayUrl, pageEntryUrl, startUrl, type StartOptions } from './entry'
 import { sameOrigin } from './navigation'
-import { SOLO_URL } from './local-core'
+import { isLocalCoreUrl as isLocal } from './local-core'
 
 export type RouteKind = 'dev' | 'first-open' | 'local' | 'relay' | 'remote'
 export type RouteReason =
@@ -43,7 +43,6 @@ export interface Route { kind: RouteKind; url: string; reason: RouteReason }
 /** 启动时要的事实：入口 / 会话 / 出厂入口 / 开发覆盖 / 本机核在不在 */
 export interface RouteFacts extends StartOptions { installed: boolean }
 
-const isLocal = (url: string | null): boolean => !!url && sameOrigin(url, SOLO_URL)
 
 /** 本机核退休了但入口还指着它：这条是唯一出口，两个事件共用（启动、加载失败） */
 export function retiredRoute(facts: { sessionBase?: unknown }): Route {

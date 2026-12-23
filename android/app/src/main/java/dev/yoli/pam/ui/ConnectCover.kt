@@ -106,13 +106,13 @@ fun ConnectGate(content: @Composable () -> Unit) {
                     // Core 明确拒绝了这台设备存着的登录：不是网络问题，不按「连不上」显示；说明原因，给「重新登录」+ 扫码加入
                     PageState(PageKind.Info, tr(R.string.ci_rejected_title), rejectedReason(issue), tr(R.string.ci_relogin),
                         { restart(); g.relogin() }, actionKind = PillKind.Primary) { JoinEntry(onActed = restart) }
-                } else PageState(kind, onAction = if (kind == PageKind.Unreachable) ({ restart(); g.client.reconnectNow(user = true) }) else null,
+                } else PageState(kind, onAction = if (kind == PageKind.Unreachable || kind == PageKind.Offline) ({ restart(); g.client.reconnectNow(user = true) }) else null,
                     extra = when {
-                        kind == PageKind.Offline -> null
-                        // 连不上：列出试过的线路和各自的原因，给「换一个入口 / 重新登录」，不只是干等重试；
+                        // 连不上 / 系统报离线：列出试过的线路和各自的原因，给「换一个入口 / 重新登录」，不只是干等重试；
+                        // 离线也保留同一套操作（系统离线回调可能误报，切 VPN / 局域网时别把入口全锁死）。
                         // 同时**永远保留「扫码加入」**（BUG-20）：这台手机被对方移除、换了电脑、或本来就只能用一次加入链接进场时，
                         // 扫码是唯一还进得去的路，连不上页却只给「重试」会让人彻底卡死在这一屏
-                        kind == PageKind.Unreachable -> ({
+                        kind == PageKind.Unreachable || kind == PageKind.Offline -> ({
                             ConnIssueTried(tried, skipped = skipped)
                             ConnIssueActions(onActed = restart) // 「换一个入口」「重新登录」在这里
                             JoinEntry(onActed = restart)

@@ -413,4 +413,15 @@ if (cd "$ROOT" && grep -rn "PropertyListSerialization.data" macos/Sources/PamMac
   fail "壳里只看 plist，不渲染 plist（写 plist 的真源在 installer）"
 fi
 ok "E 写 plist 的真源只有两处（install_core.py / launchd_agent.sh），壳只读不写"
+
+# ── G：壳侧自愈接线（LocalCore.swift）：mac-solo 也算曾绑定本机核；install-core 有明确超时与日志；renewIfStale 不再因缺 plist 静默跳过 ──
+LC="Sources/PamMac/LocalCore.swift"
+grep -q 'OwnMachineEntry.load()?.hostId == OwnMachineEntry.soloHostID' "$LC" || fail "W6 / renewIfStale 没把 mac-solo 接管当成本机核绑定"
+grep -q 'static let installerTimeout: TimeInterval = 90' "$LC" && grep -q 'kill(pid, SIGKILL)' "$LC" \
+  && grep -q 'install-core 超过 %d 秒没有结束' "$LC" && grep -q 'install-core 结束 status=%d 耗时=%.1fs' "$LC" \
+  || fail "install-core 自愈子进程缺明确超时 / 日志"
+grep -q 'if !installed, boundLocal, fm.fileExists(atPath: dataURL.path)' "$LC" \
+  && grep -q 'await renewIfStale(fromEnsureRunning: true)' "$LC" \
+  || fail "renewIfStale 没在 boundLocal + 数据目录在但 plist 缺失时先自愈 / 没和 ensureRunning 串行"
+ok "G LocalCore：mac-solo 绑定自愈 + install-core 90s 超时与日志 + renewIfStale 缺失 plist 先自愈"
 echo "PASS test_launch_agent_heal.sh"

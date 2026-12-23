@@ -155,6 +155,8 @@ export const PLANT_COOKIE_TIMEOUT_MS = 3_000
 
 /** 加入链接 / 凭据登录拿到 device_secret 之后，静默调一次 POST /v1/auth/device 把 HttpOnly cookie（pam_device）种下：
  *  H5 清光 localStorage / IndexedDB 后靠它无感自愈（docs/design/device-secret.md）。失败不影响这次登录。
+ *  display_name 与登录 / 加入握手同源（原生壳用 __PAM_NATIVE__.display_name，浏览器按 UA 兜底），
+ *  以前这里漏传导致 Core 用 node_id 把配对时记下的设备名冲掉（E2E-Sunny）。
  *  timeoutMs 只给单测压时间用；调用方一律用默认值。 */
 export async function plantDeviceCookie(base: string, secret: string | undefined, timeoutMs = PLANT_COOKIE_TIMEOUT_MS): Promise<void> {
   if (!secret) return
@@ -164,7 +166,7 @@ export async function plantDeviceCookie(base: string, secret: string | undefined
   try {
     await fetch(base.replace(/\/$/, '') + '/v1/auth/device', {
       method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'same-origin', signal: ac.signal,
-      body: JSON.stringify({ secret, node_id: nodeId(), platform: platform(), device_family: deviceFamily() }),
+      body: JSON.stringify({ secret, node_id: nodeId(), platform: platform(), display_name: displayName(), device_family: deviceFamily() }),
     })
   } catch { /* 种不上 / 超时（AbortError）就照常靠 localStorage 那张凭据 */ } finally { clearTimeout(to) }
 }
@@ -409,6 +411,7 @@ export class CoreClient {
   info: ConnInfo = { state: 'idle' }
   /** 这次连上的是哪条入口（hello_ok 时记下）；断了清空 */
   private via?: string
+  get connectedUrl() { return this.via }
   private live = new Liveness(() => { this.pingAt = Date.now(); this.send({ type: 'ping' }) }, () => this.dropDead())
   /** 最近一次心跳发出的时刻：回音的往返时间记进入口质量 */
   private pingAt = 0

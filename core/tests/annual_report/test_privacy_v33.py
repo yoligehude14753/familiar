@@ -344,3 +344,44 @@ def test_legacy_call_shapes_still_work():
         assert privacy.audit(payload)["leaks"] == []
     # census.py 的老姿势：privacy.project_name(cwd, masked_projects)
     assert privacy.project_name("_pm_deliverable_assets", 0) == "Pm Deliverable Assets"
+
+
+def test_ai_service_account_does_not_match_ordinary_ai_text(monkeypatch):
+    monkeypatch.setattr(privacy, "home_user", lambda: "ai")
+    text = "常对 AI 说的话，帮我看看 ai 模型"
+    assert privacy.mask_user(text) == text
+    assert privacy.audit({"prompt_pool": [text], "html": text})["leaks"] == []
+    assert privacy.mask_user("/Users/ai/work") == "/Users/我/work"
+    assert any(hit["kind"] == "user" for hit in privacy.audit({"text": "/Users/ai/work"})["leaks"])
+
+
+def test_ai_service_account_still_masks_home_and_user_paths(monkeypatch):
+    """ai 服务账号：真正的家目录 / 登录名路径仍然脱敏并被审计检出。"""
+    monkeypatch.setattr(privacy, "home_user", lambda: "ai")
+    for raw, masked in (
+        ("/home/ai/secret", "/home/我/secret"),
+        ("/Users/ai/work", "/Users/我/work"),
+        (r"C:\Users\ai\x", r"C:\Users\我\x"),
+    ):
+        assert privacy.mask_user(raw) == masked
+        assert any(hit["kind"] == "user" for hit in privacy.audit({"text": raw})["leaks"])
+
+
+@pytest.mark.parametrize("snippet", [
+    "[/droid|factory[ _-]?ai/i, 'droid']",
+    r"const isAgentStat = label => /^(?:AI\s*)?Agents?$/i.test(label)",
+])
+def test_ai_service_account_ignores_js_regex_tokens_in_html(monkeypatch, snippet):
+    """HTML/JS 正则里的 `ai/i`、`AI\\s` 不是账号泄漏：审计结果必须为空。"""
+    monkeypatch.setattr(privacy, "home_user", lambda: "ai")
+    html = f"<script>{snippet}</script>"
+    assert privacy.audit({"html": html})["leaks"] == []
+    assert privacy.audit({"census": {"x": 1}, "html": html})["leaks"] == []
+
+
+def test_audit_does_not_double_count_top_level_html(monkeypatch):
+    """兜底把整份 dict 当展示态扫时跳过顶层 html，同一处泄漏只记 html 轨道一条。"""
+    monkeypatch.setattr(privacy, "home_user", lambda: "ai")
+    leaks = privacy.audit({"census": {"x": 1}, "html": "<div>user=ai</div>"})["leaks"]
+    assert len(leaks) == 1
+    assert leaks[0]["track"] == "html" and leaks[0]["kind"] == "user"

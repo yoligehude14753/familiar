@@ -3,10 +3,12 @@
 // → hello_ok.auth 里拿令牌 → 存成会话（base = 中继地址，core_pub 当 pin，名册里中继排第一、出厂入口排最后）→ 清掉内存里的 claim。
 // 之后 CoreClient 照常用 access_token 连（client.ts openSocket 按 session.core_pub 钉公钥）。
 
+import { useEffect, useState } from 'react'
+import type { CoreClient, ConnInfo } from './client'
 import { sha256 } from '@noble/hashes/sha2.js'
 import { nodeId, saveSession, saveCustomEntry, type CustomEntry, type StoredSession } from './bridge'
 import { BUILT_RELAY_URL, relayJoinToken, relayUrl, siteUrl } from './endpoints'
-import { EDGE_CORE_URL, PUBLIC_CORE_URL, deviceFamily, displayName, platform } from './client'
+import { EDGE_CORE_URL, PUBLIC_CORE_URL, urlKind, deviceFamily, displayName, platform } from './client'
 import { helloTimeoutFor } from './net'
 import { installFailure } from './installFail'
 import { t } from './i18n'
@@ -332,14 +334,30 @@ export async function readiness(p: ReadinessProbe): Promise<Readiness> {
 
 // ---- 运行主机（Agent Computer）：这台电脑自己当主机，还是连着一台外部主机（设备页状态卡、本页区 1 共用这一份判断）----
 /** online 连接已握上；offline 那台电脑自己不在（合盖 / 关机）；neterr 这台设备自己的网络断了，问不到它 */
-export type Runner = { k: 'here' } | { k: 'external'; url: string; state: 'online' | 'offline' | 'neterr' }
-/** 存了自选入口（外部主机）才是 external；没存就是这台电脑在跑 Familiar。
- *  没握上时再分两种：本机断网（navigator.onLine 为 false）说「网络错误」，否则说「这台电脑当前离线（合盖或关机时暂停）」——
- *  合盖 / 关机是常开主机最常见的离线原因，一句笼统的「网络错误」会让人去查自己的 Wi-Fi（D11）。 */
-export function runnerOf(entry: CustomEntry | null, conn: { state: string }, online = true): Runner {
-  if (!entry) return { k: 'here' }
-  if (conn.state === 'connected' || conn.state === 'local') return { k: 'external', url: entry.url, state: 'online' }
-  return { k: 'external', url: entry.url, state: online ? 'offline' : 'neterr' }
+export type Runner = { k: 'here' } | { k: 'external'; url: string; name?: string; state: 'online' | 'offline' | 'neterr' }
+/** 自选入口可能为空，回环地址也可能是隧道。只有壳明确登记的本机核才称「这台电脑」。 */
+export function runnerOf(entry: CustomEntry | null, conn: { state: string }, online = true, host?: { url: string; name?: string; solo?: boolean }): Runner {
+  const url = host?.url || entry?.url || ''
+  if (!entry && host?.solo && urlKind(url) === 'local') return { k: 'here' }
+  const up = conn.state === 'connected' || conn.state === 'local'
+  return { k: 'external', url, ...(host?.name ? { name: host.name } : {}), state: up ? 'online' : online ? 'offline' : 'neterr' }
+}
+
+/** 只读 RPC 返回运行 Core 的系统主机名。切换主机时不能沿用上一台的响应。 */
+export function useRunner(c: CoreClient, conn: ConnInfo, entry: CustomEntry | null): Runner {
+  const url = c.connectedUrl || entry?.url || c.session?.base || ''
+  const id = c.session?.host_id || url
+  const [machine, setMachine] = useState<{ id: string; name: string }>()
+  useEffect(() => {
+    if (conn.state !== 'connected' && conn.state !== 'local') return
+    let live = true
+    void c.request<{ name: string }>('machine.uninstall_info', {}).then(({ name }) => {
+      if (live) setMachine({ id, name: name.trim() })
+    }).catch(() => {}) // 旧核没有此只读接口时显示入口域名
+    return () => { live = false }
+  }, [c, conn.state, id])
+  const solo = c.session?.roster?.some((r) => r.core_id === 'mac-solo' && r.kind === 'local' && r.url === url)
+  return runnerOf(entry, conn, navigator.onLine !== false, { url, solo, name: machine?.id === id ? machine.name : undefined })
 }
 /** 外部主机在状态卡上怎么称呼：<relay>/h/<host_id> 只说域名，别的入口说 host:port（不露路径和令牌） */
 export function runnerHost(url: string): string {
@@ -347,13 +365,17 @@ export function runnerHost(url: string): string {
   try { u = new URL(url) } catch { return url }
   return u.port ? `${u.hostname}:${u.port}` : u.hostname
 }
-export const runnerTitle = (r: Runner): string => (r.k === 'here' ? t('这台电脑') : t('外部 Agent Computer'))
+export function runnerTitle(r: Runner): string {
+  if (r.k === 'here') return t('这台电脑')
+  // 无法从回环地址区分本机和隧道，直接列出机器名与在线状态。
+  return !r.url || urlKind(r.url) === 'local' ? t('当前运行主机') : t('外部 Agent Computer')
+}
 export function runnerSub(r: Runner): string {
   if (r.k === 'here') return t('合盖或关机时手机暂停')
-  const host = runnerHost(r.url)
+  const host = r.name || runnerHost(r.url) || t('Agent Computer')
   if (r.state === 'online') return t('{0} · 在线', host)
   if (r.state === 'neterr') return t('{0} · 网络错误', host)
-  return t('{0} · 这台电脑当前离线（合盖或关机时暂停）', host)
+  return t('{0} · 当前离线（合盖或关机时暂停）', host)
 }
 
 // ---- 后台自动搬数据（契约 3：空白新库免口令导入）----

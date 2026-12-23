@@ -538,15 +538,20 @@ fun DeviceRemovedScreen() {
 }
 
 /** 连到的 Familiar 不是这台设备加入的那台（ConnState.WrongCore）：整屏问一次，固定控件文本、没有说明文案（docs/design/one-core-per-user.md）。
- *  「继续用原来的 Familiar」回原来那台；「换到这个 Familiar」绑到刚连到的这台（中继地址换不了，不给这个按钮） */
+ *  「继续用原来的 Familiar」回原来那台；「换到这个 Familiar」绑到刚连到的这台（中继地址换不了 HTTP 登录，给「重新加入（回首启）」）；
+ *  所有情况都保留「扫码或粘贴加入链接」的脱困路（同 web WrongCore 的 D7），中继上不会只剩「继续用原来的」死循环。 */
 @Composable
 fun WrongCoreScreen(base: String?) {
     val g = LocalGraph.current
+    val canSwitch = !base.isNullOrBlank() && !dev.yoli.pam.net.AuthApi.isRelay(base)
     PageState(PageKind.Info, tr(R.string.wrong_core_title), null, tr(R.string.wrong_core_keep), { g.keepBound() },
         Modifier.background(Muse.bg), actionKind = PillKind.Primary) {
-        if (!base.isNullOrBlank() && !dev.yoli.pam.net.AuthApi.isRelay(base)) {
+        if (canSwitch) {
             Pill(tr(R.string.wrong_core_switch), { g.switchHere(base) }, Modifier.padding(top = 8.dp), kind = PillKind.Ghost)
+        } else {
+            Pill(tr(R.string.wrong_core_rejoin), { g.useOwnFamiliar() }, Modifier.padding(top = 8.dp), kind = PillKind.Ghost)
         }
+        JoinEntry(kind = PillKind.Ghost)
     }
 }
 

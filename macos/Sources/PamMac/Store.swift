@@ -330,6 +330,17 @@ enum Keychain {
         queue.async { _ = SecretSession.clearSession(bundleID: bundleID) }
     }
 
+    /// 同步清掉凭据文件里的 refresh_token + device_secret（重置本机设置）：立刻落盘，避免紧接着的首启判定或立刻退出又读到旧凭据。
+    static func clearSessionNow() {
+        queue.sync { _ = SecretSession.clearSession(bundleID: bundleID) }
+    }
+
+    /// 启动期清理无凭据残骸：只清已有文件里的 refresh_token / device_secret，不新建文件、不把旧迁移标记钉成已迁移
+    /// （旧钥匙串这次读不出明确答复时留给下次 P5 补迁，绝不封死老用户登录）。
+    static func clearDanglingCredentialRemnants() {
+        queue.sync { _ = SecretSession.clearDangling(bundleID: bundleID) }
+    }
+
     /// 首启判断用：文件里存过刷新令牌没有（没有文件时在调用线程做那一次迁移；迁移撞上授权框也只可能一次）
     static func hasToken(bundleID: String) -> Bool { SecretSession.hasToken(bundleID: bundleID) }
 

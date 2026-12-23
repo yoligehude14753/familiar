@@ -58,6 +58,7 @@ enum HelloAuth { case refresh(String), secret(String) }
     /// 契约 2：HTTP 刷新整轮都只是连不上时，选路循环改用 Noise WS 的 hello 换令牌
     var httpRefreshUnreachable = false
     var refreshTask: Task<Void, Never>?
+    var refreshInFlight = false
     var refreshToken: String? = "saved-test-token"
     var loginBase: String?
     var loginCalls = 0

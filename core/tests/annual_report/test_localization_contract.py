@@ -111,6 +111,7 @@ def _visible_snapshot(html: str) -> dict:
                 page.keyboard.press("ArrowRight")
         result = {
             "screens": screens,
+            "reangle": page.locator("[data-reangle]").get_attribute("aria-label"),
             "buttons": [" ".join(item.split()) for item in page.locator("#actions button:visible").all_inner_texts()],
             "mini": page.locator("#mini-stats text").all_text_contents(),
             "selectors": page.locator("#actions select, #actions [data-lang], #actions [data-language]").count(),
@@ -178,7 +179,7 @@ def test_rendered_visible_copy_is_natural_chinese_and_regular_english():
     assert "7 个项目" in p4
     assert "个对话" in p4 and "对话" in p4
     assert "保存竖屏海报" not in " ".join(zh["buttons"])
-    assert "换个视角" in " ".join(zh["buttons"])
+    assert zh["reangle"] == "换个视角" and "换个视角" not in " ".join(zh["buttons"])
     assert "Token" in zh["mini"] and "对话" in zh["mini"] and "活跃天数" in zh["mini"]
     assert "Session" not in " ".join(zh["mini"])
     # 真实项目名、工具品牌名与技术标识原样显示；用户原话在 P4 原话气泡里逐字出现。
@@ -197,7 +198,7 @@ def test_rendered_visible_copy_is_natural_chinese_and_regular_english():
     assert "Claude Code" in e2
     assert "Sessions" in e4 and "7 projects" in e4
     assert "Save 9:16 poster" not in " ".join(en["buttons"])
-    assert "another angle" in " ".join(en["buttons"])
+    assert en["reangle"] == "another angle" and "another angle" not in " ".join(en["buttons"])
     assert "Token" in en["mini"] and "Sessions" in en["mini"] and "Active days" in en["mini"]
     assert "Claude Opus 4.5" in e5
     assert "薪酬复核" in e4 and "先读 CLAUDE.md 再动代码" in e4

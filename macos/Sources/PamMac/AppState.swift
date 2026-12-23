@@ -126,15 +126,11 @@ final class AppState: ObservableObject {
     /// RootView 据此显示 FirstRunView 代替 CoreWebView。设为 false 后不可逆。
     /// 已在用的 Mac 从设置里「帮我装到服务器」：整页显示原生安装流程（OwnMachineSetupHost），点「开始使用」或「返回」后回到 WebView
     @Published var ownMachineSetup = false
-    @Published var firstRun: Bool = OwnMachineEntry.isFirstRun(
-        hasSession: false,
-        hasRefreshToken: FirstRun.hasSavedToken(),
-        hasRoster: UserDefaults.standard.data(forKey: "roster") != nil,
-        adopted: OwnMachineEntry.load(),
-        bootstrap: Store.bootstrap  // 公开包（PamBootstrap 为空）才进分流页；内部包照旧连出厂入口
-    )
+    @Published var firstRun: Bool = false
 
     private var refreshToken: String? = nil
+    /// HTTP / Noise 刷新令牌正在进行：WebView 在没有会话时据此给一轮有限连接遮罩，而不是直接判定被清空
+    private var refreshInFlight = false
     /// 原生最近一次 apply（拿到新令牌）的时刻（ms）：web 页回传的会话比它旧就是过期副本（adoptWebSession）
     private var appliedAtMs: Int = 0
     private var ownerID = ""
@@ -182,6 +178,44 @@ final class AppState: ObservableObject {
     }
     private var local: RosterEntry {
         Store.roster.first(where: \.isLocal) ?? RosterEntry(core_id: RosterEntry.localID, url: Store.localURL, priority: 99)
+    }
+
+    /// 启动期先做一次状态判定：老用户（有刷新令牌，或本机核接管且数据目录 / plist 还在）保持正常启动；
+    /// 公开包下只剩悬挂的旧 roster / 无凭据 mac-solo 接管记录、且本机核已被清掉时，静默清掉残骸并直接进首次分流页
+    /// （开窗即显示包内 FirstOpen，不会再出现没有会话、没有本机核却挂连接遮罩的黄小鸡）。
+    init() {
+        let bootstrap = Store.bootstrap
+        let adopted = OwnMachineEntry.load()
+        let hasToken = FirstRun.hasSavedToken()
+        let hasRoster = UserDefaults.standard.data(forKey: "roster") != nil
+        let localPresent = Self.localCorePresentOnDisk()
+        let cleanFirstRun = OwnMachineEntry.isFirstRun(hasSession: false, hasRefreshToken: hasToken, hasRoster: hasRoster,
+                                                       adopted: adopted, bootstrap: bootstrap, localCorePresent: localPresent)
+        if OwnMachineEntry.shouldCleanDanglingStartup(hasSession: false, hasRefreshToken: hasToken, hasRoster: hasRoster,
+                                                       adopted: adopted, bootstrap: bootstrap, localCorePresent: localPresent) {
+            NSLog("启动判定：清理悬挂的旧名册 / mac-solo 接管与无凭据残骸，进入首次分流页")
+        }
+        if cleanFirstRun, bootstrap.isEmpty {
+            // 干净首次态：连 bound_host / bound_local 这类没有对应名册的残骸也一并清掉，开窗直接显示包内首启
+            OwnMachineEntry.clear()
+            Store.forgetCore()
+            Keychain.clearDanglingCredentialRemnants()
+        }
+        firstRun = cleanFirstRun
+    }
+
+    /// 这台 Mac 上的本机核数据目录 / plist 是否还在（启动判定与 WebView 不把旧本机核用户误判成被清掉）
+    nonisolated static func localCorePresentOnDisk() -> Bool {
+        let fm = FileManager.default
+        return fm.fileExists(atPath: SoloCore.dataURL.path) || fm.fileExists(atPath: SoloCore.plistURL.path)
+    }
+
+    /// 纯中继入口：走中继且没有可打的公网直连 HTTP（登录 / 刷新打不到 Core，只能靠 Noise hello 换令牌）
+    nonisolated static func isPureRelayEntry(_ e: RosterEntry) -> Bool {
+        let relay = RosterEntry.isRelay(e.url) || e.kind == "relay" || RosterEntry.kindOf(e.url) == "relay"
+        guard relay else { return false }
+        let bases = RosterEntry.httpBases(e.url)
+        return bases.allSatisfy { RosterEntry.isRelay($0) || RosterEntry.kindOf($0) == "relay" }
     }
 
     // MARK: 自动登录
@@ -397,6 +431,8 @@ final class AppState: ObservableObject {
     @discardableResult
     func refresh() async -> Bool {
         if removed { return false }
+        refreshInFlight = true
+        defer { refreshInFlight = false }
         var rt = refreshToken
         if rt == nil { rt = await Keychain.get() }  // 后台队列读凭据文件，不卡主线程
         guard let rt else { return await autoLogin() }
@@ -593,6 +629,16 @@ final class AppState: ObservableObject {
     /// 分流页「我已经有 Familiar 入口」：地址存成自选入口（同 设置 › 用我自己的机器），结束首次页，交给正常的登录 / 连接流程
     /// （局域网免登录；公网入口一律不免登录，兜底页转「需要重新加入」贴一条加入链接）。不先等检查：同时探一次入口，探不通就自己回到填地址页，不让人干等 15 s
     func connectEntry(_ e: Store.CustomEntry) {
+        // 中继入口（host_id != nil）不托管 HTTP、也不做免登录：无会话且没有可用的刷新令牌 + Noise 公钥时，
+        // 直接 completeFirstRun() 会把人推进连接遮罩死锁；留在首屏给出明确错误，改走加入链接 / 本机安装。
+        if FirstOpen.relayEntryNeedsSession(hostId: e.host_id,
+                                            hasSession: webSession() != nil || accessToken != nil,
+                                            hasRefreshToken: hasRefreshCredential,
+                                            hasCorePub: !(e.core_pub ?? "").isEmpty || !Store.corePub.isEmpty || !corePub.isEmpty) {
+            firstOpenNotice = FirstOpenNotice(text: e.url, message: L("这个中继地址需要加入链接，或这台 Mac 上已登录的会话才能连接。请粘贴加入链接，或在这台电脑上安装 Familiar。"))
+            NSLog("拒绝无会话的中继入口：%@", e.url)
+            return
+        }
         Store.customEntry = e
         Store.firstOpenPending = true
         firstOpenNotice = nil
@@ -681,9 +727,11 @@ final class AppState: ObservableObject {
         client?.close(); client = nil
         accessToken = nil; refreshToken = nil; activeURL = nil; loginBase = nil; warm = nil
         conn = .offline
-        removed = false; loginIssue = nil; entryInvite = false; reverify = false
-        Keychain.set(nil)
-        Store.forgetCore()  // 只清入口 / 名册 / 绑定，不换 node_id：重连同一台 Familiar 仍是原来那台设备
+        removed = false; wrongCore = false; loginIssue = nil; entryInvite = false; reverify = false
+        corePub = ""
+        OwnMachineEntry.clear()
+        Keychain.clearSessionNow()  // SecretsFile 里的 refresh_token + device_secret 一起彻底清掉（不只是 Keychain.set(nil)）
+        Store.forgetCore()  // 清入口 / 名册（roster）/ 绑定（bound_host / bound_local），不换 node_id：重连同一台 Familiar 仍是原来那台设备
         firstOpenNotice = nil
         firstRun = true
     }
@@ -800,9 +848,67 @@ final class AppState: ObservableObject {
     func connectEntryFromWeb(_ base: String) -> String? {
         let text = base.trimmingCharacters(in: .whitespacesAndNewlines)
         let lower = text.lowercased()
+        firstOpenNotice = nil
         guard lower.hasPrefix("https://") || lower.hasPrefix("http://"), let e = FirstOpen.parseEntry(text) else { return nil }
+        if FirstOpen.relayEntryNeedsSession(hostId: e.hostId,
+                                            hasSession: webSession() != nil || accessToken != nil,
+                                            hasRefreshToken: hasRefreshCredential,
+                                            hasCorePub: !(e.corePub ?? "").isEmpty || !Store.corePub.isEmpty || !corePub.isEmpty) {
+            firstOpenNotice = FirstOpenNotice(text: e.url, message: L("这个中继地址需要加入链接，或这台 Mac 上已登录的会话才能连接。请粘贴加入链接，或在这台电脑上安装 Familiar。"))
+            NSLog("firstopen.entry 拒绝无会话的中继入口：%@", e.url)
+            return nil
+        }
         connectEntry(Store.CustomEntry(url: e.url, host_id: e.hostId, core_pub: e.corePub, saved_at: Date().timeIntervalSince1970 * 1000))
         return e.url.hasSuffix("/") ? e.url : e.url + "/"
+    }
+
+    // MARK: 没有会话时的有限连接 / 回包内首屏
+
+    /// 本机核正在拉起 / 安装 / 重试中（AppState 的有限启动动作）
+    var localCoreStarting: Bool {
+        if localStartTask != nil { return true }
+        switch SoloReadinessState.shared.phase {
+        case .installing, .retrying: return true
+        default: return false
+        }
+    }
+
+    /// 本机核此刻可能可用：正在启动 / 已就绪 / 数据目录或 plist 还在
+    var localCorePresent: Bool {
+        localCoreStarting || SoloReadinessState.shared.isReady || Self.localCorePresentOnDisk()
+    }
+
+    /// 手上还有可用的刷新令牌（内存或凭据文件）
+    var hasRefreshCredential: Bool { refreshToken != nil || FirstRun.hasSavedToken() }
+
+    /// 没有会话时 WebView 该等一轮有限连接（本机核在起 / 刷新令牌在跑 / 还有刷新令牌或本机核），而不是空转重试
+    var hasFiniteConnectionInFlight: Bool {
+        localCoreStarting || refreshInFlight || hasRefreshCredential || localCorePresent
+    }
+
+    /// 没有会话、没有刷新令牌、本机核也不在（被清掉了）：切回包内首屏（有绑定 → 需要重新加入；否则 → 首次分流），
+    /// 立即渲染包内 FirstOpen，不空转连接遮罩（黄小鸡）
+    @MainActor
+    func fallbackToBundledFirstOpenForMissingSession() -> Bool {
+        guard webSession() == nil, !showsFirstOpen else { return showsFirstOpen }
+        loopTask?.cancel(); loopTask = nil
+        backoff?.cancel(); refreshTask?.cancel()
+        client?.close(); client = nil
+        accessToken = nil; refreshToken = nil; activeURL = nil; loginBase = nil; warm = nil
+        conn = .offline
+        removed = false; loginIssue = nil; entryInvite = false
+        if Store.boundHost.isEmpty {
+            // 未配置 / 已被清空的干净态：静默清掉悬挂的接管记录与无凭据残骸，直接进首次分流
+            OwnMachineEntry.clear()
+            Store.forgetCore()
+            Keychain.clearDanglingCredentialRemnants()
+            reverify = false
+            firstOpenNotice = nil
+            firstRun = true
+        } else {
+            reverify = true
+        }
+        return true
     }
 
     private func startConnection() {
@@ -810,9 +916,13 @@ final class AppState: ObservableObject {
         // 本机核常驻待命；App 退出不停止（launchd 管）。装过才管它（换掉更新前的旧代码 / 没在跑就拉起来 / 等就绪），没装不替用户装；
         // 接管了自己的机器（adopted）或设备绑在别处时都不起：一台设备只连一台 Core（docs/design/one-core-per-user.md A6/P4）。
         // 唯一实现是 SoloCore（18820）；旧 HA 本地核的 18810 回落已经彻底废弃
-        if localStartTask == nil, !Store.publicOnly,
-           OwnMachineEntry.allowsLocalCore(adopted: OwnMachineEntry.load()),
-           Binding.allowsStartingLocal(bound: Store.boundHost, boundViaLoopback: Store.boundLocal, hasOtherEntries: !cloud.isEmpty) {
+        let adopted = OwnMachineEntry.load()
+        let soloAdopted = adopted?.hostId.trimmingCharacters(in: .whitespacesAndNewlines) == OwnMachineEntry.soloHostID
+        // 明确绑过本机核（boundLocal）或接管的是本机核 mac-solo 时确定性拉起它；其余仍按原规则（自有远端机器 / 配了别的入口不抢）
+        let wantsLocal = soloAdopted || Store.boundLocal ||
+            (OwnMachineEntry.allowsLocalCore(adopted: adopted) &&
+             Binding.allowsStartingLocal(bound: Store.boundHost, boundViaLoopback: Store.boundLocal, hasOtherEntries: !cloud.isEmpty))
+        if localStartTask == nil, !Store.publicOnly, wantsLocal {
             localStartTask = Task {
                 if await SoloCore.ensureRunning() { return }
                 NSLog("本机核未就绪：\(SoloCore.logURL.path)")  // 原因（端口被占 / 刚起就退 / 没就绪）在日志尾巴里
@@ -913,6 +1023,12 @@ final class AppState: ObservableObject {
             if await refresh(), activeURL == nil, let w = warm { activeURL = w.entry.url }
         }
         while !Task.isCancelled {
+            if reverify {
+                // 需要重新加入（令牌被拒 / 被清）：停在包内首屏，不用废令牌无限重连；加入成功（apply）或换入口会清掉 reverify
+                conn = .offline
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                continue
+            }
             if removed {
                 // 被移除：停在离线，不打 Core；web 层整屏「已移除」，点「重新连接」后 adoptWebSession 清掉标记
                 conn = .offline
@@ -976,6 +1092,25 @@ final class AppState: ObservableObject {
                 let secretFallback = auth.needsRefresh ? await Keychain.deviceSecret() : nil  // 4401 回退用（契约 2）
                 let (why, used) = await connectOnce(target, hello: auth, secretFallback: secretFallback, alt: altEntry)  // used = 连上的那条入口（没连上 = 最后失败的那条）
                 NSLog("核心 \(used.core_id) 断开：\(why.text)")
+                // 纯中继没有 HTTP 刷新可打：Noise hello 被拒（unauthorized / 401 / 4401）就是令牌问题的直接结论。
+                // 与 HTTP 401 同一口径：访问令牌被拒先丢掉它，下一轮用刷新令牌 / 设备凭据在 Noise 里换新会话；
+                // 换令牌本身也被拒就清掉失效令牌、置 reverify = true，直接进包内「需要重新加入」页，不再无限重连。
+                if why.isUnauthorizedHello, Self.isPureRelayEntry(used) {
+                    var canRelayRefresh = hasRefreshCredential
+                    if !canRelayRefresh, await Keychain.deviceSecret() != nil { canRelayRefresh = true }
+                    if accessToken != nil, canRelayRefresh {
+                        NSLog("中继 hello 被拒（%@）：丢掉被拒的访问令牌，改用刷新令牌重试", why.text)
+                        accessToken = nil
+                    } else {
+                        NSLog("中继 hello 被拒（%@）：失效令牌已清掉，转「需要重新加入」", why.text)
+                        dropDeadToken()
+                        Keychain.setDeviceSecret(nil)
+                    }
+                    failures = 0
+                    client = nil
+                    conn = .offline
+                    continue
+                }
                 if !used.isLocal, why.isEntryFault, client?.sawBye != true {
                     if readyThisConnect {
                         // 连着时断开：等重连上比过 started_at 再记（Core 重启不算入口坏）
@@ -1071,7 +1206,9 @@ final class AppState: ObservableObject {
             return e
         }
         if Store.publicOnly { return nil }
-        if !OwnMachineEntry.allowsLocalCore(adopted: OwnMachineEntry.load()) { return nil }
+        let adoptedNow = OwnMachineEntry.load()
+        let soloAdopted = adoptedNow?.hostId.trimmingCharacters(in: .whitespacesAndNewlines) == OwnMachineEntry.soloHostID
+        if !OwnMachineEntry.allowsLocalCore(adopted: adoptedNow), !soloAdopted, !Store.boundLocal { return nil }
         let others = !cloud.isEmpty
         if let h = await CoreHTTP.health(local.url, timeout: 1), h.role == "local", h.serving {
             // 本机核当回退：只有设备绑的就是它、或设备根本没配别的入口才行；host_id 对不上（开发时留下的核、另一个 Familiar）不接
@@ -1079,7 +1216,9 @@ final class AppState: ObservableObject {
             onLocal = true
             return local
         }
-        guard failures >= 3, Binding.allowsStartingLocal(bound: Store.boundHost, boundViaLoopback: Store.boundLocal, hasOtherEntries: others) else { return nil }
+        let localAllowed = soloAdopted || Store.boundLocal ||
+            Binding.allowsStartingLocal(bound: Store.boundHost, boundViaLoopback: Store.boundLocal, hasOtherEntries: others)
+        guard failures >= 3, localAllowed else { return nil }
         do {
             // 回退的唯一目标就是本机核（SoloCore / 18820）：装过就拉起来等就绪，没装就什么都不做
             if let localStartTask { await localStartTask.value } else { _ = await SoloCore.ensureRunning() }

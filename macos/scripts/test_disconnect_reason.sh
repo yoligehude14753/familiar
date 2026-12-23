@@ -22,6 +22,12 @@ eq(R.helloRejected(code: "x", message: "换了说法").refreshesRoster, true, "h
 eq(R.failure("hello 被拒：伪造").refreshesRoster, false, "别的失败文案里带这几个字不算")
 eq(R.failure("hello 被拒：伪造").isEntryFault, true, "同上：照常记入口故障")
 for r in [R.removed, .wrongCore, .heartbeatTimeout, .closedByUs] { eq(r.refreshesRoster, false, "不重拉名册：\(r)") }
+// 令牌被拒（unauthorized / 401 / 4401）单独认出来：纯中继下要清令牌转重新加入，不能当入口故障重连
+eq(R.helloRejected(code: "unauthorized", message: "").isUnauthorizedHello, true, "unauthorized 算令牌被拒")
+eq(R.helloRejected(code: "4401", message: "").isUnauthorizedHello, true, "4401 算令牌被拒")
+eq(R.helloRejected(code: " UNAUTHORIZED ", message: "").isUnauthorizedHello, true, "大小写 / 空白容忍")
+eq(R.helloRejected(code: "device_removed", message: "").isUnauthorizedHello, false, "device_removed 不是令牌被拒")
+eq(R.failure("unauthorized").isUnauthorizedHello, false, "普通 failure 不算 hello 被拒")
 
 // 文案只作显示，保持原来日志里的写法
 eq(R.helloRejected(code: "unauthorized", message: "令牌过期").text, "hello 被拒：unauthorized 令牌过期", "hello 被拒文案")

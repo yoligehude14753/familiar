@@ -21,7 +21,8 @@ export type Source = {
 export type SourceDevice = { device_id: string; name: string; platform?: string | null; observations: number; last_at?: number | null; read_enabled: boolean; progress_text?: string | null }
 
 /** 收到就重拉 sources.list 的事件（新读到内容、开关变了、状态变了、整源删除） */
-export const SOURCES_UPDATED = ['ingest.updated']
+export const SOURCES_UPDATED = ['ingest.updated', 'models.updated', 'config.updated']
+export const LIST_PARAMS = { include_agent_ingest: true }
 
 /** 给人看的名字：Core 按实例语言给的 label，没有就显示源 id */
 export const sourceTitle = (s: Pick<Source, 'source' | 'label'>) => s.label?.trim() || s.source

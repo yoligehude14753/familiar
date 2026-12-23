@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from ...agent_ingest.parse import workbuddy_text
+from ...agent_ingest.parse import WORKBUDDY_TYPES, workbuddy_text
 from ..types import Session, Usage, UsageEvidence
 from .common import year_window
 from .jsonl_generic import Ledger, iter_rows, num
@@ -41,6 +41,31 @@ def _usage(raw: dict) -> Usage | None:
                  cache_write=write or 0, output=output or 0, reasoning=min(output or 0, reasoning), evidence=evidence)
 
 
+def billing_event(row: dict, index: int) -> tuple[str, str, Usage | None] | None:
+    """两条采集路径共用事件身份。messageId 和 requestId 可能跨调用复用。"""
+    kind = row.get("type")
+    assistant = kind == "message" and row.get("role") == "assistant"
+    provider = row.get("providerData") if isinstance(row.get("providerData"), dict) else {}
+    message = row.get("message") if isinstance(row.get("message"), dict) else {}
+    candidates = (provider.get("usage"), provider.get("rawUsage"), row.get("usage"),
+                  row.get("rawUsage"), message.get("usage"), row if kind == "model-usage" else None)
+    usage = next((value for raw in candidates if isinstance(raw, dict) and (value := _usage(raw))), None)
+    raw = provider.get("rawUsage")
+    if isinstance(raw, dict):
+        prompt, output, hit, miss, total = (num(raw, field) for field in (
+            "prompt_tokens", "completion_tokens", "prompt_cache_hit_tokens", "prompt_cache_miss_tokens", "total_tokens"))
+        if (None not in (prompt, output, hit, miss, total) and prompt == hit + miss
+                and total == prompt + output and (usage is None or total > usage.total)):
+            usage = _usage(raw)
+    if usage is None and not (assistant or kind in ("model-usage", "function_call")):
+        return None
+    event = row.get("id")
+    key = f"id:{event!r}" if type(event) in (str, int) and event != "" else f"line:{index}"
+    model = next((name.strip() for name in (provider.get("model"), provider.get("requestModelId"), row.get("model"))
+                  if isinstance(name, str) and name.strip()), "")
+    return key, model, usage
+
+
 def parse(source, path: Path, *, year: int, tz=None) -> list[Session]:
     start, end = year_window(year, tz)
     ledger = Ledger.of(source, path, path.stem)
@@ -50,7 +75,7 @@ def parse(source, path: Path, *, year: int, tz=None) -> list[Session]:
         if type(stamp) is not int or not start * 1000 <= stamp < end * 1000:
             continue
         kind = row.get("type")
-        if kind not in ("session-meta", "message", "function_call", "function_call_result", "reasoning", "model-usage"):
+        if kind not in WORKBUDDY_TYPES:
             continue
         if isinstance(row.get("sessionId"), str):
             ledger.note_sid(row["sessionId"])
@@ -66,24 +91,10 @@ def parse(source, path: Path, *, year: int, tz=None) -> list[Session]:
                 ledger.user(ts, text)
                 ledger.saw += 1
         assistant = kind == "message" and row.get("role") == "assistant"
-        provider = row.get("providerData") if isinstance(row.get("providerData"), dict) else {}
-        message = row.get("message") if isinstance(row.get("message"), dict) else {}
-        candidates = (provider.get("usage"), provider.get("rawUsage"), row.get("usage"),
-                      row.get("rawUsage"), message.get("usage"), row if kind == "model-usage" else None)
-        usage = next((value for raw in candidates if isinstance(raw, dict) and (value := _usage(raw))), None)
-        raw = provider.get("rawUsage")
-        if isinstance(raw, dict):
-            prompt, output, hit, miss, total = (num(raw, field) for field in (
-                "prompt_tokens", "completion_tokens", "prompt_cache_hit_tokens", "prompt_cache_miss_tokens", "total_tokens"))
-            if (None not in (prompt, output, hit, miss, total) and prompt == hit + miss
-                    and total == prompt + output and (usage is None or total > usage.total)):
-                usage = _usage(raw)
-        if usage is None and not (assistant or kind in ("model-usage", "function_call")):
+        event = billing_event(row, index)
+        if event is None:
             continue
-        event = row.get("id")
-        key = f"id:{event!r}" if type(event) in (str, int) and event != "" else f"line:{index}"
-        model = next((name.strip() for name in (provider.get("model"), provider.get("requestModelId"), row.get("model"))
-                      if isinstance(name, str) and name.strip()), "")
+        key, model, usage = event
         ledger.note_model(model)
         ledger.observe_assistant(key=key, usage=usage, model=model)
         if usage is not None:

@@ -135,7 +135,7 @@ class ShareLink:
             self._pending.append(frame)  # 重连窗口：暂存，sync 补上
             self._wake.set()
 
-    def _tell_state(self) -> None:
+    async def _tell_state(self) -> None:
         """连接态（self.connected）和上次发出去的不一样时发一次 share.updated：前端不用轮询也能在 1–5 s 退避期里翻「已连接 / 没连上」。
         只在真翻转那一拍发（每拍都发会在断网重连时刷屏、前端跟着高频重拉 share.list）；ping / pong 那条路根本不走这里；发事件本身失败不影响重连。"""
         from . import EVENT  # 函数内导入：__init__ 的 EVENT 定义在 from .link import 之后，顶层导入会撞上只建了一半的包
@@ -145,7 +145,7 @@ class ShareLink:
             return
         self._reported_connected = state
         try:
-            self.svc.bus.emit(EVENT, {"relay_connected": state})
+            await self.svc.bus.emit_async(EVENT, {"relay_connected": state})
         except Exception:  # 库写不进 / 停机后总线已收：只是不推事件，重连照旧
             log.warning("共享算力：发 %s 失败（relay_connected=%s）", EVENT, state, exc_info=True)
 
@@ -226,7 +226,7 @@ class ShareLink:
                 self._usage_sig, self._usage_at = self._usage_signature(), time.monotonic()
                 self._usage_sent = self._usage_at
                 self._pending.clear()  # sync_frame 已覆盖全部活跃分享，丢掉重连窗口期的待发帧
-                self._tell_state()  # 连上了（真翻转才发）：前端重拉 share.list，状态从 offline 翻 active
+                await self._tell_state()  # 连上了（真翻转才发）：前端重拉 share.list，状态从 offline 翻 active
                 ka = asyncio.create_task(self._keepalive(ws, url))
                 rd, halt = asyncio.create_task(self._loop(ws)), asyncio.create_task(stop.wait())
                 try:
@@ -242,7 +242,7 @@ class ShareLink:
         finally:
             self.ws = None
             self.svc.forward.cancel_share_all()
-            self._tell_state()  # 断了（真翻转才发）：重连退避期间前端不能还显示「已连接」
+            await self._tell_state()  # 断了（真翻转才发）：重连退避期间前端不能还显示「已连接」
         if connected:
             idx = 0  # 用备用出口连上过、又断了：下次先试首选
         else:

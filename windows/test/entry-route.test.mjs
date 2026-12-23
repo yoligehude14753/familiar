@@ -187,3 +187,13 @@ test('开发覆盖只影响它自己：别的地址失败照旧按原来的规�
   // 没有开发覆盖时行为一个字不变
   assert.deepEqual(resolveStart({ entry: SOLO, sessionBase: undefined, installed: false }), { kind: 'first-open', url: FIRST_OPEN_URL, reason: 'local-retired' })
 })
+
+test('localhost 与 127.0.0.1 同端口均拉起本机核，协议或端口不同仍为远端', async () => {
+  const { SOLO_URL, isLocalCoreUrl } = await import('../dist/local-core.js')
+  const local = SOLO_URL.replace('127.0.0.1', 'localhost')
+  assert.equal(isLocalCoreUrl(local), true)
+  assert.equal(resolveTarget(local, { installed: true }).kind, 'local')
+  assert.equal(resolveTarget(local, { installed: false }).url, FIRST_OPEN_URL)
+  assert.equal(isLocalCoreUrl(local.replace('http:', 'https:')), false)
+  assert.equal(isLocalCoreUrl('http://localhost:1234'), false)
+})

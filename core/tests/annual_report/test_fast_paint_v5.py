@@ -180,13 +180,11 @@ INSIGHT_JS = """() => {
 
 def _insight_groups(texts: list[dict]) -> list[dict]:
     groups: list[dict] = []
-    current = None
+    # 岁末短来信没有序号，段间距比段内行距多一段留白。
     for item in texts:
-        if re.fullmatch(r"\d{2}", item["text"].strip()):
-            current = {"index": int(item["text"]), "number": item, "lines": []}
-            groups.append(current)
-        elif current is not None:
-            current["lines"].append(item)
+        if not groups or item["y"] - groups[-1]["lines"][-1]["y"] > 2 * item["size"]:
+            groups.append({"index": len(groups) + 1, "lines": []})
+        groups[-1]["lines"].append(item)
     return groups
 
 
@@ -203,7 +201,7 @@ def _check_p5_layout(skin: str, lang: str, viewport: tuple[int, int]) -> dict:
 
     assert got["screens"] == 5, "五屏结构被动了"
     assert all(n > 0 for n in got["perScreen"]), f"p1–p4 出现空白：{got['perScreen']}"
-    assert got["golden"]["w"] > 0, "金句块没了"
+    assert got["golden"]["w"] == 0, "短来信不应再叠加旧金句"
     assert got["miniTexts"] == [v for pair in P5_MINI for v in (pair["value"], pair["label"])], \
         "底部统计条被改了"
 
@@ -211,30 +209,26 @@ def _check_p5_layout(skin: str, lang: str, viewport: tuple[int, int]) -> dict:
     texts = P5_INSIGHTS[skin] if lang == "en" else P5_ZH
     assert [g["index"] for g in groups] == [1, 2, 3], f"{skin}/{lang} 见解条数变了：{len(groups)}"
     assert len(groups) == len(texts)
-    assert all(g["number"]["screenSize"] >= 11.0 for g in groups), \
-        f"{skin}/{lang} 序号在窄屏低于 11 CSS px：{[g['number']['screenSize'] for g in groups]}"
-
-    limit = 492 if skin == "diagnosis" else 505
-    left = 90 if skin == "diagnosis" else 73
+    left, limit = 46, 490
     for group, original in zip(groups, texts):
         lines = group["lines"]
         assert lines, f"{skin}/{lang} 第 {group['index']} 条没有文字"
         assert len(lines) <= 4, f"{skin}/{lang} 第 {group['index']} 条断成了 {len(lines)} 行"
-        # 字号：20px 用户单位；390 宽实测约 14.0 CSS px，320 窄屏约 11.9 CSS px。
-        assert {line["size"] for line in lines} == {20}, f"{skin}/{lang} 行被 txt() 缩了字号"
+        size = lines[0]["size"]
+        assert size in (19, 20.5, 22, 23.5) and all(line["size"] == size for line in lines)
         assert all(line["screenSize"] >= 11.0 for line in lines), \
             f"{skin}/{lang} 屏幕字号低于 11 CSS px：{[line['screenSize'] for line in lines]}"
-        # 行距：1.0–1.4× 字号，且同一段内等距。
+        # 行距：1.65–1.67× 字号，且同一段内等距。
         gaps = [b["y"] - a["y"] for a, b in zip(lines, lines[1:])]
-        assert all(20.0 <= gap <= 28.0 for gap in gaps), f"{skin}/{lang} 行距异常：{gaps}"
+        assert all(1.65 * size <= gap <= 1.67 * size for gap in gaps), f"{skin}/{lang} 行距异常：{gaps}"
         assert len({round(gap, 3) for gap in gaps}) <= 1, f"{skin}/{lang} 行距不等：{gaps}"
-        # 边界：不越过左右栏、顶部分隔线、底部统计条。
+        # 边界：不越过左右栏、夜空正文区域。
         for line in lines:
             b = line["bbox"]
             assert b["x"] >= left - 1.5, f"{skin}/{lang} 文本越过左边界：{b}"
             assert b["x"] + b["w"] <= limit + 0.75, f"{skin}/{lang} 文本越过右边界：{b}"
-            assert b["y"] >= 578.5, f"{skin}/{lang} 文本压到顶部分隔线：{b}"
-            assert b["y"] + b["h"] <= 802.5, f"{skin}/{lang} 文本压到底部统计条：{b}"
+            assert b["y"] >= 111, f"{skin}/{lang} 正文越过夜空上沿：{b}"
+            assert b["y"] + b["h"] <= 473, f"{skin}/{lang} 正文压到窗台插画：{b}"
             assert "…" not in line["text"], f"{skin}/{lang} 出现截断省略号：{line['text']!r}"
             assert not re.match(r"^[。，、；：！？,.;:!?%”’」』）)\]}]+", line["text"]), \
                 f"{skin}/{lang} 行首出现闭标点：{line['text']!r}"

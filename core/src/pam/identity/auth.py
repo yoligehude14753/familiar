@@ -699,8 +699,25 @@ class Auth:
                 n += 1
         return n
 
-    def redeem_device_secret(self, secret: str, node_id: str, platform: str, display_name: str, device_family: str,
-                             *, local: bool = True, route: str = "", bound: str = "") -> dict:
+    @staticmethod
+    def _valid_display_name(node_id: str, display_name: str | None) -> str:
+        """有效设备名：去空白后非空、且不是 node_id（等于 node_id 时设备页按「未命名设备」显示）。"""
+        name = str(display_name or "").strip()
+        return name if name and name != node_id else ""
+
+    def _resolved_display_name(self, node_id: str, display_name: str | None) -> str:
+        """凭据换令牌时定下设备名：明确给了有效新名就用它；没给（空串 / None）时保留库里已有有效名，
+        绝不用 owner / node_id 覆盖（E2E-Sunny：配对记下的 sunny_friend 曾被种 cookie 的请求冲成 win-…）；
+        库里也没有有效名才回落到 node_id。"""
+        given = self._valid_display_name(node_id, display_name)
+        if given:
+            return given
+        row = self.device(node_id)
+        old = self._valid_display_name(node_id, row["display_name"] if row else "")
+        return old or node_id
+
+    def redeem_device_secret(self, secret: str, node_id: str, platform: str, display_name: str | None,
+                             device_family: str, *, local: bool = True, route: str = "", bound: str = "") -> dict:
         """同一台设备用凭据换一对新令牌：不验口令、不需要别的设备批准。
         node_id 以凭据里记的为准（端上可能只丢了一部分存储、重新生成了 node_id），回包里带 node_id 让端改回来。"""
         owner = self.device_secret_owner(secret)
@@ -711,10 +728,11 @@ class Auth:
             raise AuthError("bad_request", f"platform 取 {PLATFORMS}")
         self._check_removed(owner, False)
         self.owner_id()
-        self.upsert_device(owner, platform, display_name or owner, device_family)
-        out = self._issue(owner, platform, display_name or owner, remote=not local, with_secret=True)
+        name = self._resolved_display_name(owner, display_name)
+        self.upsert_device(owner, platform, name, device_family)
+        out = self._issue(owner, platform, name, remote=not local, with_secret=True)
         out["node_id"] = owner
-        self.joined(owner, platform, display_name, "device_secret", route, fresh=False)
+        self.joined(owner, platform, name, "device_secret", route, fresh=False)
         return out
 
     def _issue(self, node_id: str, platform: str, display_name: str, *, internal: bool = False, remote: bool = False,

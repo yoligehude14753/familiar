@@ -68,4 +68,11 @@ enum DisconnectReason: Equatable {
         if case .helloRejected = self { return true }
         return false
     }
+
+    /// hello 被拒是不是「令牌被拒」（unauthorized / 401 / 4401）：纯中继下要和 HTTP 401 同一口径清令牌、转重新加入
+    var isUnauthorizedHello: Bool {
+        guard case .helloRejected(let code, _) = self else { return false }
+        let c = code.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return c == "unauthorized" || c == "401" || c == "4401" || c == "token_invalid"
+    }
 }

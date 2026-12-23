@@ -394,3 +394,10 @@ def test_default_cache_path_layout(tmp_path, monkeypatch):
     monkeypatch.setenv("PAM_HOME", str(tmp_path / "home"))
     assert scan_cache.cache_path() == tmp_path / "home" / "annual_report" / "scan_cache.sqlite"
     assert scan_cache.CACHE_SCHEMA >= 5  # v5 起逐段目录/隐私归属与原话时间；v6 再清旧权限污染解析缓存
+
+
+def test_pre_remote_census_requires_rescan(tmp_path):
+    from pam.annual_report import census
+    data = census.scan(home=tmp_path, year=YEAR, workers=1, cache=False)
+    assert census.census_is_current(data)
+    assert not census.census_is_current({**data, 'censused_with': 18})

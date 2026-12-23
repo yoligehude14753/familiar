@@ -443,9 +443,15 @@ final class CoreClient {
         case .failure(let e):
             let code = task?.closeCode.rawValue
             // 契约 2：刷新令牌也被打回（4401）—— 还有这张设备凭据就用它再握一次，别让用户「出门 12 小时就必须回家连 Wi-Fi」
-            if code == 4401, case .refresh = helloAuth, let secret = fallbackSecret {
-                NSLog("刷新令牌被拒（4401），改用这台设备的凭据重连一次")
-                retryWithSecret(secret)
+            if code == 4401 {
+                if case .refresh = helloAuth, let secret = fallbackSecret {
+                    NSLog("刷新令牌被拒（4401），改用这台设备的凭据重连一次")
+                    retryWithSecret(secret)
+                    return
+                }
+                // 令牌被拒（401 / 4401）：必须报成 helloRejected（不能落成普通 failure 被当成入口故障无限重连），
+                // AppState 才能按 HTTP 401 同一口径清掉失效令牌并转「需要重新加入」
+                finish(.helloRejected(code: "unauthorized", message: "令牌被拒（4401）"))
                 return
             }
             finish(code == 4503 ? .notPrimary : code == 4409 ? .dataReplaced : code == 4412 ? .wrongCore : code == 4403 ? .lanOnly : .failure(e.localizedDescription))

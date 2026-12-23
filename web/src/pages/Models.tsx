@@ -9,6 +9,9 @@
 import './personal-settings.css'
 import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent } from 'react'
 import { go, replaceRoute, useCore, useQuery, useRoute } from '../lib/core'
+import { cacheKey, queryCache } from '../lib/jobs'
+import { flight } from '../lib/queryFlight'
+import { LIST_PARAMS } from '../lib/sources'
 import { router } from '../lib/router'
 import { Icon } from '../components/Icon'
 import { Dialog, ErrorState, Menu, Switch, toast } from '../components/ui'
@@ -110,6 +113,22 @@ function backFromSource(id: string) {
   if (page === 'settings' && q?.p === 'model' && q.s === id) router.back({ page: 'settings', q: { p: 'model' } })
 }
 
+// models.set 已带回 Core 排好的来源。先淘汰保存前发出的请求，再补拉仅 models.list 返回的后台设置。
+export function applyModelSave(result: TestResult & Partial<View>, list: { setData: (data: View) => void; refetch: () => void }) {
+  if (!result.saved) return
+  const key = cacheKey('models.list', '{}')
+  flight.forget(key)
+  const sourcesKey = cacheKey('sources.list', JSON.stringify(LIST_PARAMS))
+  flight.forget(sourcesKey)
+  queryCache.delete(sourcesKey)
+  if (Array.isArray(result.sources)) {
+    const next = { ...queryCache.get(key) as View, ...result, sources: result.sources }
+    queryCache.set(key, next)
+    list.setData(next)
+  }
+  void list.refetch()
+}
+
 export function Models() {
   const { q } = useRoute()
   const s = q.get('s')
@@ -120,7 +139,7 @@ export function Models() {
     <Head title={t('模型')} to={() => backFromSource(s)} />
     {v.error ? <ErrorState text={v.error} onRetry={v.refetch} /> : <p role="status" className="t-caption">{t('加载中…')}</p>}
   </div>
-  if (s) return <Edit key={s} id={s} view={v.data} code={q.get('code')} onChanged={() => void v.refetch()} />
+  if (s) return <Edit key={s} id={s} view={v.data} code={q.get('code')} onSaved={(r) => applyModelSave(r, v)} onChanged={() => void v.refetch()} />
   return <List v={v} />
 }
 
@@ -149,21 +168,21 @@ function CheckMark({ state }: { state: 'ok' | 'bad' | 'warn' | 'skip' | 'run' })
 function List({ v }: { v: { data?: View | null; error?: string | null; loading: boolean; refetch: () => void } }) {
   const c = useCore()
   const modelsOff = useModules().model_sources?.enabled === false
-  const [rows, setRows] = useState<Source[]>([])
+  const [reorder, setReorder] = useState<{ view: typeof v.data; rows: Source[] } | null>(null)
+  const rows = reorder && reorder.view === v.data ? reorder.rows : v.data?.sources ?? []
   const [drag, setDrag] = useState<number | null>(null)
   const disc = useQuery<DiscoverResult>('models.discover', {}, ['models.updated'])
   const localIds = localSourceIds(disc.data)
   const reloadAll = () => { void v.refetch(); void disc.refetch() }
-  useEffect(() => { if (v.data) setRows(v.data.sources) }, [v.data])
   const save = async (order: Source[], disabled?: string[]) => {
     try {
       await c.request('models.order', { order: order.map((x) => x.id), ...(disabled ? { disabled } : {}), ...(v.data?.order_rev != null ? { rev: v.data.order_rev } : {}) })
       reloadAll()
-    } catch (e) { toast(userMessage(e), { tone: 'bad' }); if (v.data) setRows(v.data.sources); if (conflict(e)) reloadAll() }
+    } catch (e) { toast(userMessage(e), { tone: 'bad' }); setReorder(null); if (conflict(e)) reloadAll() }
   }
   const move = (from: number, to: number) => {
     if (to < 0 || to >= rows.length || from === to) return
-    const next = [...rows]; const [x] = next.splice(from, 1); next.splice(to, 0, x); setRows(next); void save(next)
+    const next = [...rows]; const [x] = next.splice(from, 1); next.splice(to, 0, x); setReorder({ view: v.data, rows: next }); void save(next)
   }
   const toggle = (s: Source) => {
     const disabled = rows.filter((x) => (x.id === s.id ? x.enabled : !x.enabled)).map((x) => x.id)
@@ -287,7 +306,7 @@ function StatusBanner({ rows }: { rows: Source[] }) {
   )
 }
 
-function Edit({ id, view, code, onChanged }: { id: string; view?: View | null; code?: string | null; onChanged?: () => void }) {
+function Edit({ id, view, code, onChanged, onSaved }: { onSaved: (r: TestResult & Partial<View>) => void; id: string; view?: View | null; code?: string | null; onChanged?: () => void }) {
   const c = useCore()
   const isNew = id === 'new'
   const cur = view?.sources.find((x) => x.id === id && x.kind === 'user')
@@ -445,7 +464,7 @@ function Edit({ id, view, code, onChanged }: { id: string; view?: View | null; c
         const mid = ids[i]
         let row: MultiRow
         try {
-          const r = await c.request<TestResult>('models.set', params(plain, mid, draftSourceName(name, mid, total, presetFallback || undefined)), TEST_MS)
+          const r = await c.request<TestResult & Partial<View>>('models.set', params(plain, mid, draftSourceName(name, mid, total, presetFallback || undefined)), TEST_MS)
           if (r.needs_confirm === 'plain_http' && !plain) {
             const saved = done.filter((x) => x.state === 'ok').map((x) => x.model)
             const failed = done.filter((x) => x.state !== 'ok').map((x) => x.model)
@@ -456,6 +475,7 @@ function Edit({ id, view, code, onChanged }: { id: string; view?: View | null; c
             setPlainAsk({ msg: r.error || '', run: () => { void runMultiSave([...failed, ...ids.slice(i)], true, priorSaved + saved.length, total, askBg) } })
             return
           }
+          onSaved(r)
           if (r.saved && r.ask_bg_paid) askBg = true
           row = r.saved ? { model: mid, state: 'ok', result: r } : { model: mid, state: 'bad', result: r, reason: batchFailText(r) }
         } catch (e) { row = { model: mid, state: 'bad', reason: userMessage(e) } }
@@ -479,10 +499,10 @@ function Edit({ id, view, code, onChanged }: { id: string; view?: View | null; c
     if (multi) { await runMultiSave(parseModelDraft(model), plain); return }
     setBusy('save'); setRes(null); setBatch(null)
     try {
-      const r = await c.request<TestResult>('models.set', params(plain), TEST_MS)
+      const r = await c.request<TestResult & Partial<View>>('models.set', params(plain), TEST_MS)
       if (r.needs_confirm === 'plain_http') { setPlainAsk({ msg: r.error || '', run: () => save(true) }); return }
       setRes(r)
-      if (r.saved) { toast(t('已保存'), { tone: 'ok' }); if (r.ask_bg_paid) setBgAsk(true); else backFromSource(id) }
+      if (r.saved) { onSaved(r); toast(t('已保存'), { tone: 'ok' }); if (r.ask_bg_paid) setBgAsk(true); else backFromSource(id) }
     } catch (e) { toast(userMessage(e), { tone: 'bad' }) } finally { setBusy(null) }
   }
   const remove = async () => {

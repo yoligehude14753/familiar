@@ -332,6 +332,22 @@ enum SecretSession {
         return saveLocked(s)
     }
 
+    /// 启动期清理已有凭据文件里的 refresh_token / device_secret（无凭据残骸）：
+    /// **不新建文件、不改 migrated_from_keychain 标记**——旧钥匙串这次读不出明确答复（P5）时不能被封成「已迁移」，
+    /// 下次启动还要能按原规则补迁找回老用户令牌。没有文件时什么都不做。
+    @discardableResult
+    static func clearDangling(bundleID: String) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        guard var obj = SecretFile.read(fileName) else { return true }
+        guard obj["refresh_token"] != nil || obj["device_secret"] != nil else { return true }
+        obj.removeValue(forKey: "refresh_token")
+        obj.removeValue(forKey: "device_secret")
+        // 标记保持磁盘原值：0/1 仍留给 P5 自愈，2 已决定就是 2
+        guard SecretFile.write(fileName, obj) else { return false }
+        migrated = snapshot(obj)
+        return true
+    }
+
     // MARK: 内部
 
     /// 当前内容；文件不存在时**不**迁移（写路径只维护已有状态）

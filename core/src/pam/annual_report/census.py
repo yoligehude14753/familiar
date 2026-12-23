@@ -129,7 +129,9 @@ SCHEMA = "pam.annual_report.census/1"
 #   10 —— 排除当前年报控制输入及其后续用户文本；省略号/占位/派单信封在截断前剔除；
 #         原话时间逐事件配对后才选凌晨；Prompt 按原始消息事件计数。旧 census 必须重扫，不能复活旧引文。
 #   17 —— Codex 迟到 last 补齐首轮与嵌套缓存回执计量修正；旧落盘 census 可能含修复前计量，必须重扫。
-CENSUS_VERSION = 18
+#   19 —— 纳入远端 Agent 会话与设备开关，仅计上报的远端用量。
+#   20 —— 排除图片附件与外部发送者信封，重扫旧原话池。
+CENSUS_VERSION = 20
 MAX_WORKERS = 4  # 契约 §4.4：默认 min(4, cpu_count)
 SERIAL_FILE_LIMIT = 8  # 小盘面（测试 / 空盘）不起进程池，直接串行跑同一套代码
 CHUNK_FACTOR = 4  # 每条源切几个块：给进程池留出负载均衡的余量
@@ -337,13 +339,19 @@ def _chunks(files: Sequence[tuple[Any, Path]], workers: int, year: int, tz_name:
 
 def _collect(files: Sequence[tuple[Any, Path]], *, year: int, tz_name: str, workers: int,
              progress: Callable[[str], None] | None, cache: str | None = None,
-             cache_stats: dict[str, int] | None = None,
+             cache_stats: dict[str, int] | None = None, ctx: Any = None,
              blocked: tuple[str, ...] = (), exclude: dict[str, Any] | None = None,
              cancel_check: Callable[[], bool] | None = None) -> list[Session]:  # default-ok: 空元组=无屏蔽目录
     """跨批次合并扫描结果，按常规采集的规则优先采用本年度已解析的 Cursor transcript。"""
     sessions = _parse_batches(files, year=year, tz_name=tz_name, workers=workers, progress=progress,
                               cache=cache, cache_stats=cache_stats, blocked=blocked, exclude=exclude,
                               cancel_check=cancel_check)
+    # 只用本轮获准读取的 pam.db。远端水位不能使用本地文件 stat 缓存。
+    db = next((path for src, path in files if src.id == OWN_SOURCE.id), None)
+    if db is not None and not getattr(ctx, "ingest_all_off", False):
+        sessions.extend(familiar_parser.load_remote_sessions(
+            db, year=year, tz=_zone(tz_name)[0], disabled=_disabled_parser_ids(ctx), device_off=_device_off_pairs(ctx),
+            local={(s.agent, s.session_id) for s in sessions}))
     transcripts = {s.session_id for s in sessions if s.source == "cursor" and s.session_id}
     seen_workbuddy: set[str] = set()
     result = []
@@ -1026,7 +1034,7 @@ def _norm_project_root(raw: Any) -> str:
 
 def _path_under(child: str, root: str) -> bool:
     """child 是否等于 root 或在 root 下面（按路径段，`/a/atlas2` 不算 `/a/atlas` 的子目录）。"""
-    a, b = _norm_project_path(child), _norm_project_path(root)
+    a, b = _norm_project_root(child), _norm_project_root(root)
     if not a or not b:
         return False
     low_a, low_b = a.casefold(), b.casefold()
@@ -1103,7 +1111,7 @@ class _IdentityRegistry:
         self._load_ctx(ctx)
 
     def _add(self, identity: ProjectIdentity, roots: Iterable[str], *, priority: int) -> None:
-        clean_roots = {_norm_project_path(root) for root in roots}
+        clean_roots = {_norm_project_root(root) for root in roots}
         clean_roots.discard("")
         existing = self._records.get(identity.project_id)
         if existing is not None:
@@ -1165,7 +1173,7 @@ class _IdentityRegistry:
                         self._inactive.add(cid)
                         continue
                     name = str(_value_of(row, "name") or "").strip()
-                    root = _norm_project_path(_value_of(row, "root"))
+                    root = _norm_project_root(_value_of(row, "root"))
                     identity = parser_common.make_project_identity(
                         cid, name, kind="product_registry", source="familiar.projects",
                         field="projects.project_id+projects.name", record_id=pid)
@@ -1318,8 +1326,10 @@ class _IdentityRegistry:
         """会话 → 显式项目身份；没有依据返回 None（零散活动，不生成项目）。"""
         norm = _norm_project_path(cwd)
         if norm:
-            self._scope_paths.add(norm)
-            on_disk = self._file_project(norm)
+            device = _remote_device(session)
+            if not device:
+                self._scope_paths.add(norm)
+            on_disk = None if device else self._file_project(norm)
             if on_disk is not None:
                 if on_disk.get("deleted"):
                     self._inactive.add(f"pam.project:{on_disk['project_id']}")
@@ -1336,7 +1346,10 @@ class _IdentityRegistry:
             best: tuple[tuple[int, int], str] | None = None
             for cid, rec in self._records.items():
                 for root in rec["roots"]:
-                    if _path_under(norm, root):
+                    candidate = f"node:{device}:{norm}" if device and root.startswith("node:") else norm
+                    if device and rec["identity"].provenance.source == "familiar.project_json":
+                        continue
+                    if _path_under(candidate, root):
                         score = (len(root), int(rec["priority"]))
                         if best is None or score > best[0]:
                             best = (score, cid)
@@ -1447,6 +1460,8 @@ def registry_fingerprint(*, home: Path | None = None, ctx: Any = None,  # defaul
 
     if sessions is not None:
         for session in sessions:
+            if _remote_device(session):
+                continue
             cwd = _safe_cwd(getattr(session, "cwd", ""))
             if cwd:
                 registry.resolve(session, cwd)
@@ -2277,7 +2292,7 @@ def privacy_scope_fingerprint(ctx: Any) -> str:
     逻辑策略待判定/不可判定状态都绑定到指纹，范围一变旧 census 即失效。
     """
     if ctx is None:
-        payload: dict[str, Any] = {"version": 2, "mode": "independent"}
+        payload: dict[str, Any] = {"version": 3, "mode": "independent"}
     else:
         all_off = getattr(ctx, "ingest_all_off", None) if hasattr(ctx, "ingest_all_off") else None
         blocked = _scope_list(ctx, "blocked_dirs")
@@ -2301,13 +2316,14 @@ def privacy_scope_fingerprint(ctx: Any) -> str:
                     except (TypeError, ValueError):
                         continue
         payload = {
-            "version": 2,
+            "version": 3,
             "mode": "scoped",
             "blocked_dirs": blocked_ids if blocked is not None else None,
             "forgotten": _scope_list(ctx, "forgotten"),
             "forgotten_excludes": _scope_list(ctx, "forgotten_excludes"),
             "forgotten_released": sorted(released, key=lambda pair: (pair[0], pair[1])),
             "sources_disabled": _scope_list(ctx, "sources_disabled"),
+            "sources_disabled_devices": sorted(_device_off_pairs(ctx)),
             "sources_enabled": _scope_list(ctx, "sources_enabled"),
             "ingest_all_off": None if all_off is None else bool(all_off),
             "source_policy_unresolved": _scope_list(ctx, "source_policy_unresolved"),
@@ -2326,9 +2342,31 @@ def _source_policy_meta(ctx: Any) -> dict[str, Any]:
             "disabled": list(disabled)}
 
 
+def _device_off_pairs(ctx: Any) -> frozenset[tuple[str, str]]:
+    return frozenset((parser, device) for source, device in getattr(ctx, "sources_disabled_devices", ()) or ()
+                     for parser in _parser_ids_for(source))
+
+
+def _remote_device(session: Session) -> str:
+    return session.path.split(":", 2)[1] if str(session.path).startswith("node:") else ""
+
+
 def _session_blocked(session: Session, cwd: str, pkey: str, blocked: tuple[str, ...]) -> bool:
     if bool(getattr(session, "privacy_blocked", False)):
         return True
+    device = _remote_device(session)
+    if device and not blocked:
+        return False
+    if device:
+        import posixpath
+        for path in (cwd, session.path.split(":", 2)[2], *session.activity_cwds):
+            if not path:
+                continue
+            norm = posixpath.normpath(_tidy_cwd(path.removeprefix("file://")))
+            if any(_path_under(norm, root) or _path_under(f"node:{device}:{norm}", root)
+                   or _tidy_cwd(root) == "/" for root in blocked):
+                return True
+        return False
     if blocked and not cwd and session.source in {"claude", "workbuddy"} and (
             "subagents" in Path(session.path).parts or len(session.activity_cwds) > 1):
         return True
@@ -2416,18 +2454,21 @@ def _aggregate(sessions: list[Session], *, year: int, zone: tzinfo, tz_name: str
     topic_workspaces: dict[str, dict[str, Any]] = {}
     topic_signals: dict[str, dict[str, Any]] = {}
 
+    device_off = _device_off_pairs(ctx)
     for session in sessions:
         cwd = _tidy_cwd(session.cwd)
         # 项目按 git 根归并（v4.2 §6.4 / 架构 4 L2）：一个仓库的多级子目录算同一个项目，
         # 这是把虚高的「323 个项目」压回真实数量的第一步；不是仓库的目录仍按自己算。
         # 放在循环顶部是因为下面的护栏②要看它（拉黑的是仓库根时，子目录里的会话也整条不算）。
-        pkey = _git_root(cwd, home_dirs) or cwd
+        device = _remote_device(session)
+        pkey = cwd if device else _git_root(cwd, home_dirs) or cwd
         # 缓存复核要覆盖素材全部路径依赖：来源会话文件本身、cwd、Git 根（以及其它活动目录）。
         # 即使本会话稍后被隐私/来源策略跳过也保留这些原始候选，恢复授权时可重新计算真实目标指纹。
-        if cwd:
+        if cwd and not device:
             registry._git_bases.add(_norm_project_path(cwd))
         pkey_norm = _norm_project_path(str(pkey or ""))
-        for raw_candidate in (cwd, pkey, str(getattr(session, "path", "") or ""), *(getattr(session, "activity_cwds", ()) or ())):
+        candidates = () if device else (cwd, pkey, session.path, *session.activity_cwds)
+        for raw_candidate in candidates:
             norm_candidate = _norm_project_path(str(raw_candidate or ""))
             if norm_candidate:
                 registry._scope_paths.add(norm_candidate)
@@ -2436,11 +2477,11 @@ def _aggregate(sessions: list[Session], *, year: int, zone: tzinfo, tz_name: str
         # 护栏①（契约 §6.2 / P0-2）：数据源页上 read_enabled=0 的源整条不进账，ingest 整体关掉时除 familiar 外全跳过；
         # Familiar 自己的库永不被这两条挡（它是宿主本体，关掉某个外部源不该把自己的年终也关掉）。
         source = str(session.source or "")
-        if _source_off(source, disabled, all_off):
+        if _source_off(source, disabled, all_off) or (source, device) in device_off:
             skipped_sources += 1
             continue
         if bool(getattr(session, "privacy_blocked", False)):
-            if cwd:
+            if cwd and not device:
                 registry._scope_paths.add(cwd)
             if blocked:
                 blocked_sessions += 1
@@ -2449,7 +2490,7 @@ def _aggregate(sessions: list[Session], *, year: int, zone: tzinfo, tz_name: str
         # 命中（cwd / 仓库根 / 会话文件路径任意一条）就整条跳过：不计 token 与费用、不进 corpus / prompt_pool /
         # latest_night、也不进 excluded_cwds（连名字都不该出现在产物里）。
         if blocked and _session_blocked(session, cwd, pkey, blocked):
-            if cwd:
+            if cwd and not device:
                 # 被屏蔽素材的 cwd 仍要留作复核依据：以后解除屏蔽/恢复授权时目标指纹必须变化并触发重扫。
                 registry._scope_paths.add(cwd)
             blocked_sessions += 1
@@ -2529,7 +2570,8 @@ def _aggregate(sessions: list[Session], *, year: int, zone: tzinfo, tz_name: str
         else:
             excluded_projects += 1
             # 未登记项目的会话只按工作区归组（同仓库子目录归同一个工作区，仅用于 unnamed 对账，不是项目身份）。
-            workspace = unclassified_workspaces.setdefault(pkey or cwd or "", {"sessions": 0.0, "tokens": 0.0})
+            workspace_key = f"node:{device}:{cwd}" if device and cwd else pkey or cwd or ""
+            workspace = unclassified_workspaces.setdefault(workspace_key, {"sessions": 0.0, "tokens": 0.0})
             workspace["sessions"] += 1
             workspace["tokens"] += float(usage.total)
             if session.human and len(unclassified_quotes) < PROJECT_QUOTE_MAX:
@@ -3149,18 +3191,19 @@ def _scan_usage_body(ctx: Any, base_home: Path, zone: tzinfo, tz_name: str, mome
     files, _skipped, _blocked = _filter_discovered_files(
         list(iter_files(base_home, since=since, until=until, blocked=blocked, disabled=disabled, all_off=all_off)), ctx)
     sessions = _collect(files, year=moment.year, tz_name=tz_name, workers=min(MAX_WORKERS, os.cpu_count() or 1),
-                        progress=None, cache=None, blocked=blocked, cancel_check=cancel_check)
+                        progress=None, cache=None, blocked=blocked, cancel_check=cancel_check, ctx=ctx)
+    device_off = _device_off_pairs(ctx)
     book = PriceBook.load()
     home_dirs = _home_dirs(base_home)
     by_agent: dict[str, list[Session]] = {}
     for session in sessions:
-        if session.source not in enabled:
+        if session.source not in enabled or (session.source, _remote_device(session)) in device_off:
             continue
         if bool(getattr(session, "privacy_blocked", False)):
             continue
         if blocked:
             cwd = _tidy_cwd(session.cwd)
-            if _session_blocked(session, cwd, _git_root(cwd, home_dirs) or cwd, blocked):
+            if _session_blocked(session, cwd, cwd if _remote_device(session) else _git_root(cwd, home_dirs) or cwd, blocked):
                 continue
         by_agent.setdefault(enabled[session.source], []).append(session)
 
@@ -3215,7 +3258,7 @@ def _scan_body(*, home: Path | None, base_home: Path, count: int, target_year: i
     blocked = tuple(str(x) for x in (getattr(ctx, "blocked_dirs", ()) or ())) if ctx is not None else ()
     sessions = _collect(files, year=target_year, tz_name=tz_name, workers=count, progress=progress,
                         cache=str(cache_db) if cache_db is not None else None, cache_stats=cache_stats,
-                        blocked=blocked, exclude=exclude, cancel_check=cancel_check)
+                        blocked=blocked, exclude=exclude, cancel_check=cancel_check, ctx=ctx)
     elapsed_ms = int((time.perf_counter() - started) * 1000)
     census = _aggregate(sessions, year=target_year, zone=zone, tz_name=tz_name, language=language,
                         generated_at=iso(moment.timestamp(), zone), files=len(files), bytes_=bytes_total,

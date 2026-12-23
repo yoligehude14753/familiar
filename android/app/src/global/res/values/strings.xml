@@ -1112,6 +1112,7 @@
     <string name="wrong_core_title">Switch to a different Familiar?</string>
     <string name="wrong_core_keep">Keep using my original Familiar</string>
     <string name="wrong_core_switch">Switch to this Familiar</string>
+    <string name="wrong_core_rejoin">Rejoin (back to start)</string>
     <string name="dev_rejoin_link">Couldn’t reconnect. Try again or use a new join link.</string>
     <string name="device_own_familiar">Use my own Familiar</string>
     <string name="device_own_familiar_note">Switching disconnects the previous host. You’ll need to confirm any shared compute links again.</string>

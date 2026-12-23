@@ -114,24 +114,36 @@ class Images:
     def manual(self, model: str) -> bool | None:
         return model_config.vision_manual(self.cfg, model)
 
+    def auto_reason(self, model: str) -> tuple[bool, str] | None:
+        """auto 的判断和原因句（给 phone_vision / 数据源页说清楚为什么算看不了图）。"""
+        upstream = model_config.upstream_of(self.cfg, model)
+        if (o := _override(model, upstream)) is not None:
+            return o, "tools.toml 里标注了" if o else "tools.toml 里标了不用"
+        if model in _LEARNED:
+            return False, "之前收图时模型回包说不支持图片"
+        if (t := self.tested(model)) is not None:
+            return t, "设置 › 模型 测试里看图通过" if t else "设置 › 模型 测试里看图没通过"
+        return None
+
     def auto(self, model: str) -> bool | None:
         """不发请求就知道的自动判断：tools.toml 标注 > 本进程收图报过不支持 > 「测试」里看图一项；都没有 None（再问来源 /models）。"""
-        if (o := _override(model, model_config.upstream_of(self.cfg, model))) is not None:
-            return o
-        if model in _LEARNED:
-            return False
-        return self.tested(model)
+        r = self.auto_reason(model)
+        return None if r is None else r[0]
+
+    async def sees_reason(self, model: str) -> tuple[bool | None, str]:
+        """与 sees 同口径，另带一句原因：设置手动 > tools.toml / 本进程学到的 / 模型测试 > 来源 /models 自报。"""
+        if (m := self.manual(model)) is not None:  # 设置 › 模型「识图」手动定的盖过测试结果、自报和本进程学到的
+            return m, "设置里打开了识图" if m else "设置里关掉了识图"
+        if (a := self.auto_reason(model)) is not None:
+            return a
+        try:
+            return await reported(self.app, model)
+        except Exception:  # noqa: BLE001  探不到按不知道
+            return None, "探测来源能否收图失败"
 
     async def sees(self, model: str) -> bool | None:
         """True 看得了 / False 看不了 / None 不知道（照常送图，失败了再记下）。"""
-        if (m := self.manual(model)) is not None:  # 设置 › 模型「识图」手动定的盖过测试结果、自报和本进程学到的
-            return m
-        if (a := self.auto(model)) is not None:
-            return a
-        try:
-            return (await reported(self.app, model))[0]
-        except Exception:  # noqa: BLE001  探不到按不知道
-            return None
+        return (await self.sees_reason(model))[0]
 
     # ---------- 发之前 ----------
     def skipped(self, sid: str | None, model: str) -> set[str]:

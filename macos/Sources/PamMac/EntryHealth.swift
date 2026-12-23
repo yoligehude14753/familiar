@@ -286,8 +286,9 @@ enum FrontEntries {
     }
 
     /// 最终页面候选：首启 / 重新加入 / 被移除（firstOpen）只走包内前端；其余要有会话（令牌 + 已连上的核心地址）；
-    /// 顺序 = 覆盖地址 → 当前核心 / 名册里其他 https 公网入口；如果只有中继可用（candidates 为空，中继不托管页面）
-    /// 且包内前端可用，就回落到包内前端（此时 firstOpen=false，页面仍带完整会话、session.base 走 activeURL 即中继）。
+    /// 顺序 = 覆盖地址 → 当前核心 / 名册里其他 https 公网入口 → 包内会话页（app://familiar/index.html，firstOpen=false）。
+    /// 只要包内前端可用，候选末尾始终带上它：名册里某个 https / 局域网入口不可达时 WebView.fallThrough 能立刻落到
+    /// 包内会话页（session.base 走 activeURL 即中继 / 当前核心），不会再被空候选或死 https 卡成永久黄小鸡。
     static func pageCandidates(active: String, roster: [String], onLocal: Bool, hasSession: Bool, firstOpen: Bool,
                                bundledReady: Bool, overrideURL: String = "") -> [String] {
         if firstOpen { return [bundledEntry] }
@@ -296,7 +297,7 @@ enum FrontEntries {
         if !overrideURL.isEmpty { out.append(overrideURL) }
         let pages = candidates(active: active, roster: roster, onLocal: onLocal)
         for p in pages where !out.contains(p) { out.append(p) }
-        if pages.isEmpty, bundledReady, !out.contains(bundledEntry) { out.append(bundledEntry) }
+        if bundledReady, !out.contains(bundledEntry) { out.append(bundledEntry) }
         return out
     }
 

@@ -8,7 +8,7 @@ import { router } from '../lib/router'
 import { deviceFamily, displayName, platform } from '../lib/client'
 import { behindOf, purgeExpect, purgeRows, splitStale, versionOf, viaOf, type PurgePreview, type RemovedDevice } from '../lib/devices'
 import { appVersion, customEntry, isNative, keepAwakeGet, keepAwakeSet, loginItemGet, loginItemSet, shellCan, type KeepAwakeState } from '../lib/bridge'
-import { runnerOf, runnerSub, runnerTitle } from '../lib/ownMachine'
+import { useRunner, runnerSub, runnerTitle } from '../lib/ownMachine'
 import { stamp } from '../lib/format'
 import { approvedText } from '../lib/loginApproval'
 import { copyNow } from '../lib/clipboard'
@@ -229,11 +229,11 @@ export function reachabilityText(r: Reachability): string {
 /** 页顶「Agent Computer」状态卡（D4）：这套 Familiar 现在跑在哪台机器上——
  *  这台电脑（合盖或关机时手机暂停），还是连着一台外部 Agent Computer（域名 · 在线 / 离线）。
  *  主按钮进 #/settings?p=own-machine 换主机（那边的区 3 顺手把记忆与聊天搬过去）。
- *  外部主机没握上时按 runnerOf 分两档：那台电脑自己不在（合盖 / 关机）照实说，只有本机断网才说「网络错误」（D11）——
+ *  外部主机没握上时按连接状态分两档：那台电脑自己不在（合盖 / 关机）照实说，只有本机断网才说「网络错误」（D11）——
  *  一句笼统的网络错会让人去查自己的 Wi-Fi，而真正没上线的是那台笔记本。 */
 export function RunnerCard() {
   const conn = useConn()
-  const r = runnerOf(customEntry(), conn, navigator.onLine !== false)
+  const r = useRunner(useCore(), conn, customEntry())
   return (
     <>
       <h2 className="t-section">{t('Agent Computer')}</h2>

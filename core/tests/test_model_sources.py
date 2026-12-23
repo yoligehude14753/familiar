@@ -187,10 +187,11 @@ async def test_failover_to_next_source_and_back(mapp, server, monkeypatch):
     assert [s["id"] for s in view["sources"]] == [a, b, PLATFORM]
     sleeps = []
 
-    async def fake_sleep(d):
-        sleeps.append(d)
+    async def fake_pause(_prio, delay):
+        sleeps.append(delay)
 
-    monkeypatch.setattr("pam.model.llm.asyncio.sleep", fake_sleep)
+    # 只截模型调用自己的退避（LLMClient._pause）；别 monkeypatch 全局 asyncio.sleep，否则后台任务的 sleep 也会混进来
+    monkeypatch.setattr("pam.model.llm.LLMClient._pause", staticmethod(fake_pause))
     msgs = [{"role": "user", "content": "hi"}]
     assert (await mapp.llm.chat(msgs)).provider.endswith("#" + a)
     server.mode["a"] = "down"  # 503：立即切下一个来源，不在这条路上退避
@@ -217,10 +218,10 @@ async def test_connect_error_switches_immediately(mapp, server, monkeypatch):
     mapp.db.kv_set("models.sources", json.dumps(d))
     sleeps = []
 
-    async def fake_sleep(x):
-        sleeps.append(x)
+    async def fake_pause(_prio, delay):
+        sleeps.append(delay)
 
-    monkeypatch.setattr("pam.model.llm.asyncio.sleep", fake_sleep)
+    monkeypatch.setattr("pam.model.llm.LLMClient._pause", staticmethod(fake_pause))
     r = await mapp.llm.chat([{"role": "user", "content": "hi"}])  # before_chat 同步了 kv 改动
     assert r.provider.endswith("#" + b) and sleeps == []
 

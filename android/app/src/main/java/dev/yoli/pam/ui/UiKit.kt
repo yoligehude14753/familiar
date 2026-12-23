@@ -160,7 +160,7 @@ enum class PageKind { Connecting, Unreachable, Offline, LoadFailed, Info }
 /**
  * 整页状态（连接中 / 连不上 / 离线 / 页面加载失败 / 其他说明如已删除、已关闭）：填满父区域居中，内容列最宽 320、文字居中。
  * 形象 72（连接中 idle 循环 + 下方三点脉冲；其余停 idle 静帧、半透明）→ 16 → 标题 cardTitle → 4 → 说明 body 次要色 → 16 → 按钮（Secondary）。
- * title / body / action 不传时按 kind 取规范文案；Connecting、Offline 没有按钮，Unreachable 只有传了 onAction 才有「立即重试」。
+ * title / body / action 不传时按 kind 取规范文案；Connecting 没有按钮，Unreachable / Offline 只有传了 onAction 才有「立即重试」。
  * 首帧直接展示，状态变化时仅做原地渐变。
  * 读屏：连接中 / 说明 polite，失败类 assertive（= role alert）；形象不进读屏。extra 放在说明和按钮之间（如确认码）。
  */
@@ -187,8 +187,8 @@ fun PageState(
             PageKind.Info -> ""
         },
         body ?: if (kind == PageKind.LoadFailed) tr(R.string.err_generic) else null,
-        if (onAction == null || kind == PageKind.Connecting || kind == PageKind.Offline) null else action ?: when (kind) {
-            PageKind.Unreachable -> tr(R.string.cb_retry_now)
+        if (onAction == null || kind == PageKind.Connecting) null else action ?: when (kind) {
+            PageKind.Unreachable, PageKind.Offline -> tr(R.string.cb_retry_now)
             else -> tr(R.string.ap_retry)
         },
     )

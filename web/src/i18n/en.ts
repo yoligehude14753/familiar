@@ -4666,7 +4666,7 @@ export const en: Record<string, string> = {
   '合盖或关机时手机暂停': 'Phones pause while the lid is closed or the computer is off',
   '{0} · 在线': '{0} · Online',
   '{0} · 网络错误': '{0} · Network error',
-  '{0} · 这台电脑当前离线（合盖或关机时暂停）': '{0} · This computer is offline (paused while the lid is closed or it’s powered off)',
+  '{0} · 当前离线（合盖或关机时暂停）': '{0} · Offline (paused while the lid is closed or it’s powered off)',
   '后台自动搬数据': 'Carry data over in the background',
   '自动把当前记忆与聊天带到新主机': 'Bring current memories and chats to the new host',
   '切换时先把这台主机的记忆与聊天导出来，切过去以后再放到新主机上；新主机上已经有数据就不覆盖，留着它自己的。': 'Switching first exports this host’s memories and chats, then puts them on the new host; if the new host already has data, it keeps its own.',

@@ -44,6 +44,13 @@ SCHEDULED_DECLARATIONS = [
     "The user is not present to answer questions.",
 ]
 
+WRAPPERS = [
+    "[Image 1: ] 你来review这段代码",
+    "[Image 23: screenshot.png] 帮我看看",
+    "Sender (untrusted metadata): [Mon 2026-04-13 16:30 GMT+8] 测试",
+    'Sender (untrusted metadata):\n```json\n{"name":"外部发送者"}\n```\n测试',
+]
+
 # 三类结构化模板 + 一条成段规约（文本兜底信号）
 SYSTEM_TAG = "[系统] 你是一个精简的助手，只回结论"
 XML_SHELL = "<system-reminder>当前目录 **/Users/dev/proj**，别乱跑</system-reminder>"
@@ -190,6 +197,8 @@ def plate(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict:
         _row("assistant", "2026-03-02T04:40:00", session="s4", cwd=str(alpha), usage=_usage()),
         _row("user", "2026-03-02T04:40:10", session="s4", cwd=str(alpha), text=XML_SHELL),
         _row("user", "2026-03-02T04:40:20", session="s4", cwd=str(alpha), text=LONG_RULE),
+        *[_row("user", f"2026-03-02T04:40:3{i}", session="s4", cwd=str(alpha), text=text)
+          for i, text in enumerate(WRAPPERS)],
         _row("assistant", "2026-03-02T04:41:00", session="s4", cwd=str(alpha), usage=_usage()),
     ])
     return census.scan(home=root, year=YEAR, tz=TZ, workers=1)
@@ -204,6 +213,15 @@ def _blob(census_data: dict) -> str:
     for row in (census_data.get("projects") or {}).get("top") or []:
         parts += [str(item) for item in row.get("quotes") or []]
     return "\n".join(parts)
+
+
+def test_attachment_and_sender_wrappers_are_not_evidence(plate: dict) -> None:
+    for text in WRAPPERS:
+        assert privacy.is_non_evidence_text(text)
+    blob = json.dumps([plate, themes.build(plate, call=None)], ensure_ascii=False)
+    for marker in ("[Image", "untrusted metadata", "外部发送者", "你来review", "GMT+8"):
+        assert marker not in blob
+    assert not privacy.is_non_evidence_text("[Image processing] 帮我看看")
 
 
 def test_template_lines_never_enter_any_pool(plate: dict) -> None:

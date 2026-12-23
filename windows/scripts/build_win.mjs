@@ -183,6 +183,42 @@ export function groupEnabled(raw) {
 /** 写进 NSIS 双引号字符串（build/display-version.nsh）：只留版本号里会有的字符 */
 export const nsisString = (s) => String(s).replace(/[^0-9A-Za-z.+_-]/g, '')
 
+// System.dll 会从 KnownFolder 返回的短缓冲区定长越界读取。只替换已核对的首次安装分支。
+export function patchMultiUserNsh(source) {
+  const eol = source.includes('\r\n') ? '\r\n' : '\n'
+  const lines = source.split(eol)
+  const macro = lines.indexOf('  !macro setInstallModePerUser')
+  const end = lines.indexOf('  !macroend', macro + 1)
+  const start = lines.indexOf('    ${else}', macro + 1)
+  const original = [
+    '      StrCpy $0 "$LocalAppData\\Programs"',
+    '      System::Store S',
+    '      # Win7 has a per-user programfiles known folder and this can be a non-default location',
+    `      System::Call 'SHELL32::SHGetKnownFolderPath(g "\${FOLDERID_UserProgramFiles}", i \${KF_FLAG_CREATE}, p 0, *p .r2)i.r1'`,
+    '      ${If} $1 == 0',
+    "        System::Call '*$2(&w${NSIS_MAX_STRLEN} .s)'",
+    '        StrCpy $0 $1',
+    "        System::Call 'OLE32::CoTaskMemFree(p r2)'",
+    '      ${endif}',
+    '      System::Store L',
+    '      StrCpy $INSTDIR "$0\\${APP_FILENAME}"',
+  ]
+  const safe = '      StrCpy $INSTDIR "$LOCALAPPDATA\\Programs\\${APP_FILENAME}"'
+  const matches = body => start + body.length + 1 < end &&
+    [...body, '    ${endif}'].every((line, i) => lines[start + 1 + i] === line)
+  if (macro < 0 || start <= macro || lines[start - 2] !== '    ${if} $perUserInstallationFolder != ""' ||
+      lines[start - 1] !== '      StrCpy $INSTDIR $perUserInstallationFolder' ||
+      (!matches(original) && !matches([safe]))) {
+    throw new Error('multiUser.nsh: 无法识别 setInstallModePerUser，停止构建')
+  }
+  if (lines[start + 1] !== safe) lines.splice(start + 1, original.length, safe)
+  const patched = lines.join(eol)
+  if (patched.includes('&w${NSIS_MAX_STRLEN}')) {
+    throw new Error('multiUser.nsh: 仍含 &w${NSIS_MAX_STRLEN}，停止构建')
+  }
+  return patched
+}
+
 /** NSIS / package.json / electron-builder 的 semver 拒绝四段：显示版本 0.4.0.1 取前三段 0.4.0，第四段、变体后缀（-gov.1）与 build 号进 build-info.json 和 display-version.nsh。
  *  格式与 scripts/lib/variant_version.py 的 semver3() 完全一致（唯一权威在那里，windows/test/version.test.mjs 用同一份 scripts/lib/version_cases.json 对表）：x.y.z[.n][-后缀][+build]，每段无前导零。 */
 const SEG = '(?:0|[1-9]\\d*)'
@@ -292,6 +328,12 @@ if (isMain()) {
     run(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['ci', '--no-audit', '--no-fund', '--registry=https://registry.npmmirror.com'],
       { ELECTRON_MIRROR: process.env.ELECTRON_MIRROR || 'https://npmmirror.com/mirrors/electron/' })
     writeFileSync(lockMark, lockHash + '\n')
+  }
+  if (platform === 'win32') {
+    const template = join(win, 'node_modules/app-builder-lib/templates/nsis/multiUser.nsh')
+    const source = readFileSync(template, 'utf8')
+    const patched = patchMultiUserNsh(source)
+    if (patched !== source) writeFileSync(template, patched)
   }
   rmSync(join(win, 'dist'), { recursive: true, force: true })
   run(npx, ['tsc'])

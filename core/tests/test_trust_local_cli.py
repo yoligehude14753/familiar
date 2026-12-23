@@ -67,6 +67,14 @@ def test_shell_app_pages_only_from_the_whitelisted_hosts(app):
     evil = origin(app, LOOPBACK, T.hdrs({"Origin": "app://evil"}, "127.0.0.1:18810"))
     assert trust.origin_ok(app, evil, "/v1/auth/login") is False
     assert trust.auto_login_ok(app, evil) is False
+    # 桌面壳的包内页加入远端 Core：经公网入口 / 隧道中继进来时 origin_ok 照常放行 app://familiar，
+    # 但公网入口不给本机免登录；公网网页 Origin 仍拒
+    for hdrs in ({"Origin": "app://familiar", "CF-Connecting-IP": "203.0.113.9"}, {"Origin": "app://familiar", "X-Pam-Via": "noise"}):
+        o = origin(app, LOOPBACK, T.hdrs(hdrs, "familiar.yoliyoli.uk"))
+        assert trust.origin_ok(app, o, "/v1/noise") is True, hdrs
+        assert trust.auto_login_ok(app, o) is False, hdrs
+    bad = origin(app, LOOPBACK, T.hdrs({"Origin": "https://evil.example", "CF-Connecting-IP": "203.0.113.9"}, "familiar.yoliyoli.uk"))
+    assert trust.origin_ok(app, bad, "/v1/noise") is False
 
 
 def test_file_pages_are_local_only_in_the_machines_neighbourhood(app):

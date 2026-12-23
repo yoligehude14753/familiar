@@ -79,3 +79,57 @@ test("bridge firstopen.entry rejects relay URLs before probing; firstopen.done a
   assert.match(src, /case 'clearSession'[\s\S]{0,400}clearLocalForReconfigure\(\)[\s\S]{0,200}go\(FIRST_OPEN_URL\)/);
   assert.match(src, /case 'own_familiar'[\s\S]{0,500}clearLocalForReconfigure\(\)[\s\S]{0,200}go\(FIRST_OPEN_URL \+ '#own'\)/);
 });
+
+test('同主机换地址会切入口，失败还原磁盘会话，重置清除自选入口、退休标记和 localStorage', async (t) => {
+  const { createRequire } = await import('node:module')
+  const { existsSync } = await import('node:fs')
+  const require = createRequire(import.meta.url)
+  const dir = mkdtempSync(join(tmpdir(), 'familiar-reset-'))
+  const handlers = new Map()
+  const electron = require.resolve('electron')
+  const original = require.cache[electron]
+  require.cache[electron] = { exports: {
+    app: { getPath: () => dir }, safeStorage: { isEncryptionAvailable: () => false },
+    ipcMain: { on() {}, handle: (name, handler) => handlers.set(name, handler) },
+  } }
+  t.after(() => {
+    if (original) require.cache[electron] = original
+    else delete require.cache[electron]
+    rmSync(dir, { recursive: true, force: true })
+  })
+  const store = require('../dist/store.js')
+  const { switchToJoinedCore } = require('../dist/entry-switch.js')
+  const { setupBridge } = require('../dist/bridge.js')
+  const old = { base: 'https://relay.example/h/ovfhx4r6tihnqhrg', host_id: 'ovfhx4r6tihnqhrg', token: 'old' }
+  const next = { ...old, base: 'http://192.168.1.3:18820', token: 'new' }
+  const event = { senderFrame: { url: FIRST_OPEN_URL } }
+  require('../dist/host.js').setHostUrl(FIRST_OPEN_URL)
+  let snapshot, cleared = 0
+  setupBridge({ localCore: { layout: { home: dir } }, switching: () => false, navigate() {},
+    entryFollowSession: (_, before) => { snapshot = before }, clearLocalStorage: async () => { cleared++ } })
+  const save = session => handlers.get('pam:bridge')(event, { type: 'session.save', session })
+  store.saveSession(old)
+  await save({ ...old, base: old.base + '/' })
+  assert.equal(snapshot, undefined)
+  await save(next)
+  assert.deepEqual(snapshot, { ...old, base: old.base + '/' })
+  assert.deepEqual(store.loadSession(), next)
+  await switchToJoinedCore(next, { entry: store.loadEntry, customEntry: store.loadCustomEntry,
+    saveEntry: store.saveEntry, saveCustomEntry: store.saveCustomEntry, clearEntry: store.clearEntry,
+    restoreSession: () => store.restoreSession(snapshot), load: async () => false, log() {} })
+  assert.deepEqual(store.loadSession(), snapshot)
+  assert.equal(existsSync(join(dir, 'session.json.bak')), false)
+  assert.equal(store.loadEntry(), null)
+  store.restoreSession(null)
+  assert.equal(store.loadSession(), null)
+  store.saveHandledShares(['one'])
+  assert.deepEqual(store.loadHandledShares(), ['one'])
+  const node = store.loadNodeId()
+  const files = ['session.json', 'entry.json', 'custom-entry.json'].flatMap(name => [name, name + '.bak'])
+  files.push('retired.json', 'morning_opt_in_done', 'first_run')
+  for (const file of files) writeFileSync(join(dir, file), '{}')
+  assert.deepEqual(await handlers.get('pam:reconfigure-clear')(event), { ok: true })
+  assert.equal(cleared, 1)
+  for (const file of files) assert.equal(existsSync(join(dir, file)), false, file)
+  assert.equal(store.loadNodeId(), node)
+})

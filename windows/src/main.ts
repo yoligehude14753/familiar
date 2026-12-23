@@ -14,12 +14,12 @@ import { installWindowPermissions } from './window-permissions'
 import { FIRST_OPEN_URL, appFile, appReloadUrl, entryUrl, fallbackUrls, isFirstOpen, joinLoadUrl, joinedAlreadyText, pageEntryUrl, preferLiveLocal, teamInviteLoadUrl, trustedBootstrap } from './entry'
 import { resolveLoadFailure, resolveStart, resolveTarget, type Route } from './entry-route'
 import { GROUP_ENABLED, shellPage } from './features'
-import { switchFailedText, switchToJoinedCore, type SwitchOutcome } from './entry-switch'
+import { boundedLoad, JoinSwitch, switchFailedText, type SwitchOutcome } from './entry-switch'
 import type { StoredSession } from './session-store'
-import { LocalCore, SOLO_URL, coreJsonPort, defaultHome, pamLocalHeaders, paths, portMismatchHint, setInstallLang } from './local-core'
+import { LocalCore, SOLO_URL, isLocalCoreUrl, coreJsonPort, defaultHome, pamLocalHeaders, paths, portMismatchHint, setInstallLang } from './local-core'
 import { KEEPER_LOGIN_NAME, haltKeeper, keeperEndpoint, keeperKillCommand, launchKeeper } from './core-keeper'
 import { installCoreUpdate } from './core-maintenance'
-import { savePendingJoin, savePendingShare, keeperLoginDone, loadCustomEntry, loadEntry, loadSession, loginItemDone, saveCustomEntry, saveEntry, setKeeperLoginDone, setLoginItemDone } from './store'
+import { clearEntry, discardSwitchBackups, restoreSession, saveSession, savePendingJoin, savePendingShare, keeperLoginDone, loadCustomEntry, loadEntry, loadSession, loginItemDone, saveCustomEntry, saveEntry, setKeeperLoginDone, setLoginItemDone } from './store'
 import { keepAwakeOffFile, keepAwakeWanted } from './keep-awake'
 import { LoginItem } from './login-item'
 import { loadBuildInfo } from './build-info'
@@ -43,6 +43,7 @@ const UPDATE_FIRST_MS = 60_000
 const UPDATE_EVERY_MS = 30 * 60_000
 
 let mainWindow: BrowserWindow | null = null
+let windowReady = false
 /** 冷启动时命令行 / open-url 带来的壳内地址（`app://familiar/index.html#join=…` 的加入链接，或无团队档的团队邀请说明页）：
  *  窗口还没建，createWindow 首次加载就用它。链接原文不落盘（带令牌），这里只存壳要加载的地址。 */
 let pendingLinkUrl: string | null = null
@@ -350,6 +351,10 @@ function endStuckInstaller(pid: number): void {
 function showWindow(): void {
   const w = mainWindow
   if (!w || w.isDestroyed()) return
+  if (!windowReady) {
+    w.webContents.once('did-finish-load', showWindow)
+    return
+  }
   if (w.isMinimized()) w.restore()
   w.show()
   // Windows 防抢焦点：从托盘 / 第二个实例拉起时单独 focus() 常常只闪任务栏，窗口留在别的程序后面
@@ -427,7 +432,12 @@ if (!gotTheLock) {
     })
     setupBridge({
       navigate: (url) => navigate(url),
-      entryFollowSession: (session) => entryFollowSession(session),
+      entryFollowSession,
+      switching: () => !!joinSwitch.active,
+      clearLocalStorage: async () => {
+        if (!mainWindow) throw new Error('window unavailable')
+        await mainWindow.webContents.session.clearStorageData({ storages: ['localstorage'] })
+      },
       localCore,
       info: buildInfo,
       updater,
@@ -480,18 +490,21 @@ function setCandidates(url: string): void {
   candidates = isFirstOpen(url) ? [] : fallbackUrls({ entry: url, sessionBase, bootstrap: trustedBootstrap(buildInfo.bootstrap, [url, sessionBase]) })
 }
 
+let navigationId = 0
+
 /** 让窗口加载一个入口；真的加载出来才返回 true（切入口失败要据此回滚，见 entry-switch.ts）。
  *  地址先过入口状态机：本机核退休了就不再加载它的地址（转分流页 / 会话里的远端），其余原样。 */
-async function load(url: string): Promise<boolean> {
+async function load(url: string, joining = false): Promise<boolean> {
   const win = mainWindow
-  if (!win) return false
+  if (!win || win.isDestroyed()) return false
+  const id = ++navigationId
   const route = resolveTarget(url, { installed: localCore.installed, sessionBase: loadSession()?.base })
   if (route.url !== url) {
     logLine(`route: ${url} → ${route.url}（${route.reason}）`)
     url = route.url
   }
   setHostUrl(url)
-  if (sameOrigin(url, SOLO_URL) && localCore.installed) {
+  if (isLocalCoreUrl(url) && localCore.installed) {
     try {
       if (process.platform === 'win32') await startKeeper()
       else await localCore.start()
@@ -507,13 +520,25 @@ async function load(url: string): Promise<boolean> {
       console.error('Failed to start local core:', err)
     }
   }
-  if (mainWindow !== win) return false
-  try {
-    // 同包内页只改 hash 时 Chromium 不重载文档、不重跑 preload 的 nativeInit；appReloadUrl 加 `_r` 强制重载（#join= 除外）
+  if (mainWindow !== win || win.isDestroyed() || id !== navigationId) return false
+  const open = async () => {
     await win.loadURL(appReloadUrl(win.webContents.getURL(), url))
-    return true
+    return id === navigationId && mainWindow === win
+  }
+  try {
+    // join 的时限覆盖整个 deps.load，回滚前不能让包内页读到待撤销的会话。
+    if (joining) return await open()
+    const ok = await boundedLoad(open, () => {
+      if (id === navigationId && !win.isDestroyed()) win.webContents.stop()
+    })
+    if (!ok && id === navigationId && mainWindow === win && !isFirstOpen(url)) {
+      logLine('入口加载超时，改用包内页面')
+      setCandidates(FIRST_OPEN_URL)
+      await load(FIRST_OPEN_URL)
+    }
+    return ok
   } catch (err) {
-    logLine(`loadURL ${url} 失败：${err instanceof Error ? err.message : String(err)}`)
+    logLine(`loadURL 失败：${err instanceof Error ? err.message : String(err)}`)
     return false
   }
 }
@@ -530,38 +555,34 @@ function startKeeper(): Promise<void> {
 
 // ---- 加入 / 换了一台 Familiar：入口跟着会话切（entry-switch.ts），切成功之后本机核才退休 ----
 /** 同一时刻只跑一次切换：session.save 和 firstopen.done 都会喊（页面两个都发），重复的并到同一次上 */
-let joinSwitch: Promise<SwitchOutcome | null> | null = null
+const joinSwitch = new JoinSwitch()
 
-/** 会话（已经 session.save 过）→ 入口 / 自选入口切到会话那台 Familiar，本机核切成功之后才退休 */
-function entryFollowSession(session: StoredSession): void {
-  if (joinSwitch) return // 已经在切（页面 session.save 和 firstopen.done 都会喊）
-  // setImmediate：切换会把窗口导航走，页面那头的 invoke 先拿到回包（同 navigate 的 go）
-  joinSwitch = new Promise<void>((next) => setImmediate(next)).then(() => switchToJoinedCore(session, {
-    entry: () => loadEntry(),
-    customEntry: () => loadCustomEntry(),
-    saveEntry: (url) => saveEntry(url),
-    saveCustomEntry: (entry) => saveCustomEntry(entry),
+function entryFollowSession(session: StoredSession, before?: StoredSession | null): void {
+  if (joinSwitch.active) return
+  const win = mainWindow
+  let attempt = 0
+  void joinSwitch.run(session, {
+    entry: loadEntry, customEntry: loadCustomEntry, saveEntry, saveCustomEntry, clearEntry, discardSwitchBackups,
+    restoreSession: before === undefined ? undefined : () => restoreSession(before),
     load: async (url) => {
-      const ok = await load(url)
+      if (!win || mainWindow !== win) return false
+      const pending = load(url, true)
+      attempt = navigationId
+      const ok = await pending
       if (ok) setCandidates(url)
       return ok
     },
+    stop: () => {
+      if (attempt !== navigationId || !win || win.isDestroyed()) return
+      ++navigationId
+      win.webContents.stop()
+    },
     retire: (hostId) => localCore.retireIfOther(hostId),
     log: (message) => logLine(message),
-  })).then(async (outcome) => {
-    if (outcome.ok) {
-      logLine(`join: 入口 → ${outcome.url}（切换=${outcome.switched} 退休=${outcome.retired}）`)
-      return outcome
-    }
-    // 没切成功：入口已经回滚（本机核没退休）。窗口刚才停在加载失败的页上，先退回原入口再问要不要重试
-    const back = loadEntry() ?? FIRST_OPEN_URL
-    if (!(await load(back)) && back !== FIRST_OPEN_URL) await load(FIRST_OPEN_URL) // 原入口也连不上：回包内分流页（这一页永远打得开）
-    void offerRetry(session, outcome)
-    return outcome
-  }).catch((err) => {
-    logLine('join: 切入口出错（入口按最后一次写入为准，本机核未退休）', err)
-    return null
-  }).finally(() => { joinSwitch = null })
+  }).then((outcome) => {
+    if (outcome.ok) logLine(`join: 入口 → ${outcome.url}（切换=${outcome.switched} 退休=${outcome.retired}）`)
+    else if (win && mainWindow === win) void offerRetry(session, outcome)
+  }).catch((err) => logLine('join: 切入口出错', err))
 }
 
 /** 切入口失败：一句话说清楚 + 一个真的能重试的按钮（重试＝再走一遍同一条切换） */
@@ -573,7 +594,10 @@ async function offerRetry(session: StoredSession, outcome: SwitchOutcome): Promi
     const { response } = await (w && !w.isDestroyed()
       ? dialog.showMessageBox(w, { type: 'warning', message: t.message, detail: t.detail, buttons: [t.retry, t.later], defaultId: 0, cancelId: 1, noLink: true })
       : dialog.showMessageBox({ type: 'warning', message: t.message, detail: t.detail, buttons: [t.retry, t.later], defaultId: 0, cancelId: 1, noLink: true }))
-    if (response === 0) setImmediate(() => entryFollowSession(session))
+    if (response === 0 && !joinSwitch.active) {
+      const before = loadSession()
+      if (saveSession(session)) entryFollowSession(session, before)
+    }
   } catch (err) {
     logLine('切入口失败后弹提示失败：', err)
   }
@@ -663,7 +687,7 @@ function createWindow(): void {
   // 以前 candidates 里只有那个退休的本机核地址，轮换一圈还是它，窗口永久停在「暂时连不上，正在重试」。
   win.webContents.on('did-fail-load', (_e, code, _desc, url, isMainFrame) => {
     if (!isMainFrame || code === -3 /* ERR_ABORTED：被新导航取代 */) return
-    const failure = { url, installed: localCore.installed, candidates, switching: !!joinSwitch, sessionBase: loadSession()?.base, env: process.env.PAM_WEB_URL }
+    const failure = { url, installed: localCore.installed, candidates, switching: !!joinSwitch.active, sessionBase: loadSession()?.base, env: process.env.PAM_WEB_URL }
     const act = resolveLoadFailure(failure)
     if (act.action === 'ignore') return
     if (act.action === 'divert') { // 本机核已退休：直接回分流页 / 会话里的远端，不重试也不等 3 s
@@ -683,7 +707,7 @@ function createWindow(): void {
     void win.loadURL(splashUrl({ locale: uiLocale(), retrying: true, escape, ...(notice ? { notice } : {}) })).catch(() => {}) // 失败后页面是空的：换成「暂时连不上，正在重试」
     setTimeout(() => {
       if (mainWindow !== win || !sameOrigin(url, hostUrl())) return
-      const next = resolveLoadFailure({ ...failure, candidates, switching: !!joinSwitch })
+      const next = resolveLoadFailure({ ...failure, candidates, switching: !!joinSwitch.active })
       if (next.action === 'rotate') void load(next.url)
       else if (next.action === 'divert') { setCandidates(next.url); void load(next.url) }
     }, 3000)
@@ -701,22 +725,15 @@ function createWindow(): void {
     showOnce()
   })
 
-  // 托盘先建好（关窗只是收进托盘、通知要靠壳在后台活着）：窗口什么时候亮由 boot 决定，不再「建好就 show」
-  const hasTray = createTray(win, { locale: uiLocale() })
   win.webContents.on('did-navigate', () => refreshTrayMenu())
-  let shown = false
-  /** 窗口第一次亮出来（P9）：等页面 did-finish-load 才显示，不再先亮一张 data: 启动底再换页——
-   *  原来一次启动跨三个 origin（data: 底 → app:// 分流页 → http://127.0.0.1 聊天），中间要闪两下；
-   *  现在首次安装只切一次（app:// → 本机核），窗口底色与页面底色同一份暖色，看起来就是「打开即是它」。
-   *  --hidden 且托盘建成了就压根不显示（登录自启只进托盘）。 */
+  let hasTray = false
+  // 首份文档完成后才允许托盘或窗口显示，启动时不靠计时器猜测页面是否就绪。
   const showOnce = (): void => {
-    if (shown || mainWindow !== win || win.isDestroyed()) return
-    shown = true
+    if (windowReady || mainWindow !== win || win.isDestroyed()) return
+    windowReady = true
+    hasTray = createTray(win, { locale: uiLocale() })
     if (!(launchedHidden && hasTray)) win.show()
   }
-  // 兜底：页面 8 秒还没画出来（远端在慢慢连、本机核还在起）也得让用户看见窗口，别只剩一个看不见的进程
-  const showTimer = setTimeout(showOnce, 8000)
-  win.on('closed', () => clearTimeout(showTimer))
 
   const entry = loadEntry(), sessionBase = loadSession()?.base
   const facts = { env: process.env.PAM_WEB_URL, entry, sessionBase, bootstrap: trustedBootstrap(buildInfo.bootstrap, [entry, sessionBase]), installed: localCore.installed }
@@ -729,7 +746,15 @@ function createWindow(): void {
   /** 第一个要加载的入口（P9）：先看本机默认端口上有没有已经健康答话的本机核（登录自启的看护常常已经起好了），
    *  有就直接进主界面，不绕道分流页；否则照旧走入口状态机。 */
   const boot = async (): Promise<void> => {
+    const id = navigationId
+    try {
+      await boundedLoad(async () => {
+        await win.loadURL(splashUrl({ locale: uiLocale() }))
+        return true
+      }, () => { if (id === navigationId && !win.isDestroyed()) win.webContents.stop() })
+    } catch (err) { logLine('启动页加载失败', err) }
     const live = await localCore.liveNow()
+    if (id !== navigationId || mainWindow !== win) return
     const picked = preferLiveLocal(resolveStart(facts), { installed: localCore.installed, live, url: localCore.url })
     const route: Route = picked.route
     if (picked.fast) logLine(`route: 本机核已在 ${localCore.url} 答话，直接进入（不绕道分流页）`)
@@ -746,8 +771,7 @@ function createWindow(): void {
     setCandidates(route.url)
     const url = pendingLinkUrl ?? route.url
     pendingLinkUrl = null
-    // 连不上时 did-fail-load 会把窗口换成「暂时连不上，正在重试」（那一页也会触发 did-finish-load → 窗口亮出来）
-    if (!(await load(url))) showOnce()
+    await load(url)
   }
   void boot()
   win.on('close', (e) => {
@@ -764,6 +788,7 @@ function createWindow(): void {
   win.on('closed', () => {
     logLine('main window closed')
     mainWindow = null
+    windowReady = false
     destroyTray()
   })
 }

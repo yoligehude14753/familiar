@@ -1109,6 +1109,7 @@
     <string name="wrong_core_title">要换到另一个 Familiar 吗？</string>
     <string name="wrong_core_keep">继续用原来的 Familiar</string>
     <string name="wrong_core_switch">换到这个 Familiar</string>
+    <string name="wrong_core_rejoin">重新加入（回首启）</string>
     <string name="dev_rejoin_link">暂时连不上。请重试或使用新的加入链接。</string>
     <string name="device_own_familiar">用我自己的 Familiar</string>
     <string name="device_own_familiar_note">切换后会断开原主机，已添加的算力链接需重新确认。</string>

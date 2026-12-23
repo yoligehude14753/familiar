@@ -72,6 +72,16 @@ export function layoutPort(l: CoreLayout, env: Record<string, string | undefined
 /** build-info 里的端口（默认值；运行期端口见 soloPort / layoutPort） */
 export const SOLO_PORT = VARIANT.port
 export const SOLO_URL = soloUrl(soloPort())
+
+/** 仅用于本机核路由。IPC、权限和请求头仍按浏览器真实 origin 隔离。 */
+export function isLocalCoreUrl(url: string | null): boolean {
+  if (!url) return false
+  try {
+    const target = new URL(url)
+    if (target.hostname === 'localhost') target.hostname = '127.0.0.1'
+    return target.origin === SOLO_URL
+  } catch { return false }
+}
 const PROGRESS_EVERY_MS = 3000
 const UV_INSTALLER = 'https://astral.sh/uv/install.ps1'
 const UV_INSTALLER_SH = 'https://astral.sh/uv/install.sh'
@@ -2125,7 +2135,7 @@ export class LocalCore {
    *  - 心跳停了（noProgressMs 里一点没动）→ 判失败，理由与日志尾巴一起交给调用方；
    *  - onTick 每次把真实子阶段（「正在初始化数据库…」）回显给页面。
    *  慢机器上「装完依赖正在建库」不再被当成失败，真卡死也不会拖满 15 分钟。 */
-  async waitServingConverge(opts: { timeoutMs?: number; stepMs?: number; noProgressMs?: number; maxMs?: number; onTick?: (note: string) => void } = {}): Promise<boolean> {
+  async waitServingConverge(opts: { timeoutMs?: number; stepMs?: number; noProgressMs?: number; maxMs?: number; onStall?: () => void; onTick?: (note: string) => void } = {}): Promise<boolean> {
     const stepMs = opts.stepMs ?? 500
     const noProgressMs = opts.noProgressMs ?? SERVE_HEARTBEAT.noProgressMs
     const maxMs = opts.maxMs ?? SERVE_HEARTBEAT.maxMs
@@ -2138,7 +2148,10 @@ export class LocalCore {
       if (await this.serving()) return true
       if (this.crashed) return false
       const now = Date.now()
-      if (now >= end) return await this.serving()
+      if (now >= end) {
+        if (now - lastGrow >= noProgressMs) opts.onStall?.()
+        return await this.serving()
+      }
       const next = this.progressMark()
       // !== 而不是 >：两行日志里有一份轮转 / 被截短时数字会变小，那不是「卡住了」，照旧算有进展
       if (next !== mark) {
@@ -2146,6 +2159,7 @@ export class LocalCore {
         lastGrow = now
         end = Math.min(now + noProgressMs, hardEnd)
       } else if (now - lastGrow >= noProgressMs) {
+        opts.onStall?.()
         // 心跳停了：判失败前再问一次端口，别把「刚起好但心跳没记上」报成失败
         return await this.serving()
       }
@@ -2244,10 +2258,11 @@ export class LocalCore {
       // P2：等就绪改成状态收敛——活着且有推进就一直等（每次推进都回显真实子阶段），崩了立刻早退，心跳停了才算失败。
       // timeoutMs 从「一刀切的死线」变成「第一段心跳预算」：慢机器上正在建库不再被 120s 判死。
       let stalled = false
-      let ok = await this.waitServingConverge({
-        timeoutMs,
+      const wait = () => this.waitServingConverge({
+        timeoutMs, onStall: () => { stalled = true },
         onTick: (note) => onStep({ step: 'wait', state: 'running', note }),
       })
+      let ok = await wait()
       if (!ok) {
         // W5：本次启动因为权限问题秒退（日志里认出 PermissionError / WinError 5 ...）：趁唯一一次自愈预算还在，
         // 再走一遍 start()（preparePermissionsBeforeStart 会补权限并重新拉起），然后重新等就绪。
@@ -2256,14 +2271,11 @@ export class LocalCore {
           this.recordPermissionFailure(permission)
           console.warn(`本机 Core 因权限问题退出（${permission.detail}）：自动修复数据目录权限后重试一次`)
           await this.start()
-          ok = await this.waitServingConverge({
-            timeoutMs,
-            onTick: (note) => onStep({ step: 'wait', state: 'running', note }),
-          })
+          stalled = false
+          ok = await wait()
         }
       }
       if (!ok) {
-        stalled = !this.crashed && !(await this.portTaken())
         throw await this.waitFailed(timeoutMs, stalled)
       }
     } catch (e) {

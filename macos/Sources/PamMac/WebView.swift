@@ -371,16 +371,51 @@ struct CoreWebView: NSViewRepresentable {
             let cands = frontCandidates
             let target = cands.first { !skipped.contains($0) }
             guard let target else {
-                // 没有可加载的入口：包内首屏（首启 / 重新加入 / 被移除）已经在屏幕上，等 AppState 状态变了再重载；
-                // 其余情况是「还没拿到会话」或候选都试过了 —— 由 LoadingCover 如实显示连接中 / 暂时连不上，5 s 后再来一轮
+                // 包内首屏（首启 / 重新加入 / 被移除）已经在屏幕上，等 AppState 状态变了再重载
                 if Self.wantsBundledFirstOpen(state) { return }
-                if !force && loadedBase == cands.first { return }
+                // 错误面板正在显示（例如包内前端资源缺失 / 加载失败）：不要盖成加载遮罩，也不要清 skipped 循环重试
+                if shownError != nil { return }
+                let hasSession = state.webSession() != nil
+                if !hasSession {
+                    // 还没拿到会话：先看 AppState 是否在跑有限连接动作（本机核在拉起 / 刷新令牌中 / 令牌或本机核还在）。
+                    // 给它一轮有 beginAttempt 的有限遮罩；没有刷新令牌且本机核也被清掉（例如外部删了 ~/.pam-solo 与 plist）
+                    // 就不空转，直接让 AppState 切回包内首屏（firstRun / reverify），立即渲染 FirstOpen。
+                    if state.hasFiniteConnectionInFlight {
+                        if !force, ShellModel.shared.loading, ShellModel.shared.attempt.startedAt != nil { return }
+                        pageWatch?.cancel(); pageNav = nil; pageLoading = false
+                        beginAttempt(.pageLoad)
+                        ShellModel.shared.loading = true
+                        scheduleRetry()
+                        return
+                    }
+                    if state.fallbackToBundledFirstOpenForMissingSession() {
+                        pageWatch?.cancel(); pageNav = nil; pageLoading = false
+                        ShellModel.shared.loading = false
+                        return
+                    }
+                }
                 pageWatch?.cancel(); pageNav = nil; pageLoading = false
-                skipped = overrideDown ? [webOverride] : []
-                loadedBase = cands.first { !skipped.contains($0) }
-                NSLog("前端入口都没加载出来，稍后重试")
-                ShellModel.shared.loading = true
-                scheduleRetry()
+                if cands.isEmpty {
+                    // 真没有任何候选：绝不把 loading 置 true 却不 beginAttempt（那会永久停在黄小鸡）
+                    endAttempt()
+                    ShellModel.shared.loading = false
+                    if state.fallbackToBundledFirstOpenForMissingSession() {
+                        pageWatch?.cancel(); pageNav = nil; pageLoading = false
+                        ShellModel.shared.loading = false
+                        return
+                    }
+                    scheduleRetry()
+                    return
+                }
+                // 候选都试过了：有可回落的包内前端时候选末尾就是 app://（失败已在 fallThrough 里进诚实错误面板）；
+                // 包内前端不在就如实报缺网页资源，不再把 skipped 清零反复重试死 https 入口
+                if !cands.contains(Self.firstOpenURL) {
+                    endAttempt()
+                    showError(L("安装包里没有网页资源（web 目录），这一屏打不开。"))
+                    return
+                }
+                endAttempt()
+                ShellModel.shared.loading = false
                 return
             }
             // 包内页同一个地址有 firstOpen=true（未登录分流页）和 false（纯中继回落会话页）两种注入：
@@ -921,6 +956,9 @@ struct CoreWebView: NSViewRepresentable {
                 state.returnToFirstOpen(force: true)
             case "firstopen.entry":  // 「连接我已有的 Agent Computer」填的入口：存成自选入口并走正常登录（地址不收就当场告诉页面）
                 guard let base = body["base"] as? String, let url = state.connectEntryFromWeb(base) else {
+                    if let notice = state.firstOpenNotice {
+                        return (["ok": false, "error": "needs_session", "message": notice.message] as [String: Any], nil)
+                    }
                     return (["ok": false, "error": "bad_url"] as [String: Any], nil)
                 }
                 return (["ok": true, "url": url] as [String: Any], nil)

@@ -26,6 +26,12 @@ eq(F.parseEntry("http://"), nil, "没有主机名")
 eq(F.parseEntry("not a url at all"), nil, "带空格的不是地址")
 eq(F.parseEntry("FAMILIAR-7KQ2-X9M3-4N8P-A2BQ"), nil, "共享口令不能误当服务器域名")
 eq(F.parseEntry("https://familiar.yoliyoli.uk/s#FAMILIAR-7KQ2-X9M3-4N8P-A2BQ"), nil, "共享链接不能误当服务器入口")
+// 中继入口（host_id != nil）不托管 HTTP、也不免登录：无会话时必须留在首屏，不能直接 completeFirstRun 进连接遮罩
+eq(F.relayEntryNeedsSession(hostId: nil, hasSession: false, hasRefreshToken: false, hasCorePub: false), false, "普通局域网入口不需要会话")
+eq(F.relayEntryNeedsSession(hostId: "abcdefghijklmnop", hasSession: false, hasRefreshToken: false, hasCorePub: false), true, "中继入口 + 无会话无令牌：拦住并回首屏")
+eq(F.relayEntryNeedsSession(hostId: "abcdefghijklmnop", hasSession: false, hasRefreshToken: true, hasCorePub: false), true, "中继入口 + 刷新令牌但没 Noise 公钥：同样拦")
+eq(F.relayEntryNeedsSession(hostId: "abcdefghijklmnop", hasSession: false, hasRefreshToken: true, hasCorePub: true), false, "中继入口 + 刷新令牌 + 公钥：可走 Noise 换会话")
+eq(F.relayEntryNeedsSession(hostId: "abcdefghijklmnop", hasSession: true, hasRefreshToken: false, hasCorePub: false), false, "已有会话：中继入口可继续")
 
 // 框下那句话只有一套判断（FirstOpen.entryHint，没有 share 参数、也没有「朋友分享的算力」子页那套 joinLink 分支）
 eq(F.entryHint("随便写点什么 不是口令"), .link, "认不出的文字要提示")

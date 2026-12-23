@@ -170,11 +170,20 @@ test('源码层面：倒计时按绝对截止时间算、reachability 走真实�
 
 // ---- W06：运行主机（Agent Computer）状态卡 + 单按钮「复制加入链接」+ 合盖预期（D4 / D11 / BUG-30·31）----
 
-const cardCore = (state: string) => ({ info: { state }, on: () => () => {}, onState: () => () => {}, request: async () => pairing() }) as any
-const card = (state: string) => textOf(renderToStaticMarkup(h(CoreCtx.Provider, { value: cardCore(state) }, h(RunnerCard))))
+const cardCore = (state: string, session?: unknown) => ({ session, info: { state }, on: () => () => {}, onState: () => () => {}, request: async () => pairing() }) as any
+const card = (state: string, session?: unknown) => textOf(renderToStaticMarkup(h(CoreCtx.Provider, { value: cardCore(state, session) }, h(RunnerCard))))
 
-test('页顶 Agent Computer：没接外部主机时说这台电脑，主按钮是「切换设备 ›」', () => {
-  const html = card('connected')
+test('页顶 Agent Computer：未存自选入口的隧道和公网不显示本机', () => {
+  for (const base of ['http://127.0.0.1:18810', 'https://familiar.yoliyoli.uk']) {
+    const html = card('connected', { base, roster: [] })
+    assert.ok(!html.includes('这台电脑'), html)
+    assert.ok(html.includes(new URL(base).host), html)
+  }
+})
+
+test('页顶 Agent Computer：壳登记本机核时说这台电脑，主按钮是「切换设备 ›」', () => {
+  const base = 'http://127.0.0.1:18820'
+  const html = card('connected', { base, roster: [{ core_id: 'mac-solo', kind: 'local', url: base }] })
   assert.ok(html.includes('Agent Computer'), html)
   assert.ok(!html.includes('运行主机'), '不再叫「运行主机」')
   assert.ok(html.includes('这台电脑'), html)
@@ -198,7 +207,7 @@ test('外部主机没握上：合盖 / 关机与网络错误分开说（D11）',
   const was = nav.onLine
   try {
     nav.onLine = true
-    assert.ok(card('reconnecting').includes('192.168.1.5:18810 · 这台电脑当前离线（合盖或关机时暂停）'), '那台电脑自己不在')
+    assert.ok(card('reconnecting').includes('192.168.1.5:18810 · 当前离线（合盖或关机时暂停）'), '那台电脑自己不在')
     nav.onLine = false
     assert.ok(card('reconnecting').includes('192.168.1.5:18810 · 网络错误'), '本机断网才说网络错误')
   } finally { nav.onLine = was; localStorage.removeItem('pam.custom_entry') }

@@ -61,7 +61,7 @@ func secretsSetUp() {
     KeychainGate.reset()
     KeychainGate.loginKeychainProbe = { false }   // 没有登录钥匙串 → 迁移静默跳过，不碰 secd
     LegacyKeychain.readOne = { _ in .missing }
-    LegacyKeychain.readAll = { _ in [:] }
+    LegacyKeychain.readAll = { _ in (items: [:], decisive: true) }
     SecretSession.resetForTests()
 }
 func tokenWrite(_ token: String) { _ = SecretSession.setToken(token, bundleID: testBundleID) }
@@ -107,8 +107,10 @@ ok(!OwnMachineEntry.isFirstRun(hasSession: true,  hasRefreshToken: false, hasRos
     "有 session → 非首次")
 ok(!OwnMachineEntry.isFirstRun(hasSession: false, hasRefreshToken: true,  hasRoster: false, adopted: nil),
     "有 refreshToken → 非首次")
-ok(!OwnMachineEntry.isFirstRun(hasSession: false, hasRefreshToken: false, hasRoster: true,  adopted: nil),
-    "有 roster → 非首次")
+ok(!OwnMachineEntry.isFirstRun(hasSession: false, hasRefreshToken: false, hasRoster: true,  adopted: nil, localCorePresent: true),
+    "有 roster + 本机核还在 → 非首次")
+ok(OwnMachineEntry.isFirstRun(hasSession: false, hasRefreshToken: false, hasRoster: true,  adopted: nil, localCorePresent: false),
+    "只剩悬挂 roster、无凭据且本机核不在 → 干净首次态")
 
 // ── 3. 连过一次后重启不出首次页（adopted != nil）────────────────────────────
 print("\n── 3. 连过一次后重启不出首次页")
@@ -164,7 +166,9 @@ ok(planAdopted.contains(where: { $0.url.contains("/h/abc123") }), "中继入口�
 // ── 6. allowsLocalCore ──────────────────────────────────────────────────────
 print("\n── 6. allowsLocalCore")
 ok( OwnMachineEntry.allowsLocalCore(adopted: nil),     "无 adopted → 允许本地核（老用户不变）")
-ok(!OwnMachineEntry.allowsLocalCore(adopted: adopted), "有 adopted → 不允许本地核（自有机器不回退）")
+ok(!OwnMachineEntry.allowsLocalCore(adopted: adopted), "接管外部自有机器 → 不允许本地核（自有机器不回退）")
+ok( OwnMachineEntry.allowsLocalCore(adopted: AdoptedMachine(hostId: OwnMachineEntry.soloHostID, corePub: "", relayURL: "", coreId: OwnMachineEntry.soloHostID, adoptedAt: now, lastOkURL: "http://127.0.0.1:18820")),
+    "本机核 mac-solo → 允许本地核拉起 / 自愈")
 
 // ── 汇总 ─────────────────────────────────────────────────────────────────────
 // 清理

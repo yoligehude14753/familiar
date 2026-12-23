@@ -1,7 +1,7 @@
 import { app, ipcMain, net, shell, clipboard, Notification, IpcMainEvent, IpcMainInvokeEvent } from 'electron'
 import { hostname } from 'node:os'
 import {
-  clearLocalForReconfigure,
+  clearLocalForReconfigure as clearLocalFiles,
   clearSession,
   handledShareStore, loadHandledShares,
   loadPendingShare, savePendingShare, clearPendingShare, loadPendingJoin,
@@ -33,7 +33,9 @@ export interface BridgeContext {
   navigate(url: string): void
   /** 会话存下来之后让入口跟着走（entry-switch.ts：先切入口成功后退休本机核；失败整体回滚并给可重试提示）。
    *  第一次加入 / 换了一台 Familiar / 配对完成都走这一条，自己会去重（同一时刻只有一次切换在跑） */
-  entryFollowSession(session: StoredSession): void
+  entryFollowSession(session: StoredSession, before?: StoredSession | null): void
+  switching(): boolean
+  clearLocalStorage(): Promise<void>
   localCore: LocalCore
   info: BuildInfo
   updater: Updater
@@ -97,6 +99,12 @@ let installing: Promise<unknown> | null = null
 let localProgress: LocalProgress | null = null
 
 export function setupBridge(ctx: BridgeContext): void {
+  const clearLocalForReconfigure = async () => {
+    if (ctx.switching()) return { ok: false, error: 'switch_in_progress' }
+    try { await ctx.clearLocalStorage() }
+    catch (err) { return { ok: false, error: String(err) } }
+    return clearLocalFiles(ctx.localCore.layout.home)
+  }
   // 换入口在回复送出之后再做，免得页面那头的 invoke 因为页面被换掉而报错
   const go = (url: string) => setImmediate(() => ctx.navigate(url))
 
@@ -116,12 +124,11 @@ export function setupBridge(ctx: BridgeContext): void {
         // web 发 {type, session}；旧写法字段平铺在消息上
         const { type: _type, ...session } = (message.session ?? message) as Record<string, unknown>
         if (!isStoredSession(session)) return { ok: false, error: 'invalid session' }
-        // 绑定变了（第一次加入，或换到了另一台 Familiar）：入口先跟着会话切过去，切成功之后本机核才退休（docs/design/one-core-per-user.md、
-        // windows/src/entry-switch.ts）；令牌刷新（host_id 没变）不碰。
-        // 以前这里直接 retireIfOther()，入口不动 —— 本机核退休后 entry.json 还指着 127.0.0.1:<port>，窗口下次启动永久重试那个死地址。
-        const before = loadSession()?.host_id
+        const before = loadSession()
+        const changed = before?.host_id !== session.host_id || entryUrl(before?.base) !== entryUrl(session.base)
+        if (changed && ctx.switching()) return { ok: false, error: 'switch_in_progress' }
         const saved = saveSession(session)
-        if (saved && typeof session.host_id === 'string' && session.host_id !== before) ctx.entryFollowSession(session)
+        if (saved && changed) ctx.entryFollowSession(session, before)
         return { ok: saved }
       }
 
@@ -136,7 +143,7 @@ export function setupBridge(ctx: BridgeContext): void {
 
       case 'clearSession': {
         // web clearSessionForReconfigure()：清完会话 + 入口回到分流页（没有 session 后 nativeInit.firstOpen 恢复 true）
-        const r = clearLocalForReconfigure()
+        const r = await clearLocalForReconfigure()
         if (r.ok) go(FIRST_OPEN_URL)
         return r
       }
@@ -197,9 +204,9 @@ export function setupBridge(ctx: BridgeContext): void {
 
       case 'own_familiar': {
         // 已移除页「用我自己的 Familiar」：丢掉原来的入口（含中继）和会话（包里的入口随之不再生效，见 entry.ts trustedBootstrap），
-        // 回包内分流页直接到「在这台电脑上运行」（自定义入口保留，同 Mac；清掉会话后 firstOpen 恢复 true）
+        // 回包内分流页直接到「在这台电脑上运行」（清掉会话后 firstOpen 恢复 true）
         if (!ctx.localCore.bundled) return { ok: false, error: 'no_local_core' }
-        const r = clearLocalForReconfigure()
+        const r = await clearLocalForReconfigure()
         if (r.ok) go(FIRST_OPEN_URL + '#own')
         return r
       }
@@ -338,7 +345,7 @@ export function setupBridge(ctx: BridgeContext): void {
 
   ipcMain.handle('pam:reconfigure-clear', async (event) => {
     if (!fromHost(event)) return { ok: false, error: 'forbidden' }
-    const r = clearLocalForReconfigure()
+    const r = await clearLocalForReconfigure()
     if (r.ok) go(FIRST_OPEN_URL)
     return r
   })

@@ -18,19 +18,35 @@ struct RosterEntry: Codable, Equatable {
         if isRelay(u) { return "relay" }
         return u.hasPrefix("https") ? "public" : "lan"
     }
+    static func isLoopback(_ u: String) -> Bool {
+        guard let h = URL(string: u)?.host?.trimmingCharacters(in: CharacterSet(charactersIn: "[]")) else { return false }
+        return h == "127.0.0.1" || h == "localhost" || h == "::1"
+    }
 }
 var fails = 0
 func eq<T: Equatable>(_ a: T, _ b: T, _ what: String) { if a != b { fails += 1; print("FAIL \(what)：\(a) != \(b)") } }
 let A = OwnMachineEntry.self
 // 首次判定
 let m0 = AdoptedMachine(hostId: "abcdefghijklmnop", corePub: "pub", relayURL: "https://relay.example.com/", coreId: "core-1", adoptedAt: 1, lastOkURL: nil)
+let solo = AdoptedMachine(hostId: A.soloHostID, corePub: "", relayURL: "", coreId: A.soloHostID, adoptedAt: 1, lastOkURL: "http://127.0.0.1:18820")
 eq(A.isFirstRun(hasSession: false, hasRefreshToken: false, hasRoster: false, adopted: nil), true, "四项都没有：首次")
 eq(A.isFirstRun(hasSession: true, hasRefreshToken: false, hasRoster: false, adopted: nil), false, "有会话")
 eq(A.isFirstRun(hasSession: false, hasRefreshToken: true, hasRoster: false, adopted: nil), false, "有刷新令牌")
-eq(A.isFirstRun(hasSession: false, hasRefreshToken: false, hasRoster: true, adopted: nil), false, "有名册")
-eq(A.isFirstRun(hasSession: false, hasRefreshToken: false, hasRoster: false, adopted: m0), false, "接管过")
+eq(A.isFirstRun(hasSession: false, hasRefreshToken: false, hasRoster: true, adopted: nil), true, "公开包只剩悬挂的旧 roster、无凭据且本机核不在：干净首次态")
+eq(A.isFirstRun(hasSession: false, hasRefreshToken: false, hasRoster: true, adopted: nil, localCorePresent: true), false, "本机核数据 / plist 还在：老用户不算首次")
+eq(A.isFirstRun(hasSession: false, hasRefreshToken: false, hasRoster: false, adopted: m0), false, "接管过外部自有机器")
+eq(A.isFirstRun(hasSession: false, hasRefreshToken: false, hasRoster: false, adopted: solo, localCorePresent: false), true, "悬挂 mac-solo（无 token 且无 .pam-solo / plist）：进首启")
+eq(A.isFirstRun(hasSession: false, hasRefreshToken: false, hasRoster: false, adopted: solo, localCorePresent: true), false, "mac-solo 老用户数据目录 / plist 还在：保持非首次")
+eq(A.isFirstRun(hasSession: false, hasRefreshToken: true, hasRoster: true, adopted: solo, localCorePresent: false), false, "有刷新令牌的老用户绝不被误退首启（即使 mac-solo 数据被清）")
 eq(A.isFirstRun(hasSession: false, hasRefreshToken: false, hasRoster: false, adopted: nil, bootstrap: ["https://familiar.example"]), false, "内部包（有出厂入口）不进首次页")
 eq(A.isFirstRun(hasSession: false, hasRefreshToken: false, hasRoster: false, adopted: nil, bootstrap: []), true, "公开包（出厂入口为空）进首次页")
+// 启动期静默清理判定：悬挂 mac-solo / 无凭据 roster 残骸要清；老用户 / 外部自有机器 / 本机核还在都不清
+eq(A.shouldCleanDanglingStartup(hasSession: false, hasRefreshToken: false, hasRoster: false, adopted: solo, localCorePresent: false), true, "悬挂 mac-solo：启动期清掉接管记录")
+eq(A.shouldCleanDanglingStartup(hasSession: false, hasRefreshToken: false, hasRoster: true, adopted: nil, localCorePresent: false), true, "悬挂旧 roster 无凭据：启动期清掉残骸")
+eq(A.shouldCleanDanglingStartup(hasSession: false, hasRefreshToken: false, hasRoster: true, adopted: nil, localCorePresent: true), false, "本机核还在：不清")
+eq(A.shouldCleanDanglingStartup(hasSession: false, hasRefreshToken: true, hasRoster: true, adopted: solo, localCorePresent: false), false, "有刷新令牌：老用户不清")
+eq(A.shouldCleanDanglingStartup(hasSession: false, hasRefreshToken: false, hasRoster: true, adopted: m0, localCorePresent: false), false, "外部自有机器接管记录：不当本机残骸清")
+eq(A.shouldCleanDanglingStartup(hasSession: false, hasRefreshToken: false, hasRoster: false, adopted: nil, localCorePresent: false), false, "本来全空就在首启，无需清理")
 // 连接顺序
 let heyi = "http://10.10.11.198:18810", cf = "https://familiar.yoliyoli.uk", edge = "https://familiar.203-0-113-7.sslip.io:8443"
 let boot = [heyi, cf, edge]
@@ -54,7 +70,9 @@ eq(mOnlyRelay.map(\.url), ["https://relay.example.com/h/abcdefghijklmnop"], "名
 var mBoot = m0; mBoot.lastOkURL = heyi
 eq(A.connectionPlan(adopted: mBoot, roster: [], bootstrap: boot).map(\.url), ["https://relay.example.com/h/abcdefghijklmnop"], "上次成功是出厂地址也剔除")
 eq(A.connectionPlan(adopted: nil, roster: roster, bootstrap: boot), roster, "没接管：原样")
-eq(A.allowsLocalCore(adopted: m0), false, "接管后不拉本地核"); eq(A.allowsLocalCore(adopted: nil), true, "没接管可拉本地核")
+eq(A.allowsLocalCore(adopted: m0), false, "接管外部远端机器后不拉本地核")
+eq(A.allowsLocalCore(adopted: nil), true, "没接管可拉本地核")
+eq(A.allowsLocalCore(adopted: solo), true, "本机核 mac-solo 允许拉起本地核（不再被 allowsLocalCore 拦死）")
 // 持久化往返（独立 suite）
 let suite = "dev.yoli.pam.test.ownmachine.\(getpid())"
 let d = UserDefaults(suiteName: suite)!
@@ -69,7 +87,7 @@ d.removePersistentDomain(forName: suite)
 A.adoptSolo(url: "http://127.0.0.1:18820", d); eq(A.load(d)?.hostId, A.soloHostID, "独立本机核记成已接管")
 eq(A.load(d)?.lastOkURL, "http://127.0.0.1:18820", "独立本机核：只记本机地址")
 eq(A.connectionPlan(adopted: A.load(d), roster: [], bootstrap: []).map(\.url), ["http://127.0.0.1:18820"], "独立本机核：连接顺序只有它，没有中继")
-eq(A.allowsLocalCore(adopted: A.load(d)), false, "独立本机核：不再拉 HA 本地核")
+eq(A.allowsLocalCore(adopted: A.load(d)), true, "独立本机核 mac-solo：允许 SoloCore 启动 / 自愈")
 d.removePersistentDomain(forName: suite)
 print(fails == 0 ? "全部通过" : "\(fails) 处失败"); exit(fails == 0 ? 0 : 1)
 MAIN
@@ -83,3 +101,21 @@ if [ -f "$STALE" ] && [ -f "$CLT/usr/include/swift/bridging.modulemap" ]; then  
 fi
 swiftc -O ${ARGS[@]+"${ARGS[@]}"} -o "$OUT/run" $(python3 -I scripts/lib/swift_deps.py --stub "$OUT/main.swift" Sources/PamMac/OwnMachineEntry.swift) "$OUT/main.swift"
 "$OUT/run"
+
+# ── AppState 启动判定接线（静态核对）──
+python3 -I - Sources/PamMac/AppState.swift <<'PY'
+import pathlib, sys
+app = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
+fails = []
+def need(cond, msg):
+    print(("ok   " if cond else "FAIL ") + msg)
+    if not cond: fails.append(msg)
+need("OwnMachineEntry.shouldCleanDanglingStartup(hasSession: false" in app and "Store.forgetCore()" in app
+     and "Keychain.clearDanglingCredentialRemnants()" in app and "OwnMachineEntry.clear()" in app,
+     "AppState.init 清理悬挂 mac-solo / 旧 roster / 无凭据残骸（不清死旧钥匙串补迁标记）")
+need("OwnMachineEntry.isFirstRun(hasSession: false" in app and "localCorePresent: localPresent" in app,
+     "AppState.init 用 localCorePresent 保住本机核老用户、悬挂记录进首启")
+need("let wantsLocal = soloAdopted || Store.boundLocal" in app and "OwnMachineEntry.allowsLocalCore(adopted: adopted)" in app,
+     "startConnection 对 boundLocal / mac-solo 确定性拉起本机核")
+sys.exit(1 if fails else 0)
+PY

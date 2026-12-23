@@ -10,7 +10,8 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createElement as h } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { AgentIngestRow, DataSources, agentIngestRow, needsIngestStatus, type IngestStatus } from '../src/pages/DataSources'
+import { AgentIngestRow, DataSources, agentIngestRow, groupDataSourceRows, needsIngestStatus, sourceGroupKey, type IngestStatus } from '../src/pages/DataSources'
+import type { Source } from '../src/lib/sources'
 import { CoreCtx } from '../src/lib/core'
 import type { CoreClient } from '../src/lib/client'
 import { cacheKey, queryCache } from '../src/lib/jobs'
@@ -55,7 +56,7 @@ test('仅旧列表缺字段时请求完整状态，初次加载、导览和明�
 
 test('新 Core 单次请求带摘要；旧 Core 宽松接受参数后按缺字段补拉状态，不做拒参重试', () => {
   const ds = src('pages/DataSources.tsx')
-  assert.ok(ds.includes('const LIST_PARAMS = { include_agent_ingest: true }'))
+  assert.ok(src('lib/sources.ts').includes('const LIST_PARAMS = { include_agent_ingest: true }'))
   assert.match(ds, /useQuery<SourcesPage>\('sources\.list', LIST_PARAMS, SOURCES_UPDATED\)/)
   assert.ok(!ds.includes('fetchSourcesPage'))
   assert.ok(!ds.includes('bad_request'))
@@ -108,4 +109,55 @@ test('数据源页：开关常驻，只有旧 Core 订阅额外状态，写回�
   // 常驻：没有来源（新装一条都没有）也渲染，位置在「还没有数据源」那句空态之前
   const row = ds.indexOf('<AgentIngestRow')
   assert.ok(row > 0 && row < ds.indexOf('还没有数据源'))
+})
+
+test('同一 agent.workbuddy 由 Mac 和 Windows 同时上报：platform 被最后同步设备改写也不跳动，固定归到 AI 工具会话组', () => {
+  const devices = [
+    { device_id: 'mac1', name: 'MacBook', platform: 'macos', observations: 3, read_enabled: true },
+    { device_id: 'win1', name: 'll', platform: 'windows', observations: 5, read_enabled: true },
+  ]
+  const workbuddy = (platform: string, devs = devices): Source => ({
+    source: 'agent.workbuddy', platform, origin: 'agent_runtime:agent.workbuddy', label: 'WorkBuddy 会话',
+    state: 'idle', permission: 'not_required', read_enabled: true, last_synced_at: null,
+    items_count: 0, observations: 8, pending: 0, error: null, progress: null, devices: devs,
+  })
+  // Core 的 source.platform 可能因最后同步的是 Mac 还是 Windows 而变；devices 里的平台不变，分组就必须一样。
+  assert.equal(sourceGroupKey(workbuddy('macos')), 'agents')
+  assert.equal(sourceGroupKey(workbuddy('windows')), 'agents')
+  const fromMac = groupDataSourceRows([workbuddy('macos')])
+  const fromWin = groupDataSourceRows([workbuddy('windows', [...devices].reverse())])
+  assert.deepEqual(fromMac.map((g) => [g.key, g.label, g.items.map((x) => x.source)]), [['agents', 'AI 工具会话', ['agent.workbuddy']]])
+  assert.deepEqual(fromWin.map((g) => [g.key, g.label, g.items.map((x) => x.source)]), fromMac.map((g) => [g.key, g.label, g.items.map((x) => x.source)]))
+  // 单平台 AI 助手仍按那台设备的平台分组；没设备时退回 Core 给的 platform；非 agent 来源不受影响。
+  const macOnly = { ...workbuddy('macos', [devices[0]]) }
+  assert.equal(sourceGroupKey(macOnly), 'macos')
+  assert.equal(sourceGroupKey(workbuddy('', [{ ...devices[0], platform: 'windows' }])), 'windows')
+  assert.equal(sourceGroupKey({ ...workbuddy('macos'), source: 'mac.fs' }), 'macos')
+})
+
+test('数据源页渲染：跨端 WorkBuddy 只在 AI 工具会话组，设备行标出各自平台（ll · Windows 电脑）', () => {
+  const core = { info: { state: 'connected' } } as unknown as CoreClient
+  const list = cacheKey('sources.list', '{"include_agent_ingest":true}')
+  const source = (platform: string): Source => ({
+    source: 'agent.workbuddy', platform, origin: 'agent_runtime:agent.workbuddy', label: 'WorkBuddy 会话',
+    state: 'idle', permission: 'not_required', read_enabled: true, last_synced_at: null,
+    items_count: 0, observations: 8, pending: 0, error: null, progress: null,
+    devices: [
+      { device_id: 'mac1', name: 'MacBook', platform: 'macos', observations: 3, read_enabled: true },
+      { device_id: 'win1', name: 'll', platform: 'windows', observations: 5, read_enabled: true },
+    ],
+  })
+  const render = () => renderToStaticMarkup(h(CoreCtx.Provider, { value: core }, h(DataSources)))
+  try {
+    for (const platform of ['macos', 'windows']) {
+      queryCache.set(list, { sources: [source(platform)], agent_ingest: { agents: [agent({ agent: 'workbuddy', name: 'WorkBuddy', observation_count: 8 })] } })
+      const html = render()
+      assert.deepEqual([...html.matchAll(/<h2 class="t-section">([^<]*)<\/h2>/g)].map((m) => m[1]), ['AI 工具会话'])
+      assert.ok(html.includes('WorkBuddy 会话'))
+      assert.ok(html.includes('MacBook · Mac'))
+      assert.ok(html.includes('ll · Windows 电脑'))
+    }
+  } finally {
+    queryCache.delete(list)
+  }
 })

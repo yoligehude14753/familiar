@@ -67,7 +67,9 @@ class SecureStore(private val ctx: Context) {
     }
 
     /** 这台设备加入的那台 Familiar（host_id）：第一次登录成功时记下，之后登录 / 刷新 / 握手都带上（bound），对不上就停下问用户，不悄悄换过去
-     *  （docs/design/one-core-per-user.md）。重新登录（[clearSession]）不清它；只有明确加入（[saveSession] rebind / 用户在选择页点「换到这个 Familiar」）才改 */
+     *  （docs/design/one-core-per-user.md）。普通重新登录（[clearSession] 默认 keepBinding = true）不清它，继续按同主机防串台校验；
+     *  主动退出 / 切换主机 / 回首开重置走 [clearBindingAndSession]（或 clearSession(keepBinding = false)）把它一起清掉；
+     *  只有明确加入（[saveSession] rebind / 用户在选择页点「换到这个 Familiar」/ 扫码加入）才重新绑定 */
     var boundHost: String
         get() = prefs.getString("bound_host", "") ?: ""
         set(v) = prefs.edit { if (v.isBlank()) remove("bound_host") else putString("bound_host", v.lowercase()) }
@@ -111,10 +113,23 @@ class SecureStore(private val ctx: Context) {
         AuthApi.attachDeviceSecret(deviceSecret) { deviceSecret = it }
     }
 
-    /** 重新登录：只清登录会话（地址、令牌、设备凭据、名册、Core 公钥）；last_seq、自选入口、其他本机数据都留着 */
-    fun clearSession() = prefs.edit {
+    /**
+     * 重新登录 / 清理会话：清地址、令牌、设备凭据、名册、Core 公钥，并把 [AuthApi] 手边票（refresh_token / device_secret）一起清掉。
+     * [keepBinding] 默认 true：普通重新登录（令牌失效后重新登录）只清会话，保留 [boundHost] 让同主机防串台校验继续生效；
+     * 用户主动退出、切换主机、回首开重置传 false（或直接用 [clearBindingAndSession]），绑定一起清零——
+     * 避免切到新主机时撞上旧 boundHost 陷入 WrongCoreScreen 死循环，也避免旧票经 nextNoiseToken 继续发出。
+     * last_seq、自选入口、其他本机数据都留着。
+     */
+    fun clearSession(keepBinding: Boolean = true) = prefs.edit {
         for (k in listOf("core_url", "access_token", "refresh_token", "device_secret", "expires_at_ms", "owner_id", "roster", "core_pub", "roster_kinds", "host_id")) remove(k)
-    }.also { refreshSeedTrust() }
+        if (!keepBinding) remove("bound_host")
+    }.also {
+        AuthApi.clearTicket()
+        refreshSeedTrust()
+    }
+
+    /** 主动退出 / 切换主机 / 回首开重置：会话、手边票和设备绑定一起清零 */
+    fun clearBindingAndSession() = clearSession(keepBinding = false)
 
     /** 上次连过的 Core 地址；自动登录用它，没有就用首开分流填的入口（Graph.savedCoreUrl）。 */
     fun lastCoreUrl(): String? = prefs.getString("core_url", null)

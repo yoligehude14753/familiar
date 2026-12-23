@@ -121,6 +121,7 @@ html[data-mac-fullscreen] .side-wrap .sidebar[data-mac] { padding-top: 12px; }
 .archived-page .archived-row .icon-btn { flex: none; }
 .archived-page .archived-open .t-body { font: var(--type-list); }
 .sidebar :is(.sb-row, .sb-search) { transition: background-color 150ms ease-out, color 150ms ease-out; }
+.sidebar .sb-set-dir .sb-row { transition: none; }
 @media (hover: hover) {
   .sidebar :is(.sb-row, .sb-search):hover, .sidebar .sb-side-row:hover > .sb-row { background: var(--fill-hover); }
   .sidebar .sb-row-more .icon-btn:hover { background: var(--sb-selected); color: var(--text-link); }

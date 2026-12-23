@@ -279,3 +279,35 @@ def test_login_no_longer_takes_a_passphrase_argument(app):
     sig = inspect.signature(Auth.login)
     assert "passphrase" not in sig.parameters
     assert list(sig.parameters)[0] == "self" and list(sig.parameters)[1] == "node_id"
+
+
+# ---------- 设备凭据换令牌不冲掉已有设备名（E2E-Sunny 回归） ----------
+async def test_device_secret_redeem_keeps_existing_display_name(client, app):
+    """配对时记下的 sunny_friend，不能被随后前端种 cookie 的 POST /v1/auth/device（没带 display_name / 空串）
+    用 owner=node_id 覆盖成「未命名设备」；明确传了新的非空名字才更新，原本没有有效名字时仍回落 node_id。"""
+    r = await client.post("/v1/auth/login", json={"node_id": "win-1", "platform": "web", "display_name": "sunny_friend"})
+    assert r.status == 200
+    tok = await r.json()
+    assert app.auth.device("win-1")["display_name"] == "sunny_friend"
+
+    for extra in ({}, {"display_name": ""}, {"display_name": None}):
+        r = await client.post("/v1/auth/device", json={"secret": tok["device_secret"], "node_id": "win-1", "platform": "web", **extra})
+        assert r.status == 200, await r.text()
+        tok = await r.json()
+        assert tok["node_id"] == "win-1"
+        assert app.auth.device("win-1")["display_name"] == "sunny_friend", extra
+        assert app.auth.devices() and next(d["name"] for d in app.auth.devices() if d["node_id"] == "win-1") == "sunny_friend"
+        assert app.auth.check_access(tok["access_token"])["display_name"] == "sunny_friend"
+
+    r = await client.post("/v1/auth/device", json={"secret": tok["device_secret"], "node_id": "win-1", "platform": "web", "display_name": "新名字"})
+    assert r.status == 200
+    tok = await r.json()
+    assert app.auth.device("win-1")["display_name"] == "新名字"
+    assert app.auth.check_access(tok["access_token"])["display_name"] == "新名字"
+
+    # 设备原本就没有有效名字（空或等于 node_id）：空 display_name 照旧回落 node_id
+    app.auth.upsert_device("win-2", "web", "")
+    tok2 = app.auth.login("win-2", "web", "")
+    r = await client.post("/v1/auth/device", json={"secret": tok2["device_secret"], "node_id": "win-2", "platform": "web"})
+    assert r.status == 200, await r.text()
+    assert app.auth.device("win-2")["display_name"] == "win-2"

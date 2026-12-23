@@ -36,7 +36,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             AppState.shared.start()
             await Updater.shared.check(auto: true)  // OTA：启动时后台查一次（auto：连不上不改状态，关于页不会挂着「检查失败」）
         }
-        Task { @MainActor in await SoloCore.renewIfStale() }  // 更新后第一次打开：本机核换成这一版的代码
+        // 更新后第一次打开：本机核换成这一版的代码；曾绑定本机核（boundLocal / mac-solo）但 plist 丢了时，先确定性自愈登录项再换代码
+        Task { @MainActor in await SoloCore.renewIfStale() }
         MainActor.assumeIsolated { KeepAwake.shared.start() }  // 这台在跑本机核：登记一次登录项（不让睡眠由本机核自己持有，run_core.sh）
         if atLogin {  // 登录时拉起：SwiftUI 已把主窗口建出来，关掉它，App 留在菜单栏（点菜单栏「打开」/ Dock 图标再建）
             DispatchQueue.main.async { MainActor.assumeIsolated { Shell.mainWindow?.close() } }

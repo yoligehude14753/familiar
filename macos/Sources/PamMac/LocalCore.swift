@@ -174,38 +174,82 @@ enum SoloCore {
         return result
     }
 
-    /// W6：bound_local=true（曾绑定本机核）但 LaunchAgent plist 被误删 / 丢失时，补写并重新登记一次。
-    /// 只在 ensureRunning 明确允许的 .absent 分支调用；判定纯逻辑在 MissingAgentHeal（LaunchAgent.swift）。
-    /// 首次打开（未绑定）/ 已切去远端主机（boundLocal=false 或 retired.json 在）/ 数据目录不在 / Core 没就绪都绝不写。
+    /// W6：bound_local=true（曾绑定本机核）或接管的是本机核 mac-solo，但 LaunchAgent plist 被误删 / 丢失时，补写并重新登记一次。
+    /// 只在 ensureRunning / renewIfStale 明确允许的 .absent 分支调用；判定纯逻辑在 MissingAgentHeal（LaunchAgent.swift）。
+    /// 首次打开（未绑定）/ 已切去远端主机（boundLocal=false 且不是 mac-solo / retired.json 在）/ 数据目录不在 / Core 没就绪都绝不写。
     private static func repairMissingAgentIfBound() -> Bool {
         let fm = FileManager.default
         let verdict = LaunchAgent.verdict(at: plistURL, label: label, fm: fm)
-        let boundLocal = Store.boundLocal
+        // 本机核 mac-solo 接管记录同样是「绑过这台 Mac 的本机核」：更新后 plist 丢了也要能自愈
+        let soloAdopted = OwnMachineEntry.load()?.hostId == OwnMachineEntry.soloHostID
+        let boundLocal = Store.boundLocal || soloAdopted
         let dataExists = fm.fileExists(atPath: dataURL.path)
         let retired = RetireMarker.exists(in: dataURL, fm: fm)
-        guard MissingAgentHeal.allowed(allow: true, boundLocal: boundLocal, dataExists: dataExists,
-                                       retired: retired, coreReady: coreReady, verdict: verdict) else { return false }
+        let allowed = MissingAgentHeal.allowed(allow: true, boundLocal: boundLocal, dataExists: dataExists,
+                                               retired: retired, coreReady: coreReady, verdict: verdict)
+        guard allowed else {
+            NSLog("本机核登录项自愈跳过：plist=%@ boundLocal=%@ solo=%@ data=%@ retired=%@ coreReady=%@",
+                  "\(verdict)", "\(boundLocal)", "\(soloAdopted)", "\(dataExists)", "\(retired)", "\(coreReady)")
+            return false
+        }
+        NSLog("本机核的登录项 plist 缺失（%@），开始自愈：boundLocal=%@ solo=%@ 数据目录=%@",
+              plistURL.path, "\(boundLocal)", "\(soloAdopted)", dataURL.path)
+        let started = Date()
         let wrote = MissingAgentHeal.repair(allow: true, boundLocal: boundLocal, dataExists: dataExists,
                                             retired: retired, coreReady: coreReady, verdict: verdict,
                                             rewrite: { try rewriteAgent() })
         if wrote {
-            NSLog("本机核的登录项 plist 缺失（%@），但曾绑定本机核且数据目录 %@ 还在：已按 %@ 重写并重新登记",
-                  plistURL.path, dataURL.path, LocalCore.runtimeURL.path)
+            NSLog("本机核的登录项 plist 缺失（%@），但曾绑定本机核且数据目录 %@ 还在：已按 %@ 重写并重新登记（耗时 %.1fs）",
+                  plistURL.path, dataURL.path, LocalCore.runtimeURL.path, Date().timeIntervalSince(started))
         } else {
-            NSLog("本机核的登录项 plist 缺失（%@），但重写失败：按未安装处理", plistURL.path)
+            NSLog("本机核的登录项 plist 缺失（%@），但重写失败（耗时 %.1fs）：按未安装处理", plistURL.path, Date().timeIntervalSince(started))
         }
         return wrote
+    }
+
+    /// install-core 子进程的自愈 / 重写最多等多久：正常只要一两秒，挂死时绝不无限拖住 ensureRunning / renewIfStale。
+    static let installerTimeout: TimeInterval = 90
+
+    /// 跑包内 install-core：明确超时（SIGTERM，3 s 后仍未退再 SIGKILL）+ 开始 / 结束 / 超时日志。
+    /// 返回是否 exit 0；阻塞调用方，只从后台 Task 调。
+    private static func runInstaller(_ installer: URL, arguments: [String], env: [String: String], why: String,
+                                     timeout: TimeInterval = installerTimeout) -> Bool {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/bin/bash")
+        p.arguments = [installer.path] + arguments
+        p.environment = env
+        p.standardOutput = FileHandle.nullDevice
+        p.standardError = FileHandle.nullDevice
+        let done = DispatchSemaphore(value: 0)
+        p.terminationHandler = { _ in done.signal() }
+        let started = Date()
+        do { try p.run() } catch {
+            NSLog("本机核自愈（%@）：启动 install-core 失败：%@", why, error.localizedDescription)
+            return false
+        }
+        let pid = p.processIdentifier
+        if done.wait(timeout: .now() + timeout) == .timedOut {
+            NSLog("本机核自愈（%@）：install-core 超过 %d 秒没有结束（pid %d），终止它", why, Int(timeout), pid)
+            if p.isRunning { p.terminate() }
+            if done.wait(timeout: .now() + 3) == .timedOut {
+                NSLog("本机核自愈（%@）：install-core 终止后仍未退出（pid %d），强制结束", why, pid)
+                kill(pid, SIGKILL)
+            }
+            return false
+        }
+        let ok = p.terminationStatus == 0
+        NSLog("本机核自愈（%@）：install-core 结束 status=%d 耗时=%.1fs", why, p.terminationStatus, Date().timeIntervalSince(started))
+        return ok
     }
 
     /// 写 plist 的唯一真源是包内 installer（Core/install-core → macos/scripts/install_core.py）：它会先校验 run-core /
     /// WorkingDirectory 存在、原子写、自己 bootout + bootstrap。壳不自己渲染 plist，只把「本 App 的 Core 在哪」交给它。
     private static func rewriteAgent() throws -> Bool {
         let installer = LocalCore.runtimeURL.appendingPathComponent("install-core")
-        guard FileManager.default.isExecutableFile(atPath: installer.path) else { return false }
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/bin/bash")
-        p.arguments = [installer.path, "--apply", "--standalone", "--data-home", dataURL.path,
-                       "--label", label, "--port", String(port)]
+        guard FileManager.default.isExecutableFile(atPath: installer.path) else {
+            NSLog("本机核自愈：包里缺 Core/install-core（%@），无法重写登录项", installer.path)
+            return false
+        }
         var env = ProcessInfo.processInfo.environment
         env["PAM_STANDALONE"] = "1"
         env["PAM_CORE_RUNTIME"] = LocalCore.runtimeURL.path
@@ -214,12 +258,10 @@ enum SoloCore {
         env["PAM_PORT"] = String(port)
         env["PAM_LOCALE"] = Bundle.main.object(forInfoDictionaryKey: "PamLocale") as? String ?? "zh"
         env.removeValue(forKey: "PAM_HA_CONFIG")
-        p.environment = env
-        p.standardOutput = FileHandle.nullDevice
-        p.standardError = FileHandle.nullDevice
-        try p.run()
-        p.waitUntilExit()
-        return p.terminationStatus == 0
+        return runInstaller(installer,
+                            arguments: ["--apply", "--standalone", "--data-home", dataURL.path,
+                                        "--label", label, "--port", String(port)],
+                            env: env, why: "重写登录项")
     }
 
     private static func launchctl(_ verb: String, _ args: [String]) -> Bool {
@@ -238,11 +280,24 @@ enum SoloCore {
     /// 更新只换 .app，launchd 看着的 Core 进程不停、还跑更新前的代码：包内 renew-core 比对起它的 build，不同就停掉、等端口放开、用新代码起一次
     /// （同 Windows core-keeper.ts）。没装本机核、开发包没有 build 号、已是这一版时什么都不做；同一时间只跑一个。
     /// 换成了这一版（updated / failed）之后马上让选路循环重连一次：旧进程已经停了，connecting 会一直卡到退避结束。
-    @MainActor static func renewIfStale() async {
-        let script = LocalCore.runtimeURL.appendingPathComponent("renew-core")
-        guard installed, !renewing, FileManager.default.isExecutableFile(atPath: script.path) else { return }
+    @MainActor static func renewIfStale(fromEnsureRunning: Bool = false) async {
+        guard !renewing else { return }
+        // ensureRunning 自己会先 heal + repair 再调这里；它还在跑时别让独立的启动 / 回前台调用并发动 plist
+        if !fromEnsureRunning, ensuring != nil { return }
         renewing = true
         defer { renewing = false }
+        // 曾绑定本机核（boundLocal）或接管的是 mac-solo，但 plist 被误删 / 丢失：不能因为 installed == false 就静默跳过，
+        // 先确定性地自愈登录项（.absent 时走 W6 重写），让更新后的本机核照常换上这一版代码。
+        let fm = FileManager.default
+        let boundLocal = Store.boundLocal || OwnMachineEntry.load()?.hostId == OwnMachineEntry.soloHostID
+        if !installed, boundLocal, fm.fileExists(atPath: dataURL.path) {
+            let healed = await Task.detached(operation: { healAgent() }).value
+            if case .absent = healed.outcome {
+                _ = await Task.detached(operation: { repairMissingAgentIfBound() }).value
+            }
+        }
+        let script = LocalCore.runtimeURL.appendingPathComponent("renew-core")
+        guard installed, FileManager.default.isExecutableFile(atPath: script.path) else { return }
         let home = dataURL.path
         let corePort = port, coreLabel = label
         let state = await Task.detached { () -> String in
@@ -291,7 +346,7 @@ enum SoloCore {
             default: break
             }
             guard installed else { return false }
-            await renewIfStale()
+            await renewIfStale(fromEnsureRunning: true)
             if let h = await CoreHTTP.health(url, timeout: 1), h.serving, h.coreID == SoloIdentity.nodeID {
                 noteReady(url)   // 已在服务：顺手把（上一次启动留下的）失败态清掉
                 return true

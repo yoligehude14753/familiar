@@ -102,7 +102,9 @@ def segment_rows(agent: str, st: dict, seg: dict, raw_ref: str, mtime: float, de
                          device_id, meta))
     asks = [m["text"] for m in msgs if m["role"] == "user"]
     if asks:
-        rows.append(_row(source, "agent.intent", f"{head}\n\n" + "\n\n".join(asks), ts, ref, sid, [ws], f"{seg['index']}.{seg['part']}", device_id, meta))
+        rows.append(_row(source, "agent.intent", f"{head}\n\n" + "\n\n".join(asks), ts, ref, sid,
+                         [ws, {"type": "agent_turn", "value": sid or agent, "user_texts": [redact(a) for a in asks]}],
+                         f"{seg['index']}.{seg['part']}", device_id, meta))
     edits = [m for m in msgs if m["role"] == "tool" and (m.get("files") or m.get("code"))]
     if edits:
         text = "\n\n".join(f"{', '.join(m.get('files') or ['(未标文件)'])} ← {m.get('tool')}\n{m.get('code') or m.get('text') or ''}" for m in edits)
@@ -128,5 +130,7 @@ def project_row(agent: str, st: dict, raw_ref: str, mtime: float, device_id: str
         lines.append("改过的文件：" + "、".join(st["files"][:60]))
     text = "\n".join(lines)
     meta = _session_meta(agent, st, raw_ref, device_id)
+    summary = {"type": "agent_session", "value": sid or agent, "model": redact(st.get("model") or ""),
+               "turns": int(st.get("turns") or 0), "first_ts": st.get("first_ts"), "last_ts": st.get("last_ts")}
     return _row(source, "agent.project", text, float(st.get("last_ts") or mtime), raw_ref, sid,
-                [ws, *(st.get("files") or [])[:20]], "project", device_id, meta)
+                [ws, summary, *(st.get("files") or [])[:20]], "project", device_id, meta)

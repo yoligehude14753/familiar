@@ -14,10 +14,17 @@ const ENTRY = { url: 'https://relay.example/h/mmg42klgyqzwneis', host_id: 'mmg42
 
 // ---- 运行主机状态卡 ----
 
-test('运行主机：没存外部入口 = 这台电脑在跑 Familiar', () => {
-  assert.deepEqual(runnerOf(null, { state: 'connected' }), { k: 'here' })
-  assert.equal(runnerTitle(runnerOf(null, { state: 'connected' })), '这台电脑')
-  assert.match(runnerSub(runnerOf(null, { state: 'connected' })), /合盖或关机时手机暂停/)
+test('运行主机：没存入口或回环隧道都不能证明本机，优先使用 Core 的主机名', () => {
+  const conn = { state: 'connected' }
+  assert.notEqual(runnerTitle(runnerOf(null, conn)), '这台电脑')
+  for (const url of ['http://127.0.0.1:18810', 'https://familiar.yoliyoli.uk']) {
+    const r = runnerOf(null, conn, true, { url, name: 'daheng' })
+    assert.equal(runnerTitle(r), url.startsWith('http://127.') ? '当前运行主机' : '外部 Agent Computer')
+    assert.equal(runnerSub(r), 'daheng · 在线')
+  }
+  const local = runnerOf(null, conn, true, { url: 'http://127.0.0.1:18820', solo: true })
+  assert.equal(runnerTitle(local), '这台电脑')
+  assert.match(runnerSub(local), /合盖或关机时手机暂停/)
 })
 
 test('运行主机：外部主机握上了 = 在线，称呼只说域名', () => {
@@ -30,7 +37,7 @@ test('运行主机：外部主机握上了 = 在线，称呼只说域名', () =>
 
 test('运行主机：没握上分两档——那台电脑自己不在（合盖 / 关机）与本机断网（网络错误）', () => {
   assert.equal(runnerOf(ENTRY, { state: 'reconnecting' }, true).k === 'external' && (runnerOf(ENTRY, { state: 'reconnecting' }, true) as any).state, 'offline')
-  assert.match(runnerSub(runnerOf(ENTRY, { state: 'reconnecting' }, true)), /这台电脑当前离线（合盖或关机时暂停）/)
+  assert.match(runnerSub(runnerOf(ENTRY, { state: 'reconnecting' }, true)), /当前离线（合盖或关机时暂停）/)
   assert.equal((runnerOf(ENTRY, { state: 'idle' }, false) as any).state, 'neterr')
   assert.match(runnerSub(runnerOf(ENTRY, { state: 'idle' }, false)), /网络错误/)
   assert.equal((runnerOf(ENTRY, { state: 'local' }, false) as any).state, 'online', 'local 也算握上了（本机核）')

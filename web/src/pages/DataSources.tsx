@@ -11,11 +11,31 @@ import { Switch } from '../components/ui'
 import { num, t } from '../lib/i18n'
 import { when } from '../lib/format'
 import { userMessage } from '../lib/errors'
-import { SOURCES_UPDATED, deviceRows, groupSources, hasRead, imageSetting, sourceIcon, sourceStatus, type ImageSettings, type MediaTextSettings, type Source } from '../lib/sources'
+import { LIST_PARAMS, SOURCES_UPDATED, deviceRows, groupSources, hasRead, imageSetting, sourceIcon, sourceStatus, type ImageSettings, type MediaTextSettings, type Source } from '../lib/sources'
 // WP-3：3 步导览第 1 步（计划 §三 WP-3）。演示态只在前端内存里（lib/tourPreview.ts 纯只读），开关全部禁用、一个字节都不写 Core；
 // 如果 WP-1 的极速首拍已经扫到真实来源，就按「真实数据优先」渲染真实列表（同样只读），没有真实数据时无缝走预制态。
 import { demoAt, useTour } from '../lib/onboarding'
 import { TOUR_SAMPLE, TOUR_SOURCE_GROUP, TOUR_SOURCES, tourSource, tourUpdatedLine } from '../lib/tourPreview'
+
+// 同一 AI 助手可能同时被 Mac 和 Windows 上报：Core 的 ingest_sources 只有一个 platform（最后同步的那台会改写它），
+// 但 devices 里每台设备各自的 platform 是稳定的。跨平台时固定归到「AI 工具会话」组，单平台时按设备平台归组，
+// 不再跟着 source.platform 在 Mac / Windows 两组之间来回跳。
+const AGENT_GROUP = 'agents'
+const PLATFORM_TEXT: Record<string, string> = { android: t('手机'), ios: 'iPhone', macos: 'Mac', windows: t('Windows 电脑'), core: t('这台电脑上的 Familiar') }
+export function sourceGroupKey(s: Pick<Source, 'source' | 'platform' | 'devices'>): string {
+  if (!s.source.startsWith('agent.')) return s.platform
+  const platforms = [...new Set((s.devices ?? []).map((d) => d.platform).filter((p): p is string => !!p))]
+  if (platforms.length > 1) return AGENT_GROUP
+  return platforms[0] ?? s.platform
+}
+export function groupDataSourceRows(list: Source[]): { key: string; label: string; items: Source[] }[] {
+  const keyed = list.map((s) => ({ s, platform: sourceGroupKey(s) }))
+  return groupSources(keyed.map(({ platform }) => ({ platform }))).map((g) => ({
+    key: g.key,
+    label: g.key === AGENT_GROUP ? t('AI 工具会话') : g.label,
+    items: keyed.filter((x) => x.platform === g.key).map((x) => x.s),
+  }))
+}
 
 // 老主机可能只返回来源内部键，列表和删除确认使用同一个可读名称（导览预制行也走这里：label 就是预制标题）。
 function sourceName(s: Source) {
@@ -35,7 +55,6 @@ function sourceName(s: Source) {
 type IngestAgent = { agent: string; name?: string; enabled: boolean; found?: string[]; files?: number; observation_count?: number; observations?: Record<string, number>; progress_text?: string | null }
 export type IngestStatus = { local?: boolean; agents?: IngestAgent[] }
 type SourcesPage = { sources: Source[]; images?: ImageSettings; media_text?: MediaTextSettings; agent_ingest?: IngestStatus | null }
-const LIST_PARAMS = { include_agent_ingest: true }
 
 /** 列表尚未到达、模块不可用（null）和导览中都不请求旧接口。 */
 export function needsIngestStatus(page: SourcesPage | null, demo: boolean) {
@@ -141,7 +160,7 @@ export function DataSources() {
         {!q.data && q.error ? <ErrorState compact text={t('没能读到数据源，稍后再试')} onRetry={q.refetch} />
           : !q.data && !demo ? <div className="list-rows sq set-group" aria-hidden><div className="set-row"><i className="skel" style={{ width: '60%' }} /></div></div>
           : !list.length ? <p className="t-body mem-muted">{t('还没有数据源。在手机或电脑上打开 Familiar 后，能读的内容会出现在这里。')}</p>
-          : groupSources(list).map((g) => (
+          : groupDataSourceRows(list).map((g) => (
             <section key={g.key} aria-label={g.label === g.key ? t('其他设备') : g.label} data-tour={anchor(g.key)}>
               <h2 className="t-section">{g.label === g.key ? t('其他设备') : g.label}</h2>
               <div className="list-rows sq set-group">{g.items.map((s) => <SourceRow key={s.source} s={s} locked={demo} onRead={setRead} onDeviceRead={setDeviceRead} onForget={setForget} />)}</div>
@@ -171,7 +190,11 @@ function SourceRow({ s, onRead, onDeviceRead, onForget, updatedText, locked }: {
 }) {
   const name = sourceName(s)
   const st = sourceStatus(s, num)
-  const devs = deviceRows(s, num).map(d => d.name === d.id ? { ...d, name: t('未命名设备') } : d)
+  const devicePlatform = new Map((s.devices ?? []).map((d) => [d.device_id, d.platform]))
+  const devs = deviceRows(s, num).map(d => {
+    const platform = PLATFORM_TEXT[devicePlatform.get(d.id) ?? ''] ?? devicePlatform.get(d.id) ?? ''
+    return { ...d, name: d.name === d.id ? t('未命名设备') : d.name, platform }
+  })
   return (<>
     <div className="set-row ds-row">
       <Icon name={sourceIcon(s)} size={20} />
@@ -187,7 +210,7 @@ function SourceRow({ s, onRead, onDeviceRead, onForget, updatedText, locked }: {
     {s.read_enabled && devs.map((d) => (
       <div key={d.id} className="set-row ds-row ds-device">
         <div className="grow ds-main">
-          <span className="t-body">{d.name}</span>
+          <span className="t-body">{`${d.name}${d.platform ? ` · ${d.platform}` : ''}`}</span>
           <span className="t-caption ds-sub">{d.text}</span>
         </div>
         {/* 设备行开关在演示态也要锁（审计必修 1）：遮罩只吃鼠标，Tab + Space 能绕过去，

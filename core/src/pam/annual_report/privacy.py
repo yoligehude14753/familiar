@@ -183,6 +183,17 @@ def home_user() -> str:
 @lru_cache(maxsize=8)
 def _user_pattern(name: str) -> re.Pattern[str]:
     """用户名的匹配：前后不许粘着字母数字下划线（`dev` 不许吃掉 `device`、`dev_tools`），大小写不敏感。"""
+    # 服务账号 ai 与年报常用词同名。只在真正的家目录 / 登录名语境里认作用户名：
+    # `/home/ai/...`、`/Users/ai/...`、`C:\Users\ai\...`、`user=ai`。
+    # 不把 HTML / JS 正则里的 `ai/i`、`AI\s` 之类任意斜杠相邻的 ai 当成账号（daheng 年报误报）。
+    if name.casefold() == "ai":
+        return re.compile(
+            r"(?:(?<=/home/)ai(?=[/\\]|$)"
+            r"|(?<=/Users/)ai(?=[/\\]|$)"
+            r"|(?<=:\\Users\\)ai(?=[/\\]|$)"
+            r"|(?<=user=)ai\b)",
+            re.I,
+        )
     return re.compile(rf"(?<![A-Za-z0-9_.\-]){re.escape(name)}(?![A-Za-z0-9_\-])", re.I)
 
 
@@ -203,6 +214,8 @@ def scrub_text(text: str) -> str:
 
 # 结构化信号①：消息信封标签（方括号 / XML 壳 / `System:` 行首）。只认「派单 / 系统 / 任务」这一族，
 # 人也会自己打的 `[图片]`、`[链接]`、`[截图]` 不在其中 —— 判据宁可窄，也不要误杀他的口语。
+# 图片前缀连同该条输入按噪声丢弃，避免附件说明进入关键词和原话池。
+_PROMPT_WRAPPER = re.compile(r"^\[image\s+\d+\s*:|\bsender\s*\(untrusted metadata\)\s*[:：]", re.I)
 _SHELL_TAG = re.compile(
     r"^\s*(?:"
     r"[\[【(（]\s*(?:子任务|子代理|子线程|子\s*[Aa]gent|系统|系统提示|任务|派单|指令|提示词|"
@@ -310,6 +323,8 @@ def is_instruction_like(text: str) -> bool:
     body = " ".join(str(text or "").split())
     if not body:
         return False
+    if _PROMPT_WRAPPER.search(body):
+        return True
     if _SHELL_TAG.match(body) or _TRIGGER_ENVELOPE.match(body) or _TOOL_SHELL.search(body):
         return True
     if _MD_HEADING.match(body):
@@ -507,7 +522,12 @@ def _audit_tracks(census: Any) -> list[tuple[str, Any]]:
     if not isinstance(census, dict):
         return []
     display = census.get("display")
-    tracks: list[tuple[str, Any]] = [("display", display if isinstance(display, dict) else census)]
+    if isinstance(display, dict):
+        fallback: Any = display
+    else:
+        # 没带 display 时把传入的 dict 本身当展示态扫；顶层 html 字段另有 html 轨道，这里跳过免得同处报两遍。
+        fallback = {k: v for k, v in census.items() if k not in ("html", "rendered_html", "html_preview")}
+    tracks: list[tuple[str, Any]] = [("display", fallback)]
     safe = census.get("safe")
     if isinstance(safe, dict):
         tracks.append(("safe", safe))

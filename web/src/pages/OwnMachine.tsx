@@ -11,7 +11,7 @@ import { Icon } from '../components/Icon'
 import { Dialog, FailDetails, Switch, toast } from '../components/ui'
 import { copyNow } from '../lib/clipboard'
 import { customEntry, hasLocalCore, hasOwnMachineSsh, loadSession, nativePost, saveCustomEntry } from '../lib/bridge'
-import { adopt, browserSelfcheck, carryState, ClaimError, configPrompt, hydrateCarry, installCommand, join, moveDoneText, moveStepText, readiness, resumeCarry, resumeJoin, runCarry, runnerOf, runnerSub, runnerTitle, setCarryStep, setCarryTarget, setupErrorText, staged, subscribeCarry, uninstallConfirmed, uninstallDone, waitReady, type CarryTarget, type Join, type Mark, type MoveDeps, type Readiness } from '../lib/ownMachine'
+import { adopt, browserSelfcheck, carryState, ClaimError, configPrompt, hydrateCarry, installCommand, join, moveDoneText, moveStepText, readiness, resumeCarry, resumeJoin, runCarry, useRunner, runnerSub, runnerTitle, setCarryStep, setCarryTarget, setupErrorText, staged, subscribeCarry, uninstallConfirmed, uninstallDone, waitReady, type CarryTarget, type Join, type Mark, type MoveDeps, type Readiness } from '../lib/ownMachine'
 import { installFailure } from '../lib/installFail'
 import { findJoinLink, joinWithLink, JoinError, parseJoinLink } from '../lib/join'
 import { autoLogin } from '../lib/client'
@@ -56,7 +56,7 @@ export function OwnMachine() {
   useEffect(() => { if (phase.k !== 'waiting') return; const h = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(h) }, [phase.k])
 
   const entry = customEntry()
-  const runner = runnerOf(entry, conn, navigator.onLine !== false)
+  const runner = useRunner(c, conn, entry)
 
   /** 换主机之后让正在跑的这个客户端当场用上新会话，并等它真的握上（新主机 hello_ok 之后 socket 还要开一次）：
    *  之后 core.status / 上传 / 恢复都对着新主机说话，不用整页重载（重载会把区 3 手上的临时包弄丢，失败就接不上了）。 */

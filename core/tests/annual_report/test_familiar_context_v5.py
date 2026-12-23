@@ -420,3 +420,19 @@ def test_old_db_without_sensitivity_column(tmp_path, conn):
     conn.execute("INSERT INTO memory_claims(claim_id, text, status) VALUES('c1','老库里的一条','kept')")
     conn.execute("INSERT INTO memory_claims(claim_id, text, status) VALUES('c2','忘掉的那条','forgotten')")
     assert fc.collect(_app(tmp_path, conn)).claims == ("老库里的一条",)
+
+
+def test_device_switches_in_both_contexts(tmp_path, conn):
+    app = _app(tmp_path, conn)
+    conn.execute('CREATE TABLE kv(key TEXT PRIMARY KEY, value TEXT)')
+    cfg = {'workbuddy': ['a'], 'agent.workbuddy': ['b'], 'agent.claude_code': ['c'],
+           'claude': ['d'], 'cursor_db': ['e']}
+    conn.execute("INSERT INTO kv VALUES('ingest.device_off',?)", (json.dumps(cfg),))
+    app.ingest.sources = lambda: [{'source': 'agent.workbuddy', 'read_enabled': 0}]
+    for ctx in (fc.scan_scope(app), fc.collect(app)):
+        assert 'workbuddy' in ctx.sources_disabled
+        assert set(ctx.sources_disabled_devices) == {('workbuddy', 'a'), ('workbuddy', 'b'), ('claude', 'c'),
+                                                   ('claude', 'd'), ('cursor', 'e'), ('cursor_db', 'e')}
+    conn.execute("UPDATE kv SET value='not-json'")
+    with pytest.raises(fc.PrivacyPolicyUnavailable, match='device_switches_unreadable'):
+        fc.host_scope(app)

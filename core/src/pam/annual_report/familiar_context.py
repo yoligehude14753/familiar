@@ -491,6 +491,7 @@ class FamiliarContext:
     # 护栏①的黑名单（census 唯一依据）：read_enabled=0 的源，已归一成 **parser 的 source.id**
     # （`agent.claude_code → claude`、`agent.cursor → cursor + cursor_db`；`files` 这种非 agent 源原样保留）。
     sources_disabled: tuple[str, ...] = field(default_factory=tuple)
+    sources_disabled_devices: tuple[tuple[str, str], ...] = field(default_factory=tuple)
     # ingest 整体关着（`app.ingest.on()` 为假，或已登记源非空却没一条 read_enabled 为真）：
     # census 据此把除 familiar 自己以外的 Session 全部跳过。
     ingest_all_off: bool = False
@@ -1087,11 +1088,39 @@ def _confirmed_projects(app: Any, blocked: tuple[str, ...], enabled: tuple[str, 
 # ---------------------------------------------------------------- 入口
 
 
+def device_switches(raw: str | None) -> tuple[tuple[str, str], ...]:
+    config = {} if raw is None else json.loads(raw)
+    if not isinstance(config, dict):
+        raise ValueError("device switches")
+    pairs = set()
+    for source, devices in config.items():
+        if not source.strip() or not isinstance(devices, list) or not all(isinstance(d, str) and d.strip() for d in devices):
+            raise ValueError("device switches")
+        pairs.update((parser, device) for parser in _parser_ids(source) for device in devices)
+    return tuple(sorted(pairs))
+
+
+def _disabled_devices(app: Any) -> tuple[tuple[str, str], ...]:
+    try:
+        from ..ingest import DEVICE_OFF_KV
+        db = getattr(app, "db", None) or app.ingest.db
+        if callable(getattr(db, "kv_get", None)):
+            raw = db.kv_get(DEVICE_OFF_KV)
+        else:
+            row = db.one("SELECT value FROM kv WHERE key=?", (DEVICE_OFF_KV,))
+            raw = row["value"] if row else None
+        return device_switches(raw)
+    except HOST_ERRORS as exc:
+        if _strict():
+            raise PrivacyPolicyUnavailable("device_switches_unreadable") from exc
+        return ()
+
+
 def scan_scope(app: Any) -> FamiliarContext:
     """计量只需要数据源和屏蔽目录，不读取画像、记忆或项目名称。"""
     sources, disabled, all_off, unresolved, blocked = _ingest_state(app)
     return FamiliarContext(blocked_dirs=_blocked_dirs(app), sources_enabled=sources,
-                           sources_disabled=disabled, ingest_all_off=all_off,
+                           sources_disabled=disabled, sources_disabled_devices=_disabled_devices(app), ingest_all_off=all_off,
                            source_policy_unresolved=unresolved, source_policy_blocked=blocked)
 
 
@@ -1117,6 +1146,7 @@ def collect(app: Any) -> FamiliarContext:
             forgotten_released=forgotten_released,
             sources_enabled=scope.sources_enabled,
             sources_disabled=scope.sources_disabled,
+            sources_disabled_devices=scope.sources_disabled_devices,
             ingest_all_off=scope.ingest_all_off,
             source_policy_unresolved=scope.source_policy_unresolved,
             source_policy_blocked=scope.source_policy_blocked,

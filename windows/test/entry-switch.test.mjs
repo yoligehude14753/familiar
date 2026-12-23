@@ -239,3 +239,48 @@ test('失败提示：中英各一条，带「重试」', () => {
   assert.match(switchFailedText('en').message, /Could not switch/)
   assert.equal(switchFailedText('en').retry, 'Try again')
 })
+
+test('挂起的 loadURL 超时只停止一次，先恢复会话再加载包内页，释放锁后能再次加入', () => withDeps({ entry: SOLO }, async ({ deps, retires }) => {
+  const { JoinSwitch } = await import('../dist/entry-switch.js')
+  const gate = new JoinSwitch()
+  const calls = []
+  const win = {
+    loadURL(url) { calls.push(url); return url === DIRECT ? new Promise(() => {}) : Promise.resolve(true) },
+    webContents: { stop() { calls.push('stop') } },
+  }
+  Object.assign(deps, { timeoutMs: 15, load: win.loadURL, stop: win.webContents.stop, restoreSession: () => calls.push('restore') })
+  const first = gate.run(SESSION_DIRECT, deps)
+  assert.equal(gate.run(SESSION_DIRECT, deps), first)
+  assert.equal((await first).reason, 'load')
+  assert.deepEqual(calls, [DIRECT, 'stop', 'restore', FIRST_OPEN_URL])
+  assert.equal(deps.entry(), SOLO)
+  assert.equal(gate.active, null)
+  assert.deepEqual(retires, [])
+  deps.load = async () => true
+  assert.equal((await gate.run(SESSION_RELAY, deps)).ok, true)
+  assert.equal(gate.active, null)
+}))
+
+test('写入口、写自选入口或导航取消都只恢复一次旧会话', async () => {
+  for (const init of [{ entryWriteFails: true }, { customWriteFails: true }, {}]) {
+    await withDeps({ entry: SOLO, ...init }, async ({ deps, retires }) => {
+      let restored = 0
+      deps.restoreSession = () => restored++
+      deps.load = async () => { throw new Error('ERR_ABORTED') }
+      assert.equal((await switchToJoinedCore(SESSION_DIRECT, deps)).ok, false)
+      assert.equal(restored, 1)
+      assert.equal(deps.entry(), SOLO)
+      assert.deepEqual(retires, [])
+    })
+  }
+})
+
+test('包内回落也挂起时，第二次超时仍释放切换锁', () => withDeps({ entry: SOLO }, async ({ deps }) => {
+  const { JoinSwitch } = await import('../dist/entry-switch.js')
+  const gate = new JoinSwitch()
+  let stops = 0
+  Object.assign(deps, { timeoutMs: 10, load: () => new Promise(() => {}), stop: () => stops++ })
+  assert.equal((await gate.run(SESSION_DIRECT, deps)).reason, 'load')
+  assert.equal(stops, 2)
+  assert.equal(gate.active, null)
+}))

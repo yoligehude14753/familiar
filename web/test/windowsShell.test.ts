@@ -7,7 +7,7 @@ import { posted } from './windowsShell-stub'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { NATIVE_MESSAGES, customEntry, isMacShell, isNative, isWindowsShell, nativeCall, saveCustomEntry, shellAccepts, shellCan, type NativeType } from '../src/lib/bridge'
+import { NATIVE_MESSAGES, clearSession, customEntry, isMacShell, isNative, isWindowsShell, nativeCall, saveCustomEntry, shellAccepts, shellCan, type NativeType } from '../src/lib/bridge'
 import { browserDownload, nativeFiles } from '../src/lib/fileFetch'
 import { readClipboardCode } from '../src/lib/shareCode'
 import { visibleGroups } from '../src/lib/settingsRows'
@@ -92,4 +92,12 @@ test('Windows 壳：发往原生的每条消息，要么 Windows 壳认识，要
   assert.ok(winKnown.has('session.save') && winKnown.has('entry.custom.set'))
   const unknown = (Object.keys(NATIVE_MESSAGES) as NativeType[]).filter((t) => shellAccepts(t) && !winKnown.has(t))
   assert.deepEqual(unknown, [])
+})
+
+test('Windows 壳：清会话用 session.clear + firstopen.show(drop) 清原生会话并回包内分流页', async () => {
+  await new Promise((r) => setTimeout(r, 0))
+  const before = posted.length
+  clearSession()
+  await new Promise((r) => setTimeout(r, 0))
+  assert.deepEqual(posted.slice(before), [{ type: 'session.clear' }, { type: 'firstopen.show', drop: true }])
 })

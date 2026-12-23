@@ -158,3 +158,13 @@ def test_year_estimate_and_missing(tmp_path):
     session, = read(write_log(path, answer, {"type": "model-usage", "usage": {"input_tokens": 110, "output_tokens": 4}},
                               {"type": "file-history-snapshot"}, {"type": "credit-usage"}))
     assert session.usage_missing == 1 and session.usage.total == 114 and not session.estimated
+
+
+@pytest.mark.parametrize('field,raw', [('usage', CAMEL), ('rawUsage', RAW)])
+def test_shared_billing_event(tmp_path, field, raw):
+    from pam.annual_report.parsers.workbuddy import billing_event
+    row = dict(type='reasoning', id='step', providerData={field: raw, 'requestModelId': 'example'})
+    session, = read(write_log(tmp_path / 'usage.jsonl', row))
+    _, model, usage = billing_event(row, 0)
+    assert model == session.model == 'example'
+    assert usage == session.usage and usage.evidence == session.slices[0].usage.evidence

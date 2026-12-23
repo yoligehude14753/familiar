@@ -4,7 +4,7 @@ import { randomBytes } from 'crypto'
 import { existsSync, rmSync, writeFileSync, mkdirSync } from 'fs'
 import * as path from 'path'
 import { readPrivateJson, writePrivateJson } from './private-json'
-import { Codec, StoredSession, clearSessionFiles, readSession, writeSession } from './session-store'
+import { Codec, StoredSession, clearSessionFiles, readSession, readShareRecord, writeSession } from './session-store'
 import { CustomEntry, readCustomEntry, writeCustomEntry } from './custom-entry'
 
 export type { StoredSession } from './session-store'
@@ -105,9 +105,21 @@ export function saveCustomEntry(entry: unknown): boolean {
   }
 }
 
-function clearEntry(): void {
+export function clearEntry(): void {
   rmSync(dataPath(ENTRY), { force: true })
   rmSync(`${dataPath(ENTRY)}.bak`, { force: true })
+}
+
+/** 回滚写入会把失败的值轮换到 .bak，不能让下次读取再把它救回来。 */
+export function restoreSession(before: StoredSession | null): void {
+  if (!before) return clearSessionFiles(dataPath(SESSION))
+  writeSession(dataPath(SESSION), before, codec)
+  rmSync(dataPath(SESSION) + '.bak', { force: true })
+}
+
+export function discardSwitchBackups(wroteCustom: boolean): void {
+  rmSync(dataPath(ENTRY) + '.bak', { force: true })
+  if (wroteCustom) rmSync(dataPath(CUSTOM_ENTRY) + '.bak', { force: true })
 }
 
 /** 开机自启只在第一次运行时登记一次（之后用户在系统里关了就不再打开） */
@@ -152,11 +164,14 @@ export function setMorningOptInDone(): boolean {
   }
 }
 
-/** 「重新配置本设备」：删会话（含 .bak）、入口、晨间标记、首启标记，保留 node_id；本机核数据不动 */
-export function clearLocalForReconfigure(): { ok: boolean; error?: string } {
+/** 「重新配置本设备」：删会话（含 .bak）、入口、晨间标记、首启标记，保留 node_id；撤销退休标记，保留存档 */
+export function clearLocalForReconfigure(coreHome: string): { ok: boolean; error?: string } {
   try {
     clearSessionFiles(dataPath(SESSION))
     clearEntry()
+    writeCustomEntry(dataPath(CUSTOM_ENTRY), null)
+    rmSync(path.join(coreHome, 'retired.json'), { force: true })
+    pendingJoinLink = null
     rmSync(dataPath(MORNING_FLAG), { force: true })
     rmSync(dataPath(FIRST_RUN_FLAG), { force: true })
     return { ok: true }
@@ -167,7 +182,7 @@ export function clearLocalForReconfigure(): { ok: boolean; error?: string } {
 
 /** 待接收的共享口令沿用会话的加密存储；完成首次配置后也不会因页面换域丢失。 */
 export function loadPendingShare(): string | null {
-  const saved = readSession(dataPath('pending-share.json'), codec)
+  const saved = readShareRecord(dataPath('pending-share.json'), codec)
   return shareInvite(saved?.code)
 }
 export function savePendingShare(text: unknown): string | null {
@@ -183,7 +198,7 @@ export function clearPendingShare(): void { clearSessionFiles(dataPath('pending-
  *  剪贴板里那条码还留着的话「接受算力分享」会再弹一次。规则本身在 share-pending.ts（纯函数、有单测）。 */
 const HANDLED_SHARE = 'handled-share.json'
 export function loadHandledShares(): string[] {
-  const saved = readSession(dataPath(HANDLED_SHARE), codec)
+  const saved = readShareRecord(dataPath(HANDLED_SHARE), codec)
   const codes = (saved as { codes?: unknown } | null)?.codes
   return Array.isArray(codes) ? codes.filter((x): x is string => typeof x === 'string') : []
 }

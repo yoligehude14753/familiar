@@ -1192,7 +1192,14 @@ def _narrative_of(census: dict, *, angle, call, semantic: dict, themes: dict, la
         mod.build(census, angle=angle, semantic=semantic, themes=themes, call=call, lang=lang))
     if diagnostics is not None and stage_diag:
         diagnostics["narrative"] = stage_diag
-    return _current_material(out, ctx)
+    out = _current_material(out, ctx)
+    # 离线视角和叙事校验都可能回填旧卡片文案。以最终来信为准，同步清空两份落盘数据。
+    p5 = out.get("p5")
+    if isinstance(p5, dict) and str(p5.get("letter") or "").strip():
+        for page in (p5, angle):
+            if isinstance(page, dict):
+                page.update(card_badge="", verdict_title="", golden_quote="", golden_quote_source="")
+    return out
 
 
 def _take_stage_diagnostic(doc: Any) -> tuple[dict, dict | None]:
@@ -2346,7 +2353,7 @@ def _scope_key(ctx: Any) -> tuple:
             return ("fp", fp)
     data: dict[str, Any] = {"_mode": "scoped"}
     for name in ("blocked_dirs", "forgotten", "forgotten_excludes", "forgotten_released",
-                 "sources_enabled", "sources_disabled", "ingest_all_off",
+                 "sources_enabled", "sources_disabled", "sources_disabled_devices", "ingest_all_off",
                  "source_policy_unresolved", "source_policy_blocked",
                  "confirmed_projects", "projects", "claims"):
         if hasattr(ctx, name):

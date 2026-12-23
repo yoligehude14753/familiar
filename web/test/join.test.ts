@@ -5,7 +5,7 @@ import './env-stub'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { findJoinLink, parseJoinLink, joinUsed, joinWithLink, isTerminalJoin, isRelayUrl, joinTried, relayRoute, JoinError, shareEntry, takeHashJoinLink, TERMINAL_JOIN_CODES, PROBE_FAILED, type JoinSocketFactory } from '../src/lib/join'
-import { plantDeviceCookie, PLANT_COOKIE_TIMEOUT_MS } from '../src/lib/client'
+import { displayName, plantDeviceCookie, PLANT_COOKIE_TIMEOUT_MS } from '../src/lib/client'
 import type { ClaimSocket } from '../src/lib/ownMachine'
 import { HISTORIC_PREFIXES } from '../src/lib/codes.generated'
 // 历史前缀（改名前的旧包发出去的那一版）：只从 codes.generated 取，测试里不写死旧字面量
@@ -324,6 +324,29 @@ test('plantDeviceCookie 本身：默认 3 s 超时，超时静默返回、不抛
     await plantDeviceCookie('http://192.168.1.2:18810', undefined, 40)
     assert.equal(calls.length, 1, '没有凭据就一次请求都不发')
   } finally { g.fetch = realFetch }
+})
+
+test('plantDeviceCookie 带上 display_name：浏览器按 displayName()，原生壳用 __PAM_NATIVE__.display_name', async () => {
+  const g = globalThis as any
+  const realFetch = g.fetch
+  const bodies: any[] = []
+  g.fetch = async (_u: string, init: any) => { bodies.push(JSON.parse(String(init?.body ?? '{}'))); return new Response('{}', { status: 200 }) }
+  const savedNative = g.__PAM_NATIVE__
+  const savedWebkit = g.webkit
+  try {
+    await plantDeviceCookie('http://192.168.1.2:18810', 'pds_1')
+    assert.equal(bodies.length, 1)
+    assert.equal(bodies[0].display_name, displayName())
+    assert.ok(bodies[0].display_name, '浏览器场景也带非空设备显示名，不能丢')
+    g.webkit = { messageHandlers: { pam: { postMessage: async () => null } } }
+    g.__PAM_NATIVE__ = { platform: 'macos', display_name: 'sunny_friend' }
+    await plantDeviceCookie('http://192.168.1.2:18810', 'pds_2')
+    assert.equal(bodies[1].display_name, 'sunny_friend', '原生壳的已有设备名原样带上，Core 不再当空串处理')
+  } finally {
+    g.fetch = realFetch
+    g.webkit = savedWebkit
+    g.__PAM_NATIVE__ = savedNative
+  }
 })
 
 test('补种 3 s 上限：对端一直不回就静默跳过，加入照样返回（不再卡几十秒）', async () => {

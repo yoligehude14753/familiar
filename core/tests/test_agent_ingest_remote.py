@@ -568,3 +568,37 @@ async def test_remote_reads_jsonl_zstd_like_jsonl_zst(remote_app, home):
     texts_seen = "\n".join(t[-1] for t in texts(remote_app, "source='agent.dsh'"))
     assert "zstd 里的问题" in texts_seen and "zstd 里的回答" in texts_seen
     assert (await rpc.call("agents.ingest.diff", {"device_id": DEV, "files": [f]}, _Conn([DEV])))["want"] == [], "读完不再要"
+
+
+async def test_workbuddy_remote_usage_matches_disk(remote_app, home):
+    from datetime import timezone
+    from pam.agent_ingest.sources import BY_ID
+    from pam.annual_report.parsers import familiar, parse_file
+
+    stamp = 1793520000000
+    rows = [dict(type="message", role="user", sessionId="wb", cwd="D:/demo",
+                 content=[dict(type="input_text", text="请按城市整理销售记录")])]
+    for i, kind in enumerate(("function_call", "function_call_result", "reasoning", "model-usage")):
+        provider = dict(model="model-a" if i < 3 else "model-b", messageId="reused")
+        if i % 2:
+            provider["rawUsage"] = dict(prompt_tokens=30, prompt_cache_hit_tokens=12, completion_tokens=5)
+        else:
+            provider["usage"] = dict(inputTokens=50, outputTokens=10, outputTokensDetails=[dict(reasoning_tokens=4)])
+        row = dict(type=kind, id=i, providerData=provider)
+        assert trim_by_rules(parse.line_rules("workbuddy"), row) == row
+        rows.append(row)
+    rows.append(rows[-1])
+    log = jl(home / '.workbuddy-ai/projects/demo/wb.jsonl', [dict(r, timestamp=stamp+i) for i, r in enumerate(rows)])
+    local, = parse_file(BY_ID['workbuddy'], log, year=2026, tz=timezone.utc)
+    rpc = Rpc(remote_app, background=lambda c: None)
+    assert (await client_round(rpc, home))['added'] > 0
+    assert (await client_round(rpc, home))['added'] == 0
+    state = remote_app.db.one("SELECT state FROM agent_ingest_files WHERE agent='workbuddy'")
+    assert json.loads(state['state'])['usage_rounds']
+    intent, = obs_rows(remote_app, "kind='agent.intent'")
+    assert next(e for e in json.loads(intent['entities']) if e['type'] == 'agent_turn')['user_texts'] == local.user_texts
+    pushed, = familiar.load_remote_sessions(remote_app.cfg.db_path, year=2026, tz=timezone.utc,
+                                           disabled=frozenset(), device_off=frozenset(), local=set())
+    assert (pushed.turns, pushed.user_texts, pushed.model) == (local.turns, local.user_texts, local.model)
+    assert pushed.usage == local.usage and pushed.usage.total == 190
+    assert pushed.as_dict()['slices'] == local.as_dict()['slices']

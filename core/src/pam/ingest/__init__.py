@@ -408,10 +408,42 @@ class Ingest:
             ids += [d for d in hook(source) if d not in ids]
         nodes = getattr(self.app, "nodes", None)
         known = {n["node_id"]: n for n in (nodes.list() if nodes is not None else [])}
+        remote = getattr(getattr(self.app, "agent_ingest", None), "remote", None)
+        auth = getattr(self.app, "auth", None)
+        prefix_platform = {"win": "windows", "mac": "macos", "android": "android", "ios": "ios"}
+
+        def fallback_platform(device_id: str) -> str:
+            if remote is not None and hasattr(remote, "device"):
+                try:
+                    dev = remote.device(device_id)
+                    plat = str((dev or {}).get("platform") or "") if isinstance(dev, dict) else ""
+                    if plat:
+                        return plat
+                except Exception:
+                    pass
+            return prefix_platform.get(str(device_id or "").split("-", 1)[0].lower(), "")
+
+        def fallback_name(device_id: str) -> str:
+            row = None
+            if auth is not None and hasattr(auth, "device"):
+                try:
+                    row = auth.device(device_id)
+                except Exception:
+                    row = None
+            if row is None:
+                try:
+                    row = self.db.one("SELECT display_name FROM devices WHERE node_id=?", (device_id,))
+                except Exception:
+                    row = None
+            name = str((row or {}).get("display_name") or "").strip()
+            return name if name and name != device_id else ""
+
         out = []
         for d in ids:
             n, r = known.get(d) or {}, rows.get(d) or {}
-            out.append({"device_id": d, "name": n.get("display_name") or d, "platform": n.get("platform"),
+            platform = n.get("platform") or fallback_platform(d)
+            name = n.get("display_name") or fallback_name(d) or d
+            out.append({"device_id": d, "name": name, "platform": platform,
                         "observations": int(r.get("n") or 0), "last_at": r.get("last"), "read_enabled": not d or d not in disabled})
         out.sort(key=lambda x: (-(x["last_at"] or 0), x["device_id"]))
         return out

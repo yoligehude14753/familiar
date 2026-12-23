@@ -1,45 +1,56 @@
 # 按 token 预算分段（docs/design/context-budget.md §7.3）：摘要 / 整理类调用的输入放不下所用模型的 input_max 时分段，不截断（用户 11-25 定）。
-# split_by_budget：按顺序把条目装箱，不拆单条；单条本身超预算时按段落 / 行 / 句切开这一条，切到不能再切才截断并记日志。
+# split_by_budget：按顺序把条目装箱，不拆单条；单条本身超预算时按段落 / 行 / 句切开这一条，没有分隔符时逐字切分。
 # run_segments：逐段调用调用方的 run_one，多于一段时交给调用方的 merge 合并（结构化结果可直接拼列表，文字结果可再调一次模型合并）。
 from __future__ import annotations
 
-import logging
 from typing import Awaitable, Callable, TypeVar
 
-from .tokens import estimate_text_budget
-
-log = logging.getLogger("pam.segments")
+from .tokens import BUDGET_BYTES_PER_TOKEN, BUDGET_CJK_TOKENS_PER_CHAR, _is_cjk, estimate_text_budget
 
 ResultT = TypeVar("ResultT")
 
 _SEPARATORS = ("\n\n", "\n", "。", ". ", "！", "？", "; ", "；", " ")
 
 
-def _split_oversized(text: str, budget_tokens: int) -> list[str]:
-    """把超预算的一条按分隔符逐级切开，每片不超过预算；切不开的最后一片截断。"""
-    if estimate_text_budget(text) <= budget_tokens:
-        return [text]
-    for separator in _SEPARATORS:
-        if separator not in text:
-            continue
-        pieces = [piece + separator for piece in text.split(separator)]
-        pieces[-1] = pieces[-1][: -len(separator)]
-        chunks, current = [], ""
-        for piece in pieces:
-            if current and estimate_text_budget(current + piece) > budget_tokens:
-                chunks.append(current)
-                current = ""
-            current += piece
-        if current:
-            chunks.append(current)
-        if len(chunks) > 1:
-            result: list[str] = []
-            for chunk in chunks:
-                result.extend(_split_oversized(chunk, budget_tokens))
-            return result
-    keep_chars = max(1, len(text) * budget_tokens // max(1, estimate_text_budget(text)))
-    log.warning("单条内容 %d 字超过预算 %d token 且无法再切分，截断到 %d 字", len(text), budget_tokens, keep_chars)
-    return [text[:keep_chars]]
+def _split_oversized(text: str, budget_tokens: int, level: int = 0) -> list[str]:
+    """逐级细分超预算片段。每级只扫描一次各片，最后按字符切分，保留全部原文。"""
+    while level < len(_SEPARATORS) and _SEPARATORS[level] not in text:
+        level += 1
+    if level < len(_SEPARATORS):
+        separator = _SEPARATORS[level]
+        parts = text.split(separator)
+        pieces = (part + separator if i < len(parts) - 1 else part for i, part in enumerate(parts))
+    else:
+        pieces = iter(text)
+
+    # 与 estimate_text_budget 一致，拼段后再分别取整，避免逐片取整改变切点。
+    def cost(size: int, cjk: int) -> int:
+        return ((size - 3 * cjk + BUDGET_BYTES_PER_TOKEN - 1) // BUDGET_BYTES_PER_TOKEN
+                + int(cjk * BUDGET_CJK_TOKENS_PER_CHAR + 0.5))
+
+    result: list[str] = []
+    start = end = size = cjk = 0
+    for piece in pieces:
+        piece_size = len(piece.encode("utf-8"))
+        piece_cjk = sum(1 for char in piece if _is_cjk(char))
+        if cost(size + piece_size, cjk + piece_cjk) > budget_tokens:
+            if end > start:
+                result.append(text[start:end])
+                start = end
+                size = cjk = 0
+            if cost(piece_size, piece_cjk) > budget_tokens:
+                if level == len(_SEPARATORS):
+                    raise ValueError("单个字符超过 token 预算，无法无损切分")
+                result.extend(_split_oversized(piece, budget_tokens, level + 1))
+                end += len(piece)
+                start = end
+                continue
+        size += piece_size
+        cjk += piece_cjk
+        end += len(piece)
+    if end > start:
+        result.append(text[start:end])
+    return result
 
 
 def split_by_budget(items: list[str], budget_tokens: int) -> list[list[str]]:

@@ -2523,20 +2523,19 @@ def _stitch_detail(payload: dict, census: dict, ctx: dict[str, tuple[str, ...]],
                 structural_issue = True
             if "evidence" in item and not isinstance(item.get("evidence"), (str, list, tuple)):
                 structural_issue = True
-    badge = str(payload.get("card_badge") or payload.get("verdict_title") or "").strip()
-    badge_claim = (_project_claim_reason(badge, language, count=project_count) if strict
-                   else ("" if has_project else _project_claim_reason(badge, language)))
-    if (_badge_ok(badge, pool, language, census=census, allowed_terms=language_terms)
-            and not badge_claim
-            and _bill_claim_ok(badge, census) and _project_count_claim_ok(badge, census)):
-        out["card_badge"] = badge
-        out["verdict_title"] = badge
-        used += 1
     if letter_ok:
-        # 新 letter 模式不再输出多余金句：旧字段保留形状兼容，但金句与来源归空。
-        out["golden_quote"] = ""
-        out["golden_quote_source"] = ""
+        out["card_badge"] = out["verdict_title"] = ""
+        out["golden_quote"] = out["golden_quote_source"] = ""
     else:
+        badge = str(payload.get("card_badge") or payload.get("verdict_title") or "").strip()
+        badge_claim = (_project_claim_reason(badge, language, count=project_count) if strict
+                       else ("" if has_project else _project_claim_reason(badge, language)))
+        if (_badge_ok(badge, pool, language, census=census, allowed_terms=language_terms)
+                and not badge_claim
+                and _bill_claim_ok(badge, census) and _project_count_claim_ok(badge, census)):
+            out["card_badge"] = badge
+            out["verdict_title"] = badge
+            used += 1
         quote = str(payload.get("golden_quote") or "").strip()
         if _pool_quote(quote, quotes, language):
             out["golden_quote"] = quote

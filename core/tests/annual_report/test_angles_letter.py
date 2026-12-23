@@ -9,7 +9,7 @@ import re
 
 import pytest
 
-from pam.annual_report import angles, llm, narrative, render
+from pam.annual_report import angles, llm, narrative, render, rpc
 
 BANNED = (
     "AI 分身", "数字分身", "热敏小票", "跨平台武器库", "武器库", "邮票", "指挥句式",
@@ -128,6 +128,7 @@ def test_llm_letter_is_accepted_cleans_paragraphs_and_clears_golden_quote() -> N
     bundle = angles.build(board(), "magazine", call=lambda _p, **_k: {"letter": raw})
     assert bundle["engine"] == "llm"
     assert bundle["letter"] == "第一段，有真实数字 140 天。\n\n第二段，最长连着 38 天。\n\n第三段。"
+    assert bundle["card_badge"] == bundle["verdict_title"] == ""
     assert bundle["golden_quote"] == "" and bundle["golden_quote_source"] == ""
     diag = llm.stage_diagnostic(bundle)
     assert diag["parse_result"] == "ok"
@@ -260,6 +261,18 @@ def test_narrative_build_and_scrub_preserve_letter_paragraphs() -> None:
     assert "p5.letter" in scrubbed["dropped"]
     assert "/Users/" not in out and "年度确诊单" not in out
     assert "\n\n" in out
+
+
+def test_rpc_letter_clears_legacy_fields_after_offline_fallback() -> None:
+    data = board()
+    angle, _ = rpc._angles_of(data, angle="magazine", call=None, semantic={})
+    angle.update(card_badge="奔着月 日天津往返的一年", verdict_title="奔着月 日天津往返的一年",
+                 golden_quote="最晚的一条记录停在 04:24。", golden_quote_source="fact")
+    story = rpc._narrative_of(data, angle=angle, call=None, semantic={}, themes={}, lang="zh", ctx=None)
+    for page in (story["p5"], angle):
+        assert page["letter"].strip()
+        for key in ("card_badge", "verdict_title", "golden_quote", "golden_quote_source"):
+            assert page[key] == ""
 
 
 def test_render_angles_block_and_boot_payload_preserve_letter_paragraphs() -> None:

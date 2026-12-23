@@ -140,6 +140,9 @@ grep -q 'rotateNodeID' <<<"$forget_body" && sbad "forgetCore 里还在调 rotate
 reset_body="$(sed -n '/func resetThisMac()/,/^    }$/p' Sources/PamMac/AppState.swift)"
 grep -q 'Store.forgetCore()' <<<"$reset_body" && sok "resetThisMac 走 forgetCore" || sbad "resetThisMac 没调 forgetCore（静态核对失效）"
 grep -q 'rotateNodeID' <<<"$reset_body" && sbad "resetThisMac 里换了 node_id" || sok "resetThisMac 不换 node_id"
+grep -q 'OwnMachineEntry.clear()' <<<"$reset_body" && sok "resetThisMac 清掉自有机器 / mac-solo 接管记录" || sbad "resetThisMac 没清 OwnMachineEntry"
+grep -q 'Keychain.clearSessionNow()' <<<"$reset_body" && sok "resetThisMac 同步彻底清掉 refresh_token + device_secret" || sbad "resetThisMac 没清 device_secret"
+grep -q 'wrongCore = false' <<<"$reset_body" && sok "resetThisMac 清掉 wrongCore" || sbad "resetThisMac 没清 wrongCore"
 own_body="$(sed -n '/func useOwnFamiliar()/,/^    }$/p' Sources/PamMac/AppState.swift)"
 grep -q 'Store.forgetCore()' <<<"$own_body" && grep -q 'Store.rotateNodeID()' <<<"$own_body" && sok "useOwnFamiliar 清状态 + 显式轮换" || sbad "useOwnFamiliar 缺 forgetCore 或 rotateNodeID"
 

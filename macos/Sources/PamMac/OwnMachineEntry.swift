@@ -96,14 +96,42 @@ enum OwnMachineEntry {
         return out
     }
 
-    /// 接管了自己的机器就不拉起本地核顶替它
-    static func allowsLocalCore(adopted: AdoptedMachine?) -> Bool { adopted == nil }
+    /// 接管了自己的机器就不拉起本地核顶替它。唯一例外是本机核 mac-solo：它本身就是「这台 Mac 上的 Core」，
+    /// 不是外部远端机器，必须允许 SoloCore.ensureRunning / W6 登录项自愈正常跑到。
+    static func allowsLocalCore(adopted: AdoptedMachine?) -> Bool {
+        guard let a = adopted else { return true }
+        return a.hostId.trimmingCharacters(in: .whitespacesAndNewlines) == soloHostID
+    }
 
-    /// 会话、刷新令牌、名册、接管记录四项都没有才算首次（首次不自动连出厂 heyi）。
-    /// 另外只有公开包（出厂入口 bootstrap 为空，build_app.sh --public）才进首次分流页；内部包带着 heyi 入口，行为不变：照旧自动连出厂入口
-    /// （user journey 2.1 / 2.2）。bootstrap 省略 = 当公开包（老测试沿用）。
-    static func isFirstRun(hasSession: Bool, hasRefreshToken: Bool, hasRoster: Bool, adopted: AdoptedMachine?, bootstrap: [String] = []) -> Bool {
-        bootstrap.isEmpty && !hasSession && !hasRefreshToken && !hasRoster && adopted == nil
+    /// 会话、刷新令牌都没有、本机核也不在、也没有接管外部自有机器时才算首次（首次不自动连出厂 heyi）。
+    /// 老用户保护：有刷新令牌，或接管的是本机核且数据目录 / plist 还在 → 保持非首次，绝不误把老用户踢回首启页。
+    /// 公开包（bootstrap 为空）下只剩悬挂的旧 roster / 无凭据 mac-solo 接管记录且本机核不在，本质是「未配置 / 已被清空」的干净态，
+    /// 按首次处理（AppState 启动时同步用 shouldCleanDanglingStartup 清掉残骸）。内部包行为不变：照旧自动连出厂入口。
+    /// bootstrap 省略 = 当公开包（老测试沿用）；localCorePresent = 本机核数据目录或 plist 存在 / 本机核已装。
+    static func isFirstRun(hasSession: Bool, hasRefreshToken: Bool, hasRoster: Bool, adopted: AdoptedMachine?,
+                           bootstrap: [String] = [], localCorePresent: Bool = false) -> Bool {
+        guard bootstrap.isEmpty else { return false }
+        if hasSession || hasRefreshToken { return false }
+        if let a = adopted {
+            if a.hostId.trimmingCharacters(in: .whitespacesAndNewlines) == soloHostID {
+                // 本机核数据目录 / plist 还在：老用户的本机核，保持正常启动；否则是悬挂记录，进首启
+                return !localCorePresent
+            }
+            // 外部自有机器接管记录：保持原有非首次（不把它当成本机核残骸清掉）
+            return false
+        }
+        // 没有接管记录：本机核还在（数据 / plist）就不算干净首次；否则无论是否只剩旧 roster 都进首次
+        return !localCorePresent
+    }
+
+    /// 启动期是否需要静默清理「悬挂的 mac-solo 接管 / 旧 roster / 无凭据残骸」：
+    /// 公开包 + 无会话 + 无刷新令牌 + 本机核不在（数据目录 / plist 都没有）+ 至少还残留 roster 或 mac-solo 接管记录。
+    /// 外部自有机器接管记录不动（它可能只是暂时离线，仍按原逻辑连接）。
+    static func shouldCleanDanglingStartup(hasSession: Bool, hasRefreshToken: Bool, hasRoster: Bool, adopted: AdoptedMachine?,
+                                           bootstrap: [String] = [], localCorePresent: Bool = false) -> Bool {
+        guard bootstrap.isEmpty, !hasSession, !hasRefreshToken, !localCorePresent else { return false }
+        if let a = adopted, a.hostId.trimmingCharacters(in: .whitespacesAndNewlines) != soloHostID { return false }
+        return hasRoster || adopted != nil
     }
 
     // MARK: 情况 D「在这台 Mac 上运行」：独立本机核 mac-solo 当成「已接管的自有机器」

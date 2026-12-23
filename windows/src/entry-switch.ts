@@ -15,6 +15,11 @@ import { FIRST_OPEN_URL, entryUrl, isRelayUrl } from './entry'
 import type { StoredSession } from './session-store'
 
 export interface SwitchDeps {
+  restoreSession?(): void
+  clearEntry?(): void
+  discardSwitchBackups?(wroteCustom: boolean): void
+  stop?(): void
+  timeoutMs?: number
   /** 当前入口（entry.json） */
   entry(): string | null
   /** 当前自选入口（custom-entry.json）；回滚时原样写回 */
@@ -56,8 +61,47 @@ async function retire(deps: SwitchDeps, hostId: string): Promise<boolean> {
   }
 }
 
+/** 先结算超时，再 stop，避免同步触发的 ERR_ABORTED 抢走超时结果。 */
+export async function boundedLoad(start: () => Promise<boolean>, stop?: () => void, ms = 12_000): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const deadline = new Promise<boolean>((resolve) => {
+    timer = setTimeout(() => {
+      resolve(false)
+      try { stop?.() } catch (err) { console.error('停止导航失败', err) }
+    }, ms)
+  })
+  try { return await Promise.race([start(), deadline]) }
+  finally { clearTimeout(timer) }
+}
+
+/** session.save 和 firstopen.done 共用同一把锁。失败先恢复磁盘，再让包内页读取恢复后的会话。 */
+export class JoinSwitch {
+  active: Promise<SwitchOutcome> | null = null
+
+  run(session: StoredSession, deps: SwitchDeps): Promise<SwitchOutcome> {
+    if (this.active) return this.active
+    this.active = new Promise<void>((resolve) => setImmediate(resolve)).then(async () => {
+      const outcome = await switchToJoinedCore(session, deps)
+      if (!outcome.ok) await boundedLoad(() => deps.load(FIRST_OPEN_URL), deps.stop, deps.timeoutMs)
+      return outcome
+    }).finally(() => { this.active = null })
+    return this.active
+  }
+}
+
 /** 会话存下来之后把入口切到会话那台 Familiar 上：先切成功，再退休本机核 */
 export async function switchToJoinedCore(session: StoredSession | null | undefined, deps: SwitchDeps): Promise<SwitchOutcome> {
+  let committed = false
+  try {
+    const result = await switchEntry(session, deps)
+    committed = result.ok
+    return result
+  } finally {
+    if (!committed) deps.restoreSession?.()
+  }
+}
+
+async function switchEntry(session: StoredSession | null | undefined, deps: SwitchDeps): Promise<SwitchOutcome> {
   const target = entryUrl(session?.base)
   if (!session || !target) {
     deps.log('join: 会话里没有可用的入口地址，入口不动、本机核不退休')
@@ -73,33 +117,36 @@ export async function switchToJoinedCore(session: StoredSession | null | undefin
   // 中继不走这条捷径：before 即使已经是 FIRST_OPEN_URL / null（或旧脏数据里的中继地址），也必须重新 load 包内前端。
   if (!relay && entryUrl(before) === target) return { ok: true, url: target, switched: false, retired: await retire(deps, hostId) }
 
-  // 1) 先写入口：entry.json 与 custom-entry 一起写，写不进去就整体不动（本机核不退休）
-  if (!deps.saveEntry(entryTarget)) {
-    deps.log(`join: entry.json 写不进去，入口原样留着（${before ?? '没有入口'}），本机核不退休`)
-    return { ok: false, reason: 'write', url: entryTarget }
-  }
-  // custom-entry 保留会话真实的中继 url + host_id + core_pub（CoreClient 连中继、设置页认「用我自己的机器」都要它）
-  if (!deps.saveCustomEntry(customEntryFor(target, session))) {
-    deps.saveEntry(before ?? FIRST_OPEN_URL)
-    deps.log('join: custom-entry 写不进去，entry.json 已回滚，本机核不退休')
-    return { ok: false, reason: 'write', url: entryTarget }
-  }
-
-  // 2) 再让窗口真的站到新入口上；站不上去就整体回滚
-  let loaded = false
+  let wroteEntry = false, wroteCustom = false, loaded = false
   try {
-    loaded = await deps.load(entryTarget)
-  } catch (err) {
-    deps.log(`join: 加载新入口 ${entryTarget} 抛错`, err)
-  }
-  if (!loaded) {
-    deps.saveEntry(before ?? FIRST_OPEN_URL)
-    deps.saveCustomEntry(beforeCustom ?? null)
-    deps.log(`join: 切到 ${entryTarget} 没成功，入口回滚成 ${before ?? FIRST_OPEN_URL}，本机核不退休`)
-    return { ok: false, reason: 'load', url: entryTarget }
+    wroteEntry = deps.saveEntry(entryTarget)
+    if (!wroteEntry) {
+      deps.log('join: entry.json 写不进去，本机核不退休')
+      return { ok: false, reason: 'write', url: entryTarget }
+    }
+    wroteCustom = deps.saveCustomEntry(customEntryFor(target, session))
+    if (!wroteCustom) {
+      deps.log('join: custom-entry 写不进去，本机核不退休')
+      return { ok: false, reason: 'write', url: entryTarget }
+    }
+    try {
+      loaded = await boundedLoad(() => deps.load(entryTarget), deps.stop, deps.timeoutMs)
+    } catch (err) {
+      deps.log('join: 加载新入口抛错', err)
+    }
+    if (!loaded) return { ok: false, reason: 'load', url: entryTarget }
+  } finally {
+    if (wroteEntry && !loaded) {
+      let restored = true
+      if (before === null && deps.clearEntry) deps.clearEntry()
+      else restored = deps.saveEntry(before ?? FIRST_OPEN_URL)
+      const customRestored = !wroteCustom || deps.saveCustomEntry(beforeCustom ?? null)
+      if (restored && customRestored) deps.discardSwitchBackups?.(wroteCustom)
+      deps.log(restored && customRestored ? 'join: 入口已回滚，本机核不退休' : 'join: 入口回滚写入失败')
+    }
   }
 
-  // 3) 切成功了才退休本机核
+  // 切成功了才退休本机核
   return { ok: true, url: entryTarget, switched: true, retired: await retire(deps, hostId) }
 }
 

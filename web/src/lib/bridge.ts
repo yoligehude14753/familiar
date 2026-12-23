@@ -213,8 +213,19 @@ export async function loadSession(): Promise<StoredSession | null> {
   return new Promise((res) => { waiters.push(res); setTimeout(() => res(nativeSession), 800) })
 }
 
-/** 浏览器里丢掉保存的会话（「换个地址」回分流页时）；壳里会话归原生管，不动 */
-export function clearSession() { if (!handler()) localStorage.removeItem(KEY) }
+/** 丢掉保存的会话：浏览器删 localStorage；壳里通知原生清会话并回首启。
+ *  401 / 会话失效时页面不能只在内存里丢会话——原生下次还会把旧会话注回来，必须走两端壳都认识的桥消息：
+ *  - Electron（Windows / Linux）：session.clear 清会话 + firstopen.show{drop:true} 回包内分流页（与「换个地址」同一套既有协议）；
+ *  - Mac / iOS 原生壳：session.clear 清本机凭据（Mac 含 Keychain 刷新令牌 / 设备凭据），再发 firstopen 回原生分流页。 */
+export function clearSession() {
+  nativeSession = null
+  if (!handler()) { localStorage.removeItem(KEY); return }
+  void (async () => {
+    await nativeCall({ type: 'session.clear' })
+    if (isElectronShell()) await nativeCall({ type: 'firstopen.show', drop: true })
+    else await nativeCall({ type: 'firstopen' })
+  })()
+}
 
 /** 设置里「退出登录」（Core 已作废这台的令牌）：浏览器丢会话；壳里通知原生丢掉令牌（session.clear），原生重新走登录。入口、名册不动 */
 export function signOutLocal() {

@@ -693,35 +693,40 @@ async def _one_project(app: "App", rnd: "Round", key: tuple[str, str], ss: list[
     proj_last, blocks, later_parts = await jobs_bg.current().thread(read, kind="history_read", name="history.read")
     if not blocks:
         return
-    listing, goals = _goals_listing(app)
-    ask = await jobs_bg.current().thread(work_graph.ask_dir, app, device, real, ss, kind="history_read", name="history.belong")  # 还没归到哪件更大的事的目录：这一次顺带问（不多调模型）
-    stamp = now()
-    memory = _memory(app, " ".join([scope.scrub(_tail(real), at=stamp)]
-                                   + [scope.scrub(str(s["title"] or ""), at=s.get("title_ts") or s["ts"]).strip() for s in ss]))
-    project_text = scope.scrub(real or "（不知道在哪个目录）", at=stamp) or "（不知道在哪个目录）"
-    memory_text = scope.scrub(memory, at=stamp)
-    goals_text = scope.scrub(listing, at=stamp)
-    belong_text = scope.scrub(ask.text if ask else "", at=stamp)
     llm = app.llm
-    # 更晚会话只用来核对，不是这一批要理的正文：超过生效输入上限的 20% 就裁到预算内（每条保留标题和前段片段），别把整段超长原文塞进固定外壳
-    later_text = _fit_later(later_parts, _later_budget(llm))
 
-    def render(sessions_body: str) -> str:
-        return prompts.render("steps/history_sessions", today=_day(now(), app), project=project_text, project_last=_day(proj_last, app),
-                              sessions=sessions_body, later=later_text, memory=memory_text, goals=goals_text, belong=belong_text)
+    def prepare():
+        listing, goals = _goals_listing(app)
+        ask = work_graph.ask_dir(app, device, real, ss)  # 还没归到哪件更大的事的目录：这一次顺带问（不多调模型）
+        stamp = now()
+        memory = _memory(app, " ".join([scope.scrub(_tail(real), at=stamp)]
+                                       + [scope.scrub(str(s["title"] or ""), at=s.get("title_ts") or s["ts"]).strip() for s in ss]))
+        project_text = scope.scrub(real or "（不知道在哪个目录）", at=stamp) or "（不知道在哪个目录）"
+        memory_text = scope.scrub(memory, at=stamp)
+        goals_text = scope.scrub(listing, at=stamp)
+        belong_text = scope.scrub(ask.text if ask else "", at=stamp)
+        # 更晚会话只用来核对，不是这一批要理的正文：超过生效输入上限的 20% 就裁到预算内（每条保留标题和前段片段），别把整段超长原文塞进固定外壳
+        later_text = _fit_later(later_parts, _later_budget(llm))
 
-    tasks_budget = _tasks_budget(llm)
-    if tasks_budget is not None:
-        input_max = min(tasks_budget.input_max, tasks_budget.hard)
-        if estimate_text_budget(render("")) > input_max - 1024:
-            log.warning("goal.history 固定外壳约 %d token 占满 tasks 模型生效输入上限 %d，裁短超长的更晚会话 / 记忆 / 目标材料", estimate_text_budget(render("")), input_max)
-            share = max(256, (input_max - 1024) // 4)
-            memory_text = _fit_text(memory_text, share)
-            goals_text = _fit_text(goals_text, share)
-            later_text = _fit_later(later_parts, min(_later_budget(llm), share))
+        def render(sessions_body: str) -> str:
+            return prompts.render("steps/history_sessions", today=_day(now(), app), project=project_text, project_last=_day(proj_last, app),
+                                  sessions=sessions_body, later=later_text, memory=memory_text, goals=goals_text, belong=belong_text)
 
-    # 会话原文放不下 tasks 模型的输入上限（扣掉提示词其余部分）时按会话装箱分段，每段跑一次同样的调用再合并；只有一段时和以前一模一样
-    segments = split_by_budget(blocks, _sessions_budget(llm, render("")))
+        tasks_budget = _tasks_budget(llm)
+        if tasks_budget is not None:
+            input_max = min(tasks_budget.input_max, tasks_budget.hard)
+            if estimate_text_budget(render("")) > input_max - 1024:
+                log.warning("goal.history 固定外壳约 %d token 占满 tasks 模型生效输入上限 %d，裁短超长的更晚会话 / 记忆 / 目标材料", estimate_text_budget(render("")), input_max)
+                share = max(256, (input_max - 1024) // 4)
+                memory_text = _fit_text(memory_text, share)
+                goals_text = _fit_text(goals_text, share)
+                later_text = _fit_later(later_parts, min(_later_budget(llm), share))
+
+        # 会话原文放不下 tasks 模型的输入上限（扣掉提示词其余部分）时按会话装箱分段，每段跑一次同样的调用再合并；只有一段时和以前一模一样
+        segments = split_by_budget(blocks, _sessions_budget(llm, render("")))
+        return goals, ask, render, segments
+
+    goals, ask, render, segments = await jobs_bg.current().thread(prepare, kind="history_read", name="history.prepare")
     if len(segments) > 1:
         log.info("goal.history %s：%d 段会话原文放不下一次调用，分 %d 段", project[:80], len(ss), len(segments))
 

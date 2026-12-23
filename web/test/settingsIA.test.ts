@@ -81,6 +81,8 @@ test('两栏（BUG-10 / BUG-33）：目录只剩侧栏这一份，SettingsFrame 
   // 侧栏原地换成设置目录：5 组 + 固定顶栏里的「← 返回」与置顶搜索
   const side = rd('src/components/Sidebar.tsx')
   assert.match(side, /sb-set-dir/)
+  assert.match(side, /aria-current=\{dir\.active === r\.key/)
+  assert.match(rd('src/components/sidebar.css'), /\.sb-set-dir \.sb-row\s*\{\s*transition: none;/)
   assert.match(side, /visibleSections\(\)/)
   assert.match(side, /\{t\('返回'\)\}/)
   const top = side.slice(side.indexOf('<div className="sb-top">'), side.indexOf('{dir && <nav className="sb-navigation sb-set-dir'))

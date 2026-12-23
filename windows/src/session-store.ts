@@ -1,5 +1,6 @@
 // 会话文件的读写：令牌先经 codec（主进程里是 safeStorage / DPAPI）加密，再由 private-json 原子写、留 .bak、0600。
 // 不依赖 Electron，测试里换假 codec。
+import { entryUrl } from './entry'
 import { rmSync } from 'node:fs'
 import { readPrivateJson, writePrivateJson } from './private-json'
 
@@ -17,24 +18,29 @@ type Envelope =
   | { v: 1; enc: 'none'; session: StoredSession }
 
 export function isStoredSession(x: unknown): x is StoredSession {
-  return !!x && typeof x === 'object' && !Array.isArray(x) && typeof (x as { base?: unknown }).base === 'string'
+  if (!x || typeof x !== 'object' || Array.isArray(x)) return false
+  const record = x as Record<string, unknown>
+  return !!entryUrl(record.base) && ['access_token', 'refresh_token', 'token', 'access', 'refresh'].some((key) => {
+    const value = record[key]
+    return typeof value === 'string' && !!value.trim()
+  })
 }
 
-function decode(raw: unknown, codec: Codec): { session: StoredSession; plain: boolean } | undefined {
+function decode(raw: unknown, codec: Codec, accept: typeof isStoredSession): { session: StoredSession; plain: boolean } | undefined {
   if (!raw || typeof raw !== 'object') return undefined
   const r = raw as Record<string, unknown>
   if (r.enc === 'safeStorage') {
     if (typeof r.data !== 'string' || !codec.available()) return undefined
     try {
       const s: unknown = JSON.parse(codec.decrypt(Buffer.from(r.data, 'base64')))
-      return isStoredSession(s) ? { session: s, plain: false } : undefined
+      return accept(s) ? { session: s, plain: false } : undefined
     } catch {
       return undefined
     }
   }
-  if (r.enc === 'none') return isStoredSession(r.session) ? { session: r.session, plain: true } : undefined
+  if (r.enc === 'none') return accept(r.session) ? { session: r.session, plain: true } : undefined
   // 旧版壳直接 writeFileSync 的明文会话
-  return isStoredSession(raw) ? { session: raw, plain: true } : undefined
+  return accept(raw) ? { session: raw, plain: true } : undefined
 }
 
 export function writeSession(path: string, session: StoredSession, codec: Codec): void {
@@ -46,7 +52,16 @@ export function writeSession(path: string, session: StoredSession, codec: Codec)
 
 /** 读当前文件，坏了回退 .bak；读到明文且能加密时就地改写成密文，并删掉留着明文的 .bak */
 export function readSession(path: string, codec: Codec): StoredSession | null {
-  const got = readPrivateJson(path, (raw) => decode(raw, codec))
+  return readEncryptedRecord(path, codec, isStoredSession)
+}
+
+// 分享口令和已处理清单沿用同一密文格式，但不是登录会话。
+export function readShareRecord(path: string, codec: Codec): StoredSession | null {
+  return readEncryptedRecord(path, codec, (x): x is StoredSession => (x as StoredSession | null)?.base === '')
+}
+
+function readEncryptedRecord(path: string, codec: Codec, accept: typeof isStoredSession): StoredSession | null {
+  const got = readPrivateJson(path, (raw) => decode(raw, codec, accept))
   if (!got) return null
   if (got.plain && codec.available()) {
     try {

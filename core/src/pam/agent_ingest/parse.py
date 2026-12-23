@@ -424,15 +424,31 @@ def workbuddy_text(obj: dict) -> str:
                      and block.get("type") == kind and isinstance(block.get("text"), str)).strip()
 
 
+WORKBUDDY_TYPES = ("message", "session-meta", "function_call", "function_call_result", "reasoning", "model-usage")
+
+
 def _workbuddy(obj: dict, st: dict) -> list[dict]:
-    if obj.get("type") not in ("message", "session-meta"):
+    if obj.get("type") not in WORKBUDDY_TYPES:
         return []
     provider = obj.get("providerData")
     _meta(st, sid=obj.get("sessionId"), cwd=obj.get("cwd"),
           model=provider.get("model") if isinstance(provider, dict) else None)
-    text = workbuddy_text(obj)
     stamp = obj.get("timestamp")
-    if not text or not isinstance(stamp, int) or not 0 < stamp < 253402300800000:
+    if type(stamp) is not int or not 0 < stamp < 253402300800000 or obj["type"] == "session-meta":
+        return []
+    from ..annual_report.parsers.workbuddy import billing_event
+    event = billing_event(obj, len(st.get("usage_rounds", ())))
+    if event is not None:
+        key, model, usage = event
+        _meta(st, model=model)
+        # 按原始顺序保留快照，跨批次和跨年都由同一 Ledger 在裁年后归并。
+        data = None
+        if usage is not None:
+            data = [usage.input, usage.cached_input, usage.cache_write, usage.output, usage.reasoning,
+                    usage.evidence.reported, usage.evidence.derived, usage.evidence.raw_input]
+        st.setdefault("usage_rounds", []).append([stamp / 1000, key, model, data])
+    text = workbuddy_text(obj)
+    if not text:
         return []
     msg = (_user if obj["role"] == "user" else _assistant)(text, stamp / 1000)
     return [msg] if msg else []
@@ -455,7 +471,7 @@ LINE_CAP = RESULT_CAP * 2  # 留余量：结果会先 strip，截在 RESULT_CAP+
 _CLAUDE_KEEP = [{"type": ["user", "assistant"]}]
 _BLOCK_RESULTS = ["tool_result", "tool-result"]
 LINE_KEEP: dict[str, list[dict[str, list[str]]]] = {
-    "workbuddy": [{"type": ["message", "session-meta"]}],
+    "workbuddy": [{"type": list(WORKBUDDY_TYPES)}],
     "claude": _CLAUDE_KEEP, "qoder": _CLAUDE_KEEP, "codebuddy": _CLAUDE_KEEP, "droid": _CLAUDE_KEEP,
     "codex": [{"type": ["session_meta", "turn_context"]},
               {"type": ["response_item"], "payload.type": ["message", "function_call", "custom_tool_call", "local_shell_call",

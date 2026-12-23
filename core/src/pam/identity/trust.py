@@ -62,6 +62,7 @@ class Origin:
     entry_public: bool = False   # 从公网入口进来的（internet_port、Cloudflare、中继）
     relayed: bool = False        # 是别人转进来的（带转发头，或经中继），对端是回环也不算本机发起
     host: str | None = None      # HTTP 的 Host 头；None = 不是 HTTP 请求（握手后的会话）
+    forwarded_host: str | None = None  # 反代改写了 Host 时，原入口的 X-Forwarded-Host（只拿来跟 Origin 比同源，不单独当身份）
     page: str | None = None      # HTTP 的 Origin 头（来源网页）；None = 原生客户端
     path: str = ""
     scheme: str = "http"         # 对外的协议（算上 X-Forwarded-Proto）
@@ -126,8 +127,10 @@ def origin_of(src: Any, app: "App | None" = None) -> Origin:
     loopback = bool(ip is not None and ip.is_loopback)
     relayed = any(x in h for x in RELAYED_HEADERS)
     via = ("cloudflare" if "CF-Connecting-IP" in h else "edge") if public else "lan"
+    forwarded_host = (h.get("X-Forwarded-Host", "").split(",")[0].strip() or None)
     return Origin(route="public" if public else ("" if k == "public" else k), ip=remote, via_noise="X-Pam-Via" in h, loopback=loopback,
-                  entry_public=public, relayed=relayed, host=h.get("Host", ""), page=h.get("Origin"), path=req.path,
+                  entry_public=public, relayed=relayed, host=h.get("Host", ""), forwarded_host=forwarded_host,
+                  page=h.get("Origin"), path=req.path,
                   scheme=h.get("X-Forwarded-Proto", req.scheme).split(",")[0].strip(), client=(h.get("CF-Connecting-IP") or remote) if loopback else remote,
                   via=via, local_cli_ok=_local_cli_ok(app, h.get(LOCAL_CLI_HEADER, ""), loopback=loopback, relayed=relayed, public=public))
 
@@ -177,26 +180,67 @@ def _local_ip(ip) -> bool:
 def _shell_page_ok(o: Origin, scheme: str, rest: str) -> bool:
     """壳内包页（app:// / file://）。以前这两个 scheme 一律放行：任何能让 WebView 带上这个 Origin 的宿主——
     另一个 App 注册的同名 scheme、被下载到本地再打开的网页——都等于跳过了来源检查。现在只认：
-      · app://：host 在 SHELL_APP_HOSTS 里（我们自己发出去的壳）；
+      · app://：host 在 SHELL_APP_HOSTS 里（我们自己发出去的壳）；桌面壳（macOS WKWebView / Electron）的包内页
+        本来就是 app://familiar，加入远端 Core 时请求经公网入口或隧道 / 中继进来，来源仍只认这个精确的 scheme + host，
+        不因公网 / 中继就拒掉（公网任意网页的 Origin 是 http(s)://，永远走不到这一支）；
       · file://：页面就在这台机器上（来源地址是回环 / 私网），公网和中继上来的不算；
-      · 两者都要求这条请求不是经隧道 / 中继 / 反代 / 公网入口转进来的。"""
-    if o.relayed or o.public():
-        return False
+      · file:// 还要求这条请求不是经隧道 / 中继 / 反代 / 公网入口转进来的。"""
     if scheme == "app":
         host = rest.split("/", 1)[0].split(":", 1)[0].strip().lower()
         return host in SHELL_APP_HOSTS
+    if o.relayed or o.public():
+        return False
     ip = _addr(o.client or o.ip)
     return ip is not None and _local_ip(ip)
+
+
+def _entry_urls(app: "App", *, trusted: bool = False) -> list[str]:
+    """Core 自己配置或对端名册里会下发的入口 URL（public_url、中继、公网/国内/edge 入口、可选 trusted_origins、监听地址）。"""
+    cfg = app.cfg
+    urls: list[str] = [cfg.public_url, cfg.relay_url, *cfg.internet_url.split(","), *getattr(cfg, "cn_url", "").split(",")]
+    if trusted:
+        extra = getattr(cfg, "trusted_origins", "")
+        if isinstance(extra, str):
+            urls.extend(extra.split(","))
+        elif isinstance(extra, (list, tuple, set)):
+            urls.extend(str(u) for u in extra)
+    urls.extend(u["url"] for u in app.auth.roster())
+    return [str(u).strip() for u in urls if str(u).strip()]
+
+
+def _site_origin(u: str) -> tuple[str, str, int] | None:
+    """URL → 规范化的 origin (scheme, host, port)；默认端口显式补成 80 / 443，和浏览器的 Origin 头对齐。"""
+    raw = str(u or "").strip()
+    if not raw:
+        return None
+    if "://" not in raw:
+        raw = "http://" + raw
+    try:
+        parts = urlsplit(raw)
+        scheme = parts.scheme.lower()
+        host = (parts.hostname or "").lower().rstrip(".")
+        port = parts.port
+    except ValueError:
+        return None
+    if scheme not in ("http", "https") or not host:
+        return None
+    if port is None:
+        port = 443 if scheme == "https" else 80
+    return (scheme, host, port)
 
 
 def _known_names(app: "App") -> set[str]:
     """配置和名册里写着的入口主机名（public_url、公网入口、中继、监听地址），加本机主机名。"""
     cfg = app.cfg
-    urls = [cfg.public_url, cfg.relay_url, *cfg.internet_url.split(","), *(u["url"] for u in app.auth.roster())]
-    names = {hostname(u.split("://", 1)[-1].split("/", 1)[0]) for u in urls if u}
+    names = {hostname(u.split("://", 1)[-1].split("/", 1)[0]) for u in _entry_urls(app)}
     names.update(hostname(h) for h in cfg.gw_hosts)
     names.add(socket.gethostname().lower().rstrip("."))
     return names - {""}
+
+
+def _known_origins(app: "App") -> set[tuple[str, str, int]]:
+    """Core 自己配置 / 下发的入口 origin（scheme + host + port），用来放行自己页面跨入口访问自己。"""
+    return {origin for u in _entry_urls(app, trusted=True) if (origin := _site_origin(u))}
 
 
 def host_ok(app: "App", host: str) -> bool:
@@ -208,7 +252,10 @@ def host_ok(app: "App", host: str) -> bool:
 
 def origin_ok(app: "App", o: Origin, path: str) -> bool:
     """来源网页：不带 Origin 的是原生客户端；壳内包页（app://、file://）可信；http(s) 页面要和请求同源，
-    或者在本机 / 局域网 / tailnet 地址、配置里的入口上。公网上的任意网页（含公网 IP 字面量）都不算。"""
+    或者在本机 / 局域网 / tailnet 地址、配置里的入口上。公网上的任意网页（含公网 IP 字面量）都不算。
+    例外：这个 Origin 精确等于 Core 自己配置 / 下发的公网或 edge 入口 origin（如 cn_url / internet_url 里的
+    http://<公网IP>:<端口>）时放行——页面开在自己的 edge 入口上，再经名册里的局域网 / tailnet / 域名入口连回同一台 Core，
+    仍是这台 Core 自己的页面；只匹配完整 scheme+host+port，绝不按「任意公网 IP / 任意域名」放宽。"""
     if o.page is None:
         return True
     p = o.page.strip().lower()
@@ -222,9 +269,35 @@ def origin_ok(app: "App", o: Origin, path: str) -> bool:
     netloc = rest.split("/", 1)[0]
     if netloc == (o.host or "").strip().lower():
         return True
+    xfh = (o.forwarded_host or "").strip().lower()
+    if xfh and netloc == xfh:
+        # 反代把 Host 改成了 127.0.0.1:18810，但 X-Forwarded-Host 还是我们的入口：只认登记过的入口主机，不认任意头值
+        fh = hostname(xfh)
+        fip = _ip(fh)
+        if (fip is not None and _local_ip(fip)) or (fip is None and (_private_name(fh) or fh in _known_names(app))):
+            return True
     h = hostname(netloc)
     ip = _ip(h)
-    return _local_ip(ip) if ip is not None else (_private_name(h) or h in _known_names(app))
+    if ip is not None:
+        return _local_ip(ip) or _page_origin(scheme, netloc) in _known_origins(app)
+    return _private_name(h) or h in _known_names(app) or _page_origin(scheme, netloc) in _known_origins(app)
+
+
+def _page_origin(scheme: str, netloc: str) -> tuple[str, str, int] | None:
+    """来源 Origin 的规范化 (scheme, host, port)；带 userinfo 或解析不出来的返回 None（不放行）。"""
+    if "@" in netloc:
+        return None
+    try:
+        parts = urlsplit(f"{scheme}://{netloc}")
+        host = (parts.hostname or "").lower().rstrip(".")
+        port = parts.port
+    except ValueError:
+        return None
+    if not host:
+        return None
+    if port is None:
+        port = 443 if scheme == "https" else 80
+    return (scheme, host, port)
 
 
 def admit(app: "App", origin: Origin, *, path: str | None = None) -> None:

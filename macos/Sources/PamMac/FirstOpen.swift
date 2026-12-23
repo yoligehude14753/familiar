@@ -67,6 +67,14 @@ enum FirstOpen {
         return Entry(url: url, hostId: hostId, corePub: pub)
     }
 
+    /// firstopen.entry 填的是中继入口（<relay>/h/<host_id>）：中继不托管 HTTP、也不做免登录；没有会话且没有
+    /// 可用的刷新令牌 + Noise 公钥时，直接 completeFirstRun() 只会把用户推进连接遮罩死锁，应留在首屏给出明确错误。
+    static func relayEntryNeedsSession(hostId: String?, hasSession: Bool, hasRefreshToken: Bool, hasCorePub: Bool = false) -> Bool {
+        guard let h = hostId, !h.isEmpty else { return false }
+        if hasSession { return false }
+        return !(hasRefreshToken && hasCorePub)
+    }
+
     /// 输入框里写了东西但认不出（既不是加入链接、算力链接，也不是入口地址）：框下必须说一句为什么（同 web parseEntryInput）。
     /// 只剩两种说法：看着像算力链接、但没写全 / 抄错 → .code；其余认不出 → .link。空着 / 认得出 → nil。
     /// （四选一和「使用朋友分享的算力」子页都已经删掉，所以这里没有入口分流的分支，也没有 share 参数那套两套说法）

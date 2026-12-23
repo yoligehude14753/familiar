@@ -146,6 +146,7 @@ object ClaimLogin {
                 delay(2_000)
             }
         }
+        AuthApi.clearTicket() // 换主机：旧主机的 refresh_token / device_secret 不带到新主机
         g.store.saveSession(sessionOf(g.auth, p, auth), rebind = true) // 明确加入这台 Familiar：覆盖设备绑定
         g.adoptOwnMachine(p.hostId, p.corePub, p.relayUrl)
     }

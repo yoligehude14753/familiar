@@ -797,3 +797,207 @@ def _deleted(value: Any) -> bool:
     if isinstance(value, (int, float)):
         return value != 0
     return str(value).strip().lower() not in ("", "0", "false", "none")
+
+
+# 远端水位和观察必须来自同一个只读快照。只有 node: 水位证明会话来自其它设备。
+@dataclass
+class _Remote:
+    session: Session
+    state: dict
+    paths: set[str] = field(default_factory=set)
+    project: tuple = ()
+    intents: list = field(default_factory=list)
+    observed: bool = False
+    multiple_files: bool = False
+
+    def touch(self, ts: float, start: float, end: float) -> None:
+        if start <= ts < end:
+            s = self.session
+            s.started_at = min(s.started_at or ts, ts)
+            s.ended_at = max(s.ended_at, ts)
+
+
+def _remote_usage(item: _Remote, rounds: list, start: float, end: float) -> None:
+    from .jsonl_generic import Ledger, main_model
+    s = item.session
+    ledger = Ledger(source=s.source, agent=s.agent, path=s.path, session_id=s.session_id)
+    for row in rounds:
+        if not isinstance(row, list) or len(row) != 4:
+            continue
+        ts, key, model, data = row
+        if not isinstance(ts, (float, int)) or not start <= ts < end or not isinstance(model, str) or not isinstance(key, str):
+            continue
+        usage = None
+        if (isinstance(data, list) and len(data) == 8 and all(type(n) is int and n >= 0 for n in data[:5])
+                and isinstance(data[5], list) and isinstance(data[6], list)):
+            evidence = UsageEvidence(parser="workbuddy", reported=tuple(data[5]), derived=tuple(data[6]),
+                                     cache_in_input=True, raw_input=data[7])
+            usage = Usage(*data[:5], evidence=evidence)
+            ledger.receipt_times.setdefault(key, ts)
+            item.touch(ts, start, end)
+        ledger.note_model(model)
+        ledger.observe_assistant(key=key, model=model, usage=usage)
+    s.model = main_model(ledger._models) or s.model
+    s.usage_missing = len(ledger._missing_rounds)
+    # 不走 Ledger.session() 的正文估算分支。
+    ledger._push_rounds(s)
+
+
+def _remote_body(conn: sqlite3.Connection, oid: str) -> str:
+    row = conn.execute("SELECT text FROM observation_bodies WHERE obs_id=?", (oid,)).fetchone()
+    return str(row[0] or "") if row else ""
+
+
+def _finish_remote(conn: sqlite3.Connection, item: _Remote, start: float, end: float) -> Session | None:
+    from ...agent_ingest.sources import NAMES
+    s, state = item.session, item.state
+    if not item.observed or s.privacy_blocked:
+        return None
+    summary = {}
+    fields = {}
+    if item.project:
+        _, oid, summary = item.project
+        for line in _remote_body(conn, oid).splitlines():
+            name, _, value = line.partition("：")
+            fields.setdefault(name, value.strip())
+    first, last = (common.to_epoch(state.get(k) or summary.get(k)) or 0 for k in ("first_ts", "last_ts"))
+    for ts in (first, last):
+        item.touch(ts, start, end)
+    s.model = str(summary.get("model") or fields.get("模型") or state.get("model") or "")
+    rounds = state.get("usage_rounds") or summary.get("usage_rounds")
+    aggregate = summary.get("usage") or state.get("usage_summary")
+    if s.agent == "workbuddy" and isinstance(rounds, list) and rounds:
+        _remote_usage(item, rounds, start, end)
+    elif isinstance(aggregate, dict) and start <= first <= last < end:
+        # 只有整场汇总时不分摊到跨年会话，也不根据累计值猜测长上下文。
+        dims = ("input", "cached_input", "cache_write", "output", "reasoning")
+        values = {k: aggregate[k] for k in dims if type(aggregate.get(k)) is int and aggregate[k] >= 0}
+        if values and not aggregate.get("estimated"):
+            evidence = UsageEvidence(parser="agent_ingest.remote",
+                reported=tuple(aggregate.get("reported", [k for k in values if k != "reasoning"])),
+                derived=tuple(aggregate.get("derived", ())), cache_in_input=bool(aggregate.get("cache_in_input")))
+            usage = Usage(**values, evidence=evidence)
+            if usage.total:
+                s.usage = usage
+            else:
+                s.push_slice(usage)
+    if not s.started_at:
+        return None
+    s.activity_cwds = tuple(sorted(item.paths))
+    s.turns = len(item.intents)
+    if not s.turns and start <= first <= last < end and item.project and start <= item.project[0] < end:
+        count = str(summary.get("turns", fields.get("用户回合", "")))
+        if count.isdecimal() and len(count) < 10:
+            s.turns = int(count)
+    for ts, oid, texts in sorted(item.intents):
+        if len(s.user_texts) >= USER_TEXT_MAX:
+            break
+        if not isinstance(texts, list):
+            body = _remote_body(conn, oid)
+            header, sep, rest = body.partition("\n\n")
+            if sep and header.startswith(f"{NAMES.get(s.agent, s.agent)} · ") and header.endswith(f" · 会话 {s.session_id}"):
+                body = rest
+            texts = [body]
+        for raw in texts:
+            if isinstance(raw, str) and len(s.user_texts) < USER_TEXT_MAX and (text := common.clean_text(raw).strip()):
+                s.user_texts.append(text[:USER_TEXT_CAP])
+                s.user_times += (ts,)
+    return s
+
+
+def load_remote_sessions(db: Path, *, year: int, tz: tzinfo | None, disabled: frozenset[str],
+                         device_off: frozenset[tuple[str, str]], local: set[tuple[str, str]]) -> list[Session]:
+    from ...agent_ingest import agent_of, source_id
+    from ...agent_ingest.remote import session_of
+    from ...agent_ingest.sources import BY_ID
+    from ...ingest import DEVICE_OFF_KV
+    from ..familiar_context import device_switches
+
+    conn = _connect_ro(db)
+    if conn is None:
+        return []
+    try:
+        conn.execute("BEGIN")
+        tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        if not {"agent_ingest_files", "observations", "observation_bodies"} <= tables:
+            return []
+        # 独立 --home 没有宿主 ctx，仍须遵守该库的显式关闭项。
+        if "kv" in tables:
+            row = conn.execute("SELECT value FROM kv WHERE key=?", (DEVICE_OFF_KV,)).fetchone()
+            if row:
+                device_off = device_off.union(device_switches(row[0]))
+        if "ingest_sources" in tables:
+            disabled = disabled.union(agent_of(r[0]) for r in conn.execute(
+                "SELECT source FROM ingest_sources WHERE read_enabled=0 AND source GLOB 'agent.*'"))
+        candidates = {}
+        for path, parser, agent, raw in conn.execute(
+                "SELECT path,source_id,agent,state FROM agent_ingest_files "
+                "WHERE path >= 'node:' AND path < 'node;' AND observations > 0 ORDER BY updated_at DESC,path"):
+            device, _, original = path[5:].partition(":")
+            if not device or not original or parser not in BY_ID or BY_ID[parser].agent != agent:
+                continue
+            if parser in disabled or agent in disabled or (parser, device) in device_off:
+                continue
+            state = _json(raw)
+            sid = str(state.get("sid") or session_of(original)).strip()
+            if not sid or (agent, sid) in local:
+                continue
+            key = (source_id(f"agent:{agent}"), sid)
+            if key in candidates:
+                winner = candidates[key]
+                if winner.session.path.startswith(f"node:{device}:"):
+                    winner.multiple_files = True
+                continue
+            session = Session(parser, agent, sid, path, 0, 0, cwd=str(state.get("cwd") or ""),
+                              human=not state.get("parent") and state.get("spawned") not in ("sdk", "exec", "codex_exec"))
+            # pending、title 和工具输出可能很大，也不应当作原话保存。
+            kept = {k: state[k] for k in ("first_ts", "last_ts", "model", "usage_rounds", "usage_summary") if k in state}
+            candidates[key] = _Remote(session, kept, {session.cwd})
+        if not candidates:
+            return []
+        start, end = common.year_window(year, tz)
+        # agent_turn 也含用户文字，SQL 层就排除未获授权的来源和设备。
+        allowed = sorted({(source, item.session.path.split(":", 2)[1]) for (source, _), item in candidates.items()})
+        marks = ",".join("(?,?)" for _ in allowed)
+        params = [field for pair in allowed for field in pair]
+        rows = conn.execute(f"""SELECT source,device_id,kind,observed_at,id,entities FROM observations
+            WHERE (source,device_id) IN (VALUES {marks}) AND (kind='agent.project' OR
+            (kind IN ('agent.intent','agent.transcript') AND observed_at>=? AND observed_at<?))""", (*params, start, end))
+        for source, device, kind, ts, oid, raw in rows:
+            entities = _json_value(raw)
+            if not isinstance(entities, list):
+                continue
+            by_type = {e['type']: e for e in entities if isinstance(e, dict) and isinstance(e.get('type'), str)}
+            meta = by_type.get('privacy_session', {})
+            item = candidates.get((source, str(meta.get("sid") or "")))
+            if (not item or not item.session.path.startswith(f"node:{device}:") or not meta.get("session_file")
+                    or meta.get("device_id") not in (None, "", device) or not isinstance(ts, (float, int))):
+                continue
+            if item.multiple_files:
+                original = item.session.path.split(":", 2)[2].replace("\\", "/")
+                observed = str(meta["session_file"]).removeprefix("file://").replace("\\", "/")
+                if original not in (observed, f"{observed}#{item.session.session_id}"):
+                    continue
+            if meta.get("agent") and agent_of(str(meta["agent"])) != item.session.agent:
+                continue
+            item.observed = True
+            s = item.session
+            if meta.get('paths_redacted'):
+                s.privacy_blocked = True
+                continue
+            if meta.get('cwd'):
+                s.cwd = str(meta['cwd'])
+            item.paths.update((s.cwd, str(meta['session_file'])))
+            if isinstance(meta.get('files'), list):
+                item.paths.update(x for x in meta['files'] if isinstance(x, str))
+            item.touch(ts, start, end)
+            if kind == 'agent.intent':
+                item.intents.append((ts, oid, by_type.get('agent_turn', {}).get('user_texts')))
+            elif kind == 'agent.project' and (not item.project or (ts, oid) > item.project[:2]):
+                item.project = (ts, oid, by_type.get('agent_session', {}))
+        return [s for item in candidates.values() if (s := _finish_remote(conn, item, start, end)) is not None]
+    except PARSE_ERRORS:
+        log.debug("年报远端采集记录不可读", exc_info=True)
+        return []
+    finally:
+        _close(conn)

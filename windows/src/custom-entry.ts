@@ -1,5 +1,5 @@
 // 自选入口（web 设置 › 用我自己的机器配对成功后的 <relay>/h/<host_id>）：页面经桥 entry.custom.set 交壳存，壳在 __PAM_NATIVE__.custom_entry 注入。
-// 同 macOS Store.customEntry：只收 http(s) 地址，url 去掉首尾空格和斜杠，空 = 清掉；重新配置本设备不清（同 Mac）。
+// 同 macOS Store.customEntry：只收 http(s) 地址，url 去掉首尾空格和斜杠，空 = 清掉；重新配置本设备时清除。
 // 不依赖 Electron，测试里直接调。
 import { rmSync } from 'node:fs'
 import { readPrivateJson, writePrivateJson } from './private-json'

@@ -499,3 +499,11 @@ def test_forgotten_terms_never_reach_any_product(tmp_path, monkeypatch):
     plain = _scan(root)
     assert any(FORGOTTEN in item for item in plain["prompt_pool"])
     assert FORGOTTEN in plain["activity"]["latest_night"]["text"]
+
+
+def test_device_switch_in_scope_and_legacy_rpc_key(monkeypatch):
+    from pam.annual_report import rpc
+    a, b = SimpleNamespace(), SimpleNamespace(sources_disabled_devices=(("agent.cursor_db", "win-a"),))
+    assert census.privacy_scope_fingerprint(a) != census.privacy_scope_fingerprint(b)
+    monkeypatch.setattr(rpc, '_module', lambda name: SimpleNamespace())
+    assert rpc._scope_key(a) != rpc._scope_key(b)

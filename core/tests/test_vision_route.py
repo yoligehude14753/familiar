@@ -57,6 +57,23 @@ async def test_model_test_has_vision_item(mapp, server):
     assert next(c for c in r["checks"] if c["id"] == "vision")["ok"] and mapp.llm.sources.images.tested(SRC_PREFIX + r["id"]) is True
 
 
+async def test_model_test_vision_result_drives_phone_and_data_source_status(mapp, server):
+    """数据源页的 images.vision 走 phone_vision.capable：来源 /models 没报模态、但刚测过「看图」通过时必须算看得了图，
+    不能被 /models 的「没说」或旧探测缓存判成看不了图。"""
+    from pam.ingest import images
+    from pam.ingest.summarize import ROLE
+    from pam.phone import phone_vision
+
+    server.model_modes["v"] = {"json": {"data": [{"id": "m-v"}]}}  # /models 有条目，但没报 input_modalities
+    r = await add(mapp, server, "v", KEY_B)
+    assert r["saved"] and next(c for c in r["checks"] if c["id"] == "vision")["ok"]
+    sid = r["id"]
+    await only(mapp, sid)
+    assert (await phone_vision.capable(mapp, SRC_PREFIX + sid))[0] is True
+    st = await images.status(mapp, ROLE)
+    assert st["compute"] == "own" and st["vision"] is True
+
+
 async def test_text_only_model_gets_description_from_vision_source(mapp, server):
     server.mode["t"] = "noimg"
     t = (await add(mapp, server, "t", KEY_A))["id"]

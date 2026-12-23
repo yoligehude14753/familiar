@@ -135,7 +135,7 @@ def test_host_context_internal_guard_read_failure_blocks_generate(tmp_path, monk
         (tmp_path / "data" / "blocked_folders.json").write_text("{not a list", encoding="utf-8")
     else:
         app.ingest = SimpleNamespace(on=lambda: True, sources=lambda: [])
-        app.db = SimpleNamespace(all=lambda *a, **k: (_ for _ in ()).throw(RuntimeError("pam.db gone")))
+        app.db = SimpleNamespace(one=lambda *a, **k: None, all=lambda *a, **k: (_ for _ in ()).throw(RuntimeError("pam.db gone")))
 
     result = rpc.generate(app)
 

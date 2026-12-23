@@ -213,6 +213,12 @@ class AuthApi(private val http: OkHttpClient) {
         private val ticketLock = Any()
         fun ticket(): Ticket? = ticketValue?.takeIf { it.refreshToken.isNotBlank() || it.deviceSecret.isNotBlank() }
 
+        /** 清会话 / 换主机时把手边票一起清掉：旧主机的 refresh_token / device_secret 不能再经 nextNoiseToken 发出去 */
+        fun clearTicket() {
+            synchronized(ticketLock) { ticketValue = null }
+            lastRefreshUnreachable = false
+        }
+
         /** device_secret 的落盘口（换到新凭据时写一次）：[dev.yoli.pam.data.SecureStore] 构造时接上。没接上（纯逻辑单测）就只在进程内 */
         @Volatile private var secretWrite: (String) -> Unit = { }
 
@@ -237,7 +243,7 @@ class AuthApi(private val http: OkHttpClient) {
             }
             // 换到新凭据就落盘（login / refresh / hello_ok.auth 都从 [sessionOf] / [refresh] 收到这里）。
             // 响应里没给这个字段、网络错误、401 之外的失败都不动存储里那张：只有明确不认了由
-            // [dev.yoli.pam.data.SecureStore.clearSession] 连同会话一起清（和 refresh_token 同一个生命周期）。
+            // [dev.yoli.pam.data.SecureStore.clearSession]（含 [clearTicket]）连同会话一起清（和 refresh_token 同一个生命周期）。
             fresh?.let(secretWrite)
         }
 

@@ -272,6 +272,8 @@ class Graph(val app: Application) {
         c.onAuth = { a, base ->
             try {
                 val coreBase = base ?: AuthApi.DEFAULT_CORE_URL ?: throw IllegalStateException("missing core base")
+                // 扫码加入是明确换主机：先丢掉旧主机的手边票（同主机 Noise 刷新走的也是这个回调，不能误清它的 device_secret）
+                if (store.pendingJoin != null || c.joinWindowOpen()) AuthApi.clearTicket()
                 store.saveSession(auth.parseSession(coreBase, a), rebind = true) // 扫码加入是明确加入：覆盖设备绑定
                 store.pendingJoin = null; joinError.value = null; joinErrorCode.value = null; joinDiag.value = emptyList(); joinSkipped.value = emptyList()
                 activeJoinInfo = null
@@ -770,17 +772,17 @@ class Graph(val app: Application) {
         if (connIssue.value !is ConnIssue.Rejected) connIssue.value = issue // 已经知道是被拒绝（等着重新登录）时不盖掉原因
     }
 
-    /** 设置里「退出登录」：Core 已作废这台的令牌（auth.logout），这里丢掉本机会话、断开后重新走登录（本机 / 局域网免登录照旧自动回来，别处要一次性加入链接）。设备仍在名册里 */
+    /** 设置里「退出登录」：Core 已作废这台的令牌（auth.logout），这里丢掉本机会话、绑定和手边票，断开后重新走登录（本机 / 局域网免登录照旧自动回来，别处要一次性加入链接）。设备仍在名册里 */
     fun signedOut() {
-        AppLog.i("Conn", "用户退出登录：清掉本机登录会话")
+        AppLog.i("Conn", "用户退出登录：清掉本机登录会话与设备绑定")
         runCatching { dev.yoli.pam.hands.shell.ShellChannel.restoreWirelessDebugging(app) }.onSuccess { AppLog.i("Conn", "退出登录：无线调试开关 $it") }
-        relogin()
+        relogin(keepBinding = false)
     }
 
-    /** 「重新登录」：丢掉这台设备存着的登录（只清会话，自选入口和其他本机数据不动），按自选入口 / 构建种子重新走免登录或确认码 */
-    fun relogin() {
+    /** 「重新登录」：丢掉这台设备存着的登录（默认只清会话、保留设备绑定，自选入口和其他本机数据不动）；主动退出传 keepBinding = false 连绑定一起清 */
+    fun relogin(keepBinding: Boolean = true) {
         AppLog.i("Conn", "用户点了重新登录：清掉本机登录会话")
-        store.clearSession()
+        store.clearSession(keepBinding = keepBinding)
         viewCache.clear()
         connIssue.value = null
         AuthApi.stats.clear()
@@ -795,9 +797,8 @@ class Graph(val app: Application) {
     fun useOwnFamiliar() {
         AppLog.i("Conn", "用户点了用我自己的 Familiar：丢掉原来那台 Core 的登录和入口")
         store.clearCustomEntry()
-        store.clearSession()
+        store.clearBindingAndSession()
         viewCache.clear()
-        store.boundHost = ""
         connIssue.value = null
         AuthApi.stats.clear()
         if (sharePrompt.toAsk() == null) dev.yoli.pam.ui.ShareCode.reopenLast(app)?.let { sharePrompt.onClipboard(it) }
@@ -807,17 +808,21 @@ class Graph(val app: Application) {
 
     /** 选择页「继续用原来的 Familiar」：回到原来那台（绕开刚连到的地址）重新连 */
     fun keepBound() {
+        val wrong = (client.state.value as? ConnState.WrongCore)?.base?.let(AuthApi::normalize)
+        if (wrong != null && store.customEntry()?.url?.let(AuthApi::normalize) == wrong) {
+            AppLog.i("Conn", "继续用原来的 Familiar：丢掉指向另一台 Core 的自选入口")
+            store.clearCustomEntry()
+        }
         AppLog.i("Conn", "用户选了继续用原来的 Familiar")
         client.resolveWrongCore()
         client.reconnectNow(user = true)
     }
 
-    /** 选择页「换到这个 Familiar」：丢掉原来的登录和绑定，以刚连到的地址为入口重新登录、绑到它（原来那台的聊天不会带过来）。中继地址换不了（和 web 一致，选择页不给这个按钮） */
+    /** 选择页「换到这个 Familiar」：丢掉原来的登录、手边票和绑定，以刚连到的地址为入口重新登录、绑到它（原来那台的聊天不会带过来）。中继地址换不了（和 web 一致，选择页不给这个按钮，改给回首启重新加入） */
     fun switchHere(base: String?) {
         AppLog.i("Conn", "用户选了换到这个 Familiar")
-        store.clearSession()
+        store.clearBindingAndSession()
         viewCache.clear()
-        store.boundHost = ""
         if (!base.isNullOrBlank() && !AuthApi.isRelay(base)) store.saveCustomEntry(base, "", "")
         connIssue.value = null
         AuthApi.stats.clear()

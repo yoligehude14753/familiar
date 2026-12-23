@@ -66,3 +66,15 @@ test('clearing removes the session and its backup', () => withDir(async (path) =
   assert.equal(existsSync(`${path}.bak`), false)
   assert.equal(readSession(path, codec()), null)
 }))
+
+test('缺令牌的残缺会话不会拦截新 join，兼容新旧令牌字段', () => withDir(async (path) => {
+  for (const bad of [{ base: SESSION.base }, { base: SESSION.base, token: ' ', access_token: 7 }, { base: '  ', token: 'x' }]) {
+    await writeFile(path, JSON.stringify(bad))
+    assert.equal(readSession(path, codec()), null)
+  }
+  for (const key of ['access_token', 'refresh_token', 'token', 'access', 'refresh']) {
+    const valid = { base: SESSION.base, [key]: 'ok' }
+    writeSession(path, valid, codec())
+    assert.deepEqual(readSession(path, codec()), valid)
+  }
+}))

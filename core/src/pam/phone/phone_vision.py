@@ -25,7 +25,7 @@ from ..store import ledger
 from ..model import llm_json, model_errors, model_gate, thinking
 from . import llm_proxy
 from ..base.rpc_base import Route
-from ..model.vision_route import LOOK_SYSTEM, free_source, reported
+from ..model.vision_route import LOOK_SYSTEM, Images, free_source
 
 if TYPE_CHECKING:
     from ..app import App
@@ -64,8 +64,8 @@ SYSTEM_DIALOGS = ("com.miui.securitycenter", "com.lbe.security.miui", "com.andro
 
 
 async def capable(app: "App", model: str) -> tuple[bool, str]:
-    """这个模型（别名）能不能看图：先看 tools.toml [phone_vision] 的强制标注，再问它的来源 /models。没报一律按不能。"""
-    v, why = await reported(app, model)
+    """这个模型（别名）能不能看图：设置手动 > tools.toml 标注 / 本进程学到的 / 模型测试的看图结果 > 来源 /models 自报。没报 / 没测一律按不能。"""
+    v, why = await Images(app).sees_reason(model)
     return v is True, why
 
 
