@@ -418,5 +418,99 @@ def test_en_output_guard_keeps_session_word():
     assert [row["title"] for row in out["themes"]] == ["Session cleanup and release", "Sessions audit and review"]
 
 
+# ---------------------------------------------------------------- 主题：无具名项目时的真模型归纳模式
+def _projectless_census(language: str = "zh") -> dict:
+    """严格项目身份口径下 projects.count==0、无具名项目行，但有真实用户原话的盘面。"""
+    census = _census([
+        "先把发版脚本跑通，再补文档",
+        "把交付物整理成一份文档",
+        "这个报错先翻译成人话看看是哪一步挂了",
+    ])
+    census["language"] = language
+    census["projects"] = {"count": 0, "excluded": 0, "unnamed": 0, "identity_schema": 1, "top": []}
+    return census
+
+
+def test_corpus_samples_mode_calls_model_and_returns_llm_themes_with_even_shares():
+    """projects.count==0 + 严格身份口径 + 真 call：不再走 no_named_project_samples 直接贴离线词库，
+    而是把 corpus_samples 交给模型归纳，engine 记 llm，主题按均分算 share。"""
+    census = _projectless_census()
+    projectless = themes._slice(census, {})
+    assert projectless["projects"] == []
+    assert projectless["corpus_samples"]
+    assert "先把发版脚本跑通，再补文档" in projectless["corpus_samples"]
+
+    calls: list[str] = []
+
+    def fake_call(prompt: str) -> str:
+        calls.append(prompt)
+        return json.dumps({"year": 2026, "themes": [
+            {"title": "发版流程与文档补齐", "summary": "先把发版流程跑通再把交付文档补全", "projects": []},
+            {"title": "交付物整理与归档", "summary": "把交付物整理成一份完整文档再收尾", "projects": []},
+        ]}, ensure_ascii=False)
+
+    out = themes.build(census, call=fake_call)
+    assert out["engine"] == "llm"
+    assert [row["title"] for row in out["themes"]] == ["发版流程与文档补齐", "交付物整理与归档"]
+    assert [row["share"] for row in out["themes"]] == [0.5, 0.5]
+    assert sum(row["share"] for row in out["themes"]) <= 1
+    assert len(calls) == 1
+    assert "corpus_samples" in calls[0]
+    assert "先把发版脚本跑通，再补文档" in calls[0]
+    diag = themes.llm.stage_diagnostic(out)
+    assert diag["fallback_reason"] is None and diag["accepted_slots"] == 2
+    assert "no_named_project_samples" not in json.dumps(diag, ensure_ascii=False)
+
+
+def test_corpus_samples_mode_keeps_offline_path_when_call_is_none_and_rejects_bad_output():
+    """call=None 或模型回包不合格（条数不够 / 带数字）时仍退回既有确定性 offline 主题，不谎报 llm。"""
+    census = _projectless_census()
+    offline = themes.build(census)
+    assert offline["engine"] == "offline"
+    assert offline["themes"], "原话够 2 条时离线仍能出主题（兼容既有单测）"
+
+    for payload in (
+        {"themes": [{"title": "发版流程与文档补齐", "summary": "先把发版流程跑通再把交付文档补全", "projects": []}]},
+        {"themes": [
+            {"title": "发了 12 次版", "summary": "一共发了十二次版本的说明", "projects": []},
+            {"title": "交付物整理与归档", "summary": "把交付物整理成一份完整文档再收尾", "projects": []},
+        ]},
+    ):
+        out = themes.build(census, call=lambda _prompt, p=payload: json.dumps(p, ensure_ascii=False))
+        assert out["engine"] == "offline"
+        assert out["themes"] == offline["themes"]
+
+
+def test_corpus_samples_mode_english_rejects_chinese_titles_and_keeps_original_quotes():
+    """英文无具名项目模式：只接受英文标题；中文标题整条丢，够 2 条英文主题才记 llm。"""
+    census = _projectless_census("en")
+    good = {"themes": [
+        {"title": "Shipping docs and release flow", "summary": "Shipped the release flow and filled in the docs", "projects": []},
+        {"title": "Organizing deliverables", "summary": "Organized the deliverables into a complete document", "projects": []},
+    ]}
+    out = themes.build(census, call=lambda _p: json.dumps(good, ensure_ascii=False))
+    assert out["engine"] == "llm"
+    assert [row["title"] for row in out["themes"]] == ["Shipping docs and release flow", "Organizing deliverables"]
+    assert [row["share"] for row in out["themes"]] == [0.5, 0.5]
+
+    bad = {"themes": [
+        {"title": "发版流程与文档补齐", "summary": "先把发版流程跑通再把交付文档补全", "projects": []},
+        {"title": "Organizing deliverables", "summary": "Organized the deliverables into a complete document", "projects": []},
+    ]}
+    fallback = themes.build(census, call=lambda _p: json.dumps(bad, ensure_ascii=False))
+    assert fallback["engine"] == "offline"
+    assert all(not themes._CJK.search(row["title"]) for row in fallback["themes"])
+
+
+def test_theme_repair_prompt_carries_corpus_samples_mode_without_inventing_projects():
+    prompt_zh = themes._theme_repair_prompt(_projectless_census(), {}, "zh")
+    assert "corpus_samples" in prompt_zh and "projects" in prompt_zh
+    assert '"projects":[]' in prompt_zh.replace(" ", "")
+    assert "不得虚构项目名" in prompt_zh
+    prompt_en = themes._theme_repair_prompt(_projectless_census("en"), {}, "en")
+    assert "corpus_samples" in prompt_en and "projects: []" in prompt_en
+    assert "never invent a project name" in prompt_en
+
+
 if __name__ == "__main__":  # pragma: no cover - 手动跑
     raise SystemExit(pytest.main([__file__, "-q"]))

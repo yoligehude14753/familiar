@@ -424,6 +424,22 @@ def test_toolchain_observation_names_only(app, home):
     assert s.toolchain_rows() == 0  # 没变就不再写
 
 
+def test_shared_agents_skills_do_not_create_fake_agents_entry(app, home):
+    """~/.agents/skills 是多家 agent 共用的技能目录，不是「agents 会话」这个 agent，不产 toolchain observation。"""
+    (home / ".agents/skills/demo").mkdir(parents=True)
+    (home / ".agents/skills/demo/SKILL.md").write_text("---\nname: demo\ndescription: 共用技能\n---\n")
+    (home / ".claude/skills/review").mkdir(parents=True)
+    (home / ".claude/skills/review/SKILL.md").write_text("---\nname: review\ndescription: 审代码\n---\n")
+    info = toolchain.collect(home, {"PAM_AGENT_HOME": str(home)})
+    assert "agents" not in info and "claude" in info
+    rows = toolchain.rows(info)
+    assert rows and all(r["source"] != "agent:agents" for r in rows)
+    s = svc(app, home)
+    assert s.toolchain_rows() >= 1
+    assert not obs_rows(app, "source='agent:agents'")
+    assert obs_rows(app, "source='agent.claude_code' AND kind='agent.toolchain'")
+
+
 def test_redact_secrets():
     t = obs.redact("key sk-abcdefghijklmnopqrstuv and ghp_abcdefghijklmnopqrstuvwxyz0123 Bearer abc.def.ghi")
     assert "sk-abc" not in t and "ghp_" not in t

@@ -269,7 +269,7 @@ function Shell() {
         role={drawer ? 'dialog' : undefined} aria-modal={drawer || undefined} aria-label={drawer ? t('主导航') : undefined} style={{ zIndex: drawerZ }}>
       <Sidebar onNavigate={drawer ? closeDrawer : undefined} nav={NAV} mainId={store.mainId} pending={pending} onReorder={reorder} onNewSide={newSide} onSearch={searchOn ? () => (page === 'search' ? window.dispatchEvent(new Event('pam:search-focus')) : openSearch()) : undefined}
         onArchive={() => transition(() => go('archived'))}
-        settings={settingsDir !== null ? { active: settingsDir, back: () => router.back({ page: 'chat' }) } : undefined} />
+        settings={settingsDir !== null ? { active: settingsDir, back: () => transition(() => go('chat')) } : undefined} />
       </div>
       {drawer && <div className="side-scrim" onClick={closeDrawer} aria-hidden="true" style={{ zIndex: drawerZ - 1 }} />}
       {/* 窄屏底部 tab（桌面隐藏，用上面的侧栏）：照 Muse 只有图标，选中实心，没有角标（同 Android、Muse M11/M12；待批准看胶囊「需要你批准」和抽屉里的计数）；设置从抽屉底部进（SH-07、SH-10） */}

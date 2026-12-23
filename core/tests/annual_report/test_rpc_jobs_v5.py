@@ -17,6 +17,7 @@ import json
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import Mock
 
 import pytest
@@ -456,3 +457,210 @@ async def test_generate_reports_offline_when_all_three_segments_come_back_empty(
     assert len(seen.llm_calls) == 3, "三段都该发（各失败一次），不该提前放弃"
     assert (r["llm"], r["meta"]["llm"]) == ("offline", "offline")
     assert (r["ok"], r["artifact_id"]) == (True, "art_1")
+
+# ───────────────────────── 真宿主 _KindCaller 的硬门禁（严禁离线兜底模板出卡） ─────────────────────────
+class _HostKindCaller(rpc._KindCaller):
+    """不依赖宿主事件循环的 _KindCaller 替身：仍是真 _KindCaller 实例（isinstance 命中原生宿主模式），
+    按 reply 返回正文或 None，并像真实现一样累计 hits / live。"""
+
+    def __init__(self, reply='{"ok": 1}'):
+        super().__init__(SimpleNamespace(), "annual_report.angles")
+        self._reply = reply
+
+    def __call__(self, prompt: str, **kw: Any) -> str | None:
+        self.calls += 1
+        self.last_error_kind = None
+        self.finish_reason = "stop"
+        self.completion_tokens = 1
+        self.chars = 1
+        value = self._reply(prompt, **kw) if callable(self._reply) else self._reply
+        if value is None:
+            self.last_error_kind = "service_error"
+            return None
+        text = str(value)
+        if not text.strip():
+            return None
+        self.hits += 1
+        return text
+
+
+def _install_host_caller(monkeypatch, reply='{"ok": 1}') -> _HostKindCaller:
+    caller = _HostKindCaller(reply)
+    monkeypatch.setattr(rpc, "_caller_for", lambda module, app=None: caller)
+    return caller
+
+
+def _themes_engine(monkeypatch, engine: str, *, corpus: list[str] | None = None,
+                   include_engine: bool = True) -> None:
+    def themes_build(c, call=None, semantic=None):
+        if call is not None:
+            call("主题：给我这一年的主题")
+        doc = {"themes": [{"title": "Familiar 发版与开源", "summary": "一年都在把它推上线", "share": 0.32}],
+               "prompts": [{"text": "先读 CLAUDE.md 再动代码", "count": 42}]}
+        if include_engine:
+            doc["engine"] = engine
+        return doc
+
+    mod = SimpleNamespace(build=themes_build, CORPUS_MIN=2)
+    if corpus is not None:
+        mod._corpus = lambda _c: list(corpus)
+    monkeypatch.setattr(annual_report_pkg, "themes", mod, raising=False)
+
+
+def _angles_engine(monkeypatch, engine: str, *, include_engine: bool = True) -> None:
+    def angles_build(c, angle, *, call=None, semantic=None, context=None):
+        if call is not None:
+            call(f"视角：{angle} 的三句洞察")
+        doc = {"angle": angle, "angle_title": f"{angle} 的那一版",
+               "verdict_title": "这一年你把工具当成了同事",
+               "insights": [{"text": "凌晨四点还在调间距", "evidence": ["activity.latest_night.local_time"]}],
+               "golden_quote": "写完这一版，天才刚亮"}
+        if include_engine:
+            doc["engine"] = engine
+        return doc
+
+    monkeypatch.setattr(annual_report_pkg, "angles",
+                        SimpleNamespace(ANGLES=ANGLES, match=lambda c: "magazine", build=angles_build),
+                        raising=False)
+
+
+def test_host_generate_blocks_before_scan_when_no_model_is_configured(tmp_path, monkeypatch):
+    """真宿主 model_sources.has_model()==False：扫盘 / 模型之前直接拦下，不落盘、不发卡。"""
+    app = fake_app(tmp_path)
+    app.model_sources = SimpleNamespace(has_model=lambda: False)
+    seen = install_siblings(monkeypatch, Seen())
+    host = _install_host_caller(monkeypatch)
+
+    r = rpc.generate(app, force=True)
+
+    assert (r["ok"], r["reason"]) == (False, "llm_unavailable")
+    assert r["note"] == rpc.LLM_NOT_CONFIGURED_NOTE
+    assert (r["artifact_id"], r["presentation_id"], r["embed_token"], r["preview"]) == (None, None, None, None)
+    assert seen.scan == [] and seen.semantics == [] and seen.themes == [] and seen.angles == []
+    assert seen.llm_calls == [] and host.calls == 0
+    state = tmp_path / "data" / "annual_report" / "state.json"
+    assert not state.exists()
+    assert not app.artifacts.creates and not app.presentations.cards
+
+    r_en = rpc.generate(app, force=True, language="en")
+    assert (r_en["ok"], r_en["reason"]) == (False, "llm_unavailable")
+    assert r_en["note"] == rpc.LLM_NOT_CONFIGURED_NOTE_EN
+    assert seen.scan == []
+
+
+def test_host_generate_allows_offline_unittest_path_when_caller_is_forced_none(tmp_path, monkeypatch):
+    """测试把 _caller_for monkeypatch 成 None：不当作真宿主 _KindCaller 模式，离线路径照常出卡。"""
+    app = fake_app(tmp_path)
+    app.model_sources = SimpleNamespace(has_model=lambda: False)
+    seen = install_siblings(monkeypatch, Seen())
+    monkeypatch.setattr(rpc, "_caller_for", lambda module, app=None: None)
+
+    r = rpc.generate(app, force=True)
+
+    assert r["ok"] is True and r["artifact_id"] == "art_1"
+    assert r["llm"] == "offline" and len(seen.scan) == 1
+    assert len(app.artifacts.creates) == 1 and app.presentations.cards
+
+
+def test_host_generate_blocks_when_angles_falls_back_to_offline(tmp_path, monkeypatch):
+    """真宿主 _KindCaller 模式：angles 带回 engine=offline → 硬门禁拦下，不写 state、不出卡。"""
+    app = fake_app(tmp_path)
+    app.model_sources = SimpleNamespace(has_model=lambda: True)
+    seen = install_siblings(monkeypatch, Seen())
+    _install_host_caller(monkeypatch)
+    _themes_engine(monkeypatch, "llm", corpus=["先把发版脚本跑通", "把交付物整理成文档"])
+    _angles_engine(monkeypatch, "offline")
+
+    r = rpc.generate(app, force=True)
+
+    assert (r["ok"], r["reason"]) == (False, "llm_unavailable")
+    assert r["note"] == rpc.LLM_FAILED_NOTE
+    assert len(seen.scan) == 1 and seen.render == []
+    state = tmp_path / "data" / "annual_report" / "state.json"
+    assert not state.exists()
+    assert not app.artifacts.creates and not app.presentations.cards
+    assert not app.ws.written
+
+
+def test_host_generate_blocks_when_themes_falls_back_to_offline_with_real_corpus(tmp_path, monkeypatch):
+    """真宿主 _KindCaller 模式：本次有真实对话正文而 themes 带回 engine=offline → 硬门禁拦下。"""
+    app = fake_app(tmp_path)
+    app.model_sources = SimpleNamespace(has_model=lambda: True)
+    seen = install_siblings(monkeypatch, Seen())
+    _install_host_caller(monkeypatch)
+    _themes_engine(monkeypatch, "offline", corpus=["先把发版脚本跑通", "把交付物整理成文档"])
+    _angles_engine(monkeypatch, "llm")
+
+    r = rpc.generate(app, force=True)
+
+    assert (r["ok"], r["reason"]) == (False, "llm_unavailable")
+    assert r["note"] == rpc.LLM_FAILED_NOTE
+    assert len(seen.scan) == 1 and seen.render == []
+    state = tmp_path / "data" / "annual_report" / "state.json"
+    assert not state.exists()
+    assert not app.artifacts.creates and not app.presentations.cards
+
+
+def test_host_generate_live_model_engines_pass_the_gate(tmp_path, monkeypatch):
+    """真宿主 _KindCaller 且模型真回包、angles / themes 均 engine=llm：照常发布并记 live。"""
+    app = fake_app(tmp_path)
+    app.model_sources = SimpleNamespace(has_model=lambda: True)
+    seen = install_siblings(monkeypatch, Seen())
+    host = _install_host_caller(monkeypatch)
+    _themes_engine(monkeypatch, "llm", corpus=["先把发版脚本跑通", "把交付物整理成文档"])
+    _angles_engine(monkeypatch, "llm")
+
+    r = rpc.generate(app, force=True)
+
+    assert r["ok"] is True and r["artifact_id"] == "art_1"
+    assert (r["llm"], r["meta"]["llm"]) == ("live", "live")
+    assert host.live is True and len(seen.scan) == 1
+    assert len(app.artifacts.creates) == 1 and app.presentations.cards
+    assert (tmp_path / "data" / "annual_report" / "state.json").exists()
+
+
+def test_host_reangle_blocks_when_angles_falls_back_to_offline_and_keeps_state(tmp_path, monkeypatch):
+    """真宿主 reangle 同样硬门禁：angles engine=offline 时拦下，不写 state.json、不发新卡。"""
+    app = fake_app(tmp_path)
+    app.model_sources = SimpleNamespace(has_model=lambda: True)
+    install_siblings(monkeypatch, Seen())
+    _install_host_caller(monkeypatch)
+    _themes_engine(monkeypatch, "llm", corpus=["先把发版脚本跑通", "把交付物整理成文档"])
+    _angles_engine(monkeypatch, "llm")
+    made = rpc.generate(app, force=True)
+    assert made["ok"] is True
+
+    state_path = tmp_path / "data" / "annual_report" / "state.json"
+    before = state_path.read_bytes()
+    cards_before = len(app.presentations.cards)
+    bumps_before = len(app.artifacts.bumps)
+    _angles_engine(monkeypatch, "offline")
+
+    r = rpc.reangle(app, angle="roast")
+
+    assert (r["ok"], r["reason"]) == (False, "llm_unavailable")
+    assert r["note"] == rpc.LLM_FAILED_NOTE
+    assert state_path.read_bytes() == before, "门禁失败不许改写 state.json"
+    assert len(app.presentations.cards) == cards_before and len(app.artifacts.bumps) == bumps_before
+
+
+def test_host_reangle_blocks_before_model_when_no_model_is_configured(tmp_path, monkeypatch):
+    """真宿主 reangle 的前置模型门禁：has_model()==False 直接拦下，不调模型、不改 state。"""
+    app = fake_app(tmp_path)
+    install_siblings(monkeypatch, Seen())
+    monkeypatch.setattr(rpc, "_caller_for", lambda module, app=None: None)
+    made = rpc.generate(app, force=True)
+    assert made["ok"] is True
+    state_path = tmp_path / "data" / "annual_report" / "state.json"
+    before = state_path.read_bytes()
+    cards_before = len(app.presentations.cards)
+
+    app.model_sources = SimpleNamespace(has_model=lambda: False)
+    host = _install_host_caller(monkeypatch)
+    r = rpc.reangle(app, angle="roast")
+
+    assert (r["ok"], r["reason"]) == (False, "llm_unavailable")
+    assert r["note"] == rpc.LLM_NOT_CONFIGURED_NOTE
+    assert host.calls == 0
+    assert state_path.read_bytes() == before
+    assert len(app.presentations.cards) == cards_before

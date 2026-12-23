@@ -98,6 +98,54 @@ async def test_only_first_pending_starter_generates_annual_report(app, fake_llm,
     assert (await client.call("home.first_screen", {}))["starters"] == []
 
 
+@pytest.mark.parametrize("language", ["zh", "en"])
+@pytest.mark.parametrize("progress", ["正在扫描 2026 年记录", ""])
+async def test_background_annual_trigger_does_not_report_failure(app, fake_llm, offline_census, monkeypatch, language, progress):
+    """年报超时转后台时返回 background=True（无卡）：直接回复后台状态文案，不能误判为交付失败。"""
+    from pam.annual_report import runner
+
+    app.cfg.language = language
+    year = clock.now_local().year
+
+    async def fake_run_generate(*args, **kwargs):
+        return False, {
+            "ok": True,
+            "background": True,
+            "already_running": False,
+            "status": "running",
+            "job_id": "annual-bg-test-1",
+            "year": year,
+            "stage": "scanning",
+            "progress": progress,
+            "elapsed_s": 26,
+            "note": "后台生成中，不要重试。",
+        }
+
+    monkeypatch.setattr(runner, "can_background", lambda app, ctx: True)
+    monkeypatch.setattr(runner, "run_generate", fake_run_generate)
+    client = rpc(app)
+    await client.call("onboarding.complete", {"version": 2})
+    starter = (await client.call("home.first_screen", {}))["starters"][0]
+    ack = await client.call("chat.stream", {
+        "text": starter["prompt"], "first_screen_id": starter["id"],
+        "client_message_id": f"bg-annual-{language}-{bool(progress)}-01",
+    })
+    await idle(app)
+    assert annual_tool_count(app) == 1
+    [reply] = app.db.all(
+        "SELECT content FROM messages WHERE session_id='main' AND role='assistant' AND reply_to=? AND content!=''",
+        (ack["message_id"],),
+    )
+    text = reply["content"]
+    if language == "en":
+        assert "continuing in the background" in text and "task bar above the composer" in text
+        assert ("couldn't deliver" not in text) and (f"({progress})" in text if progress else f"({year}" not in text)
+    else:
+        assert "已转入后台继续生成" in text and "交办的事" in text and "没能交付" not in text
+        assert (f"（{progress}）" in text) if progress else ("（）" not in text)
+    assert app.db.one("SELECT COUNT(*) AS n FROM presentations WHERE message_id IS NOT NULL")["n"] == 0
+
+
 async def test_busy_main_chat_queues_annual_trigger(app, fake_llm, offline_census):
     """主聊正忙时点年报（哪怕客户端要求 interrupt）：进入排队，轮到它时仍按 trigger 直跑并交付一张卡。"""
     client = rpc(app)

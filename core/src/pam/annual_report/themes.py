@@ -73,6 +73,7 @@ SUMMARY_HARD_MAX_EN = 160      # 英文模型 summary 的上限
 PROJECT_SLICE_CAP = 12         # 送给模型的目录上限
 SAMPLE_CAP = 3                 # 送给模型的每个目录原话条数（有证据才敢归主题）
 SAMPLE_CHARS = 60              # 送模型的单条原话截断
+CORPUS_SAMPLE_CAP = 24         # 无具名项目样本时送模型的真实原话条数上限
 ROW_SAMPLE_CAP = 3             # 每行项目自己留的原话条数（兜底 summary / 送模型都用它）
 CORPUS_MIN = 2                 # 「有正文语料」的门槛：少于 2 条真人原话，2–3 条主题就只能靠编
 CONTROL_CMD_MAX = 12           # 控制命令判定：整条不超过 12 字（「撤回刚才的停止指令」那种）
@@ -1334,7 +1335,7 @@ def _slice(census: dict, semantic: dict, language: str = "zh") -> dict:
                  "share": round(row["sessions"] / total, 4) if total else 0.0,
                  "samples": [_short(text, SAMPLE_CHARS) for text in row["texts"][:SAMPLE_CAP]]}
                 for index, row in enumerate(rows[:PROJECT_SLICE_CAP])]
-    return {
+    out = {
         "year": _int(census, "year"),
         "language": language,
         "sessions_total": total,
@@ -1344,6 +1345,23 @@ def _slice(census: dict, semantic: dict, language: str = "zh") -> dict:
         "keywords": _actions(census, language),
         "prompts": extract_prompts(census),
     }
+    if not rows or not any(row.get("texts") for row in rows):
+        # 没有具名项目（或项目行全无样本）：把清洗截断后的真实原话交给模型归纳主题。
+        # 有具名项目且带样本时保持原素材形状不变，不干扰既有的按目录归主题与占比重算。
+        out["corpus_samples"] = [_short(text, SAMPLE_CHARS) for text in _corpus(census)[:CORPUS_SAMPLE_CAP]]
+    return out
+
+
+def _corpus_mode(census: dict, semantic: dict, language: str = "zh") -> bool:
+    """是否走「无具名项目样本、按真实原话归纳主题」的模型模式。
+
+    没有具名项目行时恒为真；严格项目身份口径下所有项目行都没有样本时同样走这一档。
+    非严格口径的旧式夹具（有目录、只是没挂 samples）保持原逻辑，避免改变既有 share 口径。
+    """
+    rows = _project_rows(census, semantic, language)
+    if not rows:
+        return True
+    return _strict_identity(census, semantic) and not any(row.get("texts") for row in rows)
 
 
 def _english_prompt_addendum() -> str:
@@ -1419,15 +1437,14 @@ def _names_a_project(title: str, rows: list[dict]) -> bool:
 
 
 def _stitch(payload: dict, census: dict, semantic: dict, language: str = "zh") -> list[dict] | None:
-    """模型输出 → 主题列表：文案做合格性校验，占比一律回 census 里按匹配到的目录重算；不够 2 条返回 None 走兜底。"""
+    """模型输出 → 主题列表：文案做合格性校验；有项目样本时按匹配到的目录重算 share，
+    无具名项目样本（corpus_samples 模式）时在合法主题间均分并归一；不够 2 条返回 None 走兜底。"""
     items = payload.get("themes")
     if not isinstance(items, list):
         return None
     rows = _project_rows(census, semantic, language)
     total = _session_total(census, rows)
-    strict = _strict_identity(census, semantic)
-    if total <= 0 or not rows:
-        return None
+    corpus_mode = _corpus_mode(census, semantic, language)
     out: list[dict] = []
     seen: set[str] = set()
     for item in items:
@@ -1447,6 +1464,13 @@ def _stitch(payload: dict, census: dict, semantic: dict, language: str = "zh") -
         key = _dedup_key(title)
         if key in seen:
             continue
+        if corpus_mode:
+            # 没有具名项目行 / 没有项目样本：不按不存在的项目 index 算占比，合法主题均分。
+            seen.add(key)
+            out.append({"title": title, "summary": summary})
+            if len(out) >= THEME_MAX:
+                break
+            continue
         sessions = _match_sessions(item.get("projects") or item.get("project_indexes") or item.get("sources"), rows)
         # 占比只按匹配到的目录 Session 数重算；模型自报的 share 一律不采信（结构事实归代码）。
         share = sessions / total if sessions > 0 else 0.0
@@ -1454,6 +1478,15 @@ def _stitch(payload: dict, census: dict, semantic: dict, language: str = "zh") -
             continue
         seen.add(key)
         out.append({"title": title, "summary": summary, "share": share})
+    if corpus_mode:
+        if len(out) < THEME_MIN:
+            return None
+        share = round(1.0 / len(out), 4)
+        for row in out:
+            row["share"] = share
+        return _normalize_shares(out[:THEME_MAX])
+    if total <= 0 or not rows:
+        return None
     out.sort(key=lambda theme: (-theme["share"], theme["title"]))
     out = _normalize_shares(out[:THEME_MAX])
     if len(out) < THEME_MIN:
@@ -1483,14 +1516,8 @@ def build(census: dict, call: Callable[[str], str] | None = None, semantic: dict
         return llm.attach_stage_diagnostic(
             {"themes": [], "prompts": prompts, "engine": "offline"},
             llm.skipped_stage_diagnostic("themes", "no_material"))
-    rows = _project_rows(census, semantic, language)
-    # 当前身份口径下 `_stitch` 只接受真实具名项目行；无行或全无样本时模型结果必被丢弃。
-    # 有可用原话仍由确定性兜底生成不造项目的主题，没原话保持空主题，不发无效请求。
-    if _strict_identity(census, semantic) and (not rows or not any(row.get("texts") for row in rows)):
-        themes, engine = _fallback(census, semantic, language)
-        return llm.attach_stage_diagnostic(
-            {"themes": themes, "prompts": prompts, "engine": engine},
-            llm.skipped_stage_diagnostic("themes", "no_named_project_samples"))
+    # 没有具名项目行（或项目行全无样本）但仍有真人原话时，`_slice` 会带 corpus_samples 请模型基于原话归纳；
+    # `call=None` 或模型回包不合格仍由 `_fallback` 走确定性离线文案，保持离线单测 / 无模型模式行为不变。
     diagnostic: dict[str, Any] = {}
     themes, engine = _pick_themes(census, semantic, call, language, diagnostic=diagnostic)
     doc = {"themes": themes, "prompts": prompts, "engine": engine}
@@ -1505,9 +1532,21 @@ _THEME_CALL_ERRORS = (TypeError, ValueError, KeyError, IndexError, AttributeErro
 
 def _theme_repair_prompt(census: dict, semantic: dict, language: str) -> str:
     """一次短格式修复：只带脱敏主题事实与必需结构，不回传上一轮正文或错误文本。"""
-    facts = to_json(_slice(census, semantic, language))
+    material = _slice(census, semantic, language)
+    facts = to_json(material)
     year = _int(census, "year")
+    corpus_mode = _corpus_mode(census, semantic, language)
     if language == "en":
+        if corpus_mode:
+            return (
+                "The previous reply did not contain a complete usable JSON object. Reply now with exactly one "
+                "complete JSON object only, with no explanation, reasoning, or code fences.\n"
+                "Use only this desensitized theme material:\n"
+                f"{facts}\n"
+                "Required shape: " + '{"year":' + str(year) + ',"themes":[{"title":"...","summary":"...","projects":[]}]}\n'
+                "There are no named project samples: base the 2-3 themes only on corpus_samples, use projects: [], "
+                "and never invent a project name, number, or share."
+            )
         return (
             "The previous reply did not contain a complete usable JSON object. Reply now with exactly one "
             "complete JSON object only, with no explanation, reasoning, or code fences.\n"
@@ -1515,6 +1554,16 @@ def _theme_repair_prompt(census: dict, semantic: dict, language: str) -> str:
             f"{facts}\n"
             "Required shape: " + '{"year":' + str(year) + ',"themes":[{"title":"...","summary":"...","projects":[0]}]}\n'
             "Use only project indexes present in the material; never invent a project, number, or share."
+        )
+    if corpus_mode:
+        return (
+            "上一次回复没有形成完整可用的 JSON 对象。现在只返回一个完整、配平的 JSON 对象；"
+            "不要解释、思考过程或代码围栏。\n"
+            "只依据下面这份已脱敏主题素材：\n"
+            f"{facts}\n"
+            "必需结构：" + '{"year":' + str(year) + ',"themes":[{"title":"...","summary":"...","projects":[]}]}\n'
+            "素材没有具名项目样本：只能基于 corpus_samples 里的真实原话归纳 2–3 条主题，projects 给 []，"
+            "不得虚构项目名、数字或占比。"
         )
     return (
         "上一次回复没有形成完整可用的 JSON 对象。现在只返回一个完整、配平的 JSON 对象；"

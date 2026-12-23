@@ -287,7 +287,9 @@ def test_generate_wires_the_llm_into_every_segment_in_order(tmp_path, monkeypatc
 def test_generate_defaults_to_the_native_kind_path_inside_the_host(tmp_path, monkeypatch):
     """v4.2 的默认路：用户没显式配端点（llm 上没有 overridden）→ 三段走 _KindCaller → 宿主原生 kind_call，
     annual_report/llm.py 那条独立通道一次都不碰。假 app 没有在跑的事件循环（app.bus 缺席），_run_in_loop
-    拿不到 loop 就让这一段回 None：同步代码里绝不自己 asyncio.run 去抢宿主的事件循环，整体如实记 offline。"""
+    拿不到 loop 就让这一段回 None：同步代码里绝不自己 asyncio.run 去抢宿主的事件循环。
+
+    真宿主 _KindCaller 模式且盘面非空时，模型全失败绝不能拿离线兜底模板出卡：硬门禁直接拦下，不落盘、不发卡。"""
     app = fake_app(tmp_path)
     seen = install(monkeypatch, endpoint_overridden=False)
     r = rpc.generate(app)
@@ -295,8 +297,11 @@ def test_generate_defaults_to_the_native_kind_path_inside_the_host(tmp_path, mon
     assert seen.llm_calls == [], "宿主内默认不该落到 llm.py 的独立通道"
     assert [x["call"] is not None for x in seen.semantics + seen.themes + seen.angles_build] == [True] * 3, (
         "三段照样各拿到一个调用器（原生 kind 的那个，不是 llm.py 的）")
-    assert r["llm"] == "offline" and r["meta"]["llm"] == "offline", "没回正文就不许记 live"
-    assert r["ok"] is True and r["artifact_id"] == "art_1"
+    assert r["ok"] is False and r["reason"] == "llm_unavailable"
+    assert r["note"] == rpc.LLM_FAILED_NOTE
+    assert r["llm"] == "" and r["artifact_id"] is None and r["presentation_id"] is None
+    assert not app.artifacts.creates and not app.presentations.cards
+    assert not rpc.state_path(app).exists(), "真宿主模型全失败时不许写 state.json"
 
 
 def test_generate_returns_old_and_new_card_fields(tmp_path, monkeypatch):

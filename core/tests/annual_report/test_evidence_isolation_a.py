@@ -319,17 +319,22 @@ def test_prompt_event_index_survives_json_state_reload_and_language_reuse(tmp_pa
     assert "mid:m1" in raw_state  # 仅内部 state 持久化，便于复用；不是公开返回/HTML
 
 
-def test_strict_no_project_or_no_samples_never_calls_theme_model():
+def test_strict_no_project_with_corpus_asks_theme_model_and_empty_material_skips():
     from tests.annual_report.test_themes_v33 import _census
 
     strict = _census(["先把发版脚本跑一遍再谈其他", "把交付物整理成一份文档"])
     strict["projects"] = {"count": 0, "identity_schema": census.PROJECT_IDENTITY_SCHEMA, "top": []}
     calls = []
     out = themes.build(strict, call=lambda prompt: calls.append(prompt) or "{}", semantic={})
-    assert calls == [] and out["engine"] == "offline"
+    # 没有具名项目但有真实原话：真模型模式必须带上 corpus_samples 请模型归纳；
+    # 模型回包不可用时仍退回确定性离线主题（engine 如实记 offline）。
+    assert calls and "corpus_samples" in calls[0]
+    assert all("corpus_samples" in prompt for prompt in calls), "正式与格式修复请求都要带上真实原话素材"
+    assert out["engine"] == "offline"
     assert out["themes"], "有真实零散原话时仍走既有确定性主题"
     assert out["prompts"] == []
 
+    calls.clear()
     empty = {**strict, "prompt_pool": [], "activity": {}}
     out_empty = themes.build(empty, call=lambda prompt: calls.append(prompt) or "{}", semantic={})
     assert calls == [] and out_empty["themes"] == [] and out_empty["engine"] == "offline"

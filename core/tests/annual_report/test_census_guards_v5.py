@@ -226,6 +226,19 @@ def test_ingest_all_off_covers_master_switch_and_all_rows_disabled(tmp_path):
     assert rows_off.sources_disabled == ("claude", "cursor", "cursor_db")
 
 
+def test_new_mac_non_agent_sources_disabled_are_not_all_off(tmp_path):
+    """新装 Mac：ingest 行只有 mac.mail / mac.safari_history 且 read_enabled=0，尚无 agent.* 行。
+    非 Agent 源不参与「Agent 全关」判断，也不进 sources_disabled（不能误连坐设备源）。"""
+    rows = [
+        {"source": "mac.mail", "platform": "mac", "read_enabled": 0},
+        {"source": "mac.safari_history", "platform": "mac", "read_enabled": 0},
+    ]
+    ctx = _ctx(tmp_path / "mac-new", rows=rows)
+    assert ctx.ingest_all_off is False
+    assert ctx.sources_disabled == ()
+    assert ctx.sources_enabled == ()
+
+
 def test_no_registered_source_is_not_read_as_all_off(tmp_path):
     """一条源都没登记 / 宿主没有 ingest 这一层 → **不许**判成全关：真实 Core 在 ingest_sources 空表时
     把整年清零，正是 P0-2 要绝掉的那类静默事故（判不了就别喊全关）。"""

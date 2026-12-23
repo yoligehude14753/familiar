@@ -660,9 +660,9 @@ def _ingest_state(app: Any) -> tuple[tuple[str, ...], tuple[str, ...], bool, tup
       给的 ingest id 比；census 不再按它判断，判断走下面两条）；
     - `sources_disabled`：read_enabled=0 的行经 `_parser_ids` 归一成 parser 的 `source.id`；
       `app.ingest.on()` 明说关着时**所有**已登记源都进这一列（「全关」在字段里也自洽）；
-    - `ingest_all_off`：`on()` 为假，或已登记源非空却没一条 read_enabled 为真。
-      宿主没有 ingest 这一层 / 数据源页读不出来 / 一条源都没登记 → **False**：
-      「判不了」不等于「全关」，真实 Core 在 ingest_sources 空表时把整年清零就是本次要绝掉的那类静默事故。
+    - `ingest_all_off`：`on()` 为假，或已登记的 Agent 源（含显式评估过的逻辑 Agent）非空却没有一条可读。
+      非 Agent 源（mac.* / android.* / ios.* / files 等）与「一条源都没登记」都不参与这个判断 → **False**：
+      「判不了」不等于「全关」，新装 Mac 只有设备源时绝不能把整年当成 Agent 全关。
     """
     ing = getattr(app, "ingest", None)
     if ing is None:
@@ -691,13 +691,15 @@ def _ingest_state(app: Any) -> tuple[tuple[str, ...], tuple[str, ...], bool, tup
     disabled: list[str] = []
     unresolved: list[str] = []
     blocked: list[str] = []
-    any_read = False
+    agent_rows_seen = False
+    any_agent_read = False
     for row in rows:
         sid = str(row.get("source") or "").strip()
         if not sid:
             continue
         agent = _logical_agent_for(sid)
         if agent is not None:
+            agent_rows_seen = True
             dec = decisions.get(agent)
             if not isinstance(dec, dict) or "read" not in dec:
                 on = False
@@ -706,23 +708,35 @@ def _ingest_state(app: Any) -> tuple[tuple[str, ...], tuple[str, ...], bool, tup
             else:
                 status = str(dec.get("status") or "")
                 on = bool(dec.get("read")) and status not in ("conflict", "needs_confirmation", "unresolved", "blocked")
+            any_agent_read = any_agent_read or on
+            if on and master is not False:
+                enabled.append(sid)
+            else:
+                disabled.extend(_parser_ids(sid))
         else:
+            # 非 Agent 源（mac.mail / mac.safari_history / mac.fs / files 等）不参与「Agent 全关」判断，
+            # 也不进 sources_disabled：它们没有对应的 parser 黑名单 id，误塞会连坐设备源。
             on = bool(row.get("read_enabled"))
-        any_read = any_read or on
-        if on and master is not False:
-            enabled.append(sid)
-        else:
-            disabled.extend(_parser_ids(sid))
+            if on and master is not False:
+                enabled.append(sid)
     for agent, dec in decisions.items():
         status = str(dec.get("status") or "")
-        if not bool(dec.get("read")):
+        read = bool(dec.get("read"))
+        if status != "default":
+            # 显式评估过的逻辑 Agent（canonical 决定 / 旧行迁移 / 冲突排除）同样纳入全关判断；
+            agent_rows_seen = True
+            any_agent_read = any_agent_read or read
+        elif not agent_rows_seen and read:
+            # 一条 Agent 行都没登记时，其余逻辑 Agent 的默认可用决定说明并非「全关」。
+            any_agent_read = True
+        if not read:
             disabled.extend(_parser_ids(f"agent.{agent}"))
         if status == "conflict":
             unresolved.append(agent)
         elif status == "blocked":
             blocked.append(agent)
     return (tuple(dict.fromkeys(enabled)), tuple(dict.fromkeys(disabled)),
-            master is False or (bool(rows) and not any_read),
+            master is False or (agent_rows_seen and not any_agent_read),
             tuple(dict.fromkeys(unresolved)), tuple(dict.fromkeys(blocked)))
 
 

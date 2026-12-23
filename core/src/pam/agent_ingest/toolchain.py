@@ -111,9 +111,6 @@ def collect(h: Path | None = None, env: dict[str, str] | None = None) -> dict[st
     oc = _json(h / ".config" / "opencode" / "opencode.json") or _json(h / ".config" / "opencode" / "config.json")
     if isinstance(oc, dict):
         out["opencode"] = {"mcp_servers": _keys(oc.get("mcp")), "plugins": [str(x) for x in oc.get("plugin") or [] if isinstance(x, str)][:MAX_NAMES]}
-    shared = _skills(h / ".agents" / "skills")
-    if shared:
-        out.setdefault("agents", {})["skills"] = shared
     if not test:
         for agent, bins in CLIS.items():
             cli = next((p for b in bins if (p := shutil.which(b))), None)
@@ -129,7 +126,7 @@ LABELS = (("cli", "命令行"), ("model", "默认模型"), ("mcp_servers", "MCP 
 def rows(info: dict[str, dict[str, Any]], device_id: str | None = None) -> list[dict]:
     out = []
     for agent, d in sorted(info.items()):
-        lines = [f"{NAMES.get(agent, agent if agent != 'agents' else '多家 agent 共用')} 的工具链"]
+        lines = [f"{NAMES.get(agent, agent)} 的工具链"]
         names: list[str] = []
         for key, label in LABELS:
             v = d.get(key)

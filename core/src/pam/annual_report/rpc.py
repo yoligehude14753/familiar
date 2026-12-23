@@ -123,6 +123,11 @@ SCAN_MISSING_NOTE = "年终总结的扫描模块不在，这次扫不了盘"
 SCAN_MISSING_NOTE_EN = "The annual report census module isn't available, so the disk can't be scanned this time"
 PRIVACY_BLOCKED_NOTE = "隐私策略读取失败，已停止生成"
 PRIVACY_BLOCKED_NOTE_EN = "Failed to read the privacy policy; generation stopped"
+LLM_NOT_CONFIGURED_NOTE = "请先在「设置 › 模型」配置可用模型后再生成年度总结。"
+LLM_NOT_CONFIGURED_NOTE_EN = "Configure an available model in Settings › Models before generating your annual report."
+LLM_FAILED_NOTE = "模型调用失败，未生成年度总结（不使用兜底模板），请检查模型配置后重试。"
+LLM_FAILED_NOTE_EN = ("Model call failed; no annual report was generated (offline fallback templates are disabled). "
+                      "Check your model settings and try again.")
 NARRATIVE_MISSING_NOTE = "年终总结的叙事模块不在，这次生不出报告"
 NARRATIVE_MISSING_NOTE_EN = "The annual report narrative module isn't available, so the report can't be generated"
 RENDER_MISSING_NOTE = "年终总结的渲染模块不在，这次生不出报告"
@@ -233,6 +238,8 @@ _TEXTS: dict[str, dict[str, str]] = {
     "reangle_conflict": {"zh": REANGLE_CONFLICT_NOTE, "en": REANGLE_CONFLICT_NOTE_EN},
     "scan_missing": {"zh": SCAN_MISSING_NOTE, "en": SCAN_MISSING_NOTE_EN},
     "privacy_blocked_note": {"zh": PRIVACY_BLOCKED_NOTE, "en": PRIVACY_BLOCKED_NOTE_EN},
+    "llm_not_configured_note": {"zh": LLM_NOT_CONFIGURED_NOTE, "en": LLM_NOT_CONFIGURED_NOTE_EN},
+    "llm_failed_note": {"zh": LLM_FAILED_NOTE, "en": LLM_FAILED_NOTE_EN},
     "source_conflict_note": {
         "zh": "部分内部来源的读取状态未明确，本次已保守排除；统计仅覆盖已确认授权且可读取的范围，完整数据源设置仍可在 设置 › 数据源 调整。",
         "en": "Some internal sources have no resolved read status and were excluded. These figures cover only confirmed, readable sources; data-source settings remain available in Settings › Data Sources.",
@@ -699,6 +706,83 @@ def _llm_flag(*callers: "_Caller | _KindCaller | None") -> str:
     调用器既可能是独立模式的 `_Caller`（llm.py），也可能是宿主内走原生 kind 的 `_KindCaller`，两者都只认 `live`。
     """
     return "live" if any(c is not None and c.live for c in callers) else "offline"
+
+
+def _host_llm_precheck(app: "App | None", *, year: int, lang: str, timezone_name: str) -> dict | None:
+    """真 Familiar 宿主在扫盘 / 调模型之前的前置模型门禁：没有可用模型就直接拦下（fail-closed）。
+
+    只在同时满足「宿主有 model_sources.has_model」「没显式覆盖端点 / 没被测试把 _caller_for 置空
+    （即 _caller_for("angles", app) 返回宿主原生 _KindCaller）」时生效；独立模式 `_Caller` / `call=None`
+    以及离线单测路径保持既有行为。
+    """
+    if app is None:
+        return None
+    ms = getattr(app, "model_sources", None)
+    has_model = getattr(ms, "has_model", None) if ms is not None else None
+    if not callable(has_model):
+        return None
+    try:
+        caller = _caller_for("angles", app)
+    except (AttributeError, TypeError, ValueError, RuntimeError, OSError):
+        return None
+    if not isinstance(caller, _KindCaller):
+        return None
+    try:
+        available = bool(has_model())
+    except (AttributeError, TypeError, ValueError, RuntimeError, OSError):
+        available = False
+    if available:
+        return None
+    return _blocked_payload(year=year, lang=lang, timezone_name=timezone_name,
+                            note=_text("llm_not_configured_note", lang), reason="llm_unavailable")
+
+
+def _host_generate_llm_gate(census: dict, semantic: dict, themes_doc: dict, angles_doc: dict,
+                            call_sem: Any, call_th: Any, call_ang: Any) -> str:
+    """真宿主 `_KindCaller` 模式下的生成阶段硬门禁：绝不能把离线兜底模板当真实模型结果发布。
+
+    只严卡宿主总 live 状态、angles 的 engine、themes 的 engine（有真实对话正文时）；
+    不卡 semantics（无具名项目时 accepted_slots=0 正常）与 narrative（避免偶发单句回退误杀）。
+    返回空串表示通过，否则是内部失败原因。
+    """
+    if not isinstance(call_ang, _KindCaller) or census.get("empty"):
+        return ""
+    if _llm_flag(call_sem, call_th, call_ang) != "live":
+        return "no_live_reply"
+    if isinstance(angles_doc, dict) and "engine" in angles_doc and angles_doc.get("engine") != "llm":
+        return "angles_offline"
+    if isinstance(themes_doc, dict) and "engine" in themes_doc and themes_doc.get("engine") != "llm":
+        themes_mod = _module("themes")
+        corpus_fn = getattr(themes_mod, "_corpus", None) if themes_mod is not None else None
+        min_source = themes_mod
+        if not callable(corpus_fn):
+            # 测试替身只挂 build 时，仍按真实 themes 模块的语料判据核对本次是否有真实对话正文。
+            real_mod = sys.modules.get(f"{__package__}.themes")
+            corpus_fn = getattr(real_mod, "_corpus", None) if real_mod is not None else None
+            min_source = real_mod
+        if callable(corpus_fn):
+            try:
+                corpus_len = len(corpus_fn(census))
+            except (TypeError, ValueError, KeyError, AttributeError, RuntimeError, OSError):
+                corpus_len = 0
+            try:
+                corpus_min = int(getattr(min_source, "CORPUS_MIN", 2) or 2)
+            except (TypeError, ValueError):
+                corpus_min = 2
+            if corpus_len >= corpus_min:
+                return "themes_offline"
+    return ""
+
+
+def _host_reangle_llm_gate(census: dict, angles_doc: dict, call_ang: Any) -> str:
+    """真宿主换视角阶段的硬门禁：必须真的有模型回包，angles 带 engine 时必须是 llm。"""
+    if not isinstance(call_ang, _KindCaller) or census.get("empty"):
+        return ""
+    if not call_ang.live:
+        return "no_live_reply"
+    if isinstance(angles_doc, dict) and "engine" in angles_doc and angles_doc.get("engine") != "llm":
+        return "angles_offline"
+    return ""
 
 
 # ───────────────────────── 编排的几步 ─────────────────────────
@@ -2484,6 +2568,12 @@ def _generate_locked(app: "App", *, year: int, lang: str, force: bool, exclude: 
         raise _ScopeChanged()
     if _request_cancelled():
         raise _RequestCancelled()
+    pre_blocked = _host_llm_precheck(
+        app, year=year, lang=lang,
+        timezone_name=str(state.get("timezone") or "") if same_year else "")
+    if pre_blocked is not None:
+        log.warning("年终总结这轮不出：宿主没有可用模型（llm_unavailable），不扫盘、不落盘")
+        return pre_blocked
     _emit_progress("scanning", "正在扫描本机年度记录…" if lang != "en" else "Scanning local annual records...")
     try:
         raw_census, census_meta = _census_of(app, state, force=force, year=year, lang=lang, ctx=ctx,
@@ -2515,6 +2605,14 @@ def _generate_locked(app: "App", *, year: int, lang: str, force: bool, exclude: 
                                         diagnostics=stage_diags)
     narrative = _narrative_of(census, angle=angles_doc, call=call_ang, semantic=semantic, themes=themes_doc,
                               lang=lang, ctx=ctx, diagnostics=stage_diags)
+    gate_failure = _host_generate_llm_gate(census, semantic, themes_doc, angles_doc,
+                                           call_sem, call_th, call_ang)
+    if gate_failure:
+        log.warning("年终总结未通过宿主模型硬门禁（%s），不出报告；stages=%s", gate_failure,
+                    json.dumps(stage_diags, ensure_ascii=False, sort_keys=True))
+        return _blocked_payload(year=year, lang=lang,
+                                timezone_name=str(state.get("timezone") or "") if same_year else "",
+                                note=_text("llm_failed_note", lang), reason="llm_unavailable")
     public_census = _public_census_view(census)
     _emit_progress("rendering", "正在生成 5 屏年度总结…" if lang != "en" else "Rendering 5-screen report...")
     html = _render(public_census, narrative, semantic=semantic, themes=themes_doc, angles=angles_doc, lang=lang)
@@ -2718,6 +2816,12 @@ def _reangle_locked(app: "App", *, angle: "str | None", this_year: int, pre_ctx:
     if (_policy_incomplete(ctx) or not _census_policy_matches(cached, ctx)
             or not _privacy_scope_matches(cached, ctx) or _registry_changed(cached, ctx)):
         raise RpcError("conflict", _text("reangle_conflict", lang))
+    pre_blocked = _host_llm_precheck(
+        app, year=int(cached.get("year") or state.get("year") or this_year), lang=lang,
+        timezone_name=str(state.get("timezone") or cached.get("timezone") or ""))
+    if pre_blocked is not None:
+        log.warning("年终总结换视角这轮不出：宿主没有可用模型（llm_unavailable），不调模型、不落盘")
+        return pre_blocked
     entry_snapshot = _artifact_request_snapshot(app, state)
     entry_cached_digest = _state_digest(cached)
     census = _current_material(_without_private_census(_census_in_language(cached, lang)), ctx)
@@ -2746,6 +2850,13 @@ def _reangle_locked(app: "App", *, angle: "str | None", this_year: int, pre_ctx:
                                         diagnostics=stage_diags)
     narrative = _narrative_of(census, angle=angles_doc, call=call_ang, semantic=semantic, themes=themes_doc,
                               lang=lang, ctx=ctx, diagnostics=stage_diags)
+    gate_failure = _host_reangle_llm_gate(census, angles_doc, call_ang)
+    if gate_failure:
+        log.warning("年终总结换视角未通过宿主模型硬门禁（%s），不出报告；stages=%s", gate_failure,
+                    json.dumps(stage_diags, ensure_ascii=False, sort_keys=True))
+        return _blocked_payload(year=int(census.get("year") or state.get("year") or this_year), lang=lang,
+                                timezone_name=str(state.get("timezone") or cached.get("timezone") or ""),
+                                note=_text("llm_failed_note", lang), reason="llm_unavailable")
     public_census = _public_census_view(census)
     html = _render(public_census, narrative, semantic=semantic, themes=themes_doc, angles=angles_doc, lang=lang)
     audit = _audit(public_census, narrative, semantic=semantic, themes=themes_doc, angles=angles_doc, html=html)

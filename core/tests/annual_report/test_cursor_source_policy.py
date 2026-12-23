@@ -434,6 +434,9 @@ def test_annual_cache_is_invalidated_when_cursor_policy_toggles(app, tmp_path, m
     _write_cursor_pair(home)
     app.ingest.register_source("agent.cursor", platform="core", origin_kind="agent_runtime")
     from pam.annual_report import rpc as annual_rpc
+    # 本用例只验源开关切换导致年报缓存失效：显式走离线单测路径（_caller_for -> None），不碰模型链路；
+    # 真宿主 _KindCaller 没回包会被 fail-closed 门禁拦下（不回退离线模板），与本用例关注点无关。
+    monkeypatch.setattr(annual_rpc, "_caller_for", lambda *a, **k: None)
     first = annual_rpc.generate(app, force=True)
     assert first["ok"] is True and first["source_policy"]["complete"] is True
     state = annual_rpc.load_state(app)

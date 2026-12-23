@@ -445,7 +445,7 @@ class AgentIngest:
             return {"error": True, "elapsed_s": round(time.monotonic() - t0, 2)}
 
     def toolchain_rows(self) -> int:
-        return self.sink(toolchain.rows({a: v for a, v in toolchain.collect(self.h).items() if a == "agents" or self.agent_on(a)}))
+        return self.sink(toolchain.rows({a: v for a, v in toolchain.collect(self.h).items() if self.agent_on(a)}))
 
     def watch_roots(self) -> list[Path]:
         out = []

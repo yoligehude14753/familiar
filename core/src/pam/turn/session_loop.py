@@ -257,6 +257,17 @@ class SessionLoop:
             text = f"Your {year} annual report is ready." if en else f"{year} 年的年度总结做好了。"
             if body.get("version_error"):
                 text += " This copy isn't in version history." if en else "这份文件已保存，但没有记入版本历史。"
+        elif (out["status"] == "ok" and isinstance(body, dict) and body.get("ok") is True
+              and body.get("background") is True and not body.get("error") and body.get("year") == year):
+            progress = body.get("progress")
+            if en:
+                text = (f"Your {year} annual report is continuing in the background ({progress}). Check progress in the task bar above the composer; the card will appear here when ready."
+                        if progress else f"Your {year} annual report is continuing in the background. Check progress in the task bar above the composer; the card will appear here when ready.")
+            else:
+                text = (f"{year} 年度总结已转入后台继续生成（{progress}），可在输入框上方「交办的事」查看进度，做好后会自动把报告卡片发到这个对话。"
+                        if progress else f"{year} 年度总结已转入后台继续生成，可在输入框上方「交办的事」查看进度，做好后会自动把报告卡片发到这个对话。")
+        elif isinstance(body, dict) and body.get("ok") is False and body.get("reason") == "llm_unavailable" and body.get("note"):
+            text = str(body["note"])
         else:
             text = (f"I couldn't deliver the annual report. Send “Generate my {year} AI year in review” to try again."
                     if en else f"这次没能交付年度总结。请重新发送「帮我生成 {year} AI 年报」再试一次。")
