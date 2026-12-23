@@ -43,10 +43,13 @@ test('build-info.json 的 group：只有显式 false 才是无团队档，缺字
 
 // ---- ① 设备配对（#join=）：两种构建一模一样，团队开关碰不到它 ----
 
-test('nogroup 下 #join= 与默认档完全一致：网页写法原样加载、自家 scheme 进包内分流页的 hash', () => {
+test('nogroup 下 #join= 与默认档完全一致：非中继网页写法原样加载、中继网页写法与自家 scheme 进包内分流页的 hash', () => {
   // joinLoadUrl / joinStartUrl 没有 group 参数 —— 配对是 core 能力，不是 Group 功能（结构上就关不掉）
-  assert.equal(joinStartUrl(WEB_JOIN), WEB_JOIN)
-  assert.equal(joinLoadUrl(WEB_JOIN), WEB_JOIN)
+  const direct = `https://core.example/#join=${JOIN}`
+  assert.equal(joinStartUrl(direct), direct)
+  assert.equal(joinLoadUrl(direct), direct)
+  assert.equal(joinStartUrl(WEB_JOIN), FIRST_OPEN_URL, '中继网页没有可加载页面：转包内分流页')
+  assert.equal(joinLoadUrl(WEB_JOIN), `${FIRST_OPEN_URL}#join=${JOIN}`)
   for (const link of [`familiar://join#${JOIN}`, `familiar://join/#${JOIN}`, `familiar-gov://join#${JOIN}`]) {
     assert.equal(joinStartUrl(link), FIRST_OPEN_URL, link)
     assert.equal(joinLoadUrl(link), `${FIRST_OPEN_URL}#join=${JOIN}`, link)

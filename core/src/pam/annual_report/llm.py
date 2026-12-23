@@ -713,6 +713,8 @@ def _stage_matches(stage: str | None, data: dict) -> bool:
             return True
         return any(_valid_day_block(data.get(key)) for key in ("busiest_day", "latest_night"))
     if stage == "angles":
+        if has_text(data.get("letter")):
+            return True
         if any(has_text(data.get(key)) for key in ("card_badge", "verdict_title", "golden_quote")):
             return True
         insights = data.get("insights")

@@ -17,7 +17,8 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createElement as h } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { FirstOpen, clipStateOf, computeWelcomeLine, looksLikeApiKey, stashForShell } from '../src/components/FirstOpen'
+import { FirstOpen, OwnMachineRunner, OwnMachineSetup, OwnMachineSetupView, agentDeployPrompt, clipStateOf, computeWelcomeLine, copyAgentDeployPrompt, looksLikeApiKey, stashForShell, type OwnPhase } from '../src/components/FirstOpen'
+import { installCommand, join } from '../src/lib/ownMachine'
 
 /** node 的 navigator.userAgent 只有 getter：整块换掉一个可写的替身，渲染完再换回来 */
 const realNavigator = (globalThis as any).navigator
@@ -149,7 +150,9 @@ test('D6：误粘算力链接 / sk-… API Key 都在弹窗里纠偏，一键转
   assert.match(s, /if \(dead\) \{ setMsg\(dead\); setRetry\(''\); return \} \/\/ 失效就地说明，不触安装（B09-002）\n\s+setMsg\(''\); onMisuse\(\{ kind: 'share', code: p\.code, text: raw \}\); return/, '算力链接先预检 → 通过才进弹窗（B09-002）')
   assert.match(s, /if \(looksLikeApiKey\(raw\)\) \{ setErr\(null\); setMsg\(''\); onMisuse\(\{ kind: 'key' \}\); return \}/, 'API Key → 弹窗')
   assert.match(s, /title=\{misuse\.kind === 'share' \? t\('这是一条算力链接'\) : t\('这是一个 API Key'\)\}/, '弹窗标题分清两种误用')
-  assert.match(s, /t\('在这台电脑上装 Familiar 并接上算力'\)/, '算力链接：一键转本机装并接上算力')
+  assert.match(s, /t\('这个入口只能填加入链接。要使用算力链接，请先点击「将这台电脑设为我的 Agent Computer」完成本机配置，再使用这条算力链接。'\)/, '算力链接：引导先点击主按钮配置本机，再使用算力链接')
+  assert.match(s, /misuse\.kind === 'share' \? t\('将这台电脑设为我的 Agent Computer'\) : t\('在这台电脑上装 Familiar'\)/, '算力链接：弹窗主按钮与首屏主按钮同名')
+  assert.match(s, /onClick=\{\(\) => installWithCompute\(misuse\)\}/, '点主按钮仍走 installWithCompute：暂存算力链接并直接触发本机安装/下载')
   assert.match(s, /t\('在这台电脑上装 Familiar'\)/, 'API Key：先装 Familiar，装好再填')
   // 一键转本机装：壳里直接开装；浏览器里把算力链接写进剪贴板再开下载页（D2）
   assert.match(s, /if \(installsHere\) \{ setStartHere\(true\); return \}/, '壳里带本机核：立刻进入本机安装流程（autoStart）')
@@ -205,11 +208,21 @@ test('取景层点「粘贴」而剪贴板是空的：ScanJoin 通知父组件�
   assert.ok(s.includes('onNeedPaste={() => setPasteOpen(true)}'), '父组件收到就展开粘贴框')
 })
 
-test('粘贴框说清能粘什么：加入链接、算力链接或 16 位算力口令（JoinBox + PasteAny + 手机那行按钮）', () => {
+test('粘贴框说清能粘什么：JoinBox 只写「粘贴加入链接」，误贴算力链接引导先点主按钮配置本机', () => {
   const s = src()
-  assert.equal((s.match(/t\('粘贴加入链接、算力链接或 16 位算力口令'\)/g) || []).length, 5,
-    'JoinBox 的 placeholder + aria-label、PasteAny 的 placeholder + aria-label、空输入时的提示各一次（D11 的口径）')
-  assert.equal((s.match(/t\('粘贴加入链接'\)/g) || []).length, 1, '手机首屏那行「粘贴加入链接」按钮照旧（取景层的提示说的是「粘贴到下面」）')
+  const joinBox = (s.match(/function JoinBox\([\s\S]*?\n\}\n/) || [''])[0]
+  assert.ok(joinBox, 'JoinBox 仍在')
+  assert.ok(joinBox.includes("placeholder={t('粘贴加入链接')} aria-label={t('粘贴加入链接')}"),
+    'JoinBox 的 placeholder 和 aria-label 只说加入链接')
+  assert.ok(!joinBox.includes('粘贴加入链接、算力链接或 16 位算力口令'), 'JoinBox 不再提算力链接 / 16 位算力口令')
+  assert.equal((s.match(/t\('粘贴加入链接、算力链接或 16 位算力口令'\)/g) || []).length, 3,
+    '只剩 PasteAny 的 placeholder + aria-label、空输入时的提示各一次')
+  assert.equal((s.match(/t\('粘贴加入链接'\)/g) || []).length, 3,
+    'JoinBox 的 placeholder + aria-label、手机首屏那行「粘贴加入链接」按钮各一次')
+  assert.match(s, /t\('这个入口只能填加入链接。要使用算力链接，请先点击「将这台电脑设为我的 Agent Computer」完成本机配置，再使用这条算力链接。'\)/,
+    '误贴算力链接时弹窗明确引导先点击「将这台电脑设为我的 Agent Computer」再使用算力链接')
+  assert.match(s, /misuse\.kind === 'share' \? t\('将这台电脑设为我的 Agent Computer'\) : t\('在这台电脑上装 Familiar'\)/,
+    '算力链接纠偏弹窗的主按钮与首屏主按钮同名')
   assert.match(s, /export function PasteAny\(\{ phone, installsHere, onDone, onCompute, autoFocus \}/, 'PasteAny 的签名没变（components/FirstRunGuide.tsx 还在用）')
 })
 
@@ -233,13 +246,141 @@ test('D6：设备加入码就叫「加入码」（不用被禁的旧叫法），
   for (const w of BANNED_JOIN_WORDS) assert.ok(!en.includes(w), `en.ts 的 key 也不用被禁的旧叫法：${w}`)
 })
 
-test('第二页（部署到远程 / 云端主机）逻辑理顺：加入码命令 + 不带码的命令 + 同一个加入框，误粘算力链接就记下来', () => {
+test('第二页（部署到远程 / 云端主机）：标题明确覆盖 Agent Computer，只保留带码命令，不再有备用方式', () => {
   const s = src()
-  assert.match(s, /<h1 className="t-page-title">\{t\('部署到远程 \/ 云端主机'\)\}<\/h1>/, '第二页标题同一套说法')
-  assert.match(s, /const \[share, setShare\] = useState\(''\)/, '误粘算力链接留一句话')
-  assert.match(s, /if \(m\.kind !== 'share'\) \{ setShare\(t\('API Key 要等装好 Familiar 之后在 设置 › 模型 里填。'\)\); return \}/, 'API Key 在这一页用不上，直说')
-  assert.match(s, /savePendingCode\(m\.code\)/, '算力链接照样进既有待兑换队列')
-  assert.ok(s.includes('BARE_INSTALL'), '不带加入码的那条命令还在（服务器先动手）')
+  const html = renderToStaticMarkup(h(OwnMachineSetup, { onDone: () => {}, onBack: () => {} }))
+  const text = textOf(html)
+  assert.match(s, /<h1 className="t-page-title">\{t\('部署到远程 \/ 云端主机'\)\}<\/h1>/, '第二页主标题保留「部署到远程 / 云端主机」')
+  assert.ok(s.includes("t('部署到你的 Agent Computer')"), '标题下紧接标出「部署到你的 Agent Computer」')
+  assert.ok(text.includes('部署到远程 / 云端主机'), '渲染出主标题')
+  assert.ok(text.includes('部署到你的 Agent Computer'), '渲染出 Agent Computer 副标题')
+  assert.ok(text.includes('买云主机'), '页脚「买云主机」按钮保留')
+  assert.ok(!s.includes('粘贴终端里的加入链接'), '删除备用折叠「粘贴终端里的加入链接」')
+  assert.ok(!s.includes('BARE_INSTALL'), 'BARE_INSTALL 清理干净（避免 unused / 残留第二条命令）')
+  assert.ok(!s.includes('entry-alternative'), '不再渲染 details.entry-alternative 备用方案')
+  assert.ok(!s.includes("const [share, setShare] = useState('')"), '备用粘贴框的局部状态 share 移除')
+  assert.ok(!s.includes('INSTALL_URL'), 'FirstOpen 不再引用 INSTALL_URL')
+  assert.ok(s.includes("t('在哪里找到加入链接？')"), '首屏「在哪里找到加入链接？」保留')
+  assert.ok(s.includes('pam pair'), '首屏 pam pair 说明保留')
+  assert.ok(s.includes('<details className="entry-hint">'), '首屏说明折叠保留')
+  assert.ok(s.includes('<JoinBox '), '首屏主粘贴框 JoinBox 保留')
+})
+
+test('第二页等待 / 过期态：倒计时旁与过期后都有「刷新」按钮，调 start() 重新取码', () => {
+  const s = src()
+  assert.equal((s.match(/onClick=\{onRefresh\}>\{t\('刷新'\)\}/g) || []).length, 2,
+    '等待态倒计时旁 + 过期态各一个「刷新」按钮，都调 onRefresh → runner.start()')
+  assert.ok(s.includes("const refresh = () => { void runner.current?.start() }"), '刷新按钮走 OwnMachineRunner.start() 重新 join')
+  assert.ok(s.includes("t('加入码已过期，请重新生成。')"), '过期态在原位置明确提示已过期')
+})
+
+test('第二页刷新：过期后点刷新能重新拿到新加入码，部署命令跟着更新', async () => {
+  const g = globalThis as any
+  const origFetch = g.fetch
+  let joins = 0
+  g.fetch = async (url: string) => {
+    if (url.endsWith('/join')) {
+      joins++
+      return new Response(JSON.stringify({ code: joins === 1 ? 'J-00000001' : 'J-00000002', expires_in: 600 }), { status: 200 })
+    }
+    if (url.includes('/wait')) return new Response('{}', { status: 410 })
+    return new Response('{}', { status: 404 })
+  }
+  try {
+    const phases: OwnPhase[] = []
+    const runner = new OwnMachineRunner((p) => phases.push(p), () => {})
+    await runner.start()
+    assert.equal(phases.at(-1)?.k, 'expired', '第一轮等到中继 410 → 过期态')
+    const first = phases.find((p): p is Extract<OwnPhase, { k: 'waiting' }> => p.k === 'waiting')!
+    assert.equal(first.j.code, 'J-00000001')
+    const firstCmd = installCommand(first.j.code)
+    await runner.start()
+    assert.equal(joins, 2, '刷新再向中继取一次新加入码')
+    const waits = phases.filter((p): p is Extract<OwnPhase, { k: 'waiting' }> => p.k === 'waiting')
+    const second = waits.at(-1)!
+    assert.equal(second.j.code, 'J-00000002', '新的等待态用的是新码')
+    const secondCmd = installCommand(second.j.code)
+    assert.notEqual(secondCmd, firstCmd, '部署命令换成新码对应的命令')
+    assert.ok(secondCmd.includes('J-00000002'))
+    assert.ok(!secondCmd.includes('J-00000001'))
+    assert.ok(phases.some((p) => p.k === 'joining'), '刷新过程先回到取码中')
+    runner.dispose()
+  } finally {
+    g.fetch = origFetch
+    sessionStorage.clear()
+  }
+})
+
+test('第二页等待态渲染：命令 + 复制 Prompt 按钮 + 倒计时旁刷新；过期态渲染提示 + 刷新按钮', async () => {
+  const g = globalThis as any
+  const origFetch = g.fetch
+  g.fetch = async (url: string) => url.endsWith('/join')
+    ? new Response(JSON.stringify({ code: 'J-0000000a', expires_in: 600 }), { status: 200 })
+    : new Response('{}', { status: 404 })
+  try {
+    const j = await join()
+    const cmd = installCommand(j.code)
+    const waiting = renderToStaticMarkup(h(OwnMachineSetupView, {
+      phase: { k: 'waiting', j, until: Date.now() + 5 * 60_000 }, now: Date.now(), copied: false,
+      onBack: () => {}, onRefresh: () => {}, onRotateRefresh: () => {}, onCopyPrompt: () => {},
+    }))
+    const decode = (x: string) => x.replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, '&')
+    const waitingText = decode(textOf(waiting))
+    assert.ok(waitingText.includes(cmd), '等待态渲染当前有效部署命令')
+    assert.ok(waitingText.includes('复制 Prompt 给 Agent'), '命令下方有「复制 Prompt 给 Agent」按钮')
+    assert.ok(waitingText.includes('刷新'), '倒计时旁有轻量「刷新」按钮')
+    assert.match(waitingText, /分钟内有效/, '倒计时仍显示')
+    const copied = renderToStaticMarkup(h(OwnMachineSetupView, {
+      phase: { k: 'waiting', j, until: Date.now() + 5 * 60_000 }, now: Date.now(), copied: true,
+      onBack: () => {}, onRefresh: () => {}, onRotateRefresh: () => {}, onCopyPrompt: () => {},
+    }))
+    assert.ok(textOf(copied).includes('已复制'), '复制后按钮反馈「已复制」')
+    const expired = renderToStaticMarkup(h(OwnMachineSetupView, {
+      phase: { k: 'expired' }, now: Date.now(), copied: false,
+      onBack: () => {}, onRefresh: () => {}, onRotateRefresh: () => {}, onCopyPrompt: () => {},
+    }))
+    const expiredText = textOf(expired)
+    assert.ok(expiredText.includes('加入码已过期'), '过期态明确提示已过期')
+    assert.ok(expiredText.includes('刷新'), '过期态提供「刷新」按钮')
+    assert.ok(!expiredText.includes('再生成一个'), '旧的「再生成一个」按钮换成「刷新」')
+  } finally {
+    g.fetch = origFetch
+    sessionStorage.clear()
+  }
+})
+
+test('「复制 Prompt 给 Agent」：按当前加入码现拼含最新安装命令的 Prompt，写入剪贴板', async () => {
+  const s = src()
+  assert.match(s, /onClick=\{\(\) => onCopyPrompt\(phase\.j\.code\)\}/, '点击时传的是当前等待态的有效码（不是写死的旧口令）')
+  assert.match(s, /copyAgentDeployPrompt\(code\)/, '复制走 copyAgentDeployPrompt')
+  assert.match(s, /export function copyAgentDeployPrompt\(code: string, write: \(text: string\) => Promise<void> = copyNow\)/, '默认复用本文件已有的 copyNow 剪贴板 helper')
+  assert.match(s, /setTimeout\(\(\) => setCopied\(false\), 1800\)/, '「已复制」反馈约 1.8s 恢复')
+  assert.ok(s.includes("t('复制 Prompt 给 Agent')"), '按钮文案「复制 Prompt 给 Agent」')
+  const g = globalThis as any
+  const origFetch = g.fetch
+  let joins = 0
+  g.fetch = async (url: string) => {
+    if (url.endsWith('/join')) { joins++; return new Response(JSON.stringify({ code: joins === 1 ? 'J-0000000b' : 'J-0000000c', expires_in: 600 }), { status: 200 }) }
+    return new Response('{}', { status: 404 })
+  }
+  try {
+    const a = await join()
+    let written = ''
+    const text = await copyAgentDeployPrompt(a.code, async (t) => { written = t })
+    assert.equal(written, text, '写入剪贴板的就是返回的 Prompt')
+    assert.equal(text, agentDeployPrompt(a.code))
+    assert.ok(text.startsWith('请帮我在当前这台 Agent Computer 上完成 Familiar 的部署和配置。请直接执行下面的安装命令，完成后确认服务已上线；遇到问题请定位并处理。\n\n'), 'Prompt 文案照规格')
+    assert.equal(text, `${'请帮我在当前这台 Agent Computer 上完成 Familiar 的部署和配置。请直接执行下面的安装命令，完成后确认服务已上线；遇到问题请定位并处理。'}\n\n${installCommand(a.code)}`)
+    assert.ok(text.includes(installCommand(a.code)), 'Prompt 含当前码的安装命令')
+    const b = await join()
+    const text2 = await copyAgentDeployPrompt(b.code, async (t) => { written = t })
+    assert.ok(text2.includes(installCommand(b.code)), '新码生成新命令')
+    assert.ok(!text2.includes(a.code), '不再出现旧码')
+    assert.equal(written, text2)
+  } finally {
+    g.fetch = origFetch
+    sessionStorage.clear()
+  }
 })
 
 test('职责分层：装 Core 之前不测硬件、不兑算力（首屏不请求 models.engine_plan / models.*）', () => {

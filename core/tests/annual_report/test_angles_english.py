@@ -105,7 +105,7 @@ def test_english_offline_skin_is_english_and_keeps_contract(skin: str) -> None:
     assert bundle["skin"] == skin and bundle["angle"] == skin
     assert bundle["engine"] == "offline"
     assert set(bundle) == {"skin", "card_badge", "subtitle", "golden_quote", "verdict_title",
-                           "golden_quote_source", "insights", "angle", "angle_title", "engine"}
+                           "golden_quote_source", "insights", "angle", "angle_title", "engine", "letter"}
 
     badge = bundle["card_badge"]
     assert not has_cjk(badge), badge
@@ -305,7 +305,8 @@ def test_english_prompt_explicitly_requires_english(skin: str) -> None:
     text = angles.prompt(census("en"), skin)
     assert "Language requirement: English" in text
     assert "English only" in text
-    assert "golden_quote` stays verbatim" in text
+    assert "Reminder: write the `letter` in English" in text
+    assert "55 words" in text
     assert "{{" not in text
     assert skin in text
     for other in angles.SKINS:

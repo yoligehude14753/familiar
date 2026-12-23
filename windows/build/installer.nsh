@@ -196,6 +196,16 @@ Var pid
   Pop $0   ; rc（0 = 加上了）
   Pop $9   ; icacls 的输出丢掉，只留一行日志（$9 后面 FileOpen 会覆盖，$0/$1 后面 ${GetTime} 会用）
   !insertmacro familiar_log "acl: icacls rc=$0 on $INSTDIR（S-1-15-2-1 读+执行，继承）"
+  ; W5：之前用管理员权限装过 / 操作过时，%USERPROFILE%\.pam-solo（及 keys\noise.key、secrets、design\policies）的属主
+  ; 会变成 BUILTIN\Administrators、缺当前桌面用户的权限，普通账号起本机核读密钥直接 PermissionError: [WinError 5] 拒绝访问 秒退。
+  ; 只对**已存在**的数据目录补当前用户完全控制（继承 + 递归；/C 单文件错也继续），只改 ACL——不删除、不覆盖任何密钥或数据库。
+  ${If} ${FileExists} "$PROFILE\${FAMILIAR_DATA_DIR}"
+    ExpandEnvStrings $R6 "%USERNAME%"
+    nsExec::ExecToStack 'icacls "$PROFILE\${FAMILIAR_DATA_DIR}" /grant "$R6:(OI)(CI)F" /T /C'
+    Pop $0   ; rc（0 = 补上了）
+    Pop $9   ; icacls 输出丢掉，只留一行日志
+    !insertmacro familiar_log "acl: data dir icacls rc=$0 on $PROFILE\${FAMILIAR_DATA_DIR}（当前用户完全控制，只补权限不动数据）"
+  ${EndIf}
   WriteRegStr SHELL_CONTEXT "${UNINSTALL_REGISTRY_KEY}" "DisplayVersion" "${FAMILIAR_DISPLAY_VERSION}"
   ; 装完自证：卸载项写完（=文件/快捷方式/注册表都已完成）后落一行 `install-ok.txt` 到 $INSTDIR，
   ; 验收脚本和 App 内自动更新看这个文件判断"装完了"，不用靠"进程有没有退出 / 退出码是多少"去猜。

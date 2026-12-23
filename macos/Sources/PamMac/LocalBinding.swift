@@ -37,6 +37,11 @@ enum RetireMarker {
     /// 留在原地的：标记、存档、数据目录锁、持有者信息、日志（同 retire.py STAY）
     static let stay: Set<String> = [name, archive, "core.lock", "core.json", "pam-core.log", "pam-core.pid", "logs"]
 
+    /// 退休标记在不在（只看文件存在，不解析内容：标记损坏也算退休过，不能当成没退休重新装）
+    static func exists(in dir: URL, fm: FileManager = .default) -> Bool {
+        fm.fileExists(atPath: dir.appendingPathComponent(name).path)
+    }
+
     static func read(_ dir: URL) -> [String: Any]? {
         guard let d = try? Data(contentsOf: dir.appendingPathComponent(name)),
               let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return nil }

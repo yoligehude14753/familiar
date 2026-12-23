@@ -100,6 +100,112 @@ export function tourPlacement(box: Box | null, vw: number, vh: number, bubbleH =
   return { where: 'center' }
 }
 
+/** W4（第 3/3 步「直接说就行」）：示例消息与导览内容合并进同一个连续圆角外框时的留白口径（16–20px 区间） */
+export const UNIFIED_GAP = 18
+/** 统一外框的内边距（示例消息 / 导览区到外框边框之间） */
+export const UNIFIED_PAD = 14
+const UNIFIED_BORDER = 2
+const UNIFIED_MIN_PAD = 8
+const UNIFIED_EDGE = 12
+const UNIFIED_MIN_VIEWPORT_EDGE = 8
+
+export type UnifiedLayout = {
+  /** 唯一连续圆角外框（视口坐标，含边框）；外层压暗由它的 box-shadow 挖孔完成 */
+  frame: Box
+  /** 同一外框内的下部分区（导览内容）；不再单独描边 / 投影，作为连续容器的一部分 */
+  card: { top: number; left: number; width: number; height: number }
+  /** 示例消息与导览区之间的呼吸间距（正常恒为 UNIFIED_GAP） */
+  gap: number
+  /** below / above = 导览区在示例消息下 / 上；fit = 视口太矮时贴住可用视口的兜底 */
+  where: 'below' | 'above' | 'fit'
+}
+
+/**
+ * 第 3/3 步的统一外框布局（纯函数，单测直接断言）：
+ * 旧实现里 `.tour-hole` 只圈住助手示例消息，导览卡是下面另一个独立白框（自己带边框 + 阴影），
+ * 两个框零间距压边相贴。这里把外框扩展到「锚点示例消息 + UNIFIED_GAP 留白 + 导览内容区」：
+ * - 整个焦点区只有 frame 这一个连续圆角外框；card 是框内下部分区（CSS 去掉第二层边框 / 阴影）；
+ * - 导览区与示例消息之间恒留 UNIFIED_GAP（18px）呼吸空间；
+ * - 横向自适应内边距并按视口夹紧；纵向优先放下方，下方放不下再放上方，视口太矮时贴底兜底，
+ *   保证不横向 / 纵向溢屏、导览区与底部按钮完整可见。
+ * 锚点缺失 / 完全在视口外时返回 null，调用方回退到 tourPlacement 的居中落点（与原行为一致）。
+ */
+export function unifiedLayout(box: Box | null, vw: number, vh: number, cardH = BUBBLE_H, topInset = 0): UnifiedLayout | null {
+  if (!box || box.width <= 0 || box.height <= 0 || vw <= 0 || vh <= 0) return null
+  if (box.top + box.height < 8 || box.top > vh - 8) return null // 锚点整个在视口外
+  const cardHeight = Math.max(80, cardH > 0 ? cardH : BUBBLE_H)
+  const edge = vw >= 480 ? UNIFIED_EDGE : UNIFIED_MIN_VIEWPORT_EDGE
+  const topFloor = Math.max(edge, Math.round(topInset))
+  const bottomCeil = vh - edge
+
+  // 横向：优先 UNIFIED_PAD；窄窗 / 宽锚点按可用宽度收紧内边距，保证外框不横向溢屏
+  const maxFrameW = Math.max(0, vw - 2 * edge)
+  let pad = UNIFIED_PAD
+  const fitPad = Math.floor((maxFrameW - box.width) / 2) - UNIFIED_BORDER
+  if (fitPad < pad) pad = Math.max(UNIFIED_MIN_PAD, fitPad)
+  const innerAvail = Math.max(0, maxFrameW - 2 * (pad + UNIFIED_BORDER))
+  const minCardW = Math.min(bubbleWidth(vw), innerAvail)
+  const contentW = Math.max(box.width, minCardW)
+  const frameW = Math.round(Math.min(vw, contentW + 2 * (pad + UNIFIED_BORDER)))
+  const innerW = Math.max(0, frameW - 2 * (pad + UNIFIED_BORDER))
+  const cardW = Math.round(Math.max(0, Math.min(innerW, contentW)))
+  const center = box.left + box.width / 2
+  // 水平居中 + 视口夹紧：先保证外框完整包住锚点，再尽量留出 edge 边距
+  const containLo = Math.max(0, box.left + box.width - frameW)
+  const containHi = Math.min(box.left, Math.max(0, vw - frameW))
+  const edgeLo = Math.min(edge, containHi)
+  const edgeHi = Math.max(containLo, vw - frameW - edge)
+  const frameLeft = Math.round(clamp(center - frameW / 2, Math.max(containLo, edgeLo), Math.min(containHi, edgeHi)))
+  const cardLeft = Math.round(frameLeft + (frameW - cardW) / 2)
+
+  const build = (side: 'below' | 'above', padNow: number): UnifiedLayout | null => {
+    const inset = padNow + UNIFIED_BORDER
+    let top: number
+    let bottom: number
+    let cardTop: number
+    if (side === 'below') {
+      cardTop = Math.round(box.top + box.height + UNIFIED_GAP)
+      top = Math.round(Math.max(topFloor, box.top - inset))
+      bottom = Math.round(cardTop + cardHeight + inset)
+    } else {
+      cardTop = Math.round(box.top - UNIFIED_GAP - cardHeight)
+      top = Math.round(cardTop - inset)
+      bottom = Math.round(Math.min(bottomCeil, box.top + box.height + inset))
+    }
+    // 外框必须完整包住锚点 + 整张导览区，且上下都不越界（不钻到顶部条下面、不切掉底部按钮）
+    if (top < topFloor || bottom > bottomCeil || top > box.top || bottom < box.top + box.height) return null
+    if (cardTop < top + inset || cardTop + cardHeight > bottom - inset) return null
+    return {
+      where: side,
+      gap: UNIFIED_GAP,
+      frame: { top, left: frameLeft, width: frameW, height: bottom - top },
+      card: { top: cardTop, left: cardLeft, width: cardW, height: cardHeight },
+    }
+  }
+
+  for (const padNow of [pad, Math.max(6, pad - 6)]) {
+    const below = build('below', padNow)
+    if (below) return below
+    const above = build('above', padNow)
+    if (above) return above
+  }
+
+  // 兜底：视口太矮、示例消息 + 导览区确实放不下时，外框贴住可用视口，导览区完整贴底
+  //（按钮不被切掉、不溢屏；整个焦点区仍只有一个连续外框，只是示例消息与导览区的间距被压到最小）。
+  const inset = Math.max(6, UNIFIED_MIN_PAD - 2) + UNIFIED_BORDER
+  const frameTop = Math.round(Math.max(topFloor, box.top - inset))
+  const frameBottom = Math.round(bottomCeil)
+  const cardMaxTop = frameBottom - inset - cardHeight
+  if (cardMaxTop < frameTop + inset) return null
+  const cardTop = Math.max(frameTop + inset, Math.min(cardMaxTop, Math.round(box.top + box.height + UNIFIED_GAP)))
+  return {
+    where: 'fit',
+    gap: Math.max(0, Math.round(cardTop - (box.top + box.height))),
+    frame: { top: frameTop, left: frameLeft, width: frameW, height: frameBottom - frameTop },
+    card: { top: cardTop, left: cardLeft, width: cardW, height: cardHeight },
+  }
+}
+
 /**
  * 顶部条压住的高度（视口坐标里的下沿）：锚点自己和它的祖先里，凡是 `position: sticky|fixed` 且 `top ≤ 8`
  * （= 现在真的贴在视口顶上）的那些元素，取它们下沿的最大值。
@@ -546,13 +652,25 @@ function GuideBody({ client, hostRoute = 'owner', onClose }: { client: CoreClien
   const vh = typeof window === 'undefined' ? 0 : window.innerHeight
   // 落点：实测气泡高度 + 顶部条压住的高度，水平按锚点中心居中并夹紧（P12 的 102px 就在这一行里根治）
   const place = tourPlacement(box, vw, vh, bubbleH, topInset)
+  // W4：第 3/3 步「直接说就行」把示例消息 + 留白 + 导览内容收进同一个连续圆角外框；
+  // 不再出现「上方橙色高亮框 + 下方独立白色导览卡」两个框紧贴。其余步骤 / 锚点缺失时保持原落点。
+  const unified = step.id === 'chat' && box ? unifiedLayout(box, vw, vh, bubbleH, topInset) : null
+  const hole = unified?.frame ?? (box ? { top: box.top - 6, left: box.left - 6, width: box.width + 12, height: box.height + 12 } : null)
+  const anchorClass = unified ? 'unified' : place.where
+  const anchorStyle = unified
+    ? { top: unified.card.top, left: unified.card.left, width: unified.card.width }
+    : place.style
   return (
     // inert 由 main.tsx 给底层根节点加（tourBlocksUnderlying）：这里只保证覆盖层自己可点、底层不可点不可聚焦
-    <div className={'tour-root ' + (box ? 'has-hole' : 'no-hole') + (ready ? '' : ' is-measuring')} style={{ zIndex: z }} data-blocking={tourBlocksUnderlying(tour) ? '1' : undefined}>
+    <div
+      className={'tour-root ' + (box ? 'has-hole' : 'no-hole') + (unified ? ' is-unified' : '') + (ready ? '' : ' is-measuring')}
+      style={{ zIndex: z }}
+      data-blocking={tourBlocksUnderlying(tour) ? '1' : undefined}
+    >
       {/* 遮罩吃点击：演示态下页面里的开关 / 按钮一律点不动（除了导览按钮），也绝不往 Core 写演示记录 */}
       <div className="tour-scrim" aria-hidden="true" />
-      {box && <div className="tour-hole" aria-hidden="true" style={{ top: box.top - 6, left: box.left - 6, width: box.width + 12, height: box.height + 12 }} />}
-      <div ref={bubbleRef} className={'tour-anchor ' + place.where} style={place.style}>
+      {hole && <div className="tour-hole" aria-hidden="true" style={{ top: hole.top, left: hole.left, width: hole.width, height: hole.height }} />}
+      <div ref={bubbleRef} className={'tour-anchor ' + anchorClass} style={anchorStyle}>
         <GuideBubble step={step} onBack={backTour} onSkip={() => finish('skipped')} onNext={nextTour} onStart={() => finish('used')} />
       </div>
     </div>

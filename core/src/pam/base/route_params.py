@@ -292,6 +292,7 @@ PARAMS: dict[str, tuple[str, ...] | None] = {
     "models.share_quota": ("id",),
     "models.share_redeem": ("add", "code", "name"),
     "models.test": ("base_url", "id", "key", "level", "max_tokens", "model", "plain_ok"),
+    "models.upstream_models": ("base_url", "id", "key", "plain_ok", "preset"),
     "models.vision": (),
     "modules.list": (),
     "modules.reset": (),

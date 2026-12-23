@@ -6,7 +6,10 @@
 // （Authorization: Bearer）或壳自己的本机凭据（X-Pam-Local）——所以这里把 headers 一起交给原生，浏览器这条路就地 fetch 成 blob。
 import { useSyncExternalStore } from 'react'
 import { nativeCall, nativePost, shellCan } from './bridge'
+import { isRelay } from './client'
 import { t } from './i18n'
+import { isRelayUrl } from './net'
+import { hasTunnel, tunnelFetch } from './tunnel'
 
 export type Then = 'open' | 'save' | 'reveal' | 'share' | 'quicklook'
 export type Reason = 'auth' | 'gone' | 'size' | 'network' | 'noapp' | 'other'
@@ -35,17 +38,32 @@ export async function browserDownload(httpUrl: (p: string) => string, url: strin
     document.body.appendChild(a)
     return a
   }
+  const viaBlob = (blob: Blob) => {
+    const a = hit()
+    const href = URL.createObjectURL(blob)
+    a.href = href
+    try { a.click() } finally { a.remove(); setTimeout(() => URL.revokeObjectURL(href), 60_000) }
+  }
+  // 中继不转普通 HTTP（落到 https://relay.../h/<id>/v1/... 只会 404）：经当前 Noise 隧道按相对路径取回 Blob 再交给 <a download>
+  if (hasTunnel() && (isRelay(target) || isRelayUrl(target))) {
+    const path = (() => {
+      if (url.startsWith('/')) return url
+      try {
+        const u = new URL(target)
+        const m = /^\/h\/[A-Za-z0-9_-]{8,}(?=\/|$)/.exec(u.pathname)
+        return (m ? u.pathname.slice(m[0].length) || '/' : u.pathname) + u.search
+      } catch { return url }
+    })()
+    try {
+      const r = await tunnelFetch(path, { headers })
+      if (r.ok) { viaBlob(await r.blob()); return }
+    } catch { /* 取不到不跳回会 404 的中继地址 */ }
+    return
+  }
   if (headers && Object.keys(headers).length) {
     try {
       const r = await fetch(target, { headers, cache: 'no-store' })
-      if (r.ok) {
-        const blob = await r.blob()
-        const a = hit()
-        const href = URL.createObjectURL(blob)
-        a.href = href
-        try { a.click() } finally { a.remove(); setTimeout(() => URL.revokeObjectURL(href), 60_000) }
-        return
-      }
+      if (r.ok) { viaBlob(await r.blob()); return }
     } catch { /* 取不到就走下面的兜底 */ }
   }
   const a = hit()

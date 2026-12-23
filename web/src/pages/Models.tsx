@@ -21,7 +21,7 @@ import { ShareCard, cardLine } from '../components/ShareCard'
 import { ShareRelayCard } from '../components/ShareRelay'
 import { ADD_TIMEOUT_MS, addFailure, shareFailText } from '../lib/shareFail'
 import { copyNow } from '../lib/clipboard'
-import { PAID_POLICY_LABEL, freeComputeEntry, pickPreset, type FreeCompute, type PaidPolicy } from '../lib/modelSource'
+import { PAID_POLICY_LABEL, draftSourceName, filterUpstreamModels, formatModelDraft, freeComputeEntry, parseModelDraft, pickPreset, toggleDraftModel, type FreeCompute, type PaidPolicy, type UpstreamModel } from '../lib/modelSource'
 import { ASK_TEXT, capLabel, heldLine, todayLine, type BgPaid } from '../lib/bgPaid'
 import { capOptions } from '../lib/goalLoop'
 import { ENGINE_IDS, ENGINE_LABEL, engineMark, type EngineCheckId, type EngineState } from '../lib/engineChecks'
@@ -58,6 +58,10 @@ type View = { sources: Source[]; in_use: string | null; presets: Preset[]; share
 type Redeem = { ok: true; id?: string; added?: boolean; pending_id?: string; replaces?: string | null; mode: ShareMode | null; label: string; models: string[]; limits: Record<string, number | null>; usage: { today?: number; total?: number }; today_left: number | null; owner_online?: boolean; replaced?: boolean }
   | { ok: false; code: string; error: string }
 type TestResult = { ok: boolean; checks: Check[]; error?: string | null; error_kind?: string | null; error_detail?: string | null; saved?: boolean; needs_confirm?: 'plain_http'; ask_bg_paid?: boolean }
+type UpstreamResult = { ok: boolean; models: UpstreamModel[]; count?: number; truncated?: boolean; needs_confirm?: 'plain_http'; error?: string | null; error_kind?: string | null; error_detail?: string | null }
+type MultiRow = { model: string; state: 'run' | 'ok' | 'bad'; result?: TestResult; reason?: string }
+const batchFailText = (r: TestResult) => (r.error_kind && r.error) || r.error || t('模型测试失败')
+const modelCountLabel = (n: number) => (n === 1 ? t('{0} 个模型@@one', n) : t('{0} 个模型', n))
 
 const TEST_MS = 300_000 // 三项真实请求 + 引擎自检四项（quick），每项最多 90 s（Core 侧 total_timeout）
 const FULL_MS = 600_000 // 完整测试：生成到上限、长输入实测上下文，每项最多 180 s
@@ -295,9 +299,16 @@ function Edit({ id, view, code, onChanged }: { id: string; view?: View | null; c
   const [key, setKey] = useState('')
   const [model, setModel] = useState('')
   const [res, setRes] = useState<TestResult | null>(null)
-  const [busy, setBusy] = useState<'test' | 'full' | 'save' | 'remove' | null>(null)
+  const [busy, setBusy] = useState<'test' | 'full' | 'save' | 'remove' | 'fetch' | null>(null)
   const [askRemove, setAskRemove] = useState(false)
   const [inited, setInited] = useState(false)
+  const [upstreamModels, setUpstreamModels] = useState<UpstreamModel[]>([])
+  const [upstreamQuery, setUpstreamQuery] = useState('')
+  const [upstreamError, setUpstreamError] = useState('')
+  const [upstreamNotice, setUpstreamNotice] = useState('')
+  const upstreamSeq = useRef(0)
+  const [batch, setBatch] = useState<MultiRow[] | null>(null)
+  const [batchKind, setBatchKind] = useState<'test' | 'save'>('test')
   /** 最后一个 API 服务商预设（WP-2 复审 P1-b）：「本地算力」不是 API 预设，切过去再切回来时不能拿它当基准，
    *  否则上一家的默认地址会被当成「用户手填的」，出现「界面选 DeepSeek、提交 OpenAI 地址」。 */
   const lastApi = useRef('')
@@ -309,39 +320,164 @@ function Edit({ id, view, code, onChanged }: { id: string; view?: View | null; c
     setInited(true)
   }, [view]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (view && !isNew && !cur) replaceRoute('settings', { p: 'model' }) }, [view, cur, isNew])
+  function resetUpstream() {
+    upstreamSeq.current += 1
+    setUpstreamModels([])
+    setUpstreamQuery('')
+    setUpstreamError('')
+    setUpstreamNotice('')
+  }
   function pick(p: Preset) {
     // 地址、模型还是**上一个 API 服务商**预设的默认值（没手改过）就换成新预设的；自定义的默认值是空。
     // 停在「本地算力」时基准是上次那个 API 服务商（lastApi），不是 'local' 自己（见 lib/modelSource.pickPreset）
     const next = pickPreset({ preset, lastApi: lastApi.current, url, model }, p, (id) => presets.find((x) => x.id === id), LOCAL)
-    setPreset(next.preset); lastApi.current = next.lastApi; setRes(null)
+    setPreset(next.preset); lastApi.current = next.lastApi; setRes(null); setBatch(null); resetUpstream()
     if (next.url !== url) setUrl(next.url)
     if (next.model !== model) setModel(next.model)
   }
   const pre = presets.find((x) => x.id === preset)
+  const presetFallback = pre && pre.id !== 'custom' ? presetName(pre) : ''
+  const draftModels = isNew ? parseModelDraft(model) : (model.trim() ? [model.trim()] : [])
+  const draftCount = draftModels.length
+  const multi = isNew && draftCount > 1
+  const multiDraft = isNew && (preset === 'custom' || draftCount > 1 || upstreamModels.length > 1)
   // 带口令直达但共享入口已关闭，仍要能用 Tab 进入可见的来源列表。
   // WP-2：「本地算力」也是同一排里的一个单选（没有 Core 预设，所以不能落回 presets[0]，否则 Tab 会跳过它）
   const tabPreset = preset === LOCAL ? LOCAL : preset === SHARE && shareOn ? SHARE : pre?.id ?? (shareOn ? SHARE : presets[0]?.id)
   const needKey = isNew && preset !== 'custom'
   // 已存的 key 只发往存它时的地址：改了地址就要重填（Core 也会拒）
   const moved = !isNew && !!cur?.has_key && url.trim().replace(/\/+$/, '') !== (cur.base_url || '')
-  const ready = !!url.trim() && !!model.trim() && (!(needKey || moved) || !!key.trim())
+  const hostMoved = moved && !key.trim()
+  const modelOk = isNew ? draftCount > 0 : !!model.trim()
+  const ready = !!url.trim() && modelOk && (!(needKey || moved) || !!key.trim())
   const [plainAsk, setPlainAsk] = useState<{ msg: string; run: () => void } | null>(null)
   const [bgAsk, setBgAsk] = useState(false) // 只有付费 key、第一次配好：问一次后台也用不用（models.set 回 ask_bg_paid）
   const answerBg = async (on: boolean) => {
     try { await c.request('models.bg_paid.set', { on }) } catch (e) { toast(userMessage(e), { tone: 'bad' }) }
     setBgAsk(false); backFromSource(id)
   }
-  const params = (plain = false) => ({ ...(isNew ? {} : { id, ...(cur?.rev != null ? { rev: cur.rev } : {}) }), preset, name: name.trim() || undefined, base_url: url.trim(), model: model.trim(), ...(key.trim() ? { key: key.trim() } : {}), ...(plain ? { plain_ok: true } : {}) })
+  const params = (plain = false, modelId = isNew ? (draftModels[0] ?? '') : model.trim(), sourceName?: string) => ({ ...(isNew ? {} : { id, ...(cur?.rev != null ? { rev: cur.rev } : {}) }), preset, name: sourceName !== undefined ? sourceName : (name.trim() || undefined), base_url: url.trim(), model: modelId, ...(key.trim() ? { key: key.trim() } : {}), ...(plain ? { plain_ok: true } : {}) })
+  const fetchUpstream = async (plain = false) => {
+    if (!url.trim() || busy || hostMoved) return
+    const seq = ++upstreamSeq.current
+    setBusy('fetch'); setUpstreamError(''); setUpstreamNotice(''); setUpstreamQuery(''); setUpstreamModels([])
+    try {
+      const r = await c.request<UpstreamResult>('models.upstream_models', {
+        ...(isNew ? {} : { id }),
+        base_url: url.trim(),
+        ...(key.trim() ? { key: key.trim() } : {}),
+        ...(plain ? { plain_ok: true } : {}),
+      }, 60_000)
+      if (seq !== upstreamSeq.current) return
+      if (r.needs_confirm === 'plain_http' && !plain) {
+        setPlainAsk({ msg: r.error || '', run: () => { void fetchUpstream(true) } })
+        return
+      }
+      if (!r.ok) {
+        setUpstreamError((r.error_kind && r.error) || r.error || t('获取上游模型失败'))
+        return
+      }
+      const seen = new Set<string>()
+      const list: UpstreamModel[] = []
+      for (const raw of Array.isArray(r.models) ? r.models : []) {
+        const mid = typeof raw?.id === 'string' ? raw.id.trim() : ''
+        if (!mid || seen.has(mid)) continue
+        seen.add(mid)
+        list.push({ ...raw, id: mid })
+      }
+      setUpstreamModels(list)
+      if (list.length === 0) { setUpstreamError(t('上游没有返回可用的模型')); return }
+      if (list.length === 1) {
+        setModel(formatModelDraft([list[0].id])); setRes(null); setBatch(null)
+        setUpstreamNotice(t('已拉取 1 个模型'))
+      } else {
+        setUpstreamNotice(r.truncated ? t('上游返回的模型较多，仅显示前 {0} 个', list.length) : t('已拉取 {0} 个模型，请选择要加入草稿的模型', list.length))
+      }
+    } catch (e) {
+      if (seq === upstreamSeq.current) setUpstreamError(userMessage(e))
+    } finally {
+      setBusy((b) => (b === 'fetch' ? null : b))
+    }
+  }
+  const runMultiTest = async (level: 'quick' | 'full', plain = false) => {
+    const ids = parseModelDraft(model)
+    if (ids.length <= 1) return
+    setBusy(level === 'full' ? 'full' : 'test'); setRes(null); setBatchKind('test')
+    setBatch(ids.map((m) => ({ model: m, state: 'run' as const })))
+    const done: MultiRow[] = []
+    try {
+      for (const mid of ids) {
+        let row: MultiRow
+        try {
+          const r = await c.request<TestResult>('models.test', { ...params(plain, mid), level }, level === 'full' ? FULL_MS : TEST_MS)
+          if (r.needs_confirm === 'plain_http' && !plain) {
+            setPlainAsk({ msg: r.error || '', run: () => { void runMultiTest(level, true) } })
+            return
+          }
+          row = r.ok ? { model: mid, state: 'ok', result: r } : { model: mid, state: 'bad', result: r, reason: batchFailText(r) }
+        } catch (e) { row = { model: mid, state: 'bad', reason: userMessage(e) } }
+        done.push(row)
+        setBatch([...done, ...ids.slice(done.length).map((m) => ({ model: m, state: 'run' as const }))])
+      }
+    } finally { setBusy(null) }
+  }
   const test = async (level: 'quick' | 'full' = 'quick', plain = false) => {
-    setBusy(level === 'full' ? 'full' : 'test'); setRes(null)
+    if (multi) { await runMultiTest(level, plain); return }
+    setBusy(level === 'full' ? 'full' : 'test'); setRes(null); setBatch(null)
     try {
       const r = await c.request<TestResult>('models.test', { ...params(plain), level }, level === 'full' ? FULL_MS : TEST_MS)
       if (r.needs_confirm === 'plain_http') setPlainAsk({ msg: r.error || '', run: () => test(level, true) })
       else setRes(r)
     } catch (e) { toast(userMessage(e), { tone: 'bad' }) } finally { setBusy(null) }
   }
+  const runMultiSave = async (ids: string[], plain = false, priorSaved = 0, total = ids.length, priorAskBg = false) => {
+    if (!ids.length) {
+      toast(t('已保存 {0} 个模型来源', priorSaved), { tone: 'ok' })
+      if (priorAskBg) setBgAsk(true); else backFromSource(id)
+      return
+    }
+    setBusy('save'); setRes(null); setBatchKind('save')
+    setBatch(ids.map((m) => ({ model: m, state: 'run' as const })))
+    const done: MultiRow[] = []
+    let askBg = priorAskBg
+    try {
+      for (let i = 0; i < ids.length; i++) {
+        const mid = ids[i]
+        let row: MultiRow
+        try {
+          const r = await c.request<TestResult>('models.set', params(plain, mid, draftSourceName(name, mid, total, presetFallback || undefined)), TEST_MS)
+          if (r.needs_confirm === 'plain_http' && !plain) {
+            const saved = done.filter((x) => x.state === 'ok').map((x) => x.model)
+            const failed = done.filter((x) => x.state !== 'ok').map((x) => x.model)
+            if (saved.length) {
+              const drop = new Set(saved)
+              setModel((prev) => formatModelDraft(parseModelDraft(prev).filter((x) => !drop.has(x))))
+            }
+            setPlainAsk({ msg: r.error || '', run: () => { void runMultiSave([...failed, ...ids.slice(i)], true, priorSaved + saved.length, total, askBg) } })
+            return
+          }
+          if (r.saved && r.ask_bg_paid) askBg = true
+          row = r.saved ? { model: mid, state: 'ok', result: r } : { model: mid, state: 'bad', result: r, reason: batchFailText(r) }
+        } catch (e) { row = { model: mid, state: 'bad', reason: userMessage(e) } }
+        done.push(row)
+        setBatch([...done, ...ids.slice(i + 1).map((m) => ({ model: m, state: 'run' as const }))])
+      }
+      const saved = done.filter((x) => x.state === 'ok')
+      const failed = done.filter((x) => x.state !== 'ok')
+      const totalSaved = priorSaved + saved.length
+      if (!failed.length) {
+        toast(t('已保存 {0} 个模型来源', totalSaved), { tone: 'ok' })
+        if (askBg) setBgAsk(true); else backFromSource(id)
+        return
+      }
+      setModel(formatModelDraft(failed.map((x) => x.model)))
+      if (totalSaved > 0) toast(t('已保存 {0} 个模型来源，{1} 个未保存，失败原因见下方', totalSaved, failed.length), { tone: 'bad' })
+      else toast(t('{0} 个模型都没有保存成功，失败原因见下方', failed.length), { tone: 'bad' })
+    } finally { setBusy(null) }
+  }
   const save = async (plain = false) => {
-    setBusy('save'); setRes(null)
+    if (multi) { await runMultiSave(parseModelDraft(model), plain); return }
+    setBusy('save'); setRes(null); setBatch(null)
     try {
       const r = await c.request<TestResult>('models.set', params(plain), TEST_MS)
       if (r.needs_confirm === 'plain_http') { setPlainAsk({ msg: r.error || '', run: () => save(true) }); return }
@@ -353,6 +489,14 @@ function Edit({ id, view, code, onChanged }: { id: string; view?: View | null; c
     setBusy('remove')
     try { noneLeft(await c.request<View>('models.remove', { id })); backFromSource(id) } catch (e) { toast(userMessage(e), { tone: 'bad' }); setBusy(null) }
   }
+  const filteredUpstream = filterUpstreamModels(upstreamModels, upstreamQuery)
+  const selectedUpstream = upstreamModels.filter((m) => draftModels.includes(m.id)).length
+  const clearSelected = () => {
+    const ids = new Set(upstreamModels.map((m) => m.id))
+    setModel(formatModelDraft(draftModels.filter((m) => !ids.has(m))))
+    setRes(null); setBatch(null)
+  }
+  const onDraft = (next: string) => { setModel(next); setRes(null); setBatch(null) }
   return (
     <div className="page-inner settings model-settings">
       <Head title={isNew ? t('添加模型来源') : cur?.name ?? ''} to={() => backFromSource(id)} />
@@ -369,7 +513,7 @@ function Edit({ id, view, code, onChanged }: { id: string; view?: View | null; c
             const next = options[(index + dir + options.length) % options.length]
             next.focus(); next.click()
           }}>
-            {shareOn && <button role="radio" disabled={!!busy} tabIndex={tabPreset === SHARE ? 0 : -1} aria-checked={preset === SHARE} className={`mdl-preset ${preset === SHARE ? 'on' : ''}`} onClick={() => { setPreset(SHARE); setRes(null) }}>{t('共享算力')}</button>}
+            {shareOn && <button role="radio" disabled={!!busy} tabIndex={tabPreset === SHARE ? 0 : -1} aria-checked={preset === SHARE} className={`mdl-preset ${preset === SHARE ? 'on' : ''}`} onClick={() => { setPreset(SHARE); setRes(null); setBatch(null); resetUpstream() }}>{t('共享算力')}</button>}
             {presets.map((p) => (
               <button key={p.id} role="radio" disabled={!!busy} tabIndex={tabPreset === p.id ? 0 : -1} aria-checked={preset === p.id} className={`mdl-preset ${preset === p.id ? 'on' : ''}`} onClick={() => pick(p)}>{presetName(p)}</button>
             ))}
@@ -377,7 +521,7 @@ function Edit({ id, view, code, onChanged }: { id: string; view?: View | null; c
                 旧 Core 没有 models.autosetup / engine_plan 这套能力时不画（画了也接不上）。 */}
             {hasEngineSetup(view) && (
               <button role="radio" disabled={!!busy} tabIndex={tabPreset === LOCAL ? 0 : -1} aria-checked={preset === LOCAL}
-                className={`mdl-preset ${preset === LOCAL ? 'on' : ''}`} onClick={() => { setPreset(LOCAL); setRes(null) }}>{t('本地算力')}</button>
+                className={`mdl-preset ${preset === LOCAL ? 'on' : ''}`} onClick={() => { setPreset(LOCAL); setRes(null); setBatch(null); resetUpstream() }}>{t('本地算力')}</button>
             )}
           </div>
         </>
@@ -387,19 +531,69 @@ function Edit({ id, view, code, onChanged }: { id: string; view?: View | null; c
         : <>
       <div className="stack mdl-form">
         <label className="mdl-field"><span className="t-caption">{t('名称')}</span>
-          <input readOnly={!!busy} className="input sq" value={name} maxLength={40} placeholder={pre && pre.id !== 'custom' ? presetName(pre) : model || t('可不填')} onChange={(e) => setName(e.target.value)} /></label>
+          <input readOnly={!!busy} className="input sq" value={name} maxLength={40} placeholder={pre && pre.id !== 'custom' ? presetName(pre) : draftModels.length ? draftModels.join(' · ') : t('可不填')} onChange={(e) => setName(e.target.value)} /></label>
         <label className="mdl-field"><span className="t-caption">{t('服务地址')}</span>
-          <input readOnly={!!busy} className="input sq" value={url} inputMode="url" spellCheck={false} placeholder="https://…/v1" onChange={(e) => { setUrl(e.target.value); setRes(null) }} /></label>
+          <input readOnly={!!busy} className="input sq" value={url} inputMode="url" spellCheck={false} placeholder="https://…/v1" onChange={(e) => { setUrl(e.target.value); setRes(null); setBatch(null); resetUpstream() }} /></label>
         <label className="mdl-field"><span className="t-caption">{t('密钥')}</span>
           <input readOnly={!!busy} className="input sq" type="password" autoComplete="off" spellCheck={false} value={key}
             placeholder={moved ? t('改了地址要重新填 key') : cur?.key_hint ? t('已保存 ••••{0}，不改就留空', cur.key_hint) : 'sk-…'} onChange={(e) => { setKey(e.target.value); setRes(null) }} /></label>
         {pre?.key_url && <a className="t-caption mdl-keylink" href={pre.key_url} target="_blank" rel="noreferrer">{t('去 {0} 获取 key', presetName(pre))}</a>}
-        <label className="mdl-field"><span className="t-caption">{t('模型')}</span>
-          <input readOnly={!!busy} className="input sq" value={model} spellCheck={false} placeholder="model-id" onChange={(e) => { setModel(e.target.value); setRes(null) }} /></label>
+        <div className="mdl-models">
+          <div className="mdl-models-head">
+            <span className="t-caption mdl-models-label">{multiDraft ? t('模型列表') : t('模型')}</span>
+            <div className="mdl-models-actions">
+              {isNew && multiDraft && <span className="chip mdl-model-count">{modelCountLabel(draftCount)}</span>}
+              <button type="button" className="btn sm mdl-upstream-btn" disabled={!url.trim() || !!busy || hostMoved}
+                title={hostMoved ? t('改了地址要重新填 key 后才能获取模型') : undefined} onClick={() => void fetchUpstream()}>
+                {busy === 'fetch' ? t('获取中…') : t('从上游获取')}
+              </button>
+            </div>
+          </div>
+          {multiDraft
+            ? <textarea readOnly={!!busy} className="input sq mdl-model-draft" rows={Math.min(6, Math.max(1, draftCount))} value={model} spellCheck={false}
+                aria-label={t('模型列表')} placeholder="model-id" onChange={(e) => onDraft(e.target.value)} />
+            : <input readOnly={!!busy} className="input sq" value={model} spellCheck={false} aria-label={t('模型')} placeholder="model-id" onChange={(e) => onDraft(e.target.value)} />}
+          {multiDraft && <p className="t-caption mdl-models-help">{t('上游结果仅填入当前草稿，可在保存前选择、删除、补充或调整模型。')}</p>}
+          {upstreamNotice && <p className="t-caption mdl-upstream-note" role="status">{upstreamNotice}</p>}
+          {upstreamError && <p className="t-caption mdl-models-err" role="alert">{upstreamError}</p>}
+          {upstreamModels.length > 1 && (
+            <div className="mdl-upstream">
+              <div className="mdl-upstream-head">
+                <span className="t-body mdl-upstream-title">{t('上游模型')}</span>
+                {multiDraft && selectedUpstream > 0 && <button type="button" className="link-btn t-caption" disabled={!!busy} onClick={clearSelected}>{t('清空已选')}</button>}
+              </div>
+              <input readOnly={!!busy} className="input sq mdl-upstream-search" type="search" value={upstreamQuery} spellCheck={false}
+                placeholder={t('搜索模型')} aria-label={t('搜索模型')} onChange={(e) => setUpstreamQuery(e.target.value)} />
+              {filteredUpstream.length === 0 ? <p className="t-caption mdl-upstream-empty">{t('没有匹配的模型')}</p> : (
+                <ul className="mdl-upstream-list">
+                  {filteredUpstream.map((m) => {
+                    const checked = multiDraft ? draftModels.includes(m.id) : model.trim() === m.id
+                    const meta = [m.name && m.name !== m.id ? m.name : '', m.owned_by || ''].filter(Boolean).join(' · ')
+                    return (
+                      <li key={m.id}>
+                        <label className="mdl-upstream-item">
+                          <input type={multiDraft ? 'checkbox' : 'radio'} name={multiDraft ? undefined : `mdl-upstream-${id}`} checked={checked} disabled={!!busy}
+                            onChange={() => {
+                              if (multiDraft) onDraft(toggleDraftModel(model, m.id))
+                              else if (!checked) onDraft(m.id)
+                            }} />
+                          <span className="mdl-upstream-text">
+                            <span className="t-body mdl-upstream-id">{m.id}</span>
+                            {meta && <span className="t-caption mdl-upstream-meta">{meta}</span>}
+                          </span>
+                        </label>
+                      </li>
+                    )
+                  })}
+                </ul>
+              )}
+            </div>
+          )}
+        </div>
       </div>
       {!isNew && cur && <PrefRows s={cur} />}
       {!isNew && cur?.concurrency && <ConcRows s={cur} v={view?.concurrency?.main === cur.id ? view.concurrency : undefined} />}
-      {(busy === 'test' || busy === 'full' || busy === 'save' || res) && (
+      {!multi && (busy === 'test' || busy === 'full' || busy === 'save' || res) && (
         <>
           <h2 className="t-section">{t('测试结果')}</h2>
           <div className="list-rows sq set-group">
@@ -421,6 +615,23 @@ function Edit({ id, view, code, onChanged }: { id: string; view?: View | null; c
             </div>
           )}
           {(busy === 'test' || busy === 'full' || res?.checks.some((x) => ENGINE_IDS.includes(x.id as EngineCheckId))) && <EngineRows res={busy === 'save' ? null : res} />}
+        </>
+      )}
+      {batch && batch.length > 0 && (
+        <>
+          <h2 className="t-section">{batchKind === 'save' ? t('保存结果') : t('测试结果')}</h2>
+          <div className="list-rows sq set-group">
+            {batch.map((row) => (
+              <div key={row.model} className="set-row dev-row mdl-check">
+                <CheckMark state={row.state} />
+                <span className="grow dev-text">
+                  <span className="t-body mdl-upstream-id">{row.model}</span>
+                  {row.state === 'bad' && row.reason && <span className="t-caption mdl-err-title">{row.reason}</span>}
+                </span>
+                <span className="t-caption">{row.state === 'run' ? (batchKind === 'save' ? t('保存中…') : t('测试中…')) : batchKind === 'save' ? (row.state === 'ok' ? t('已保存') : t('失败')) : (row.state === 'ok' ? t('通过') : t('失败'))}</span>
+              </div>
+            ))}
+          </div>
         </>
       )}
       <div className="row mdl-actions">

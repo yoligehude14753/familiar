@@ -14,7 +14,7 @@ import {
   parseEnviron, classifyLeftovers, hostIdOfHome, soloPort, layoutPort, PORT_ENV
 } from '../dist/local-core.js'
 import { firewallApplyScript, firewallEnsureScript, firewallInspectScript, firewallVerdict, formatFirewallAfterState, formatFirewallState, parseFirewallState, planFirewall, resolveCoreProgram } from '../dist/firewall.js'
-import { FIRST_OPEN_URL, joinLoadUrl } from '../dist/entry.js'
+import { FIRST_OPEN_URL, joinLoadUrl, joinStartUrl } from '../dist/entry.js'
 
 // Runtime 在机器本地（%LOCALAPPDATA%\Familiar\runtime），不在数据目录里：数据目录会随「加入别处」整体退休进 archive/
 const RT = 'C:\\Users\\u\\AppData\\Local\\Familiar\\runtime'
@@ -1241,8 +1241,11 @@ test('a familiar://join link ends up in the bundled first-open page hash (web li
   assert.equal(joinLoadUrl(`familiar://join#${payload}`), `${FIRST_OPEN_URL}#join=${payload}`)
   assert.equal(joinLoadUrl(`familiar://join/#${payload}`), `${FIRST_OPEN_URL}#join=${payload}`, '系统规范化成 join/#… 之后照样带得进去')
   assert.equal(joinLoadUrl(`familiar-gov://join#${payload}`), `${FIRST_OPEN_URL}#join=${payload}`, '历史 scheme 的链接同样')
-  const web = `https://relay.example/h/abcdefghijklmnop#join=${payload}`
-  assert.equal(joinLoadUrl(web), web, '网页入口写法原样加载（页面自己擦 hash）')
+  const web = `https://core.example/#join=${payload}`
+  assert.equal(joinLoadUrl(web), web, '非中继网页入口写法原样加载（页面自己擦 hash）')
+  const relayWeb = `https://relay.example/h/abcdefghijklmnop#join=${payload}`
+  assert.equal(joinLoadUrl(relayWeb), `${FIRST_OPEN_URL}#join=${payload}`, '中继网页没有可加载页面：转包内分流页，载荷进 hash')
+  assert.equal(joinStartUrl(relayWeb), FIRST_OPEN_URL)
   for (const bad of [null, undefined, '', '   ', 'familiar://join', 'https://relay.example/h/abcdefghijklmnop', 42]) {
     assert.equal(joinLoadUrl(bad), null, String(bad))
   }
@@ -1260,10 +1263,12 @@ test('a join link that arrives while the window already sits on the first-open p
   assert.equal(a.search, b.search)
   assert.equal(b.hash, '', '首屏自己不带 hash')
   assert.equal(a.hash, `#join=${payload}`, '要页面消费的就是这一段')
-  // 网页入口写法（https://<入口>#join=…）同理：同一个文档，只换 hash
-  const web = `https://relay.example/h/abcdefghijklmnop#join=${payload}`
-  assert.equal(new URL(web).pathname, '/h/abcdefghijklmnop')
-  assert.equal(new URL(web).hash, `#join=${payload}`)
+  // 中继网页写法的加入链接同样转成包内分流页的同一个文档、只换 hash（绝不加载中继网页 URL）
+  const relayWeb = `https://relay.example/h/abcdefghijklmnop#join=${payload}`
+  const converted = new URL(joinLoadUrl(relayWeb))
+  assert.equal(converted.origin, b.origin)
+  assert.equal(converted.pathname, b.pathname)
+  assert.equal(converted.hash, `#join=${payload}`)
 })
 
 // ---- D4 本地 Runtime 解耦 + 离线种子 ----

@@ -78,11 +78,20 @@ test('两栏（BUG-10 / BUG-33）：目录只剩侧栏这一份，SettingsFrame 
   const frame = rd('src/components/SettingsFrame.tsx')
   assert.ok(!frame.includes('set-nav') && !frame.includes('set-directory-btn') && !frame.includes('createPortal'))
   assert.match(frame, /export function openSetting/)
-  // 侧栏原地换成设置目录：5 组 + 「← 返回」
+  // 侧栏原地换成设置目录：5 组 + 固定顶栏里的「← 返回」与置顶搜索
   const side = rd('src/components/Sidebar.tsx')
   assert.match(side, /sb-set-dir/)
   assert.match(side, /visibleSections\(\)/)
   assert.match(side, /\{t\('返回'\)\}/)
+  const top = side.slice(side.indexOf('<div className="sb-top">'), side.indexOf('{dir && <nav className="sb-navigation sb-set-dir'))
+  assert.match(top, /sb-set-back/)
+  assert.match(top, /sb-search/)
+  const setDir = side.slice(side.indexOf('{dir && <nav className="sb-navigation sb-set-dir'))
+  assert.ok(!setDir.slice(0, setDir.indexOf('</nav>')).includes('sb-set-back'), '返回已提进固定顶栏，不随设置目录滚动')
+  // 主聊天（!dir）不再渲染搜索，桌面端无顶栏；移动端抽屉只留关闭按钮
+  assert.match(side, /\{\(dir \|\| onNavigate\) && <div className="sb-top">/)
+  assert.ok((side.match(/className="sb-search/g) ?? []).length === 1)
+  assert.match(side, /\{dir && onSearch && <button className="sb-search/)
   // 设置根页在宽屏直接 replaceRoute 打开第一项，不再留大片空白
   assert.match(rd('src/pages/Settings.tsx'), /replaceRoute\('memory'\)/)
   // 1420px 三栏的断点没了，只剩「≥761px 侧栏常驻」这一个

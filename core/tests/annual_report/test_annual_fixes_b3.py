@@ -52,12 +52,13 @@ def _census_for(year: int) -> dict:
 
 
 def test_template_has_no_hardcoded_year() -> None:
-    """模板里 0 处写死年份；兜底标题由 `YEAR`（= `CEN.year`）拼出来。"""
+    """模板里 0 处写死年份；年份统一由顶部 `YEAR`（= `CEN.year`）拼出来。"""
     text = TEMPLATE.read_text(encoding="utf-8")
 
     assert str(HARDCODED_YEAR) not in text, "模板里还有写死的年份，应改成 CEN.year（顶部那个 YEAR 常量）"
-    # 文案由 localization 注入，但模板里的 YEAR 仍必须来自 CEN.year（而不是写死的年份）。
-    assert "fmt(T.neutralWithYear, {year: YEAR})" in text
+    # P5 岁末短来信取消写死标题后，模板内页脚与空态仍统一取自 YEAR（= CEN.year）。
+    assert "FAMILIAR  /  ${YEAR}" in text
+    assert "CEN.year" in text
     for language in ("zh", "en"):
         assert "{year}" in localization.template_copy(language)["neutralWithYear"]
 

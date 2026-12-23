@@ -1,9 +1,15 @@
 // RC6 统一模型恢复（lib/modelRecovery.ts）：只消费 Core 的 chat_state / availability / reason_code / recovery / actions；
 // models.recover 的四种动作严格区分成功、等待、待确认、失败、旧 Core 不支持与结果未知，绝不虚报成功。
+import './focus-stub'
 import './env-stub'
+import './purify-stub'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { createElement as h } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { RecoveryPanel } from '../src/components/ModelRecovery'
+import { CoreCtx } from '../src/lib/core'
 import {
   adoptAndUse, availabilityOf, availabilityText, chatStateMark, chatStateOf, hasPreciseRecovery, hasRecoveryContract,
   healthRetryDelay, inspectRecovery, inspectRequest, installAndUse, installRequest,
@@ -394,4 +400,34 @@ test('完成回调与页面返回只由最终成功触发：running/failed/旧�
   assert.match(evBlock, /if \(!supported\) \{[\s\S]{0,180}?notifyDone\(\)/)
   assert.doesNotMatch(evBlock.replace(/if \(!supported\) \{[\s\S]{0,180}?notifyDone\(\)[\s\S]{0,20}?\}/, ''), /notifyDone\(\)/, '新版事件路径的 done 不直接 notifyDone')
   assert.match(inst, /const changed = onChangedRef\.current[\s\S]{0,160}?done\?\.\(\)/, '完成回调 onChanged / onDone 各只执行一次')
+})
+
+const core: any = { info: { state: 'connected' }, request: async () => ({}) }
+const inCore = (el: any) => renderToStaticMarkup(h(CoreCtx.Provider, { value: core }, el))
+
+test('模型可正常使用时，设置页顶部 RecoveryPanel（含 compact）整块不渲染', () => {
+  const ready: any = {
+    usable: true, chat_state: 'ready', active_id: 's1', preferred_id: 's1', order_rev: 5,
+    recovery: { version: 2, state: 'ready', recommended_action: 'none' },
+    sources: [{ id: 's1', kind: 'user', name: '本机模型', enabled: true, availability: 'ready' }],
+  }
+  assert.equal(inCore(h(RecoveryPanel, { view: ready })), '')
+  assert.equal(inCore(h(RecoveryPanel, { view: ready, compact: true })), '')
+})
+
+test('模型不可用时 RecoveryPanel 正常渲染，按钮为「让 mili 帮我配模型」且不沿用成功态文案', () => {
+  const blocked: any = {
+    usable: false, chat_state: 'blocked', chat_reason: 'all_sources_unavailable', preferred_id: 's1', active_id: null, order_rev: 6,
+    recovery: { version: 2, state: 'ready', recommended_action: 'none' },
+    sources: [{ id: 's1', kind: 'user', enabled: true, availability: 'offline', reason_code: 'network' }],
+  }
+  const html = inCore(h(RecoveryPanel, { view: blocked }))
+  assert.ok(html.includes('mdl-status model-recovery bad'), html)
+  assert.ok(html.includes('当前没有可以正常回复的模型'), html)
+  assert.ok(html.includes('让 mili 帮我配模型'), html)
+  assert.ok(!html.includes('模型可以正常使用'), '不可用时不沿用成功态标题')
+  assert.ok(!html.includes('当前有已验证可用的模型来源。'), '不可用时不沿用成功态说明')
+  const compact = inCore(h(RecoveryPanel, { view: blocked, compact: true }))
+  assert.ok(compact.includes('model-recovery bad compact'), compact)
+  assert.ok(compact.includes('让 mili 帮我配模型'), compact)
 })

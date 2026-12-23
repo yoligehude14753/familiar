@@ -5,10 +5,13 @@
 // 结果：本机核按设计退休（retired.json → installed=false → startKeeper 不再执行），入口却还指着它的 18820 端口，
 // 窗口下次启动永久停在「暂时连不上 Familiar，正在重试…」。
 //
-// 顺序是硬要求：先把入口切成功（entry.json + custom-entry 写完、远端页面真的加载出来），再退休本机核。
+// 顺序是硬要求：先把入口切成功（entry.json + custom-entry 写完、新入口真的加载出来），再退休本机核。
 // 切不成就整体回滚（入口原样、自选入口原样、本机核不动），留一个可重试的失败结果给 main.ts 弹提示。
+// 中继远端（session.base 是 <relay>/h/<host_id>）：中继只转 Noise WS，没有可加载的网页 ——
+//   custom-entry 照常记中继（供 CoreClient / 设置页用），entry.json 写包内分流页 FIRST_OPEN_URL，
+//   窗口重新加载包内前端（即便 before 已经是 FIRST_OPEN_URL / null 也要 load，让 preload 重新注入 firstOpen:false + 新 session 并清掉 #join= hash）。
 // 纯逻辑 + 注入的读写 / 导航 / 退休，测试直接调。
-import { FIRST_OPEN_URL, entryUrl } from './entry'
+import { FIRST_OPEN_URL, entryUrl, isRelayUrl } from './entry'
 import type { StoredSession } from './session-store'
 
 export interface SwitchDeps {
@@ -60,39 +63,44 @@ export async function switchToJoinedCore(session: StoredSession | null | undefin
     deps.log('join: 会话里没有可用的入口地址，入口不动、本机核不退休')
     return { ok: false, reason: 'no_base' }
   }
+  const relay = isRelayUrl(target)
+  /** 真正写进 entry.json、并让窗口加载的地址：中继远端落包内分流页（绝不把中继 URL 写进 entry.json / 交给 loadURL） */
+  const entryTarget = relay ? FIRST_OPEN_URL : target
   const hostId = typeof session.host_id === 'string' ? session.host_id : ''
   const before = deps.entry()
   const beforeCustom = deps.customEntry()
-  // 已经站在这台 Familiar 上（刷新令牌 / 同一条加入链接又来一次）：不切，但绑定已经换了，本机核照样要退休
-  if (entryUrl(before) === target) return { ok: true, url: target, switched: false, retired: await retire(deps, hostId) }
+  // 已经站在这台 Familiar 上（刷新令牌 / 同一条加入链接又来一次）：不切，但绑定已经换了，本机核照样要退休。
+  // 中继不走这条捷径：before 即使已经是 FIRST_OPEN_URL / null（或旧脏数据里的中继地址），也必须重新 load 包内前端。
+  if (!relay && entryUrl(before) === target) return { ok: true, url: target, switched: false, retired: await retire(deps, hostId) }
 
   // 1) 先写入口：entry.json 与 custom-entry 一起写，写不进去就整体不动（本机核不退休）
-  if (!deps.saveEntry(target)) {
+  if (!deps.saveEntry(entryTarget)) {
     deps.log(`join: entry.json 写不进去，入口原样留着（${before ?? '没有入口'}），本机核不退休`)
-    return { ok: false, reason: 'write', url: target }
+    return { ok: false, reason: 'write', url: entryTarget }
   }
+  // custom-entry 保留会话真实的中继 url + host_id + core_pub（CoreClient 连中继、设置页认「用我自己的机器」都要它）
   if (!deps.saveCustomEntry(customEntryFor(target, session))) {
     deps.saveEntry(before ?? FIRST_OPEN_URL)
     deps.log('join: custom-entry 写不进去，entry.json 已回滚，本机核不退休')
-    return { ok: false, reason: 'write', url: target }
+    return { ok: false, reason: 'write', url: entryTarget }
   }
 
-  // 2) 再让窗口真的站到远端上；站不上去就整体回滚
+  // 2) 再让窗口真的站到新入口上；站不上去就整体回滚
   let loaded = false
   try {
-    loaded = await deps.load(target)
+    loaded = await deps.load(entryTarget)
   } catch (err) {
-    deps.log(`join: 加载新入口 ${target} 抛错`, err)
+    deps.log(`join: 加载新入口 ${entryTarget} 抛错`, err)
   }
   if (!loaded) {
     deps.saveEntry(before ?? FIRST_OPEN_URL)
     deps.saveCustomEntry(beforeCustom ?? null)
-    deps.log(`join: 切到 ${target} 没成功，入口回滚成 ${before ?? FIRST_OPEN_URL}，本机核不退休`)
-    return { ok: false, reason: 'load', url: target }
+    deps.log(`join: 切到 ${entryTarget} 没成功，入口回滚成 ${before ?? FIRST_OPEN_URL}，本机核不退休`)
+    return { ok: false, reason: 'load', url: entryTarget }
   }
 
   // 3) 切成功了才退休本机核
-  return { ok: true, url: target, switched: true, retired: await retire(deps, hostId) }
+  return { ok: true, url: entryTarget, switched: true, retired: await retire(deps, hostId) }
 }
 
 /** 切入口失败、回滚之后给用户的提示（main.ts 弹框：重试 = 再走一次同一条切换） */

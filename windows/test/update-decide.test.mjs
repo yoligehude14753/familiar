@@ -337,3 +337,17 @@ test('download sites: no hardcoded mirror host left in the updater (BUG-28), the
   assert.doesNotMatch(src, /MIRROR_RE/, '旧 MIRROR_RE 已删')
   for (const u of DOWNLOAD_SITES) assert.match(u, /^https:\/\/[^/]+\/$/, u)
 })
+
+test('relay entries are filtered out of update sources and never asked for /v1/app/manifest', async () => {
+  const solo = 'http://127.0.0.1:18820'
+  const relay = 'https://relay.example/h/ovfhx4r6tihnqhrg/'
+  assert.equal(manifestUrl(relay, 'zh'), null)
+  assert.equal(manifestUrl('https://relay.example/h/ovfhx4r6tihnqhrg', 'en'), null)
+  assert.deepEqual(updateBases(relay, solo), DOWNLOAD_SITES)
+  assert.deepEqual(updateBases(relay, solo, [relay, 'https://ota.example/']), ['https://ota.example/'])
+  assert.deepEqual(updateBases(relay, solo, [UPDATE_OFF]), [UPDATE_OFF])
+  const asked = []
+  const u = new Updater({ dir: updDir(), build: 599, locale: 'zh', fetch: async (url) => { asked.push(url); return new Response('{}') } })
+  assert.deepEqual(await u.check(updateBases(relay, solo, [])), { state: 'off', reason: 'no_channel' })
+  assert.deepEqual(asked, [], 'relay URL never gets a manifest request')
+})

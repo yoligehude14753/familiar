@@ -12,6 +12,7 @@ import pytest
 from aiohttp import web
 
 from pam.app import App
+from pam.base.rpc_base import RpcError
 from pam.conf.config import PLATFORM, SRC_PREFIX, load_config
 from pam.model.llm import LLMClient, LLMError
 
@@ -27,9 +28,19 @@ class FakeOpenAI:
         self.calls: list[tuple[str, dict]] = []
         self.mode: dict[str, str] = {}
         self.keys: dict[str, str] = {}
+        self.model_modes: dict[str, dict] = {}
+        self.model_calls: list[tuple[str, dict]] = []
 
     async def models(self, req: web.Request) -> web.Response:
-        return web.json_response({"data": []})
+        path = req.match_info["path"]
+        self.model_calls.append((path, dict(req.headers)))
+        spec = self.model_modes.get(path)
+        if spec is None:
+            return web.json_response({"data": []})
+        status = int(spec.get("status", 200))
+        if "raw" in spec:
+            return web.Response(text=str(spec["raw"]), status=status, content_type=spec.get("content_type", "text/plain"))
+        return web.json_response(spec.get("json", {"data": []}), status=status)
 
     async def handle(self, req: web.Request) -> web.StreamResponse:
         path = req.match_info["path"]
@@ -452,3 +463,211 @@ async def test_reenabled_paid_source_lands_behind_free_and_hits_paid_gate(mapp, 
     assert cands[0] == SRC_PREFIX + b and cands[-1] == SRC_PREFIX + a  # 没有回到第一位
     keep, held, policy, _ = mapp.llm._hold_paid(cands)
     assert policy == "ask" and [h["id"] for h in held] == [a] and SRC_PREFIX + a not in keep  # 现有的付费确认接手
+
+
+# ---------- 获取上游可用模型列表（models.upstream_models）：只读草稿能力 ----------
+async def _upstream(mapp, server, path="a", *, key=KEY_A, base_url=None, **extra):
+    p = {"base_url": base_url or f"{server.url}/{path}/v1", **extra}
+    if key is not None:
+        p["key"] = key
+    return await mapp.rpc_call("models.upstream_models", p)
+
+
+async def test_upstream_models_openai_data_dedupes_and_preserves_order(mapp, server):
+    server.model_modes["a"] = {"json": {"data": [
+        {"id": "gpt-b", "owned_by": "openai"},
+        {"id": "gpt-a", "name": "GPT A"},
+        {"id": "gpt-b", "owned_by": "other"},
+        {"id": "   "},
+        {"id": "gpt-c", "owned_by": "gpt-c", "name": "gpt-c"},
+    ]}}
+    before = mapp.db.kv_get("models.sources")
+    r = await _upstream(mapp, server, "a", base_url=f"{server.url}/a/v1/")
+    assert r["ok"] is True and r["count"] == 3 and r["truncated"] is False
+    assert [m["id"] for m in r["models"]] == ["gpt-b", "gpt-a", "gpt-c"]  # 保留原顺序，去重、跳过空 id
+    assert r["models"][0] == {"id": "gpt-b", "owned_by": "openai"}
+    assert r["models"][1] == {"id": "gpt-a", "name": "GPT A"}
+    assert r["models"][2] == {"id": "gpt-c"}  # 和 id 相同的 owned_by / name 不重复附上
+    assert mapp.db.kv_get("models.sources") == before  # 纯只读：没写 sources
+    assert server.model_calls[-1][0] == "a"
+    assert server.model_calls[-1][1].get("Authorization") == f"Bearer {KEY_A}"
+
+
+async def test_upstream_models_models_key_and_string_list_variants(mapp, server):
+    server.model_modes["a"] = {"json": {"models": [
+        {"model": "m1", "name": "模型一"},
+        {"name": "m2"},
+        "m3",
+        "m1",
+        "",
+    ]}}
+    r = await _upstream(mapp, server)
+    assert r["ok"] is True
+    assert r["models"] == [{"id": "m1", "name": "模型一"}, {"id": "m2"}, {"id": "m3"}]
+    server.model_modes["b"] = {"json": ["s1", "s2", "s1"]}
+    r = await _upstream(mapp, server, "b")
+    assert r["ok"] is True and r["models"] == [{"id": "s1"}, {"id": "s2"}]
+
+
+async def test_upstream_models_caps_at_500_and_marks_truncated(mapp, server):
+    server.model_modes["a"] = {"json": {"data": [{"id": f"m{i}"} for i in range(505)]}}
+    r = await _upstream(mapp, server)
+    assert r["ok"] is True and r["count"] == 500 and len(r["models"]) == 500
+    assert r["truncated"] is True and r["models"][0]["id"] == "m0" and r["models"][-1]["id"] == "m499"
+    server.model_modes["a"] = {"json": {"data": [{"id": f"m{i}"} for i in range(500)]}}
+    r = await _upstream(mapp, server)
+    assert r["ok"] is True and r["count"] == 500 and r["truncated"] is False
+
+
+async def test_upstream_models_anthropic_headers(mapp, server, monkeypatch):
+    class Resp:
+        status_code = 200
+        text = '{"data": [{"id": "claude-a", "owned_by": "anthropic"}]}'
+
+    class HTTP:
+        def __init__(self):
+            self.calls: list[tuple[str, dict, float]] = []
+
+        async def get(self, url, headers=None, timeout=None):
+            self.calls.append((url, dict(headers or {}), timeout))
+            return Resp()
+
+    http = HTTP()
+    monkeypatch.setattr(mapp.llm, "http", lambda prov: http)
+    r = await _upstream(mapp, server, base_url="https://api.anthropic.com/v1/", key=KEY_A)
+    assert r["ok"] is True and r["models"] == [{"id": "claude-a", "owned_by": "anthropic"}]
+    url, headers, timeout = http.calls[-1]
+    assert url == "https://api.anthropic.com/v1/models" and timeout == 15
+    assert headers["Authorization"] == f"Bearer {KEY_A}"
+    assert headers["x-api-key"] == KEY_A and headers["anthropic-version"] == "2023-06-01"
+    # preset == anthropic 时即使主机名不是 anthropic.com 也带同样两个头
+    r = await _upstream(mapp, server, base_url="https://proxy.example.com/v1", key=KEY_A, preset="anthropic")
+    assert r["ok"] is True
+    _, headers, _ = http.calls[-1]
+    assert headers["x-api-key"] == KEY_A and headers["anthropic-version"] == "2023-06-01"
+
+
+async def test_upstream_models_plain_http_needs_confirm_unless_plain_ok(mapp, server, monkeypatch):
+    class Resp:
+        status_code = 200
+        text = '{"data": [{"id": "m1"}]}'
+
+    class HTTP:
+        def __init__(self):
+            self.calls = 0
+
+        async def get(self, url, headers=None, timeout=None):
+            self.calls += 1
+            return Resp()
+
+    http = HTTP()
+    monkeypatch.setattr(mapp.llm, "http", lambda prov: http)
+    r = await mapp.rpc_call("models.upstream_models", {"base_url": "http://api.example.com/v1", "key": KEY_A})
+    assert r["ok"] is False and r["models"] == [] and http.calls == 0
+    assert r["needs_confirm"] == "plain_http" and r["error_kind"] == "plain_http"
+    assert "http://" in r["error"] and "明文" in r["error"]
+    r = await mapp.rpc_call("models.upstream_models", {"base_url": "http://api.example.com/v1", "key": KEY_A, "plain_ok": True})
+    assert r["ok"] is True and r["models"] == [{"id": "m1"}] and http.calls == 1
+    assert mapp.db.kv_get("models.sources") is None
+
+
+async def test_upstream_models_edit_reuses_stored_key_and_refuses_changed_host(mapp, server):
+    a = (await add(mapp, server, "a", KEY_A))["id"]
+    server.model_modes["a"] = {"json": {"data": [{"id": "m-a"}]}}
+    r = await mapp.rpc_call("models.upstream_models", {"id": a, "base_url": f"{server.url}/a/v1"})
+    assert r["ok"] is True and r["models"] == [{"id": "m-a"}]
+    assert server.model_calls[-1][1].get("Authorization") == f"Bearer {KEY_A}"
+    # 编辑时改了地址、没重填 key：拒绝复用旧地址的 key
+    with pytest.raises(RpcError) as e:
+        await mapp.rpc_call("models.upstream_models", {"id": a, "base_url": f"{server.url}/b/v1"})
+    assert e.value.code == "bad_request" and "重新填 key" in str(e.value)
+    # 重填 key 后可正常获取新地址的模型
+    server.model_modes["b"] = {"json": {"data": [{"id": "m-b"}]}}
+    r = await mapp.rpc_call("models.upstream_models", {"id": a, "base_url": f"{server.url}/b/v1", "key": KEY_B})
+    assert r["ok"] is True and r["models"] == [{"id": "m-b"}]
+    assert server.model_calls[-1][1].get("Authorization") == f"Bearer {KEY_B}"
+
+
+async def test_upstream_models_graceful_errors(mapp, server, monkeypatch):
+    import httpx
+
+    server.model_modes["a"] = {"status": 401, "json": {"error": {"message": f"Incorrect API key provided: {KEY_A}"}}}
+    r = await _upstream(mapp, server)
+    assert r["ok"] is False and r["models"] == [] and r["error_kind"] == "auth"
+    assert "key" in r["error"] and "401" in r["error_detail"] and KEY_A not in json.dumps(r)
+    assert "…1111" in r["error_detail"]  # 回显的 key 只留末四位
+
+    server.model_modes["a"] = {"status": 403, "json": {"error": "forbidden"}}
+    r = await _upstream(mapp, server)
+    assert r["ok"] is False and r["error_kind"] == "forbidden" and r["error"]
+
+    server.model_modes["a"] = {"status": 404, "json": {"error": "Not Found"}}
+    r = await _upstream(mapp, server)
+    assert r["ok"] is False and r["models"] == [] and r["error_kind"] == "address"
+    assert "/models" in r["error"] and "手动" in r["error"] and "404" in r["error_detail"]
+
+    server.model_modes["a"] = {"status": 429, "json": {"error": {"message": "Rate limit reached"}}}
+    r = await _upstream(mapp, server)
+    assert r["ok"] is False and r["error_kind"] == "rate"
+
+    server.model_modes["a"] = {"status": 503, "json": {"error": "engine restarting"}}
+    r = await _upstream(mapp, server)
+    assert r["ok"] is False and r["error_kind"] == "upstream"
+
+    server.model_modes["a"] = {"json": {"data": []}}
+    r = await _upstream(mapp, server)
+    assert r["ok"] is False and r["models"] == [] and "手动" in r["error"] and "模型" in r["error"]
+
+    server.model_modes["a"] = {"raw": "<html>not json</html>", "content_type": "text/html"}
+    r = await _upstream(mapp, server)
+    assert r["ok"] is False and r["error_kind"] == "upstream" and "JSON" in r["error"]
+    assert "JSONDecodeError" in r["error_detail"]
+
+    server.model_modes["a"] = {"json": {"unexpected": []}}
+    r = await _upstream(mapp, server)
+    assert r["ok"] is False and r["models"] == [] and "模型列表" in r["error"]
+
+    # 超时：不抛未捕获异常
+    class TimeoutHTTP:
+        async def get(self, *a, **k):
+            raise httpx.ReadTimeout("timed out")
+
+    monkeypatch.setattr(mapp.llm, "http", lambda prov: TimeoutHTTP())
+    r = await _upstream(mapp, server)
+    assert r["ok"] is False and r["models"] == [] and r["error_kind"] == "timeout"
+    assert "很久没有回应" in r["error"]
+
+
+async def test_upstream_models_connect_error_and_readonly(mapp, server):
+    r = await mapp.rpc_call("models.upstream_models", {"base_url": "http://127.0.0.1:9/v1", "key": KEY_A})
+    assert r["ok"] is False and r["models"] == [] and r["error_kind"] == "connect"
+    assert r["error"].startswith("连不上模型来源") and "Connect" not in r["error"]
+
+    a = (await add(mapp, server, "a", KEY_A))["id"]
+    server.model_modes["a"] = {"json": {"data": [{"id": "m-a"}]}}
+    kv0 = mapp.db.kv_get("models.sources")
+    files0 = sorted(p.name for p in mapp.model_sources.dir.iterdir())
+    providers0 = [(p.name, p.base_url) for p in mapp.cfg.providers]
+    sources0 = list(mapp.cfg.sources)
+    r = await mapp.rpc_call("models.upstream_models", {"id": a, "base_url": f"{server.url}/a/v1"})
+    assert r["ok"] is True
+    assert mapp.db.kv_get("models.sources") == kv0
+    assert sorted(p.name for p in mapp.model_sources.dir.iterdir()) == files0
+    assert [(p.name, p.base_url) for p in mapp.cfg.providers] == providers0
+    assert list(mapp.cfg.sources) == sources0
+
+
+async def test_upstream_models_rejects_key_with_whitespace_and_non_owner(mapp, server):
+    from types import SimpleNamespace
+
+    from pam.base.rpc_base import RpcError
+    from pam.entry.rpc import Rpc
+
+    with pytest.raises(RpcError) as e:
+        await _upstream(mapp, server, key="sk bad key")
+    assert e.value.code == "bad_request" and "空白" in str(e.value)
+    c = SimpleNamespace(who={"node_id": "vnc-viewer", "platform": "web"}, platform="web", node_ids=set(), public=False, origin=None)
+    with pytest.raises(RpcError) as e:
+        await Rpc(mapp, background=lambda x: None).call("models.upstream_models", {"base_url": f"{server.url}/a/v1"}, c)
+    assert e.value.code in ("forbidden", "denied")
+    assert server.model_calls == []  # 非 owner 在发请求前就被拒

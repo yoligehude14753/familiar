@@ -793,16 +793,16 @@ final class AppState: ObservableObject {
     }
 
     /// 包内首屏「连接我已有的 Agent Computer」填的入口（桥 firstopen.entry）：存成自选入口并按正常流程连它。
-    /// 只收 http(s)：包内页不能借这条把壳带到别的 scheme 去。返回 nil = 地址不收，字符串 = 收到的入口。
+    /// 只收 http(s)：包内页不能借这条把壳带到别的 scheme 去。解析统一走 FirstOpen.parseEntry（与原生分流页同一口径：
+    /// 去掉 query / fragment，中继链接 <relay>/h/<host_id> 带出 host_id，不拿中继地址去探 HTTP health）。
+    /// 返回 nil = 地址不收，字符串 = 收到的入口。
     @MainActor
     func connectEntryFromWeb(_ base: String) -> String? {
         let text = base.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard text.hasPrefix("https://") || text.hasPrefix("http://"), let u = URL(string: text), u.host?.isEmpty == false else { return nil }
-        var path = u.path
-        if !path.hasSuffix("/") { path += "/" }
-        let url = "\(u.scheme ?? "https")://\(u.host ?? "")\(u.port.map { ":\($0)" } ?? "")\(path)"
-        connectEntry(Store.CustomEntry(url: url, host_id: nil, core_pub: nil, saved_at: Date().timeIntervalSince1970 * 1000))
-        return url
+        let lower = text.lowercased()
+        guard lower.hasPrefix("https://") || lower.hasPrefix("http://"), let e = FirstOpen.parseEntry(text) else { return nil }
+        connectEntry(Store.CustomEntry(url: e.url, host_id: e.hostId, core_pub: e.corePub, saved_at: Date().timeIntervalSince1970 * 1000))
+        return e.url.hasSuffix("/") ? e.url : e.url + "/"
     }
 
     private func startConnection() {

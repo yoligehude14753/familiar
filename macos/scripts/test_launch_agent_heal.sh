@@ -186,11 +186,80 @@ do {
     good("B5 健康的 plist：什么都不做")
 }
 
+// B6. W6：plist 缺失（absent）时只有「调用方明确允许 + bound_local=true + 数据目录存在 + 无 RetireMarker + Core 就绪」
+// 才补写一次；首次打开（bound_local=false）/ 已切去远端（有 retired.json）/ 数据目录不在 / Core 没就绪都绝不私自重写。
+do {
+    let dataDir = root.appendingPathComponent("solo-data")
+    try! fm.createDirectory(at: dataDir, withIntermediateDirectories: true)
+    let retiredDir = root.appendingPathComponent("retired-data")
+    try! fm.createDirectory(at: retiredDir, withIntermediateDirectories: true)
+    try! Data(#"{"v":1,"to":"aaaaaaaaaaaaaaaa"}"#.utf8).write(to: retiredDir.appendingPathComponent(RetireMarker.name))
+    let absent = LaunchAgent.verdict(at: root.appendingPathComponent("missing.plist"), label: label)
+    eq(absent, .absent, "缺 plist → absent")
+    eq(RetireMarker.exists(in: dataDir), false, "正常数据目录没有退休标记")
+    eq(RetireMarker.exists(in: retiredDir), true, "有 retired.json → 退休标记存在")
+
+    // 正例：boundLocal=true + 数据目录存在 + 无 RetireMarker + coreReady=true + plist 缺失 → 触发重写 plist 一次
+    var rewrites = 0
+    let did = MissingAgentHeal.repair(
+        allow: true, boundLocal: true,
+        dataExists: fm.fileExists(atPath: dataDir.path), retired: RetireMarker.exists(in: dataDir),
+        coreReady: true, verdict: absent, rewrite: {
+            rewrites += 1
+            return true
+        })
+    eq(did, true, "W6 正例：满足全部条件 → 重写 plist")
+    eq(rewrites, 1, "W6 正例：只调用一次 rewrite")
+
+    // 反例：任意一条不满足都绝不调用 rewrite
+    let cases: [(String, Bool, Bool, Bool, Bool, Bool, LaunchAgent.Verdict)] = [
+        ("调用方没明确允许", false, true, true, false, true, absent),
+        ("boundLocal=false（未绑定本机核）", true, false, true, false, true, absent),
+        ("数据目录不存在", true, true, false, false, true, absent),
+        ("存在 RetireMarker（已切去远端）", true, true, true, true, true, absent),
+        ("Core 未就绪", true, true, true, false, false, absent),
+        ("plist 不是 absent", true, true, true, false, true, LaunchAgent.Verdict.healthy),
+    ]
+    for (what, allow, bound, data, retired, ready, verdict) in cases {
+        var calls = 0
+        let did = MissingAgentHeal.repair(allow: allow, boundLocal: bound, dataExists: data, retired: retired,
+                                          coreReady: ready, verdict: verdict, rewrite: {
+            calls += 1
+            return true
+        })
+        eq(did, false, "W6 反例不重写：\(what)")
+        eq(calls, 0, "W6 反例 0 次 rewrite：\(what)")
+    }
+    // 真实文件系统口径：有 retired.json 的数据目录（已切去远端）被拦住
+    var retiredCalls = 0
+    let retiredBlocked = MissingAgentHeal.repair(
+        allow: true, boundLocal: true,
+        dataExists: fm.fileExists(atPath: retiredDir.path), retired: RetireMarker.exists(in: retiredDir),
+        coreReady: true, verdict: absent, rewrite: {
+            retiredCalls += 1
+            return true
+        })
+    eq(retiredBlocked, false, "真实 RetireMarker 文件：不重写")
+    eq(retiredCalls, 0, "真实 RetireMarker 文件：0 次 rewrite")
+    // 首次打开（boundLocal=false）即使目录在、Core 就绪、plist 缺失，也不替用户写 plist
+    var firstOpenCalls = 0
+    let firstOpen = MissingAgentHeal.repair(
+        allow: true, boundLocal: false,
+        dataExists: fm.fileExists(atPath: dataDir.path), retired: RetireMarker.exists(in: dataDir),
+        coreReady: true, verdict: absent, rewrite: {
+            firstOpenCalls += 1
+            return true
+        })
+    eq(firstOpen, false, "首次打开（boundLocal=false）：不重写")
+    eq(firstOpenCalls, 0, "首次打开：0 次 rewrite")
+    good("B6 W6 缺失 plist：仅明确允许 + 已绑定本机核 + 数据目录在 + 无退休标记 + Core 就绪时重写一次，其余一律不写")
+}
+
 print(fails == 0 ? "OK" : "FAILED \(fails)")
 exit(fails == 0 ? 0 : 1)
 MAIN
 swiftc ${ARGS[@]+"${ARGS[@]}"} -O -o "$OUT/swift/run" \
-  $(python3 -I scripts/lib/swift_deps.py --stub "$OUT/swift/main.swift" Sources/PamMac/LaunchAgent.swift) "$OUT/swift/main.swift"
+  $(python3 -I scripts/lib/swift_deps.py --stub "$OUT/swift/main.swift" Sources/PamMac/LaunchAgent.swift Sources/PamMac/LocalBinding.swift) "$OUT/swift/main.swift"
 HEAL_T="$OUT/swift-home" "$OUT/swift/run" | sed 's/^/  /' || fail "Swift 判定 / 自愈"
 ok "A/B LaunchAgent.swift 判定与自愈"
 

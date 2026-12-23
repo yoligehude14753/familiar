@@ -105,7 +105,10 @@ def test_reflection_survives_selection_and_scrub(text):
 def test_rendered_activity_headlines():
     playwright = pytest.importorskip("playwright.sync_api")
     with playwright.sync_playwright() as driver:
-        browser = driver.chromium.launch()
+        try:
+            browser = driver.chromium.launch()
+        except Exception as exc:  # noqa: BLE001  # pragma: no cover - 运行环境没有浏览器时跳过
+            pytest.skip(f"Chromium unavailable: {exc}")
         for language, task in TASKS.items():
             for sparse in (False, True):
                 data = challenge(language, task)
@@ -148,8 +151,9 @@ def test_rendered_activity_headlines():
                         if number == 4:
                             assert 'What you were building this year' not in slide.inner_text()
                             assert '今年在折腾什么' not in slide.inner_text()
-                    headline = ''.join(slide.locator('[data-p5-headline] text').all_text_contents())
-                    joined = ''.join(headline.split())
+                    # P5 改为岁末短来信：letter 正文画在 #p5 的 SVG text 节点里，不再有旧金句标题位。
+                    p5_text = ''.join(slide.locator('svg text').all_text_contents())
+                    joined = ''.join(p5_text.split())
                     assert ''.join(task.split()) not in joined
                     if sparse:
                         assert ('1activeday' if language == 'en' else '1天有记录') in joined

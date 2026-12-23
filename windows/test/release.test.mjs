@@ -12,7 +12,7 @@ import { judge } from '../dist/signature.js'
 import { fileURLToPath } from 'node:url'
 import { buildEnv } from '../../scripts/lib/build_env.mjs'
 import { nsisString, parseBootstrap, semver } from '../scripts/build_win.mjs'
-import { shellPlatform } from '../dist/bridge.js'
+import { shellPlatform } from '../dist/capabilities.js'
 
 const SEEDS = ['https://familiar.yoliyoli.uk', 'https://familiar.203-0-113-7.sslip.io:8443']
 
@@ -42,11 +42,11 @@ test('failover: the start entry first, then every factory entry once; dev overri
   assert.deepEqual(fallbackUrls({}), [FIRST_OPEN_URL])
 })
 
-test('update manifest: asked at the entry (relay path kept); only a usable, newer .exe counts', () => {
+test('update manifest: asked at a non-relay entry; relay entries have no manifest path; only a usable, newer .exe counts', () => {
   assert.equal(manifestUrl('https://familiar.yoliyoli.uk', 'zh'), 'https://familiar.yoliyoli.uk/v1/app/manifest?platform=windows&channel=zh')
-  assert.equal(manifestUrl('https://relay.example/h/abc/', 'en'), 'https://relay.example/h/abc/v1/app/manifest?platform=windows&channel=en')
+  assert.equal(manifestUrl('https://relay.example/h/ovfhx4r6tihnqhrg/', 'en'), null, '中继不提供 /v1/app/manifest')
   assert.equal(manifestUrl(FIRST_OPEN_URL, 'zh'), null)
-  assert.equal(packageUrl('https://relay.example/h/abc/', '/v1/app/windows-zh.exe'), 'https://relay.example/h/abc/v1/app/windows-zh.exe')
+  assert.equal(packageUrl('https://core.example/', '/v1/app/windows-zh.exe'), 'https://core.example/v1/app/windows-zh.exe')
   const m = { version: '0.3.9.4+500', build: 500, url: '/v1/app/windows-zh.exe', sha256: 'a'.repeat(64), size: 10 }
   assert.deepEqual(newerManifest(m, 499), { version: '0.3.9.4', build: 500, url: m.url, sha256: m.sha256, size: 10, notes: '' })
   assert.equal(newerManifest(m, 500), null, 'same build')
@@ -144,7 +144,7 @@ test('update sources: the entry first unless it is the local core, then the publ
   const solo = 'http://127.0.0.1:18820'
   assert.deepEqual(updateBases(FIRST_OPEN_URL, solo), DOWNLOAD_SITES)
   assert.deepEqual(updateBases(solo, solo), DOWNLOAD_SITES)
-  assert.deepEqual(updateBases('https://relay.example/h/abc/', solo), ['https://relay.example/h/abc/', ...DOWNLOAD_SITES])
+  assert.deepEqual(updateBases('https://relay.example/h/ovfhx4r6tihnqhrg/', solo), DOWNLOAD_SITES, '中继入口被过滤，只问公开下载站')
   assert.deepEqual(updateBases('https://familiar.yoliyoli.uk', solo, ['https://familiar.yoliyoli.uk/', 'http://10.0.0.9:8080']), ['https://familiar.yoliyoli.uk/', 'http://10.0.0.9:8080/'])
 })
 
@@ -353,7 +353,8 @@ test('installer grants ALL APPLICATION PACKAGES read+execute on $INSTDIR (BUG-36
   const install = nsh.slice(nsh.indexOf('!macro customInstall\n'), nsh.indexOf('!macro customUnWelcomePage'))
   assert.ok(install.includes('icacls "$INSTDIR" /grant *S-1-15-2-1:(OI)(CI)RX'), 'S-1-15-2-1 = 所有受限应用包；只加读+执行，继承')
   assert.ok(install.indexOf('icacls') < install.indexOf('DisplayVersion'), 'ACL 在落 install-ok 之前补上')
-  assert.ok(!/Rights|:F\b|\(OI\)\(CI\)F/.test(install), '不加写权限')
+  assert.ok(!/icacls "\$INSTDIR"[^\n]*\(OI\)\(CI\)F/.test(install), '$INSTDIR 只加读+执行，不加写权限')
+  assert.ok(!/Rights|:F\b/.test(install.slice(install.indexOf('icacls "$INSTDIR"'), install.indexOf('${If} ${FileExists} "$PROFILE\\${FAMILIAR_DATA_DIR}"'))), '$INSTDIR 的授权参数里没有写权限')
   // 壳里没有把沙箱整体关掉这条捷径（改了就等于把 BUG-36 藏起来，而不是修）
   for (const f of ['main.ts', 'boot.ts', 'bridge.ts', 'local-core.ts']) {
     const src = readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8')

@@ -1,9 +1,11 @@
 // 续传会话上传（POST/PUT /v1/uploads，CONTRACT「分块续传上传」）：所有上传都走它（整传 POST /v1/files 已删）——聊天附件（attach.ts）、头像、云浏览器传文件（pages/Browser.tsx）共用。
 // 断了从 Core 已收到的字节接着传；调用方留着 uploadId（onUploadId 给的），下次带上就从断点续。不依赖界面，web/test/uploadResumable.test.ts 直接测。
 // 用法：const r = await uploadResumable(client, file, { uploadId, onUploadId, onProgress, alive })；r.ok 时 r.att 是附件一项
-import type { CoreClient } from './client'
+import { isRelay, type CoreClient } from './client'
 import { BULK_CONN, BULK_DIRECT, BULK_HEADER, BulkFailover, busyWaitMs } from './bulkRoute'
-import { httpFetch } from './http'
+import { failureCode, httpFetch, interceptFailure } from './http'
+import { isRelayUrl } from './net'
+import { hasTunnel, tunnelFetch } from './tunnel'
 
 export interface UploadedFile { file_id: string; name: string; mime?: string; size: number; [k: string]: unknown }
 
@@ -27,7 +29,14 @@ export async function uploadResumable(c: CoreClient, file: File, o: { uploadId?:
   // 口令和 signal 每次请求现读：传大文件时换了会话 / 续签了新口令照用新的，dispose 时立刻中止（signal 由调用方给，见 attach.ts）
   const req = (p: string, init: RequestInit = {}): Promise<Response> => {
     const r = c.bulkRoute(p, fo.off ? file.size : -1)
-    return httpFetch(r.url, { ...init, signal: o.signal, headers: { authorization: 'Bearer ' + c.session.access_token, ...(init.headers as Record<string, string> | undefined), ...(r.direct ? { [BULK_HEADER]: BULK_DIRECT } : r.conn ? { [BULK_HEADER]: BULK_CONN } : {}) } })
+    const headers = { authorization: 'Bearer ' + c.session.access_token, ...(init.headers as Record<string, string> | undefined), ...(r.direct ? { [BULK_HEADER]: BULK_DIRECT } : r.conn ? { [BULK_HEADER]: BULK_CONN } : {}) }
+    if (!r.direct && !r.conn && (isRelay(r.url) || isRelayUrl(r.url)) && hasTunnel()) {
+      return tunnelFetch(p, { ...init, signal: o.signal, headers }).then((res) => {
+        if (!res.ok && (res.status === 401 || res.status === 403)) void failureCode(res).then((code) => interceptFailure(res.status, code))
+        return res
+      })
+    }
+    return httpFetch(r.url, { ...init, signal: o.signal, headers })
   }
   // 开头的 status / begin 直连就连不上（TLS、跨域被拒、混合内容）：马上换回隧道再来一次
   const open = async (p: string, init: RequestInit = {}) => { try { return await req(p, init) } catch (e) { if (!fo.off) throw e; fo.toTunnel(); return req(p, init) } }

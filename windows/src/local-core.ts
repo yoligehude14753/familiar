@@ -8,10 +8,10 @@
 // 不依赖 Electron，测试里直接调。
 import { spawn, spawnSync, SpawnOptions } from 'node:child_process'
 import { createHash, createPrivateKey, createPublicKey } from 'node:crypto'
-import { appendFileSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { accessSync, appendFileSync, closeSync, constants, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { lstat, readFile, readdir } from 'node:fs/promises'
 import { connect } from 'node:net'
-import { homedir, tmpdir } from 'node:os'
+import { homedir, tmpdir, userInfo } from 'node:os'
 import * as path from 'node:path'
 import { GROUP_ENABLED } from './features'
 import { VARIANT } from './variant'
@@ -171,6 +171,8 @@ export function paths(l: CoreLayout) {
     /** Core 自己写的持有者（core/src/pam/runtime/core_lock.py：pid / role / port） */
     coreJson: j(l.home, 'core.json'),
     build: j(l.home, 'core-build'),
+    /** 上一次 Core 因权限类错误退出的状态（W5：看护 / 壳 / splash 跨进程读它，成功 serving 后清掉） */
+    failure: j(l.home, 'core-failure.json'),
     installLog: j(l.home, 'install-failures.log'),
     installing: j(l.home, 'install-running.json'),
     retired: j(l.home, 'retired.json'),
@@ -973,8 +975,8 @@ export interface LocalProgress {
 export type LocalPhase = 'tool' | 'python' | 'deps' | 'config'
 
 /** 装不上的原因分类（页面据此说人话和下一步，lib/localInstall.ts failLine）：
- *  network 下载没下完；files 文件夹被占用 / 刚被清掉；disk 磁盘满了；port 端口被别的程序占着；other 其余 */
-export type FailKind = 'network' | 'files' | 'disk' | 'port' | 'other'
+ *  network 下载没下完；files 文件夹被占用 / 刚被清掉；disk 磁盘满了；port 端口被别的程序占着；permission 数据目录权限异常；other 其余 */
+export type FailKind = 'network' | 'files' | 'disk' | 'port' | 'permission' | 'other'
 
 export class InstallError extends Error {
   constructor(message: string, readonly kind: FailKind) { super(message) }
@@ -996,6 +998,218 @@ export function classifyFailure(text: string): FailKind {
 
 function failWith(prefix: string, detail: string, raw: string = detail): InstallError {
   return new InstallError(`${prefix}${L('：', ': ')}${detail}`, classifyFailure(raw))
+}
+
+// ---- W5：Windows `.pam-solo` 权限自愈 + Core 权限类错误识别 ----
+//
+// 现场（12-23 sunny）：先前用管理员权限装 / 操作过 Familiar，%USERPROFILE%\.pam-solo 及其 keys\noise.key、secrets、
+// design\policies 的属主成了 BUILTIN\Administrators、缺当前桌面用户的权限；普通账号起 Core 读 keys\noise.key 时抛
+// `PermissionError: [WinError 5] 拒绝访问` 秒退，看护每 10 秒拉起又秒退，18820 一直没人听，界面只剩一句「暂时连不上」。
+// 这里只做两件安全的事：① 认出权限类错误（纯函数，供日志 / 状态 / splash 共用）；② 对已存在的 .pam-solo 补当前用户
+// 完全控制权限（icacls ... /T /C，只改 ACL），绝不删除、不覆盖 noise.key / 数据库里的任何内容。
+
+const CORE_PERMISSION_RE = /PermissionError|\[WinError\s*5\]|\bWinError\s*5\b|Access is denied|拒绝访问|\bEACCES\b|\[Errno\s*13\]|0x80070005|\(os error 5\)/i
+
+export type CorePermissionCode = 'winerror5' | 'permission_error' | 'access_denied' | 'eacces'
+
+export interface CoreExitError {
+  kind: 'permission'
+  code: CorePermissionCode
+  /** 命中的原文片段（排障 / 测试用） */
+  clue: string
+  /** 日志里最能说明问题的那一行（截断） */
+  detail: string
+  /** 可读原因（按调用时语言） */
+  reason: string
+  /** 可执行恢复提示（按调用时语言） */
+  hint: string
+  /** reason + hint 的整句，直接给 splash / 日志 / 详情用 */
+  notice: string
+  /** 同 notice（错误对象习惯字段，便于调用方统一当 Error 文案） */
+  message: string
+}
+
+function permissionCode(s: string): CorePermissionCode {
+  if (/WinError\s*5\b|0x80070005|\bos error 5\b/i.test(s)) return 'winerror5'
+  if (/\bEACCES\b|\[Errno\s*13\]/i.test(s)) return 'eacces'
+  if (/Access is denied/i.test(s)) return 'access_denied'
+  if (/拒绝访问/.test(s)) return 'access_denied'
+  return 'permission_error'
+}
+
+function permissionCodeLabel(code: CorePermissionCode): string {
+  return code === 'winerror5' ? 'WinError 5' : code === 'eacces' ? 'EACCES' : code === 'access_denied' ? 'Access is denied' : 'PermissionError'
+}
+
+function permissionErrTexts(code: CorePermissionCode, locale: string | undefined, dataDir: string): Pick<CoreExitError, 'reason' | 'hint' | 'notice'> {
+  const en = locale === undefined ? LANG === 'en' : /^en/i.test(locale)
+  const label = permissionCodeLabel(code)
+  const reason = en
+    ? `The local data folder has a permission problem and cannot read its keys (${label})`
+    : `本机数据目录权限异常，无法读取密钥（${label}）`
+  const hint = en
+    ? `Fix the permissions of ${dataDir} as a normal user or reinstall Familiar (do not run it as administrator)`
+    : `请以普通用户修复 ${dataDir} 的权限或重新安装 Familiar（不要在管理员身份下运行）`
+  return { reason, hint, notice: en ? `${reason}. ${hint}.` : `${reason}，${hint}。` }
+}
+
+/** 构造一条权限类 Core 错误（日志里没原文、但探测 / icacls 已经确认受阻时也用同一套文案） */
+export function corePermissionError(code: CorePermissionCode = 'winerror5', detail = '', dataDir: string = VARIANT.dataDir,
+                                    locale?: string): CoreExitError {
+  const texts = permissionErrTexts(code, locale, dataDir)
+  const clue = permissionCodeLabel(code)
+  return { kind: 'permission', code, clue, detail: (detail || clue).slice(-300), ...texts, message: texts.notice }
+}
+
+/** 从 Core 的退出日志 / stderr 里认出权限类错误；不是权限问题返回 null。
+ *  认识 Python：`PermissionError: [WinError 5] 拒绝访问`、Node/PowerShell：`EACCES` / `Access is denied`、
+ *  Windows 中文系统：`拒绝访问`、`[Errno 13]`、`0x80070005`。 */
+export function classifyCoreExitError(text: string, dataDir: string = VARIANT.dataDir, locale?: string): CoreExitError | null {
+  const raw = text ?? ''
+  const m = CORE_PERMISSION_RE.exec(raw)
+  if (!m) return null
+  const code = permissionCode(raw)
+  const lines = raw.split(/\r?\n/).map((l) => l.trim()).filter((l) => CORE_PERMISSION_RE.test(l))
+  const detail = (lines[lines.length - 1] || m[0]).slice(-300)
+  const texts = permissionErrTexts(code, locale, dataDir)
+  return { kind: 'permission', code, clue: m[0], detail, ...texts, message: texts.notice }
+}
+
+/** 权限失败的整句提示（给 splash / 日志 / 详情）；不是权限错误返回 null */
+export function coreFailureNotice(text: string, locale?: string, dataDir: string = VARIANT.dataDir): string | null {
+  return classifyCoreExitError(text, dataDir, locale)?.notice ?? null
+}
+
+/** 数据目录里需要轻量探测的位置：数据目录本身、keys、secrets、design\policies */
+export function dataDirPermissionTargets(home: string, platform: NodeJS.Platform = process.platform): string[] {
+  const j = (...parts: string[]) => join(platform, ...parts)
+  return [home, j(home, 'keys'), j(home, 'secrets'), j(home, 'design', 'policies')]
+}
+
+/** 轻量只读探测：只列目录 / 查访问权 / 读取权限（不写、不删、不改），返回受阻的已存在路径（空 = 没问题或目录还不在）。
+ *  注意目录可能因为 ACL 拒绝连 stat / exists 都失败：EACCES/EPERM 也当成「存在但受阻」，不能当成「不存在」跳过自愈。 */
+export function dataDirBlockedPaths(home: string, platform: NodeJS.Platform = process.platform): string[] {
+  if (!home) return []
+  const blocked: string[] = []
+  const p = platform === 'win32' ? path.win32 : path.posix
+  const hasDir = (dir: string): boolean => {
+    try { return statSync(dir).isDirectory() } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code
+      return code === 'EACCES' || code === 'EPERM'
+    }
+  }
+  for (const dir of dataDirPermissionTargets(home, platform)) {
+    if (dir === home) {
+      // 数据目录还不存在 = 还没装 / 首次准备，不修
+      let exists = false
+      try { exists = statSync(home).isDirectory() } catch (e) {
+        const code = (e as NodeJS.ErrnoException).code
+        if (code === 'EACCES' || code === 'EPERM') exists = true
+      }
+      if (!exists) return []
+    } else if (!hasDir(dir)) continue
+    try {
+      accessSync(dir, constants.R_OK | constants.W_OK | constants.X_OK)
+      readdirSync(dir)
+    } catch {
+      blocked.push(dir)
+      continue
+    }
+    if (dir === p.join(home, 'keys')) {
+      const key = p.join(dir, 'noise.key')
+      let keyExists = false
+      try { keyExists = statSync(key).isFile() } catch (e) {
+        const code = (e as NodeJS.ErrnoException).code
+        if (code === 'EACCES' || code === 'EPERM') keyExists = true
+      }
+      if (keyExists) {
+        try { accessSync(key, constants.R_OK) } catch { blocked.push(key) }
+      }
+    }
+  }
+  return blocked
+}
+
+/** 取当前 Windows 用户名（icacls 授权用）：优先 USERNAME（与安装器 %USERNAME% 一致），没有就退回本进程用户 */
+export function currentWindowsUser(env: Record<string, string | undefined> = process.env): string {
+  const fromEnv = (env.USERNAME ?? env.USER ?? '').trim()
+  if (fromEnv) return fromEnv
+  try { return (userInfo().username ?? '').trim() } catch { return '' }
+}
+
+/** 自愈命令：对数据目录递归补当前用户完全控制（只改 ACL；不删除、不覆盖、不移动任何密钥 / 数据库文件） */
+export function dataDirAclCommand(dataDir: string, user: string, platform: NodeJS.Platform = process.platform,
+                                  env: Record<string, string | undefined> = process.env): Command {
+  const clean: Record<string, string> = {}
+  for (const [k, v] of Object.entries(env)) if (v !== undefined) clean[k] = v
+  return {
+    cmd: platform === 'win32' ? 'icacls.exe' : 'icacls',
+    args: [dataDir, '/grant', `${user}:(OI)(CI)F`, '/T', '/C'],
+    env: clean,
+  }
+}
+
+export interface DataDirHealResult {
+  /** 真的跑了 icacls 吗 */
+  attempted: boolean
+  ok: boolean
+  /** 同 ok（直观字段） */
+  healed: boolean
+  reason: 'not-win32' | 'missing' | 'accessible' | 'healed' | 'icacls-failed' | 'already-attempted' | 'no-user'
+  status?: number | null
+  target?: string
+  blocked?: string[]
+  output?: string
+}
+
+export interface HealDataDirOptions {
+  platform?: NodeJS.Platform
+  user?: string
+  env?: Record<string, string | undefined>
+  /** true = 已经自动尝试过一次修复，不再重复（防死循环保护由调用方持有，这里也兜底） */
+  attempted?: boolean
+  /** 已经看到 PermissionError 时强制修（跳过探测）；默认只在探测确认受阻时修 */
+  force?: boolean
+  /** 可替的只读探测（默认 dataDirBlockedPaths） */
+  blocked?: (home: string) => string[]
+  /** 可替的 icacls 执行器（必须返回 RunResult；LocalCore 用 this.exec，测试用假 runner） */
+  run: (c: Command) => Promise<RunResult>
+  log?: (m: string) => void
+}
+
+/** 数据目录权限自愈（Windows）：目录存在且当前用户访问受阻（或 force=true + 已看到权限错）时，
+ *  跑 `icacls <dataDir> /grant "<user>:(OI)(CI)F" /T /C`，并带「最多一次」保护。
+ *  只动 ACL：任何情况下都不删除 / 覆盖 keys\noise.key、secrets、design\policies 或数据库。 */
+export async function healDataDirPermissions(home: string, opts: HealDataDirOptions): Promise<DataDirHealResult> {
+  const platform = opts.platform ?? process.platform
+  if (platform !== 'win32') return { attempted: false, ok: false, healed: false, reason: 'not-win32' }
+  if (!home) return { attempted: false, ok: false, healed: false, reason: 'missing' }
+  if (opts.attempted) return { attempted: false, ok: false, healed: false, reason: 'already-attempted' }
+  // 目录必须在：不存在就直接跳过（绝不创建、更不删任何东西）
+  let exists = false
+  try { exists = statSync(home).isDirectory() } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code
+    exists = code === 'EACCES' || code === 'EPERM'
+  }
+  if (!exists) return { attempted: false, ok: false, healed: false, reason: 'missing' }
+  const blocked = opts.force
+    ? [home]
+    : (opts.blocked ?? ((h) => dataDirBlockedPaths(h, platform)))(home)
+  if (!opts.force && blocked.length === 0) return { attempted: false, ok: false, healed: false, reason: 'accessible' }
+  const user = (opts.user ?? currentWindowsUser(opts.env)).trim()
+  if (!user) return { attempted: false, ok: false, healed: false, reason: 'no-user', blocked }
+  const cmd = dataDirAclCommand(home, user, platform, opts.env ?? process.env)
+  opts.log?.(`本机数据目录权限受阻（${blocked.join('、') || 'Core 报权限错误'}）：补当前用户 ${user} 的完全控制权限（只改 ACL，不动密钥和数据库）`)
+  let r: RunResult
+  try {
+    r = await opts.run(cmd)
+  } catch (e) {
+    r = { status: -1, stderr: e instanceof Error ? e.message : String(e) }
+  }
+  const ok = r.status === 0
+  const output = `${r.stderr || ''}${r.stderr && r.stdout ? '\n' : ''}${r.stdout || ''}`.trim().slice(-300)
+  opts.log?.(`icacls ${home} /grant "${user}:(OI)(CI)F" /T /C → 退出码 ${r.status ?? '无'}${ok ? '' : (output ? `：${output}` : '')}`)
+  return { attempted: true, ok, healed: ok, reason: ok ? 'healed' : 'icacls-failed', status: r.status, target: home, blocked, ...(output ? { output } : {}) }
 }
 
 /** 日志文件最后 maxBytes 字节（默认 2 KB）：Core 起不来 / 没就绪的原因都写在 pam-core.log 里，页面「查看详情」直接给人看（BUG-27）。
@@ -1189,11 +1403,25 @@ export class LocalCore {
   private phase: LocalPhase | undefined
   /** 最近一次 start() 真的起了个进程：pid 文件里的进程没了 = Core 启动中崩了，不用等满超时（BUG-27） */
   private spawned: number | undefined
+  /** W5：数据目录权限自愈预算（每个实例最多自动修一次；成功 serving 后清零，永久失败时不再反复拉起） */
+  private healTried = false
+  /** W5：本进程最近一次认出的权限类错误（及时给状态 / 提示，不等下次读盘） */
+  private permissionFailure: CoreExitError | null = null
+  /** W5：最近一次 start() 时两份日志的大小；只认这一次起的 Core 新写出来的退出错误，不把旧日志当现错 */
+  private logMark: { log: number; coreLog: number } | null = null
 
   constructor(readonly layout: CoreLayout, private readonly runner: Runner = realRunner,
               private readonly baseEnv: Record<string, string | undefined> = process.env,
               /** 放行入站的实现（默认 allowFirewallRule：只在 Windows 上真跑）。测试换成假的，看 start() 补完配置之后有没有调它 */
-              private readonly firewall: typeof allowFirewallRule = allowFirewallRule) {}
+              private readonly firewall: typeof allowFirewallRule = allowFirewallRule,
+              /** W5：权限自愈的可替实现（默认按 layout.platform 走 win32 + 真 icacls；测试替身可只换探测 / 执行器） */
+              private readonly perm: {
+                platform?: NodeJS.Platform
+                blocked?: (home: string) => string[]
+                run?: (c: Command) => Promise<RunResult>
+              } = {}) {}
+
+  private get permissionPlatform(): NodeJS.Platform { return this.perm.platform ?? this.layout.platform }
 
   private get p() { return paths(this.layout) }
   private env() { return coreEnv(this.layout, this.baseEnv) }
@@ -1559,7 +1787,148 @@ export class LocalCore {
    *  老 Core 不报 host_id / 我们自己的数据目录还没有 keys（判不出）：当成是自己的，行为同以前 */
   async serving(): Promise<boolean> {
     const body = await this.runner.health(this.url, this.localHeaders())
-    return healthServing(body) && !(await this.foreignCore(body))
+    const ok = healthServing(body) && !(await this.foreignCore(body))
+    if (ok) {
+      // 这一轮权限已经恢复（Core 正常答话）：下次再遇到权限问题时允许再自愈一次，并清掉旧的失败状态
+      this.healTried = false
+      if (this.permissionFailure || existsSync(this.p.failure)) this.clearPermissionFailure()
+    }
+    return ok
+  }
+
+  /** W5：从日志尾巴 / 落盘状态取出当前权限失败（看护和壳是两个进程，落盘文件让壳也能看到看护认出的错）。
+   *  只返回当前仍有效的：成功 serving 时已清掉；落盘文件超过 maxAgeMs 当旧记录。 */
+  currentPermissionFailure(locale?: string, maxAgeMs = 10 * 60_000): CoreExitError | null {
+    if (this.permissionFailure) {
+      if (locale === undefined) return this.permissionFailure
+      return corePermissionError(this.permissionFailure.code, this.permissionFailure.detail, VARIANT.dataDir, locale)
+    }
+    try {
+      const raw = JSON.parse(readFileSync(this.p.failure, 'utf8')) as { kind?: unknown; code?: unknown; detail?: unknown; at?: unknown; dataDir?: unknown }
+      if (raw.kind !== 'permission') return null
+      if (typeof raw.at === 'number' && Number.isFinite(raw.at) && Date.now() - raw.at > maxAgeMs) return null
+      const code = (['winerror5', 'permission_error', 'access_denied', 'eacces'].includes(String(raw.code)) ? raw.code : 'winerror5') as CorePermissionCode
+      return corePermissionError(code, typeof raw.detail === 'string' ? raw.detail : '', typeof raw.dataDir === 'string' ? raw.dataDir : VARIANT.dataDir, locale)
+    } catch { return null }
+  }
+
+  /** W5：给桌面壳 splash / 日志 / 详情用的权限失败提示（中英文跟着 locale）。不是权限问题返回 null。
+   *  includeLog=false 时只看内存 / 落盘状态（waitServing 用它早退，避免把旧日志里的历史错误当现错）。 */
+  failureNotice(locale?: string, opts: { includeLog?: boolean; maxAgeMs?: number } = {}): string | null {
+    const cur = this.currentPermissionFailure(locale, opts.maxAgeMs)
+    if (cur) return cur.notice
+    if (opts.includeLog === false) return null
+    // 没有落盘记录（例如老版本看护 / 刚起就崩、还没来得及写状态）：再看一眼本次启动后的日志尾巴
+    const recent = this.logMark ? this.recentCoreText() : this.coreTailText()
+    const err = classifyCoreExitError(recent, VARIANT.dataDir, locale)
+    return err ? err.notice : null
+  }
+
+  private logSizes(): { log: number; coreLog: number } {
+    const size = (f: string) => { try { return statSync(f).size } catch { return 0 } }
+    return { log: size(this.p.log), coreLog: size(this.p.coreLog) }
+  }
+
+  /** 本次 start() 之后新写进两份 Core 日志的内容（只取尾部 64 KB 足够认错误；轮转/截短时退回整份尾巴） */
+  private recentCoreText(maxBytes = 16_384): string {
+    if (!this.logMark) return ''
+    const parts: string[] = []
+    for (const [f, mark] of [[this.p.log, this.logMark.log], [this.p.coreLog, this.logMark.coreLog]] as const) {
+      try {
+        const st = statSync(f)
+        if (!st.isFile() || st.size === 0) continue
+        const from = st.size < mark ? 0 : mark
+        const len = Math.min(st.size - from, maxBytes)
+        if (len <= 0) continue
+        const buf = Buffer.allocUnsafe(len)
+        const fd = openSync(f, 'r')
+        try { readSync(fd, buf, 0, len, st.size - len) } finally { closeSync(fd) }
+        parts.push(decodeOutput(buf))
+      } catch { /* 读不到这一份（被占 / 权限）：另一份可能还有 */ }
+    }
+    return parts.join('\n')
+  }
+
+  /** 两份 Core 日志（pam-core.log 的 stderr 重定向 + logs/core.log 轮转日志）拼起来的尾巴 */
+  private coreTailText(maxBytes = 2048): string {
+    const both = stageText([this.p.log, this.p.coreLog], maxBytes)
+    return both || logTail(this.p.log, maxBytes)
+  }
+
+  /** W5：把认出的权限错误落盘（%USERPROFILE%\.pam-solo\core-failure.json，只放分类/一行原文，不放密钥） */
+  private recordPermissionFailure(err: CoreExitError): void {
+    this.permissionFailure = err
+    try {
+      mkdirSync(this.layout.home, { recursive: true })
+      writeFileSync(this.p.failure, JSON.stringify({
+        v: 1, kind: err.kind, code: err.code, detail: err.detail, dataDir: VARIANT.dataDir, at: Date.now(),
+      }), { mode: 0o600 })
+    } catch { /* 数据目录本身不可写时写不下去：内存和日志里仍有可读提示 */ }
+  }
+
+  private clearPermissionFailure(): void {
+    this.permissionFailure = null
+    try { rmSync(this.p.failure, { force: true }) } catch { /* 清不掉只是留下旧状态，下次成功 serving 再清 */ }
+  }
+
+  /** W5：执行一次数据目录权限自愈（带「每个实例最多一次」预算）；force=true 用于已从日志认出权限错误 */
+  private async healPermissions(force: boolean, reasonText = ''): Promise<DataDirHealResult> {
+    const platform = this.permissionPlatform
+    if (platform !== 'win32') return { attempted: false, ok: false, healed: false, reason: 'not-win32' }
+    if (this.healTried) return { attempted: false, ok: false, healed: false, reason: 'already-attempted' }
+    const res = await healDataDirPermissions(this.layout.home, {
+      platform,
+      env: this.baseEnv,
+      attempted: this.healTried,
+      force,
+      ...(this.perm.blocked ? { blocked: this.perm.blocked } : {}),
+      run: this.perm.run ?? ((c) => this.exec(c)),
+      log: (m) => console.warn(m),
+    })
+    if (res.attempted) {
+      this.healTried = true
+      if (res.ok) {
+        console.warn(`本机数据目录权限已补好（${this.layout.home}）：继续启动 Core，密钥和数据库未改动`)
+        if (this.permissionFailure || existsSync(this.p.failure)) this.clearPermissionFailure()
+        // 修好之后旧日志里的那条权限错不再代表下一次启动：把日志基线推到当前末尾（随后真正起进程前还会再记一次）
+        this.logMark = this.logSizes()
+      } else if (reasonText) {
+        console.warn(`本机数据目录权限自愈没成功：${reasonText}`)
+      }
+    }
+    return res
+  }
+
+  /** W5：启动本机 Core 前的权限关口：
+   *  1) 上一拍 Core 退出日志里明确是权限错误（只认这一次 start() 之后新写的）→ 自动修一次再重启；
+   *     这一轮已经修过一次还报同样的错就不再拉进程（防每 10 秒拉起又秒退的死循环），把原因透给界面；
+   *  2) 没有错误日志但轻量探测发现 .pam-solo / keys / secrets / design\policies 读不了 → 同样自愈一次。 */
+  private async preparePermissionsBeforeStart(): Promise<void> {
+    if (this.permissionPlatform !== 'win32') return
+    const recent = this.logMark ? classifyCoreExitError(this.recentCoreText(), VARIANT.dataDir) : null
+    if (recent) {
+      this.recordPermissionFailure(recent)
+      console.warn(`本机 Core 因权限问题退出（${recent.detail}）：${recent.notice}`)
+      if (!this.healTried) {
+        await this.healPermissions(true, recent.notice)
+        return
+      }
+      throw new InstallError(recent.notice, 'permission')
+    }
+    const blocked = (this.perm.blocked ?? ((h) => dataDirBlockedPaths(h, this.permissionPlatform)))(this.layout.home)
+    if (!blocked.length) return
+    if (!this.healTried) {
+      const res = await this.healPermissions(false)
+      if (!res.ok && res.reason === 'icacls-failed') {
+        const err = corePermissionError('access_denied', blocked.join('；'))
+        this.recordPermissionFailure(err)
+        throw new InstallError(err.notice, 'permission')
+      }
+      return
+    }
+    const err = corePermissionError('access_denied', blocked.join('；'))
+    this.recordPermissionFailure(err)
+    throw new InstallError(err.notice, 'permission')
   }
 
   /** 壳向本机 Core 发请求要带的头（B1）：值取自 <数据目录>/core.json 的 token（core_lock.py 的 serve_ready 写的）。
@@ -1637,6 +2006,9 @@ export class LocalCore {
     let preparedSkip = false
     this.runtimeReady()
     const running = await this.serving() || this.starting
+    if (running) this.logMark = this.logSizes()
+    // W5：起 Core 前先看数据目录权限（只在 Windows；已吞掉/受阻时最多自愈一次，绝不删密钥和数据库）
+    if (!running) await this.preparePermissionsBeforeStart()
     const py = running ? undefined : await this.envPython()
     const webOk = this.configWebDirOk
     if (!webOk || this.stale || !this.configLanAuto) {
@@ -1675,6 +2047,7 @@ export class LocalCore {
         await this.allowFirewall(py)
       }
     }
+    this.logMark = this.logSizes()
     const pid = await this.runner.start(serveCommand(this.layout, py, this.env()), this.p.log)
     if (pid) {
       this.spawned = pid
@@ -1719,6 +2092,8 @@ export class LocalCore {
       if (await this.serving()) return true
       // Core 启动中就崩了（pid 文件里的进程没了）：不用再空等到超时（BUG-27）
       if (this.crashed) return false
+      // W5：看护已经在另一进程里确认本机 Core 因权限起不来（状态落盘）：别让壳再空等 30 秒，直接去报真实原因
+      if (this.currentPermissionFailure()) return false
       if (Date.now() >= end) return false
       await new Promise((r) => setTimeout(r, stepMs))
     }
@@ -1793,7 +2168,7 @@ export class LocalCore {
   /** 就绪没等到：说清是哪一种（端口被占 / 启动即崩 / 一直没起来），并带上 pam-core.log 尾 2 KB 给用户看（BUG-27：
    *  以前只有一句「120 秒内没有就绪，日志：<路径>」，原因还得用户自己去翻文件） */
   private async waitFailed(timeoutMs: number, stalled = false): Promise<InstallError> {
-    const tail = logTail(this.p.log)
+    const tail = this.coreTailText()
     const more = tail ? L(`\n日志最后几行：\n${tail}`, `\nLast lines of the log:\n${tail}`) : L(`\n日志：${this.p.log}`, `\nLog: ${this.p.log}`)
     if (await this.portTaken()) {
       const other = await this.foreignCore()
@@ -1803,6 +2178,13 @@ export class LocalCore {
         : L(`端口 ${this.port} 被别的程序占着（它在答话，但不是这台电脑上的 Familiar）：先关掉它再点一次`,
           `Port ${this.port} is taken by another program (it answers, but it is not Familiar on this computer): close it and try again`)
       return new InstallError(head + more, 'port')
+    }
+    // W5：Core 的退出日志 / stderr 写明是权限类错误（PermissionError / WinError 5 / 拒绝访问 / Access is denied / EACCES）：
+    // 给可读原因 + 可执行恢复提示，不落进笼统的「启动后立刻退出」
+    const permission = classifyCoreExitError(tail, VARIANT.dataDir) ?? classifyCoreExitError(this.recentCoreText(), VARIANT.dataDir)
+    if (permission) {
+      this.recordPermissionFailure(permission)
+      return new InstallError(permission.notice + more, 'permission')
     }
     if (this.crashed) {
       return new InstallError(L(`这台电脑上的 Familiar 启动后立刻退出了（日志：${this.p.log}）`,
@@ -1862,10 +2244,24 @@ export class LocalCore {
       // P2：等就绪改成状态收敛——活着且有推进就一直等（每次推进都回显真实子阶段），崩了立刻早退，心跳停了才算失败。
       // timeoutMs 从「一刀切的死线」变成「第一段心跳预算」：慢机器上正在建库不再被 120s 判死。
       let stalled = false
-      const ok = await this.waitServingConverge({
+      let ok = await this.waitServingConverge({
         timeoutMs,
         onTick: (note) => onStep({ step: 'wait', state: 'running', note }),
       })
+      if (!ok) {
+        // W5：本次启动因为权限问题秒退（日志里认出 PermissionError / WinError 5 ...）：趁唯一一次自愈预算还在，
+        // 再走一遍 start()（preparePermissionsBeforeStart 会补权限并重新拉起），然后重新等就绪。
+        const permission = this.logMark ? classifyCoreExitError(this.recentCoreText(), VARIANT.dataDir) : null
+        if (permission && !this.healTried) {
+          this.recordPermissionFailure(permission)
+          console.warn(`本机 Core 因权限问题退出（${permission.detail}）：自动修复数据目录权限后重试一次`)
+          await this.start()
+          ok = await this.waitServingConverge({
+            timeoutMs,
+            onTick: (note) => onStep({ step: 'wait', state: 'running', note }),
+          })
+        }
+      }
       if (!ok) {
         stalled = !this.crashed && !(await this.portTaken())
         throw await this.waitFailed(timeoutMs, stalled)

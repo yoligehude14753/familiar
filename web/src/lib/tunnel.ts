@@ -26,6 +26,10 @@ export interface StreamSink {
   data(b: Uint8Array): void
   end(): void
   error(code: string): void
+  /** true = 401/403 由调用方拿到响应体后用 failureCode + interceptFailure 分流（tunnelFetch）；SW / WS 仍在这里按状态兜底 */
+  skipIntercept?: boolean
+  /** 调用方已取消（tunnelFetch 的 abort）：上传发块期间据此提前停手，别再往连接里灌字节 */
+  cancelled?: () => boolean
 }
 
 function frame(sid: number, kind: number, payload?: Uint8Array) {
@@ -53,7 +57,7 @@ export class Tunnel {
       const h = JSON.parse(dec.decode(p)), hs: [string, string][] = h.headers ?? []
       // 隧道里跑的也是 HTTP：Service Worker 拦下的附件 / 产物请求回 401 / 403 时走同一套分流
       // （规范 §2.2 契约 A）。这里拿不到回应体，只能按状态码判：401 清态回配对页，403 只提示。
-      if (h.status === 401 || h.status === 403) interceptFailure(h.status, undefined)
+      if ((h.status === 401 || h.status === 403) && !s.skipIntercept) interceptFailure(h.status, undefined)
       if (typeof h.length === 'number') hs.push(['content-length', String(h.length)])
       s.head(h.status, hs)
     }
@@ -70,19 +74,25 @@ export class Tunnel {
   /** 开一条流；body 按块发，发送缓冲满了就等。返回取消函数 */
   async open(method: string, path: string, headers: [string, string][], body: Uint8Array | null, sink: StreamSink): Promise<() => void> {
     const sid = this.next; this.next += 2
+    const cancel = () => { if (this.sinks.delete(sid)) { try { this.sock.sendStream(frame(sid, RESET)) } catch { /* 已断 */ } } }
     this.sinks.set(sid, sink)
     this.sock.sendStream(frame(sid, REQ, enc.encode(JSON.stringify({ method, path, headers, body: body != null, flow: true }))))
+    const aborted = () => !!sink.cancelled?.()
     if (body) {
       const step = Math.min(UPLOAD_FRAME, STREAM_MAX) - 5
       for (let i = 0; i < body.length; i += step) {
         // 发送缓冲排到 BACKLOG_MAX 就等：让 ping / 聊天消息不被整段上传压在后面
-        while (this.sock.bufferedAmount > BACKLOG_MAX) await new Promise((r) => setTimeout(r, 2))
-        if (!this.sinks.has(sid)) return () => {} // 对端已 RESET
+        while (this.sock.bufferedAmount > BACKLOG_MAX) {
+          if (aborted()) { cancel(); return cancel }
+          await new Promise((r) => setTimeout(r, 2))
+        }
+        if (!this.sinks.has(sid) || aborted()) { cancel(); return cancel } // 对端已 RESET / 调用方取消
         this.sock.sendStream(frame(sid, BODY, body.subarray(i, i + step)))
       }
+      if (aborted()) { cancel(); return cancel }
       this.sock.sendStream(frame(sid, END))
     }
-    return () => { if (this.sinks.delete(sid)) { try { this.sock.sendStream(frame(sid, RESET)) } catch { /* 已断 */ } } }
+    return cancel
   }
 
   /** WebSocket 流：status 101 后 open；之后收发整条消息；对面关了 / 被拒 / 连接断了都只回调一次 close（401 → 4401，其余没打开的 → 1006） */
@@ -163,6 +173,107 @@ export function bridgeWsPort(port: MessagePort, path: string, protocols: string[
 }
 /** CoreClient 在 Noise 连上 / 断开时调 */
 export function setTunnel(t: Tunnel | null) { current?.fail(); current = t; announce() }
+
+const DROP_HEADERS = /^(host|connection|content-length)$/i
+
+function tunnelHeaders(h: HeadersInit | undefined): [string, string][] {
+  const out: [string, string][] = []
+  if (!h) return out
+  const add = (k: string, v: string) => { if (!DROP_HEADERS.test(k)) out.push([k, v]) }
+  if (typeof Headers !== 'undefined' && h instanceof Headers) h.forEach((v, k) => add(k, v))
+  else if (Array.isArray(h)) for (const [k, v] of h) add(String(k), String(v))
+  else for (const [k, v] of Object.entries(h as Record<string, string>)) if (v != null) add(k, String(v))
+  return out
+}
+
+async function tunnelBody(body: BodyInit | null | undefined): Promise<Uint8Array | null> {
+  if (body == null) return null
+  if (body instanceof Uint8Array) return body
+  if (body instanceof ArrayBuffer) return new Uint8Array(body)
+  if (ArrayBuffer.isView(body)) return new Uint8Array(body.buffer, body.byteOffset, body.byteLength)
+  if (typeof body === 'string') return enc.encode(body)
+  if (typeof Blob !== 'undefined' && body instanceof Blob) return new Uint8Array(await body.arrayBuffer())
+  return new Uint8Array(await new Response(body as BodyInit).arrayBuffer())
+}
+
+function abortError(): Error {
+  return typeof DOMException !== 'undefined' ? new DOMException('The operation was aborted.', 'AbortError') : Object.assign(new Error('The operation was aborted.'), { name: 'AbortError' })
+}
+
+/**
+ * 不经网络、直接在当前 Noise 隧道上发一次 HTTP（桌面壳包内 app:// 页面没有 Service Worker，中继又不转普通 HTTP）。
+ * 语义与 public/sw.js 的 ask() 一致：头到就 resolve 一个标准 Response，响应体按 DATA 块进 ReadableStream；
+ * 101/204/205/304 或 HEAD 不建流；signal abort 时调 Tunnel.open 返回的取消函数并让响应 / 流报 AbortError。
+ */
+export async function tunnelFetch(path: string, init?: RequestInit): Promise<Response> {
+  const t = current
+  if (!t) throw new Error('no tunnel')
+  const method = (init?.method || 'GET').toUpperCase()
+  const headers = tunnelHeaders(init?.headers)
+  const signal = init?.signal ?? undefined
+  if (signal?.aborted) throw abortError()
+  const body = await tunnelBody(init?.body)
+  if (signal?.aborted) throw abortError()
+
+  return new Promise<Response>((resolve, reject) => {
+    let ctrl: ReadableStreamDefaultController<Uint8Array> | null = null
+    let cancel: (() => void) | null = null
+    let cancelCalled = false
+    let cancelled = false
+    let finished = false
+    let settled = false
+    const stop = () => {
+      cancelled = true
+      if (cancelCalled) return
+      cancelCalled = true
+      try { cancel?.() } catch { /* 已断 */ }
+    }
+    const cleanup = () => { if (signal) signal.removeEventListener('abort', onAbort) }
+    const fail = (err: Error) => {
+      if (finished) return
+      finished = true; cleanup()
+      if (ctrl) { try { ctrl.error(err) } catch { /* 已关 */ } }
+      else if (!settled) { settled = true; reject(err) }
+    }
+    const onAbort = () => {
+      if (finished) return
+      const err = abortError()
+      stop()
+      if (ctrl) { finished = true; cleanup(); try { ctrl.error(err) } catch { /* 已关 */ } }
+      else if (!settled) { finished = true; settled = true; cleanup(); reject(err) }
+    }
+    if (signal) signal.addEventListener('abort', onAbort, { once: true })
+
+    void t.open(method, path, headers, body, {
+      skipIntercept: true,
+      cancelled: () => cancelled,
+      head: (status, hs) => {
+        if (finished || settled) return
+        if (signal?.aborted) { onAbort(); return }
+        const nobody = [101, 204, 205, 304].includes(status) || method === 'HEAD'
+        const stream = nobody ? null : new ReadableStream<Uint8Array>({
+          start: (c) => { ctrl = c },
+          cancel: () => { if (finished) return; finished = true; cleanup(); stop() },
+        })
+        try {
+          const r = new Response(stream, { status, headers: hs })
+          settled = true
+          if (nobody) { finished = true; cleanup() }
+          resolve(r)
+        } catch (e) {
+          stop()
+          if (!settled) { settled = true; cleanup(); reject(e instanceof Error ? e : new Error(String(e))) }
+        }
+      },
+      data: (b) => { if (!finished && !cancelled) { try { ctrl?.enqueue(b) } catch { /* 流已关 */ } } },
+      end: () => { if (finished) return; finished = true; cleanup(); try { ctrl?.close() } catch { /* 已关 */ } },
+      error: (code) => fail(new TypeError('tunnel ' + code)),
+    }).then((c) => {
+      cancel = c
+      if (cancelled) c()
+    }, (e) => fail(e instanceof Error ? e : new Error(String(e))))
+  })
+}
 
 function announce() {
   navigator.serviceWorker?.controller?.postMessage({ type: 'pam-tunnel-ready', ready: !!current })

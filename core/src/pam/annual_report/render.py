@@ -331,6 +331,12 @@ def _angles_block(value: Any) -> dict[str, Any]:
     source = str(data.get("golden_quote_source") or "").strip()
     data["golden_quote"] = quote
     data["golden_quote_source"] = (source if source in QUOTE_SOURCES else "user") if quote else ""
+    # 岁末短来信：原样保留正文（含 2–3 小段的 \n\n），不做破坏性裁剪 / 换行折叠。
+    letter = data.get("letter")
+    if isinstance(letter, str) and letter.strip():
+        data["letter"] = letter
+    elif "letter" in data:
+        data.pop("letter", None)
     return data
 
 

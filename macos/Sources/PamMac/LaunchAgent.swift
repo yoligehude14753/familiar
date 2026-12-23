@@ -187,3 +187,25 @@ enum LaunchAgentRepair {
         }
     }
 }
+
+/// W6：plist 缺失（verdict == .absent）时的补写判定——丢的是「曾经绑定本机核」的登录项，不是首次安装。
+/// 只有调用方明确允许、且同时满足「bound_local=true（绑的就是本机核）+ 数据目录还在 + 没有退休标记 +
+/// 包内 Core 就绪 + plist 确实缺失」才许调用一次 rewrite；首次打开（未绑定）或已切去远端主机
+/// （boundLocal=false / 有 RetireMarker）一律不补写，绝不替用户装本机核或写 plist。
+/// 纯逻辑：macos/scripts/test_launch_agent_heal.sh 直接编译断言正反例。
+enum MissingAgentHeal {
+    static func allowed(allow: Bool, boundLocal: Bool, dataExists: Bool, retired: Bool, coreReady: Bool,
+                        verdict: LaunchAgent.Verdict) -> Bool {
+        guard allow, boundLocal, dataExists, !retired, coreReady else { return false }
+        guard case .absent = verdict else { return false }
+        return true
+    }
+
+    /// 判定通过时最多调用一次 rewrite；返回是否重写成功（不允许 / 不满足条件时一次都不调）
+    static func repair(allow: Bool, boundLocal: Bool, dataExists: Bool, retired: Bool, coreReady: Bool,
+                       verdict: LaunchAgent.Verdict, rewrite: () throws -> Bool) -> Bool {
+        guard allowed(allow: allow, boundLocal: boundLocal, dataExists: dataExists, retired: retired,
+                      coreReady: coreReady, verdict: verdict) else { return false }
+        return (try? rewrite()) == true
+    }
+}

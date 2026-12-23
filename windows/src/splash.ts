@@ -41,14 +41,19 @@ export interface SplashOptions {
   locale: string
   retrying?: boolean
   crashed?: boolean
+  /** 连不上时的真实原因（例如本机数据目录权限异常无法读取密钥）：有它就替掉笼统的「暂时连不上」 */
+  notice?: string | null
   /** 远端入口已经连着失败这么多轮了：给逃生钮。local = 这台电脑上有装好的本机核（能直接切过去） */
   escape?: { rounds: number; local: boolean } | null
 }
 
+const esc = (s: string): string => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+
 export function splashHtml(o: SplashOptions): string {
   const zh = !o.locale.toLowerCase().startsWith('en')
+  const notice = o.retrying && o.notice ? String(o.notice).trim() : ''
   const line = o.crashed ? (zh ? '这个页面出了问题，我没能把它打开。' : 'Something went wrong with this page and I couldn\u2019t open it.')
-    : o.retrying ? (zh ? '暂时连不上 Familiar，正在重试…' : 'Can\u2019t reach Familiar right now. Retrying…') : (zh ? '正在打开…' : 'Opening…')
+    : o.retrying ? (notice || (zh ? '暂时连不上 Familiar，正在重试…' : 'Can\u2019t reach Familiar right now. Retrying…')) : (zh ? '正在打开…' : 'Opening…')
   const buttons = o.crashed
     ? `<a class="btn" href="${REOPEN_URL}">${zh ? '重新打开' : 'Reopen'}</a>`
     : o.retrying && o.escape
@@ -57,7 +62,7 @@ export function splashHtml(o: SplashOptions): string {
         + `<a class="btn" href="${CHANGE_ENTRY_URL}">${zh ? '换个地址' : 'Use another address'}</a>`
         + (o.escape.local ? `<a class="btn" href="${USE_LOCAL_URL}">${zh ? '切到这台电脑上的 Familiar' : 'Switch to Familiar on this computer'}</a>` : '')
       : ''
-  return `<!doctype html><html lang="${zh ? 'zh-CN' : 'en'}"><head><meta charset="utf-8"><title>Familiar</title><style>${shellPageStyle}</style></head><body>${miliMark()}<h1>Familiar</h1><p role="${o.crashed ? 'alert' : 'status'}">${line}</p>${buttons}</body></html>`
+  return `<!doctype html><html lang="${zh ? 'zh-CN' : 'en'}"><head><meta charset="utf-8"><title>Familiar</title><style>${shellPageStyle}</style></head><body>${miliMark()}<h1>Familiar</h1><p role="${o.crashed || notice ? 'alert' : 'status'}">${esc(line)}</p>${buttons}</body></html>`
 }
 
 export const splashUrl = (o: SplashOptions): string => 'data:text/html;charset=utf-8,' + encodeURIComponent(splashHtml(o))

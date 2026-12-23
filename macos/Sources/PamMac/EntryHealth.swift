@@ -1,6 +1,7 @@
 // 入口选择的规则（不在家时 11-06 实测：tailscale 走 DERP 时 health 回得了、长连接却反复心跳超时，局域网地址根本不通）：
 // 1. 选路按每条入口最近的成功率和延迟（RouteStats + RoutePick，docs/design/conn-route.md）：心跳超时、握手不通都记成那条入口的失败，代价跟着涨。
 // 2. 前端页面候选：当前核心之外只再试 https 公网入口；中继不托管页面（GET 404），局域网 / tailnet 原生没选它就是不通或更慢，每个白等 10 s。
+//    纯中继 Core（名册只剩中继、没有公网 https 域名）没有可托管的页面：已有会话且包内前端在时回落到 `app://familiar/index.html`（firstOpen=false，带中继 base 的 session）。
 // 3. 页面加载好之后原生换了入口：同一台云端 Core 且页面所在入口还通就不重载；必须换时等 15 s 稳定再换，并带上 hash 路由。
 // 4. 长连接存活判定（PingLiveness，CoreClient 每 250 ms 走一拍）：空闲 25 s 发 ping、等回音 10 s；急探（网络变了、唤醒、刚被挂起过）等 5 s。
 //    一拍来晚了 1.5 s 以上 = 刚才被挂起过（合盖睡眠，或主线程被一条大命令占住——11-11 线上 find 20 万个文件、ffmpeg 截帧时连着 5 次「心跳超时」）：
@@ -266,6 +267,9 @@ enum RoutePick {
 }
 
 enum FrontEntries {
+    /// 包内前端地址：未登录首屏（首启 / 重新加入 / 被移除）与纯中继会话没有可托管页面时的回落页，同一个地址、由 firstOpen 区分。
+    static let bundledEntry = "app://familiar/index.html"
+
     static func isRelay(_ u: String) -> Bool { u.range(of: #"/h/[a-z2-7]{16}/?$"#, options: .regularExpression) != nil }  // 同 web client.ts isRelay
 
     /// 页面候选（不含覆盖地址）：当前核心（中继除外）→ 名册里其他 https 公网入口，按名册顺序、去重，都以 / 结尾
@@ -281,6 +285,21 @@ enum FrontEntries {
         return out
     }
 
+    /// 最终页面候选：首启 / 重新加入 / 被移除（firstOpen）只走包内前端；其余要有会话（令牌 + 已连上的核心地址）；
+    /// 顺序 = 覆盖地址 → 当前核心 / 名册里其他 https 公网入口；如果只有中继可用（candidates 为空，中继不托管页面）
+    /// 且包内前端可用，就回落到包内前端（此时 firstOpen=false，页面仍带完整会话、session.base 走 activeURL 即中继）。
+    static func pageCandidates(active: String, roster: [String], onLocal: Bool, hasSession: Bool, firstOpen: Bool,
+                               bundledReady: Bool, overrideURL: String = "") -> [String] {
+        if firstOpen { return [bundledEntry] }
+        guard hasSession, !active.isEmpty else { return [] }
+        var out: [String] = []
+        if !overrideURL.isEmpty { out.append(overrideURL) }
+        let pages = candidates(active: active, roster: roster, onLocal: onLocal)
+        for p in pages where !out.contains(p) { out.append(p) }
+        if pages.isEmpty, bundledReady, !out.contains(bundledEntry) { out.append(bundledEntry) }
+        return out
+    }
+
     /// 页面已从 loaded 加载好，原生连接换到了 target 那条入口之后多久再定要不要整页换过去（来回抖动时不跟着切）
     static let settleSeconds: TimeInterval = 15
 
@@ -290,10 +309,14 @@ enum FrontEntries {
         loadedLocal || targetLocal || !loadedAlive
     }
 
-    /// 整页换入口时带上当前页面的 hash 路由（#/settings/permissions、#/chat?s=…）；兜底页（about:blank / data:）和没有路由时就是 base
+    /// 整页换入口时带上当前页面的 hash 路由（#/settings/permissions、#/chat?s=…）；兜底页（about:blank / data:）和没有路由时就是 base。
+    /// 包内会话页（纯中继回落的 app://familiar/index.html）切回核心托管入口时也带上正常 hash 路由（#join= 这类首屏载荷不带）。
     static func carryRoute(from current: URL?, to base: String) -> String {
-        guard let u = current, let s = u.scheme?.lowercased(), s == "http" || s == "https",
+        guard let u = current, let s = u.scheme?.lowercased(),
               let f = u.fragment, !f.isEmpty, f != "/" else { return base }
+        let bundled = s == "app" && u.host?.lowercased() == "familiar"
+        guard s == "http" || s == "https" || bundled else { return base }
+        if bundled, !f.hasPrefix("/") { return base }
         return base + "#" + f
     }
 }

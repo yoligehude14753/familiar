@@ -42,9 +42,12 @@ enum ColdStart {
         return a != b
     }
 
-    /// 要记的聊天路由：聊天页只留会话 s（去掉 m 等定位参数），主聊天是 "chat"；新旁聊草稿（s=new）和别的页面返回 nil（不改记下的）
+    /// 要记的聊天路由：聊天页只留会话 s（去掉 m 等定位参数），主聊天是 "chat"；新旁聊草稿（s=new）和别的页面返回 nil（不改记下的）。
+    /// 包内会话页（纯中继回落的 app://familiar/index.html，firstOpen=false）和 Core 托管的 http(s) 页同一个路由形状。
     static func chatRoute(_ url: URL?) -> String? {
-        guard let u = url, let s = u.scheme?.lowercased(), s == "http" || s == "https", let f = u.fragment, f.hasPrefix("/") else { return nil }
+        guard let u = url, let s = u.scheme?.lowercased(), let f = u.fragment, f.hasPrefix("/") else { return nil }
+        let bundled = s == "app" && u.host?.lowercased() == "familiar"
+        guard s == "http" || s == "https" || bundled else { return nil }
         let parts = f.dropFirst().split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
         guard parts.first == "chat" else { return nil }
         let sid = URLComponents(string: "?" + (parts.count > 1 ? parts[1] : ""))?.queryItems?.first { $0.name == "s" }?.value ?? ""

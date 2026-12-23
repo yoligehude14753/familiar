@@ -378,7 +378,7 @@ def test_build_offline_structure_and_numbers(skin: str) -> None:
     assert bundle["angle"] == skin       # v3.3 的 `angle` 现在只是 `skin` 的兼容副本
     assert bundle["engine"] == "offline"
     assert set(bundle) == {"skin", "card_badge", "subtitle", "golden_quote", "verdict_title",
-                           "golden_quote_source", "insights", "angle", "angle_title", "engine"}
+                           "golden_quote_source", "insights", "angle", "angle_title", "engine", "letter"}
 
     # 称号：6–12 字、专属（不是通用词）、不是判词（不收句尾标点）；verdict_title 是它的逐字副本
     badge = bundle["card_badge"]
@@ -727,23 +727,18 @@ def test_evidence_index_reuses_narrative() -> None:
 
 
 def test_prompt_carries_only_the_chosen_rules() -> None:
-    """四段语气规范都写在 prompt 文件里，但只把本次那一档交给模型（语气不许混）。"""
+    """P5 岁末短来信提示词（方案 B）：年份 / 事实 / 分档 Few-Shot / 空原话说明都渲染齐全。"""
     census = profile_roast()
     text = angles.prompt(census, "roast", SEMANTIC)
     assert "{{" not in text and "}}" not in text
-    assert "认识多年的朋友" in text                       # roast 那一档的正文在
-    assert "### 第二档：老朋友的口吻" in text
-    for other in ("### 第一档", "### 第三档", "### 第四档"):
-        assert other not in text, f"roast 的提示词里带了别的档位：{other}"
-    assert "门诊记录的口吻" not in text                   # diagnosis 正文不在
-    assert "远征叙事" not in text                         # hype 正文不在
-    assert "人物稿的口吻" not in text                     # magazine 正文不在
-    for marker in ("<!-- skin:", "<!-- /skin"):
-        assert marker not in text                         # 标记块被渲染器吃掉，模型看不到
+    assert "岁末短来信" in text
+    assert "2026" in text                                  # {{year}} 渲染了真实年份
+    assert "分档 Few-Shot" in text and "100" in text
+    assert "\\n\\n" in text                             # 2–3 小段的分段要求
     assert angles.build(census, "roast")["skin"] == "roast"
-    assert "1.5B" in text                                # 事实切片真的塞进去了
-    assert "activity.days_active" in text                  # evidence 键目录也在
-    assert "（他今年没有留下可用的原话" in text            # 这份画像没有原话池 → 明确让模型留空
+    assert "1.5B" in text                                  # 事实切片真的塞进去了
+    assert "has_prompt_text" in text and "named_projects_count" in text
+    assert "（他今年没有留下可用的原话" in text              # 这份画像没有原话池 → 明确让模型留空
     assert "短格式修复" in text and "脱敏占位" in text
 
 
@@ -1054,7 +1049,7 @@ def _full_angle_payload() -> dict:
 def test_angle_diagnostic_wrapper_keeps_contract_mapping_and_distinguishes_skips() -> None:
     offline = angles.build(profile_hype(), "hype")
     assert set(offline) == {"skin", "card_badge", "subtitle", "golden_quote", "verdict_title",
-                            "golden_quote_source", "insights", "angle", "angle_title", "engine"}
+                            "golden_quote_source", "insights", "angle", "angle_title", "engine", "letter"}
     diag = llm.stage_diagnostic(offline)
     assert diag == {"stage": "angles", "attempted": False, "finish_reason": None, "body_length": 0,
                     "parse_result": "not_attempted", "accepted_slots": 0, "fallback_reason": "not_configured"}
@@ -1082,9 +1077,10 @@ def test_angle_invalid_json_repairs_once_with_clean_facts_not_raw_error() -> Non
     assert calls[1][1].get("system") == llm.JSON_ONLY_SYSTEM
     repair_prompt = calls[1][0]
     assert bad not in repair_prompt and "RAW_ANGLE_SECRET" not in repair_prompt
-    assert "114.7B" in repair_prompt and "activity.days_active" in repair_prompt
+    assert "114.7B" in repair_prompt
     assert "我终于明白了这个报错" in repair_prompt
-    assert "card_badge" in repair_prompt and "insights" in repair_prompt and "golden_quote" in repair_prompt
+    assert '"letter"' in repair_prompt
+    assert "card_badge" not in repair_prompt and "golden_quote" not in repair_prompt
     assert bundle["engine"] == "llm" and bundle["card_badge"] == "算力远征 114.7B"
     diag = llm.stage_diagnostic(bundle)
     assert diag["attempted"] is True and diag["parse_result"] == "ok"

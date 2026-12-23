@@ -149,16 +149,18 @@ export function Sidebar({ nav, mainId, pending, onReorder, onNewSide, onSearch, 
 
   return (
     <aside className="sidebar" data-mac={isMacShell() || undefined} aria-label={t('主导航')} onKeyDown={drawerTab}>
-      {(onSearch || onNavigate) && <div className="sb-top">
-        {onSearch && <button className="sb-search t-body" onClick={() => focusContent(onSearch)} aria-current={page === 'search' ? 'page' : undefined} title={t('搜索（{0}）', SEARCH_KEY)}>
+      {/* 主聊天（!dir）不再放搜索：桌面端没有 .sb-top，移动端抽屉只保留关闭按钮。
+          设置域（dir）把返回和搜索一起固定在顶区，目录独立滚动，滚到「关于」返回也不消失。 */}
+      {(dir || onNavigate) && <div className="sb-top">
+        {dir && <button className="sb-row sq sb-set-back" onClick={dir.back}>
+          <Icon name="back" /><span className="t-body grow">{t('返回')}</span>
+        </button>}
+        {dir && onSearch && <button className="sb-search t-body" onClick={() => focusContent(onSearch)} aria-current={page === 'search' ? 'page' : undefined} title={t('搜索（{0}）', SEARCH_KEY)}>
           <Icon name="search" size={20} /><span className="grow ellipsis">{t('搜索')}</span>{desktop && <kbd className="xs">{SEARCH_KEY}</kbd>}
         </button>}
         {onNavigate && <button className="icon-btn sb-close" onClick={onNavigate} aria-label={t('关闭')}><Icon name="close" /></button>}
       </div>}
       {dir && <nav className="sb-navigation sb-set-dir sb-tabs" aria-label={t('设置目录')}>
-        <button className="sb-row sq sb-set-back" onClick={dir.back}>
-          <Icon name="back" /><span className="t-body grow">{t('返回')}</span>
-        </button>
         {dirSections.map((sec) => (
           <div key={sec.id} className="sb-set-group sb-tabs" role="group" aria-label={sec.title}>
             <div className="t-caption sb-set-title">{sec.title}</div>

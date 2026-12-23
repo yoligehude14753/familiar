@@ -429,16 +429,21 @@ function localAngle(id) {
     return Object.assign({}, supplied, variant, {angle:id});
   }
   function imprint(n) {
-    const ink = n === 4 || (n === 5 && currentAngle().angle === 'diagnosis') ? '#241b29' : '#fffaf5';
-    const noise = `<defs><filter id="film${n}" x="0%" y="0%" width="100%" height="100%" color-interpolation-filters="sRGB"><feTurbulence type="fractalNoise" baseFrequency=".73" numOctaves="3" stitchTiles="stitch" seed="9"/><feColorMatrix type="saturate" values="0"/></filter></defs>
-      <rect width="540" height="960" filter="url(#film${n})" opacity=".095" pointer-events="none"/>`;
+    // 卡 5 的「天亮前的窗台」始终是深靛夜空（不再随 diagnosis 切浅底），角标统一用浅墨；
+    // 顶部同心圆 + FAMILIAR 与 yearInReview 落在 p5 顶栏预留区，paint5 不再重复画字标。
+    const ink = n === 4 ? '#241b29' : '#fffaf5';
+    const film = n === 5 ? 'p5_film' : 'film' + n;
+    const noise = `<defs><filter id="${film}" x="0%" y="0%" width="100%" height="100%" color-interpolation-filters="sRGB"><feTurbulence type="fractalNoise" baseFrequency=".73" numOctaves="3" stitchTiles="stitch" seed="9"/><feColorMatrix type="saturate" values="0"/></filter></defs>
+      <rect width="540" height="960" filter="url(#${film})" opacity=".095" pointer-events="none"/>`;
+    // 卡 5 的底部数据条占到 y=900：截止时间与页脚整体下移几像素，避免压在磨砂条边缘上。
+    const cutY = n === 5 ? 918 : 906, footY = n === 5 ? 938 : 929, markY = n === 5 ? 942 : 923;
     // 品牌标统一为 Familiar 同心圆（与卡 2 徽章 / 空态同一套几何）。
     const stamp = `<g fill="none" stroke="${ink}" stroke-width="2.7"><circle cx="45.5" cy="44" r="15.2"/><circle cx="45.5" cy="44" r="8.4"/></g><circle cx="45.5" cy="44" r="3" fill="${ink}"/>` +
       txt('FAMILIAR', 71, 51, 20, ink, 850, 'start', SANS, -.6) + txt(T.yearInReview, 510, 50, 14, ink, 650, 'end', MONO, 1.5) +
-      `<path d="M30 923h18m-9-9v18M492 923h18m-9-9v18" fill="none" stroke="${ink}" stroke-width="1.5"/>` +
-      txt(cutoffLabel(), 270, 906, 14, ink, 700, 'middle', SANS, .12, 476) +
-      txt(`FAMILIAR  /  ${YEAR}`, 64, 929, 14, ink, 700, 'start', MONO, 1.15) +
-      txt(`0${n} — 05`, 476, 929, 15, ink, 600, 'end', MONO, 1.2);
+      `<path d="M30 ${markY}h18m-9-9v18M492 ${markY}h18m-9-9v18" fill="none" stroke="${ink}" stroke-width="1.5"/>` +
+      txt(cutoffLabel(), 270, cutY, 14, ink, 700, 'middle', SANS, .12, 476) +
+      txt(`FAMILIAR  /  ${YEAR}`, 64, footY, 14, ink, 700, 'start', MONO, 1.15) +
+      txt(`0${n} — 05`, 476, footY, 15, ink, 600, 'end', MONO, 1.2);
     html('finish' + n, noise + stamp);
   }
   // ---------- v5 · 图标系统（图形库在 Python：`brand_marks.py`；模板只按 brand_id 查注入表） ----------
@@ -1350,251 +1355,517 @@ function paint4() {
   }
   html('prompts', quotes);
 }
-  // Artwork 5
-function paint5() {
-  const page = currentAngle() || {};
-  const named = text(page.skin) || text(page.angle) || 'magazine';
-  const id = named === 'diagnosis' || named === 'roast' || named === 'hype' ? named : 'magazine';
-  const medical = id === 'diagnosis', roast = id === 'roast', hot = id === 'hype';
-  const ink = medical ? '#221d2a' : '#fff9ed';
-  const accent = medical ? '#b82252' : roast ? '#dfff36' : hot ? '#fff495' : '#ebc485';
-  const tone = medical ? '#613477' : roast ? '#b89bff' : hot ? '#ffe6d1' : '#e6caab';
-  const face = medical || roast || hot ? SANS : SERIF;
-  // 兜底标题上的年份只能来自注入盘面（`CEN.year` → 文件顶部那个 `YEAR` 常量），不许写死：
-  // 同一份产物换台机器 / 换一年打开，标题还印着原来的年份就是一句假话。`YEAR` 为空时退成不带年份的说法，
-  // 免得拼出「你的  AI 年度侧写」这种双空格。
-  const neutral = YEAR ? fmt(T.neutralWithYear, {year: YEAR}) : T.neutralPlain;
-  const recap = T.recap;
-  // Copy comes only from user-facing fields; the slug above stays a pure visual switch.
-  const badge = text(page.card_badge) || text(page.verdict_title) || neutral;
-  const opener = nar('headline');
-  let sub = text(page.subtitle) || text(page.angle_title) || neutral;
-  if (sub === badge) sub = opener && opener !== badge ? opener : recap;
-  const given = text(plainQuote(page.golden_quote));
-  // 金句来源：`user` = 逐字引他的原话；`fact` = 没有原话时用他数据里的一句事实兜底。
-  // 事实句**不是他的话**，不许占这张卡的标题位——它还和下面数据带里的同一格数字重复（最晚一次 04:35）。
-  // 这种盘面改推他的第一条洞察：它同样是他这一年的事实，且不重复。推上去之后它的数字已进 `seen`，
-  // 下面的清单会自动跳过它、从 01 重新编号，所以两处不会各说一遍。
-  const givenIsFact = !!given && text(page.golden_quote_source) === 'fact';
-  const leadRaw = givenIsFact ? text(((page.insights || [])[0] || {}).text || (page.insights || [])[0]) : '';
-  // 洞察自带「战果：」这种小标签与句末句号——那是列表里的语法，搬到大标题上要摘掉，否则像没写完的一行。
-  const lead = leadRaw.replace(/^[^：:]{1,4}[：:]\s*/, '').replace(/[。．.]\s*$/, '');
-  let quote = lead || given || text(page.verdict_title) || opener || recap;
-  if (!given && (quote === badge || quote === sub)) {
-    quote = opener && opener !== badge && opener !== sub ? opener : recap;
-  }
-  if (quote === badge || quote === sub) quote = T.machineRecordLine;
+  // Artwork 5 —「天亮前的窗台」：深夜窗台、合上的电脑与蜷睡的黑猫，晨光接住这一年。
+  // 视觉源：c1_dawn_window；卡片不再有标题 / 金句，正文按 2–3 小段漂浮在夜空区。
+  function paint5() {
+    const page = currentAngle() || {};
+    const ink = '#fff9f0';
+    const mono = MONO;
+    const id = name => 'p5_' + name;
+    const url = name => 'url(#' + id(name) + ')';
 
-  // Fits a title inside a fixed slot: one row scales down, two rows only where a slot exists.
-  function plate(value, x, y, maxW, size, weight, family, tracking, rows, fill, anchor) {
-    const word = text(value) || neutral;
-    const width = (v, s) => widthOf(v, s, weight, family, tracking * (s / size));
-    // Two rows beat one squashed row: only shrink to a readable floor before breaking.
-    const floor = rows > 1 ? size * 0.78 : size * 0.6;
-    let fit = size;
-    while (fit > floor && width(word, fit) > maxW) fit -= 1;
-    const put = (v, yy, s) => txt(v, x, yy, s, fill, weight, anchor, family, tracking * (s / size), maxW);
-    if (rows < 2 || width(word, fit) <= maxW) return put(word, y, fit);
-    const two = lines(word, maxW, fit * 0.86, weight, 2, family);
-    const gap = fit * 0.94, top = y - gap * (two.length - 1) / 2;
-    return two.map((line, i) => put(line, top + i * gap, fit * 0.86)).join('');
-  }
+    /* ---------- 1. 文本来源：page.letter 优先（保留 \n），老产物回落到 insights / headline ---------- */
+    function p5Raw(value) {
+      if (Array.isArray(value)) {
+        return value.map(function (item) {
+          if (item && typeof item === 'object') return item.text == null ? '' : item.text;
+          return item;
+        }).filter(function (item) { return String(item == null ? '' : item).trim(); }).join('\n\n');
+      }
+      if (value && typeof value === 'object') return value.text == null ? '' : value.text;
+      return value == null ? '' : value;
+    }
+    function p5SanitizeLetter(value) {
+      const raw = String(p5Raw(value)).replace(/\r\n?/g, '\n');
+      if (!raw.trim()) return '';
+      if (excluded.test(raw.replace(/\s+/g, ' '))) return '';
+      return raw;
+    }
+    function p5SourceText() {
+      let candidate = page.letter;
+      if (candidate == null) candidate = get(ANG, 'letter', null);
+      if (candidate == null) candidate = get(NARR, 'p5.letter', null);
+      const direct = p5SanitizeLetter(candidate);
+      if (direct.trim()) return direct;
+      const rows = [];
+      const insights = Array.isArray(page.insights) ? page.insights : [];
+      for (let i = 0; i < insights.length && rows.length < 3; i++) {
+        const item = insights[i];
+        const line = text(item && typeof item === 'object' ? item.text : item);
+        if (line) rows.push(line);
+      }
+      if (rows.length) return rows.join('\n\n');
+      const headline = nar('headline');
+      if (headline) return headline;
+      return text(T.recap);
+    }
 
-  const numbers = s => (s.match(/\d[\d,]*(?:[.:]\d+)?[BMKT%]?/g) || []).map(n => n.replace(/,/g, ''));
-  const seen = new Set(numbers(quote));
-  const fresh = s => !numbers(s).some(n => seen.has(n));
-  function reserve(s) { numbers(s).forEach(n => seen.add(n)); return s; }
-  const title = fresh(sub) ? reserve(sub) : sub;
-  const bar = (x, y, w, h, c) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${c}"/>`;
-  const star = (x, y, r, c) => `<path transform="translate(${x} ${y}) scale(${r / 40})" fill="${c}" d="M0-40Q2-2 36 0Q2 2 0 40Q-2 2-36 0Q-2-2 0-40"/>`;
-  // Neutral geometry instead of a year stamp: no digits, no wordmarks.
-  const water = `<g opacity="${medical ? '.055' : '.085'}" transform="rotate(-12 260 195)" fill="none" stroke="${ink}">` +
-    Array.from({ length: 6 }, (_, i) => `<circle cx="252" cy="326" r="${104 + i * 44}" stroke-width="${i % 2 ? 1.2 : 2}" stroke-opacity="${(.82 - i * .115).toFixed(2)}"/>`).join('') +
-    `<path d="M-30 508H570M-30 552H570M-30 596H570" stroke-width="1.4" opacity=".7"/></g>`;
-  let art = '', heading = '', words = '', notes = '', strip = '';
-  if (medical) {
-    art = `<defs><pattern id="coverGrid" width="18" height="18" patternUnits="userSpaceOnUse"><path d="M0 18V0H18" fill="none" stroke="#9a6381" stroke-opacity=".16"/></pattern></defs>` +
-      bar(0, 0, 540, 960, dark() ? '#e5d8c9' : '#fff2df') + bar(0, 0, 540, 960, 'url(#coverGrid)') + water +
-      `<path d="M28 79H512V893H28ZM28 130H512M28 255H512M28 570H512M28 806H512M313 79V130" fill="none" stroke="${ink}" stroke-width="3"/>` +
-      barcode(328, 89, 169, 30, ink) + txt('FILE  /  F–' + String(num(get(CEN, 'sessions.total', 0))).padStart(5, '0'), 44, 112, 17, ink, 650, 'start', MONO, 1, 255);
-    heading = plate(badge, 43, 185, 306, 36, 900, SANS, -1.5, 2, ink, 'start') +
-      plate(title, 44, 226, 316, 24, 700, SANS, -.7, 1, tone, 'start') +
-      `<g transform="translate(435 190) rotate(-17)" fill="none" stroke="${accent}" opacity=".96"><circle r="66" stroke-width="4"/><circle r="60" stroke-width="1.5"/><circle r="54" stroke-width="2" stroke-dasharray="1 4"/><path d="M-55-21H55M-55 21H55" stroke-width="2"/></g>` +
-      `<g transform="translate(435 190) rotate(-17)">` + txt('FAMILIAR', 0, -30, 11, accent, 800, 'middle', MONO, 1.3) +
-      txt(T.onFile, 0, 10, 26, accent, 900, 'middle', SANS, -.6, 103) + txt('ON FILE', 0, 41, 10, accent, 800, 'middle', MONO, 1.6) + '</g>';
-  } else if (roast) {
-    art = bar(0, 0, 540, 960, dark() ? '#090711' : '#18131e') + water +
-      `<path d="M-28 375 485 102l3 24-135 114 237-92-3 87-242 131 212-55-24 85-483 170 220-155-322 94Z" fill="#7031e3"/>
-        <path d="m-24 572 610-148-38 80L-34 634Z" fill="#8a47fc"/>
-        <path d="M-11 585 548 496M-9 590 536 503" stroke="#a880ff" stroke-width="1.4"/>
-        <g transform="rotate(-5 144 124)"><path d="m21 95 288 1-6 8 8 5-7 5 6 8-7 6 5 5-7 8 4 6-285 4 5-10-7-8 6-9-5-5 7-8-7-7Z" fill="#dcff37"/>` +
-      plate(badge, 41, 130, 244, 32, 900, SANS, -1, 2, '#120d19', 'start') + `</g>
-        <g transform="translate(444 145) rotate(13)"><path d="M-46-32 7-67 47-40 60 4 38 51-7 60-60 20Z" fill="#a17af7"/>
-        <g fill="none" stroke="#17101c" stroke-width="6" stroke-linecap="round"><path d="m-24-24 14 13m-14 0 14-13m21 0 14 13m-14 0 14-13M-28 7Q-5 53 29 6M-34 11l12-8M22 4l12 7"/></g></g>`;
-    heading = plate(title, 32, 213, 358, 23, 700, SANS, -.5, 1, ink, 'start');
-  } else if (hot) {
-    art = `<defs><linearGradient id="coverLava" x1=".85" x2=".1" y1="0" y2="1"><stop stop-color="#ff9741"/><stop offset=".31" stop-color="#ff4a1e"/><stop offset=".65" stop-color="#dc1268"/><stop offset="1" stop-color="${dark() ? '#381056' : '#681458'}"/></linearGradient>
-        <linearGradient id="coverFlash" x1="0" x2="1" y1="1" y2="0"><stop stop-color="#fff799"/><stop offset=".55" stop-color="#fffdf6"/><stop offset="1" stop-color="#ffefab"/></linearGradient></defs>` + bar(0, 0, 540, 960, 'url(#coverLava)') + water +
-      `<g fill="none" transform="rotate(-22 270 370)">` + Array.from({ length: 24 }, (_, i) => `<ellipse cx="269" cy="381" rx="${277 + i * 4}" ry="${125 + i * 6}" transform="rotate(${i * 2} 270 376)" stroke="#ffc183" stroke-opacity="${.12 + .014 * i}" stroke-width="1.6"/>`).join('') + '</g>' +
-      star(459, 122, 52, '#fff784') + star(407, 95, 13, ink) + star(73, 518, 33, accent) + star(456, 543, 21, ink);
-    heading = plate(badge, 270, 152, 339, 47, 900, SANS, -2, 2, ink, 'middle') +
-      plate(title, 270, 214, 459, 24, 650, SANS, -.6, 1, ink, 'middle');
-  } else {
-    art = `<defs><linearGradient id="coverDusk" x1=".1" y1="0" x2=".96" y2="1"><stop stop-color="#130f1b"/><stop offset=".5" stop-color="#3b2147"/><stop offset="1" stop-color="${dark() ? '#100f18' : '#231425'}"/></linearGradient>
-        <linearGradient id="coverGilt"><stop stop-color="#977444"/><stop offset=".46" stop-color="#fff1c0"/><stop offset="1" stop-color="#c2935b"/></linearGradient></defs>` + bar(0, 0, 540, 960, 'url(#coverDusk)') + water +
-      `<g fill="none" stroke="url(#coverGilt)">` + Array.from({ length: 22 }, (_, i) => `<path d="M${-75 + i * 7} 546C${26 + i * 5} ${285 - i * 4} ${543 + i * 8} ${344 + i * 6} ${465 + i * 6} 41" stroke-opacity="${.12 + .009 * i}"/>`).join('') + `</g>` +
-      bar(31, 77, 478, 1, 'url(#coverGilt)') + bar(31, 170, 478, 1, 'url(#coverGilt)') + star(464, 123, 27, accent) + star(76, 123, 27, accent);
-    heading = plate(badge, 270, 138, 316, 46, 800, SERIF, -2, 2, 'url(#coverGilt)', 'middle') +
-      plate(title, 270, 212, 455, 23, 550, SERIF, 0, 1, ink, 'middle');
-  }
-  // Preserve the complete line. wrapExact inserts line breaks only; every grapheme
-  // (including repeated/closing punctuation and thousands commas) stays in sequence.
-  const center = hot || (!roast && !medical), fontWeight = center && !hot ? 700 : 900;
-  const heroW = medical ? 446 : roast ? 463 : 475;
-  let size = lead ? 54 : 90, parts = [];
-  for (; size >= 24; size -= 2) {
-    const wrapped = wrapExact(quote, heroW, size, fontWeight, face, -size * .045);
-    if (wrapped.length <= 4 && wrapped.length * size * 1.03 <= 284) { parts = wrapped; break; }
-  }
-  if (!parts.length) {
-    for (size = 22; size >= 10; size--) {
-      const wrapped = wrapExact(quote, heroW, size, fontWeight, face, -size * .045);
-      if (wrapped.length * size * 1.03 <= 284) { parts = wrapped; break; }
+    /* ---------- 2. 段落切分：单段长文按句末标点拆成 2–3 个平衡短段 ---------- */
+    function p5SplitChunks(source, re, skipNumericComma) {
+      const chunks = [];
+      let last = 0;
+      let m;
+      re.lastIndex = 0;
+      while ((m = re.exec(source))) {
+        if (skipNumericComma && (m[0] === ',' || m[0] === ':')) {
+          const before = source.charAt(m.index - 1);
+          const after = source.charAt(m.index + 1);
+          if (/[0-9]/.test(before) && /[0-9]/.test(after)) continue;
+        }
+        let end = m.index + m[0].length;
+        const ws = /^\s*/.exec(source.slice(end));
+        if (ws) end += ws[0].length;
+        if (end > last) chunks.push(source.slice(last, end));
+        last = end;
+      }
+      if (last < source.length) chunks.push(source.slice(last));
+      return chunks.filter(function (chunk) { return chunk.trim(); });
     }
-  }
-  if (!parts.length) {
-    size = 9;
-    parts = wrapExact(quote, heroW, size, fontWeight, face, -size * .045);
-  }
-  const leading = size * 1.036, base = (medical ? 416 : 402) + size * .34 - leading * (parts.length - 1) / 2;
-  const heroGroup = parts.map((part, i) => {
-    const x = center ? 270 : medical ? 44 : 31 + (i % 2) * 9, y = base + i * leading;
-    const color = roast ? (i === parts.length - 1 ? accent : ink) : hot ? 'url(#coverFlash)' : medical && i === parts.length - 1 ? tone : ink;
-    const write = (dx, dy, c) => txt(part, x + dx, y + dy, size, c, fontWeight, center ? 'middle' : 'start', face, -size * .045, heroW);
-    return (roast ? write(3, 4, '#180f27') : hot ? write(0, 4, '#e32c46') : '') + write(0, 0, color);
-  }).join('');
-  words = `<g data-p5-headline transform="rotate(${roast ? -3 : hot ? -4 : 0} 270 402)">${heroGroup}</g>`;
-  // currentAngle() already merged the offline variant; only an empty list needs the fallback once.
-  const raw = (page.insights || []).map(i => text(i && (i.text || i))).filter(Boolean);
-  if (!raw.length) {
-    const local = localAngle(id) || {};
-    (local.insights || []).forEach(v => { const line = text(v); if (line) raw.push(line); });
-  }
-  const remarks = [];
-  // `lead`（fact 盘面推上标题位的那条洞察）已经占了大标题位，清单从它后面那条开始：
-  // 它若是不带数字的纯文字句，下面的 `fresh()` 去重拦不住它，会在同一屏上印两遍。
-  for (const original of (lead ? raw.slice(1) : raw)) {
-    const source = original.replace(/^工具这块[：:]/, '').replace(/[，,]主要在 .+$/, '。');
-    const brief = source.split(/[，；。！？]/).map(v => v.trim()).filter(v => v && fresh(v));
-    let row = source;
-    if (!fresh(row) || widthOf(row, 20, 580, SANS) > 810) row = brief.filter(v => numbers(v).length).slice(0, 2).join('，') || brief[0] || '';
-    if (row && fresh(row) && !remarks.includes(row)) remarks.push(reserve(row));
-    if (remarks.length === 3) break;
-  }
-  // 项目格只在**真有具名项目**时印：聚合行盘面（G2）的 count 恒为 0，印一格「0 项目」等于同一张海报上
-  // 既说「没有项目」又把那一行当项目展示。有具名项目的盘面数组完全不变（逐字不动）。
-  const namedProjects = int(get(CEN, 'projects.count', 0));
-  const billTokensOkP = exactUsage();
-  const billCostOkP = exactCost();
-  const facts = []
-    .concat(billTokensOkP ? [[tok(NARR.billing.total.value), T.factToken]] : [])
-    .concat([[int(get(CEN, 'sessions.total', 0)), T.factSession]])
-    .concat([[int(get(CEN, 'activity.days_active', 0)), T.activeDays]])
-    .concat([[int(get(CEN, 'activity.streak_days', 0)), T.p3streak]])
-    .concat(billCostOkP ? [[cash(NARR.billing.cost.amount), T.factListPrice]] : [])
-    .concat(namedProjects > 0 ? [[namedProjects, T.factProjects]] : [])
-    .concat([[int((CEN.models || []).length), T.factModels]]);
-  if (!remarks.length) {
-    const name = text(get(CEN, 'agents.0.name', '')), model = text(get(CEN, 'models.0.name', ''));
-    if (name) remarks.push(T.topToolWas + name);
-    if (model) remarks.push(T.topModelWas + model);
-  }
-  // 见解区：每条按**真实字宽**逐词断行（标点粘在前一个词上，绝不以标点开头），
-  // 再把 221px 的竖向空间按每条的实际行数分配——行数多的那条拿得多，行数少的拿得少。
-  // 老实现先把多行用空格硬拼回两行，`txt()` 只能把 20px 压到约 7px；这里不再拼行，也不再截断。
-  const noteTop = 580, noteBand = 221, noteWeight = 550;
-  const noteX = medical ? 90 : 73, noteWidth = (medical ? 492 : 505) - noteX;
-  function wrapNote(value, width, size) {
-    // 英文整词 + 尾随标点作为一个不可拆单元；中文按字断行，闭标点回粘到前一个单元。
-    const tokens = text(value).match(/[A-Za-z0-9$]+(?:[.,'’\-:][A-Za-z0-9]+)*%?[)\]}”’.,!?;:]*|\s+|./gu) || [];
-    const units = [];
-    for (const token of tokens) {
-      if (/^\s+$/.test(token)) { if (units.length) units[units.length - 1] += ' '; continue; }
-      if (units.length && /^[。，、；：！？,.;:!?%”’」』）)\]}…]+$/.test(token)) units[units.length - 1] += token;
-      else units.push(token);
+    function p5SentenceChunks(source) {
+      return p5SplitChunks(source, /[。！？!?…]+[」』”’）》】]*|[.](?=\s|$)[」』”’）》】]*/g, false);
     }
-    const out = [];
-    let line = '';
-    for (const unit of units) {
-      if (line && widthOf(line + unit, size, noteWeight, SANS) > width) { out.push(line.trim()); line = unit.trimStart(); }
-      else line += unit;
+    function p5ClauseChunks(source) {
+      return p5SplitChunks(source, /[，,；;：:]/g, true);
     }
-    if (line.trim()) out.push(line.trim());
-    return out.length ? out : [''];
-  }
-  let noteSize = 20, noteRows = [], noteTotal = 0, noteLead = 0;
-  for (; noteSize >= 16; noteSize -= 1) {
-    noteRows = remarks.map(s => wrapNote(s, noteWidth, noteSize));
-    noteTotal = noteRows.reduce((sum, row) => sum + row.length, 0);
-    // 行距随可用高度走：内容多就压到 1.05×字号，内容少则最多 1.34×，不出现断行后的空洞。
-    noteLead = Math.min(noteSize * 1.34, Math.max(noteSize * 1.05, noteBand / Math.max(1, noteTotal)));
-    if (noteTotal * noteLead <= noteBand + 0.01) break;
-  }
-  if (!noteTotal) { noteRows = remarks.map(() => ['']); noteTotal = Math.max(1, noteRows.length); noteLead = noteSize * 1.2; }
-  if (!medical) notes += bar(32, noteTop, 476, 1, tone);
-  let noteCursor = noteTop;
-  remarks.forEach((s, i) => {
-    const row = noteRows[i] || [''];
-    const block = noteBand * row.length / noteTotal, mid = noteCursor + block / 2;
-    if (medical) {
-      // 表格线落在段与段的分界上，不侵入正文；首段上方仍留 10px 呼吸位。
-      const top = i ? noteCursor : noteTop - 10;
-      notes += `<path d="M28 ${top}H512M76 ${top}v${noteCursor + block - top}" stroke="${ink}" stroke-width="1.8"/>`;
+    function p5GroupBalanced(chunks, count) {
+      const n = chunks.length;
+      if (n <= 1) return n ? [chunks[0].trim()] : [];
+      const k = Math.max(1, Math.min(count, n));
+      if (k === 1) return [chunks.join('').trim()];
+      const lengths = chunks.map(function (chunk) { return chunk.replace(/\s+/g, ' ').trim().length; });
+      const prefix = [0];
+      for (let x = 0; x < n; x++) prefix.push(prefix[x] + Math.max(1, lengths[x]));
+      const total = prefix[n];
+      const target = total / k;
+      const INF = 1e15;
+      const dp = [];
+      const prev = [];
+      for (let a = 0; a <= k; a++) {
+        const row = [];
+        const prow = [];
+        for (let b = 0; b <= n; b++) { row.push(INF); prow.push(-1); }
+        dp.push(row);
+        prev.push(prow);
+      }
+      dp[0][0] = 0;
+      for (let part = 1; part <= k; part++) {
+        for (let j = part; j <= n - (k - part); j++) {
+          for (let i = part - 1; i < j; i++) {
+            if (dp[part - 1][i] >= INF) continue;
+            const len = prefix[j] - prefix[i];
+            const gap = len - target;
+            let cost = gap * gap;
+            if (len < Math.max(6, total * .16)) cost += total * total * .12;
+            const score = dp[part - 1][i] + cost;
+            if (score < dp[part][j]) { dp[part][j] = score; prev[part][j] = i; }
+          }
+        }
+      }
+      if (dp[k][n] >= INF) return [chunks.join('').trim()];
+      const out = [];
+      let pos = n;
+      for (let part = k; part > 0; part--) {
+        const from = prev[part][pos];
+        out.unshift(chunks.slice(from, pos).join('').trim());
+        pos = from;
+      }
+      return out.filter(Boolean);
     }
-    else if (i) notes += `<path d="M32 ${noteCursor}H508" stroke="${tone}" stroke-opacity=".38" stroke-dasharray="${roast ? '5 4' : '0'}"/>`;
-    notes += txt(String(i + 1).padStart(2, '0'), medical ? 52 : 46, mid + 6, 19, accent, 750, 'middle', MONO, -.6);
-    const first = mid + noteSize * .35 - noteLead * (row.length - 1) / 2;
-    row.forEach((line, j) => { notes += txt(line, noteX, first + j * noteLead, noteSize, ink, noteWeight, 'start', SANS, -.3, noteWidth); });
-    noteCursor += block;
-  });
-  // 迷你数字条：**数据层给什么就印什么**。`narrative.p5.mini_stats` 是「卡上格数」的唯一来源
-  // （数据侧：非空盘 ≥4 条、至多 `MINI_STAT_CAP` = 5 条，每项 `{label, value}`），这里只负责画。
-  // 两条纪律：
-  //   · 这一排**不走 `fresh()` 去重**——它是「核对数字」，跟上面的大标题 / 洞察重复才是对账；被当重复吃掉
-  //     就是 bug（daheng 实测：数据 5 条、卡面只剩 Session/活跃天数/模型 3 格）；
-  //   · 不按格数再切：478px 均分 + `txt()` 的 maxWidth 缩字号就够了，缩到放不下才算真放不下。
-  // 只有老产物没有这个字段时，才回落到下面这套按 census 自算的兜底（保持原样，别往里再加规则）。
-  const isAgentStat = label => /^(?:AI\s*)?Agents?$/i.test(String(label || '')) ||
-    label === T.factTool || label === T.msAgent || /个\s*Agent/i.test(String(label || ''));
-  const fallbackStats = facts.filter(([v]) => num(String(v).replace(/[^\d.]/g, '')) > 0 && fresh(v)).slice(0, 4);
-  const givenStats = (Array.isArray(page.mini_stats) ? page.mini_stats : [])
-    .map(row => [text(row && row.value), text(row && row.label)])
-    .filter(pair => (pair[0] || pair[1]) && !isAgentStat(pair[1]));
-  const selected = givenStats.length ? givenStats.slice(0, 5) : fallbackStats.slice();
-  if (selected.length && selected.length < 4) {
-    const seen = new Set(selected.map(pair => pair[1]));
-    for (const pair of facts.filter(([v]) => num(String(v).replace(/[^\d.]/g, '')) > 0 && fresh(v))) {
-      if (selected.length >= 4) break;
-      if (isAgentStat(pair[1]) || seen.has(pair[1])) continue;
-      selected.push(pair);
-      seen.add(pair[1]);
+    function p5SplitParagraphs(raw) {
+      let paras = String(raw == null ? '' : raw).replace(/\r\n?/g, '\n').split(/\n+/)
+        .map(function (line) { return line.replace(/[ \t\u00a0]+/g, ' ').trim(); })
+        .filter(Boolean);
+      if (paras.length === 1) {
+        const single = paras[0];
+        const totalLen = graphemes(single.replace(/\s+/g, ' ').trim()).length;
+        if (totalLen >= 45) {
+          const sents = p5SentenceChunks(single);
+          const chunks = sents.length > 1 ? sents : p5ClauseChunks(single);
+          if (chunks.length > 1) {
+            const wanted = totalLen >= 95 && chunks.length >= 3 ? 3 : Math.min(2, chunks.length);
+            const grouped = p5GroupBalanced(chunks, wanted);
+            if (grouped.length > 1) paras = grouped;
+          }
+        }
+      }
+      return paras;
     }
+
+    /* ---------- 3. 动态规划均衡折行：真实字宽、整词不断、闭标点不入行首 ---------- */
+    const closePunct = /^[。，、；：！？）」”’》】』〕〉］｝…,.!?;:%）\]}]+$/;
+    const openPunct = /^[（「“《【『〔〈［｛(\[{]+$/;
+    function p5WrapParagraph(paragraph, fontSize, maxWidth) {
+      const weight = 500, family = SANS, tracking = .06;
+      const body = String(paragraph == null ? '' : paragraph).replace(/\s+/g, ' ').trim();
+      if (!body) return [];
+      if (widthOf(body, fontSize, weight, family, tracking) <= maxWidth) return [body];
+      const spaceW = widthOf(' ', fontSize, weight, family, tracking);
+      const rawUnits = breakUnits(body);
+      let units = [];
+      for (let i = 0; i < rawUnits.length; i++) {
+        const u = rawUnits[i];
+        if (/^\s+$/.test(u)) {
+          if (units.length) units[units.length - 1] += ' ';
+          continue;
+        }
+        if (units.length && closePunct.test(u)) {
+          units[units.length - 1] += u;
+          continue;
+        }
+        units.push(u);
+      }
+      if (!units.length) return [];
+      const safeUnits = [];
+      for (let ui = 0; ui < units.length; ui++) {
+        const unit = units[ui];
+        const trimmedUnit = unit.replace(/ +$/, '');
+        if (graphemes(trimmedUnit).length > 1 && widthOf(trimmedUnit, fontSize, weight, family, tracking) > maxWidth) {
+          const gs = graphemes(trimmedUnit);
+          const suffix = / $/.test(unit) ? ' ' : '';
+          for (let gi = 0; gi < gs.length; gi++) safeUnits.push(gs[gi] + (gi === gs.length - 1 ? suffix : ''));
+        } else {
+          safeUnits.push(unit);
+        }
+      }
+      units = safeUnits;
+      const n = units.length;
+      if (n <= 1) return [body];
+      const widths = units.map(function (unit) {
+        const trimmed = unit.replace(/ +$/, '');
+        let w = widthOf(trimmed, fontSize, weight, family, tracking);
+        if (/ $/.test(unit)) w += spaceW;
+        return w;
+      });
+      const prefix = [0];
+      for (let p = 0; p < n; p++) prefix.push(prefix[p] + widths[p]);
+      const totalW = prefix[n];
+      function lineWidth(i, j) {
+        let w = prefix[j] - prefix[i];
+        if (/ $/.test(units[j - 1])) w -= spaceW;
+        return w;
+      }
+      function canBreakAt(j) {
+        if (j <= 0 || j >= n) return false;
+        const next = units[j];
+        const prev = units[j - 1].replace(/ +$/, '');
+        if (closePunct.test(next)) return false;
+        if (!prev) return false;
+        if (openPunct.test(prev.charAt(prev.length - 1))) return false;
+        return true;
+      }
+      function numberUnitBreak(j) {
+        if (j <= 0 || j >= n) return false;
+        const prev = units[j - 1].replace(/ +$/, '');
+        const next = units[j].replace(/^ +/, '');
+        if (!/[0-9%KMB]$/.test(prev)) return false;
+        return /^[天次年月日时分轮个次条项人岁周秒点]/.test(next);
+      }
+      const capacity = maxWidth / fontSize;
+      const minLines = Math.max(1, Math.ceil(totalW / maxWidth - 1e-6));
+      const maxLines = Math.min(n, Math.max(minLines + 4, 8));
+      const INF = 1e15;
+      for (let k = minLines; k <= maxLines; k++) {
+        // 多段正文里每段尽量自然排满栏宽，避免「略超两行」时把前两行人为压窄到 65% 栏宽、和相邻满宽段参差不齐；
+        // 仅在只剩末行太短（< 32% 栏宽）时才温和拉齐。
+        const target = Math.min(capacity * .94, Math.max((totalW / fontSize) / k, capacity * .84));
+        const dp = [];
+        const prev = [];
+        for (let a = 0; a <= k; a++) {
+          const row = [];
+          const prow = [];
+          for (let b = 0; b <= n; b++) { row.push(INF); prow.push(-1); }
+          dp.push(row);
+          prev.push(prow);
+        }
+        dp[0][0] = 0;
+        for (let line = 1; line <= k; line++) {
+          for (let j = line; j <= n; j++) {
+            if (line < k && j === n) continue;
+            if (j < n && !canBreakAt(j)) continue;
+            for (let i = j - 1; i >= line - 1; i--) {
+              const lw = lineWidth(i, j) / fontSize;
+              if (lw > capacity + 1e-6) break;
+              if (lw <= 0 || dp[line - 1][i] >= INF) continue;
+              const last = j === n;
+              const tail = units[j - 1].replace(/ +$/, '');
+              const gap = lw - target;
+              let cost = gap * gap * (last ? .54 : 1);
+              if (!last && /[。！？!?…]$/.test(tail)) cost -= 3.9;
+              else if (!last && /[，；：、,;:]$/.test(tail)) cost -= 1.75;
+              if (last && lw < target * .62) cost += 24;
+              if (j < n && numberUnitBreak(j)) cost += 40;
+              const score = dp[line - 1][i] + cost;
+              if (score < dp[line][j]) { dp[line][j] = score; prev[line][j] = i; }
+            }
+          }
+        }
+        if (dp[k][n] < INF) {
+          const out = [];
+          let pos = n;
+          let ok = true;
+          for (let lvl = k; lvl > 0; lvl--) {
+            const from = prev[lvl][pos];
+            if (from < 0) { ok = false; break; }
+            out.unshift(units.slice(from, pos).join('').trim());
+            pos = from;
+          }
+          if (ok && out.length) return out;
+        }
+      }
+      const fallback = [];
+      let current = '';
+      for (let u = 0; u < units.length; u++) {
+        if (current && widthOf((current + units[u]).trim(), fontSize, weight, family, tracking) > maxWidth) {
+          fallback.push(current.trim());
+          current = units[u].replace(/^ +/, '');
+        } else {
+          current += units[u];
+        }
+      }
+      if (current.trim()) fallback.push(current.trim());
+      return fallback.length ? fallback : [body];
+    }
+
+    const paragraphs = p5SplitParagraphs(p5SourceText());
+    const letterPlans = [
+      { size: 23.5, lead: 39, gap: 18 },
+      { size: 22, lead: 36.5, gap: 17 },
+      { size: 20.5, lead: 34, gap: 16 },
+      { size: 19, lead: 31.5, gap: 15 },
+      { size: 17.5, lead: 29, gap: 14 },
+      { size: 16, lead: 26.5, gap: 13 },
+      { size: 14.5, lead: 24, gap: 12 },
+      { size: 13, lead: 21.5, gap: 11 }
+    ];
+    const LETTER_X = 46, LETTER_W = 444, LETTER_TOP = 116, LETTER_BOTTOM = 468;
+    let layout = null;
+    for (let pi = 0; pi < letterPlans.length; pi++) {
+      const plan = letterPlans[pi];
+      const rows = paragraphs.map(function (p) { return p5WrapParagraph(p, plan.size, LETTER_W); })
+        .filter(function (r) { return r.length; });
+      const lineCount = rows.reduce(function (sum, r) { return sum + r.length; }, 0);
+      if (!lineCount) continue;
+      const gapCount = Math.max(0, rows.length - 1);
+      const visualH = (lineCount - 1) * plan.lead + gapCount * plan.gap + plan.size * 1.12;
+      if (visualH <= LETTER_BOTTOM - LETTER_TOP + .01 || pi === letterPlans.length - 1) {
+        layout = { plan: plan, rows: rows, visualH: visualH };
+        break;
+      }
+    }
+    let words = '';
+    if (layout) {
+      const centerY = (LETTER_TOP + LETTER_BOTTOM) / 2;
+      let baseline = centerY - layout.visualH / 2 + layout.plan.size * .86;
+      layout.rows.forEach(function (rowLines, ri) {
+        rowLines.forEach(function (row, li) {
+          if (ri > 0 && li === 0) baseline += layout.plan.lead + layout.plan.gap;
+          else if (li > 0) baseline += layout.plan.lead;
+          words += txt(row, LETTER_X, baseline, layout.plan.size, ink, 500, 'start', SANS, .06);
+        });
+      });
+    }
+
+    /* ---------- 4. 天亮前的窗台：完整 SVG 场景 ---------- */
+    const gradient = (name, stops, radial, attrs) => {
+      const tag = radial ? 'radialGradient' : 'linearGradient';
+      const attr = attrs || '';
+      return '<' + tag + ' id=\'' + id(name) + '\' ' + attr + '>' +
+        stops.map(([offset, color, opacity]) => '<stop offset=\'' + offset + '\' stop-color=\'' + color + '\'' +
+          (opacity == null ? '' : ' stop-opacity=\'' + opacity + '\'') + '/>').join('') +
+        '</' + tag + '>';
+    };
+    const vertical = "x1='0' y1='0' x2='0' y2='1'";
+    const defs = '<defs>' +
+      gradient('sky', [[0, '#090d2c'], [.13, '#141b46'], [.31, '#282957'], [.445, '#413b77'], [.50, '#615394'], [.555, '#9781b7'], [.598, '#df9f9e'], [.638, '#ffcb94'], [.67, '#ffdeae'], [.72, '#59476f'], [.8, '#211934'], [1, '#130f26']], false, vertical) +
+      gradient('upper', [[0, '#536bb5', .26], [1, '#3b4e9a', 0]], true, '') +
+      gradient('violet', [[0, '#af88ef', .23], [1, '#8e6feb', 0]], true, '') +
+      gradient('dawn', [[0, '#fffbd3', .98], [.20, '#ffe9ae', .88], [.48, '#ffc177', .46], [.76, '#ffa576', .17], [1, '#ff996e', 0]], true, '') +
+      gradient('sun', [[0, '#fffde1'], [.6, '#fff4bf'], [1, '#ffe2a0']], false, vertical) +
+      gradient('haze', [[0, '#ffdbb0', 0], [.5, '#ffdeb4', .51], [1, '#ffc997', 0]], false, vertical) +
+      gradient('glass', [[0, '#fff8df', .13], [.52, '#d7cfff', .035], [1, '#f0a6bc', .12]], false, "x1='0' y1='0' x2='1' y2='1'") +
+      gradient('ledge', [[0, '#766188'], [.15, '#514269'], [.7, '#342b51'], [1, '#28213f']], false, vertical) +
+      gradient('front', [[0, '#28203f'], [.45, '#1c1732'], [1, '#130f26']], false, vertical) +
+      gradient('lamp', [[0, '#ffefb6', .48], [.5, '#ffcb84', .17], [1, '#ffae79', 0]], false, vertical) +
+      gradient('lampGlow', [[0, '#ffdc94', .72], [.4, '#ffae6e', .32], [1, '#ff945d', 0]], true, '') +
+      gradient('metal', [[0, '#827899'], [.35, '#b4a1ad'], [.67, '#817897'], [1, '#655f83']], false, "x1='0' y1='0' x2='.9' y2='.65'") +
+      gradient('mug', [[0, '#d18b80'], [.28, '#efb09a'], [.7, '#d38883'], [1, '#9b6175']], false, "x1='0' y1='0' x2='1' y2='0'") +
+      gradient('fur', [[0, '#17182f'], [.45, '#0c1028'], [1, '#080c20']], false, vertical) +
+      gradient('rim', [[0, '#f7b69a'], [.42, '#e7b1b5'], [1, '#9c91c5']], false, "x1='0' y1='0' x2='1' y2='.2'") +
+      gradient('stats', [[0, '#514064', .66], [.55, '#392b4e', .73], [1, '#30243f', .82]], false, "x1='0' y1='0' x2='.8' y2='1'") +
+      gradient('bottomGlow', [[0, '#8a5888', .23], [1, '#4e366c', 0]], true, '') +
+      '<filter id=\'' + id('soft') + '\' x=\'-40%\' y=\'-70%\' width=\'180%\' height=\'240%\'><feGaussianBlur stdDeviation=\'7\'/></filter>' +
+      '<filter id=\'' + id('blur') + '\' x=\'-45%\' y=\'-90%\' width=\'190%\' height=\'280%\'><feGaussianBlur stdDeviation=\'3.2\'/></filter>' +
+      '<clipPath id=\'' + id('scene') + '\'><rect width=\'540\' height=\'960\'/></clipPath>' +
+      '</defs>';
+
+    let stars = '';
+    for (let i = 1; i <= 88; i++) {
+      const x = (i * 179 + i * i * 53) % 547;
+      const y = (i * 97 + i * i * 31) % 526;
+      if (y < 83 && (x < 208 || x > 420)) continue;
+      if (y > 108 && y < 462 && x > 31 && x < 509) continue;
+      const alpha = (.15 + (i % 6) * .09) * (y > 425 ? .57 : 1);
+      stars += '<circle cx=\'' + x + '\' cy=\'' + y + '\' r=\'' + (i % 11 ? .78 : 1.32) + '\' opacity=\'' + alpha.toFixed(2) + '\'/>';
+    }
+    const star = (x, y, r, a) => '<path transform=\'translate(' + x + ' ' + y + ') scale(' + r + ')\' d=\'M0-1.4Q.09-.12 1 0Q.09 .12 0 1.4Q-.09 .12-1 0Q-.09-.12 0-1.4\' fill=\'#fff3d4\' opacity=\'' + a + '\'/>';
+    let sky = '<rect width=\'540\' height=\'960\' fill=\'' + url('sky') + '\'/><ellipse cx=\'50\' cy=\'67\' rx=\'350\' ry=\'256\' fill=\'' + url('upper') + '\'/><ellipse cx=\'502\' cy=\'441\' rx=\'283\' ry=\'191\' fill=\'' + url('violet') + '\'/><g fill=\'#e3eeff\'>' + stars + '</g>';
+    sky += star(414, 103, 3.8, .72) + star(427, 96, 1.8, .55) + star(90, 484, 3.5, .51) + star(475, 469, 2.1, .38);
+    sky += '<ellipse cx=\'347\' cy=\'611\' rx=\'248\' ry=\'142\' fill=\'' + url('dawn') + '\'/><ellipse cx=\'345\' cy=\'616\' rx=\'139\' ry=\'83\' fill=\'' + url('dawn') + '\' opacity=\'.69\'/><circle cx=\'346\' cy=\'611\' r=\'27.5\' fill=\'' + url('sun') + '\'/><path d=\'M319 613q26 2 54-1\' fill=\'none\' stroke=\'#fff5cd\' stroke-width=\'1.3\' opacity=\'.86\'/>' +
+      '<g fill=\'none\' stroke-linecap=\'round\'>' +
+      '<path d=\'M-10 535q67-15 145-2t135 1M63 541q56-8 108-2m213-17q51-11 110-2m-32 6 76-5\' stroke=\'#e3d3f8\' stroke-width=\'1.5\' opacity=\'.27\'/>' +
+      '<path d=\'M-8 569q42-13 104-9t110 0q42-4 84 1m103-7q33-7 76-4t80-1M15 575q34-4 92-2m284-10q54-5 97-2\' stroke=\'#ffe3cb\' stroke-width=\'1.6\' opacity=\'.49\'/>' +
+      '<path d=\'M119 590q54-7 111-2t96 0m47 0q35-5 73-3m-169 13h49m44 1 58-2\' stroke=\'#fff1cc\' stroke-width=\'1.7\' opacity=\'.71\'/>' +
+      '</g>' +
+      '<path d=\'M0 553q24 0 42-9 24-12 44-1 18-3 33 4 25-2 48 10l53 5H0Zm540-16q-21-3-39 6-24-9-42 2-38-2-58 10l-39 3h178Z\' fill=\'#f1c7d2\' opacity=\'.23\'/>' +
+      '<path d=\'M0 582q48-12 82-6 28-14 54 1 26-2 52 4l51 5H0Zm540-9q-33-4-55 2-24-6-44 3-37-4-58 5l-31 2h188Z\' fill=\'#ffdfbf\' opacity=\'.44\'/>' +
+      '<g fill=\'none\' stroke=\'#453b67\' stroke-linecap=\'round\' stroke-width=\'1.55\' opacity=\'.68\'><path d=\'M208 529q5-2 10 3 3-6 10-7\'/><path d=\'M235 517q4-1 7 2 3-4 7-5\'/><path d=\'M190 541q4-1 6 2 3-4 7-4\'/></g>' +
+      '<path d=\'M0 620 27 608 51 611 75 596 104 612 135 601 166 613 198 596 221 607 247 600 278 611 304 604 329 615 361 610 383 605 417 615 442 602 469 607 495 594 540 608V684H0Z\' fill=\'#a27b96\' opacity=\'.72\'/>' +
+      '<path d=\'M0 629 35 619 54 625 83 610 109 622 138 615 168 624 190 612 208 618 241 610 269 624 309 613 343 624 381 614 409 625 449 611 482 619 512 608 540 614V683H0Z\' fill=\'#82698b\'/>' +
+      '<rect y=\'589\' width=\'540\' height=\'52\' fill=\'' + url('haze') + '\' opacity=\'.61\'/>';
+    let city = '';
+    for (let layer = 0; layer < 2; layer++) {
+      for (let x = -9, i = 1; x < 540; i++) {
+        const w = layer === 0 ? 10 + (i * 13) % 18 : 13 + (i * 17) % 25;
+        const y = layer === 0 ? 614 + (i * 23) % 23 - (i % 7 === 0 ? 16 : 0) : 634 + (i * 37) % 29 - (i % 6 === 0 ? 24 : 0);
+        const colors = layer === 0 ? ['#776386', '#836987', '#6b5b80'] : ['#383456', '#44395f', '#514368'];
+        city += '<path d=\'M' + x + ' 703V' + y + 'h' + w + 'V703Z\' fill=\'' + colors[i % 3] + '\'/>';
+        if (i % 4 === 0) city += '<path d=\'M' + (x + 4) + ' ' + y + 'v-5h' + Math.max(4, w - 9) + 'v5\' fill=\'' + colors[i % 3] + '\'/>';
+        if (i % 6 === 0) city += '<path d=\'M' + (x + w / 2) + ' ' + (y - 4) + 'v-13\' stroke=\'' + (layer ? '#403859' : '#786082') + '\' stroke-width=\'1.5\'/><circle cx=\'' + (x + w / 2) + '\' cy=\'' + (y - 17) + '\' r=\'1.35\' fill=\'#ffd6a9\'/>';
+        for (let dy = 7; dy + y < 683; dy += 8) for (let dx = 4; dx < w - 3; dx += 7) {
+          if ((dx + dy * 3 + i * 5 + layer) % 9 > 2) continue;
+          const warm = (dy + dx + i) % 4 !== 0;
+          city += '<rect x=\'' + (x + dx) + '\' y=\'' + (y + dy) + '\' width=\'' + (layer ? 3.2 : 2.5) + '\' height=\'' + (layer ? 4 : 3) + '\' fill=\'' + (warm ? '#ffd9a1' : '#c3c0ed') + '\' opacity=\'' + (layer ? (warm ? .68 : .38) : .31) + '\'/>';
+        }
+        x += w + 1;
+      }
+    }
+    city += '<path d=\'M0 667h22v-8h24v13h19v-6h28v-11h19v15h26v-8h18v6h21v-13h34v10h15v-5h32v11h21v-17h22v9h17v6h29v-7h25v-12h18v17h37v-9h22v11h20v-6h27v-12h32v15h22v42H0Z\' fill=\'#252341\'/>' +
+      '<path d=\'M0 487 8 473 21 531 23 675 37 692H0Zm540-13-13 34-7 74-1 94-13 15h34Z\' fill=\'#131531\'/>' +
+      '<path d=\'M20 530 23 675m497-94-1 95\' stroke=\'#b89fbd\' stroke-width=\'2\' opacity=\'.7\'/>' +
+      '<path d=\'M0 684H540V700H0Z\' fill=\'#211e3d\'/><path d=\'M0 686H540\' stroke=\'#b294a7\' stroke-width=\'3\'/><path d=\'M0 690H540\' stroke=\'#5c4c76\' stroke-width=\'2\'/>' +
+      '<path d=\'M0 696H540V747H0Z\' fill=\'' + url('ledge') + '\'/><path d=\'M0 697H540\' stroke=\'#ddaaa1\' stroke-width=\'1.8\' opacity=\'.71\'/>' +
+      '<path d=\'M0 739H540V960H0Z\' fill=\'' + url('front') + '\'/><path d=\'M0 739H540V750H0Z\' fill=\'#322843\'/><path d=\'M0 740H540\' stroke=\'#827093\' stroke-width=\'2\'/><path d=\'M0 750H540\' stroke=\'#15142d\' stroke-width=\'2\'/>' +
+      '<ellipse cx=\'270\' cy=\'799\' rx=\'346\' ry=\'148\' fill=\'' + url('bottomGlow') + '\'/>';
+    const lamp = '<ellipse cx=\'112\' cy=\'717\' rx=\'98\' ry=\'17\' fill=\'#ffad79\' opacity=\'.27\' filter=\'' + url('soft') + '\'/>' +
+      '<ellipse cx=\'123\' cy=\'642\' rx=\'78\' ry=\'75\' fill=\'' + url('lampGlow') + '\' opacity=\'.53\'/>' +
+      '<path d=\'M103 634 57 721H195L145 627Z\' fill=\'' + url('lamp') + '\' opacity=\'.77\'/>' +
+      '<ellipse cx=\'75\' cy=\'722\' rx=\'43\' ry=\'6\' fill=\'#110f28\' opacity=\'.59\' filter=\'' + url('blur') + '\'/>' +
+      '<path d=\'M77 718 40 662 104 610\' fill=\'none\' stroke=\'#17182f\' stroke-width=\'9\' stroke-linejoin=\'round\'/>' +
+      '<path d=\'M79 715 45 662 105 614\' fill=\'none\' stroke=\'#a77881\' stroke-width=\'2.2\' stroke-linejoin=\'round\'/>' +
+      '<circle cx=\'42\' cy=\'662\' r=\'7.1\' fill=\'#38304f\' stroke=\'#a68391\' stroke-width=\'1.8\'/><circle cx=\'42\' cy=\'662\' r=\'2.2\' fill=\'#211d39\'/>' +
+      '<path d=\'M48 720q5-9 24-9 21 0 28 8l2 5H45Z\' fill=\'#1b1a34\'/><path d=\'M49 718q13-8 41-3\' fill=\'none\' stroke=\'#a87883\' stroke-width=\'1.7\'/>' +
+      '<path d=\'M101 610q17-17 35-6 11 7 17 26l-56 12q-3-19 4-32Z\' fill=\'#28233f\'/>' +
+      '<path d=\'M102 610q14-14 29-8m-31 11-2 13\' fill=\'none\' stroke=\'#d29588\' stroke-width=\'2.1\' stroke-linecap=\'round\'/>' +
+      '<path d=\'M97 642 153 630q-12 11-30 13-16 3-26-1Z\' fill=\'#ffd99c\'/><path d=\'M103 641 149 631\' stroke=\'#fff0bb\' stroke-width=\'2\' stroke-linecap=\'round\'/>' +
+      '<ellipse cx=\'126\' cy=\'639\' rx=\'7\' ry=\'3.6\' transform=\'rotate(-12 126 639)\' fill=\'#fff3bf\'/>';
+    const mug = '<ellipse cx=\'151\' cy=\'724\' rx=\'32\' ry=\'6.2\' fill=\'#17142f\' opacity=\'.55\' filter=\'' + url('blur') + '\'/>' +
+      '<path d=\'M166 694q19-4 17 9-1 12-18 13\' fill=\'none\' stroke=\'#ad6d7b\' stroke-width=\'5.4\' stroke-linecap=\'round\'/><path d=\'M168 693q15-2 14 8\' fill=\'none\' stroke=\'#f5b69a\' stroke-width=\'2\'/>' +
+      '<path d=\'M129 686 132 717q1 7 17 7 17 0 18-7l3-31Z\' fill=\'' + url('mug') + '\'/>' +
+      '<ellipse cx=\'149.5\' cy=\'686\' rx=\'20.5\' ry=\'4.4\' fill=\'#683f54\' stroke=\'#ffd0ab\' stroke-width=\'2\'/><ellipse cx=\'149.5\' cy=\'687\' rx=\'16.8\' ry=\'2.1\' fill=\'#412c43\'/>' +
+      '<path d=\'M134 691 136 714q1 5 7 5\' fill=\'none\' stroke=\'#ffcfad\' stroke-width=\'1.6\' opacity=\'.73\'/>' +
+      '<g fill=\'none\' stroke=\'#fff1d5\' stroke-linecap=\'round\'><path d=\'M145 676c-8-10 7-13 1-24-4-7-2-11 2-15\' stroke-width=\'1.65\' opacity=\'.61\'/><path d=\'M156 676q5-6 1-12t1-11\' stroke-width=\'1.3\' opacity=\'.34\'/></g>';
+    const laptop = '<ellipse cx=\'262\' cy=\'728\' rx=\'89\' ry=\'7.5\' fill=\'#100f27\' opacity=\'.64\' filter=\'' + url('blur') + '\'/>' +
+      '<path d=\'M198 704H319L340 721 337 727Q336 729 331 729H187Q181 729 180 726L179 722Z\' fill=\'#585373\'/>' +
+      '<path d=\'M181 721 199 705H319L339 721Z\' fill=\'#27243f\'/>' +
+      '<path d=\'M201 701Q201 699 206 699H312Q318 699 320 702L336 717Q339 720 333 720H185Q180 720 184 716Z\' fill=\'' + url('metal') + '\' stroke=\'#c8adba\' stroke-width=\'1.2\' stroke-linejoin=\'round\'/>' +
+      '<path d=\'M202 702H316L327 713Q269 706 193 715Z\' fill=\'#d7bdbe\' opacity=\'.17\'/>' +
+      '<path d=\'M181 722H338L336 725H183Z\' fill=\'#b3a5bd\'/><path d=\'M182 726H336\' stroke=\'#73698a\' stroke-width=\'1.8\'/>' +
+      '<path d=\'M246 722h27q-1 3-5 3h-17q-4 0-5-3Z\' fill=\'#625975\'/>' +
+      '<path d=\'M205 699H313\' stroke=\'#534f70\' stroke-width=\'2.2\' stroke-linecap=\'round\'/>' +
+      '<path d=\'M188 719h144\' stroke=\'#e2c6c6\' stroke-width=\'1.1\' opacity=\'.84\'/>' +
+      '<ellipse cx=\'259\' cy=\'709\' rx=\'7.1\' ry=\'2.1\' fill=\'none\' stroke=\'#d4becb\' stroke-width=\'1.15\' opacity=\'.79\'/><ellipse cx=\'259\' cy=\'709\' rx=\'2\' ry=\'.75\' fill=\'#e3cfd2\'/>';
+    const cat = '<ellipse cx=\'416\' cy=\'724\' rx=\'87\' ry=\'11\' fill=\'#0b0c22\' opacity=\'.73\' filter=\'' + url('blur') + '\'/>' +
+      '<path d=\'M370 700C370 678 387 659 410 652 431 645 453 650 468 664 483 678 489 697 481 711 475 724 453 728 426 728L379 727Q364 717 370 700Z\' fill=\'' + url('fur') + '\'/>' +
+      '<path d=\'M370 695C375 670 391 657 410 652 435 645 457 653 470 668 477 676 481 685 483 693\' fill=\'none\' stroke=\'' + url('rim') + '\' stroke-width=\'2.3\' stroke-linecap=\'round\' opacity=\'.89\'/>' +
+      '<path d=\'M410 659q25-9 45 5m-6 1q14 6 19 18\' fill=\'none\' stroke=\'#655372\' stroke-width=\'1.5\' stroke-linecap=\'round\' opacity=\'.53\'/>' +
+      '<path d=\'M398 690q18-17 38-9 16 6 17 22-4 16-26 20h-34Z\' fill=\'#101329\'/>' +
+      '<path d=\'M448 686q12 11 2 24-9 10-28 11\' fill=\'none\' stroke=\'#39334f\' stroke-width=\'2\' stroke-linecap=\'round\'/>' +
+      '<path d=\'M360 701Q352 686 357 665L375 678Q385 674 396 680L412 669Q416 686 409 696 413 709 401 716 387 724 369 718 358 714 360 701Z\' fill=\'#0b1026\'/>' +
+      '<path d=\'M359 696Q354 684 357 665L375 678Q386 674 396 680L412 669Q414 675 413 681\' fill=\'none\' stroke=\'' + url('rim') + '\' stroke-width=\'2.05\' stroke-linecap=\'round\' stroke-linejoin=\'round\'/>' +
+      '<path d=\'M361 672 370 680 362 683Zm40 10 8-7-1 10Z\' fill=\'#855b71\' opacity=\'.65\'/>' +
+      '<path d=\'M366 697q4 4 9 1m12 1q5 4 10-1\' fill=\'none\' stroke=\'#c5adba\' stroke-width=\'1.55\' stroke-linecap=\'round\'/>' +
+      '<path d=\'m379 703 4 .3-2.2 2.3Z\' fill=\'#d99c99\'/><path d=\'M381 706q-2 3-5 2m5-2q2 3 5 2\' fill=\'none\' stroke=\'#987e95\' stroke-width=\'.95\' stroke-linecap=\'round\'/>' +
+      '<path d=\'M370 704 351 701m19 6-20 1m42-2 17-3m-17 6 16 2\' fill=\'none\' stroke=\'#b6a2b9\' opacity=\'.58\' stroke-width=\'.9\' stroke-linecap=\'round\'/>' +
+      '<path d=\'M377 716q-12-2-21 2-8 4-4 8 10 5 28 0l17-4q-5-6-20-6Z\' fill=\'#15182d\'/>' +
+      '<path d=\'M352 723q2-6 15-6m-8 6q0-3 3-4m3 5q0-3 3-4\' fill=\'none\' stroke=\'#625777\' stroke-width=\'1.2\' stroke-linecap=\'round\'/>' +
+      '<path d=\'M473 687C494 698 491 720 470 727 452 734 412 735 390 729 381 726 380 721 385 718 391 715 399 719 411 720 432 722 458 718 465 711 472 704 468 696 465 692Z\' fill=\'#090d21\'/>' +
+      '<path d=\'M480 693C492 709 482 723 467 727 446 733 412 733 393 729\' fill=\'none\' stroke=\'#686083\' stroke-width=\'1.7\' stroke-linecap=\'round\' opacity=\'.8\'/>' +
+      '<path d=\'M389 718q6-1 14 2m52-1q11-3 15-9\' fill=\'none\' stroke=\'#302d49\' stroke-width=\'1.5\' stroke-linecap=\'round\'/>';
+    const art = defs + '<g clip-path=\'' + url('scene') + '\' shape-rendering=\'geometricPrecision\'>' + sky + city + lamp + mug + laptop + cat + '</g>';
+
+    /* ---------- 5. 底部数据条：NARR.p5.mini_stats / page.mini_stats 优先，census 兜底不变 ---------- */
+    const numbers = s => (String(s == null ? '' : s).match(/\d[\d,]*(?:[.:]\d+)?[BMKT%]?/g) || []).map(n => n.replace(/,/g, ''));
+    const seen = new Set(numbers(paragraphs.join(' ')));
+    const fresh = s => !numbers(s).some(n => seen.has(n));
+    const namedProjects = int(get(CEN, 'projects.count', 0));
+    const billTokensOkP = exactUsage();
+    const billCostOkP = exactCost();
+    const facts = []
+      .concat(billTokensOkP ? [[tok(NARR.billing.total.value), T.factToken]] : [])
+      .concat([[int(get(CEN, 'sessions.total', 0)), T.factSession]])
+      .concat([[int(get(CEN, 'activity.days_active', 0)), T.activeDays]])
+      .concat([[int(get(CEN, 'activity.streak_days', 0)), T.p3streak]])
+      .concat(billCostOkP ? [[cash(NARR.billing.cost.amount), T.factListPrice]] : [])
+      .concat(namedProjects > 0 ? [[namedProjects, T.factProjects]] : [])
+      .concat([[int((CEN.models || []).length), T.factModels]]);
+    const isAgentStat = label => /^(?:AI\s*)?Agents?$/i.test(String(label || '')) ||
+      label === T.factTool || label === T.msAgent || /个\s*Agent/i.test(String(label || ''));
+    const fallbackStats = facts.filter(([v]) => num(String(v).replace(/[^\d.]/g, '')) > 0 && fresh(v)).slice(0, 4);
+    const givenStats = (Array.isArray(page.mini_stats) ? page.mini_stats : [])
+      .map(row => [text(row && row.value), text(row && row.label)])
+      .filter(pair => (pair[0] || pair[1]) && !isAgentStat(pair[1]));
+    const selected = givenStats.length ? givenStats.slice(0, 5) : fallbackStats.slice();
+    if (selected.length && selected.length < 4) {
+      const seenLabels = new Set(selected.map(pair => pair[1]));
+      for (const pair of facts.filter(([v]) => num(String(v).replace(/[^\d.]/g, '')) > 0 && fresh(v))) {
+        if (selected.length >= 4) break;
+        if (isAgentStat(pair[1]) || seenLabels.has(pair[1])) continue;
+        selected.push(pair);
+        seenLabels.add(pair[1]);
+      }
+    }
+    const statText = (value, x, y, size, fill, weight, anchor, family, spacing, fit) => {
+      const word = String(value == null ? '' : value);
+      if (!word) return '';
+      return '<text x=\'' + x + '\' y=\'' + y + '\' font-family="' + esc(family) + '" font-size=\'' + size +
+        '\' font-weight=\'' + weight + '\' fill=\'' + fill + '\' text-anchor=\'' + anchor +
+        '\' letter-spacing=\'' + spacing + '\' ' + fit + '>' + esc(word) + '</text>';
+    };
+    const metricWidth = s => Array.from(String(s)).reduce((sum, c) => sum + (/[^\x00-\x7f]/.test(c) ? 1 : .615), 0);
+    const labelWidth = s => Array.from(String(s)).reduce((sum, c) => sum + (/\s/.test(c) ? .29 : /[ilI1.,:;!'|]/.test(c) ? .31 : /[MW@%]/.test(c) ? .89 : /[A-Z]/.test(c) ? .68 : /[a-z0-9]/.test(c) ? .56 : /[\x00-\x7f]/.test(c) ? .52 : 1), 0);
+    let strip = '';
+    if (selected.length) {
+      const count = selected.length, left = 32, barW = 476, pad = 8, col = (barW - pad * 2) / count;
+      strip += '<rect x=\'32\' y=\'800\' width=\'476\' height=\'100\' rx=\'18\' fill=\'#0e0c21\' opacity=\'.23\' transform=\'translate(0 4)\'/>' +
+        '<rect x=\'32\' y=\'800\' width=\'476\' height=\'100\' rx=\'18\' fill=\'' + url('stats') + '\'/>' +
+        '<rect x=\'32.6\' y=\'800.6\' width=\'474.8\' height=\'98.8\' rx=\'17.4\' fill=\'' + url('glass') + '\' stroke=\'#e3cef1\' stroke-opacity=\'.22\' stroke-width=\'1.2\'/>';
+      const baseValue = count === 5 ? 21 : count === 4 ? 27 : 30;
+      const baseLabel = count === 5 ? 13 : 15;
+      const valueSize = Math.max(15, baseValue);
+      const labelSize = Math.max(11, baseLabel);
+      selected.forEach((pair, i) => {
+        const value = pair[0], label = pair[1];
+        const x = left + pad + (i + .5) * col;
+        if (i) strip += '<path d=\'M' + (left + pad + i * col) + ' 822V878\' stroke=\'#ead8ed\' stroke-opacity=\'.21\' stroke-width=\'1\'/>';
+        const valueFit = metricWidth(value) * valueSize > col - 11 ? 'textLength=\'' + (col - 11) + '\' lengthAdjust=\'spacingAndGlyphs\'' : '';
+        const labelFit = labelWidth(label) * labelSize > col - 9 ? 'textLength=\'' + (col - 9) + '\' lengthAdjust=\'spacingAndGlyphs\'' : '';
+        strip += statText(value, x, 844, valueSize, '#fff4df', 750, 'middle', mono, -.55,
+          'style=\'font-variant-numeric:tabular-nums lining-nums\' ' + valueFit);
+        strip += statText(label, x, 874, labelSize, '#ded1e9', 500, 'middle', SANS, .1, labelFit);
+      });
+    } else {
+      strip += '<rect x=\'32\' y=\'800\' width=\'476\' height=\'100\' rx=\'18\' fill=\'#0e0c21\' opacity=\'.23\' transform=\'translate(0 4)\'/>' +
+        '<rect x=\'32\' y=\'800\' width=\'476\' height=\'100\' rx=\'18\' fill=\'' + url('stats') + '\'/>' +
+        '<rect x=\'32.6\' y=\'800.6\' width=\'474.8\' height=\'98.8\' rx=\'17.4\' fill=\'' + url('glass') + '\' stroke=\'#e3cef1\' stroke-opacity=\'.22\' stroke-width=\'1.2\'/>' +
+        txt(T.noLocalRecords, 270, 856, 20, ink, 650, 'middle', SANS, -.4, 420);
+    }
+
+    html('art5', art);
+    html('angle', '');
+    html('golden-quote', '');
+    html('insights', words);
+    html('mini-stats', strip);
   }
-  if (!medical) strip += bar(30, 807, 480, 82, roast ? '#dfff36' : hot ? '#761341' : '#1b111e');
-  if (!selected.length) {
-    // Nothing to count: keep the slot drawn and say so, instead of leaving a hole.
-    strip += txt(T.noLocalRecords, 270, 856, 20, roast ? '#15121a' : ink, 650, 'middle', SANS, -.4, 420);
-  }
-  selected.forEach(([v, label], i) => {
-    // 478px 均分；5 格时值字号退到 21、标签退到 13（实测 5 格下 26px 的 `114.73B` 会缩到 ~20.7px，
-    // 与其让 txt() 各自缩到不同大小，不如整排统一退一档，格子间才齐）。
-    const width = 478 / selected.length, x = 31 + i * width, c = roast ? '#15121a' : ink;
-    const valueSize = selected.length > 4 ? 21 : 26, labelSize = selected.length > 4 ? 13 : 15;
-    if (i) strip += `<path d="M${x} 813v70" stroke="${c}" opacity="${medical ? 1 : .35}" stroke-width="1.5"/>`;
-    strip += txt(v, x + width / 2, 847, valueSize, c, 850, 'middle', SANS, -1, width - 12) + txt(label, x + width / 2, 873, labelSize, c, 550, 'middle', SANS, 0, width - 8);
-  });
-  html('art5', art); html('angle', heading); html('golden-quote', words); html('insights', notes); html('mini-stats', strip);
-}
   const slides = [...document.querySelectorAll('.slide')];
   const changeAngle = document.querySelector('[data-reangle]');
   const inViewer = window.parent !== window;
@@ -1610,12 +1881,11 @@ function paint5() {
   }
   function displayCard(n) {
     STATE.i = Math.max(1,Math.min(slides.length,n));
-    const angle = currentAngle().angle;
-    const tones = ['#241439','#321688','#0d1537','#ffe6af',({diagnosis:'#eedecd',roast:'#1c1427',hype:'#932254',magazine:'#2c172e'})[angle]];
+    const tones = ['#241439','#321688','#0d1537','#ffe6af','#130f26'];
     root.style.setProperty('--tone', tones[STATE.i-1]);
     document.body.dataset.card = STATE.i;
     el('spill').firstElementChild.setAttribute('href', '#art' + STATE.i);
-    document.body.classList.toggle('pale',STATE.i===5 && angle==='diagnosis');
+    document.body.classList.toggle('pale', false);
     slides.forEach((slide,index) => {
       const gap = (index + 1 - STATE.i + 7) % 5 - 2;
       slide.dataset.pos = gap;
@@ -1623,7 +1893,7 @@ function paint5() {
       slide.setAttribute('aria-hidden',String(gap !== 0));
       slide.setAttribute('aria-label',names[index]);
     });
-    changeAngle.hidden = STATE.i !== 5;
+    changeAngle.hidden = true;
   }
   function drawCards() {
     [paint1,paint2,paint3,paint4,paint5].forEach((paint,i)=>{paint();imprint(i+1);});

@@ -207,7 +207,7 @@ _SHELL_TAG = re.compile(
     r"^\s*(?:"
     r"[\[【(（]\s*(?:子任务|子代理|子线程|子\s*[Aa]gent|系统|系统提示|任务|派单|指令|提示词|"
     r"[Ss]ub[-\s]?[Aa]gent|[Ss]ub[-\s]?[Tt]ask|[Ss]ystem|[Tt]ask|[Pp]rompt|[Ii]nstructions?)\s*[\]】)）]"
-    r"|<\/?(?:system|system[-\s]?reminder|task|tasks|instructions?|function_calls|tool_use|tool_result|"
+    r"|<\/?(?:system|system[-\s]?reminder|task|tasks|scheduled[-_\s]?(?:task|run)|instructions?|function_calls|tool_use|tool_result|"
     r"antml:[\w:.\-]+)\b"
     r"|(?:system|assistant|tool)\s*[:：]"
     r"|role\s*[:：]\s*(?:system|tool|assistant)\b"
@@ -225,7 +225,10 @@ _TRIGGER_ENVELOPE = re.compile(
     r"|这次是(?:按计划运行|上次失败后接着做|上次中断后接着做|用户批准后接着做|上次失败后的重试)[。.]"
     r"|这次是(?:用户刚在界面上点了立即运行|前几次运行都没成功)"
     r"|this\s+is\s+(?:a\s+)?scheduled\s+(?:run|task)\b"
-    r")",
+    r")"
+    # Claude Code 等外部工具的定时任务自动运行声明句：整句只认固定句式，不碰用户讨论「scheduled task / automated」的真人英文。
+    r"|this\s+is\s+an?\s+automated\s+(?:run|execution)\s+of\s+(?:a\s+)?scheduled\s+(?:task|job)\b"
+    r"|the\s+user\s+is\s+not\s+present\s+to\s+answer\s+questions\b",
     re.I,
 )
 # 结构化信号②：工具调用壳（键名本身就是证据，不需要看语义）

@@ -26,6 +26,7 @@ SITES = [
     ("models.adopt", {"base_url": "http://127.0.0.1:1/v1"}),
     ("models.autosetup", {}),
     ("models.test", {"base_url": "http://127.0.0.1:1/v1", "model": "m"}),
+    ("models.upstream_models", {"base_url": "http://127.0.0.1:1/v1"}),
     ("models.set", {}),
     ("models.remove", {"id": "x"}),
     ("data.backups.list", {}),

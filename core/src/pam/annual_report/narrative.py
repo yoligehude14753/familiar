@@ -964,6 +964,73 @@ def _p5_badge(census: dict, lang: str, facts: dict[str, str]) -> str:
     return f"{year} 年度记录" if year else "这一年的记录"
 
 
+def _p5_letter_text(census: dict, lang: str, facts: dict[str, str]) -> str:
+    """narrative 最小兜底用的岁末短来信：2 小段、只用 facts 真实数字，不编聊天 / 项目 / 熬夜。"""
+    zh = lang == "zh"
+    days = str(facts.get("days") or "")
+    streak = str(facts.get("streak") or "")
+    sessions = str(facts.get("sessions_total") or "")
+    tokens = str(facts.get("tokens") or "")
+    usd = str(facts.get("usd") or "")
+    project = str(facts.get("projects") or "")
+    model = str(facts.get("model1") or "")
+    if zh:
+        if days and streak and days == streak:
+            first = f"这一年 {days} 天有记录，一天没断。"
+        elif days and streak:
+            first = f"这一年 {days} 天有记录，最长连着 {streak} 天。"
+        elif days:
+            first = f"这一年 {days} 天有记录。"
+        elif sessions:
+            first = f"这一年一共记下 {sessions} 个对话。"
+        elif tokens:
+            first = f"这一年一共走过 {tokens} Token。"
+        else:
+            first = "这一年还没留下可读的记录。"
+        parts: list[str] = []
+        if project:
+            parts.append(f"在 {project} 上留下的记录最多")
+        if model:
+            parts.append(f"主力模型是 {model}")
+        if not parts:
+            if sessions and days:
+                parts.append(f"全年一共 {sessions} 个对话")
+            elif tokens and days:
+                parts.append(f"全年走过 {tokens} Token")
+            elif usd:
+                parts.append(f"全年折合 {usd}")
+        second = ("，".join(parts[:2]) + "。") if parts else "明年有需要，随时叫我。"
+        return first + "\n\n" + second
+    day_word = "1 active day" if days == "1" else f"{days} active days"
+    streak_word = "1-day streak" if streak == "1" else f"{streak}-day streak"
+    if days and streak and days == streak:
+        first = f"There were records on {day_word}, not one gap."
+    elif days and streak:
+        first = f"There were records on {day_word}, with a {streak_word} at the longest."
+    elif days:
+        first = f"There were records on {day_word}."
+    elif sessions:
+        first = f"We logged {sessions} sessions together this year."
+    elif tokens:
+        first = f"{tokens} tokens went through the year."
+    else:
+        first = "There is almost nothing on record this year."
+    parts = []
+    if project:
+        parts.append(f"Most of the work was in {project}.")
+    if model:
+        parts.append(f"The top model was {model}.")
+    if not parts:
+        if sessions and days:
+            parts.append(f"{sessions} sessions in all.")
+        elif tokens and days:
+            parts.append(f"{tokens} tokens in all.")
+        elif usd:
+            parts.append(f"The bill came to {usd}.")
+    second = " ".join(parts[:2]) if parts else "Call me whenever you need next year."
+    return first + "\n\n" + second
+
+
 def _p5_fallback(census: dict, angle: str, lang: str, facts: dict[str, str]) -> dict[str, Any]:
     """angles.py 未落地时的最小兜底：称号 + 副标题 + 3 句锚定 census 的句子（金句留空）。
 
@@ -977,6 +1044,9 @@ def _p5_fallback(census: dict, angle: str, lang: str, facts: dict[str, str]) -> 
     if census.get("empty"):
         return {"skin": angle, "card_badge": badge, "subtitle": subtitle, "angle": angle,
                 "angle_title": subtitle, "verdict_title": badge, "insights": [], "golden_quote": "",
+                "letter": _p5_letter_text(census, lang, {**facts, "days": "", "streak": "",
+                                                         "sessions_total": "", "tokens": "", "usd": "",
+                                                         "projects": "", "model1": ""}),
                 "mini_stats": []}
     insights: list[dict[str, Any]] = []
     if facts.get("cache_pct"):
@@ -1009,6 +1079,7 @@ def _p5_fallback(census: dict, angle: str, lang: str, facts: dict[str, str]) -> 
         "golden_quote": "",
         # 兜底层不编金句（上面那条空串），来源写 `fact`：渲染层据此不给它「他的话」的位置。
         "golden_quote_source": "fact",
+        "letter": _p5_letter_text(census, lang, facts),
         "mini_stats": [],
     }
 
@@ -1136,6 +1207,8 @@ def _build_p5(census: dict, angle: Any, *, call: Callable[[str], str] | None = N
     badge = str(built.get("card_badge") or built.get("verdict_title") or "").strip()
     subtitle = str(built.get("subtitle") or "").strip()
     quote, source = _checked_quote(built, census, lang)
+    # 岁末短来信：原样透传（只去首尾空白，绝不把正文里的 \n\n 分段抹成空格或误删）。
+    letter = str(built.get("letter") or "").strip()
     return {
         # skin 只控视觉（§3.1）：它不上屏，渲染按它选皮肤
         "skin": _norm_angle(built.get("skin") or built.get("angle") or skin),
@@ -1149,6 +1222,7 @@ def _build_p5(census: dict, angle: Any, *, call: Callable[[str], str] | None = N
         # 金句来源（§3.1）：`user` = 他的原话，`fact` = 拿他数据里的事实兜底。渲染层按它决定
         # 这句话能不能占「他的话」那一块——两处都带，才不会出现 narrative 与 angles 各说一套。
         "golden_quote_source": source,
+        "letter": letter,
         "mini_stats": _mini_stats(census, lang, facts),
     }
 
@@ -1260,7 +1334,7 @@ def _slot_texts(narrative: dict) -> list[tuple[str, str]]:
                 rows.append((f"{slot}.{field}", value))
     p5 = narrative.get("p5") if isinstance(narrative.get("p5"), dict) else {}
     # card_badge 是主标题，verdict_title 与它同值，angle_title 与 subtitle 同值；这些展示键逐个扫描
-    for field in ("card_badge", "subtitle", "angle_title", "verdict_title", "golden_quote"):
+    for field in ("card_badge", "subtitle", "angle_title", "verdict_title", "golden_quote", "letter"):
         value = p5.get(field)
         if isinstance(value, str) and value.strip():
             rows.append((f"p5.{field}", value))
@@ -3066,6 +3140,9 @@ def scrub(narrative: dict, census: dict, *, anchor_numbers: bool = True,
     quote = _scrub_p5_field(p5_in, "golden_quote", p5_base, dropped, "p5.golden_quote",
                             lang, skip_language=True, ctx=ctx, refuse=refuse)
     quote_owner = p5_in if quote == str(p5_in.get("golden_quote") or "").strip() else p5_base
+    # P5 岁末短来信：隐私 / 禁用词 / 事实把关；合法时原样保留 \n\n 分段，不压成空格。
+    letter = _scrub_p5_field(p5_in, "letter", p5_base, dropped, "p5.letter", lang,
+                             census=census, allowed_terms=language_terms, ctx=ctx, refuse=refuse)
     data["p5"] = {
         "skin": _norm_angle(p5_in.get("skin") or p5_in.get("angle") or p5_base.get("skin")),
         "card_badge": badge,
@@ -3077,6 +3154,7 @@ def scrub(narrative: dict, census: dict, *, anchor_numbers: bool = True,
         "golden_quote": quote,
         "golden_quote_source": _quote_source_of(quote_owner.get("golden_quote_source"),
                                                p5_base.get("golden_quote_source")) if quote else "",
+        "letter": letter,
         "mini_stats": copy.deepcopy(p5_base.get("mini_stats") or []),
     }
     # 标签卡：一条一条过闸（标签名与说明都会上屏），与最终 badges 不符的旧行留痕后丢弃；
@@ -3110,6 +3188,9 @@ def _scrub_p5_field(p5_in: dict, field: str, p5_base: dict, dropped: list[str], 
             return "提问或操作指令"
         if banned_hits(value, language):
             return "禁用词或键名"
+        if ("…" in value or _FALLBACK_SECRET.search(value)
+                or re.search(r"\[(?:已隐去|已脱敏|redacted|masked)\]", value, re.I)):
+            return "隐私或脱敏占位"
         if skip_language:
             return ""
         if ctx is not None and _bill_claim_bad(value, ctx):

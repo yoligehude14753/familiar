@@ -20,11 +20,11 @@ import { join as joinPath } from 'node:path'
 import { isStoredSession, type StoredSession } from './session-store'
 import { EXTERNAL_URL, sameOrigin } from './navigation'
 import { hostUrl } from './host'
-import { FIRST_OPEN_URL, entryUrl, isFirstOpen, probeEntry } from './entry'
+import { FIRST_OPEN_URL, entryUrl, isFirstOpen, pageEntryUrl, probeEntry } from './entry'
 import { LocalCore, type LocalProgress } from './local-core'
 import { BuildInfo } from './build-info'
 import { Updater } from './update'
-import { shellCapabilities } from './capabilities'
+import { shellCapabilities, shellPlatform } from './capabilities'
 import { execModeConfirmation } from './exec-mode-confirmation'
 import { GROUP_ENABLED } from './features'
 
@@ -51,8 +51,8 @@ export interface BridgeContext {
 
 const appInfo = (info: BuildInfo) => ({ version: info.version, build: String(info.build || ''), notes: info.notes })
 
-/** 这一包跑在哪个壳上：web 的 isWindowsShell / isLinuxShell 按它分（同一份 Electron 壳出 Windows 与 Linux 两种包） */
-export const shellPlatform = (platform: string): 'windows' | 'linux' => (platform === 'linux' ? 'linux' : 'windows')
+// shellPlatform 移到纯模块 capabilities.ts（单测不用加载 Electron 也能测）；这里保留 re-export 兼容旧引用
+export { shellPlatform } from './capabilities'
 
 /** 桥只听当前入口的主页面；导航守卫之外再挡一道 */
 export function fromHost(event: IpcMainEvent | IpcMainInvokeEvent): boolean {
@@ -66,7 +66,7 @@ export function deviceId(): string {
   return (typeof session?.node_id === 'string' && session.node_id) || loadNodeId()
 }
 
-function nativeInit(ctx: BridgeContext) {
+export function nativeInit(ctx: BridgeContext) {
   const session = loadSession()
   return {
     session,
@@ -83,8 +83,9 @@ function nativeInit(ctx: BridgeContext) {
     app: appInfo(ctx.info),
     update_status: ctx.updater.status,
     update: ctx.updater.ready ? { version: ctx.updater.ready.version, build: ctx.updater.ready.build } : null,
-    // 包内分流页（没有任何入口）：web main.tsx 据此显示 FirstOpen
-    firstOpen: isFirstOpen(hostUrl()),
+    // 包内分流页（没有任何入口）：web main.tsx 据此显示 FirstOpen；
+    // 已有 session（例如经中继加入的远端 Core）时 firstOpen:false + session，页面直接进主界面经 Noise WS 连中继
+    firstOpen: isFirstOpen(hostUrl()) && !session,
     // 能力列表见 capabilities.ts（含 mic：网页录音）
     capabilities: shellCapabilities(ctx.localCore.bundled),
     custom_entry: loadCustomEntry(),
@@ -134,7 +135,7 @@ export function setupBridge(ctx: BridgeContext): void {
         return { ok: true }
 
       case 'clearSession': {
-        // web clearSessionForReconfigure()：清完回到分流页
+        // web clearSessionForReconfigure()：清完会话 + 入口回到分流页（没有 session 后 nativeInit.firstOpen 恢复 true）
         const r = clearLocalForReconfigure()
         if (r.ok) go(FIRST_OPEN_URL)
         return r
@@ -173,10 +174,11 @@ export function setupBridge(ctx: BridgeContext): void {
         return clipboardReply(clipboard.readText(), loadHandledShares())
       }
       case 'firstopen.entry': {
-        // 「我已经有入口」：页面在 app://familiar 跨域登录不了（Core 登录接口不带 CORS），交给壳换到那个入口，由那边的页面走正常登录
-        const url = entryUrl(message.base)
+        // 「我已经有入口」：页面在 app://familiar 跨域登录不了（Core 登录接口不带 CORS），交给壳换到那个入口，由那边的页面走正常登录。
+        // 中继地址不是可加载的网页入口（只转 Noise WS，GET 404）：pageEntryUrl 直接拒绝，绝不 go(relay)
+        const url = pageEntryUrl(message.base)
         if (!url) return { ok: false, error: 'bad_url' }
-        // 先探一下：填错的地址当场告诉用户，不换过去再干等一轮连接超时、还回不来
+        // 先探一下：填错的地址当场告诉用户，不换过去再干等一轮连接超时、还回不来（probeEntry 也拒绝中继）
         if (!(await probeEntry(url, (u, init) => net.fetch(u, init)))) return { ok: false, error: 'unreachable' }
         go(url)
         return { ok: true }
@@ -185,6 +187,7 @@ export function setupBridge(ctx: BridgeContext): void {
       case 'firstopen.show':
         // 还没登录的确认页 / 连不上页「换一个入口」：回包内分流页（已有会话的不给退，免得误点丢了入口）；
         // 已移除整屏、续期要确认的确认卡带 drop:true（用户点的「没有其他设备？」）：旧会话已用不了，丢掉再回分流页
+        // （清掉会话后 nativeInit.firstOpen 恢复 true，分流页才能真正显示）
         if (loadSession()) {
           if (message.drop !== true) return { ok: false, error: 'has_session' }
           clearSession()
@@ -193,7 +196,8 @@ export function setupBridge(ctx: BridgeContext): void {
         return { ok: true }
 
       case 'own_familiar': {
-        // 已移除页「用我自己的 Familiar」：丢掉原来的入口和会话（包里的入口随之不再生效，见 entry.ts trustedBootstrap），回包内分流页直接到「在这台电脑上运行」
+        // 已移除页「用我自己的 Familiar」：丢掉原来的入口（含中继）和会话（包里的入口随之不再生效，见 entry.ts trustedBootstrap），
+        // 回包内分流页直接到「在这台电脑上运行」（自定义入口保留，同 Mac；清掉会话后 firstOpen 恢复 true）
         if (!ctx.localCore.bundled) return { ok: false, error: 'no_local_core' }
         const r = clearLocalForReconfigure()
         if (r.ok) go(FIRST_OPEN_URL + '#own')
@@ -202,7 +206,8 @@ export function setupBridge(ctx: BridgeContext): void {
 
       case 'firstopen.done': {
         // 「接上我的服务器」配对 / 加入链接兑换完成，会话已经 session.save 过：入口按会话切（和 session.save 同一套逻辑，
-        // 两个调用并到同一次切换上，不会各自写一遍 entry.json；失败时这里也正好是「重试」的入口）
+        // 两个调用并到同一次切换上，不会各自写一遍 entry.json；失败时这里也正好是「重试」的入口）。
+        // 中继会话也走这里：entry-switch 会把 entry.json 写成 FIRST_OPEN_URL、custom-entry 留中继，并重新加载包内前端（firstOpen:false + session）
         const session = loadSession()
         if (!entryUrl(session?.base)) return { ok: false, error: 'no_session' }
         ctx.entryFollowSession(session!)

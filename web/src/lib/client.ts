@@ -6,9 +6,9 @@ import { handleNotifyEvent, noteCoreNow, onNotifyConnected, onNotifyDisconnected
 import { onAgentRelayConnected, relayEvent } from './agentRelay'
 import type { EventFrame, LoginResult } from './types'
 import { t as tr, lang } from './i18n'
-import { Liveness, NET, PROTO, ROUTE, RETRY_LATER_BACKOFF_MS, RETRY_LATER_CODES, RouteStats, betterKnown, dropCountsAgainstRoute, helloTimeoutFor, isReadMethod, jitteredBackoff, pickRoute, probeHealth, protoIssue, raceAlternate, resendSafe, shouldSwitch } from './net'
+import { Liveness, NET, PROTO, ROUTE, RETRY_LATER_BACKOFF_MS, RETRY_LATER_CODES, RouteStats, betterKnown, dropCountsAgainstRoute, helloTimeoutFor, isReadMethod, isRelayUrl, jitteredBackoff, pickRoute, probeHealth, protoIssue, raceAlternate, resendSafe, shouldSwitch } from './net'
 import { NoiseSocket, PIN_MISMATCH, b64u } from './noise'
-import { Tunnel, hasTunnel, setTunnel } from './tunnel'
+import { Tunnel, hasTunnel, setTunnel, tunnelFetch } from './tunnel'
 import { bulkMinBytes, directBase, useSecondConn } from './bulkRoute'
 import { bindBulk } from './bulkConn'
 import { clientConfig } from './clientConfig'
@@ -1095,7 +1095,7 @@ export class CoreClient {
    * Core 对名册里的地址开了 /v1/uploads、/v1/files 的跨域（含 X-Pam-Bulk、Range）。
    */
   bulkRoute(path: string, size = -1): { url: string; direct: boolean; conn?: boolean } {
-    const base = this.info.state === 'local' ? (this.via ?? this.target?.url ?? this.session.base) : this.session.base
+    const base = this.httpBase()
     const min = bulkMinBytes(clientConfig())
     const d = directBase(base, this.session.roster ?? [], size, min, urlKind, location.protocol)
     if (d) return { url: d + path, direct: true }
@@ -1134,6 +1134,17 @@ export class CoreClient {
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check() })
   }
 
+  /** 当前 HTTP 用的基地址（本机核走当前入口，其余走会话 base） */
+  httpBase(): string {
+    return this.info.state === 'local' ? (this.via ?? this.target?.url ?? this.session.base) : this.session.base
+  }
+
+  /** 当前 HTTP 目标在中继上且 Noise 隧道活着：中继不转普通 HTTP，只能走隧道 */
+  usesRelayHttp(): boolean {
+    const base = this.httpBase()
+    return hasTunnel() && (isRelay(base) || isRelayUrl(base))
+  }
+
   /** 页面 / iframe 用的地址（产物原文、noVNC）：**令牌不再进查询串**（B8）——
    *  放进 `#fragment`，浏览器不把 fragment 发给服务端、不进 Referer、不进访问日志 / 历史记录 / 代理日志，
    *  页面自己的 JS 从 `location.hash` 取（Core 的 vnc.html 已经是 `location.hash` 优先，见 browser/vnc.html 的
@@ -1145,7 +1156,7 @@ export class CoreClient {
    *   - 'none'：一个令牌都不带。要用 Authorization 头自己发请求时用这个（配合 httpAuthHeaders / httpFetchAuth）。
    *  能发 header 的一律走 header（fetch），只有 iframe 这类带不了 header 的才要 fragment。 */
   httpUrl(path: string, opts: { mode?: 'fragment' | 'none' } = {}) {
-    const base = this.info.state === 'local' ? (this.via ?? this.target?.url ?? this.session.base) : this.session.base
+    const base = this.httpBase()
     const u = new URL(base + path)
     u.hash = '' // 调用方自己带的 #t=0.001 之类会被覆盖：这里只管鉴权片段，别的片段由调用方最后拼
     const mode = opts.mode ?? 'fragment'
@@ -1167,6 +1178,12 @@ export class CoreClient {
    *  地址不带令牌、头里带；401 清会话、403 device_limit 只提示不清会话（lib/http.ts 的分流）。 */
   httpFetchAuth(path: string, init: RequestInit = {}): Promise<Response> {
     const h = this.httpAuthHeaders((init.headers as Record<string, string> | undefined) ?? {})
+    if (this.usesRelayHttp()) {
+      return tunnelFetch(path, { ...init, headers: h }).then((r) => {
+        if (!r.ok && (r.status === 401 || r.status === 403)) void failureCode(r).then((code) => interceptFailure(r.status, code))
+        return r
+      })
+    }
     return httpFetch(this.httpUrl(path, { mode: 'none' }), { ...init, headers: h })
   }
 
@@ -1260,7 +1277,22 @@ export function useTicketSrc(c: CoreClient, path: string, n = 0, fresh = false):
   const [src, setSrc] = useState('')
   useEffect(() => {
     let alive = true
+    let objectUrl: string | null = null
     if (!path) { setSrc(''); return }
+    const target = path.startsWith('/') ? c.httpUrl(path, { mode: 'none' }) : ''
+    // 中继上 <img>/<video> 拿不到带票地址（Cloudflare 只转 Noise WS，普通 HTTP 直接 404）：经隧道取回 Blob 再给 object URL
+    if (target && (isRelay(target) || isRelayUrl(target)) && hasTunnel()) {
+      c.httpFetchAuth(path)
+        .then((r) => (r.ok ? r.blob() : Promise.reject(new Error('http ' + r.status))))
+        .then((b) => {
+          if (!alive) return
+          const u = URL.createObjectURL(b)
+          objectUrl = u
+          setSrc(u)
+        })
+        .catch(() => { if (alive) setSrc('') })
+      return () => { alive = false; if (objectUrl) { URL.revokeObjectURL(objectUrl); objectUrl = null } }
+    }
     // 已有会话刷新时 WS 还没握手完，换票会先失败；退避重试在 ticketSrc 内部（它不 reject），
     // 这里只把最终地址（带票，或拿不到票时的回退地址）交给 <img>。
     c.ticketSrc(path, { fresh: fresh || n > 0, retries: 3 })

@@ -345,12 +345,15 @@ export function RecoveryPanel({ view, compact = false, onChanged, onDone, onPoll
 
   if (!summary) return null
 
+  const paidAsked = !!view?.needs_paid_confirmation || view?.chat_reason === 'paid_confirmation_required'
+  const statusLine = outcome?.message || (view?.recovery?.state === 'failed' ? reasonText(view.recovery.reason_code) || t('恢复没有成功，请查看原因后重试。') : '')
+  // 模型已可正常使用，且没有进行中的恢复 / 待确认选项 / 付费确认 / 恢复结果需要展示：整块不渲染。
+  if (summary.tone === 'ok' && !serverRunning && !paidAsked && choices.length === 0 && !outcome && !busy && !paidBusy && !pending.pending) return null
+
   const disabled = !!busy || running
-  const primaryLabel = rec === 'retry' ? t('重试检查') : rec === 'none' ? t('让 mili 帮我配') : t('让 mili 帮我恢复')
+  const primaryLabel = rec === 'retry' ? t('重试检查') : rec === 'none' ? t('让 mili 帮我配模型') : t('让 mili 帮我恢复')
   const local = src ? isLocalSource(src, localIds) : false
   const verifyLabel = src && (local && src.id !== view?.active_id) ? t('切回本机') : t('验证并使用')
-  const statusLine = outcome?.message || (view?.recovery?.state === 'failed' ? reasonText(view.recovery.reason_code) || t('恢复没有成功，请查看原因后重试。') : '')
-  const paidAsked = !!view?.needs_paid_confirmation || view?.chat_reason === 'paid_confirmation_required'
 
   return (
     <div className={`mdl-status model-recovery ${summary.tone}${compact ? ' compact' : ''}`} role="status" aria-busy={disabled ? 'true' : undefined}>

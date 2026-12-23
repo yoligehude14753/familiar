@@ -29,6 +29,21 @@ YEAR = 2026
 # 现场那句（用户真卡 p3）：前半是派单信封，后半是写给执行者的规约
 REAL = "[子任务] 他没有开口…你不用、也不能自己写文件"
 
+# Claude Code 等外部工具的定时任务自动提示词：带 XML 包装，以及剥掉标签后裸露的声明句。
+SCHEDULED_TAG = (
+    '<scheduled-task name="nightly-check">\n'
+    "This is an automated run of a scheduled task. The user is not present to answer questions. "
+    "For implementation details, e"
+)
+SCHEDULED_BARE = (
+    "This is an automated run of a scheduled task. The user is not present to answer questions. "
+    "For implementation details, e"
+)
+SCHEDULED_DECLARATIONS = [
+    "This is an automated execution of a scheduled job.",
+    "The user is not present to answer questions.",
+]
+
 # 三类结构化模板 + 一条成段规约（文本兜底信号）
 SYSTEM_TAG = "[系统] 你是一个精简的助手，只回结论"
 XML_SHELL = "<system-reminder>当前目录 **/Users/dev/proj**，别乱跑</system-reminder>"
@@ -62,6 +77,24 @@ def test_real_line_is_instruction_like() -> None:
 def test_other_template_shapes_are_caught(text: str) -> None:
     """方括号标签 / XML 壳 / 工具调用壳 / 英文自述 / 成段规约：五类各挡一条。"""
     assert privacy.is_instruction_like(text) is True
+
+
+@pytest.mark.parametrize("text", [SCHEDULED_TAG, SCHEDULED_BARE, *SCHEDULED_DECLARATIONS])
+def test_claude_scheduled_task_envelopes_are_caught(text: str) -> None:
+    """Claude Code 定时任务信封（XML 包装 / 裸露声明句）两个判据都必须拦住。"""
+    assert privacy.is_instruction_like(text) is True
+    assert privacy.is_non_evidence_text(text) is True
+
+
+@pytest.mark.parametrize("text", [
+    "Please help me write a scheduled task in Python",
+    "How do I debug an automated run of a scheduled task?",
+    "I will run this scheduled task every morning",
+])
+def test_scheduled_task_english_speech_is_not_killed(text: str) -> None:
+    """正例：真人讨论 scheduled task / automated 的英文短句不许误杀。"""
+    assert privacy.is_instruction_like(text) is False
+    assert privacy.is_non_evidence_text(text) is False
 
 
 @pytest.mark.parametrize("text", HUMANS)
@@ -199,6 +232,36 @@ def test_latest_night_falls_back_to_his_line(plate: dict) -> None:
     assert night["local_time"] == "03:21"
 
 
+def test_claude_scheduled_task_envelope_never_enters_any_pool(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """采集端回归：Claude Code 定时任务信封（带 XML 壳与剥壳裸句）都不进池、不占凌晨原话。"""
+    root = tmp_path / "home"
+    monkeypatch.setenv("PAM_AGENT_HOME", str(root))
+    monkeypatch.setenv("PAM_TEST_MODE", "1")
+    monkeypatch.setenv("PAM_TEST_NOW", "2026-12-16T12:00:00+08:00")
+    monkeypatch.setenv("PAM_HOME", str(tmp_path / "pam-home"))
+    monkeypatch.setattr(census, "PROJECT_NOISE_PREFIXES",
+                        tuple(p for p in census.PROJECT_NOISE_PREFIXES if not str(tmp_path).startswith(p)))
+    alpha = root / "work" / "alpha"
+    (alpha / ".git").mkdir(parents=True, exist_ok=True)
+    _write(root, "proj-sched", "sched", [
+        _row("assistant", "2026-03-02T03:20:00", session="sched", cwd=str(alpha), usage=_usage()),
+        _row("user", "2026-03-02T03:20:10", session="sched", cwd=str(alpha), text=SCHEDULED_TAG),
+        _row("user", "2026-03-02T03:20:20", session="sched", cwd=str(alpha), text=SCHEDULED_BARE),
+        _row("assistant", "2026-03-02T03:21:00", session="sched", cwd=str(alpha), usage=_usage()),
+    ])
+    _write(root, "proj-real", "real", [
+        _row("assistant", "2026-02-02T03:10:00", session="real", cwd=str(alpha), usage=_usage()),
+        _row("user", "2026-02-02T03:10:10", session="real", cwd=str(alpha), text=HUMANS[0]),
+    ])
+    data = census.scan(home=root, year=YEAR, tz=TZ, workers=1)
+    assert data["activity"]["latest_night"]["text"] == HUMANS[0]
+    assert data["activity"]["latest_night"]["local_time"] == "03:10"
+    blob = _blob(data)
+    assert "scheduled-task" not in blob
+    assert "automated run of a scheduled task" not in blob
+    assert "not present to answer questions" not in blob
+
+
 def test_avg_user_chars_does_not_count_templates(plate: dict) -> None:
     """平均字数只算人话（模板句算进「他一年说多少字」本身就是错的账）。"""
     chars = sum(len(text) for text in (HUMANS[0], HUMANS[1], HUMANS[3]))
@@ -249,12 +312,14 @@ def _plain_copy_source() -> str:
 
 
 def test_plain_quote_is_defined_once_and_used_at_quote_exits() -> None:
-    """星号处理只写一份：函数定义 1 处，三个原话出口（p3 原话 / p4 气泡 / p5 金句）都调它。"""
+    """原话 / 模型文案处理只写一份：p3、p4 出口都调 plainQuote / plainCopy；P5 改走 letter 正文。"""
     source = render.TEMPLATE_PATH.read_text(encoding="utf-8")
     assert source.count("function plainQuote(v) {") == 1
     assert "plainQuote(value)" in source
     assert "plainQuote(p.text)" in source
-    assert "plainQuote(page.golden_quote)" in source
+    # P5 岁末短来信没有旧金句位：模板优先读 page.letter / angles.letter / narrative.p5.letter
+    assert "plainQuote(page.golden_quote)" not in source
+    assert "page.letter" in source and "p5SanitizeLetter" in source
     # p4 的「最后一道闸」不再拿裸 `**` 当丢弃条件（那样他的粗体句会被整条丢光）
     gate = next(line for line in source.splitlines() if "最后一道闸" in line or "markdown 星号**已经**" in line)
     assert "\\*\\*" not in gate

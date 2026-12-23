@@ -597,47 +597,37 @@ def test_two_calls_are_identical(fix: dict) -> None:
 
 
 # ---------------------------------------------------------------- 视觉契约（v4.2 收尾补充）
-def test_quote_source_rule_survives_only_in_the_portrait_card() -> None:
-    """事实兜底句不许装成他的原话：横版海报删掉后，这条口径只剩竖版一条路径。
-
-    数据层给了 `golden_quote_source ∈ {user, fact}`（`fact` = 没有他的原话时用他数据里的一句事实兜底）。
-    横版海报（`paintWide` / `#landscape`）已按用户要求整条删除，随之消失的是 `quoteIsFact` /
-    `promote` 那套横版写法；竖版的 `givenIsFact` 口径必须还在，且全文只有一处引号模板。
-    """
+def test_p5_letter_replaces_old_golden_quote_card() -> None:
+    """P5 岁末短来信：模板优先读 letter（保留 \n 分段），不再有旧金句 / 事实句占标题位那一套。"""
     tpl = TEMPLATE.read_text(encoding="utf-8")
-    assert "golden_quote_source" in tpl, "模板没读 golden_quote_source"
+    assert "page.letter" in tpl, "模板没读 P5 的 letter 字段"
+    assert "p5SanitizeLetter" in tpl and "p5SplitParagraphs" in tpl
+    assert "plainQuote(page.golden_quote)" not in tpl
+    assert "givenIsFact" not in tpl and "leadRaw" not in tpl
     # 横版那套写法不许回流（回流说明有人把横版又抄回来了）
     assert "quoteIsFact" not in tpl and "const promote" not in tpl, "横版引语逻辑没有删干净"
-    # 引号节点全文只出现一处：两套重复模板会立刻分叉
-    assert tpl.count("txt('“'") == 1, "大引号出现了不止一处（有第二套模板）"
 
 
 def test_fact_quote_never_takes_the_heros_place() -> None:
-    """事实兜底句不占「他的话」的位置：竖版标题位改推第一条洞察（附标语与句号摘掉）。
-
-    这条是产品口径，不是样式细节：`fact` 句只是数据陈述，占着标题位会和下面的数据带重复
-    （「最晚一条记录停在 04:35」 vs 数据带的「最晚一次 04:35」），也让读者以为那是他说的话。
-    横版海报（原 `promote` / `promoted` 那一半）已按用户要求删除，口径只留竖版这一份。
-    """
+    """P5 无标题无金句：正文优先 letter，缺 letter 时才按顺序回落到 insights / headline。"""
     tpl = TEMPLATE.read_text(encoding="utf-8")
-    # 竖版：算出 givenIsFact → 推第一条洞察 → 摘掉「战果：」这类小标签与句末句号
-    assert re.search(r"const\s+givenIsFact\s*=\s*!!given\s*&&\s*text\(page\.golden_quote_source\)\s*===\s*'fact'", tpl)
-    assert re.search(r"const\s+leadRaw\s*=\s*givenIsFact\s*\?", tpl)
-    assert re.search(r"const\s+lead\s*=\s*leadRaw\.replace\(", tpl), "推进标题位的洞察没有做去标签处理"
-    lead_line = tpl.split("const lead = leadRaw.replace(", 1)[1].split("\n", 1)[0]
-    assert "[：:]" in lead_line and "[。．.]" in lead_line, f"去标签 / 去句末句号没做全：{lead_line!r}"
-    assert re.search(r"let\s+quote\s*=\s*lead\s*\|\|\s*given", tpl), "标题位没有优先用洞察"
+    source_fn = next(
+        (line for line in tpl.splitlines() if "let candidate = page.letter;" in line), "")
+    assert source_fn, "P5 没有优先读取 page.letter"
+    assert "function p5SourceText()" in tpl
+    assert "Array.isArray(page.insights)" in tpl
+    assert "golden_quote_source" not in tpl, "P5 已无旧金句位，模板不该再依赖 golden_quote_source"
     # 横版那套（promote / promoted / rawQuote）跟着海报一起删了
     assert "promote" not in tpl and "rawQuote" not in tpl, "横版引语逻辑没有删干净"
 
 
 def test_thousand_separator_is_never_split_across_lines() -> None:
-    """`$17,472` 不许断成 `$17,` / `472`：新的字素断行把数字内逗号视为词内连接符，整段数字不拆。"""
+    """`$17,472` 不许断成 `$17,` / `472`：字素断行把数字内逗号视为词内连接符，整段数字不拆。"""
     tpl = TEMPLATE.read_text(encoding="utf-8")
     assert "function wrapExact" in tpl, "缺少只插换行、不丢字符的统一断行器"
     assert "const isJoin = g => /^[.,'’\\-:]$/.test(g);" in tpl, "数字千分位逗号必须作为词内连接符"
     assert "isJoin(g) && i + 1 < gs.length && isWordChar(gs[i + 1])" in tpl, "逗号只有夹在数字之间才并入整词"
-    assert "const wrapped = wrapExact(quote, heroW, size, fontWeight, face, -size * .045);" in tpl, "海报主引语使用统一断行器"
+    assert "function p5WrapParagraph" in tpl and "breakUnits(body)" in tpl, "P5 来信正文使用同一套字素断行器"
 
 
 def test_no_toolbar_layout_left_behind() -> None:

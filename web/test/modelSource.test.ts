@@ -5,7 +5,7 @@ import './env-stub'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { ChatStore } from '../src/lib/chat'
-import { fallbackNote, freeComputeEntry, paidAskButtons, paidAskOf, sourceLine, sourceOf, turnErrorRestore, visionTip } from '../src/lib/modelSource'
+import { draftSourceName, fallbackNote, filterUpstreamModels, formatModelDraft, freeComputeEntry, paidAskButtons, paidAskOf, parseModelDraft, sourceLine, sourceOf, toggleDraftModel, turnErrorRestore, visionTip, type UpstreamModel } from '../src/lib/modelSource'
 import { capLabel, heldLine, money, todayLine } from '../src/lib/bgPaid'
 
 function make() {
@@ -128,4 +128,77 @@ test('后台也用付费 key：今天用量、约多少钱、上限、到了上�
   assert.equal(heldLine(v), '')
   assert.equal(heldLine({ ...v, held: 'cap' }), '今天后台花到你定的上限了，我明天接着做。')
   assert.equal(heldLine({ ...v, on: false, held: 'off' }), '')
+})
+
+test('草稿解析：换行 / 中英文逗号拆分、去首尾空白、去重保序', () => {
+  assert.deepEqual(parseModelDraft(''), [])
+  assert.deepEqual(parseModelDraft('   \n\n , ， \t '), [])
+  assert.deepEqual(parseModelDraft('gpt-4o'), ['gpt-4o'])
+  assert.deepEqual(parseModelDraft(' gpt-4o \n deepseek-chat, qwen-max，glm-4\r\n gpt-4o ,, '), ['gpt-4o', 'deepseek-chat', 'qwen-max', 'glm-4'])
+  // 只按换行 / 逗号拆，模型 ID 中间的字符原样保留
+  assert.deepEqual(parseModelDraft(' vendor/model:v1 , vendor/model:v2 '), ['vendor/model:v1', 'vendor/model:v2'])
+})
+
+test('草稿格式化：1 个单行，多个每行一个；空项与重复项清理', () => {
+  assert.equal(formatModelDraft([]), '')
+  assert.equal(formatModelDraft(['gpt-4o']), 'gpt-4o')
+  assert.equal(formatModelDraft([' gpt-4o ']), 'gpt-4o')
+  assert.equal(formatModelDraft(['a', 'b', 'c']), 'a\nb\nc')
+  assert.equal(formatModelDraft(['a', '', ' b ', 'a']), 'a\nb')
+})
+
+test('勾选 / 取消勾选上游模型：保序去重，不破坏用户手动补充的其他模型', () => {
+  // 空草稿勾选第一个
+  assert.equal(toggleDraftModel('', 'gpt-4o'), 'gpt-4o')
+  // 依次追加
+  assert.equal(toggleDraftModel('gpt-4o', 'deepseek-chat'), 'gpt-4o\ndeepseek-chat')
+  // 取消中间一个，其余顺序不变
+  assert.equal(toggleDraftModel('gpt-4o\ndeepseek-chat\nqwen-max', 'deepseek-chat'), 'gpt-4o\nqwen-max')
+  // 手填模型（逗号分隔、小写）与上游勾选混合：手填的留在原位，勾选追加在后面
+  const manual = 'my-local-model, gpt-4o'
+  const added = toggleDraftModel(manual, 'deepseek-chat')
+  assert.deepEqual(parseModelDraft(added), ['my-local-model', 'gpt-4o', 'deepseek-chat'])
+  // 再取消上游模型，手填的两个都还在
+  assert.equal(toggleDraftModel(added, 'gpt-4o'), 'my-local-model\ndeepseek-chat')
+  // 同一个模型勾两次回到原样；空模型 ID 不改变草稿
+  assert.equal(toggleDraftModel(toggleDraftModel('a,b', 'c'), 'c'), 'a\nb')
+  assert.equal(toggleDraftModel('a,b', '   '), 'a\nb')
+})
+
+test('上游模型筛选：按 id / owned_by / name 大小写不敏感，空查询返回全部', () => {
+  const models: UpstreamModel[] = [
+    { id: 'gpt-4o', owned_by: 'openai', name: 'GPT-4o' },
+    { id: 'deepseek-chat', owned_by: 'DeepSeek', name: 'DeepSeek Chat' },
+    { id: 'qwen-max', owned_by: 'Alibaba' },
+    { id: 'local-model' },
+  ]
+  assert.deepEqual(filterUpstreamModels(models, '').map((x) => x.id), models.map((x) => x.id))
+  assert.deepEqual(filterUpstreamModels(models, '   ').map((x) => x.id), models.map((x) => x.id))
+  assert.deepEqual(filterUpstreamModels(models, 'GPT').map((x) => x.id), ['gpt-4o'])
+  assert.deepEqual(filterUpstreamModels(models, 'openai').map((x) => x.id), ['gpt-4o'])
+  assert.deepEqual(filterUpstreamModels(models, 'deepseek chat').map((x) => x.id), ['deepseek-chat'])
+  assert.deepEqual(filterUpstreamModels(models, 'ALIBABA').map((x) => x.id), ['qwen-max'])
+  assert.deepEqual(filterUpstreamModels(models, 'local').map((x) => x.id), ['local-model'])
+  assert.deepEqual(filterUpstreamModels(models, '  qwen  ').map((x) => x.id), ['qwen-max'])
+  assert.deepEqual(filterUpstreamModels(models, 'nothing'), [])
+  const copy = filterUpstreamModels(models, '')
+  assert.notEqual(copy, models, '返回新数组，不让调用方改到原缓存')
+})
+
+test('来源命名：单模型沿用原规则；多模型填名称拼「名称 · 模型ID」、未填用模型 ID、截断 40 字', () => {
+  // 单模型：名称 > 预设名 > 模型 ID
+  assert.equal(draftSourceName(' My Source ', 'gpt-4o', 1, 'OpenAI'), 'My Source')
+  assert.equal(draftSourceName('', 'gpt-4o', 1, 'OpenAI'), 'OpenAI')
+  assert.equal(draftSourceName('   ', 'gpt-4o', 1), 'gpt-4o')
+  // 多模型：填了名称拼起来；没填名称忽略预设名，直接用模型 ID
+  assert.equal(draftSourceName('My API', 'gpt-4o', 2, 'OpenAI'), 'My API · gpt-4o')
+  assert.equal(draftSourceName('My API', 'deepseek-chat', 3, 'OpenAI'), 'My API · deepseek-chat')
+  assert.equal(draftSourceName('  ', 'gpt-4o', 2, 'OpenAI'), 'gpt-4o')
+  assert.equal(draftSourceName('', 'gpt-4o', 8), 'gpt-4o')
+  // 截断到 40 字（中文 / 英文都按字符）
+  const long = draftSourceName('来'.repeat(50), 'gpt-4o-mini', 2)
+  assert.equal(long.length, 40)
+  assert.ok(long.startsWith('来'.repeat(10)))
+  assert.equal(draftSourceName('', 'm'.repeat(60), 2).length, 40)
+  assert.equal(draftSourceName('n'.repeat(60), 'm', 1).length, 40)
 })

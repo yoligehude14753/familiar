@@ -1,6 +1,7 @@
 // 窗口显示哪个入口：开发用 PAM_WEB_URL；否则用户选过的入口（entry.json）；再否则旧版存下的会话地址；再否则出厂入口（build-info.json 的 bootstrap，
 // 同 macOS PamBootstrap）；都没有就是包内 web 的首次打开分流页（app://familiar，FirstOpen.tsx）。从兜底页退回分流页时 entry.json 记的是分流页本身。
 // 收到加入链接 / 算力链接时，joinStartUrl 决定窗口接着加载哪一个地址（同 macOS FirstOpen.parseJoin 的两种写法）。纯函数，测试直接调。
+// 中继入口 <relay>/h/<host_id> 只转 Noise WS，不托管网页（GET 404），绝不是窗口可加载的网页入口：所有入口判定都先过 isRelayUrl / pageEntryUrl。
 import * as path from 'node:path'
 import { isWebJoinLink } from './deep-link'
 import { GROUP_DISABLED_URL, GROUP_ENABLED } from './features'
@@ -16,6 +17,7 @@ export const FIRST_OPEN_URL = `${APP_ORIGIN}/index.html`
  *  只改「本该去分流页」这一种：用户选的入口、开发覆盖（PAM_WEB_URL）、退休后的分流页一律不动（那是明确的意图）。
  *  route.reason 的枚举在 entry-route.ts（W02 / W07 也读那张表），这里不新增值，只回报 fast 给日志用。 */
 export function preferLiveLocal(route: Route, facts: { installed: boolean; live: boolean; url: string }): { route: Route; fast: boolean } {
+  // 只有真正的「首次打开分流页」才走活核快路径；kind='relay'（包内前端连中继）是明确的远端会话，不能被劫持回本机核 127.0.0.1:18820
   if (route.kind === 'first-open' && facts.installed && facts.live) {
     return { route: { kind: 'local', url: facts.url, reason: 'local' }, fast: true }
   }
@@ -29,7 +31,11 @@ export function joinStartUrl(link: string | null | undefined): string | null {
   if (typeof link !== 'string') return null
   const t = link.trim()
   if (!t) return null
-  if (isWebJoinLink(t)) return t
+  if (isWebJoinLink(t)) {
+    // 中继网页没有可加载的页面（只转 Noise WS / health，GET 404）：网页形态的中继加入链接也必须
+    // 交给包内分流页（载荷由 joinLoadUrl 放进 hash），绝不直接返回 https://<relay>/h/<id>#join=…
+    return isRelayUrl(t) ? FIRST_OPEN_URL : t
+  }
   return /^[a-z][a-z0-9+.-]*:\/\/join\/?#[A-Za-z0-9_-]+=*$/i.test(t) ? FIRST_OPEN_URL : null
 }
 
@@ -43,7 +49,9 @@ export function joinLoadUrl(link: string | null | undefined): string | null {
   if (target !== FIRST_OPEN_URL) return target
   const text = String(link)
   const h = text.indexOf('#')
-  const payload = h >= 0 ? text.slice(h + 1) : ''
+  const hash = h >= 0 ? text.slice(h + 1) : ''
+  // 自家 scheme 的 hash 是裸载荷（familiar://join#<payload>）；网页写法带 join= 前缀（https://…#join=<payload>）
+  const payload = hash.replace(/^join=/i, '')
   return payload ? `${FIRST_OPEN_URL}#join=${payload}` : FIRST_OPEN_URL
 }
 
@@ -79,33 +87,71 @@ export function entryUrl(base: unknown): string | null {
   }
 }
 
+/** 中继入口的形态：http(s)://<host>/h/<16 位 base32 host_id>(/…)，同 web/src/lib/net.ts 与 macOS EntryHealth.isRelay。
+ *  中继只转 Noise WS（以及带 CORS 的 health 等接口），不托管网页；所以它可以是会话的 base（连接用），但绝不是窗口能加载的页面入口。 */
+const RELAY_PATH = /^\/h\/[a-z2-7]{16}(?:\/|$)/i
+export function isRelayUrl(url: unknown): boolean {
+  if (typeof url !== 'string') return false
+  const text = url.trim()
+  if (!text) return false
+  const withScheme = /^[a-z][a-z0-9+.-]*:/i.test(text) ? text : `https://${text}`
+  try {
+    const u = new URL(withScheme)
+    if ((u.protocol !== 'http:' && u.protocol !== 'https:') || !u.hostname || u.username || u.password) return false
+    return RELAY_PATH.test(u.pathname)
+  } catch {
+    return false
+  }
+}
+
+/** 入口地址里能被窗口加载的那一种：等于 entryUrl(base)，但中继地址返回 null（中继只转 Noise WS，不是可加载的网页入口） */
+export function pageEntryUrl(base: unknown): string | null {
+  const url = entryUrl(base)
+  return url && !isRelayUrl(url) ? url : null
+}
+
 export interface StartOptions { env?: string; entry?: string | null; sessionBase?: unknown; bootstrap?: readonly string[] }
 
 export function startUrl(o: StartOptions): string {
-  // 用户从确认页「换一个入口」回到过分流页、之后还没登上任何入口：下次打开还是分流页，不再落回出厂入口的确认页
-  const chosenFirstOpen = typeof o.entry === 'string' && isFirstOpen(o.entry) && !entryUrl(o.sessionBase)
-  return entryUrl(o.env) ?? (chosenFirstOpen ? FIRST_OPEN_URL : null) ?? entryUrl(o.entry) ?? entryUrl(o.sessionBase) ?? entryUrl(o.bootstrap?.[0]) ?? FIRST_OPEN_URL
+  // 开发覆盖（PAM_WEB_URL）仍是第一个候选；但它同样不能把窗口导去中继网页
+  const env = pageEntryUrl(o.env)
+  if (env) return env
+  // 用户从确认页「换一个入口」回到过分流页、之后还没登上任何可用入口：下次打开还是分流页，不再落回出厂入口的确认页
+  const chosenFirstOpen = typeof o.entry === 'string' && isFirstOpen(o.entry) && !pageEntryUrl(o.sessionBase)
+  if (chosenFirstOpen) return FIRST_OPEN_URL
+  // 入口 / 会话 / 出厂入口都严禁返回中继 URL：中继不是网页入口，落到包内分流页（entry-route 标成 kind='relay'）
+  if (isRelayUrl(o.entry)) return FIRST_OPEN_URL
+  const entry = pageEntryUrl(o.entry)
+  if (entry) return entry
+  if (isRelayUrl(o.sessionBase)) return FIRST_OPEN_URL
+  const session = pageEntryUrl(o.sessionBase)
+  if (session) return session
+  const boot = pageEntryUrl(o.bootstrap?.[0])
+  if (boot) return boot
+  return FIRST_OPEN_URL
 }
 
-/** 分流页填的入口先探一下再换过去（同 macOS FirstOpen.probeTimeout：https 5 s，其余 3 s）：只接收 Familiar Core 或中继的 health JSON，普通网页不能作为入口 */
+/** 分流页填的入口先探一下再换过去（同 macOS FirstOpen.probeTimeout：https 5 s，其余 3 s）：只接收 Familiar Core 的 health JSON（有 core_id），普通网页不能作为入口。
+ *  中继地址直接拒绝（不能再把窗口导去中继网页；经中继加入远端 Core 走 entry-switch 的包内前端 + Noise WS 长连接）。 */
 export async function probeEntry(url: string, fetchFn: (u: string, init: { signal: AbortSignal; cache: 'no-store' }) => Promise<{ ok: boolean; json(): Promise<unknown> }> = fetch): Promise<boolean> {
+  if (isRelayUrl(url)) return false
   const ac = new AbortController()
   const h = setTimeout(() => ac.abort(), url.startsWith('https:') ? 5000 : 3000)
   try {
     const response = await fetchFn(`${url}v1/health`, { signal: ac.signal, cache: 'no-store' })
     if (!response.ok) return false
-    const data = await response.json() as { ok?: boolean; core_id?: unknown; relay?: boolean }
-    return data?.ok === true && (typeof data.core_id === 'string' || data.relay === true)
+    const data = await response.json() as { ok?: boolean; core_id?: unknown }
+    return data?.ok === true && typeof data.core_id === 'string'
   } catch { return false } finally { clearTimeout(h) }
 }
 
 /** 入口连不上时依次换着试的地址：起始入口在前，出厂入口接在后面（去重）；开发覆盖只试它自己，分流页不轮换 */
 export function fallbackUrls(o: StartOptions): string[] {
   const start = startUrl(o)
-  if (isFirstOpen(start) || entryUrl(o.env)) return [start]
+  if (isFirstOpen(start) || pageEntryUrl(o.env)) return [start]
   const out = [start]
   for (const u of o.bootstrap ?? []) {
-    const e = entryUrl(u)
+    const e = pageEntryUrl(u)
     if (e && !out.includes(e)) out.push(e)
   }
   return out
@@ -119,6 +165,25 @@ export function trustedBootstrap(bootstrap: readonly string[], own: readonly unk
 
 export function isFirstOpen(url: string): boolean {
   return originOf(url) === APP_ORIGIN
+}
+
+/** 窗口要加载的地址（main.ts 的 load 用）：同一包内页（app://familiar）之间换地址时，若只改 hash
+ *  （如 index.html → index.html#own / #/settings → index.html），Chromium 会做 same-document hash 导航，
+ *  不重载文档、不重跑 preload 的 nativeInit，window.__PAM_NATIVE__ 的 firstOpen / session 停在旧值。
+ *  因此给同源包内页的目标地址加一个查询串 `_r=<nonce>`，让 Chromium 跳过 same-document 导航、强制重载文档。
+ *  `appFile()` 只看 `u.pathname`，前端路由只看 `location.hash`；`_r` 只影响这次加载，调用方仍应把原始干净的
+ *  `url` 交给 setHostUrl / saveEntry（不把 `_r` 持久化进 entry.json）。
+ *  热启动的深链 `#join=` 必须保留原样走同文档 hashchange（见 web/src/main.tsx redeemHashJoin），不加 `_r`。
+ *  非 app://familiar、跨域切换或含 `#join=` 的地址原样返回。 */
+export function appReloadUrl(currentUrl: string, targetUrl: string, nonce: number = Date.now()): string {
+  if (!isFirstOpen(currentUrl) || !isFirstOpen(targetUrl) || /#join=/i.test(targetUrl)) return targetUrl
+  try {
+    const u = new URL(targetUrl)
+    u.searchParams.set('_r', String(nonce))
+    return u.toString()
+  } catch {
+    return targetUrl
+  }
 }
 
 /** app://familiar/<路径> → 包内 web 目录里的文件；越界或不是本 host 返回 null；没有扩展名的路径都给 index.html（前端是 hash 路由） */

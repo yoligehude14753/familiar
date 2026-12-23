@@ -35,7 +35,7 @@ from ..jobs import bg
 from ..conf.config import NO_SOURCE, PLATFORM, SRC_PREFIX, Provider
 from ..base.model_ports import probe_messages, probe_schema_messages
 from .share_receive import DEAD, INTERACTIVE_S, ShareError, ShareRelay, cool_seconds, norm_code, parse_error, refine, state_code, until_tomorrow
-from ..base.rpc_base import Route
+from ..base.rpc_base import Field, Route, Schema
 
 if TYPE_CHECKING:
     from ..app import App
@@ -58,6 +58,8 @@ TEST_TOOL = {"type": "function", "function": {"name": "get_weather", "descriptio
 TEST_SCHEMA = {"type": "json_schema", "json_schema": {"name": "answer", "strict": True, "schema": {
     "type": "object", "properties": {"answer": {"type": "integer"}, "unit": {"type": "string"}}, "required": ["answer", "unit"], "additionalProperties": False}}}
 ERR_MAX = 600
+UPSTREAM_MODELS_TIMEOUT_S = 15.0
+UPSTREAM_MODELS_MAX = 500
 # 「看图」一项：一张 64×64 的纯红 PNG，问是什么颜色（答出红就算看得了图）
 TEST_IMAGE_COLOR = re.compile(r"红|red", re.I)
 LEVELS = ("basic", "quick", "full")  # models.test 档位：basic 只跑前三项（models.set 保存前用）；quick 加引擎自检四项（小请求）；full 四项按实测跑
@@ -996,6 +998,111 @@ class ModelSources:
                     f.unlink()
                 except OSError:
                     pass
+
+    # ---------- 获取上游可用模型列表（纯只读草稿能力：不写 models.sources 或任何配置） ----------
+    async def upstream_models(self, base_url: str, key: str = "", *, plain_ok: bool = False, reused: bool = False,
+                              preset: str = "", id: str | None = None) -> dict:
+        """GET <base_url>/models 取上游可用模型（OpenAI / One-API / New-API / OpenRouter / Anthropic / vLLM / Ollama v1 兼容）。
+        只读：不保存来源、不写 key 文件、不改配置；错误统一成 {ok: False, models: [], error, error_kind, error_detail}。"""
+        import inspect
+
+        from ..guard import egress
+        from .llm import LLMError, _transport_err
+        from .model_errors import explain, message
+
+        lang = getattr(self.cfg, "language", "zh")
+        base_url = _check_url(str(base_url or ""))
+        if id and not str(key or "").strip():
+            d = self._load()
+            it = next((x for x in d["items"] if x["id"] == id), None)
+            if it is None:
+                raise KeyError(f"没有模型来源 {id}")
+            key = self.stored_key(it, base_url)
+            reused = True
+            if not preset:
+                preset = str(it.get("preset") or "")
+        key = str(key or "").strip()
+        if re.search(r"\s", key):
+            raise SourceError("key 里不能有空白字符")
+        if key and plain_public(base_url) and not (plain_ok or reused):
+            return {"ok": False, "models": [], "needs_confirm": "plain_http",
+                    "error": message("plain_http", lang), "error_kind": "plain_http"}
+        prov = Provider(name="upstream-models", base_url=base_url, models=[], user=True)
+        host = egress.host_of(base_url)
+        headers: dict[str, str] = {}
+        if key:
+            headers["Authorization"] = f"Bearer {key}"
+            if "anthropic.com" in host or preset == "anthropic":
+                headers["x-api-key"] = key
+                headers["anthropic-version"] = "2023-06-01"
+        proxy = None
+        try:
+            proxy = self.app.llm.proxy_of(prov)
+        except Exception:  # noqa: BLE001
+            proxy = None
+
+        try:
+            resp = await self.app.llm.http(prov).get(f"{base_url}/models", headers=headers, timeout=UPSTREAM_MODELS_TIMEOUT_S)
+        except Exception as e:  # noqa: BLE001
+            info = explain(_transport_err(prov, e, proxy), lang)
+            return {"ok": False, "models": [], "error": info["message"], "error_kind": info["kind"],
+                    "error_detail": scrub(str(info["detail"] or ""), key)[:ERR_MAX]}
+        try:
+            raw = resp.text
+        except Exception:  # noqa: BLE001
+            raw = ""
+        if not isinstance(raw, str):
+            raw = ""
+        status = int(getattr(resp, "status_code", 0) or 0)
+        if status >= 400:
+            if not raw:
+                j = getattr(resp, "json", None)
+                if callable(j):
+                    try:
+                        got = j()
+                        raw = json.dumps((await got) if inspect.isawaitable(got) else got, ensure_ascii=False)
+                    except Exception:  # noqa: BLE001
+                        raw = ""
+            if status == 404:
+                return {"ok": False, "models": [], "error": message("upstream_models_not_found", lang), "error_kind": "address",
+                        "error_detail": scrub(f"HTTP {status}: {raw}", key)[:ERR_MAX]}
+            err = LLMError(f"HTTP {status}: {raw}", status, host=host, proxied=bool(proxy))
+            info = explain(err, lang)
+            return {"ok": False, "models": [], "error": info["message"], "error_kind": info["kind"],
+                    "error_detail": scrub(str(info["detail"] or ""), key)[:ERR_MAX]}
+        payload = None
+        parsed_body = False
+        if raw:
+            try:
+                payload = json.loads(raw)
+                parsed_body = True
+            except (ValueError, TypeError):
+                pass
+        if not parsed_body:
+            j = getattr(resp, "json", None)
+            if callable(j):
+                try:
+                    payload = j()
+                    if inspect.isawaitable(payload):
+                        payload = await payload
+                    raw = json.dumps(payload, ensure_ascii=False)
+                    parsed_body = True
+                except Exception as je:  # noqa: BLE001
+                    return {"ok": False, "models": [], "error": message("upstream_models_invalid_json", lang), "error_kind": "upstream",
+                            "error_detail": scrub(f"{type(je).__name__}: {je}; {raw[:400]}", key)[:ERR_MAX]}
+        if not parsed_body:
+            return {"ok": False, "models": [], "error": message("upstream_models_invalid_json", lang), "error_kind": "upstream",
+                    "error_detail": scrub(f"响应不是合法 JSON：{raw[:400]}", key)[:ERR_MAX]}
+        parsed = _parse_upstream_models(payload)
+        if parsed is None:
+            return {"ok": False, "models": [], "error": message("upstream_models_no_list", lang), "error_kind": "upstream",
+                    "error_detail": scrub(raw[:400] or "响应里没有可解析的模型列表", key)[:ERR_MAX]}
+        if not parsed:
+            return {"ok": False, "models": [], "error": message("upstream_models_empty", lang), "error_kind": "upstream",
+                    "error_detail": scrub(raw[:400] or "模型列表为空", key)[:ERR_MAX]}
+        truncated = len(parsed) > UPSTREAM_MODELS_MAX
+        models = parsed[:UPSTREAM_MODELS_MAX]
+        return {"ok": True, "models": models, "count": len(models), "truncated": truncated}
 
     # ---------- 测试（R24.2：普通回复、工具调用、json_schema 三项真实请求；quick / full 另加引擎自检四项，见 pam.engine_probe） ----------
     async def test(self, base_url: str, key: str, model: str, level: str = "quick", max_tokens: int | None = None,
@@ -2995,6 +3102,47 @@ def test_image() -> str:
     return "data:image/png;base64," + base64.b64encode(png).decode()
 
 
+def _parse_upstream_models(payload: Any) -> list[dict] | None:
+    """解析上游 /models 的常见返回：OpenAI 等 {"data": [...]}、{"models": [...]} 或顶层 list；
+    条目可为 dict（id / name / model）或纯字符串。清洗、按首次出现顺序去重，每项规范成 {"id": ...}（可选 owned_by / name）。"""
+    if isinstance(payload, list):
+        rows = payload
+    elif isinstance(payload, dict):
+        rows = next((payload[k] for k in ("data", "models") if isinstance(payload.get(k), list)), None)
+        if rows is None:
+            return None
+    else:
+        return None
+    out: list[dict] = []
+    seen: set[str] = set()
+    for item in rows:
+        mid = owned = name = ""
+        if isinstance(item, str):
+            mid = item.strip()
+        elif isinstance(item, dict):
+            for k in ("id", "model", "name"):
+                v = item.get(k)
+                if isinstance(v, str) and v.strip():
+                    mid = v.strip()
+                    break
+            ov = item.get("owned_by")
+            if isinstance(ov, str):
+                owned = ov.strip()
+            nv = item.get("name")
+            if isinstance(nv, str):
+                name = nv.strip()
+        if not mid or mid in seen:
+            continue
+        seen.add(mid)
+        row: dict[str, str] = {"id": mid}
+        if owned and owned != mid:
+            row["owned_by"] = owned
+        if name and name != mid:
+            row["name"] = name
+        out.append(row)
+    return out
+
+
 def _check_url(u: str) -> str:
     u = (u or "").strip().rstrip("/")
     if not re.match(r"^https?://[^\s/]+", u):
@@ -3060,6 +3208,27 @@ def routes(app) -> "list[Route]":
                              max_tokens=mt if isinstance(mt, int) and not isinstance(mt, bool) and mt > 0 else None,
                              plain_ok=bool(p.get("plain_ok")) or reused,
                              fixed_provider=None, fixed_model=None, source_id=None, source_kind=None)
+
+    async def upstream_models(p, conn):
+        _own(conn)  # 同 models.test：会让 Core 向任意地址发请求（含内网），只给 owner 设备
+        preset = str(p.get("preset") or "")
+        if p.get("id") and not str(p.get("key") or "").strip():  # 编辑已有来源且未重填 key：用已存的（地址也改了就要重填）
+            d = ms._load()
+            it = next((x for x in d["items"] if x["id"] == p["id"]), None)
+            if it is None:
+                raise KeyError(f"没有模型来源 {p['id']}")
+            if not preset:
+                preset = str(it.get("preset") or "")
+            key, reused = ms.stored_key(it, str(p.get("base_url") or "")), True
+        else:
+            key, reused = str(p.get("key") or "").strip(), False
+            if p.get("id") and not preset:
+                d = ms._load()
+                it = next((x for x in d["items"] if x["id"] == p["id"]), None)
+                if it is not None:
+                    preset = str(it.get("preset") or "")
+        return await ms.upstream_models(str(p.get("base_url") or ""), key, plain_ok=bool(p.get("plain_ok")) or reused,
+                                        reused=reused, preset=preset, id=str(p["id"]) if p.get("id") else None)
 
     async def set_(p, conn):
         _own(conn)
@@ -3149,6 +3318,10 @@ def routes(app) -> "list[Route]":
         *engine_routes(app),
         Route("models.list", lst, owner="U05-llm", kind="read"),
         Route("models.test", test, owner="U05-llm", kind="write"),
+        Route("models.upstream_models", upstream_models, owner="U05-llm", kind="write",
+              params_schema=Schema(fields={"base_url": Field("str", nullable=True), "key": Field("str", nullable=True),
+                                           "id": Field("str", nullable=True), "plain_ok": Field("bool"),
+                                           "preset": Field("str", nullable=True)}, strict=False)),
         Route("models.set", set_, owner="U05-llm", kind="write"),
         Route("models.remove", remove, owner="U05-llm", kind="write"),
         Route("models.order", order, owner="U05-llm", kind="write"),

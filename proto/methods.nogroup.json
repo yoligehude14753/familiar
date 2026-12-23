@@ -267,6 +267,7 @@
   {"name": "models.share_quota", "owner": "U05-llm", "kind": "write", "audience": "client", "params": ["id"], "returns": null},
   {"name": "models.share_redeem", "owner": "U05-llm", "kind": "write", "audience": "client", "params": ["add", "code", "name"], "returns": ["added", "code", "error", "expires_at", "id", "label", "limits", "mode", "models", "ok", "owner_online", "pending_id", "replaced", "replaces", "today_left", "usage"]},
   {"name": "models.test", "owner": "U05-llm", "kind": "write", "audience": "client", "params": ["base_url", "id", "key", "level", "max_tokens", "model", "plain_ok"], "returns": ["checks", "detail", "error", "error_detail", "error_kind", "id", "level", "model_options", "ms", "needs_confirm", "ok", "overall", "required", "saved", "scope", "source_id", "source_kind", "stale", "state", "structured", "summary"]},
+  {"name": "models.upstream_models", "owner": "U05-llm", "kind": "write", "audience": "client", "params": ["base_url", "id", "key", "plain_ok", "preset"], "returns": ["count", "error", "error_detail", "error_kind", "models", "needs_confirm", "ok", "truncated"]},
   {"name": "models.vision", "owner": "U05-llm", "kind": "read", "audience": "client", "params": [], "returns": ["describer", "sees"]},
   {"name": "modules.list", "owner": "U02-config-switch", "kind": "read", "audience": "cli", "params": [], "returns": ["modules", "tools"]},
   {"name": "modules.reset", "owner": "U02-config-switch", "kind": "write", "audience": "client", "params": [], "returns": ["modules", "tools"]},

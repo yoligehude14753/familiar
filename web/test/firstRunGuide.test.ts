@@ -24,7 +24,7 @@ import {
   tourBlocksUnderlying, tourFinish, tourNext,
   tourOwnsPhoneCard, tourState,
 } from '../src/lib/onboarding'
-import { FirstRunGuide, GuideBubble, bubbleWidth, landingMode, markedDone, scrollBlockFor, tourPlacement } from '../src/components/FirstRunGuide'
+import { FirstRunGuide, GuideBubble, UNIFIED_GAP, UNIFIED_PAD, bubbleWidth, landingMode, markedDone, scrollBlockFor, tourPlacement, unifiedLayout } from '../src/components/FirstRunGuide'
 import type { HostRoute } from '../src/lib/onboarding'
 
 const noop = () => {}
@@ -284,6 +284,97 @@ test('有锚点：贴下沿 / 上沿，水平按锚点中心居中，且始终�
   const edge = tourPlacement({ ...box, left: 1200 }, 390, 844)
   assert.equal(edge.style?.left, 16, '窄屏右边贴边：居中后夹回 16')
   assert.ok((edge.style?.left ?? 0) + bubbleWidth(390) <= 390, '气泡宽度按窄屏算过，不会横着溢出')
+})
+
+// ---------- ③.7 W4：第 3/3 步「直接说就行」统一单框 + 呼吸留白 ----------
+//
+// 用户原话：「这个spotlight 也不太对，就是不要有这种没有 留白的两个框，而是一个框圈出来就行」。
+// 旧结构：.tour-hole 只圈住 data-tour="chat-aha" 的示例回复（橙色描边），下方 .tour-anchor > .tour-card
+// 是另一个自带边框 + 阴影的独立白卡，两者零间距压边相贴。W4 用 unifiedLayout 把外框扩成
+// 「锚点 + UNIFIED_GAP 留白 + 导览区」的唯一连续圆角外框，导览区退化为外框内的下部分区。
+
+test('W4 统一外框：包住示例消息 + 导览区，中间恒留 18px 呼吸间距，且外框只有一个边界', () => {
+  assert.equal(UNIFIED_GAP, 18, '留白口径落在 16–20px 区间')
+  assert.ok(UNIFIED_GAP >= 16 && UNIFIED_GAP <= 20)
+  const box = { top: 120, left: 200, width: 545, height: 260 }
+  const layout = unifiedLayout(box, 1440, 900, 205)
+  assert.ok(layout, '桌面常规尺寸应得到统一外框布局')
+  assert.equal(layout!.where, 'below')
+  assert.equal(layout!.gap, UNIFIED_GAP)
+  const { frame, card } = layout!
+  // 外框是一个连续矩形，完整包住示例消息与导览区
+  assert.ok(frame.top <= box.top && frame.left <= box.left, '外框左上包住锚点')
+  assert.ok(frame.left + frame.width >= box.left + box.width, '外框右边包住锚点')
+  assert.ok(frame.top + frame.height >= card.top + card.height, '外框下边包住导览区')
+  assert.ok(card.top - (box.top + box.height) === UNIFIED_GAP, '示例回复与导览区之间是明确的 18px 留白（不贴边）')
+  // 导览区是同一外框内的下部分区：左右 / 底部内边距都够，不是第二张独立卡片
+  assert.ok(card.left - frame.left >= UNIFIED_PAD, '导览区左侧有外框内边距')
+  assert.ok(frame.left + frame.width - (card.left + card.width) >= UNIFIED_PAD, '导览区右侧有外框内边距')
+  assert.ok(frame.top + frame.height - (card.top + card.height) >= UNIFIED_PAD, '导览区底部有外框内边距')
+  assert.equal(card.width, box.width, '导览区与示例消息同宽（同一容器内的分区）')
+  // 视口内不溢屏
+  assert.ok(frame.left >= 0 && frame.left + frame.width <= 1440)
+  assert.ok(frame.top >= 0 && frame.top + frame.height <= 900)
+})
+
+test('W4 统一外框：窄窗自适应内边距 / 宽度且不横向溢屏，导览区按钮完整留在视口内', () => {
+  const box = { top: 80, left: 20, width: 330, height: 360 }
+  const layout = unifiedLayout(box, 390, 844, 230)
+  assert.ok(layout, '390 宽窄窗也能得到统一外框')
+  const { frame, card } = layout!
+  assert.equal(layout!.where, 'below')
+  assert.equal(card.top - (box.top + box.height), UNIFIED_GAP, '窄窗同样保留呼吸留白')
+  assert.ok(frame.left >= 0 && frame.left + frame.width <= 390, '外框横向不溢屏')
+  assert.ok(frame.top >= 0 && frame.top + frame.height <= 844, '外框纵向不溢屏')
+  assert.ok(card.left >= frame.left && card.left + card.width <= frame.left + frame.width, '导览区完全在外框内')
+  assert.ok(card.top + card.height <= frame.top + frame.height, '底部按钮不被外框裁掉')
+  // 宽锚点贴右：外框夹回视口内仍要包住锚点，同时尽量留边距
+  const edge = unifiedLayout({ top: 120, left: 700, width: 80, height: 100 }, 800, 900, 200)
+  assert.ok(edge)
+  assert.ok(edge!.frame.left >= 0 && edge!.frame.left + edge!.frame.width <= 800, '贴右锚点不外溢')
+  assert.ok(edge!.frame.left <= 700 && edge!.frame.left + edge!.frame.width >= 780, '夹紧后仍完整包住锚点')
+})
+
+test('W4 统一外框：下方放不下时改放上方（仍是同一外框），顶部条高度也计入', () => {
+  const box = { top: 640, left: 200, width: 400, height: 120 }
+  const above = unifiedLayout(box, 1440, 900, 200)
+  assert.ok(above)
+  assert.equal(above!.where, 'above')
+  assert.equal(above!.gap, UNIFIED_GAP)
+  assert.equal(box.top - (above!.card.top + above!.card.height), UNIFIED_GAP, '上方落点同样有 18px 呼吸留白')
+  assert.ok(above!.frame.top >= 0 && above!.frame.top + above!.frame.height <= 900)
+  // 顶部条（sticky 页头）压住的区域：外框不许钻进去
+  const nearTop = unifiedLayout({ top: 55, left: 100, width: 300, height: 80 }, 1200, 800, 180, 52)
+  assert.ok(nearTop)
+  assert.ok(nearTop!.frame.top >= 52, '外框下沿不越过顶部条下沿')
+  // 锚点缺失 / 完全在视口外：返回 null，调用方回退到原居中落点（不越界）
+  assert.equal(unifiedLayout(null, 1280, 900, 200), null)
+  assert.equal(unifiedLayout({ top: 1200, left: 20, width: 300, height: 100 }, 1280, 900, 200), null)
+  assert.equal(unifiedLayout({ top: -400, left: 20, width: 300, height: 100 }, 1280, 900, 200), null)
+  assert.equal(unifiedLayout({ top: 200, left: 20, width: 0, height: 0 }, 1280, 900, 200), null)
+})
+
+test('W4 接线：仅第 3/3 步启用统一外框；导览卡去掉独立边框 / 阴影，外层压暗保留', () => {
+  const guide = codeOf('src/components/FirstRunGuide.tsx')
+  assert.ok(guide.includes("step.id === 'chat' && box ? unifiedLayout("), '只有第 3/3 步走统一外框，第 1/2 步落点保持原样')
+  assert.ok(guide.includes('const hole = unified?.frame ??'), '挖孔 / 外框用统一布局的 frame（只有这一个外框）')
+  assert.ok(guide.includes("anchorClass = unified ? 'unified' : place.where"), '统一态用 unified 落点，不再叠加 above/below 位移')
+  assert.ok(guide.includes("(unified ? ' is-unified' : '')"), '覆盖层根节点带 is-unified 供 CSS 收敛第二层边框')
+  assert.ok(guide.includes('UNIFIED_GAP = 18'), '留白常量 18px')
+  const css = readFileSync('src/components/onboarding.css', 'utf8')
+  const holeRule = /\.tour-root\.is-unified \.tour-hole\s*\{([^}]*)\}/.exec(css)
+  assert.ok(holeRule, '统一外框的圆角外框样式在 onboarding.css')
+  assert.ok(/border-radius:\s*var\(--r-20/.test(holeRule![1]), '统一外框用连续大圆角')
+  const cardRule = /\.tour-root\.is-unified \.tour-bubble\.tour-card\s*\{([^}]*)\}/.exec(css)
+  assert.ok(cardRule, '统一态下导览区的去边框样式在 onboarding.css')
+  assert.ok(/border:\s*0/.test(cardRule![1]), '导览区不再有自己的边框（避免双层描边）')
+  assert.ok(/box-shadow:\s*none/.test(cardRule![1]), '导览区不再有自己的阴影（不再像第二张独立卡片）')
+  assert.ok(/padding:\s*0/.test(cardRule![1]), '导览区内边距交给统一外框几何，避免贴边')
+  assert.ok(/background:\s*var\(--bg-primary\)/.test(cardRule![1]), '导览区底色与框内底色一致，形成连续一个容器')
+  // 外层压暗聚焦效果仍是 tour-hole 的 box-shadow 挖孔（styles.css 未改）
+  const styles = readFileSync('src/styles.css', 'utf8')
+  assert.ok(/\.tour-hole\s*\{[^}]*box-shadow:\s*0 0 0 200vmax/.test(styles), '外层压暗聚焦保留')
+  assert.ok(/\.tour-hole\s*\{[^}]*border:\s*2px solid var\(--accent\)/.test(styles), '唯一外框仍是 accent 描边')
 })
 
 // P12 的 102px：第 3/3 步实测锚点 left 652、气泡 544 宽，旧实现（left = clamp(box.left)）让气泡左边缘去贴锚点左边缘，

@@ -19,6 +19,7 @@
 // （state 多一个 off：Core 说这个安装没有更新服务 —— 自编译 / open 档、或更新检查被关了，关于页照它说「不提供自动更新」，不当检查失败）。
 // 开发者选项：dev.get = {local_cmd, local_url, launchd, log, web_override, web_override_down, node_id, roster}；dev.web_override.clear 清掉前端地址覆盖并重新加载。
 // 前端加载：首启 / 重新加入 / 被移除 → 包内首屏；其余候选 = 前端地址覆盖 → 当前核心 → 名册里其他云端入口（含 https 公网入口，不含中继）；
+// 只有中继可用（局域网不通、没有公网域名、名册只剩中继）且已有会话、包内前端在时，回落到包内前端 app://familiar/index.html（firstOpen=false，带中继 base 的会话）。
 // 10 s 没加载完 / 失败 / HTTP ≥400 就换下一个，加载期间盖一层「正在连接…」（Views.swift LoadingCover），不留空白窗口；都试完 5 s 再来一轮；
 // 本轮 15 s / 连续 3 次失败后遮罩自己说「暂时打不开」（PageState.swift），兜底页已退役。连核心和加载页面算同一轮，换阶段不重新计时。
 // 点「立即重试」/ 恢复联网：本轮复位、重新计 15 s，立刻盖上「正在连接…」遮罩。覆盖地址连不上时本次运行不再用它。
@@ -154,9 +155,9 @@ struct CoreWebView: NSViewRepresentable {
 
         let state: AppState
         weak var web: WKWebView?
-        /// 包内首屏（与 Electron 的 FIRST_OPEN_URL 同一地址，契约 §3）
-        static let firstOpenURL = "app://familiar/index.html"
-        static let firstOpenEntry = URL(string: "app://familiar/index.html")!
+        /// 包内首屏 / 纯中继会话回落页（与 Electron 的 FIRST_OPEN_URL 同一地址，契约 §3）
+        static let firstOpenURL = FrontEntries.bundledEntry
+        static let firstOpenEntry = URL(string: FrontEntries.bundledEntry)!
         private var loadedBase: String?
         /// 这一轮没加载出来的前端地址（超时 / 失败）；重试或全部试完时清空（覆盖地址连不上时继续跳过）
         private var skipped: Set<String> = []
@@ -165,6 +166,7 @@ struct CoreWebView: NSViewRepresentable {
         private var overrideSame: Bool?
         private var overrideCheck: Task<Void, Never>?
         private var pageBase: String?           // 页面实际来自的名册入口；注入给 web 的 session.base 跟它走（覆盖地址时为 nil，用 activeURL）
+        private var loadedFirstOpen = false     // 当前包内页是按 firstOpen=true（未登录分流页）还是 false（纯中继回落会话页）加载的
         private var pageNav: WKNavigation?
         private var pageWatch: Task<Void, Never>?
         private var pageShown = false            // 页面已加载好，见 holdPage
@@ -266,15 +268,15 @@ struct CoreWebView: NSViewRepresentable {
         /// 中继地址（/h/<id>）只走 Noise WS、不托管页面，不算；连在本地核时只用本地核（令牌是本地核发的）。
         /// 会话（令牌 + 已连上的核心地址）齐了才有候选：否则 web 层 800 ms 等不到会话就显示自己的登录页，之后 setSession 也不再重渲染。
         /// 首启 / 重新加入 / 被移除没有会话也不需要有：候选就是包内首屏那一页。
+        /// 只有中继可用（candidates 为空）且已有会话、包内前端在时，回落到包内前端（firstOpen=false，页面带完整会话、base 走中继）。
         var frontCandidates: [String] {
-            if Self.wantsBundledFirstOpen(state) { return [Self.firstOpenURL] }
-            guard state.webSession() != nil, let a = state.activeURL else { return [] }
-            var out: [String] = []
-            if !webOverride.isEmpty { out.append(webOverride) }
-            let onLocal = RosterEntry.isLoopback(a) || a == Store.localURL
+            let hasSession = state.webSession() != nil
+            let a = state.activeURL ?? ""
+            let onLocal = !a.isEmpty && (RosterEntry.isLoopback(a) || a == Store.localURL)
             let rest = Store.roster.filter { !$0.isLocal }.map(\.url)
-            for p in FrontEntries.candidates(active: a, roster: rest, onLocal: onLocal) where !out.contains(p) { out.append(p) }
-            return out
+            return FrontEntries.pageCandidates(active: a, roster: rest, onLocal: onLocal, hasSession: hasSession,
+                                               firstOpen: Self.wantsBundledFirstOpen(state), bundledReady: AppSchemeHandler.isReady,
+                                               overrideURL: webOverride)
         }
 
         static func isRelay(_ u: String) -> Bool { FrontEntries.isRelay(u) }
@@ -294,15 +296,18 @@ struct CoreWebView: NSViewRepresentable {
         }
 
         /// firstOpen：这一页是壳自己的包内分流页（app://familiar/index.html，与 Electron 的 nativeInit.firstOpen 同义）；
+        /// 纯中继回落也加载同一个地址，但已有会话、firstOpen=false，页面按普通已登录会话页启动（session.base = activeURL 即中继）。
         /// capabilities 里的 local_core：这台 Mac 能装本机核（桥 localcore.install），web 的 FirstOpen 据此出「将这台电脑设为我的 Agent Computer」
         func nativeJSON() -> String { "{\"platform\":\"macos\",\"group\":\(Self.groupJSON),\"node_id\":\"\(Store.nodeID)\",\"display_name\":\(jsonString(Store.displayName)),\"session\":\(sessionJSON()),\"firstOpen\":\(Self.wantsBundledFirstOpen(state) ? "true" : "false"),\"update\":\(updateJSON()),\"app\":\(json(Self.appInfo)),\"update_status\":\(json(Updater.shared.statusDict)),\"notify_prefs\":\(json(Store.notifyPrefs)),\"capabilities\":[\"app_lock\",\"device_verify\",\"dictation\",\"mic\",\"own_machine_ssh\",\"own_familiar\",\"keep_awake\",\"login_item\",\"mcp_oauth\",\"local_core\",\"share_platforms\"],\"app_lock_on\":\(AppLock.shared.configured),\"back_on_cloud\":\(Int(state.backOnCloudAt)),\"custom_entry\":\(customEntryJSON()),\"tab_order\":\(Store.tabOrder.map { json($0) } ?? "null"),\"account_name\":\(jsonString(NSFullUserName())),\"pending_share_code\":\(Store.pendingShareCode.map(jsonString) ?? "null")}" }
         /// 页面加载前的注入脚本：__PAM_NATIVE__（含令牌）只赋给当前入口来源的页面（ShellTrust.nativeAssignment）
         func nativeScript() -> String { ShellTrust.nativeAssignment(json: nativeJSON(), base: loadedBase) + Shell.attentionDefault }
 
-        /// 包内首屏（app://familiar）那份 __PAM_NATIVE__：这一页没有令牌，注入的是壳身份（platform / firstOpen / capabilities）。
-        /// 只认 app:// 这一个来源，http(s) 页面拿不到（入口页那份照旧由 nativeScript 按来源判）
+        /// 包内页（app://familiar）那份 __PAM_NATIVE__：未登录首屏注入壳身份（firstOpen=true，无会话）；
+        /// 纯中继回落页带完整会话（firstOpen=false，session.base = 中继）。只认 app:// 这一个来源，http(s) 页面拿不到
+        /// （入口页那份照旧由 nativeScript 按来源判）
         func bundledNativeScript() -> String {
-            "if (location.protocol === \"app:\" && location.host === \"familiar\") { window.__PAM_NATIVE__ = \(nativeJSON()); }"
+            let json = nativeJSON()
+            return "if (location.protocol === \"app:\" && location.host === \"familiar\") { window.__PAM_NATIVE__ = \(json); }"
         }
 
         /// 往页面推消息只走这里：当前页面既不是入口也不是兜底页时不推（ShellTrust）
@@ -378,13 +383,20 @@ struct CoreWebView: NSViewRepresentable {
                 scheduleRetry()
                 return
             }
-            if !force && target == loadedBase { settleTask?.cancel(); settleFor = nil; return }
+            // 包内页同一个地址有 firstOpen=true（未登录分流页）和 false（纯中继回落会话页）两种注入：
+            // 模式变了必须重新加载文档，不能因为 target == loadedBase 就跳过（首屏配对完成 / 需要重新加入都是同一个 URL）。
+            let targetFirstOpen = Self.wantsBundledFirstOpen(state)
+            if !force && target == loadedBase, !(target == Self.firstOpenURL && loadedFirstOpen != targetFirstOpen) {
+                settleTask?.cancel(); settleFor = nil; return
+            }
+            // 包内页在首屏 ↔ 会话、纯中继回落页 → 局域网 / 公网入口之间不走 holdPage：
+            // 首屏要换到会话入口；回落页现在就是会话页，回家后要直接换到局域网入口（带上 hash 路由）
             if !force, pageShown, !pageLoading, let lb = loadedBase, lb != Self.firstOpenURL, target != Self.firstOpenURL,
                lb != webOverride, target != webOverride {
                 holdPage(loaded: lb, target: target)
                 return
             }
-            // 包内首屏不走「前端地址覆盖」（那是给 Vite dev server 的）
+            // 包内页不走「前端地址覆盖」（那是给 Vite dev server 的）
             let bundled = target == Self.firstOpenURL
             if !bundled, target == webOverride, overrideSame != true {
                 if overrideSame == nil, overrideCheck == nil { checkOverride() }
@@ -393,8 +405,9 @@ struct CoreWebView: NSViewRepresentable {
             settleTask?.cancel(); settleFor = nil
             let route = web.url
             loadedBase = target
+            loadedFirstOpen = targetFirstOpen
             pageWatch?.cancel(); pageNav = nil; pageLoading = false; pageShown = false
-            // 包内首屏没有名册入口：pageBase 留 nil，注入的 session 不带 base（这一页也没有会话）
+            // 包内页没有名册入口：pageBase 留 nil，session.base 走 activeURL（首屏没有会话；纯中继回落页就是中继地址）
             pageBase = bundled ? nil : (target == webOverride ? nil : String(target.dropLast()))
             // 重新注入最新的 __PAM_NATIVE__
             let ucc = web.configuration.userContentController
@@ -416,8 +429,9 @@ struct CoreWebView: NSViewRepresentable {
             ShellModel.shared.loading = true
             pageLoading = true
             if errorNav != nil { errorNav = nil; shownError = nil }  // 要加载真页面了：错误面板让位
-            // 本次运行第一次加载入口页：回到上次打开的会话（ColdStart.resumeScript，页面自己带了路由就不动）；包内首屏没有路由
-            if !bundled, !pageLoadedOnce, let js = ColdStart.resumeScript(ColdStart.lastChat) {
+            // 本次运行第一次加载入口页：回到上次打开的会话（ColdStart.resumeScript，页面自己带了路由就不动）；
+            // 包内首屏（未登录分流页）没有路由不注入，纯中继回落的包内会话页（firstOpen=false）照常恢复
+            if (!bundled || !targetFirstOpen), !pageLoadedOnce, let js = ColdStart.resumeScript(ColdStart.lastChat) {
                 ucc.addUserScript(WKUserScript(source: js, injectionTime: .atDocumentStart, forMainFrameOnly: true))
             }
             pageFromCache = !bundled && !pageLoadedOnce && target != webOverride
@@ -514,10 +528,12 @@ struct CoreWebView: NSViewRepresentable {
         }
 
         /// 包内首屏开着时点了一条加入链接：只换 hash（`app://familiar/index.html#<原链接 # 后面那段>`），文档不重载，
-        /// 交给页面自己的 #join= 兑换（同 Windows entry.joinLoadUrl；令牌不留在原生这一侧，也不进日志）
+        /// 交给页面自己的 #join= 兑换（同 Windows entry.joinLoadUrl；令牌不留在原生这一侧，也不进日志）。
+        /// 纯中继回落也会加载同一个 app://familiar/index.html，但那是已登录会话页（firstOpen=false），不能当首屏换 hash。
         func openJoinLinkInPage() {
             guard let web, let link = state.firstOpenJoinLink else { return }
             state.firstOpenJoinLink = nil
+            guard Self.wantsBundledFirstOpen(state) else { return }
             guard let h = link.firstIndex(of: "#") else { return }
             let payload = String(link[link.index(after: h)...])
             guard !payload.isEmpty, var c = URLComponents(string: Self.firstOpenURL) else { return }
@@ -526,9 +542,9 @@ struct CoreWebView: NSViewRepresentable {
             pageNav = web.load(URLRequest(url: u))
         }
 
-        /// 现在这一屏是不是包内首屏（app://familiar）：加入链接的 hash 兑换只在这一页做
+        /// 现在这一屏是不是未登录的包内首屏（app://familiar，firstOpen=true）：加入链接的 hash 兑换只在这一页做
         private func treatingAsBundledPage() -> Bool {
-            guard let web else { return false }
+            guard Self.wantsBundledFirstOpen(state), let web else { return false }
             return ShellTrust.isBundledPage(web.url) || loadedBase == Self.firstOpenURL
         }
 
@@ -601,7 +617,7 @@ struct CoreWebView: NSViewRepresentable {
             pageLoading = false
             ShellModel.shared.attempt.fail(at: Date())
             if t == webOverride, !overrideDown { overrideDown = true; NSLog("前端地址覆盖 \(t) 连不上，本次运行忽略") }
-            // 包内首屏（app://familiar）加载不出来：没有别的候选可换，只给诚实的错误面板（错误原文 + 复制日志 + 重试）
+            // 包内前端（app://familiar，首屏或纯中继回落会话页）加载不出来：没有别的候选可换，只给诚实的错误面板（错误原文 + 复制日志 + 重试）
             if t == Self.firstOpenURL {
                 endAttempt()
                 let why = error?.localizedDescription ?? "包内网页（app://familiar/index.html）没有加载出来"
@@ -622,7 +638,7 @@ struct CoreWebView: NSViewRepresentable {
             ShellModel.shared.fallback = false
             ShellModel.shared.loading = false
             if loadedBase == webOverride { overrideDown = false }
-            if loadedBase != Self.firstOpenURL { recordLoaded() }  // 包内首屏不是名册入口，不写 web_loaded.json
+            if loadedBase != Self.firstOpenURL { recordLoaded() }  // 包内页（首屏 / 纯中继回落）不是名册入口，不写 web_loaded.json
         }
 
         func pushNative(force: Bool = false) {
@@ -810,7 +826,10 @@ struct CoreWebView: NSViewRepresentable {
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-            if navigation != nil, navigation === pageNav { pageDone() }  // load 事件：模块脚本已下载执行
+            if navigation != nil, navigation === pageNav {
+                pageDone()  // load 事件：模块脚本已下载执行
+                pushNative(force: true)  // 旧前端不发 ready 也要拿到会话；包内纯中继回落页同样走 ShellTrust 放行
+            }
             else if navigation != nil, navigation === errorNav { errorNav = nil; ShellModel.shared.loading = false }  // 错误面板出来了
         }
 

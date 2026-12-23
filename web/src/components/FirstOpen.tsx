@@ -17,7 +17,7 @@ import { Icon } from './Icon'
 import { t } from '../lib/i18n'
 import { readClipboardCode, savePendingCode, rememberFrom, shortCode } from '../lib/shareCode'
 import { holdForeground } from '../lib/onboarding'
-import { finishSetup, installCommand, join, resumeJoin, setupErrorText, forgetDeviceId, deviceIdOwnedByShell, ClaimError, INSTALL_URL, type Join } from '../lib/ownMachine'
+import { finishSetup, installCommand, join, resumeJoin, setupErrorText, forgetDeviceId, deviceIdOwnedByShell, ClaimError, type Join } from '../lib/ownMachine'
 import { copyNow } from '../lib/clipboard'
 // 扫码取景层按需加载：它带着 jsQR（≈46 KB gz，只给没有 BarcodeDetector 的浏览器用），不进首屏关键路径
 const QrLiveScan = lazy(() => import('./QrLiveScan').then((m) => ({ default: m.QrLiveScan })))
@@ -29,8 +29,6 @@ import { Dialog, FailDetails, toast, useOffline } from './ui'
 import { rebaseSite } from '../lib/endpoints'
 import { JoinDiagnostics, reconnectFailText } from './ReconnectGate'
 
-/** 服务器先动手（docs/design/onboarding.md §3.3）：不带加入码的安装命令，装完终端里出二维码和加入链接 */
-const BARE_INSTALL = `bash -c "$(curl -fsSL ${INSTALL_URL})"`
 /** 「换一个设备标识重试」按钮（P0-3）：壳里 node_id 归原生管，web 换了也没用，那种情况不摆这个按钮 */
 const canRotateDeviceId = () => !deviceIdOwnedByShell()
 const copy = (s: string) => copyNow(s).then(() => toast(t('已复制'), { tone: 'ok' })).catch(() => toast(t('复制失败'), { tone: 'bad' }))
@@ -102,7 +100,7 @@ function JoinBox({ autoFocus, onDone, onMisuse }: {
   }
   return (
     <div style={{ display: 'grid', gap: 8 }}>
-      <input className="form-input" style={{ width: '100%', boxSizing: 'border-box' }} placeholder={t('粘贴加入链接、算力链接或 16 位算力口令')} aria-label={t('粘贴加入链接、算力链接或 16 位算力口令')} value={link} disabled={busy}
+      <input className="form-input" style={{ width: '100%', boxSizing: 'border-box' }} placeholder={t('粘贴加入链接')} aria-label={t('粘贴加入链接')} value={link} disabled={busy}
         autoFocus={autoFocus} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false}
         onChange={(e) => { setLink(e.target.value); setMsg(''); setErr(null); setRetry('') }} onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) void submit() }} />
       <button className="btn block" disabled={busy || !link.trim()} onClick={() => void submit()}>{busy ? t('连接中…') : t('用这条链接')}</button>
@@ -114,57 +112,80 @@ function JoinBox({ autoFocus, onDone, onMisuse }: {
 }
 
 // ---- OwnMachineSetup：进来直接取加入码、出命令，等机器上线（不需要 CoreClient）。只在「部署到远程 / 云端主机 ›」里出现 ----
-type OwnPhase =
+export type OwnPhase =
   | { k: 'joining' }
   | { k: 'waiting'; j: Join; until: number }
   | { k: 'expired' }
   | { k: 'error'; msg: string; detail?: string; code?: string }
 
-function OwnMachineSetup({ onDone, onBack }: { onDone: () => void; onBack: () => void }) {
-  const [phase, setPhase] = useState<OwnPhase>({ k: 'joining' })
-  const [now, setNow] = useState(Date.now())
-  const [share, setShare] = useState('') // 在这一页误粘算力链接：记下来，装完 Familiar 由本机首屏自动接上
-  const ac = useRef<AbortController | null>(null)
-  useEffect(() => {
-    if (phase.k !== 'waiting') return
-    const h = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(h)
-  }, [phase.k])
-
-  const start = async () => {
-    ac.current?.abort(); const a = new AbortController(); ac.current = a
-    setPhase({ k: 'joining' })
+/** 取码 / 等上线的状态机（和 React 解耦，单测可以直接驱动）：
+ *  - start()：点「刷新」/ 过期后重新取码时先中止上一轮等待，再向中继要新加入码，更新部署命令与倒计时；
+ *  - resume()：刷新页面后接着等原来的加入码；没有可续的就 start()；
+ *  - dispose()：离开页面时中止等待（不报错、不存入口）。 */
+export class OwnMachineRunner {
+  private ac: AbortController | null = null
+  private readonly setPhase: (p: OwnPhase) => void
+  private readonly onDone: () => void
+  constructor(setPhase: (p: OwnPhase) => void, onDone: () => void) {
+    this.setPhase = setPhase
+    this.onDone = onDone
+  }
+  dispose() { this.ac?.abort(); this.ac = null }
+  start = async () => {
+    this.ac?.abort(); const a = new AbortController(); this.ac = a
+    this.setPhase({ k: 'joining' })
     let j: Join
     try { j = await join() } catch (e) {
-      if (!a.signal.aborted) setPhase({ k: 'error', msg: setupErrorText(e), ...(e instanceof ClaimError ? { code: e.code } : {}) })
+      if (!a.signal.aborted) this.setPhase({ k: 'error', msg: setupErrorText(e), ...(e instanceof ClaimError ? { code: e.code } : {}) })
       return
     }
     if (a.signal.aborted) return
-    await wait(j, Date.now() + j.expires_in * 1000, a)
+    await this.wait(j, Date.now() + j.expires_in * 1000, a)
   }
-  const wait = async (j: Join, until: number, a: AbortController) => {
-    setNow(Date.now()); setPhase({ k: 'waiting', j, until })
+  resume = async () => {
+    const r = resumeJoin()
+    if (!r) { await this.start(); return }
+    this.ac?.abort(); const a = new AbortController(); this.ac = a
+    await this.wait(r.j, r.until, a)
+  }
+  private wait = async (j: Join, until: number, a: AbortController) => {
+    this.setPhase({ k: 'waiting', j, until })
     const r = await finishSetup(j, until, { signal: a.signal })
-    if (!r) return // 离开时中止不报
-    if (r.k === 'done') onDone(); else setPhase(r)
+    if (!r) return // 离开 / 被刷新中止时不报
+    if (r.k === 'done') this.onDone(); else this.setPhase(r)
   }
-  // 进来就开始（不用先点一下）；刷新过就接着等原来的加入码。放进定时器里，开发模式下 StrictMode 重复挂载也只取一次加入码
-  useEffect(() => {
-    const h = setTimeout(() => {
-      const r = resumeJoin()
-      if (!r) { void start(); return }
-      ac.current?.abort(); const a = new AbortController(); ac.current = a
-      void wait(r.j, r.until, a)
-    }, 0)
-    return () => { clearTimeout(h); ac.current?.abort() }
-  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+}
 
+/** 「复制 Prompt 给 Agent」的正文：点击时按当前有效加入码动态生成，绝不写死旧口令。
+ *  文案 key 本身不含换行 / 占位符，换行和命令在外面拼（i18n 提取脚本与 en.ts 都能精确对上）。 */
+export function agentDeployPrompt(code: string): string {
+  return `${t('请帮我在当前这台 Agent Computer 上完成 Familiar 的部署和配置。请直接执行下面的安装命令，完成后确认服务已上线；遇到问题请定位并处理。')}\n\n${installCommand(code)}`
+}
+
+/** 生成 Prompt 并写入剪贴板；默认复用本文件的 copyNow（测试可注入 writer）。 */
+export function copyAgentDeployPrompt(code: string, write: (text: string) => Promise<void> = copyNow): Promise<string> {
+  const text = agentDeployPrompt(code)
+  return write(text).then(() => text)
+}
+
+export function OwnMachineSetupView({ phase, now, copied, onBack, onRefresh, onRotateRefresh, onCopyPrompt }: {
+  phase: OwnPhase
+  now: number
+  copied: boolean
+  onBack: () => void
+  /** 刷新 / 重试 / 过期后重新取码：都走 OwnMachineRunner.start() */
+  onRefresh: () => void
+  /** node_taken：先换本机设备标识，再重新取码（P0-3） */
+  onRotateRefresh: () => void
+  onCopyPrompt: (code: string) => void
+}) {
   return (
     <main className="first-run entry-page">
-      <button className="btn ghost sm" autoFocus style={{ alignSelf: 'flex-start', marginBottom: 8 }} onClick={onBack}>
+      <button className="btn ghost sm" style={{ alignSelf: 'flex-start', marginBottom: 8 }} onClick={onBack}>
         <Icon name="back" size={16} />{t('返回')}
       </button>
       <h1 className="t-page-title">{t('部署到远程 / 云端主机')}</h1>
+      <p className="t-body" style={{ color: 'var(--text-secondary)', marginBottom: 16 }}>{t('部署到你的 Agent Computer')}</p>
       {phase.k === 'joining' && <p className="t-body" style={{ color: 'var(--text-secondary)' }}>{t('正在获取加入码…')}</p>}
       {phase.k === 'waiting' && (
         <>
@@ -172,18 +193,24 @@ function OwnMachineSetup({ onDone, onBack }: { onDone: () => void; onBack: () =>
             {t('在这台主机的终端里运行：')}
           </p>
           <Cmd text={installCommand(phase.j.code)} />
+          <button className="btn block" type="button" style={{ marginTop: 8 }} onClick={() => onCopyPrompt(phase.j.code)}>
+            <Icon name="copy" size={16} />{copied ? t('已复制') : t('复制 Prompt 给 Agent')}
+          </button>
           <p className="t-body" role="status" style={{ color: 'var(--text-secondary)', marginTop: 16 }}>
             {t('正在等你的服务器上线，通常 1 分钟内。')}
           </p>
-          <p className="t-caption" style={{ color: 'var(--text-secondary)', marginTop: 4 }}>
-            {t('{0} 分钟内有效', Math.max(1, Math.ceil((phase.until - now) / 60000)))}
-          </p>
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '4px 8px', marginTop: 4 }}>
+            <p className="t-caption" style={{ color: 'var(--text-secondary)', margin: 0 }}>
+              {t('{0} 分钟内有效', Math.max(1, Math.ceil((phase.until - now) / 60000)))}
+            </p>
+            <button className="link-btn t-caption" type="button" onClick={onRefresh}>{t('刷新')}</button>
+          </div>
         </>
       )}
       {phase.k === 'expired' && (
         <>
-          <p className="t-body" style={{ color: 'var(--text-secondary)', marginBottom: 16 }}>{t('加入码已过期，请重新生成。')}</p>
-          <button className="btn primary" onClick={start}>{t('再生成一个')}</button>
+          <p className="t-body" role="status" style={{ color: 'var(--text-secondary)', marginBottom: 16 }}>{t('加入码已过期，请重新生成。')}</p>
+          <button className="btn primary" type="button" onClick={onRefresh}>{t('刷新')}</button>
         </>
       )}
       {phase.k === 'error' && (
@@ -193,37 +220,60 @@ function OwnMachineSetup({ onDone, onBack }: { onDone: () => void; onBack: () =>
           <div style={{ display: 'grid', gap: 8 }}>
             {/* node_taken：本机标识还占在那台 Core 上，换一个设备标识再走一遍（新加入码照样由中继发，P0-3） */}
             {phase.code === 'node_taken' && canRotateDeviceId() && (
-              <button className="btn primary" onClick={() => { forgetDeviceId(); void start() }}>{t('换一个设备标识重试')}</button>
+              <button className="btn primary" onClick={onRotateRefresh}>{t('换一个设备标识重试')}</button>
             )}
-            <button className={phase.code === 'node_taken' && canRotateDeviceId() ? 'btn' : 'btn primary'} onClick={() => void start()}>{t('重试')}</button>
+            <button className={phase.code === 'node_taken' && canRotateDeviceId() ? 'btn' : 'btn primary'} onClick={onRefresh}>{t('重试')}</button>
           </div>
         </>
       )}
-      {/* 第二页的兜底：不想等加入码的人也可以直接在主机上跑一条不带码的命令，装完终端里出二维码 + 一行加入链接，贴到下面同一个框
-          （HEAD 侧把它收进「粘贴终端里的加入链接」折叠里，和首屏的「在哪里找到加入链接？」用同一套 details 样式） */}
-      <details className="entry-alternative">
-        <summary><Icon name="link" />{t('粘贴终端里的加入链接')}<Icon name="expand" size={16} /></summary>
-        <div className="entry-pane">
-          <p className="t-caption" style={{ color: 'var(--text-secondary)', margin: '8px 0' }}>
-            {t('也可以直接在服务器上运行下面这条（不用加入码）。装完终端里会出一个二维码和一行链接，把链接粘贴到这里：')}
-          </p>
-          <Cmd text={BARE_INSTALL} />
-          <JoinBox onDone={onDone} onMisuse={(m) => {
-            // 这一页收的是加入链接，算力链接在这里用不上：存下来，装完 Familiar 由本机首屏自动接上（D3 的续接通道）
-            if (m.kind !== 'share') { setShare(t('API Key 要等装好 Familiar 之后在 设置 › 模型 里填。')); return }
-            rememberFrom(m.text); savePendingCode(m.code)
-            void nativeCall({ type: 'share.pending.set', code: m.text }).catch(() => {})
-            setShare(t('算力链接已记下（{0}）：在这台主机上装好 Familiar 后会自动接上。', shortCode(m.code)))
-          }} />
-          {share && <p className="t-caption" role="status" style={{ color: 'var(--text-secondary)', margin: 0 }}>{share}</p>}
-        </div>
-      </details>
       {/* 没有自己的机器、也不想租服务器 —— 站点上的「买一台云主机」页（site/public/hosting.html，三端同一个地址） */}
       <button className="btn ghost" onClick={() => window.open(rebaseSite('https://familiar.yoliyoli.uk/hosting'), '_blank')}>
         <Icon name="globe" size={16} />{t('买云主机')}
       </button>
     </main>
   )
+}
+
+export function OwnMachineSetup({ onDone, onBack }: { onDone: () => void; onBack: () => void }) {
+  const [phase, setPhase] = useState<OwnPhase>({ k: 'joining' })
+  const [now, setNow] = useState(Date.now())
+  const [copied, setCopied] = useState(false)
+  const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const runner = useRef<OwnMachineRunner | null>(null)
+  if (!runner.current) runner.current = new OwnMachineRunner(setPhase, onDone)
+
+  useEffect(() => {
+    if (phase.k !== 'waiting') return
+    setNow(Date.now())
+    const h = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(h)
+  }, [phase.k])
+  // 换码 / 切状态后旧的「已复制」反馈不该挂在新命令上
+  useEffect(() => {
+    setCopied(false)
+    if (copyTimer.current) { clearTimeout(copyTimer.current); copyTimer.current = null }
+  }, [phase.k, phase.k === 'waiting' ? phase.j.code : ''])
+  useEffect(() => () => { if (copyTimer.current) clearTimeout(copyTimer.current) }, [])
+
+  // 进来就开始（不用先点一下）；刷新过就接着等原来的加入码。放进定时器里，开发模式下 StrictMode 重复挂载也只取一次加入码
+  useEffect(() => {
+    const r = runner.current!
+    const h = setTimeout(() => { void r.resume() }, 0)
+    return () => { clearTimeout(h); r.dispose() }
+  }, [])
+
+  const refresh = () => { void runner.current?.start() }
+  const rotateRefresh = () => { forgetDeviceId(); void runner.current?.start() }
+  const copyPrompt = (code: string) => {
+    void copyAgentDeployPrompt(code).then(() => {
+      setCopied(true)
+      if (copyTimer.current) clearTimeout(copyTimer.current)
+      copyTimer.current = setTimeout(() => setCopied(false), 1800)
+    }).catch(() => toast(t('复制失败'), { tone: 'bad' }))
+  }
+
+  return <OwnMachineSetupView phase={phase} now={now} copied={copied} onBack={onBack}
+    onRefresh={refresh} onRotateRefresh={rotateRefresh} onCopyPrompt={copyPrompt} />
 }
 
 // ---- RunHere：Windows 壳带本机核时「将这台电脑设为我的 Agent Computer」：分步进度和预计时间；装的时候可以离开这一页
@@ -640,13 +690,13 @@ export function FirstOpen({ onDone, onExit }: { onDone: () => void; /** 浏览�
         <Dialog title={misuse.kind === 'share' ? t('这是一条算力链接') : t('这是一个 API Key')} onClose={() => setMisuse(null)}>
           <p className="t-body">
             {misuse.kind === 'share'
-              ? t('算力链接不是加入链接：它给 Familiar 提供模型算力。先把 Familiar 装到这台电脑上，装好会自动接上这条算力。')
+              ? t('这个入口只能填加入链接。要使用算力链接，请先点击「将这台电脑设为我的 Agent Computer」完成本机配置，再使用这条算力链接。')
               : t('API Key 要等 Familiar 装好之后再填（设置 › 模型）。先把 Familiar 装到这台电脑上，再回来填它。')}
           </p>
           <div className="row dev-actions">
             <button className="btn" onClick={() => setMisuse(null)}>{t('取消')}</button>
             <button className="btn primary" onClick={() => installWithCompute(misuse)}>
-              {misuse.kind === 'share' ? t('在这台电脑上装 Familiar 并接上算力') : t('在这台电脑上装 Familiar')}
+              {misuse.kind === 'share' ? t('将这台电脑设为我的 Agent Computer') : t('在这台电脑上装 Familiar')}
             </button>
           </div>
         </Dialog>

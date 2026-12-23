@@ -119,6 +119,16 @@
   margin-top: 6px; padding-top: 8px; border-top: 1px solid var(--fill-divider);
 }
 .tour-root .tour-actions .btn { min-height: 30px; }
+/* W4 第 3/3 步「直接说就行」：示例消息与导览内容收进同一个连续圆角外框。
+   .tour-hole 扩展为覆盖「示例消息 + UNIFIED_GAP 留白 + 导览区」的唯一外框（外层 box-shadow 压暗保留）；
+   导览区作为同一容器内的下部分区：去掉自己的边框 / 阴影 / 圆角，背景与框内底色一致，
+   不再是压在示例消息底边的第二张独立白卡。内边距由外框几何统一给（FirstRunGuide.unifiedLayout），
+   卡片内部既有排版（.tour-card-* / .tour-actions）原样保留。 */
+.tour-root.is-unified .tour-hole { border-radius: var(--r-20, 20px); }
+.tour-root.is-unified .tour-bubble.tour-card {
+  padding: 0; border: 0; border-radius: 0; box-shadow: none; background: var(--bg-primary);
+  /* 外框本身已经负责圆角与边界；卡片只做透明度进场，不引入第二层描边 */
+}
 /* 测量收敛前（P12）：气泡与挖孔都不上屏，用户看不到「先错位再挪正」的中间态 */
 .tour-root.is-measuring .tour-anchor, .tour-root.is-measuring .tour-hole { opacity: 0; pointer-events: none; }
 @keyframes tour-card-in { from { opacity: 0; } to { opacity: 1; } }

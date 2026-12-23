@@ -130,6 +130,14 @@ MESSAGES: dict[str, dict[str, str]] = {
     "plain_http": {"zh": "这个地址是 http://，key 和对话内容会明文经过公网，路上的人都能看到。能用 https:// 就换成 https://；确定要用这个地址，再确认一次。",
                    "en": "This address is http://, so your key and conversations cross the internet unencrypted and anyone along the way can read them. "
                          "Use https:// if you can; confirm again if you're sure about this address."},
+    "upstream_models_not_found": {"zh": "模型来源没有模型列表接口（/models 返回 404）。上游可能不支持自动获取模型列表，可以手动填写模型名。",
+                                  "en": "The provider has no models endpoint (/models returned 404). It may not support listing models automatically; enter the model name manually."},
+    "upstream_models_empty": {"zh": "上游没有返回可用的模型（/models 列表为空）。上游可能不支持 /models，或当前 key 看不到可用模型，可以手动填写模型名。",
+                              "en": "The provider returned no usable models (the /models list is empty). It may not support /models, or this key can't see any models; enter the model name manually."},
+    "upstream_models_invalid_json": {"zh": "模型来源返回的内容不是合法 JSON，可能这个地址不是模型 API。请检查 API 地址，或手动填写模型名。",
+                                     "en": "The provider didn't return valid JSON, so this address may not be a model API. Check the API address or enter the model name manually."},
+    "upstream_models_no_list": {"zh": "模型来源的返回里没有可用的模型列表（没有 data / models 字段）。上游可能不支持自动获取模型列表，可以手动填写模型名。",
+                                "en": "The provider's response has no model list (no data / models field). It may not support listing models automatically; enter the model name manually."},
     "paid_fallback_needs_ok": {"zh": "主力模型「{primary}」现在用不了：{reason}要改用你自己的付费来源「{source}」吗？会按你的 key 计费；选一次就记住。",
                                "en": "Your main model \"{primary}\" isn't working right now: {reason} Switch to your own paid source \"{source}\"? "
                                      "It's billed to your key; your choice is remembered."},

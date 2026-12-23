@@ -20,7 +20,7 @@ import { VARIANT } from './variant'
 import { createHash } from 'node:crypto'
 import { copyFileSync, createReadStream, createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import * as path from 'node:path'
-import { entryUrl } from './entry'
+import { entryUrl, isRelayUrl } from './entry'
 import { DEFAULT_SITE, MIRROR_SITE } from './familiar-env'
 
 /** mirror：国内下载口 / 对象存储上同一个包（中文渠道才有），先试它，不通或校验不过再从 url 下 */
@@ -90,18 +90,20 @@ export function updateBases(entry: string | null | undefined, solo: string, site
   // 站点写成 off（PAM_UPDATE_SITES=off）：一个地方都不查，连当前入口也不问，原样把 off 交给 Updater
   if (sites.length && sites.every(updateOff)) return [UPDATE_OFF]
   const e = entryUrl(entry)
-  const out = e && e !== entryUrl(solo) ? [e] : []
-  for (const s of sites.map(entryUrl)) if (s && !out.includes(s)) out.push(s)
+  // 中继入口不是可问更新服务的入口（中继只转 Noise WS，不提供 /v1/app/manifest）：直接过滤，只问公开下载站
+  const out = e && e !== entryUrl(solo) && !isRelayUrl(e) ? [e] : []
+  for (const s of sites.map(entryUrl)) if (s && !isRelayUrl(s) && !out.includes(s)) out.push(s)
   return out
 }
 
-/** 入口地址 → 它的 manifest 地址；入口不是 http(s)（分流页）返回 null。中继入口 https://relay/h/<id>/ 的接口也在那个路径下 */
+/** 入口地址 → 它的 manifest 地址；入口不是 http(s)（分流页）或者是中继入口（只转 Noise WS，不提供 /v1/app/manifest）返回 null */
 export function manifestUrl(base: string, locale: string, platform: UpdatePlatform = 'win32'): string | null {
   const b = entryUrl(base)
-  return b ? `${b}v1/app/manifest?platform=${channelOf(platform)}&channel=${locale}` : null
+  if (!b || isRelayUrl(b)) return null
+  return `${b}v1/app/manifest?platform=${channelOf(platform)}&channel=${locale}`
 }
 
-/** manifest 里的 url（Core 回 /v1/app/<file>）相对入口解析，同样带上中继路径 */
+/** manifest 里的 url（Core 回 /v1/app/<file>）相对入口解析 */
 export function packageUrl(base: string, url: string): string | null {
   const b = entryUrl(base)
   if (!b || typeof url !== 'string' || !url) return null

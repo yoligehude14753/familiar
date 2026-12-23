@@ -107,3 +107,54 @@ export function pickPreset(
   const f = presetFields({ url: state.url, model: state.model }, prev, next)
   return { preset: next.id, lastApi: next.id === localId ? state.lastApi : next.id, url: f.url, model: f.model }
 }
+
+/** 上游返回的一个模型（models.upstream_models）。 */
+export interface UpstreamModel { id: string; owned_by?: string; name?: string }
+
+/** 把草稿文本拆成模型 ID：按换行 / 中英文逗号分隔，去首尾空白、去掉空项，按首次出现顺序去重。 */
+export function parseModelDraft(text: string): string[] {
+  const out: string[] = []
+  const seen = new Set<string>()
+  for (const part of String(text ?? '').split(/[\r\n,，]+/)) {
+    const id = part.trim()
+    if (!id || seen.has(id)) continue
+    seen.add(id)
+    out.push(id)
+  }
+  return out
+}
+
+/** 拼回草稿文本：1 个时单行，多个时每行一个；顺带去空、去重。 */
+export function formatModelDraft(models: string[]): string {
+  return parseModelDraft((models ?? []).join('\n')).join('\n')
+}
+
+/** 勾选 / 取消勾选一个上游模型：保留草稿里其他手填模型及其顺序。 */
+export function toggleDraftModel(draft: string, modelId: string): string {
+  const id = String(modelId ?? '').trim()
+  const list = parseModelDraft(draft)
+  if (!id) return formatModelDraft(list)
+  const at = list.indexOf(id)
+  if (at >= 0) list.splice(at, 1)
+  else list.push(id)
+  return formatModelDraft(list)
+}
+
+/** 按 id / owned_by / name 大小写不敏感筛选上游模型；空查询返回全部。 */
+export function filterUpstreamModels(models: UpstreamModel[], query: string): UpstreamModel[] {
+  const q = String(query ?? '').trim().toLowerCase()
+  if (!q) return (models ?? []).slice()
+  return (models ?? []).filter((m) => [m.id, m.owned_by, m.name].some((v) => typeof v === 'string' && v.toLowerCase().includes(q)))
+}
+
+const NAME_MAX = 40
+
+/** 保存时给这条来源起名：单模型沿用原命名规则（填了名称用名称，否则预设名，再否则模型 ID）；
+ *  多模型批量保存时填了名称拼成「名称 · 模型 ID」，未填直接用模型 ID；都截断到 40 字（与 Core 保存一致）。 */
+export function draftSourceName(baseName: string, modelId: string, total: number, fallbackPresetName?: string): string {
+  const base = String(baseName ?? '').trim()
+  const id = String(modelId ?? '').trim()
+  const preset = String(fallbackPresetName ?? '').trim()
+  if (total <= 1) return (base || preset || id).slice(0, NAME_MAX)
+  return (base ? `${base} · ${id}` : id).slice(0, NAME_MAX)
+}

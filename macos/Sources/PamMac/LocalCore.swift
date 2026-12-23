@@ -174,6 +174,29 @@ enum SoloCore {
         return result
     }
 
+    /// W6：bound_local=true（曾绑定本机核）但 LaunchAgent plist 被误删 / 丢失时，补写并重新登记一次。
+    /// 只在 ensureRunning 明确允许的 .absent 分支调用；判定纯逻辑在 MissingAgentHeal（LaunchAgent.swift）。
+    /// 首次打开（未绑定）/ 已切去远端主机（boundLocal=false 或 retired.json 在）/ 数据目录不在 / Core 没就绪都绝不写。
+    private static func repairMissingAgentIfBound() -> Bool {
+        let fm = FileManager.default
+        let verdict = LaunchAgent.verdict(at: plistURL, label: label, fm: fm)
+        let boundLocal = Store.boundLocal
+        let dataExists = fm.fileExists(atPath: dataURL.path)
+        let retired = RetireMarker.exists(in: dataURL, fm: fm)
+        guard MissingAgentHeal.allowed(allow: true, boundLocal: boundLocal, dataExists: dataExists,
+                                       retired: retired, coreReady: coreReady, verdict: verdict) else { return false }
+        let wrote = MissingAgentHeal.repair(allow: true, boundLocal: boundLocal, dataExists: dataExists,
+                                            retired: retired, coreReady: coreReady, verdict: verdict,
+                                            rewrite: { try rewriteAgent() })
+        if wrote {
+            NSLog("本机核的登录项 plist 缺失（%@），但曾绑定本机核且数据目录 %@ 还在：已按 %@ 重写并重新登记",
+                  plistURL.path, dataURL.path, LocalCore.runtimeURL.path)
+        } else {
+            NSLog("本机核的登录项 plist 缺失（%@），但重写失败：按未安装处理", plistURL.path)
+        }
+        return wrote
+    }
+
     /// 写 plist 的唯一真源是包内 installer（Core/install-core → macos/scripts/install_core.py）：它会先校验 run-core /
     /// WorkingDirectory 存在、原子写、自己 bootout + bootstrap。壳不自己渲染 plist，只把「本 App 的 Core 在哪」交给它。
     private static func rewriteAgent() throws -> Bool {
@@ -258,8 +281,13 @@ enum SoloCore {
             // 先自愈登录项（FIX-MAC-AGENT）：plist 还指着已经不存在的 .app 时，bootstrap 只会让 launchd 每 10 秒重试一次，
             // 而 run-core 在 spawn 阶段的 chdir 就失败了、脚本里的判断全无效。修不掉（本 App 的 Core 没就绪）就把它挪走，
             // 不要再拉起一条注定起不来的登记。
-            switch await Task.detached(operation: { healAgent() }).value.outcome {
+            let healed = await Task.detached(operation: { healAgent() }).value
+            switch healed.outcome {
             case .dropped, .stuck: return false
+            case .absent:
+                // W6：plist 缺失但曾绑定本机核、数据目录还在、没退休、包内 Core 就绪时才补写一次；
+                // 首次打开 / 已切去远端主机绝不替用户写 plist（判定见 MissingAgentHeal）。
+                _ = await Task.detached(operation: { repairMissingAgentIfBound() }).value
             default: break
             }
             guard installed else { return false }

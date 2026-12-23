@@ -15,7 +15,7 @@ import { t as tr } from '../lib/i18n'
 import type { Presentation } from '../lib/types'
 import {
   ANNUAL_REPORT_SHARE_NO_LINK, ANNUAL_REPORT_SHARE_OPEN_LATEST, ANNUAL_REPORT_SHARE_STALE, ANNUAL_REPORT_SHARE_TARGETS,
-  ANNUAL_REPORT_SHARE_TEXT, annualReportShareContent, annualReportShareVisible, canSystemShare,
+  ANNUAL_REPORT_SHARE_TEXT, annualReportShareContent, annualReportShareVisible,
   copyValidatedShareContent, currentPlatformShareAvailable,
   SharePanelController, cardShareTarget, sharePanelView, shareUrlOf, type ShareLinkState,
 } from '../lib/annualReportShare'
@@ -44,7 +44,6 @@ export function HtmlWidgetCard({ p }: { p: Presentation }) {
   useEffect(() => () => { controller.current?.dispose(); controller.current = null }, [c])
   if (typeof d.html !== 'string' || !d.html) return null
   const title = annualReport ? d.title || tr('年终总结') : d.title || tr('网页卡')
-  const systemShare = canSystemShare(typeof navigator === 'undefined' ? null : navigator)
   const platformShare = currentPlatformShareAvailable()
   // 打开面板即绑定这张卡可见版本；撤销 / 重做 / network.updated 由控制器作废旧 URL，动作前重新向 Core 复核。
   const openShare = async (create = true) => {
@@ -72,7 +71,7 @@ export function HtmlWidgetCard({ p }: { p: Presentation }) {
       if (!ok) toast(tr('复制失败'), { tone: 'bad' })
     })
   }
-  const view = sharePanelView(share, systemShare, platformShare)
+  const view = sharePanelView(share, false, platformShare)
   const link = share?.kind === 'ready' ? share.url : ''
   // 平台按钮只做两件事：把整段内容放进剪贴板、试着打开目标 App。发布在 App 里由用户自己完成，
   // 所以 toast 只说「已复制 / 打开后粘贴」，永远不说「已发送 / 已发布」。
@@ -85,22 +84,6 @@ export function HtmlWidgetCard({ p }: { p: Presentation }) {
         onFailed: () => toast(tr('没能复制分享内容，请手动复制后粘贴到 {0}', label), { tone: 'bad' }),
       })
       window.open(target, '_blank', 'noopener,noreferrer')
-    })
-  }
-  // 系统分享面板：只调起面板，不代发。用户取消（AbortError）什么都不做；别的失败退回「只复制」。
-  const shareToSystem = async () => {
-    await controller.current?.withFreshLink(async (url) => {
-      try {
-        await navigator.share({ title, text: annualReportShareContent(url) })
-      } catch (e) {
-        if ((e as Error)?.name !== 'AbortError') {
-          await copyValidatedShareContent(url, {
-            write: copyNow,
-            onCopied: () => toast(tr('已复制分享内容'), { tone: 'ok' }),
-            onFailed: () => toast(tr('复制失败'), { tone: 'bad' }),
-          })
-        }
-      }
     })
   }
   return (
@@ -161,25 +144,18 @@ export function HtmlWidgetCard({ p }: { p: Presentation }) {
                 </button>
               </div>
             )}
-            {view.showFullCopy && (
-              <div className="row wrap annual-share-actions">
-                <button type="button" className="btn primary" disabled={!link} onClick={() => copyContent()}>
-                  {tr('复制分享文案')}
-                </button>
-                {view.showSystemShare && (
-                  <button type="button" className="btn" onClick={() => void shareToSystem()}>{tr('系统分享')}</button>
+            {(view.showPlatforms || view.showFullCopy) && (
+              <div className="annual-share-platforms" aria-label={tr('打开分享平台')}>
+                {view.showPlatforms && ANNUAL_REPORT_SHARE_TARGETS.map((target) => (
+                  <button type="button" className="btn sm ghost" key={target.label}
+                    onClick={() => openTarget(target.url, target.label)}>{target.label}</button>
+                ))}
+                {view.showFullCopy && (
+                  <button type="button" className="btn sm ghost" disabled={!link} onClick={() => copyContent()}>
+                    {tr('复制分享文案')}
+                  </button>
                 )}
               </div>
-            )}
-            {view.showPlatforms && (
-              <>
-                <div className="annual-share-platforms" aria-label={tr('打开分享平台')}>
-                  {ANNUAL_REPORT_SHARE_TARGETS.map((target) => (
-                    <button type="button" className="btn sm ghost" key={target.label}
-                      onClick={() => openTarget(target.url, target.label)}>{target.label}</button>
-                  ))}
-                </div>
-              </>
             )}
           </div>
         </Dialog>

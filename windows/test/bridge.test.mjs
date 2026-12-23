@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { execModeConfirmation } from "../dist/exec-mode-confirmation.js";
 import { shellCapabilities } from "../dist/capabilities.js";
+import { FIRST_OPEN_URL, isFirstOpen } from "../dist/entry.js";
 
 test("capabilities always include mic, with or without the bundled Core", () => {
   assert.ok(shellCapabilities(false).includes("mic"));
@@ -53,3 +54,28 @@ test('a failed write cannot be acknowledged as a saved confirmation', (t) => {
     { base: '', host_id: 'a', owner_id: 'b' }, 'pam.execMode.full.["a","b"]', true)
   assert.deepEqual(result, { ok: false, error: 'write_failed' })
 })
+
+// ---- 经中继加入远端 Core 后，窗口加载 app://familiar/index.html 必须注入 firstOpen:false + session ----
+
+test("nativeInit.firstOpen: bundled page without a session shows first-open; with a session the web app goes straight to the main UI", () => {
+  // 与 bridge.ts nativeInit 同一口径：isFirstOpen(hostUrl()) && !session
+  const firstOpenFor = (host, session) => isFirstOpen(host) && !session;
+  assert.equal(firstOpenFor(FIRST_OPEN_URL, null), true, "no session: show the bundled split page");
+  assert.equal(firstOpenFor(`${FIRST_OPEN_URL}#join=abc`, undefined), true);
+  const relaySession = { base: "https://relay.example/h/ovfhx4r6tihnqhrg", host_id: "ovfhx4r6tihnqhrg", core_pub: "pub" };
+  assert.equal(firstOpenFor(FIRST_OPEN_URL, relaySession), false, "relay session: inject a session and skip the split page so CoreClient connects over Noise WS");
+  assert.equal(firstOpenFor(FIRST_OPEN_URL, { base: "https://core.example" }), false);
+  assert.equal(firstOpenFor("https://core.example/", relaySession), false, "remote page is never first-open");
+  // 源码钉住 bridge.ts 的 nativeInit 真的这么算
+  const src = readFileSync(new URL('../src/bridge.ts', import.meta.url), 'utf8');
+  assert.match(src, /firstOpen:\s*isFirstOpen\(hostUrl\(\)\)\s*&&\s*!session/);
+});
+
+test("bridge firstopen.entry rejects relay URLs before probing; firstopen.done accepts a relay session for entry-switch", () => {
+  const src = readFileSync(new URL('../src/bridge.ts', import.meta.url), 'utf8');
+  assert.match(src, /case 'firstopen\.entry'[\s\S]{0,400}pageEntryUrl\(message\.base\)/);
+  assert.match(src, /case 'firstopen\.done'[\s\S]{0,700}entryUrl\(session\?\.base\)[\s\S]{0,300}entryFollowSession\(session!\)/);
+  assert.match(src, /case 'firstopen\.show'[\s\S]{0,500}go\(FIRST_OPEN_URL\)/);
+  assert.match(src, /case 'clearSession'[\s\S]{0,400}clearLocalForReconfigure\(\)[\s\S]{0,200}go\(FIRST_OPEN_URL\)/);
+  assert.match(src, /case 'own_familiar'[\s\S]{0,500}clearLocalForReconfigure\(\)[\s\S]{0,200}go\(FIRST_OPEN_URL \+ '#own'\)/);
+});

@@ -11,7 +11,7 @@ import { IngestHub } from './ingest-host'
 import { hostUrl, setHostUrl } from './host'
 import { PLATFORM_SHARE_UA_TOKEN, handleWindowOpen, installNavigationGuard, navigationGuard, sameOrigin } from './navigation'
 import { installWindowPermissions } from './window-permissions'
-import { FIRST_OPEN_URL, appFile, entryUrl, fallbackUrls, isFirstOpen, joinLoadUrl, joinedAlreadyText, preferLiveLocal, teamInviteLoadUrl, trustedBootstrap } from './entry'
+import { FIRST_OPEN_URL, appFile, appReloadUrl, entryUrl, fallbackUrls, isFirstOpen, joinLoadUrl, joinedAlreadyText, pageEntryUrl, preferLiveLocal, teamInviteLoadUrl, trustedBootstrap } from './entry'
 import { resolveLoadFailure, resolveStart, resolveTarget, type Route } from './entry-route'
 import { GROUP_ENABLED, shellPage } from './features'
 import { switchFailedText, switchToJoinedCore, type SwitchOutcome } from './entry-switch'
@@ -466,10 +466,12 @@ app.on('before-quit', () => { quitting = true; logLine('before-quit') })
 
 /** 换入口：记成用户选的入口（分流页也记，下次打开还在分流页，startUrl）；本机核入口先确保它在跑 */
 function navigate(url: string): void {
+  // 中继不是可加载的网页入口：纵深防御，任何调用方都不许把中继 URL 写进 entry.json / 交给窗口
+  const target = pageEntryUrl(url) ?? (isFirstOpen(url) ? url : FIRST_OPEN_URL)
   remoteFailures = 0 // 用户/壳自己选了一个新入口：连着失败的轮数从头数
-  saveEntry(url)
-  setCandidates(url)
-  void load(url)
+  saveEntry(target)
+  setCandidates(target)
+  void load(target)
 }
 
 /** 轮换候选入口：换入口 / 加入成功之后按新入口重算（本机核退休时候选里的本机地址由 entry-route 剔掉） */
@@ -498,6 +500,8 @@ async function load(url: string): Promise<boolean> {
       if (!(await localCore.waitServing(30_000))) {
         const hint = portMismatchHint(localCore.port, coreJsonPort(readTextFile(paths(localCore.layout).coreJson)))
         if (hint) logLine(hint)
+        const notice = localCore.failureNotice(uiLocale())
+        if (notice) logLine(`route: 本机 Familiar 没能起来：${notice}`)
       }
     } catch (err) {
       console.error('Failed to start local core:', err)
@@ -505,7 +509,8 @@ async function load(url: string): Promise<boolean> {
   }
   if (mainWindow !== win) return false
   try {
-    await win.loadURL(url)
+    // 同包内页只改 hash 时 Chromium 不重载文档、不重跑 preload 的 nativeInit；appReloadUrl 加 `_r` 强制重载（#join= 除外）
+    await win.loadURL(appReloadUrl(win.webContents.getURL(), url))
     return true
   } catch (err) {
     logLine(`loadURL ${url} 失败：${err instanceof Error ? err.message : String(err)}`)
@@ -671,7 +676,11 @@ function createWindow(): void {
     remoteFailures += 1
     const escape = remoteFailures >= ESCAPE_AFTER_ROUNDS ? { rounds: remoteFailures, local: localCore.installed } : null
     if (remoteFailures === ESCAPE_AFTER_ROUNDS) logLine(`route: ${url} 连续 ${remoteFailures} 轮连不上，给出逃生钮`)
-    void win.loadURL(splashUrl({ locale: uiLocale(), retrying: true, escape })).catch(() => {}) // 失败后页面是空的：换成「暂时连不上，正在重试」
+    // W5：连不上的如果是这台电脑上的 Familiar，且本机核状态里有真实的权限类错误（数据目录 ACL 把当前用户挡在外面），
+    // 把原因和恢复提示带到启动底上，不再只循环一句「暂时连不上 Familiar，正在重试…」
+    const notice = sameOrigin(url, SOLO_URL) ? localCore.failureNotice(uiLocale()) : null
+    if (notice) logLine(`route: 本机 Familiar 连不上：${notice}`)
+    void win.loadURL(splashUrl({ locale: uiLocale(), retrying: true, escape, ...(notice ? { notice } : {}) })).catch(() => {}) // 失败后页面是空的：换成「暂时连不上，正在重试」
     setTimeout(() => {
       if (mainWindow !== win || !sameOrigin(url, hostUrl())) return
       const next = resolveLoadFailure({ ...failure, candidates, switching: !!joinSwitch })
@@ -724,6 +733,15 @@ function createWindow(): void {
     const picked = preferLiveLocal(resolveStart(facts), { installed: localCore.installed, live, url: localCore.url })
     const route: Route = picked.route
     if (picked.fast) logLine(`route: 本机核已在 ${localCore.url} 答话，直接进入（不绕道分流页）`)
+    // 老用户升级自愈：旧磁盘里可能留着脏的 entry.json（比如指向 https://relay.../h/... 的中继 URL）。
+    // resolveStart 已落到 kind='relay'（加载包内前端 app://familiar/index.html），顺手把 entry.json 修成 FIRST_OPEN_URL。
+    if (route.kind === 'relay') {
+      const stored = loadEntry()
+      if (stored !== FIRST_OPEN_URL) {
+        if (saveEntry(FIRST_OPEN_URL)) logLine(`route: 旧 entry.json（${stored ?? '空'}）不是可加载的网页入口，已改写为 ${FIRST_OPEN_URL}`)
+        else logLine('route: entry.json 自愈写不进去（不影响这次加载包内前端）')
+      }
+    }
     logLine(`route: 启动 ${route.kind} ${route.url}（${route.reason}${localState}）`)
     setCandidates(route.url)
     const url = pendingLinkUrl ?? route.url
