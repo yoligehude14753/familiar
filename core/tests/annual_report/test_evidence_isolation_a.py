@@ -341,7 +341,7 @@ def test_strict_no_project_with_corpus_asks_theme_model_and_empty_material_skips
 
 
 def test_versions_and_durable_tool_marker():
-    assert census.CENSUS_VERSION == 17 and scan_cache.CACHE_SCHEMA == 14
+    assert census.CENSUS_VERSION == 18 and scan_cache.CACHE_SCHEMA == 14
     assert not census.census_is_current({"censused_with": 12})
     assert not census.census_is_current({"censused_with": 11})
     seen = []

@@ -225,6 +225,16 @@ _EN_TEMPLATE = re.compile(
     r"as an? (?:ai|assistant|model)\b|follow these instructions\b)",
     re.I,
 )
+# 结构化信号③b：Markdown 标题开头的系统提示块。现场那种 `# Unified Memory & Skill Tidy (...) You are performing ...`
+# 标题在第一行，`_EN_TEMPLATE` 只锚整段行首的 `You are` 会整条漏掉；行首标题块按机器/模板提示整条挡掉。
+_MD_HEADING = re.compile(r"^\s*#{1,6}\s")
+# 英文系统提示自述（`You are performing ...` / `You are an AI ...`）：可能紧跟 Markdown 标题或标题行之后而不在整段
+# 行首（`# Unified Memory ... You are performing ...` / `Unified Memory ... You are performing ...`），
+# 只认这两类强系统提示词组，不扫正文里的普通 `you are`，避免误杀真人英文短句。
+_EN_SYSTEM_PROMPT = re.compile(
+    r"\b(?:you are performing\b|you are an? (?:ai|assistant|expert|model)\b)",
+    re.I,
+)
 # 文本兜底信号④：第二人称规约口气（模板在对「执行者」下命令，人说话是商量 / 交代）
 _INSTRUCTION_TONE = re.compile(
     r"你不用|你不能|你不许|你不得|你不必|你不要|你必须|你需要|你应该|你的任务|你的角色|你的职责|你的目标是|"
@@ -283,7 +293,9 @@ def is_instruction_like(text: str) -> bool:
         return False
     if _SHELL_TAG.match(body) or _TOOL_SHELL.search(body):
         return True
-    if _EN_TEMPLATE.match(body):
+    if _MD_HEADING.match(body):
+        return True
+    if _EN_TEMPLATE.match(body) or _EN_SYSTEM_PROMPT.search(body):
         return True
     return len(body) > INSTRUCTION_TONE_MIN and bool(_INSTRUCTION_TONE.search(body))
 

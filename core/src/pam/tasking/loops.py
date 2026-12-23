@@ -1478,7 +1478,7 @@ class Loops:
                 system = (g.get("source") or "user_goal") == SYSTEM
                 if system or resumes < int(lpol("fail_auto_resumes", 1)):
                     # 连续出错先歇一歇、到点自动恢复（N-D32-02）：多半是模型服务一时不可用；系统预设目标一直这样退避重试，不往聊天里发（N-D10-07）
-                    wait = min(float(lpol("fail_resume_s", 1800)) * (2 ** resumes), float(lpol("fail_resume_max_s", 21600)))
+                    wait = min(float(lpol("fail_resume_s", 1800)) * (2 ** min(max(0, resumes), 30)), float(lpol("fail_resume_max_s", 21600)))
                     st["auto_resumes"] = resumes + 1
                     f.update(loop_fails=0, loop_state=dumps(st), loop_next_at=t + wait, loop_wake_why="retry")
                     self._set(gid, emit=False, **f)
@@ -1487,7 +1487,7 @@ class Loops:
                 self._set(gid, emit=False, **f)
                 self._deliver(g, i18n.t("loop.msg.failing", lang, title=g["title"], n=fails), t, force=True, end="failed", state="failing")
                 return
-            f.update(loop_next_at=t + float(lpol("fail_base_delay_s", 60)) * (2 ** (fails - 1)), loop_wake_why="retry")
+            f.update(loop_next_at=t + min(float(lpol("fail_base_delay_s", 60)) * (2 ** min(max(0, fails - 1), 30)), float(lpol("fail_resume_max_s", 21600))), loop_wake_why="retry")
             self._set(gid, emit=False, **f)
             return
         if status == "cancelled":  # 进程退出打断：留给 recover()；这里先排一个很近的时间，没走到 recover（同进程取消）也能接着做
@@ -1547,7 +1547,7 @@ class Loops:
                 nxt = min(nxt, self.app.tasks.compute_next(cfg["every"], t))
         else:  # 没说：按固定节奏，没有节奏就默认间隔（连着 quiet 的每多一圈翻一倍，到 quiet_max_s 为止）
             base = float(lpol("wake_default_s", 1800))
-            gap = min(base * 2 ** max(quiet_now - 1, 0), max(base, float(lpol("quiet_max_s", 21600))))
+            gap = min(base * 2 ** min(max(quiet_now - 1, 0), 30), max(base, float(lpol("quiet_max_s", 21600))))
             nxt = self.app.tasks.compute_next(cfg["every"], t) if cfg.get("every") else t + gap
             why = None
         f.update(loop_next_at=nxt, loop_wake_why=why)

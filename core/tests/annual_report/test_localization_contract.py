@@ -186,13 +186,13 @@ def test_rendered_visible_copy_is_natural_chinese_and_regular_english():
     assert "Claude Opus 4.5" in p5
     assert "先读 CLAUDE.md 再动代码" in p4
     assert "CLAUDE.md" in p4
-    # 中文技术明细保留准确的 Agent / Token 用法，而不是全局改词。
-    assert "AI Agent" in p1 and "Token" in p2
+    # 中文技术明细保留准确的 Token / 双榜用法，而不是全局改词；P1 不再把 Agent 数放上主视觉。
+    assert "用量最多 · 前 3 名" in p1 and "最烧钱 · 前 1 名" in p1 and "Token" in p2
 
     en = _visible_snapshot(_rich_html("en"))
     assert en["selectors"] == 0
     e1, e2, e4, e5 = (en["screens"][key] for key in ("p1", "p2", "p4", "p5"))
-    assert "Annual Bill" in e1 and "CACHE HIT" in e1 and "AI agents" in e1 and "T O K E N S" in e1
+    assert "Annual Bill" in e1 and "CACHE HIT" in e1 and "Top 3 by usage" in e1 and "T O K E N S" in e1
     assert "Agents" in e2 and "Models" in e2 and "Token" in e2
     assert "Claude Code" in e2
     assert "Sessions" in e4 and "7 projects" in e4

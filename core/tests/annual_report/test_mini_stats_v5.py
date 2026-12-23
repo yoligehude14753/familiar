@@ -159,11 +159,10 @@ def test_empty_plate_has_no_strip_rows():
 @pytest.mark.parametrize("dropped,expected_last", [
     (("latest_night",), None),                                    # 满 4 条主字段，不补
     (("latest_night", "usd"), "项目"),
-    (("latest_night", "usd", "projects"), "Agent"),
-    (("latest_night", "usd", "projects", "agents"), "模型"),
-    (("latest_night", "usd", "projects", "agents", "models"), "最长连肝"),
-    (("latest_night", "usd", "projects", "agents", "models", "streak"), "夜间占比"),
-    (("latest_night", "usd", "projects", "agents", "models", "streak", "night_share"), "缓存命中"),
+    (("latest_night", "usd", "projects"), "最长连肝"),
+    (("latest_night", "usd", "projects", "streak"), "模型"),
+    (("latest_night", "usd", "projects", "streak", "models"), "夜间占比"),
+    (("latest_night", "usd", "projects", "streak", "models", "night_share"), "缓存命中"),
 ])
 def test_every_row_value_comes_from_a_census_field(dropped, expected_last):
     board = plate(*dropped)

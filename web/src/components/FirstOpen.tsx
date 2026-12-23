@@ -633,7 +633,8 @@ export function FirstOpen({ onDone, onExit }: { onDone: () => void; /** 浏览�
         <summary>{phone && !pasteOpen ? t('在哪里找到二维码？') : t('在哪里找到加入链接？')}<Icon name="expand" size={16} /></summary>
         <p className="t-caption">{phone && !pasteOpen
           ? t('在电脑的 Familiar 里打开 设置 › 设备 › 添加手机或电脑，屏幕上会出一个二维码。')
-          : t('已经有 Familiar 了？在它的 设置 › 设备 › 添加手机或电脑 里生成一条加入链接（有效期最长 {0}，只能用一次），点「连接我已有的 Agent Computer」粘贴进来。', joinLinkTtlText())}</p>
+          : t('已经有 Familiar 了？在它的 设置 › 设备 › 添加手机或电脑 里生成一条加入链接（有效期最长 {0}，只能用一次），点「连接我已有的 Agent Computer」粘贴进来。', joinLinkTtlText())}
+          {' '}{t('如果所有客户端都已移除、只剩无界面服务器，可登录服务器终端运行 pam pair 重新生成加入链接。')}</p>
       </details>
       {misuse && (
         <Dialog title={misuse.kind === 'share' ? t('这是一条算力链接') : t('这是一个 API Key')} onClose={() => setMisuse(null)}>

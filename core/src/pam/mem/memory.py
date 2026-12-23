@@ -2052,7 +2052,11 @@ class Memory:
             return prompts.render("steps/memory_flush", **writer_rules, day=self.today(), memory=memory_md,
                                   today_diary=today_diary, transcript=transcript_part)
 
-        input_max = budget_for(self.cfg, self.cfg.model_for("flush")).input_max
+        model = self.cfg.model_for("flush")
+        llm = getattr(self.app, "llm", None)
+        learned_lookup = getattr(llm, "learned_ctx", None)
+        learned = learned_lookup(model) if callable(learned_lookup) else None
+        input_max = budget_for(self.cfg, model, learned).input_max
         transcript_budget = input_max - estimate_text_budget(render_task(""))
         if transcript_budget <= 0:
             log.warning("flush：MEMORY.md + 当天日记 + 提示词已超过 input_max %d token，对话不再分段", input_max)
@@ -2218,7 +2222,11 @@ class Memory:
         from ..model.context_budget import budget_for
         from ..model.tokens import estimate_text_budget
 
-        input_max = budget_for(self.cfg, self.cfg.model_for("memory_writer")).input_max
+        model = self.cfg.model_for("memory_writer")
+        llm = getattr(self.app, "llm", None)
+        learned_lookup = getattr(llm, "learned_ctx", None)
+        learned = learned_lookup(model) if callable(learned_lookup) else None
+        input_max = budget_for(self.cfg, model, learned).input_max
         recent_txt = "\n".join(f"- {r['claim_id']} [{r['kind']}{'/' + r['topic'] if r.get('topic') else ''}] {r['text']}" for r in self._recent_claim_rows()) or "（无）"
         fixed_prompt = prompts.render("steps/memory_extract", **infer.writer_rules(self.app), memory_outline=self.outline(), today=self.today(),
                                       event_after_days=pol("validity.event_after_days", 3), state_days=pol("validity.state_days", 14),

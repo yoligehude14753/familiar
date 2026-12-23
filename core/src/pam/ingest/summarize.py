@@ -408,7 +408,11 @@ class Summarizer:
     def digest_budget(self, tz=None) -> int:
         """一组材料能用多少 token：摘要模型（cfg.model_for(ROLE)）的 input_max 扣掉提示词固定部分（空材料渲染一次估算，再留 PROMPT_MARGIN_TOKENS 给系统提示）。"""
         cfg = self.app.cfg
-        input_max = context_budget.budget_for(cfg, cfg.model_for(ROLE)).input_max
+        model = cfg.model_for(ROLE)
+        llm = getattr(self.app, "llm", None)
+        learned_lookup = getattr(llm, "learned_ctx", None)
+        learned = learned_lookup(model) if callable(learned_lookup) else None
+        input_max = context_budget.budget_for(cfg, model, learned).input_max
         longest_hint = max(KIND_HINT.values(), key=len) + "\n" + SENSITIVE_HINT
         try:
             skeleton = prompts.render("steps/ingest_summarize_digest", **writer_rules(self.app), kind="", kind_hint=longest_hint, count=0,

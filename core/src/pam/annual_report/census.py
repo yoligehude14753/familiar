@@ -74,6 +74,7 @@ import hashlib
 import json
 import logging
 import math
+import multiprocessing
 import os
 import re
 import sqlite3
@@ -82,7 +83,8 @@ import time
 from dataclasses import replace
 import zlib
 from collections import Counter
-from concurrent.futures import CancelledError as _FutureCancelledError, ProcessPoolExecutor
+from concurrent.futures import (FIRST_COMPLETED, CancelledError as _FutureCancelledError,
+                                ProcessPoolExecutor, wait as _wait_futures)
 from datetime import date, datetime, timedelta, timezone, tzinfo
 from decimal import Decimal
 from pathlib import Path
@@ -127,10 +129,12 @@ SCHEMA = "pam.annual_report.census/1"
 #   10 —— 排除当前年报控制输入及其后续用户文本；省略号/占位/派单信封在截断前剔除；
 #         原话时间逐事件配对后才选凌晨；Prompt 按原始消息事件计数。旧 census 必须重扫，不能复活旧引文。
 #   17 —— Codex 迟到 last 补齐首轮与嵌套缓存回执计量修正；旧落盘 census 可能含修复前计量，必须重扫。
-CENSUS_VERSION = 17
+CENSUS_VERSION = 18
 MAX_WORKERS = 4  # 契约 §4.4：默认 min(4, cpu_count)
 SERIAL_FILE_LIMIT = 8  # 小盘面（测试 / 空盘）不起进程池，直接串行跑同一套代码
 CHUNK_FACTOR = 4  # 每条源切几个块：给进程池留出负载均衡的余量
+BATCH_TIMEOUT_S = 180.0  # 单批无进展超时（秒）：超过就终止进程池，避免一个慢批拖死整次扫描
+POOL_POLL_S = 1.0  # 等待进程池时每秒检查一次取消 / 超时
 
 NIGHT_END_MINUTES = 5 * 60  # 夜间窗口 00:00–05:00（含 05:00 那一分钟）：v3.3 §2.1 口径，旧的 05:30 边界已改
 WEEKEND_WEEKDAY_FROM = 5  # date.weekday() >= 5 即周六 / 周日（weekend_share / weekend_days 的口径）
@@ -334,10 +338,12 @@ def _chunks(files: Sequence[tuple[Any, Path]], workers: int, year: int, tz_name:
 def _collect(files: Sequence[tuple[Any, Path]], *, year: int, tz_name: str, workers: int,
              progress: Callable[[str], None] | None, cache: str | None = None,
              cache_stats: dict[str, int] | None = None,
-             blocked: tuple[str, ...] = (), exclude: dict[str, Any] | None = None) -> list[Session]:  # default-ok: 空元组=无屏蔽目录
+             blocked: tuple[str, ...] = (), exclude: dict[str, Any] | None = None,
+             cancel_check: Callable[[], bool] | None = None) -> list[Session]:  # default-ok: 空元组=无屏蔽目录
     """跨批次合并扫描结果，按常规采集的规则优先采用本年度已解析的 Cursor transcript。"""
     sessions = _parse_batches(files, year=year, tz_name=tz_name, workers=workers, progress=progress,
-                              cache=cache, cache_stats=cache_stats, blocked=blocked, exclude=exclude)
+                              cache=cache, cache_stats=cache_stats, blocked=blocked, exclude=exclude,
+                              cancel_check=cancel_check)
     transcripts = {s.session_id for s in sessions if s.source == "cursor" and s.session_id}
     seen_workbuddy: set[str] = set()
     result = []
@@ -427,12 +433,65 @@ def _worker_init() -> None:
             pass
 
 
+def _scan_cancelled(cancel_check: Callable[[], bool] | None = None) -> bool:
+    """当前扫描是否已被发起方取消：census 的请求 token + 调用方传入的 cancel_check 回调。"""
+    if _request_cancelled():
+        return True
+    if cancel_check is not None:
+        try:
+            return bool(cancel_check())
+        except Exception as exc:  # noqa: BLE001 - 回调坏掉不能反过来打断扫描
+            log.debug("cancel_check 判定失败，按未取消继续：%s", exc)
+            return False
+    return False
+
+
+def _abort_pool(pool: ProcessPoolExecutor) -> None:
+    """取消 / 超时 / 异常：不等待进程池收尾，立刻取消未开始任务并回收仍存活的子进程。"""
+    raw = getattr(pool, "_processes", None)
+    procs = list(raw.values()) if isinstance(raw, dict) else []
+    try:
+        pool.shutdown(wait=False, cancel_futures=True)
+    except (OSError, RuntimeError, ValueError) as exc:
+        log.debug("进程池 shutdown(wait=False) 失败，继续回收子进程：%s", exc)
+    raw_after = getattr(pool, "_processes", None)
+    if isinstance(raw_after, dict):
+        for proc in raw_after.values():
+            if proc not in procs:
+                procs.append(proc)
+    for proc in procs:
+        try:
+            if proc.is_alive():
+                proc.terminate()
+        except (OSError, RuntimeError, ValueError):
+            pass
+    deadline = time.monotonic() + 1.5
+    for proc in procs:
+        try:
+            proc.join(timeout=max(0.0, deadline - time.monotonic()))
+        except (OSError, RuntimeError, ValueError):
+            pass
+    for proc in procs:
+        try:
+            if proc.is_alive():
+                proc.kill()
+        except (OSError, RuntimeError, ValueError):
+            pass
+        try:
+            proc.join(timeout=1.0)
+        except (OSError, RuntimeError, ValueError):
+            pass
+
+
 def _parse_batches(files: Sequence[tuple[Any, Path]], *, year: int, tz_name: str, workers: int,
                    progress: Callable[[str], None] | None, cache: str | None,
                    cache_stats: dict[str, int] | None,
-                   blocked: tuple[str, ...] = (), exclude: dict[str, Any] | None = None) -> list[Session]:  # default-ok: 空元组=无屏蔽目录
-    """扫盘主循环：进程池并行，池起不来（受限沙箱 / 无 /dev/shm）就退回串行同一套代码。
+                   blocked: tuple[str, ...] = (), exclude: dict[str, Any] | None = None,  # default-ok: 空元组=无屏蔽目录
+                   cancel_check: Callable[[], bool] | None = None) -> list[Session]:
+    """扫盘主循环：spawn 进程池并行，池起不来（受限沙箱 / 无 /dev/shm）就退回串行同一套代码。
 
+    强制 `spawn`：Linux 多线程进程（SQLite 连接 / 后台线程）下 `fork()` 会继承 SQLite 内部锁造成死锁。
+    进程池等待期间每秒轮询取消与单批超时；取消 / 超时立刻回收子进程，绝不把取消吞成半份假结果。
     `cache_stats` 传进来就把这一轮各批次的缓存命中累加进去（`scan.cache_hit / cache_miss` 的取证口径）。
     """
     scoped = _ScopedCache(cache, blocked) if cache is not None and blocked else cache
@@ -452,29 +511,82 @@ def _parse_batches(files: Sequence[tuple[Any, Path]], *, year: int, tz_name: str
     if cache is not None:
         scan_cache.prepare_cache(cache)
 
-    if workers <= 1 or len(files) <= SERIAL_FILE_LIMIT:
-        for index, job in enumerate(jobs, 1):
-            take(_parse_chunk(job))
-            if progress:
-                progress(f"解析 {index}/{total} 批（{len(sessions)} 条 Session）")
-        return sessions
-    try:
-        with _POOL_LOCK:
-            with ProcessPoolExecutor(max_workers=workers, initializer=_worker_init) as pool:
-                for index, batch in enumerate(pool.map(_parse_chunk, jobs), 1):
-                    take(batch)
-                    if progress:
-                        progress(f"解析 {index}/{total} 批（{len(sessions)} 条 Session）")
-        return sessions
-    except (OSError, RuntimeError, ValueError) as exc:  # 进程池受限：同一条代码路径串行跑完，不降级到假数据
-        log.debug("进程池起不来，退回串行扫盘：%s", exc)
+    def run_serial(reason: str = "") -> list[Session]:
         sessions.clear()
         tally.clear()
         for index, job in enumerate(jobs, 1):
+            if _scan_cancelled(cancel_check):
+                raise _FutureCancelledError("annual report scan cancelled")
             take(_parse_chunk(job))
             if progress:
-                progress(f"解析 {index}/{total} 批（串行，{len(sessions)} 条 Session）")
+                if reason:
+                    progress(f"解析 {index}/{total} 批（{reason}，{len(sessions)} 条 Session）")
+                else:
+                    progress(f"解析 {index}/{total} 批（{len(sessions)} 条 Session）")
         return sessions
+
+    if workers <= 1 or len(files) <= SERIAL_FILE_LIMIT:
+        return run_serial()
+
+    mp_ctx = multiprocessing.get_context("spawn")
+    try:
+        with _POOL_LOCK:  # 只保护进程池创建这一小段；耗时的等待与取消绝不持全局锁
+            pool = ProcessPoolExecutor(max_workers=workers, mp_context=mp_ctx, initializer=_worker_init)
+    except (OSError, RuntimeError, ValueError) as exc:  # 进程池受限：同一条代码路径串行跑完，不降级到假数据
+        log.debug("进程池起不来，退回串行扫盘：%s", exc)
+        return run_serial("串行")
+
+    ok = False
+    try:
+        futures = [pool.submit(_parse_chunk, job) for job in jobs]
+        pending = {fut: index for index, fut in enumerate(futures)}
+        completed: dict[int, Any] = {}
+        next_index = 0
+        last_batch_at = time.monotonic()
+        while pending:
+            if _scan_cancelled(cancel_check):
+                _abort_pool(pool)
+                pool = None
+                raise _FutureCancelledError("annual report scan cancelled")
+            if time.monotonic() - last_batch_at > BATCH_TIMEOUT_S:
+                log.warning("扫描单批超时：超过 %.1fs 没有批次完成，终止扫描进程池", BATCH_TIMEOUT_S)
+                _abort_pool(pool)
+                pool = None
+                raise TimeoutError(f"census batch timeout after {BATCH_TIMEOUT_S}s")
+            finished, _ = _wait_futures(pending.keys(), timeout=POOL_POLL_S, return_when=FIRST_COMPLETED)
+            if not finished:
+                continue
+            for fut in finished:
+                idx = pending.pop(fut)
+                completed[idx] = fut.result()
+            last_batch_at = time.monotonic()
+            # 汇总始终按原始 job 顺序；先完成的后续批次先暂存，等前面的批次到齐再入账。
+            while next_index in completed:
+                take(completed.pop(next_index))
+                next_index += 1
+                if progress:
+                    progress(f"解析 {next_index}/{total} 批（{len(sessions)} 条 Session）")
+        ok = True
+        return sessions
+    except (_FutureCancelledError, TimeoutError):
+        raise
+    except (OSError, RuntimeError, ValueError) as exc:  # 进程池受限：同一条代码路径串行跑完，不降级到假数据
+        if pool is not None:
+            _abort_pool(pool)
+            pool = None
+        if _scan_cancelled(cancel_check):
+            raise _FutureCancelledError("annual report scan cancelled") from exc
+        log.debug("进程池执行失败，退回串行扫盘：%s", exc)
+        return run_serial("串行")
+    finally:
+        if pool is not None:
+            if ok:
+                try:
+                    pool.shutdown(wait=True, cancel_futures=True)
+                except (OSError, RuntimeError, ValueError) as exc:
+                    log.debug("进程池正常收尾失败：%s", exc)
+            else:
+                _abort_pool(pool)
 
 
 def _filter_discovered_files(files: Sequence[tuple[Any, Path]], ctx: Any) -> tuple[
@@ -1657,6 +1769,204 @@ def _keywords(texts: Iterable[str]) -> dict[str, list[dict]]:
     }
 
 
+# ---------------------------------------------------------------- 全量频次双路候选账本（P4 topic_evidence）
+
+_TOPIC_WORKSPACE_TOP = 12
+_TOPIC_SIGNAL_TOP = 15
+_TOPIC_WORKSPACE_SAMPLES = 6
+_TOPIC_SIGNAL_SAMPLES = 4
+# A 路：没有业务意义的容器目录（只按工作区末级目录名判，避免误伤 tmp_path 下造出的真项目）。
+_TOPIC_CONTAINER_NAMES = frozenset({
+    "desktop", "downloads", "documents", "_pm_deliverable_assets",
+    "default-workspace", "default_workspace", "defaultworkspace", "default workspace",
+    "workspace", "tmp", "temp",
+})
+_TOPIC_DATE_DIR = re.compile(r"^(?:19|20)\d{2}[-_]?(?:0[1-9]|1[0-2])[-_]?(?:0[1-9]|[12]\d|3[01])(?:[-_T .].*)?$")
+_TOPIC_UUID_NAME = re.compile(
+    r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+# B 路：泛动作词 / 停用词（整词或粘在短语首尾时剥掉，不进话题词表）。
+_TOPIC_ZH_STOP = _STOP_ZH | frozenset({
+    "继续", "继续做", "好的", "测试", "用户", "内容", "文件", "项目", "任务", "分支", "先读",
+    "代码", "仓库", "失败", "使用", "修改", "看看", "帮我", "现在", "一个", "这个", "那个",
+    "一下", "什么", "怎么", "为什么", "可以", "需要", "没有", "问题", "已经", "然后", "但是",
+    "因为", "所以", "如果", "还是", "或者", "就是", "自己", "东西", "时候", "知道", "明白",
+    "谢谢", "你好", "您好", "先看", "再看", "一下", "这个", "那个", "我们", "你们", "他们",
+    "改一下", "跑一下", "做一下", "看一下", "写一下", "试试", "试一下", "开始", "结束",
+})
+_TOPIC_ZH_ACTIONS = tuple(sorted({w for w in _TOPIC_ZH_STOP if 2 <= len(w) <= 6}, key=len, reverse=True))
+_TOPIC_EN_STOP = _STOP_EN | frozenset({
+    "hello", "hi", "thanks", "thank", "ok", "okay", "sure", "please", "continue", "test", "tests",
+    "testing", "user", "users", "file", "files", "code", "project", "projects", "task", "tasks",
+    "branch", "repo", "repos", "error", "errors", "modify", "update", "updates", "check", "checks",
+    "run", "runs", "running", "fix", "fixes", "fixed", "make", "makes", "use", "uses", "used",
+    "need", "needs", "wanted", "want", "like", "just", "good", "great", "nice", "read", "reads",
+    "write", "writes", "open", "close", "start", "stop", "wait", "done", "next", "first", "last",
+    "claude", "codex", "cursor", "grok", "hermes", "kimi", "muse", "droid", "deepseek", "openai",
+    "anthropic", "gemini", "qwen", "dashscope", "dsh", "chatgpt", "gpt", "llm", "api", "json",
+    "http", "https", "html", "css", "sql", "sqlite", "git", "ssh", "cli", "url",
+})
+_TOPIC_KNOWN_EN = frozenset({"familiar"}) | frozenset(privacy.HISTORIC_PRODUCT_NAMES)
+_TOPIC_ANCESTOR_SKIP = frozenset({"_pm_deliverable_assets", "caches", "application support"})
+_TOPIC_EN_TOKEN = re.compile(r"[A-Za-z][A-Za-z0-9+#]*(?:[._\-][A-Za-z0-9+#]+)*")
+_TOPIC_EN_BIGRAM = re.compile(r"\b([A-Z][a-z]+)\s+([A-Z]{2,})\b")
+
+
+def _topic_workspace_label(workspace: str, home_dirs: set[str]) -> str:
+    """工作区路径 → 可展示的目录名；容器目录 / 家目录 / 时间戳 / 哈希 UUID / 空路径返回空串。"""
+    text = _tidy_cwd(workspace)
+    if not text or text == "/":
+        return ""
+    if text in home_dirs:
+        return ""
+    parts = [part for part in text.split("/") if part]
+    if not parts:
+        return ""
+    if any(part.casefold() in _TOPIC_ANCESTOR_SKIP for part in parts):
+        return ""
+    # 家目录本身：/Users/<name>、/home/<name>、C:/Users/<name>
+    if len(parts) >= 2 and parts[-2] in HOME_PARENTS:
+        return ""
+    base = parts[-1]
+    low = base.casefold()
+    if low in _TOPIC_CONTAINER_NAMES or low.startswith("."):
+        return ""
+    if _hash_like(base) or _TOPIC_UUID_NAME.match(base) or _TOPIC_DATE_DIR.match(base):
+        return ""
+    if privacy.is_placeholder_project(base):
+        return ""
+    label = privacy.scrub_text(base).strip()
+    if not label or label.casefold() in _TOPIC_CONTAINER_NAMES or privacy.is_placeholder_project(label):
+        return ""
+    return label
+
+
+def _valid_zh_topic(term: str) -> bool:
+    return (2 <= len(term) <= 6 and term not in _TOPIC_ZH_STOP
+            and term[0] not in _BOUNDARY_ZH and term[-1] not in _BOUNDARY_ZH
+            and len(set(term)) > 1)
+
+
+def _trim_zh_actions(segment: str) -> str:
+    text = segment
+    changed = True
+    while changed and len(text) >= 2:
+        changed = False
+        for action in _TOPIC_ZH_ACTIONS:
+            if len(text) <= len(action) or len(action) < 2:
+                continue
+            if text.startswith(action):
+                text = text[len(action):]
+                changed = True
+                break
+            if text.endswith(action):
+                text = text[:-len(action)]
+                changed = True
+                break
+    return text
+
+
+def _topic_zh_terms(text: str) -> Iterator[str]:
+    """中文 2–6 字高区分度词项：先按虚字切句，再剥掉首尾泛动作词，长片段按 4 字块切。"""
+    for match in _CJK_RUN.finditer(text):
+        for segment in _ZH_CUT.split(match.group(0)):
+            if len(segment) < 2:
+                continue
+            piece = _trim_zh_actions(segment)
+            if len(piece) <= 6:
+                if _valid_zh_topic(piece):
+                    yield piece
+                continue
+            for start in range(0, len(piece), 4):
+                chunk = piece[start:start + 4]
+                if _valid_zh_topic(chunk):
+                    yield chunk
+
+
+def _topic_en_terms(text: str) -> Iterator[str]:
+    """英文 / 字母数字产品技术专名：保留原大小写（Familiar / K20 / CAD / PhD / Remote AI）。"""
+    for match in _TOPIC_EN_BIGRAM.finditer(text):
+        term = f"{match.group(1)} {match.group(2)}"
+        if term.casefold() not in _TOPIC_EN_STOP:
+            yield term
+    for match in _TOPIC_EN_TOKEN.finditer(text):
+        token = match.group(0).strip("._-")
+        if len(token) < 2 or len(token) > 24:
+            continue
+        low = token.casefold()
+        if low in _TOPIC_EN_STOP:
+            continue
+        proper = any(ch.isupper() for ch in token) or any(ch.isdigit() for ch in token) or low in _TOPIC_KNOWN_EN
+        if proper:
+            yield token
+
+
+def _topic_terms(text: str) -> set[str]:
+    out: set[str] = set()
+    out.update(_topic_zh_terms(text))
+    out.update(_topic_en_terms(text))
+    return out
+
+
+def _topic_sample_text(text: str, ctx: Any, at: Any) -> str:
+    """topic_evidence 样本的统一出口：privacy.scrub_text + 遗忘词过滤 + 非模板过滤。"""
+    if not text or privacy.is_non_evidence_text(text):
+        return ""
+    sample = privacy.scrub_text(_collapse(text))
+    if not sample or privacy.is_non_evidence_text(sample):
+        return ""
+    sample = _collapse(_scrubbed(sample, ctx, at=at))
+    if not sample or privacy.is_non_evidence_text(sample):
+        return ""
+    return sample[:LATEST_NIGHT_CHARS].strip()
+
+
+def _topic_update(safe_events: Sequence[tuple[str, Any, str]], ctx: Any, *,
+                  workspace_row: dict[str, Any] | None,
+                  signals: dict[str, dict[str, Any]]) -> None:
+    """一场会话的清洗后真人文本 → A 路工作区首句样本 + B 路按会话去重的 DF 话题账本。"""
+    session_terms: dict[str, str] = {}
+    workspace_sample = ""
+    for cleaned, at, _event_id in safe_events:
+        sample = _topic_sample_text(cleaned, ctx, at)
+        if not sample:
+            continue
+        if not workspace_sample:
+            workspace_sample = sample
+        for term in _topic_terms(sample):
+            session_terms.setdefault(term, sample)  # 同一场里同一个词只取最先出现的样本句
+    if workspace_row is not None and workspace_sample:
+        samples = workspace_row["samples"]
+        if len(samples) < _TOPIC_WORKSPACE_SAMPLES and workspace_sample not in samples:
+            samples.append(workspace_sample)
+    for term, sample in session_terms.items():
+        row = signals.setdefault(term, {"sessions": 0, "samples": []})
+        row["sessions"] += 1  # Document Frequency：每场会话只计 1 次
+        if len(row["samples"]) < _TOPIC_SIGNAL_SAMPLES and sample not in row["samples"]:
+            row["samples"].append(sample)
+
+
+def _topic_evidence_block(workspaces: dict[str, dict[str, Any]],
+                          signals: dict[str, dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
+    """内部账本 → 固定契约 ``topic_evidence``（Top 12 工作区 / Top 15 话题词）。"""
+    ws_rows = sorted(
+        workspaces.items(),
+        key=lambda kv: (-int(kv[1]["sessions"]), -len(kv[1]["days"]), -float(kv[1]["tokens"]), kv[0]),
+    )[:_TOPIC_WORKSPACE_TOP]
+    sig_rows = sorted(signals.items(), key=lambda kv: (-int(kv[1]["sessions"]), kv[0]))[:_TOPIC_SIGNAL_TOP]
+    return {
+        "workspaces": [
+            {"label": label, "sessions": int(row["sessions"]), "days": len(row["days"]),
+             "tokens": int(round(float(row["tokens"]))), "samples": list(row["samples"])[:_TOPIC_WORKSPACE_SAMPLES]}
+            for label, row in ws_rows
+        ],
+        "topic_signals": [
+            {"term": term, "sessions": int(row["sessions"]),
+             "samples": list(row["samples"])[:_TOPIC_SIGNAL_SAMPLES]}
+            for term, row in sig_rows
+        ],
+    }
+
+
 # ---------------------------------------------------------------- 计费
 
 
@@ -2103,6 +2413,8 @@ def _aggregate(sessions: list[Session], *, year: int, zone: tzinfo, tz_name: str
     channel_rows: list[_ChannelSession] = []
     accounted_sessions: list[Session] = []
     session_prices: list[Any] = []
+    topic_workspaces: dict[str, dict[str, Any]] = {}
+    topic_signals: dict[str, dict[str, Any]] = {}
 
     for session in sessions:
         cwd = _tidy_cwd(session.cwd)
@@ -2225,6 +2537,16 @@ def _aggregate(sessions: list[Session], *, year: int, zone: tzinfo, tz_name: str
                              times=_text_times(session))
 
         started = float(session.started_at or 0.0)
+        workspace_label = _topic_workspace_label(pkey or cwd, home_dirs)
+        topic_workspace_row: dict[str, Any] | None = None
+        if workspace_label:
+            topic_workspace_row = topic_workspaces.setdefault(
+                workspace_label, {"sessions": 0, "days": set(), "tokens": 0.0, "samples": []})
+            topic_workspace_row["sessions"] += 1
+            topic_workspace_row["tokens"] += float(usage.total)
+            if started > 0:
+                topic_workspace_row["days"].add(day_key(started, zone))
+        safe_events: list[tuple[str, float | None, str]] | None = None
         if started > 0:
             key = day_key(started, zone)
             started_dt = local_dt(started, zone)
@@ -2254,7 +2576,7 @@ def _aggregate(sessions: list[Session], *, year: int, zone: tzinfo, tz_name: str
                 raw_texts = list(session.user_texts or [])
                 raw_times = _text_times(session)
                 event_ids = _text_event_ids(session)
-                safe_events: list[tuple[str, float | None, str]] = []
+                safe_events = []
                 for idx, raw in enumerate(raw_texts):
                     at = raw_times[idx] if idx < len(raw_times) else None
                     if not raw.strip() or privacy.is_non_evidence_text(raw):
@@ -2294,6 +2616,23 @@ def _aggregate(sessions: list[Session], *, year: int, zone: tzinfo, tz_name: str
                             }
         span_minutes = int((float(session.ended_at or 0.0) - started) / 60.0) if session.ended_at else 0
         longest_minutes = max(longest_minutes, min(MAX_SESSION_MINUTES, max(0, span_minutes)))
+        # 全量频次账本：B 路覆盖所有计账会话（含容器目录 / 无 cwd），不受 started_at 是否为 0 影响。
+        if safe_events is None and session.human and session.user_texts:
+            safe_events = []
+            raw_times = _text_times(session)
+            for idx, raw in enumerate(session.user_texts or []):
+                at = raw_times[idx] if idx < len(raw_times) else None
+                if not raw.strip() or privacy.is_non_evidence_text(raw):
+                    continue
+                scrubbed_raw = _scrubbed(raw, ctx, at=at)
+                if not scrubbed_raw.strip() or privacy.is_non_evidence_text(scrubbed_raw):
+                    continue
+                cleaned = _collapse(privacy.clean(_strip_noise(scrubbed_raw)))
+                if not cleaned or privacy.is_non_evidence_text(cleaned):
+                    continue
+                safe_events.append((cleaned, at, ""))
+        if safe_events:
+            _topic_update(safe_events, ctx, workspace_row=topic_workspace_row, signals=topic_signals)
 
     # ---- 项目榜：只有显式身份确认的项目才参与排序，按权威名字展示（不做 basename 人话化 / 占位词过滤 / 次数门槛）。
     project_order = sorted(by_project.items(), key=lambda kv: (-kv[1]["tokens"], -kv[1]["sessions"], kv[0]))
@@ -2324,8 +2663,9 @@ def _aggregate(sessions: list[Session], *, year: int, zone: tzinfo, tz_name: str
           "share": _share(row["tokens"], total_tokens) if total_tokens else _share(row["sessions"], session_count)}
          for key, row in sorted(by_agent.items(),
                                key=lambda kv: (-kv[1]["tokens"], -kv[1]["sessions"], kv[0])) if row["sessions"] > 0],
-        # P2 两个榜画的是 token 条形：token 与 usd 都是 0 的行画出来就是一条 0% 空条，按 §0.2 剔除
-        keys=("tokens", "usd"),
+        # P2 两个榜画的是 token 条形：但「跑了 N 场 Session、只是没实测 token（估算 / tokens=0）」的 Agent
+        # 仍是真实用过的 Agent（Cursor / Grok / Hermes 这类只有估算量的），只剔掉连会话都没有的空壳行。
+        keys=("tokens", "usd", "sessions"),
     )
 
     models_block = hide_zero(
@@ -2483,6 +2823,9 @@ def _aggregate(sessions: list[Session], *, year: int, zone: tzinfo, tz_name: str
         # P4 高频 Prompt 的原料池（themes.py 读顶层 prompt_pool）：真人原话，已清洗去重，最多 200 条。
         # 纯文本、不参与任何比率 / 计数；空盘给 []。
         "prompt_pool": list(prompt_pool),
+        # P4 全量频次双路候选账本（themes.py 消费）：A 路有效工作区 Top 12 + B 路按会话 DF 的话题词 Top 15；
+        # samples 已过 privacy.scrub_text / 遗忘词 / 非模板过滤，公开视图与落盘由 rpc 剥离。
+        "topic_evidence": _topic_evidence_block(topic_workspaces, topic_signals),
         "archetype": {},
         "badges": [],
         "privacy": {"redactions": int(redactions), "masked_projects": int(masked_projects)},
@@ -2795,7 +3138,8 @@ def _exclude_key(exclude: Any) -> tuple[str, str]:
     return (type(exclude).__name__, hashlib.sha256(raw.encode("utf-8")).hexdigest())
 
 
-def _scan_usage_body(ctx: Any, base_home: Path, zone: tzinfo, tz_name: str, moment: datetime) -> dict:
+def _scan_usage_body(ctx: Any, base_home: Path, zone: tzinfo, tz_name: str, moment: datetime,
+                     *, cancel_check: Callable[[], bool] | None = None) -> dict:
     since, until = _year_bounds(moment.year, zone)
     blocked = tuple(str(x) for x in (ctx.blocked_dirs or ()))
     disabled = _disabled_parser_ids(ctx)
@@ -2805,7 +3149,7 @@ def _scan_usage_body(ctx: Any, base_home: Path, zone: tzinfo, tz_name: str, mome
     files, _skipped, _blocked = _filter_discovered_files(
         list(iter_files(base_home, since=since, until=until, blocked=blocked, disabled=disabled, all_off=all_off)), ctx)
     sessions = _collect(files, year=moment.year, tz_name=tz_name, workers=min(MAX_WORKERS, os.cpu_count() or 1),
-                        progress=None, cache=None, blocked=blocked)
+                        progress=None, cache=None, blocked=blocked, cancel_check=cancel_check)
     book = PriceBook.load()
     home_dirs = _home_dirs(base_home)
     by_agent: dict[str, list[Session]] = {}
@@ -2840,7 +3184,8 @@ def _scan_usage_body(ctx: Any, base_home: Path, zone: tzinfo, tz_name: str, mome
 
 def _scan_body(*, home: Path | None, base_home: Path, count: int, target_year: int, zone: tzinfo,
                tz_name: str, language: str, progress: Callable[[str], None] | None, ctx: Any,
-               exclude: dict[str, Any] | None, cache: bool, moment: datetime) -> dict:
+               exclude: dict[str, Any] | None, cache: bool, moment: datetime,
+               cancel_check: Callable[[], bool] | None = None) -> dict:
     started = time.perf_counter()
     since, until = _year_bounds(target_year, zone)
     if progress:
@@ -2870,7 +3215,7 @@ def _scan_body(*, home: Path | None, base_home: Path, count: int, target_year: i
     blocked = tuple(str(x) for x in (getattr(ctx, "blocked_dirs", ()) or ())) if ctx is not None else ()
     sessions = _collect(files, year=target_year, tz_name=tz_name, workers=count, progress=progress,
                         cache=str(cache_db) if cache_db is not None else None, cache_stats=cache_stats,
-                        blocked=blocked, exclude=exclude)
+                        blocked=blocked, exclude=exclude, cancel_check=cancel_check)
     elapsed_ms = int((time.perf_counter() - started) * 1000)
     census = _aggregate(sessions, year=target_year, zone=zone, tz_name=tz_name, language=language,
                         generated_at=iso(moment.timestamp(), zone), files=len(files), bytes_=bytes_total,
@@ -2888,7 +3233,7 @@ def _scan_body(*, home: Path | None, base_home: Path, count: int, target_year: i
     return census
 
 
-def scan_usage(ctx: Any) -> dict:
+def scan_usage(ctx: Any, *, cancel_check: Callable[[], bool] | None = None) -> dict:
     """只读年度计量。复用扫描器和逐片价目，不创建解析缓存、语料池或报告状态。"""
     validate_context(ctx)
     while True:
@@ -2910,12 +3255,12 @@ def scan_usage(ctx: Any) -> dict:
                 continue
             return _clone_census_data(flight.result)
         if role == "direct":
-            result = _scan_usage_body(ctx, base_home, zone, tz_name, moment)
+            result = _scan_usage_body(ctx, base_home, zone, tz_name, moment, cancel_check=cancel_check)
             if privacy_scope_fingerprint(ctx) != scope_key:
                 continue
             return result
         try:
-            result = _scan_usage_body(ctx, base_home, zone, tz_name, moment)
+            result = _scan_usage_body(ctx, base_home, zone, tz_name, moment, cancel_check=cancel_check)
         except BaseException as exc:
             _scan_flight_finish(key, flight, error=exc, retry=_is_scan_retry(exc))
             raise
@@ -2935,7 +3280,8 @@ def scan(*, home: Path | None = None, year: int | None = None, now: datetime | N
          progress: Callable[[str], None] | None = None,
          # 独立模式（CLI / 评测仓）没有宿主上下文：None = 不设隐私护栏，「不放宽也不收紧」，不是安全默认值
          ctx: Any = None,  # default-ok: 独立模式无宿主上下文，None = 不设护栏而非安全默认值
-         cache: bool = True, exclude: dict[str, Any] | None = None) -> dict:
+         cache: bool = True, exclude: dict[str, Any] | None = None,
+         cancel_check: Callable[[], bool] | None = None) -> dict:
     """扫一遍盘，按契约 §5 聚合出 census JSON（键名逐字照抄，渲染与评测都按键取值）。
 
     home 默认 `agent_ingest.sources.home()`（尊重 PAM_AGENT_HOME）；now 默认 `base.clock.now_local()`
@@ -2977,14 +3323,14 @@ def scan(*, home: Path | None = None, year: int | None = None, now: datetime | N
         if role == "direct":
             result = _scan_body(home=home, base_home=base_home, count=count, target_year=target_year,
                                 zone=zone, tz_name=tz_name, language=language, progress=progress, ctx=ctx,
-                                exclude=exclude, cache=cache, moment=moment)
+                                exclude=exclude, cache=cache, moment=moment, cancel_check=cancel_check)
             if privacy_scope_fingerprint(ctx) != scope_key:
                 continue
             return result
         try:
             result = _scan_body(home=home, base_home=base_home, count=count, target_year=target_year,
                                 zone=zone, tz_name=tz_name, language=language, progress=progress, ctx=ctx,
-                                exclude=exclude, cache=cache, moment=moment)
+                                exclude=exclude, cache=cache, moment=moment, cancel_check=cancel_check)
         except BaseException as exc:
             _scan_flight_finish(key, flight, error=exc, retry=_is_scan_retry(exc))
             raise

@@ -484,20 +484,96 @@ def _clear_timeouts(rnd: "Round", key: tuple[str, str]) -> None:
 _SESSION_HEAD = re.compile(r"^### 会话 (\d+)：")
 
 
-def _sessions_budget(llm: Any, prompt_without_sessions: str) -> int:
-    """这一组会话原文能用多少 token：tasks 角色模型的 input_max 减去提示词其余部分（说明、更晚的会话、记忆、目标列表、belong）。
-    其余部分本身就占掉大半时不再往下压（压到几十 token 会把每段会话切成碎片），留 input_max 的四分之一给会话原文并记日志。
-    配置从模型客户端拿（llm.cfg 就是应用配置，不再多一处 app.cfg 直取）；客户端没有配置（测试替身）时返回 0 = 不分段。"""
+def _tasks_budget(llm: Any):
+    """tasks 角色的生效上下文预算（档位、引擎自报、撞过超长后学到的上限取最小）；测试替身没有 cfg 时返回 None（不分段）。"""
     cfg = getattr(llm, "cfg", None)
     if cfg is None:
+        return None
+    model = cfg.model_for("tasks")
+    learned_lookup = getattr(llm, "learned_ctx", None)
+    learned = learned_lookup(model) if callable(learned_lookup) else None
+    return context_budget.budget_for(cfg, model, learned)
+
+
+def _later_budget(llm: Any) -> int:
+    """「同一项目更晚的会话」最多占生效输入上限的 20%（至少 1000 token）；测试替身没有 cfg 时返回 0 = 不裁。"""
+    budget = _tasks_budget(llm)
+    if budget is None:
         return 0
-    input_max = context_budget.budget_for(cfg, cfg.model_for("tasks")).input_max
-    remaining = input_max - estimate_text_budget(prompt_without_sessions)
-    floor = input_max // 4
-    if remaining < floor:
-        log.warning("goal.history 提示词其余部分约 %d token，tasks 模型 input_max %d，会话原文按 %d token 分段", input_max - remaining, input_max, floor)
-        return floor
-    return remaining
+    input_max = min(budget.input_max, budget.hard)
+    return max(1000, input_max // 5)
+
+
+def _fit_text(text: str, max_tokens: int) -> str:
+    """把固定材料裁到 max_tokens 以内：保留前段，末尾注明省略。"""
+    if max_tokens <= 0 or estimate_text_budget(text) <= max_tokens:
+        return text
+    note = "\n（内容过长，已省略）"
+    keep = max(1, max_tokens - estimate_text_budget(note))
+    return _prefix_within(text, keep) + note
+
+
+def _prefix_within(text: str, budget_tokens: int) -> str:
+    """用 split_by_budget 把 text 按预算切开，贪心取能放进预算的最长前段（保留原文顺序）。"""
+    if budget_tokens <= 0 or estimate_text_budget(text) <= budget_tokens:
+        return text
+    pieces = [piece for segment in split_by_budget([text], budget_tokens) for piece in segment]
+    out = ""
+    for piece in pieces:
+        candidate = out + piece
+        if estimate_text_budget(candidate) <= budget_tokens:
+            out = candidate
+            continue
+        rem = budget_tokens - estimate_text_budget(out)
+        if not out or rem >= 32:
+            take = max(1, len(piece) * max(1, rem) // max(1, estimate_text_budget(piece)))
+            out = out + piece[:take]
+        break
+    while out and estimate_text_budget(out) > budget_tokens:
+        out = out[: max(0, len(out) - max(1, len(out) // 100))]
+    return out
+
+
+def _fit_later(later_parts: list[str], budget_tokens: int) -> str:
+    """更晚会话原文超预算时裁到预算内：每条保留标题行和能放进预算的前段片段，末尾附一句省略提示。"""
+    text = "\n\n".join(later_parts) or "（没有）"
+    if budget_tokens <= 0 or estimate_text_budget(text) <= budget_tokens:
+        return text
+    note = "（更晚会话原文过长，已省略部分内容）"
+    join = "\n\n"
+    join_cost = estimate_text_budget(join) * (len(later_parts) + 1)
+    available = max(1, budget_tokens - estimate_text_budget(note) - 32 - join_cost)
+    share = max(1, available // max(1, len(later_parts)))
+    kept: list[str] = []
+    for part in later_parts:
+        if estimate_text_budget(part) <= share:
+            kept.append(part)
+            continue
+        head, sep, body = part.partition("\n")
+        head_tokens = estimate_text_budget(head)
+        if sep and head_tokens < share - 80:
+            snippet = _prefix_within(body, max(32, share - head_tokens - 8))
+            kept.append(f"{head}\n{snippet}")
+        else:
+            kept.append(_prefix_within(part, share))
+    return join.join([*kept, note])
+
+
+def _sessions_budget(llm: Any, prompt_without_sessions: str) -> int:
+    """这一组会话原文能用多少 token：tasks 角色模型的生效 input_max 减去提示词其余部分（说明、更晚的会话、记忆、目标列表、belong）和 JSON 壳余量。
+    其余部分已经占满时不再倒加一个正 floor 去撑爆窗口：只留最小可分段值并记日志。
+    配置从模型客户端拿（llm.cfg 就是应用配置，不再多一处 app.cfg 直取）；客户端没有配置（测试替身）时返回 0 = 不分段。"""
+    budget = _tasks_budget(llm)
+    if budget is None:
+        return 0
+    input_max = min(budget.input_max, budget.hard)
+    fixed = estimate_text_budget(prompt_without_sessions)
+    remaining = input_max - fixed - 512
+    if remaining >= 1024:
+        return remaining
+    floor = max(256, min(remaining, input_max // 8))
+    log.warning("goal.history 提示词其余部分约 %d token，tasks 模型生效输入上限 %d，会话原文按 %d token 分段", fixed, input_max, floor)
+    return floor
 
 
 def _segment_sessions(segments: list[list[str]]) -> list[set[int]]:
@@ -592,7 +668,7 @@ async def _one_project(app: "App", rnd: "Round", key: tuple[str, str], ss: list[
         return
     newest = max(s["ts"] for s in ss)
 
-    def read() -> tuple[float, list[str], str]:
+    def read() -> tuple[float, list[str], list[str]]:
         """这一组要喂给模型的原文：同项目更晚的会话 + 每个会话的全部原文（不截断，放不下就分段）。每个 session_text 是一次区间查库，一组最多 6 + 3 个，串着做占住事件循环（11-20 线上 ~10 分钟一次的 0.5 s），放登记线程"""
         last = max(newest, last_activity(app, device, real))
         later = ([s for s in sessions(app, after=newest, project=(device, real), limit=int(hpol("later_max", 3)), settled=False)
@@ -612,10 +688,9 @@ async def _one_project(app: "App", rnd: "Round", key: tuple[str, str], ss: list[
             if title or body:
                 later_parts.append(f"- {s['tool']}，{_day(s['ts'], app)}" + (f"，「{title}」" if title else "")
                                    + (f"\n{body}" if body else ""))
-        later_text = "\n\n".join(later_parts) or "（没有）"
-        return last, blocks, later_text
+        return last, blocks, later_parts
 
-    proj_last, blocks, later_text = await jobs_bg.current().thread(read, kind="history_read", name="history.read")
+    proj_last, blocks, later_parts = await jobs_bg.current().thread(read, kind="history_read", name="history.read")
     if not blocks:
         return
     listing, goals = _goals_listing(app)
@@ -628,12 +703,24 @@ async def _one_project(app: "App", rnd: "Round", key: tuple[str, str], ss: list[
     goals_text = scope.scrub(listing, at=stamp)
     belong_text = scope.scrub(ask.text if ask else "", at=stamp)
     llm = app.llm
+    # 更晚会话只用来核对，不是这一批要理的正文：超过生效输入上限的 20% 就裁到预算内（每条保留标题和前段片段），别把整段超长原文塞进固定外壳
+    later_text = _fit_later(later_parts, _later_budget(llm))
 
     def render(sessions_body: str) -> str:
         return prompts.render("steps/history_sessions", today=_day(now(), app), project=project_text, project_last=_day(proj_last, app),
                               sessions=sessions_body, later=later_text, memory=memory_text, goals=goals_text, belong=belong_text)
 
-    # 会话原文放不下 tasks 模型的 input_max（扣掉提示词其余部分）时按会话装箱分段，每段跑一次同样的调用再合并；只有一段时和以前一模一样
+    tasks_budget = _tasks_budget(llm)
+    if tasks_budget is not None:
+        input_max = min(tasks_budget.input_max, tasks_budget.hard)
+        if estimate_text_budget(render("")) > input_max - 1024:
+            log.warning("goal.history 固定外壳约 %d token 占满 tasks 模型生效输入上限 %d，裁短超长的更晚会话 / 记忆 / 目标材料", estimate_text_budget(render("")), input_max)
+            share = max(256, (input_max - 1024) // 4)
+            memory_text = _fit_text(memory_text, share)
+            goals_text = _fit_text(goals_text, share)
+            later_text = _fit_later(later_parts, min(_later_budget(llm), share))
+
+    # 会话原文放不下 tasks 模型的输入上限（扣掉提示词其余部分）时按会话装箱分段，每段跑一次同样的调用再合并；只有一段时和以前一模一样
     segments = split_by_budget(blocks, _sessions_budget(llm, render("")))
     if len(segments) > 1:
         log.info("goal.history %s：%d 段会话原文放不下一次调用，分 %d 段", project[:80], len(ss), len(segments))
@@ -654,6 +741,12 @@ async def _one_project(app: "App", rnd: "Round", key: tuple[str, str], ss: list[
         tally.skipped += 1
         return
     except Exception as e:  # 超时：偶发的照旧抛出（游标不动、下一圈重读）；同一组连着超时到上限就跳过，不再每圈烧一遍
+        if getattr(e, "kind", None) == "too_long":
+            # 输入仍超过上下文上限：确定性失败，重放同一批只会原地死循环；跳过这一组、游标照常往前走
+            log.warning("goal.history %s：输入超过上下文上限（too_long），跳过这一组、游标往前走：%s", project[:80], str(e)[:200])
+            llm_json.note("goal.history", "too_long_skipped")
+            tally.skipped += 1
+            return
         if not _is_timeout(e) or not _timed_out(rnd, key):
             raise
         llm_json.note("goal.history", "timeout_skipped")

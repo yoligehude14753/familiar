@@ -431,9 +431,9 @@ def _projectless_census(language: str = "zh") -> dict:
     return census
 
 
-def test_corpus_samples_mode_calls_model_and_returns_llm_themes_with_even_shares():
+def test_corpus_samples_mode_calls_model_and_returns_llm_themes_with_zero_shares():
     """projects.count==0 + 严格身份口径 + 真 call：不再走 no_named_project_samples 直接贴离线词库，
-    而是把 corpus_samples 交给模型归纳，engine 记 llm，主题按均分算 share。"""
+    而是把 corpus_samples 交给模型归纳，engine 记 llm；corpus_mode 的 share 固定 0.0，不造假百分比。"""
     census = _projectless_census()
     projectless = themes._slice(census, {})
     assert projectless["projects"] == []
@@ -452,8 +452,8 @@ def test_corpus_samples_mode_calls_model_and_returns_llm_themes_with_even_shares
     out = themes.build(census, call=fake_call)
     assert out["engine"] == "llm"
     assert [row["title"] for row in out["themes"]] == ["发版流程与文档补齐", "交付物整理与归档"]
-    assert [row["share"] for row in out["themes"]] == [0.5, 0.5]
-    assert sum(row["share"] for row in out["themes"]) <= 1
+    assert [row["share"] for row in out["themes"]] == [0.0, 0.0]
+    assert sum(row["share"] for row in out["themes"]) == 0.0
     assert len(calls) == 1
     assert "corpus_samples" in calls[0]
     assert "先把发版脚本跑通，再补文档" in calls[0]
@@ -463,26 +463,36 @@ def test_corpus_samples_mode_calls_model_and_returns_llm_themes_with_even_shares
 
 
 def test_corpus_samples_mode_keeps_offline_path_when_call_is_none_and_rejects_bad_output():
-    """call=None 或模型回包不合格（条数不够 / 带数字）时仍退回既有确定性 offline 主题，不谎报 llm。"""
+    """call=None 或回包全不合格（空主题 / 标题摘要踩数字或垃圾）时仍退回确定性 offline；不谎报 llm。
+    corpus_mode 允许只返回 1 条真实高权重主题（不必硬凑 2 条），share 固定 0.0。"""
     census = _projectless_census()
     offline = themes.build(census)
     assert offline["engine"] == "offline"
     assert offline["themes"], "原话够 2 条时离线仍能出主题（兼容既有单测）"
 
     for payload in (
-        {"themes": [{"title": "发版流程与文档补齐", "summary": "先把发版流程跑通再把交付文档补全", "projects": []}]},
+        {"themes": []},
+        {"themes": [{"title": "用户", "summary": "这条标题是 2 字分词垃圾必须被丢掉", "projects": []}]},
         {"themes": [
             {"title": "发了 12 次版", "summary": "一共发了十二次版本的说明", "projects": []},
-            {"title": "交付物整理与归档", "summary": "把交付物整理成一份完整文档再收尾", "projects": []},
+            {"title": "交付物整理与归档", "summary": "只发 12 次版", "projects": []},
         ]},
     ):
         out = themes.build(census, call=lambda _prompt, p=payload: json.dumps(p, ensure_ascii=False))
         assert out["engine"] == "offline"
         assert out["themes"] == offline["themes"]
 
+    one = {"themes": [
+        {"title": "发版流程与文档补齐", "summary": "先把发版流程跑通再把交付文档补全", "projects": []},
+    ]}
+    out = themes.build(census, call=lambda _p: json.dumps(one, ensure_ascii=False))
+    assert out["engine"] == "llm"
+    assert [row["title"] for row in out["themes"]] == ["发版流程与文档补齐"]
+    assert [row["share"] for row in out["themes"]] == [0.0]
+
 
 def test_corpus_samples_mode_english_rejects_chinese_titles_and_keeps_original_quotes():
-    """英文无具名项目模式：只接受英文标题；中文标题整条丢，够 2 条英文主题才记 llm。"""
+    """英文无具名项目模式：只接受英文标题；中文标题整条丢，合法英文主题 1 条即可记 llm（share=0）。"""
     census = _projectless_census("en")
     good = {"themes": [
         {"title": "Shipping docs and release flow", "summary": "Shipped the release flow and filled in the docs", "projects": []},
@@ -491,11 +501,20 @@ def test_corpus_samples_mode_english_rejects_chinese_titles_and_keeps_original_q
     out = themes.build(census, call=lambda _p: json.dumps(good, ensure_ascii=False))
     assert out["engine"] == "llm"
     assert [row["title"] for row in out["themes"]] == ["Shipping docs and release flow", "Organizing deliverables"]
-    assert [row["share"] for row in out["themes"]] == [0.5, 0.5]
+    assert [row["share"] for row in out["themes"]] == [0.0, 0.0]
+
+    mixed = {"themes": [
+        {"title": "发版流程与文档补齐", "summary": "先把发版流程跑通再把交付文档补全", "projects": []},
+        {"title": "Organizing deliverables", "summary": "Organized the deliverables into a complete document", "projects": []},
+    ]}
+    kept = themes.build(census, call=lambda _p: json.dumps(mixed, ensure_ascii=False))
+    assert kept["engine"] == "llm"
+    assert [row["title"] for row in kept["themes"]] == ["Organizing deliverables"]
+    assert [row["share"] for row in kept["themes"]] == [0.0]
 
     bad = {"themes": [
         {"title": "发版流程与文档补齐", "summary": "先把发版流程跑通再把交付文档补全", "projects": []},
-        {"title": "Organizing deliverables", "summary": "Organized the deliverables into a complete document", "projects": []},
+        {"title": "交付物整理与归档", "summary": "把交付物整理成一份完整文档再收尾", "projects": []},
     ]}
     fallback = themes.build(census, call=lambda _p: json.dumps(bad, ensure_ascii=False))
     assert fallback["engine"] == "offline"
@@ -510,6 +529,84 @@ def test_theme_repair_prompt_carries_corpus_samples_mode_without_inventing_proje
     prompt_en = themes._theme_repair_prompt(_projectless_census("en"), {}, "en")
     assert "corpus_samples" in prompt_en and "projects: []" in prompt_en
     assert "never invent a project name" in prompt_en
+
+
+def _topic_evidence_census(language: str = "zh") -> dict:
+    census = _projectless_census(language)
+    census["topic_evidence"] = {
+        "workspaces": [
+            {"label": "familiar-core", "sessions": 180, "days": 90, "tokens": 9000,
+             "samples": ["先把发版脚本跑通，再补文档"]},
+            {"label": "familiar-web", "sessions": 120, "days": 60, "tokens": 5000,
+             "samples": ["把年度总结页面样式收紧"]},
+            {"label": "tmp-cache", "sessions": 3, "days": 1, "tokens": 10, "samples": []},
+        ],
+        "topic_signals": [
+            {"term": "发版", "sessions": 150, "samples": ["先跑一遍完整的单测再谈发版"]},
+            {"term": "年度总结", "sessions": 96, "samples": []},
+        ],
+    }
+    return census
+
+
+def test_slice_prefers_topic_evidence_over_corpus_samples():
+    """给定 topic_evidence 时 _slice 送 top_workspaces + top_topic_signals，不再退 corpus_samples。"""
+    census = _topic_evidence_census()
+    material = themes._slice(census, {})
+    assert material["projects"] == []
+    assert "corpus_samples" not in material
+    assert [row["label"] for row in material["top_workspaces"]] == ["familiar-core", "familiar-web", "tmp-cache"]
+    assert material["top_workspaces"][0]["sessions"] == 180
+    assert material["top_workspaces"][0]["days"] == 90
+    assert material["top_workspaces"][0]["tokens"] == 9000
+    assert material["top_workspaces"][0]["samples"] == ["先把发版脚本跑通，再补文档"]
+    assert [row["term"] for row in material["top_topic_signals"]] == ["发版", "年度总结"]
+    assert material["top_topic_signals"][0]["sessions"] == 150
+    assert material["top_topic_signals"][0]["samples"] == ["先跑一遍完整的单测再谈发版"]
+
+    # 没有 topic_evidence 的老夹具保持 corpus_samples
+    legacy = themes._slice(_projectless_census(), {})
+    assert "top_workspaces" not in legacy and "top_topic_signals" not in legacy
+    assert "先把发版脚本跑通，再补文档" in legacy["corpus_samples"]
+
+    # 两者都为空也退回 corpus_samples
+    empty = _projectless_census()
+    empty["topic_evidence"] = {"workspaces": [], "topic_signals": []}
+    fallback = themes._slice(empty, {})
+    assert "corpus_samples" in fallback and "top_workspaces" not in fallback
+
+
+def test_topic_evidence_prompt_and_one_to_three_high_weight_themes():
+    """全量频次模式：提示词带 top_workspaces/top_topic_signals，且允许 1–3 条真实高权重主题（share=0）。"""
+    census = _topic_evidence_census()
+    rendered = themes.prompt(census, {})
+    assert "top_workspaces" in rendered and "top_topic_signals" in rendered
+    assert "先把发版脚本跑通，再补文档" in rendered
+
+    calls: list[str] = []
+    one = {"year": 2026, "themes": [
+        {"title": "发版流程与年度总结", "summary": "把发版流程和年度总结一起推上线", "projects": []},
+    ]}
+    out = themes.build(census, call=lambda p: calls.append(p) or json.dumps(one, ensure_ascii=False))
+    assert out["engine"] == "llm"
+    assert [row["title"] for row in out["themes"]] == ["发版流程与年度总结"]
+    assert [row["share"] for row in out["themes"]] == [0.0]
+    assert calls and "top_workspaces" in calls[0] and "top_topic_signals" in calls[0]
+
+    three_payload = {"year": 2026, "themes": [
+        {"title": "发版流程与文档补齐", "summary": "先把发版流程跑通再把交付文档补全", "projects": []},
+        {"title": "交付物整理与归档", "summary": "把交付物整理成一份完整文档再收尾", "projects": []},
+        {"title": "报错排查与修复", "summary": "把报错翻译成人话再定位到具体步骤", "projects": []},
+    ]}
+    out_three = themes.build(census, call=lambda _p: json.dumps(three_payload, ensure_ascii=False))
+    assert out_three["engine"] == "llm"
+    assert [row["title"] for row in out_three["themes"]] == [
+        "发版流程与文档补齐", "交付物整理与归档", "报错排查与修复"]
+    assert [row["share"] for row in out_three["themes"]] == [0.0, 0.0, 0.0]
+
+    repair = themes._theme_repair_prompt(census, {}, "zh")
+    assert "top_workspaces" in repair and "top_topic_signals" in repair
+    assert "1–3" in repair
 
 
 if __name__ == "__main__":  # pragma: no cover - 手动跑

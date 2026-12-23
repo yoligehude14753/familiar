@@ -306,7 +306,8 @@ def test_zero_entries_are_hidden(home: Path) -> None:
     # 单类渠道 → 整块隐藏（不给 100% 的假对比）
     assert data["channels"] == []
     for row in data["agents"]:
-        assert row["tokens"] > 0 or row["usd"] > 0
+        # P2：Agent 的真实会话数就是有效度量；只有「0 会话且 0 token 且 0 美元」的空壳才隐藏。
+        assert row["sessions"] > 0 or row["tokens"] > 0 or row["usd"] > 0
     for row in data["models"]:
         assert row["tokens"] > 0 or row["usd"] > 0
     # 显式项目 2 个 —— alpha（h1/h2/h3 同根合并成 1 个）+ h4（显式登记，1 次也保留）；

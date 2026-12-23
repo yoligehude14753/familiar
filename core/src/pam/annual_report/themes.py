@@ -74,6 +74,8 @@ PROJECT_SLICE_CAP = 12         # 送给模型的目录上限
 SAMPLE_CAP = 3                 # 送给模型的每个目录原话条数（有证据才敢归主题）
 SAMPLE_CHARS = 60              # 送模型的单条原话截断
 CORPUS_SAMPLE_CAP = 24         # 无具名项目样本时送模型的真实原话条数上限
+TOPIC_WORKSPACE_CAP = 12        # 全量频次账本里的有效活跃工作区上限
+TOPIC_SIGNAL_CAP = 15           # 全量频次账本里的高 DF 话题/实体词上限
 ROW_SAMPLE_CAP = 3             # 每行项目自己留的原话条数（兜底 summary / 送模型都用它）
 CORPUS_MIN = 2                 # 「有正文语料」的门槛：少于 2 条真人原话，2–3 条主题就只能靠编
 CONTROL_CMD_MAX = 12           # 控制命令判定：整条不超过 12 字（「撤回刚才的停止指令」那种）
@@ -691,6 +693,61 @@ def _pool(census: dict) -> list[str]:
     return out
 
 
+def _evidence_samples(value: Any) -> list[str]:
+    """topic_evidence 里挂在行上的原话样本：清洗、去重、截断，只给模型当归纳证据。"""
+    out: list[str] = []
+    for item in value if isinstance(value, list) else ():
+        text = item if isinstance(item, str) else (
+            item.get("text") or item.get("quote") or item.get("sentence") or "" if isinstance(item, dict) else "")
+        if not isinstance(text, str) or not text.strip() or _dirty(text):
+            continue
+        tidy = _tidy(text)
+        if not tidy or _dirty(tidy):
+            continue
+        short = _short(tidy, SAMPLE_CHARS)
+        if short and short not in out:
+            out.append(short)
+    return out
+
+
+def _topic_evidence(census: dict) -> tuple[list[dict], list[dict]]:
+    """读取 census 的全量频次账本 `topic_evidence`（新盘面）→ (top_workspaces, top_topic_signals)。
+
+    旧夹具没有这个键时返回两个空列表，由调用方退回 corpus_samples 的既有路径。
+    这里只做清洗 / 截断 / 类型收敛，不改写频次，让模型按真实 sessions 排位。
+    """
+    block = census.get("topic_evidence") if isinstance(census, dict) else None
+    if not isinstance(block, dict):
+        return [], []
+    workspaces: list[dict] = []
+    for row in block.get("workspaces") if isinstance(block.get("workspaces"), list) else ():
+        if not isinstance(row, dict):
+            continue
+        label = _tidy(row.get("label") or row.get("name") or "")
+        if not label:
+            continue
+        workspaces.append({
+            "label": label,
+            "sessions": _as_int(row.get("sessions")),
+            "days": _as_int(row.get("days")),
+            "tokens": _as_int(row.get("tokens")),
+            "samples": _evidence_samples(row.get("samples")),
+        })
+    signals: list[dict] = []
+    for row in block.get("topic_signals") if isinstance(block.get("topic_signals"), list) else ():
+        if not isinstance(row, dict):
+            continue
+        term = _tidy(row.get("term") or row.get("word") or "")
+        if not term:
+            continue
+        signals.append({
+            "term": term,
+            "sessions": _as_int(row.get("sessions")),
+            "samples": _evidence_samples(row.get("samples")),
+        })
+    return workspaces[:TOPIC_WORKSPACE_CAP], signals[:TOPIC_SIGNAL_CAP]
+
+
 def _corpus(census: dict) -> list[str]:
     """census 里的真人正文语料（已过硬过滤，去重）：判断「这一年到底有没有话可说」的唯一依据。
 
@@ -700,14 +757,25 @@ def _corpus(census: dict) -> list[str]:
     """
     out: list[str] = []
     seen: set[str] = set()
-    for raw in _pool(census if isinstance(census, dict) else {}):
-        if _dirty(raw):                     # 先按原始形态判脏（`## 标题` 洗掉井号就看不出来了）
-            continue
+
+    def take(raw: Any) -> None:
+        if not isinstance(raw, str) or _dirty(raw):  # 先按原始形态判脏（`## 标题` 洗掉井号就看不出来了）
+            return
         text = _tidy(raw)
         if not text or text in seen or _dirty(text):
-            continue
+            return
         seen.add(text)
         out.append(text)
+
+    for raw in _pool(census if isinstance(census, dict) else {}):
+        take(raw)
+    workspaces, signals = _topic_evidence(census if isinstance(census, dict) else {})
+    for row in workspaces:
+        for raw in row.get("samples") or ():
+            take(raw)
+    for row in signals:
+        for raw in row.get("samples") or ():
+            take(raw)
     return out
 
 
@@ -1346,9 +1414,15 @@ def _slice(census: dict, semantic: dict, language: str = "zh") -> dict:
         "prompts": extract_prompts(census),
     }
     if not rows or not any(row.get("texts") for row in rows):
-        # 没有具名项目（或项目行全无样本）：把清洗截断后的真实原话交给模型归纳主题。
+        # 没有具名项目（或项目行全无样本）：优先把全量频次账本交给模型按真实会话频次排位；
+        # 仅当旧夹具没有 topic_evidence（或两者都为空）时，才退回跨全长均匀抽样的 corpus_samples。
         # 有具名项目且带样本时保持原素材形状不变，不干扰既有的按目录归主题与占比重算。
-        out["corpus_samples"] = [_short(text, SAMPLE_CHARS) for text in _corpus(census)[:CORPUS_SAMPLE_CAP]]
+        workspaces, signals = _topic_evidence(census)
+        if workspaces or signals:
+            out["top_workspaces"] = workspaces
+            out["top_topic_signals"] = signals
+        else:
+            out["corpus_samples"] = [_short(text, SAMPLE_CHARS) for text in _corpus(census)[:CORPUS_SAMPLE_CAP]]
     return out
 
 
@@ -1465,9 +1539,10 @@ def _stitch(payload: dict, census: dict, semantic: dict, language: str = "zh") -
         if key in seen:
             continue
         if corpus_mode:
-            # 没有具名项目行 / 没有项目样本：不按不存在的项目 index 算占比，合法主题均分。
+            # 没有具名项目行 / 没有项目样本：不按不存在的项目 index 算占比，也不造假百分比；
+            # share 固定 0.0（前端在 share <= 0 时自动隐藏占比），条数 1–THEME_MAX 都由真实证据决定。
             seen.add(key)
-            out.append({"title": title, "summary": summary})
+            out.append({"title": title, "summary": summary, "share": 0.0})
             if len(out) >= THEME_MAX:
                 break
             continue
@@ -1479,12 +1554,11 @@ def _stitch(payload: dict, census: dict, semantic: dict, language: str = "zh") -
         seen.add(key)
         out.append({"title": title, "summary": summary, "share": share})
     if corpus_mode:
-        if len(out) < THEME_MIN:
+        if len(out) < 1:
             return None
-        share = round(1.0 / len(out), 4)
         for row in out:
-            row["share"] = share
-        return _normalize_shares(out[:THEME_MAX])
+            row["share"] = 0.0
+        return out[:THEME_MAX]
     if total <= 0 or not rows:
         return None
     out.sort(key=lambda theme: (-theme["share"], theme["title"]))
@@ -1544,7 +1618,11 @@ def _theme_repair_prompt(census: dict, semantic: dict, language: str) -> str:
                 "Use only this desensitized theme material:\n"
                 f"{facts}\n"
                 "Required shape: " + '{"year":' + str(year) + ',"themes":[{"title":"...","summary":"...","projects":[]}]}\n'
-                "There are no named project samples: base the 2-3 themes only on corpus_samples, use projects: [], "
+                "There are no named project samples: prefer top_workspaces and top_topic_signals, merge entries "
+                "that clearly belong to the same project (add their sessions to judge weight), and keep only the "
+                "top 1-3 themes by real session frequency (one is fine when only one thing clearly dominated; "
+                "never pad with low-frequency trivia). Use corpus_samples only when it is the material given. "
+                "Rewrite workspace directory code names into natural human language, use projects: [], "
                 "and never invent a project name, number, or share."
             )
         return (
@@ -1562,7 +1640,10 @@ def _theme_repair_prompt(census: dict, semantic: dict, language: str) -> str:
             "只依据下面这份已脱敏主题素材：\n"
             f"{facts}\n"
             "必需结构：" + '{"year":' + str(year) + ',"themes":[{"title":"...","summary":"...","projects":[]}]}\n'
-            "素材没有具名项目样本：只能基于 corpus_samples 里的真实原话归纳 2–3 条主题，projects 给 []，"
+            "素材没有具名项目样本：优先依据 top_workspaces / top_topic_signals 的真实 sessions 频次排位，"
+            "先把明显属于同一项目的多个工作区/话题信号合并并累加对话频次，再取全年最常忙的 1–3 条主题"
+            "（只有一件核心大事就只给 1 条，绝不硬凑低频小事）；仅当素材只给了 corpus_samples 时基于这些"
+            "真实原话归纳。标题必须改写成自然人话，禁止直接照搬工作区目录代号，projects 给 []，"
             "不得虚构项目名、数字或占比。"
         )
     return (

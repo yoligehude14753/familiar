@@ -346,6 +346,8 @@ CONTRACT_KEYS = {
     "agents", "models", "projects", "channels", "activity", "keywords", "archetype", "badges", "privacy", "notes",
     # v3.3：P4 高频 Prompt 的原话池（themes.py 读顶层 prompt_pool，纯文本不参与任何比率）
     "prompt_pool",
+    # P4 全量频次双路候选账本（themes.py 消费；公开视图 / 落盘由 rpc 剥离）
+    "topic_evidence",
     # v5：采集与清洗口径的版本号（`census.CENSUS_VERSION`，rpc 拿它判落盘 census 还能不能复用）
     "censused_with",
     # T-01：统计截止语义；截止时间本身仍只复用 generated_at，不新增重复时间字段

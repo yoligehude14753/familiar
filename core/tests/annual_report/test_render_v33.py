@@ -368,9 +368,10 @@ def test_zero_value_entries_are_filtered_in_template() -> None:
     text = TEMPLATE.read_text(encoding="utf-8")
     # 小票只收真实有价的模型（0 元 / 空名直接跳过）
     assert "num(model.usd) > 0" in text and "text(model.name || model.model)" in text
-    # 三行注释与省钱卡都带 > 0 判断
-    for guard in ('saved > 0 && raw > 0', 'if (saved > 0)', 'price > 0'):
+    # 两段榜单与底部合计都带 > 0 判断（票据不再放缓存行）
+    for guard in ('price > 0', 'num(model.tokens) > 0'):
         assert guard in text, f"缺少零值隐藏判断：{guard}"
+    assert "cacheRead" not in text.split("function paint1()", 1)[1].split("function paint2()", 1)[0]
     # 占比为 0 的条形不画
     # 零值隐藏：主题占比为 0 时不画那条 bar（实现形态可以是三元表达式，只要存在 share>0 的判据即可）
     assert ('share > 0 ?' in text) or ('share <= 0' in text), '缺少主题占比的零值隐藏判断'

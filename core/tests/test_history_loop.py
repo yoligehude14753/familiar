@@ -551,13 +551,14 @@ def test_merge_history_outputs_rules():
 
 
 def test_sessions_budget_from_tasks_model_window(app, fake_llm):
-    """预算 = tasks 模型 input_max − 提示词其余部分；其余部分太大时留 input_max 的四分之一；模型客户端没有配置（测试替身）时不分段。"""
+    """预算 = tasks 模型生效 input_max（档位 / 引擎自报 / learned_ctx 取最小）− 提示词其余部分 − 512 余量；
+    其余部分已占满时不倒加正 floor 撑爆窗口，只留最小可分段值并记日志；模型客户端没有配置（测试替身）时不分段。"""
     from pam.model import context_budget
 
     input_max = context_budget.budget_for(app.cfg, app.cfg.model_for("tasks")).input_max
     client = SimpleNamespace(cfg=app.cfg)
-    assert history_loop._sessions_budget(client, "a" * 400) == input_max - 100
-    assert history_loop._sessions_budget(client, "a" * (input_max * 4)) == input_max // 4
+    assert history_loop._sessions_budget(client, "a" * 400) == input_max - 100 - 512
+    assert history_loop._sessions_budget(client, "a" * (input_max * 4)) == 256
     assert history_loop._sessions_budget(fake_llm, "x") == 0
 
 

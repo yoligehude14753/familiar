@@ -598,7 +598,6 @@ function paint1() {
   const measured = num(view ? view.measured_tokens ?? view.total?.known_sum : CEN.tokens?.measured_tokens);
   const amount = exact ? num(view.total.value) : measured;
   const sessions = num(get(CEN, 'sessions.total', 0));
-  const agents = (CEN.agents || []).filter(a => num(a.tokens) > 0 || num(a.sessions) > 0).length;
   const hero = amount > 0 ? tok(amount) : sessions ? int(sessions) : YEAR;
   const ratios = exact ? view.ratios : null;
   const read = num(ratios?.input_ratio), write = num(ratios?.output_ratio), hit = num(ratios?.cache_hit_ratio);
@@ -624,7 +623,7 @@ function paint1() {
   }
   const sparkle = (x,y,r) => `<path transform="translate(${x} ${y}) scale(${r/10})" fill="#fff0ca" d="M0-14Q1-1 11 0Q1 1 0 14Q-1 1-11 0Q-1-1 0-14"/>`;
   page += sparkle(464,104,11) + sparkle(489,93,4) + sparkle(19,411,8);
-  const opener = !amount ? T.yearInReview : !exact ? T.measuredUsage : agents > 1 ? fmt(T.openerAgents, {count: int(agents)}) : T.openerPlain;
+  const opener = !amount ? T.yearInReview : !exact ? T.measuredUsage : T.openerPlain;
   page += txt(opener, 31, 133, 28, chalk, 650, 'start', SANS, -.5, 411);
   page += `<g transform="rotate(-2.8 270 217)">${txt(hero, 26, 265, 144, '#fffcf0', 950, 'start', SANS, -4.2, 482)}</g>`;
   page += txt(amount ? 'T O K E N S' : sessions ? T.sessionsTotal : '', 36, 308, 20, '#f4e9ff', 780, 'start', MONO, 1.3);
@@ -637,7 +636,7 @@ function paint1() {
   if (readText) page += txt(readText+'  '+T.contextRead,34,394,22,chalk,750,'start',SANS,-.3,278);
   if (writeText) page += txt(writeText+'  '+T.written,506,394,24,'#f5ff9b',800,'end',SANS,-.4,178);
   if (!read && !write && amount) {
-    const activity = [[sessions, T.sessionsTotal], [num(CEN.activity?.days_active), T.activeDays], [agents, T.factTool]]
+    const activity = [[sessions, T.sessionsTotal], [num(CEN.activity?.days_active), T.activeDays]]
       .filter(([value]) => value > 0);
     activity.forEach(([value, label], index) => {
       const span = 480 / activity.length, center = 30 + (index + .5) * span;
@@ -651,35 +650,30 @@ function paint1() {
   const complete = exactCost();
   const price = num(cost.priced_subtotal ?? cost.known_subtotal ?? (complete ? cost.amount : 0));
   const priced = price > 0 && cost.has_priced_usage === true && cost.status !== 'estimated';
-  const models = priced ? (cost.by_model || []).filter(model =>
+  const spendModels = priced ? (cost.by_model || []).filter(model =>
     num(model.usd) > 0 && !model.estimated && text(model.name || model.model) &&
     !/^(unknown|<synthetic>)$/i.test(text(model.name || model.model))
-  ).sort((left, right) => right.usd - left.usd) : [];
-  const dimensions = rows.filter(row => row.available && num(row.value) > 0 && row.id !== 'total')
-    .map(row => [text(row.label), tok(row.value)]);
-  const details = [];
-  if (complete && priced) {
-    const raw = cost.raw_cost?.available ? num(cost.raw_cost.value) : 0;
-    const saved = cost.cache_savings?.available ? num(cost.cache_savings.value) : 0;
-    if (saved > 0 && raw > 0) details.push([T.p1raw, cash(raw)]);
-    if (saved > 0) details.push([T.promptCacheSaved, '−' + cash(saved)]);
-  }
-  if (!dimensions.length && !details.length) {
-    const cached = rows.find(row => row.id === 'cached_input');
-    const cache = num(view?.measured_cached_input ?? cached?.known_sum);
-    if (cache > 0) details.push([T.cacheRead, tok(cache)]);
-    if (!models.length && sessions) details.push([T.sessionsTotal, int(sessions)]);
-    const days = num(get(CEN, 'activity.days_active', 0));
-    if (!models.length && days) details.push([T.activeDays, int(days)]);
-  }
+  ).sort((left, right) => num(right.usd) - num(left.usd)).slice(0, 3) : [];
+  const usageModels = (Array.isArray(CEN.models) ? CEN.models : []).filter(model =>
+    model && num(model.tokens) > 0 && text(model.name || model.id || model.model) &&
+    !/^(unknown|<synthetic>)$/i.test(text(model.name || model.id || model.model))
+  ).sort((left, right) => num(right.tokens) - num(left.tokens)).slice(0, 3);
   const totals = [];
   if (amount) totals.push([exact ? T.totalUsage : T.measuredUsage, tok(amount), '#160d26']);
   if (priced) totals.push([T.subtotalLabel, cash(price), '#4b1d95']);
-  const dimStep = 30, detStep = 33, totStep = 52, modStep = 37, headStep = 24;
-  const height = Math.ceil(dimensions.length / 2) * dimStep + details.length * detStep + (totals.length ? 12 + totals.length * totStep : 0);
-  const shown = models.slice(0, Math.min(5, Math.max(0, Math.floor((364 - height - headStep) / modStep))));
-  const content = height + (shown.length ? headStep + shown.length * modStep : 0);
-  const paper = 104 + content;
+  // 版式：上方两段榜单（用量优先、字号最大；费用其次），底部合计行 + 条形码。
+  // 所有尺寸按实际条目数计算，不足 3 条时自然收紧，绝不补空行；总高度始终留在 464 内。
+  const usageHeadStep = 26, usageRowStep = 36;
+  const spendHeadStep = 24, spendRowStep = 29;
+  const totStep = 42, bandPad = 8;
+  let layY = 58;
+  layY += usageModels.length ? usageHeadStep + usageModels.length * usageRowStep : 0;
+  if (usageModels.length && spendModels.length) layY += 4;
+  layY += spendModels.length ? spendHeadStep + spendModels.length * spendRowStep : 0;
+  const bandTop = totals.length ? layY + 8 : layY;
+  const bandHeight = totals.length ? totals.length * totStep + bandPad : 0;
+  const barcodeTop = bandTop + bandHeight + 10;
+  const paper = barcodeTop + 16 + 8;
   const serial = sessions ? YEAR + '-' + String(sessions).padStart(5, '0') : YEAR;
   let cuts = 'M0 8';
   for (let i=0;i<33;i++) cuts += 'l7-7 7 7';
@@ -687,53 +681,57 @@ function paint1() {
   for (let i=0;i<33;i++) cuts += 'l-7 7 -7 -7';
   cuts += 'Z';
 
-  let ticket = `<g transform="translate(39 ${416 + (464-paper)/2}) rotate(-2.6 231 ${paper/2})">
+  const ticketTop = Math.min(416 + (464-paper)/2, 880 - Math.ceil(paper * .9995 + 24));
+  let ticket = `<g transform="translate(39 ${ticketTop}) rotate(-2.6 231 ${paper/2})">
       <path d="${cuts}" fill="#130920" opacity=".72" transform="translate(6 13)" filter="url(#ledgerShadow)"/>
       <path d="${cuts}" fill="url(#ledgerPaper)"/>
       <path d="M19 54H443" stroke="#564357" stroke-width="1.4" stroke-dasharray="6 5"/>`;
   ticket += txt(T.receiptTitle,21,42,32,ink,900,'start',SANS,-.5,228) +
     txt('Nº '+serial,441,41,20,ink,650,'end',MONO,0,188);
-  let cursor = 58;
   const spoken = [];
   if (readText) spoken.push(T.contextRead + ' ' + readText);
   if (writeText) spoken.push(T.outputShare + ' ' + writeText);
   if (hitText) spoken.push(T.cacheHitPrefix + hitText);
-  function pair(label, value, size, figure, width, x = 21, span = 420, valueFill = ink, labelWeight = 750, valueWeight = 850) {
+  function pairAt(y, label, value, size, figure, width, x = 21, span = 420, valueFill = ink, labelWeight = 750, valueWeight = 850) {
     const valueWidth = Math.min(width, widthOf(value, figure, valueWeight, MONO, 0) + 2);
-    ticket += txt(label,x,cursor,size,ink,labelWeight,'start',SANS,-.4,span-valueWidth-12) +
-      txt(value,x+span,cursor,figure,valueFill,valueWeight,'end',MONO,0,valueWidth);
+    ticket += txt(label,x,y,size,ink,labelWeight,'start',SANS,-.4,span-valueWidth-12) +
+      txt(value,x+span,y,figure,valueFill,valueWeight,'end',MONO,0,valueWidth);
     spoken.push(label + ' ' + value);
   }
-  if (shown.length) {
-    const heading = fmt(T.topModels, {count: shown.length});
-    ticket += txt(heading,21,cursor+19,20,'#71445f',800,'start',SANS,.2,420);
+  let cursor = 58;
+  if (usageModels.length) {
+    const heading = LANG === 'en' ? 'Top ' + usageModels.length + ' by usage' : '用量最多 · 前 ' + usageModels.length + ' 名';
+    ticket += txt(heading,21,cursor+20,20,'#5d2a73',850,'start',SANS,.2,420);
     spoken.push(heading);
-    cursor += headStep;
-    for (const model of shown) {
-      cursor += modStep;
-      pair(text(model.name || model.model), cash(model.usd), 27, 30, 204);
-    }
+    cursor += usageHeadStep;
+    const rowTop = cursor;
+    usageModels.forEach((model, index) => {
+      const y = rowTop + 28.5 + index * usageRowStep;
+      pairAt(y, text(model.name || model.id || model.model), tok(model.tokens), 25, 30, 188, 21, 420, ink, 800, 900);
+    });
+    cursor = rowTop + usageModels.length * usageRowStep;
   }
-  dimensions.forEach(([label, value], index) => {
-    if (index % 2 === 0) cursor += dimStep;
-    pair(label, value, 21, 23, 98, index % 2 ? 242 : 21, 199, ink, 700, 800);
-  });
-  for (const [label, value] of details) {
-    cursor += detStep;
-    pair(label, value, 24, 27, 216, 21, 420, '#443258', 700, 800);
+  if (spendModels.length) {
+    if (usageModels.length) cursor += 4;
+    const heading = LANG === 'en' ? 'Top ' + spendModels.length + ' by spend' : '最烧钱 · 前 ' + spendModels.length + ' 名';
+    ticket += txt(heading,21,cursor+19,18,'#71445f',850,'start',SANS,.2,420);
+    spoken.push(heading);
+    cursor += spendHeadStep;
+    const rowTop = cursor;
+    spendModels.forEach((model, index) => {
+      const y = rowTop + 23.5 + index * spendRowStep;
+      pairAt(y, text(model.name || model.model), cash(model.usd), 20, 24, 150, 21, 420, ink, 750, 850);
+    });
+    cursor = rowTop + spendModels.length * spendRowStep;
   }
   if (totals.length) {
-    const bandTop = cursor + 10;
-    const bandHeight = totals.length * totStep + 14;
     ticket += `<rect x="13" y="${bandTop}" width="436" height="${bandHeight}" rx="8" fill="#efe3ca"/>` +
       `<path d="M21 ${bandTop}H441" stroke="${ink}" stroke-width="2.4"/>`;
-    cursor += 12;
+    totals.forEach(([label, value, valueFill], index) => {
+      pairAt(bandTop + 34 + index * totStep, label, value, 23, 33, 274, 21, 420, valueFill, 850, 950);
+    });
   }
-  for (const [label, value, valueFill] of totals) {
-    cursor += totStep;
-    pair(label, value, 28, 45, 274, 21, 420, valueFill, 850, 950);
-  }
-  ticket += barcode(21, cursor + 18, 420, 22, ink) + '</g>';
+  ticket += barcode(21, barcodeTop, 420, 16, ink) + '</g>';
   el('bill-a11y-desc').textContent = spoken.join(' · ');
   names[0] = [T.p1receipt, ...spoken, cutoffLabel()].filter(Boolean).join(' · ');
   html('bill-receipt', ticket);
@@ -1074,17 +1072,25 @@ function paint2() {
 
     // ---- 热力图：档位优先读后端，缺了就地补算，绝不把空白格涂成深色 ----
     const cells = Array.isArray(a.heatmap) ? a.heatmap : [], levels = Array.isArray(a.heatmap_levels) ? a.heatmap_levels : [];
-    let cuts = [];
+    let cuts = [], sessionMedian = 0;
     if (!levels.length && cells.length) {
       const marks = cells.map(cell => num(cell && cell.tokens)).filter(v => v > 0).sort((p, q) => p - q);
       const pick = q => marks.length ? marks[Math.min(marks.length - 1, Math.round((marks.length - 1) * q))] : 0;
       cuts = [pick(.25), pick(.5), pick(.75), pick(.9)];
+      const active = cells.map(cell => num(cell && cell.sessions)).filter(v => v > 0).sort((p, q) => p - q);
+      if (active.length) {
+        const mid = Math.floor(active.length / 2);
+        sessionMedian = active.length % 2 ? active[mid] : (active[mid - 1] + active[mid]) / 2;
+      }
     }
-    const tier = value => {
-      if (value <= 0) return 0;
-      let level = 1;
-      for (let i = 0; i < cuts.length; i++) if (cuts[i] > 0 && value > cuts[i]) level++;
-      return Math.min(4, level);
+    const tier = (value, sessions) => {
+      if (value > 0) {
+        let level = 1;
+        for (let i = 0; i < cuts.length; i++) if (cuts[i] > 0 && value > cuts[i]) level++;
+        return Math.min(4, level);
+      }
+      if (sessions > 0) return sessions <= sessionMedian ? 1 : 2;
+      return 0;
     };
     const year = Number(YEAR), origin = Date.UTC(year, 0, 1), offset = (new Date(origin).getUTCDay() + 6) % 7;
     const total = Math.round((Date.UTC(year + 1, 0, 1) - origin) / 86400000), columns = Math.ceil((offset + total) / 7);
@@ -1101,7 +1107,9 @@ function paint2() {
         const day = text(get(item, 'date', ''));
         const n = Math.round((Date.parse(day + 'T00:00:00Z') - origin) / 86400000);
         if (!isFinite(n) || n < 0 || n >= total) return;
-        const level = levels.length ? Math.max(0, Math.min(4, Math.round(num(levels[i])))) : tier(num(get(item, 'tokens', 0)));
+        const cellSessions = num(get(item, 'sessions', 0));
+        let level = levels.length ? Math.max(0, Math.min(4, Math.round(num(levels[i])))) : tier(num(get(item, 'tokens', 0)), cellSessions);
+        if (level === 0 && cellSessions > 0) level = 1;
         const x = 33 + Math.floor((n + offset) / 7) * step, y = 646 + ((n + offset) % 7) * 12;
         const pixel = `<rect x="${x.toFixed(2)}" y="${y}" width="${(step - 2).toFixed(2)}" height="8.8" rx="1.85" fill="${palette[level]}"/>`;
         if (level >= 3) glints += pixel;
@@ -1259,15 +1267,15 @@ function paint4() {
     while (count > 1 && step < 30) { count -= 1; step = (edge - headY - 34) / count; }
     const numSize = step >= 56 ? 33 : step < 40 ? 27 : 31;
     const nameSize = step >= 56 ? 25 : step < 40 ? 21 : 23;
-    index += '<path d="M32 ' + (headY - 17) + 'H508" stroke="' + ink + '" stroke-width="3"/>' +
-      txt(T.inTheWorks, 32, headY + 17, 26, ink, 900, 'start', SANS, -.6, 305);
+    index += '<path d="M32 ' + (headY - 20) + 'H508" stroke="' + ink + '" stroke-width="3"/>' +
+      txt(T.inTheWorks, 32, headY + 18, 26, ink, 900, 'start', SANS, -.6, 305);
     // 只印后端归并好的真实项目数，后面不再拼模板自造的说明词。
     if (projects > 0) { index += txt(int(projects) + T.projectsSuffix, 506, headY + 16, 19, violet, 750, 'end', SANS, -.2, 196); }
     topics.slice(0, count).forEach((t, i) => {
       const y = headY + 36 + (i + .72) * step;
       index += '<g><title>' + esc(t.summary) + '</title>' +
         txt(String(i + 1).padStart(2, '0'), 32, y, numSize, i === 0 ? orange : ink, 900, 'start', SANS, -1.7) +
-        txt(t.title, 90, y - 2, nameSize, ink, 700, 'start', SANS, -.4, 327) +
+        txt(t.title, 90, y - 2, nameSize, ink, 700, 'start', SANS, -.4, t.share > 0 ? 327 : 415) +
         (t.share > 0 ? txt(pct(t.share, 1), 506, y - 2, numSize - 6, ink, 750, 'end', MONO, -.7, 82) : '') +
         '</g>';
     });
@@ -1490,10 +1498,10 @@ function paint5() {
   const billCostOkP = exactCost();
   const facts = []
     .concat(billTokensOkP ? [[tok(NARR.billing.total.value), T.factToken]] : [])
-    .concat([[int(get(CEN, 'sessions.total', 0)), T.factSession],
-    [int((CEN.agents || []).length), T.factTool]])
-    .concat(billCostOkP ? [[cash(NARR.billing.cost.amount), T.factListPrice]] : [])
+    .concat([[int(get(CEN, 'sessions.total', 0)), T.factSession]])
     .concat([[int(get(CEN, 'activity.days_active', 0)), T.activeDays]])
+    .concat([[int(get(CEN, 'activity.streak_days', 0)), T.p3streak]])
+    .concat(billCostOkP ? [[cash(NARR.billing.cost.amount), T.factListPrice]] : [])
     .concat(namedProjects > 0 ? [[namedProjects, T.factProjects]] : [])
     .concat([[int((CEN.models || []).length), T.factModels]]);
   if (!remarks.length) {
@@ -1556,11 +1564,22 @@ function paint5() {
   //     就是 bug（daheng 实测：数据 5 条、卡面只剩 Session/活跃天数/模型 3 格）；
   //   · 不按格数再切：478px 均分 + `txt()` 的 maxWidth 缩字号就够了，缩到放不下才算真放不下。
   // 只有老产物没有这个字段时，才回落到下面这套按 census 自算的兜底（保持原样，别往里再加规则）。
+  const isAgentStat = label => /^(?:AI\s*)?Agents?$/i.test(String(label || '')) ||
+    label === T.factTool || label === T.msAgent || /个\s*Agent/i.test(String(label || ''));
+  const fallbackStats = facts.filter(([v]) => num(String(v).replace(/[^\d.]/g, '')) > 0 && fresh(v)).slice(0, 4);
   const givenStats = (Array.isArray(page.mini_stats) ? page.mini_stats : [])
     .map(row => [text(row && row.value), text(row && row.label)])
-    .filter(pair => pair[0] || pair[1]);
-  const selected = givenStats.length ? givenStats.slice(0, 5)
-    : facts.filter(([v]) => num(String(v).replace(/[^\d.]/g, '')) > 0 && fresh(v)).slice(0, 4);
+    .filter(pair => (pair[0] || pair[1]) && !isAgentStat(pair[1]));
+  const selected = givenStats.length ? givenStats.slice(0, 5) : fallbackStats.slice();
+  if (selected.length && selected.length < 4) {
+    const seen = new Set(selected.map(pair => pair[1]));
+    for (const pair of facts.filter(([v]) => num(String(v).replace(/[^\d.]/g, '')) > 0 && fresh(v))) {
+      if (selected.length >= 4) break;
+      if (isAgentStat(pair[1]) || seen.has(pair[1])) continue;
+      selected.push(pair);
+      seen.add(pair[1]);
+    }
+  }
   if (!medical) strip += bar(30, 807, 480, 82, roast ? '#dfff36' : hot ? '#761341' : '#1b111e');
   if (!selected.length) {
     // Nothing to count: keep the slot drawn and say so, instead of leaving a hole.

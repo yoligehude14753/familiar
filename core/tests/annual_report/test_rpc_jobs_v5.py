@@ -491,11 +491,11 @@ def _install_host_caller(monkeypatch, reply='{"ok": 1}') -> _HostKindCaller:
 
 
 def _themes_engine(monkeypatch, engine: str, *, corpus: list[str] | None = None,
-                   include_engine: bool = True) -> None:
+                   include_engine: bool = True, share: float = 0.32) -> None:
     def themes_build(c, call=None, semantic=None):
         if call is not None:
             call("主题：给我这一年的主题")
-        doc = {"themes": [{"title": "Familiar 发版与开源", "summary": "一年都在把它推上线", "share": 0.32}],
+        doc = {"themes": [{"title": "Familiar 发版与开源", "summary": "一年都在把它推上线", "share": share}],
                "prompts": [{"text": "先读 CLAUDE.md 再动代码", "count": 42}]}
         if include_engine:
             doc["engine"] = engine
@@ -617,6 +617,44 @@ def test_host_generate_live_model_engines_pass_the_gate(tmp_path, monkeypatch):
     assert host.live is True and len(seen.scan) == 1
     assert len(app.artifacts.creates) == 1 and app.presentations.cards
     assert (tmp_path / "data" / "annual_report" / "state.json").exists()
+
+
+def test_host_generate_accepts_corpus_mode_zero_share_llm_themes(tmp_path, monkeypatch):
+    """corpus_mode 下 themes 返回 engine=llm、share=0.0（不造假百分比）：宿主硬门禁照常放行。"""
+    app = fake_app(tmp_path)
+    app.model_sources = SimpleNamespace(has_model=lambda: True)
+    seen = install_siblings(monkeypatch, Seen())
+    host = _install_host_caller(monkeypatch)
+    _themes_engine(monkeypatch, "llm", corpus=["先把发版脚本跑通", "把交付物整理成文档"], share=0.0)
+    _angles_engine(monkeypatch, "llm")
+
+    r = rpc.generate(app, force=True)
+
+    assert r["ok"] is True and r["artifact_id"] == "art_1"
+    assert (r["llm"], r["meta"]["llm"]) == ("live", "live")
+    assert host.live is True and len(seen.scan) == 1
+    assert r["themes"][0]["share"] == 0.0
+    assert len(app.artifacts.creates) == 1 and app.presentations.cards
+
+
+def test_topic_evidence_private_samples_never_reach_public_census_or_state():
+    """topic_evidence 的 samples 是用户原话：只喂主题模型，公开视图与落盘剥离都必须去掉。"""
+    census = {**CENSUS, "topic_evidence": {
+        "workspaces": [{"label": "Atlas", "sessions": 12, "days": 3, "tokens": 4,
+                        "samples": ["这句用户原话只给模型看不能上屏"]}],
+        "topic_signals": [{"term": "发版", "sessions": 8, "samples": ["先跑单测再发版"]}],
+    }}
+    assert "topic_evidence" in rpc._without_private_census(census), "模型归纳阶段必须保留 topic_evidence"
+
+    public = rpc._public_census_view(census)
+    assert "topic_evidence" not in public
+    assert "这句用户原话只给模型看不能上屏" not in json.dumps(public, ensure_ascii=False)
+    assert "先跑单测再发版" not in json.dumps(public, ensure_ascii=False)
+
+    stripped = rpc._strip_material(census)
+    assert "topic_evidence" not in stripped
+    assert "这句用户原话只给模型看不能上屏" not in json.dumps(stripped, ensure_ascii=False)
+    assert "topic_evidence" in census, "剥离不就地改调用方对象"
 
 
 def test_host_reangle_blocks_when_angles_falls_back_to_offline_and_keeps_state(tmp_path, monkeypatch):

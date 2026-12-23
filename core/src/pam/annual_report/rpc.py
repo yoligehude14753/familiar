@@ -1725,13 +1725,15 @@ def _publish(app: "App", html: str, *, title: str, state: dict, lang: str = "zh"
 
 
 def _strip_material(census: dict) -> dict:
-    """把「只喂语义、不许上屏」的素材从 census 里剥掉（v4.2 §6.4）：`projects.top[].quotes` 与
-    `activity.busiest_day.quotes` 是实采的真实用户原话，只该在 `semantics.build()` 那一步被模型看到，
-    落盘 / 返回体 / 产物里一律不留——原话池留在内存里就结束，这是隐私上唯一稳妥的做法。
+    """把「只喂语义、不许上屏」的素材从 census 里剥掉（v4.2 §6.4）：`projects.top[].quotes`、
+    `activity.busiest_day.quotes` 与 `topic_evidence`（含 workspaces / topic_signals 的真实用户原话
+    samples）只该在模型归纳步骤被看到，落盘 / 返回体 / 产物里一律不留——原话池留在内存里就结束，
+    这是隐私上唯一稳妥的做法。
     """
     if not isinstance(census, dict):
         return census
     out = dict(census)
+    out.pop("topic_evidence", None)
     projects = out.get("projects")
     if isinstance(projects, dict) and isinstance(projects.get("top"), list):
         out["projects"] = {**projects,
@@ -1768,11 +1770,20 @@ def _prompt_event_index(census: Any) -> dict[str, list[str]]:
 
 
 def _public_census_view(census: Any) -> Any:
-    """渲染 / 返回前去掉只供内部事件计数持久化的映射（纯字符串子类的属性不会进入 JSON）。"""
-    if not isinstance(census, dict) or PROMPT_EVENT_INDEX_KEY not in census:
+    """渲染 / 返回前剥掉只给模型用的私有素材与内部事件映射。
+
+    `topic_evidence`（workspaces / topic_signals 的 `samples` 是用户原话）只在主题归纳时喂给模型，
+    与 `project_quotes` 同级，绝不能进最终 HTML 产物或公开回包；`PROMPT_EVENT_INDEX_KEY` 只供内部
+    事件计数持久化（纯字符串子类的属性不会进入 JSON）。不就地改调用方对象。
+    """
+    if not isinstance(census, dict):
+        return census
+    drop = [key for key in (PROMPT_EVENT_INDEX_KEY, "topic_evidence") if key in census]
+    if not drop:
         return census
     out = dict(census)
-    out.pop(PROMPT_EVENT_INDEX_KEY, None)
+    for key in drop:
+        out.pop(key, None)
     return out
 
 

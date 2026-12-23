@@ -508,7 +508,7 @@ def test_five_screens_have_content_without_sidecar(tmp_path: Path) -> None:
     assert got["per"]["p3"]["nodes"] > 200, "热力图那屏没画出来"
 
 
-@pytest.mark.parametrize("lang,heading", [("zh", "模型费用 · 前 1 名"), ("en", "Top 1 by cost")])
+@pytest.mark.parametrize("lang,heading", [("zh", "最烧钱 · 前 1 名"), ("en", "Top 1 by spend")])
 def test_receipt_caption_matches_visible_rows(lang, heading) -> None:
     with _chromium() as browser:
         page = browser.new_page()
@@ -552,7 +552,9 @@ def test_compact_bill_svg(lang):
             assert expected in art
             assert expected in receipt
             if expected == '1T':
-                assert {'1.23K', '1.5M', '1B'} <= set(receipt)
+                assert '1T' in set(receipt)
+                for cache_label in ('缓存读取', '缓存写入', 'Cache read', 'Cache write'):
+                    assert cache_label not in receipt
             if expected == '117.9B':
                 assert view['total']['display'] == '117,895,085,460'
                 assert expected in page.locator('#bill-a11y-desc').text_content()
@@ -578,9 +580,10 @@ def test_single_receipt_geometry_and_measured_scope(lang, width, height):
         assert page.locator('#deck .slide').count() == 5
         visible = page.locator('#deck').text_content() + page.locator('#p1').get_attribute('aria-label')
         assert not re.search('书签|书桌|edition|999M|' + '|'.join(forbidden.split()), visible, re.I)
-        assert '87.2M' in visible and '30M' in visible
+        assert '87.2M' in visible and '30M' not in visible
         assert ('已计价小计' if lang == 'zh' else 'Priced subtotal') in visible
-        assert ('前 5 名' if lang == 'zh' else 'Top 5') in visible
+        assert ('用量最多 · 前 1 名' if lang == 'zh' else 'Top 1 by usage') in visible
+        assert ('最烧钱 · 前 3 名' if lang == 'zh' else 'Top 3 by spend') in visible
         boxes = page.locator('#bill-receipt text').evaluate_all('''nodes => nodes.map(node => {
             const {x,y,width,height} = node.getBBox();
             const rect = node.getBoundingClientRect(), svg = node.ownerSVGElement.getBoundingClientRect();
@@ -589,8 +592,10 @@ def test_single_receipt_geometry_and_measured_scope(lang, width, height):
                     rect.top >= svg.top && rect.bottom <= svg.bottom};
         })''')
         sizes = {box['label']: box['size'] for box in boxes}
-        assert sizes['Atlas'] >= 26 and sizes['$1,300'] >= 30 and sizes['87.2M'] >= 42
-        assert {'Fourth', 'Fifth', models[1]['name']} <= set(sizes)
+        assert sizes['Claude Sonnet 4'] >= 24 and sizes['900M'] >= 28
+        assert sizes['Atlas'] >= 19 and sizes['$1,300'] >= 22 and sizes['87.2M'] >= 30
+        assert {'Atlas', 'Nova', models[1]['name']} <= set(sizes)
+        assert 'Fourth' not in sizes and 'Fifth' not in sizes
         for index, box in enumerate(boxes):
             assert box['inside'] and box['x'] >= 16 and box['right'] <= 446, box
             for other in boxes[:index]:

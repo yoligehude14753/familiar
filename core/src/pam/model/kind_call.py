@@ -182,7 +182,10 @@ async def plan(app: "App", kcfg: KindCfg, *, role: str, model: str | None = None
     if with_input_max:
         from .context_budget import budget_for
 
-        input_max = budget_for(conf, pick).input_max
+        llm = getattr(app, "llm", None)
+        learned_lookup = getattr(llm, "learned_ctx", None)
+        learned = learned_lookup(pick) if callable(learned_lookup) else None
+        input_max = budget_for(conf, pick, learned).input_max
     return Plan(explicit, schema if (use_schema and schema is not None) else None, use_schema, input_max)
 
 

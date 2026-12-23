@@ -83,7 +83,11 @@ class Compactor:
         return self.cfg.model_for("chat")
 
     def budget(self) -> context_budget.ContextBudget:
-        return context_budget.budget_for(self.cfg, self._model())
+        model = self._model()
+        llm = getattr(self.app, "llm", None)
+        learned_lookup = getattr(llm, "learned_ctx", None)
+        learned = learned_lookup(model) if callable(learned_lookup) else None
+        return context_budget.budget_for(self.cfg, model, learned)
 
     def _last_compacted_at(self, sid: str) -> float | None:
         row = self.db.one("SELECT MAX(created_at) AS t FROM compactions WHERE session_id=?", (sid,))

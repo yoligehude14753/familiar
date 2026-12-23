@@ -242,22 +242,31 @@ def _quantile_point(values: Sequence[float], q: float) -> float:
     return float(values[low]) * (1.0 - weight) + float(values[high]) * weight
 
 
-def _heatmap_levels(tokens: Sequence[float], quantiles: Sequence[float]) -> list[int]:
+def _heatmap_levels(tokens: Sequence[float], quantiles: Sequence[float],
+                    sessions: Sequence[int] | None = None) -> list[int]:
     """把每天的 tokens 按四档分位打级：0 = 当天没记录，1..4 = 递增档位。
 
     分档只用 `activity.heatmap_quantiles`（P25/P50/P75/P90），绝不再用 `tokens / maxTok` 线性比：
     单日峰值一天的盘面用线性比会把其余所有活跃日压成 1 档，全年起伏就死了。
+    对于只有真实对话但没有实测 token（如 Cursor 历史活跃日）的日期，按有对话日的中位数给 1–2 档，
+    不画成 0 档黑格。
     """
     cuts = sorted(float(v) for v in quantiles if isinstance(v, (int, float)) and float(v) > 0)
     if len(cuts) < len(QUANTILES):
         # 分位缺失（老 census / 合成夹具）：只对 tokens > 0 的日期就地补算。
         nonzero = sorted(float(v) for v in tokens if isinstance(v, (int, float)) and float(v) > 0)
         cuts = [_quantile_point(nonzero, q) for q in QUANTILES]
+    active_sessions = sorted(int(s) for s in (sessions or ()) if isinstance(s, (int, float)) and not isinstance(s, bool) and int(s) > 0)
+    session_median = 0.0
+    if active_sessions:
+        mid = len(active_sessions) // 2
+        session_median = float(active_sessions[mid]) if len(active_sessions) % 2 else (active_sessions[mid - 1] + active_sessions[mid]) / 2.0
     levels: list[int] = []
-    for raw in tokens:
+    for idx, raw in enumerate(tokens):
         value = float(raw) if isinstance(raw, (int, float)) else 0.0
         if value <= 0:
-            levels.append(0)
+            sess = int(sessions[idx]) if sessions is not None and idx < len(sessions) and isinstance(sessions[idx], (int, float)) and not isinstance(sessions[idx], bool) else 0
+            levels.append((1 if sess <= session_median else 2) if sess > 0 else 0)
             continue
         level = 1
         for cut in cuts:
@@ -276,15 +285,18 @@ def _with_heatmap_levels(data: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(heatmap, list) or not heatmap:
         return data
     tokens: list[float] = []
+    sessions: list[int] = []
     for cell in heatmap:
         raw = cell.get("tokens") if isinstance(cell, Mapping) else 0
         tokens.append(float(raw) if isinstance(raw, (int, float)) and not isinstance(raw, bool) else 0.0)
+        raw_s = cell.get("sessions") if isinstance(cell, Mapping) else 0
+        sessions.append(int(raw_s) if isinstance(raw_s, (int, float)) and not isinstance(raw_s, bool) else 0)
     quantiles = activity.get("heatmap_quantiles")
     cuts = list(quantiles) if isinstance(quantiles, (list, tuple)) else []
     patched = dict(activity)
     patched["heatmap_quantiles"] = [_finite(float(c)) for c in cuts if isinstance(c, (int, float))] or \
         [_quantile_point(sorted(t for t in tokens if t > 0), q) for q in QUANTILES]
-    patched["heatmap_levels"] = _heatmap_levels(tokens, patched["heatmap_quantiles"])
+    patched["heatmap_levels"] = _heatmap_levels(tokens, patched["heatmap_quantiles"], sessions)
     data = dict(data)
     data["activity"] = patched
     return data

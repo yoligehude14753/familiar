@@ -481,16 +481,15 @@ def test_real_html_receipt_chart_accessible_and_chat_share_facts(tmp_path, monke
     desc = got["desc"]
     aria = got["aria"]
     assert desc and got["title"]
-    for row in view["rows"]:
-        if row["id"] == "total":
-            assert row["compact"] in got["receipt"] and row["compact"] in aria
-            continue
-        assert row["label"] in got["receipt"]
-        assert row["compact"] in got["receipt"]
-        assert row["label"] in desc and row["compact"] in desc
-        assert row["label"] in aria and row["compact"] in aria
-    for money in ("$6.34", "$13.60", "$7.25"):
-        assert money in receipt and money in desc and money in aria
+    # P1 票据改为「用量最多 · 前 N 名」+「最烧钱 · 前 N 名」+ 合计行，不再印缓存读取 / 缓存写入等缓存明细行；
+    # 完整分项与缓存占比仍在 `narrative.billing` 真相源和 P1 顶部图表中保留。
+    total_row = next(row for row in view["rows"] if row["id"] == "total")
+    assert total_row["compact"] in got["receipt"] and total_row["compact"] in aria
+    assert ("用量最多 · 前 2 名" if lang == "zh" else "Top 2 by usage") in got["receipt"]
+    assert ("最烧钱 · 前 2 名" if lang == "zh" else "Top 2 by spend") in got["receipt"]
+    for forbidden_cache in ("缓存读取", "缓存写入", "Cache read", "Cache write"):
+        assert forbidden_cache not in receipt
+    assert "$6.34" in receipt and "$6.34" in desc and "$6.34" in aria
     assert view["price_snapshot"] not in receipt and view["price_snapshot"] not in desc
     # Chart uses the same ratios as the billing facts (no independent arithmetic in JS).
     assert "2.21M" in art

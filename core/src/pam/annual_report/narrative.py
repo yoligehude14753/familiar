@@ -1020,11 +1020,13 @@ def _mini_stats(census: dict, lang: str, facts: dict[str, str]) -> list[dict[str
       1) **主字段**，顺序即上屏顺序：Token / Session / 折合 API 价 / 活跃天数 / 最晚凌晨。
          某一项在 census 里是 0 或没有（`_facts` 给空串），它就**不出现**——这是零值隐藏契约，
          不是这里在丢数据。旧实现让空值直接把条数吃掉（5 → 4 → 3），用户看到的就是「为什么少了两个」。
-      2) **替补**，只在主字段不足 `MINI_STAT_FLOOR` 时按顺序顶上：项目 / Agent / 模型 / 最长连肝 /
+      2) **替补**，只在主字段不足 `MINI_STAT_FLOOR` 时按顺序顶上：项目 / 最长连肝 / 模型 /
          夜间占比 / 缓存命中。每一项都指得到 census 字段（见括号），绝不拿 0 / - / 未知 凑数：
-           projects ← projects.count        agents ← len(agents)
-           models   ← len(models)           streak ← activity.streak_days
-           night_pct← activity.night_share  cache_pct ← tokens.cache_hit_ratio
+           projects ← projects.count        streak ← activity.streak_days
+           models   ← len(models)           night_pct← activity.night_share
+           cache_pct ← tokens.cache_hit_ratio
+       底条不再放 Agent（工具款数在 P2 排行里已经讲全；底条优先留对话 / 活跃天数 / 最晚凌晨 /
+       Token（实测用量）/ 最长连肝）。
     结果恒定：5 项全有值 → 5 条；缺「最晚凌晨」→ 4 条（已到下限，不补）；缺两项 → 补 1 条到 4 条；
     空盘 → `[]`（`empty` 盘连替补都不给：一年没有记录却印「0 天 / 1 个 Agent」比留空更假）。
     """
@@ -1044,10 +1046,9 @@ def _mini_stats(census: dict, lang: str, facts: dict[str, str]) -> list[dict[str
     ]
     fillers = [
         (label("projects"), facts.get("projects", "")),
-        (label("tools"), facts.get("agents", "")),
-        (label("models"), facts.get("models", "")),
         (label("streak"),
          (f"{streak} 天" if zh else "1 day" if str(streak) == "1" else f"{streak} days") if streak else ""),
+        (label("models"), facts.get("models", "")),
         (label("night_share"), facts.get("night_pct", "")),
         (label("cache_hit"), facts.get("cache_pct", "")),
     ]
