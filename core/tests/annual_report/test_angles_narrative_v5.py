@@ -76,16 +76,16 @@ def census_full() -> dict:
             "busiest_day": {"date": "2026-03-02", "tokens": 123_456_789, "turns": 45, "sessions": 120,
                             "project": "Familiar", "agents": ["codex"]},
             "latest_night": {"date": "2026-12-08", "local_time": "04:25", "agent": "Codex",
-                             "project": "Familiar", "text": "显存又爆了，这个 b 站视频先放一边"},
+                             "project": "Familiar", "text": "我终于明白显存为什么又爆了"},
             "night_share": 0.177, "night_sessions": 1_593, "weekend_share": 0.12, "weekend_days": 20,
             "median_active_day_sessions": 9, "subagent_ratio": 0.1333,
             "heatmap": [{"date": "2026-03-02", "tokens": 100, "sessions": 120}], "hourly": [0] * 24,
         },
         "keywords": {"top": [{"word": "Familiar", "count": 120}], "phrases": []},
         "archetype": {}, "badges": [], "privacy": {"redactions": 0, "masked_projects": 0}, "notes": [],
-        "prompt_pool": ["显存又爆了，这个 b 站视频先放一边",
+        "prompt_pool": ["我终于明白显存为什么又爆了",
                         "帮我把这个爬虫改成异步的，别再阻塞了",
-                        "年终总结的图画得好看一点，别太像报表"],
+                        "我学会了画图"],
     }
 
 
@@ -310,7 +310,7 @@ def test_card1_llm_savings_sentence_is_replaced() -> None:
     census = census_full()
     payload = {
         "lang": "zh",
-        "p1": {"headline": "2026，你在 2 个 AI Agent 上一共烧了 114.70B Token",
+        "p1": {"headline": "2026，你在 2 个 AI Agent 上一共烧了 114.7B Token",
                "input_line": "0.3% 都在读上下文，其中 88.9% 命中缓存",
                "output_line": "真正写出来的只有 0.1%",
                "bill_note": (f"无缓存原价约 {human_usd(census['cost']['raw_cost_usd'])}，"

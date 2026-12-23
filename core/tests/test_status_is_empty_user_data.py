@@ -2,13 +2,21 @@
 # 换主机时的「自动带走」只在空白目标机上写包（core.status.is_empty → data.import 免验证），判窄了会整库覆盖目标机的
 # 作品 / 目标 / 定时任务 / 待办 / 上传件。这里钉住三件事：每类数据单独存在时 is_empty 必须为 false；chat.clear 之后
 # （消息清了、作品还在）仍为 false；真正的新装空白机为 true（主聊天那一行、内置心跳作业、模板文件都不算）。
-# 判据清单只有一份（data_controls.USER_DATA_PROBES + _ws_memory），is_empty 与 data.import 前的验证都走 has_user_data。
+# core.status 和 data.import 共用 user_data_probe。core.status 读完库后再检查上传包、记忆文件。
+import asyncio
 import shutil
+import threading
 
 import pytest
 
 import pam.datalife.data_controls as dc
+from pam.base.rpc_base import RpcError
+from pam.conf import pre_rename_migration
+from pam.entry import status_rpc
+from pam.entry.rpc import Rpc
+from pam.jobs import resources
 from pam.store import tables as _tb
+from pam.store.db import ControlReadBusy, READ_POOL
 from test_gateway import client, connect, login  # noqa: F401  （client 是夹具）
 from test_uploads import upload
 
@@ -60,6 +68,110 @@ def test_fresh_machine_is_empty(app):
     assert app.db.one("SELECT 1 AS x FROM sessions WHERE session_id='main'")  # Core 自己建的主聊天那一行
     assert app.db.one("SELECT 1 AS x FROM tasks WHERE is_heartbeat=1")  # 内置后台作业
     assert dc.has_user_data(app) is None and dc.is_empty(app) is True
+
+
+async def test_status_releases_the_last_reader_before_checking_uploads(app, monkeypatch):
+    """普通读池已满，最后的回退连接也不能被 ZIP / 记忆文件检查占住。"""
+    status_rpc.prime_relay(app)
+    r = Rpc(app, background=lambda _: None)
+    db = app.db
+    with db.write() as c:
+        c.execute("INSERT INTO uploads(file_id,name,mime,size,path,created_at) VALUES('upl','a.zip','application/zip',1,'uploads/a.zip',1)")
+    app.modules._cache = app.modules._choice_epoch_cache = (0.0, {})
+    app.modules._edition_seen = None
+    loop = asyncio.get_running_loop()
+    owner = threading.get_ident()
+    checking, release = asyncio.Event(), threading.Event()
+    reads = []
+    read = db._read
+
+    def track_reads(sql, args, one):
+        reads.append(threading.get_ident())
+        return read(sql, args, one)
+
+    def check_package(app, row, ignore):
+        assert threading.get_ident() != owner
+        assert getattr(db._tl, "snap", None) is None and getattr(db._tl, "control", None) is None
+        loop.call_soon_threadsafe(checking.set)
+        assert release.wait(3)
+        return True
+
+    monkeypatch.setattr(db, "_read", track_reads)
+    monkeypatch.setattr(dc, "_incoming_package", check_package)
+    readers = [db._readers.get_nowait() for _ in range(READ_POOL)]
+    task = asyncio.create_task(r.call("core.status", {}))
+    try:
+        await asyncio.wait_for(checking.wait(), 2)
+        assert "core.status.files" in app.job_manager.bg.names("thread")
+        epoch = await db.control_read(db.kv_get, "core.epoch")
+        assert not task.done()
+    finally:
+        release.set()
+        for reader in readers:
+            db._readers.put_nowait(reader)
+        result = await task
+    assert result["is_empty"] is True and result["epoch"] == epoch
+    assert reads and owner not in reads
+    app.ws.write("MEMORY.md", "# MEMORY\n\n买水果。\n")
+    assert (await r.call("core.status", {}))["is_empty"] is False
+
+
+async def test_status_never_reuses_an_empty_result_when_the_database_is_busy(app, monkeypatch):
+    status_rpc.prime_relay(app)
+    r = Rpc(app, background=lambda _: None)
+    assert (await r.call("core.status", {}))["is_empty"] is True
+
+    async def busy(*args, **kwargs):
+        raise ControlReadBusy("saturated")
+
+    monkeypatch.setattr(app.db, "control_read", busy)
+    with pytest.raises(RpcError) as err:
+        await r.call("core.status", {})
+    assert err.value.code == "busy"
+
+
+async def test_status_file_queue_timeout_does_not_claim_an_empty_database(app, monkeypatch):
+    status_rpc.prime_relay(app)
+    await status_rpc.migration_notices(app)
+    r = Rpc(app, background=lambda _: None)
+    quota = resources.shared()
+    tickets = [await quota.acquire("core_status", f"hold-{i}") for i in range(quota.usage("core_status").capacity)]
+    monkeypatch.setattr(status_rpc, "CONTROL_READ_SECONDS", 0.1)
+    try:
+        with pytest.raises(RpcError) as err:
+            await asyncio.wait_for(r.call("core.status", {}), 2)
+        assert err.value.code == "busy" and quota.usage("core_status").waiting == 0
+    finally:
+        for ticket in tickets:
+            quota.release(ticket)
+
+
+async def test_slow_migration_notice_scan_is_shared_and_survives_one_cancelled_waiter(app, monkeypatch):
+    loop = asyncio.get_running_loop()
+    started, release = asyncio.Event(), threading.Event()
+    scans = []
+    notices = [{"kind": "sibling-data"}]
+
+    def scan(data_dir):
+        scans.append(data_dir)
+        loop.call_soon_threadsafe(started.set)
+        assert release.wait(3)
+        return notices
+
+    monkeypatch.setattr(pre_rename_migration, "startup_notices", scan)
+    first = asyncio.create_task(status_rpc.migration_notices(app))
+    try:
+        await asyncio.wait_for(started.wait(), 1)
+        first.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await first
+        monkeypatch.setattr(status_rpc, "CONTROL_READ_SECONDS", 0.1)
+        assert await status_rpc.migration_notices(app) == []
+    finally:
+        release.set()
+        await asyncio.wait_for(status_rpc._scanning[app], 2)
+    assert await status_rpc.migration_notices(app) == notices
+    assert scans == [app.cfg.data_dir]
 
 
 def test_heartbeat_tasks_and_system_goals_do_not_count(app):

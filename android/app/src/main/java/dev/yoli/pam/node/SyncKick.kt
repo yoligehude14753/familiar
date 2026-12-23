@@ -13,12 +13,12 @@ import android.app.Application
 import dev.yoli.pam.App
 import dev.yoli.pam.diag.AppLog
 import dev.yoli.pam.proto.bool
+import dev.yoli.pam.proto.jsonOf
 import dev.yoli.pam.proto.obj
 import dev.yoli.pam.proto.objs
 import dev.yoli.pam.proto.str
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.serialization.json.JsonObject
 
 object SyncKick {
     private const val TAG = "PamSyncKick"
@@ -122,7 +122,7 @@ object SyncKick {
         DataBackfill.resync(app, source) // 回填类的源（短信、相册这类）照旧；录音 / 视频不在 DataSources.Source 里，这里什么都不做
         val g = runCatching { App.graph }.getOrNull()
         val listed = g?.let {
-            runCatching { it.client.request("sources.list", JsonObject(emptyMap()), timeoutMs = 15_000, waitConnectedMs = 0) }.getOrNull()
+            runCatching { it.client.request("sources.list", jsonOf("control_only" to true), timeoutMs = 15_000, waitConnectedMs = 0) }.getOrNull()
         }
         val plan = if (listed == null) {
             Plan(source?.trim().orEmpty(), emptyList(), listOf(Skipped(source?.trim().orEmpty(), OFFLINE)))

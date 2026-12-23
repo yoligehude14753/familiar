@@ -223,6 +223,7 @@ object DataBackfill {
     private var job: Job? = null
 
     /** sources.list 里 Core 已关读取的源（本地 id，如 sms）：整源 read_enabled=false，或本机那台设备的 read_enabled=false。
+     *  控制视图的 devices 只列关着的设备（缺行 = 开），旧 Core 忽略 control_only 回完整行，两种形状都按同一规则判。
      *  返回 null = 回应里没有源列表（旧 Core / 不是这个方法的回应），调用方按旧行为照常扫。
      *  别的设备的开关不算：那台手机自己会照它的开关跳，这里只按本机（deviceId）判断。Core 那边的源名是 android.<源>。 */
     internal fun coreOffSources(r: JsonObject?, deviceId: String): Set<String>? {
@@ -237,7 +238,7 @@ object DataBackfill {
     /** 开扫前问一次 Core 哪些源还让读（CORE-135）：Core 已关读取的源记进 DataSources 的停采状态，本轮不读不报，等退避到点 / 数据源页改开关再试。
      *  只有「问到了、并且明确说关了」才跳：断网、Core 不在线、旧 Core 没这个方法都按旧行为照常扫，不能因为问不到就把所有源都停了。 */
     private suspend fun syncCoreOff(ctx: Context, g: dev.yoli.pam.Graph) {
-        val r = runCatching { g.client.request("sources.list", timeoutMs = 20_000, waitConnectedMs = 0) }
+        val r = runCatching { g.client.request("sources.list", jsonOf("control_only" to true), timeoutMs = 20_000, waitConnectedMs = 0) }
             .onFailure { Log.w("PamDataBackfill", "查 sources.list 没成，本轮按旧行为照常回读", it) }
             .getOrNull()
         for (id in coreOffSources(r, g.nodeId) ?: return) {

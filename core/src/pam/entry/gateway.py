@@ -14,6 +14,7 @@ import json
 import logging
 import socket
 import time
+import weakref
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Awaitable, Callable
 
@@ -27,8 +28,8 @@ from ..identity import trust
 from ..identity.noise import RELAY_ANDROID_TEXT_CHUNK
 from ..identity.auth import AuthError, _h
 from ..conf.config import KINDS
-from ..store.db import now, now as db_now
-from .entry_parts import HELLO, Who
+from ..store.db import ControlReadBusy, now, now as db_now, write_off_loop
+from .entry_parts import HELLO, Who, _hello_safe_reads, hello_prefetch, prefetch_scope
 from ..store.events import DEVICES_UPDATED, SOUL_STATE
 from .gateway_bulk import BulkConn, BulkMixin
 from .gateway_conn import MIN_CLIENT_PROTO, PROTO, Conn, NoiseSender, WsTransport, note_close, ws_data
@@ -55,9 +56,8 @@ HELLO_SLOW_MS = 200  # hello 帧到手 → hello_ok 出门超过这个数就打�
 # 128 的队列会在 accept 之前就满，新连接只能等 SYN 重传（客户端的表现是「连不上」，不是「握手慢」）。
 # 这里显式给大一点；实际值受系统上限约束（macOS kern.ipc.somaxconn 默认 128，Linux somaxconn 默认 4096）。
 LISTEN_BACKLOG = 1024
-# 补推查询（_pump → events.since）超过这个毫秒数就算「慢」：慢过一次之后这条连接改走工作线程查，
-# 免得一次卡顿把循环上所有正在握手的连接一起拖住。
-PUMP_SLOW_READ_MS = 5.0
+
+
 def hello_meta(hello: dict) -> tuple[str, str]:
     """hello 里的 build / route：老客户端不带为空；build 截到 64 字，route 不在 KINDS 里当没带。"""
     build = hello.get("build")
@@ -157,6 +157,19 @@ class LanSites:
         self.app.lan_hosts = []
 
 
+def _queue_presence(gw, node_id: str, work: Callable) -> asyncio.Task:
+    # 同一设备的下线、唤醒和重新登记按入队顺序提交，不能让慢下线覆盖后来的上线。
+    if not hasattr(gw, "_presence_locks"):
+        gw._presence_locks = weakref.WeakValueDictionary()
+    lock = gw._presence_locks.setdefault(node_id, asyncio.Lock())
+
+    async def run():
+        async with lock:
+            return await write_off_loop(work)
+
+    return gw.app.job_manager.spawn(run(), name="gateway.presence", owner="gateway")
+
+
 class Gateway(EdgeMixin, BulkMixin):
     def __init__(self, app: "App", web_dir: Path | None = None):
         self.app, self.db, self.cfg, self.bus = app, app.db, app.cfg, app.bus  # 入口层不走 _mk：构造时取一次，方法里不再经 self.app 取
@@ -165,6 +178,7 @@ class Gateway(EdgeMixin, BulkMixin):
         self.streams = app.agent.streams  # 助手正文的内存流登记处：回合单元持有，网关只读
         self.started_at = int(time.time() * 1000)  # health / hello_ok.started_at：端据此认出「Core 重启过」，重启那次断开不记成入口坏了
         self.conns: set[Conn] = set()
+        self._auth_pending: set[Conn] = set()  # 已验令牌、正等设备查询的连接也必须响应吊销
         self.bulks: set[BulkConn] = set()  # 开着的传输连接（X41，不进 conns：不算在线设备、不推事件）；只用来数上限、令牌吊销 / 设备移除 / 只局域网时关掉
         from ..voice.asr_dist import Stager
 
@@ -227,7 +241,8 @@ class Gateway(EdgeMixin, BulkMixin):
 
     async def close_node(self, node_id: str, except_conn: "Conn | None" = None) -> None:
         """设备被移除（devices.remove）：发 device_removed 错误帧后以 4401 关掉它的连接（与令牌失效同一路径）。"""
-        for c in self._node_conns(node_id):
+        pending = [c for c in self._auth_pending if c.who.get("node_id") == node_id]
+        for c in [*self._node_conns(node_id), *pending]:
             if c is not except_conn:
                 await self.close_removed(c)
         for b in [b for b in self.bulks if b.node_id == node_id]:
@@ -247,7 +262,7 @@ class Gateway(EdgeMixin, BulkMixin):
     async def revalidate(self) -> int:
         """用已吊销 / 已过期令牌连着的连接立刻断开：先发 unauthorized 错误帧再 4401（端上照令牌失效处理：刷新或重新登录）。"""
         n = 0
-        for c in list(self.conns):
+        for c in [*self.conns, *self._auth_pending]:
             try:  # 一条出错只跳过这一条：整轮放弃的话后面连着的吊销 / 过期令牌都不会被断开
                 n += await self._revalidate_one(c)
             except Exception:
@@ -291,23 +306,29 @@ class Gateway(EdgeMixin, BulkMixin):
         await c.close(4401)
 
 
-    def _device_presence(self, node_id: str, change: str, *, first: bool | None = None) -> None:
-        """设备上线（第一条连接）/ 下线（最后一条连接断开）：写 last_seen_at、发 devices.updated（§8.7）。
-
-        first：是不是「0 → 1 条醒着的连接」这次翻转，给了就用它（hello 在工作线程里做登记，那时候在别的线程里数
-        self.conns 会和事件循环抢；所以由调用方在循环线程上先算好再传进来）。"""
-        if not node_id or not self.app.auth.device(node_id):
-            return
-        self.app.auth.touch_device(node_id)
+    def _device_presence(self, node_id: str, change: str, *, first: bool | None = None, known: bool | None = None) -> asyncio.Task | None:
+        """在循环上判定首条上线或末条下线，写入和发事件放在同一事务。握手登记已有写事务。"""
+        if not node_id or known is False:
+            return None
         if first is None:
-            first = (len(self._node_conns(node_id, awake=True)) == 1) if change == "connected" \
-                else (not self._node_conns(node_id, awake=True))
-        if not first:
-            return
-        location.presence(self.app, node_id)  # 手机上下线会换「以谁为准」
-        self.bus.emit(DEVICES_UPDATED, {"change": change, "node_id": node_id})
+            awake = self._node_conns(node_id, awake=True)
+            first = len(awake) == 1 if change == "connected" else not awake
 
-    async def _hello_register(self, nid: str, build: str, route: str, seen: str, tz, first: bool) -> None:
+        def work() -> None:
+            with self.app.db.write():
+                if known is None and not self.app.auth.device(node_id):
+                    return
+                self.app.auth.touch_device(node_id)
+                if first:
+                    location.presence(self.app, node_id)  # 手机上下线会换「以谁为准」
+                    self.bus.emit(DEVICES_UPDATED, {"change": change, "node_id": node_id})
+
+        if self.app.db.in_write():
+            work()
+            return None
+        return _queue_presence(self, node_id, work)
+
+    async def _hello_register(self, nid: str, build: str, route: str, seen: str, tz, first: bool, *, redeemed: bool = False) -> dict | None:
         """hello 的设备登记（设备行 / 所在地 / 上线事件）放进工作线程的一笔事务里做完。
 
         为什么不在循环线程上做：这条路一共 4 次库写（note_hello、location.report 的 kv_set、touch_device、
@@ -319,16 +340,21 @@ class Gateway(EdgeMixin, BulkMixin):
         合成一笔事务、搬到线程里之后：循环线程只在等这一个 await，别的连接的帧照常读、照常握。"""
         app = self.app
 
-        def work() -> None:
+        def work() -> dict | None:
             with app.db.write():  # 一笔事务：下面几处 db.write() 会并进这一笔，只提交一次
-                app.auth.note_hello(nid, build, route, seen)
-                location.report(app, nid, tz)
-                self._device_presence(nid, "connected", first=first)
+                if nid:
+                    app.auth.note_hello(nid, build, route, seen)
+                    location.report(app, nid, tz)
+                    self._device_presence(nid, "connected", first=first)
+                # 一次性凭据已经兑换成功。用同一事务读出上线事件之后的回包，避免因读池繁忙丢掉新令牌。
+                if redeemed:
+                    return _hello_safe_reads(app, True)
+            return None
 
-        try:
-            await asyncio.to_thread(work)
-        except Exception:  # 登记失败不该让这条连接进不来：记一行，照常握手
-            log.warning("hello 的设备登记写失败 node=%s", nid, exc_info=True)
+        # 登记失败不代表鉴权失败，仍须走下方独立快照，不能复用未提交的序号。
+        with best_effort(f"设备 {nid} 的握手元数据登记失败仍可重新读取已提交的状态", log):
+            return await _queue_presence(self, nid, work)
+        return None
 
     @staticmethod
     def err(status: int, code: str, message: str) -> web.Response:
@@ -342,7 +368,7 @@ class Gateway(EdgeMixin, BulkMixin):
             return
         frame = {k: v for k, v in ev.items() if k != "ephemeral"}
         for conn in list(self.conns):
-            if conn.platform != "core" and not conn.asleep:  # 睡着的端不读，给它发只会在发送缓冲前排队
+            if conn.platform != "core" and not conn.asleep and not conn.hello_pending:  # 握手完成前不能抢在 hello_ok 前面发临时事件
                 try:
                     conn.offer(json.dumps(frame, ensure_ascii=False, default=str), droppable=True)  # 临时事件：队满先丢，不起后台任务
                 except (ConnectionError, RuntimeError):
@@ -350,7 +376,7 @@ class Gateway(EdgeMixin, BulkMixin):
 
     async def close_public(self) -> None:
         """改成「只局域网」后：断开所有从公网入口进来的连接（客户端重连会被 trust.admit 拒绝）。"""
-        for c in list(self.conns):
+        for c in [*self.conns, *self._auth_pending]:
             if c.public:
                 await c.send({"type": "error", "error": {"code": trust.LAN_ONLY_CODE, "message": trust.LAN_ONLY_MESSAGE}})
                 await c.close(4403)
@@ -527,6 +553,10 @@ class Gateway(EdgeMixin, BulkMixin):
         try:  # 先准入再碰凭据：admit 只看来源、不依赖鉴权结果，而 claim、加入码是一次性的——「只局域网」拒掉的连接
             # （经中继 / 公网入口来的）不能先兑换加入码、建出设备、发「新设备加入」
             trust.admit(self.app, origin)
+        except ControlReadBusy:
+            await ws.send_json({"type": "error", "error": {"code": "busy", "message": "服务器忙，请稍后重试"}})
+            await ws.close(1013)
+            return
         except trust.Denied as e:
             await ws.send_json({"type": "error", "error": {"code": e.code, "message": e.message}})
             await ws.close(code=4403)
@@ -556,6 +586,10 @@ class Gateway(EdgeMixin, BulkMixin):
                 return
         try:
             who, core_hello, claim_auth = trust.authenticate(self.app, hello, origin, noise_pub, credential)
+        except ControlReadBusy:
+            await ws.send_json({"type": "error", "error": {"code": "busy", "message": "服务器忙，请稍后重试"}})
+            await ws.close(1013)
+            return
         except AuthError as e:
             log.info("ws %s 鉴权失败：%s", peer, e.code)
             await ws.send_json({"type": "error", "error": {"code": e.code, "message": str(e), **getattr(e, "extra", {})}})
@@ -568,6 +602,9 @@ class Gateway(EdgeMixin, BulkMixin):
                                                            "proto": PROTO, "min_proto": MIN_CLIENT_PROTO}})
             await ws.close(code=4426)
             return
+        nid = who.get("node_id") or ""
+        # 成功兑换后身份取自新签发的令牌，内部身份不进设备表。其余连接按原设备记录判断。
+        device_exists = bool(nid and claim_auth and not who.get("internal"))
         conn = Conn(self, ws, who)
         if isinstance(ws, NoiseSender) and via == "relay+noise" and conn.platform == "android":
             ws.ch.text_chunk_size = RELAY_ANDROID_TEXT_CHUNK
@@ -577,11 +614,30 @@ class Gateway(EdgeMixin, BulkMixin):
         build, route = hello_meta(hello)
         conn.origin = origin
         seen = origin.route
-        nid = who.get("node_id") or ""
         conn.noise = noise_pub is not None
         conn.via = via
+        if nid and not claim_auth:
+            # 从鉴权通过到正式上线之间也要跟随令牌吊销；查询未完成的连接不算设备上线。
+            self._auth_pending.add(conn)
+            try:
+                device = await self.db.control_read(self.app.auth.device, nid)
+                if conn._closing or ws.closed:
+                    return
+                if device and device.get("removed_at"):
+                    await self.close_removed(conn)
+                    return
+                device_exists = bool(device)
+            except ControlReadBusy:
+                if not conn._closing and not ws.closed:
+                    await ws.send_json({"type": "error", "error": {"code": "busy", "message": "服务器忙，请稍后重试"}})
+                    await ws.close(1013)
+                return
+            finally:
+                self._auth_pending.discard(conn)
+                if conn._closing or ws.closed:
+                    await conn.stop()
         try:
-            stream_hello = self.streams.connect(conn, hello)
+            self.streams.check_hello(hello, conn.platform)
         except RpcError as exc:
             await ws.send_json({"type": "error", "error": exc.body()})
             await ws.close(code=4426 if exc.code == "client_too_old" else 4403)
@@ -591,75 +647,94 @@ class Gateway(EdgeMixin, BulkMixin):
         for old in self._node_conns(nid) if nid else []:
             if old.asleep and old.live is not None and old.noise == conn.noise:
                 old.live.kill(asyncio.TimeoutError("replaced while asleep"))
+        conn.hello_pending = True
         self.conns.add(conn)
-        if live is not None:
-            conn.live = live
-            def limits() -> tuple[float, int]:  # 每次判定前现取：policies/presence.toml 热改后下一拍就用上
-                r = presence.rule(conn.platform)
-                return float(r["pong_timeout_s"]), int(r["misses"])
-
-            live.bind(conn.platform, lambda: self._conn_sleep(conn), lambda slept: self._conn_wake(conn, slept), limits)
-        if nid and conn.platform != "core" and self.app.auth.device(nid):
-            # 「0 → 1 条醒着的连接」在循环线程上先判好：登记写要去工作线程做（见 _hello_register）
-            first_awake = len(self._node_conns(nid, awake=True)) == 1
-            # 端握手报设备时区：所在地跟着最近在用的设备，手机在线以手机为准（R3-29）
-            # 必须等它做完再发 hello_ok：上线事件要带 seq 落在 hello_ok 之前（hello_ok.seq = 这条连接的起点，
-            # 端从它之后补推）。等的是工作线程里的一笔提交，循环照常收发别的连接。
-            await self._hello_register(nid, build, route, seen, hello.get("tz"), first_awake)
-        else:
-            self._device_presence(nid, "connected")
         t_open = time.monotonic()
-        t_hello_marks["register"] = (time.monotonic() - t_hello_start) * 1000 - sum(t_hello_marks.values())
-        log.info("ws 连接 %s node=%s platform=%s build=%s route=%s seen=%s via=%s", peer, nid, conn.platform, build or "-", route or "-", seen or "-", via)
-        if route and seen and route != seen:
-            log.warning("ws 路线不一致 node=%s 端报 %s，Core 看到 %s（via=%s）", nid, route, seen, via)
         bus = self.bus
         wake = bus.subscribe(wake=True)
-        cur = bus.last_seq()
-        epoch = self.app.epoch
-        # 不补推、让客户端全量重拉（hello_ok.reset + reset_reason）：数据重建（端带的 epoch 不是现在的）、客户端 seq 比 Core 还大（seq 回退），
-        # 或者落后超过补推上限（replay_max）——只补最后一段等于悄悄缺了中间，契约是不丢
-        # 「新客户端，从现在开始」只认没带 epoch 且 last_seq ≤ 0：带了当前 epoch 的 0 是「连上过、还没收到过事件」，要从 0 之后补推（契约「续推」）
-        fresh = not hello.get("epoch") and last <= 0
-        why_reset = ("epoch" if hello.get("epoch") and hello["epoch"] != epoch else "seq" if last > cur
-                     else "gap" if not fresh and cur - last > self.cfg.replay_max else "")
-        reset = bool(why_reset)
-        if conn.platform == "core":  # Familiar 互联的对端：只要身份握手那几个字段
-            hello_ok = {"type": "hello_ok", "core_id": self.cfg.core_id, "role": self.cfg.core_role, "epoch": epoch, "seq": cur, **core_hello}
-            soul_seq = 0
-        else:  # 连接本身的字段在这里，其余各段由 entry_parts.HELLO 登记的域各自交
-            base = {"type": "hello_ok", "core_id": self.cfg.core_id, "role": self.cfg.core_role, "epoch": epoch, "seq": cur,
-                    "proto": PROTO, "min_proto": MIN_CLIENT_PROTO, "started_at": self.started_at,
-                    **stream_hello, **({"reset": True, "reset_reason": why_reset} if reset else {}),
-                    "now_ms": int(now() * 1000)}  # Core 的钟：端上记下和本机钟的差，「10 分钟内的事件才弹」按 Core 钟算（G-C8-07）
-            parts: dict[str, float] = {}
-            hello_ok = HELLO.merge(self.app, Who(origin=origin, authed=True, platform=conn.platform, claim_auth=claim_auth), base, timer=parts)
-            t_hello_marks["merge"] = sum(parts.values())
-            for name, ms in sorted(parts.items(), key=lambda kv: -kv[1])[:4]:  # 只留最慢的几段：日志一眼能指到账
-                t_hello_marks["merge." + name] = ms
-            soul_seq = hello_ok["soul"]["seq"]
-        t_send = time.monotonic()
+        pump = tunnel = None
+        reads: set[asyncio.Task] = set()
         try:
-            await conn.send(hello_ok)
-        except ConnectionError:
-            pass  # 对端已断：frames 随即结束，走下面的 finally 清理（在这里抛出去的话 conn 会一直留在 self.conns 里）
-        t_hello_marks["send"] = (time.monotonic() - t_send) * 1000
-        total_hello_ms = (time.monotonic() - t_hello_start) * 1000
-        if total_hello_ms >= HELLO_SLOW_MS:  # 握手慢到端上会察觉：把这段拆开记一行，运维不必再靠猜
-            log.info("ws 握手慢 node=%s 共 %.0fms：%s", nid, total_hello_ms,
-                     ", ".join(f"{k}={v:.0f}ms" for k, v in sorted(t_hello_marks.items(), key=lambda kv: -kv[1])))
-        else:
-            log.debug("ws 握手 node=%s %.0fms：%s", nid, total_hello_ms, t_hello_marks)
-        start = cur if (fresh or reset) else max(last, 0)
-        if reset:
-            log.info("ws %s node=%s 全量重拉（%s）：端 last_seq=%s Core seq=%s", peer, nid, why_reset, last, cur)
-        pump = asyncio.create_task(self._pump_core(conn) if conn.platform == "core" else self._pump(conn, wake, start, soul_seq=soul_seq))
-        tunnel = None
-        if isinstance(ws, NoiseSender):  # Noise 连接：通道里的 HTTP 流（tunnel.py）
-            from ..mesh.tunnel import Tunnel
+            if live is not None:
+                conn.live = live
+                def limits() -> tuple[float, int]:  # 每次判定前现取：policies/presence.toml 热改后下一拍就用上
+                    r = presence.rule(conn.platform)
+                    return float(r["pong_timeout_s"]), int(r["misses"])
 
-            tunnel = Tunnel(self, ws.ch, public)
-        try:
+                live.bind(conn.platform, lambda: self._conn_sleep(conn), lambda slept: self._conn_wake(conn, slept), limits)
+            hello_data = None
+            if conn.platform != "core" and (device_exists or claim_auth):
+                # 「0 → 1 条醒着的连接」在循环线程上先判好：登记写要去工作线程做（见 _hello_register）
+                first_awake = len(self._node_conns(nid, awake=True)) == 1
+                # 端握手报设备时区：所在地跟着最近在用的设备，手机在线以手机为准（R3-29）
+                # 必须等它做完再发 hello_ok：上线事件要带 seq 落在 hello_ok 之前（hello_ok.seq = 这条连接的起点，
+                # 端从它之后补推）。等的是工作线程里的一笔提交，循环照常收发别的连接。
+                hello_data = await self._hello_register(nid if device_exists else "", build, route, seen, hello.get("tz"), first_awake,
+                                                        redeemed=bool(claim_auth))
+            elif device_exists:
+                await self._device_presence(nid, "connected", known=True)
+            t_hello_marks["register"] = (time.monotonic() - t_hello_start) * 1000 - sum(t_hello_marks.values())
+            log.info("ws 连接 %s node=%s platform=%s build=%s route=%s seen=%s via=%s", peer, nid, conn.platform, build or "-", route or "-", seen or "-", via)
+            if route and seen and route != seen:
+                log.warning("ws 路线不一致 node=%s 端报 %s，Core 看到 %s（via=%s）", nid, route, seen, via)
+            try:
+                if hello_data is None:
+                    hello_data = await hello_prefetch(self.app, include_parts=conn.platform != "core")
+            except ControlReadBusy:
+                try:
+                    await conn.send({"type": "error", "error": {"code": "busy", "message": "服务器忙，请稍后重试"}})
+                    await conn.close(1013)
+                except (ConnectionError, RuntimeError):
+                    pass
+                return
+            if conn._closing or ws.closed:
+                return
+            # 活跃流与补推起点一起交给端，登记写和读快照期间新开始的流也要列出。
+            stream_hello = self.streams.connect(conn, hello)
+            epoch, cur = hello_data["cursor"]
+            # 不补推、让客户端全量重拉（hello_ok.reset + reset_reason）：数据重建（端带的 epoch 不是现在的）、客户端 seq 比 Core 还大（seq 回退），
+            # 或者落后超过补推上限（replay_max）——只补最后一段等于悄悄缺了中间，契约是不丢
+            # 「新客户端，从现在开始」只认没带 epoch 且 last_seq ≤ 0：带了当前 epoch 的 0 是「连上过、还没收到过事件」，要从 0 之后补推（契约「续推」）
+            fresh = not hello.get("epoch") and last <= 0
+            why_reset = ("epoch" if hello.get("epoch") and hello["epoch"] != epoch else "seq" if last > cur
+                         else "gap" if not fresh and cur - last > self.cfg.replay_max else "")
+            reset = bool(why_reset)
+            if conn.platform == "core":  # Familiar 互联的对端：只要身份握手那几个字段
+                hello_ok = {"type": "hello_ok", "core_id": self.cfg.core_id, "role": self.cfg.core_role, "epoch": epoch, "seq": cur, **core_hello}
+                soul_seq = 0
+            else:  # 连接本身的字段在这里，其余各段由 entry_parts.HELLO 登记的域各自交
+                base = {"type": "hello_ok", "core_id": self.cfg.core_id, "role": self.cfg.core_role, "epoch": epoch, "seq": cur,
+                        "proto": PROTO, "min_proto": MIN_CLIENT_PROTO, "started_at": self.started_at,
+                        **stream_hello, **({"reset": True, "reset_reason": why_reset} if reset else {}),
+                        "now_ms": int(now() * 1000)}  # Core 的钟：端上记下和本机钟的差，「10 分钟内的事件才弹」按 Core 钟算（G-C8-07）
+                parts: dict[str, float] = {}
+                with prefetch_scope(hello_data):
+                    hello_ok = HELLO.merge(self.app, Who(origin=origin, authed=True, platform=conn.platform, claim_auth=claim_auth), base, timer=parts)
+                t_hello_marks["merge"] = sum(parts.values())
+                for name, ms in sorted(parts.items(), key=lambda kv: -kv[1])[:4]:  # 只留最慢的几段：日志一眼能指到账
+                    t_hello_marks["merge." + name] = ms
+                soul_seq = hello_ok["soul"]["seq"]
+            t_send = time.monotonic()
+            try:
+                await conn.send(hello_ok)
+            except ConnectionError:
+                return  # 握手期间已断开，无需再启动补推或接收请求。
+            conn.hello_pending = False
+            t_hello_marks["send"] = (time.monotonic() - t_send) * 1000
+            total_hello_ms = (time.monotonic() - t_hello_start) * 1000
+            if total_hello_ms >= HELLO_SLOW_MS:  # 握手慢到端上会察觉：把这段拆开记一行，运维不必再靠猜
+                log.info("ws 握手慢 node=%s 共 %.0fms：%s", nid, total_hello_ms,
+                         ", ".join(f"{k}={v:.0f}ms" for k, v in sorted(t_hello_marks.items(), key=lambda kv: -kv[1])))
+            else:
+                log.debug("ws 握手 node=%s %.0fms：%s", nid, total_hello_ms, t_hello_marks)
+            start = cur if (fresh or reset) else max(last, 0)
+            if reset:
+                log.info("ws %s node=%s 全量重拉（%s）：端 last_seq=%s Core seq=%s", peer, nid, why_reset, last, cur)
+            pump = asyncio.create_task(self._pump_core(conn) if conn.platform == "core" else self._pump(conn, wake, start, soul_seq=soul_seq))
+            if isinstance(ws, NoiseSender):  # Noise 连接：通道里的 HTTP 流（tunnel.py）
+                from ..mesh.tunnel import Tunnel
+
+                tunnel = Tunnel(self, ws.ch, public)
             async for kind, data in frames:
                 if kind == "stream":
                     conn.last_seen = time.time()
@@ -689,10 +764,15 @@ class Gateway(EdgeMixin, BulkMixin):
                     await conn.send(pong)
                 elif t == "req":
                     seq = self._admit_req(conn, frame)
-                    if seq is None or self.background(self._handle(conn, frame, seq)) is None:
+                    task = self.background(self._handle(conn, frame, seq)) if seq is not None else None
+                    if task is None:
                         if seq is not None:
                             conn.inflight.pop(seq, None)
                         await conn.send({"type": "res", "id": frame.get("id"), "ok": False, "error": {"code": "overloaded", "message": "请求过多"}})
+                    elif (route := self.rpc.route(str(frame.get("method", "")))) and route.kind == "read":
+                        # 客户端离开时只撤销它自己的读取。已接收的写入和流由各自的属主继续执行。
+                        reads.add(task)
+                        task.add_done_callback(reads.discard)
                 else:
                     await conn.send({"type": "error", "error": {"code": "bad_request", "message": f"未知帧类型 {t}"}})
         finally:
@@ -704,20 +784,30 @@ class Gateway(EdgeMixin, BulkMixin):
                 pending = sorted(conn.inflight.values(), key=lambda v: v[1])
                 log.warning("ws 断开时还有 %d 个请求没回包 %s close_code=%s：%s", len(pending), conn_tag(conn), code,
                             ", ".join(f"{m}（已等 {t_gone - t0:.1f}s）" for m, t0 in pending[:8]) + (" …" if len(pending) > 8 else ""))
-            pump.cancel()
-            self.streams.disconnect(conn)
+            conn._closing = True  # 晚到的写请求回包不能在 stop 后重新拉起写协程。
+            conn.inflight.clear()
+            if pump is not None:
+                reads.add(pump)
+            for task in reads:
+                task.cancel()
+            if conn in self.streams.connections:
+                self.streams.disconnect(conn)
             self.conns.discard(conn)  # 先出名册再收尾：收尾里的 await 不能让已断开的连接还算在线
             bus.unsubscribe(wake)
             for nid in conn.node_ids:  # 睡着的连接已经不在在线名单里：这里把「没响应」的记号和还留在它上面等结果的命令收掉（先于下面的 await：连接出名册后马上就得是离线）
                 self.app.nodes.detach(nid, conn.send)
-            if not conn.asleep:  # 睡着时已经按离线报过（_conn_sleep）
-                self._device_presence(who.get("node_id") or "", "disconnected")
-            if tunnel is not None:
-                await tunnel.close()
-            await voice_close(conn)  # 结束这条连接上的听写 / TTS / 通话
-            if not conn.ws.closed:
-                await conn.flush(1.0)  # 对端还在：队里已有的帧（握手回包、最后的错误帧）让写协程写完再收尾
-            await conn.stop()
+            try:
+                if not conn.asleep and device_exists:  # 睡着时已经按离线报过（_conn_sleep）
+                    await self._device_presence(who["node_id"], "disconnected", known=True)
+                if reads:
+                    await asyncio.gather(*reads, return_exceptions=True)
+                if tunnel is not None:
+                    await tunnel.close()
+                await voice_close(conn)  # 结束这条连接上的听写 / TTS / 通话
+                if not conn.ws.closed:
+                    await conn.flush(1.0)  # 对端还在：队里已有的帧（握手回包、最后的错误帧）让写协程写完再收尾
+            finally:
+                await conn.stop()
 
     async def _handle(self, conn: Conn, frame: dict, seq: int | None = None) -> None:
         rid = frame.get("id")
@@ -757,9 +847,15 @@ class Gateway(EdgeMixin, BulkMixin):
 
     async def _pump_core(self, conn: Conn) -> None:
         sent = {}
+        node_id = conn.who["node_id"]
         try:
             while self.app.hybrid.enabled:
-                rows = self.db.all("SELECT * FROM remote_outbox WHERE origin_core=? ORDER BY created_at,rc_id,seq", (conn.who["node_id"],))
+                try:
+                    rows = await self.db.control_read(
+                        self.db.all, "SELECT * FROM remote_outbox WHERE origin_core=? ORDER BY rc_id,seq", (node_id,))
+                except ControlReadBusy:
+                    await asyncio.sleep(0.2)
+                    continue
                 for row in rows:
                     if row["seq"] > sent.get(row["rc_id"], 0):
                         await conn.room()
@@ -772,21 +868,16 @@ class Gateway(EdgeMixin, BulkMixin):
     async def _pump(self, conn: Conn, wake: asyncio.Queue, seq: int, soul_seq: int = 0) -> None:
         """按 seq 从 events 表推送；bus 事件只当唤醒信号，1 s 兜底轮询其他进程写的事件。seq <= soul_seq 的 soul.state 不补推（hello_ok.soul 已带当前状态）。"""
         bus = self.bus
-        slow_read = False  # 上一次补推查询是不是慢（慢过一次之后这段时间都放工作线程）
+        db = getattr(self, "db", None) or bus.db
         try:
             while True:
-                # 补推查询平时就在循环线程上做（空结果 ~1 µs、满批 0.3 ms，挪线程反而更贵：96 条连接每条都被
-                # 广播唤醒，一次扇出就是几千次调度）。但这条 SQL 在库大 / 有写事务抢 WAL 时单次能卡到 1 s
-                # （wave12 实测 1088 ms，栈是 _pump → events.since → db.all），那一次会把同一时刻正要握手的
-                # 所有连接一起拖住——所以只要慢过一次，接下来就走工作线程（PUMP_SLOW_READ_MS）。
-                if slow_read:
-                    t_q = time.perf_counter()
-                    batch = await asyncio.to_thread(bus.since, seq, BATCH)
-                    slow_read = (time.perf_counter() - t_q) * 1000 > PUMP_SLOW_READ_MS
-                else:
-                    t_q = time.perf_counter()
-                    batch = bus.since(seq, BATCH)
-                    slow_read = (time.perf_counter() - t_q) * 1000 > PUMP_SLOW_READ_MS
+                # 补推查询一律走受控线程：首轮也不存在「先同步、慢了再迁移」的窗口，慢查询不会把事件循环拖住。
+                # 每轮只排一个读取（await 完再进下一批），一个连接不会堆积多个受控读取；忙时保留 seq 重试，不漏序。
+                try:
+                    batch = await db.control_read(bus.since, seq, BATCH)
+                except ControlReadBusy:
+                    await asyncio.sleep(0.05)
+                    continue
                 for ev in batch:
                     seq = ev["seq"]
                     if ev["event"].startswith(("tool.", "session.")):

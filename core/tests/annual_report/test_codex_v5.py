@@ -125,8 +125,7 @@ def test_I1_total_逐行差路径的切片之和等于会话用量(tmp_path: Pat
     """口径 2：total 逐行做差 → 一轮一片；`usage ≡ usage_of(slices)`（I1）。"""
     path = _write(tmp_path / "rollout-i1-total.jsonl", [
         _meta(), _context(GPT),
-        # 第一行 total 只作基线（fork 重放的前缀就在它里面），不记账
-        _token(_counts(10000, 8000, 1000, 200), _counts(10000, 8000, 1000, 200)),
+        _token(_counts(10000, 8000, 1000, 200), None),
         _token(_counts(30000, 20000, 3000, 600), _counts(20000, 12000, 2000, 400)),
         _user("第二轮才是我真正问的那句"),
     ])
@@ -160,7 +159,7 @@ def test_一轮一片_模型随轮绑定(tmp_path: Path) -> None:
     """切片把「这一轮的 token」与「这一轮跑的模型」绑死：中途换模型，两片各记各的模型。"""
     path = _write(tmp_path / "rollout-model-switch.jsonl", [
         _meta(), _context("gpt-5.5"),
-        _token(_counts(1000, 0, 100), _counts(1000, 0, 100)),
+        _token(_counts(1000, 0, 100), None),
         _token(_counts(4000, 0, 500), _counts(3000, 0, 400)),
         _context("gpt-6.1-terra"),
         _token(_counts(9000, 4000, 1200), _counts(5000, 4000, 700)),
@@ -178,7 +177,7 @@ def test_I3_单轮超阈值只落在那一片上(tmp_path: Path) -> None:
     """§1.3.2 / I3：一轮 input+cached 超 272K → 那一片 `long_context=True`，别的片与会话级都不受影响。"""
     path = _write(tmp_path / "rollout-i3.jsonl", [
         _meta(), _context("gpt-5.6"),
-        _token(_counts(50_000, 40_000, 1_000), _counts(50_000, 40_000, 1_000)),
+        _token(_counts(50_000, 40_000, 1_000), None),
         _token(_counts(350_000, 40_000, 9_000), _counts(300_000, 0, 8_000)),  # 这一轮喂了 30 万 token
         _token(_counts(353_000, 40_000, 9_400), _counts(3_000, 0, 400)),  # 紧接着的小轮
     ])
@@ -199,8 +198,8 @@ def test_I4_整场大但逐轮小则零长上下文(tmp_path: Path) -> None:
     for i in range(1, 41):
         rows.append(_token(_counts(8_000 * i, 0, 200 * i, 20 * i), _counts(8_000, 0, 200, 20)))
     session = _one(_write(tmp_path / "rollout-i4.jsonl", rows))
-    assert session.usage.total > 272_000  # 整场确实很大（首行基线不算，所以是 39×8200）
-    assert len(session.slices) == 39
+    assert session.usage.total == 40 * 8200
+    assert len(session.slices) == 40
     assert sum(1 for s in session.slices if s.long_context) == 0
     assert all(s.usage.input + s.usage.cached_input <= 272_000 for s in session.slices)
     assert session.usage == usage_of(session.slices)
@@ -221,8 +220,8 @@ def test_同一_total_多行只记一次(tmp_path: Path) -> None:
         _token(t2, _counts(30_000, 15_000, 3_000)),  # 重复
     ])
     session = _one(path)
-    assert len(session.slices) == 1  # 三个重复 total 行 + 后面两个重复行都没变成切片
-    assert session.usage == Usage(input=15_000, cached_input=15_000, cache_write=0, output=3_000, reasoning=0)
+    assert len(session.slices) == 2
+    assert session.usage == Usage(input=20_000, cached_input=20_000, cache_write=0, output=3_800, reasoning=0)
     assert session.usage == usage_of(session.slices)
 
 
@@ -230,35 +229,32 @@ def test_fork_重放前缀不双算(tmp_path: Path) -> None:
     """fork：基线 total 里已经含父会话的历史，`total` 与 `last` 两条路径绝不并行记账。
 
     夹具按真实 fork 形状写：`forked_from` + 首行 total 是 50 万（重放的前缀）+ 第二行只多了 6 万。
-    只许记 6 万那一段：
-      - 若把 last 也加上，总量会变成 64000 + 104000（首行那份巨大的 last）= 168000（双算）；
-      - 若只按首末差/逐行差，正确值是 64000。
+    首次回包 11,000，后续增量 64,000，其余为历史。
     """
     path = _write(tmp_path / "rollout-fork.jsonl", [
         _meta(forked_from="22222222-2222-2222-2222-222222222222", thread_source="user"),
         _context(GPT),
-        _token(_counts(500_000, 400_000, 8_000, 9_000), _counts(500_000, 400_000, 8_000, 9_000)),
-        _token(_counts(560_000, 450_000, 12_000, 10_000), _counts(60_000, 50_000, 4_000, 1_000)),
+        _token(_counts(500_000, 400_000, 8_000, 2_000), _counts(10_000, 8_000, 1_000, 500)),
+        _token(_counts(560_000, 450_000, 12_000, 3_000), _counts(60_000, 50_000, 4_000, 1_000)),
     ])
     session = _one(path)
-    assert session.usage == Usage(input=10_000, cached_input=50_000, cache_write=0, output=4_000, reasoning=1_000)
-    assert session.usage.total == 64_000  # 不是 168000（双算），也不是 564000（把前缀算进来）
-    assert len(session.slices) == 1
-    assert session.slices[0].usage == session.usage
+    assert session.usage == Usage(input=12_000, cached_input=58_000, cache_write=0, output=5_000, reasoning=1_500)
+    assert session.usage.total == 75_000
+    assert len(session.slices) == 2
+    assert usage_of(session.slices) == session.usage
     assert session.human is True  # 人 fork 出来的会话仍算人开
 
 
 def test_total_优先于_last_不并行记账(tmp_path: Path) -> None:
-    """两条路径的判据：只要年内出现过 total，就只走逐行差，last 一条都不记（否则同一份账算两遍）。"""
+    """有 total 时，只有首轮取 last。"""
     path = _write(tmp_path / "rollout-both.jsonl", [
         _meta(), _context(GPT),
         _token(_counts(1_000, 0, 100), _counts(1_000, 0, 100)),
         _token(_counts(5_000, 0, 900), _counts(4_000, 0, 800)),
     ])
     session = _one(path)
-    # 只算 total 差 (4000, 0, 800)；若并行加上 last 求和会变成 (4000+1000+4000, …)
-    assert session.usage == Usage(input=4_000, cache_write=0, output=800)
-    assert len(session.slices) == 1
+    assert session.usage == Usage(input=5_000, cache_write=0, output=900)
+    assert len(session.slices) == 2
 
 
 # ---------------------------------------------------------------- 占位模型 / 估算
@@ -268,7 +264,7 @@ def test_占位模型轮次不进切片也不进_usage(tmp_path: Path) -> None:
     """§1.3.3：这一轮报 `unknown` → 整轮不记账（账单里不许出现无模型的幽灵切片）。"""
     path = _write(tmp_path / "rollout-placeholder.jsonl", [
         _meta(), _context(GPT),
-        _token(_counts(1_000, 0, 100), _counts(1_000, 0, 100)),
+        _token(_counts(1_000, 0, 100), None),
         _context("unknown"),  # 这一轮模型名是占位
         _token(_counts(21_000, 0, 1_100), _counts(20_000, 0, 1_000)),
         _context("gpt-5.6"),
@@ -281,16 +277,15 @@ def test_占位模型轮次不进切片也不进_usage(tmp_path: Path) -> None:
     assert session.usage == usage_of(session.slices)
 
 
-def test_没有模型名时按契约兜底_gpt56(tmp_path: Path) -> None:
-    """考点 5：rollout 里一行模型名都没有 → 会话与切片都按 gpt-5.6 兜底（不是丢掉整份账）。"""
+def test_没有模型名时保留用量不猜模型(tmp_path: Path) -> None:
     path = _write(tmp_path / "rollout-nomodel.jsonl", [
         _meta(),
-        _token(_counts(1_000, 0, 100), _counts(1_000, 0, 100)),
+        _token(_counts(1_000, 0, 100), None),
         _token(_counts(3_000, 0, 300), _counts(2_000, 0, 200)),
     ])
     session = _one(path)
-    assert session.model == "gpt-5.6"
-    assert [s.model for s in session.slices] == ["gpt-5.6"]
+    assert session.model == ""
+    assert [s.model for s in session.slices] == [""]
     assert session.usage == Usage(input=2_000, output=200)
 
 
@@ -353,7 +348,7 @@ def test_跨年只记目标年的轮次(tmp_path: Path) -> None:
         _user("今年的问题", ts="2026-11-03T10:00:05.000Z"),
     ])
     session = _one(path)
-    assert session.usage == Usage(input=3_000, output=300)  # 900k 那一段一点没进来
+    assert session.usage == Usage(input=4_000, output=400)
     assert session.usage == usage_of(session.slices)
     assert session.turns == 1 and session.user_texts == ["今年的问题"]
 
@@ -415,6 +410,6 @@ def test_zst_归档仍可解析(tmp_path: Path) -> None:
     subprocess.run([ZSTD, "-q", "-f", str(plain), "-o", str(packed)], check=True)
     packed_session = _one(packed)
     plain_session = _one(plain)
-    assert packed_session.usage == plain_session.usage == Usage(input=15_000, cached_input=15_000, output=3_000)
+    assert packed_session.usage == plain_session.usage == Usage(input=20_000, cached_input=20_000, output=3_800)
     assert packed_session.usage == usage_of(packed_session.slices)
     assert packed_session.turns == 1 and packed_session.user_texts == ["压缩文件里也要读出来"]

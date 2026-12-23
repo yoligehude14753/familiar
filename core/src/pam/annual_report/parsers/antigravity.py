@@ -69,9 +69,7 @@ def parse(source, path: Path, *, year: int, tz: tzinfo | None = None) -> list[Se
 def _tokens(obj: dict) -> Usage | None:
     """一行 MODEL 的用量 → 四维 Usage（三个 token 字段都没有就 None，交给文本估算）。
 
-    input 是否含缓存读逐行判：本机 159 场真实会话里 `cache_read_tokens > input_tokens` 占绝大多数
-    （缓存命中比新输入大得多），那说明 input 已经扣过缓存 → 直接照搬；反过来才按含缓存扣（`split_input`）。
-    只扣一次，绝不把同一份缓存读既算进 input 又算进 cached_input。
+    MODEL 的 input_tokens 与 cache_read_tokens 并列；prompt_tokens 才含缓存。
     """
     inp = num(obj, "input_tokens", "inputTokens", "prompt_tokens")
     out = num(obj, "output_tokens", "outputTokens", "completion_tokens")
@@ -84,8 +82,9 @@ def _tokens(obj: dict) -> Usage | None:
         return any(num(obj, key) is not None for key in keys)
 
     raw_inp = max(0, inp or 0)
-    uncached, cached = split_input(inp or 0, cached)
-    derived = ("input",) if cached > 0 and raw_inp >= cached else ()
+    exclusive = has("input_tokens", "inputTokens")
+    uncached, cached = (raw_inp, max(0, cached)) if exclusive else split_input(raw_inp, cached)
+    derived = ("input",) if not exclusive and cached > 0 and raw_inp >= cached else ()
     reported = tuple(dim for dim, present in (
         ("input", has("input_tokens", "inputTokens", "prompt_tokens")),
         ("cached_input", has("cache_read_tokens", "cacheReadTokens", "cached_tokens")),

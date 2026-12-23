@@ -16,6 +16,7 @@ import logging
 import re
 import sqlite3
 from datetime import datetime
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from ..base import oscompat
@@ -143,13 +144,25 @@ def _agents_on(app: "App") -> list[str]:
 
 
 def has_sessions(app: "App") -> bool:
+    """每个工具只探索引首条。设备关闭时按二进制序跳过整个 node:<设备>: 前缀（: 的后继是 ;）。"""
     agents = _agents_on(app)
     if not agents:
         return False
     try:
-        rows = app.db.all(f"SELECT path, agent FROM agent_ingest_files WHERE closed=1 AND json_extract(state,'$.turns')>0"
-                          f" AND agent IN ({','.join('?' * len(agents))})", tuple(agents))
-        return any(readable(app, r["agent"], _device_of(r["path"])) for r in rows)
+        for agent in agents:
+            lower = ""
+            while row := app.db.one(
+                "SELECT path FROM agent_ingest_files INDEXED BY ix_agent_session_gate"
+                " WHERE closed=1 AND CASE WHEN json_valid(state) THEN json_extract(state,'$.turns')>0 END"
+                " AND agent=? AND path>=? ORDER BY path LIMIT 1", (agent, lower)
+            ):
+                device = _device_of(row["path"])
+                if readable(app, agent, device):
+                    return True
+                if not device:
+                    break
+                lower = f"node:{device};"
+        return False
     except sqlite3.OperationalError as e:  # 表还没建（agent_ingest 没装）
         if not missing_table(e):
             raise
@@ -367,17 +380,17 @@ async def agent_sessions_segment(app: "App", rnd: "Round") -> str:
     new_at, old_at = cur.get("new_at"), cur.get("old_at")
     batch = int(hpol("batch", 6))
     if new_at is None:
-        picked, newer = sessions(app, limit=batch), True
+        picked, newer = await jobs_bg.current().thread(partial(sessions, app, limit=batch), kind="history_read", name="history.sessions"), True
     else:
-        picked, newer = sessions(app, after=float(new_at), limit=batch), True
+        picked, newer = await jobs_bg.current().thread(partial(sessions, app, after=float(new_at), limit=batch), kind="history_read", name="history.sessions"), True
         if not picked:
             floor = float(hpol("backfill_days", 0) or 0)
             stop_at = now() - floor * 86400 if floor else None
-            picked, newer = sessions(app, before=float(old_at), limit=batch), False
+            picked, newer = await jobs_bg.current().thread(partial(sessions, app, before=float(old_at), limit=batch), kind="history_read", name="history.sessions"), False
             if stop_at:
                 picked = [s for s in picked if s["ts"] >= stop_at]
     if not picked:
-        _wake_later(app, rnd, new_at)
+        await _wake_later(app, rnd, new_at)
         return await work_graph.belong_step(app, rnd)  # 这一圈没有会话可读：顺手把还没归到项目下面的目录 / 目标归一小批（一圈一次调用）
     done = set(cur.get("done") or [])  # 这一批里上一圈已经理完的会话：被叫停时游标不动（还是这一批），但理完的不再重做，不重复花模型（11-19：一圈白跑 894 秒）
     groups: dict[tuple[str, str], list[dict]] = {}
@@ -399,20 +412,21 @@ async def agent_sessions_segment(app: "App", rnd: "Round") -> str:
              "old_at": min([*ts, float(old_at)]) if old_at is not None else min(ts),
              "seen": int(cur.get("seen") or 0) + len(picked), "done": [], "timeouts": {}}
     lang = i18n.effective(app)
-    more = bool(sessions(app, after=patch["new_at"], limit=1) or sessions(app, before=patch["old_at"], limit=1))
+    more = bool(await jobs_bg.current().thread(partial(sessions, app, after=patch["new_at"], limit=1), kind="history_read", name="history.more")
+                or await jobs_bg.current().thread(partial(sessions, app, before=patch["old_at"], limit=1), kind="history_read", name="history.more"))
     reach = _day(patch["old_at"], app)
     rnd.save(progress=i18n.t("loop.projects.agent.progress", lang, n=patch["seen"], day=reach), cursor=patch,
              next=i18n.t("loop.projects.agent.next_more" if more else "loop.projects.agent.next_new", lang))
     if more:
         rnd.wake("now")
     else:
-        _wake_later(app, rnd, patch["new_at"])
+        await _wake_later(app, rnd, patch["new_at"])
     return i18n.t("loop.projects.agent.note", lang, n=len(picked), projects=tally.projects, pulled=tally.pulled, merged=tally.merged,
                   noted=tally.noted, done=tally.done) + (i18n.t("loop.projects.agent.bad", lang, bad=tally.bad) if tally.bad else "") + ("" if newer else i18n.t("loop.projects.agent.older", lang, day=reach))
 
 
-def _wake_later(app: "App", rnd: "Round", after: float | None) -> None:
-    at = _next_settle(app, after)
+async def _wake_later(app: "App", rnd: "Round", after: float | None) -> None:
+    at = await jobs_bg.current().thread(_next_settle, app, after, kind="history_read", name="history.next_settle")
     rnd.wake(datetime.fromtimestamp(at, tz=app.tasks.tz).isoformat() if at else "new_data")
 
 

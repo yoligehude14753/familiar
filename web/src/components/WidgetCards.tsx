@@ -4,6 +4,7 @@
 // 年报卡（data.annual_report === true）多一个分享区：给只读链接 + 固定文案 + 一键复制；平台按钮只打开 App，从不声称已发送。
 import { useEffect, useRef, useState } from 'react'
 import { Icon } from './Icon'
+import { AnnualReader } from './AnnualReader'
 import { Dialog, toast } from './ui'
 import { openArtifact } from '../lib/artifactNav'
 import { useCore, useEvents } from '../lib/core'
@@ -13,10 +14,7 @@ import { useTicketSrc } from '../lib/client'
 import { t as tr } from '../lib/i18n'
 import type { Presentation } from '../lib/types'
 import {
-  ANNUAL_REPORT_SHARE_MANUAL_HINT, ANNUAL_REPORT_SHARE_NO_LINK, ANNUAL_REPORT_SHARE_NO_LINK_HINT,
-  ANNUAL_REPORT_SHARE_OPEN_LATEST, ANNUAL_REPORT_SHARE_OWNER_LINE, ANNUAL_REPORT_SHARE_PLATFORM_HINT,
-  ANNUAL_REPORT_SHARE_PLATFORM_UNAVAILABLE_HINT, ANNUAL_REPORT_SHARE_READY_HINT, ANNUAL_REPORT_SHARE_STALE,
-  ANNUAL_REPORT_SHARE_STALE_HINT, ANNUAL_REPORT_SHARE_SYSTEM_HINT, ANNUAL_REPORT_SHARE_TARGETS,
+  ANNUAL_REPORT_SHARE_NO_LINK, ANNUAL_REPORT_SHARE_OPEN_LATEST, ANNUAL_REPORT_SHARE_STALE, ANNUAL_REPORT_SHARE_TARGETS,
   ANNUAL_REPORT_SHARE_TEXT, annualReportShareContent, annualReportShareVisible, canSystemShare,
   copyValidatedShareContent, copyValidatedUrl, currentPlatformShareAvailable,
   SharePanelController, cardShareTarget, sharePanelView, shareUrlOf, type ShareLinkState,
@@ -37,15 +35,15 @@ export function HtmlWidgetCard({ p }: { p: Presentation }) {
   const annualReport = annualReportShareVisible(d)
   const artifactId = typeof d.artifact_id === 'string' ? d.artifact_id : ''
   useEffect(() => {
-    if (fixed) return
+    if (fixed || annualReport) return
     const on = (e: MessageEvent) => { const h = readHeightMsg(e, frame.current?.contentWindow); if (h) setReported(h) }
     window.addEventListener('message', on)
     return () => window.removeEventListener('message', on)
-  }, [fixed])
+  }, [fixed, annualReport])
   useEvents(['artifacts.updated', 'network.updated'], (e) => { controller.current?.onEvent(e.event, e.payload) })
   useEffect(() => () => { controller.current?.dispose(); controller.current = null }, [c])
   if (typeof d.html !== 'string' || !d.html) return null
-  const title = d.title || tr('网页卡')
+  const title = annualReport ? d.title || tr('年终总结') : d.title || tr('网页卡')
   const systemShare = canSystemShare(typeof navigator === 'undefined' ? null : navigator)
   const platformShare = currentPlatformShareAvailable()
   // 打开面板即绑定这张卡可见版本；撤销 / 重做 / network.updated 由控制器作废旧 URL，动作前重新向 Core 复核。
@@ -117,19 +115,18 @@ export function HtmlWidgetCard({ p }: { p: Presentation }) {
   }
   return (
     <>
+      {annualReport ? <AnnualReader key={p.presentation_id} html={d.html} title={title} share={() => void openShare(true)} /> :
       <div className="pcard sq pc-widget">
         <div className="pc-widget-head">
           <span className="pc-title grow">{title}</span>
-          {annualReport && <button type="button" className="icon-btn" onClick={() => void openShare(true)}
-            aria-label={tr('分享年报')} title={tr('分享年报')}><Icon name="share" size={16} /></button>}
           {d.artifact_id && <button type="button" className="icon-btn" onClick={() => openArtifact(d.artifact_id, { title, ext: 'html' })}
             aria-label={tr('全屏查看')} title={tr('全屏查看')}><Icon name="ext" size={16} /></button>}
         </div>
         <iframe ref={frame} className="pc-widget-frame" title={title} sandbox={WIDGET_SANDBOX} srcDoc={widgetDoc(d.html, fixed)}
           referrerPolicy="no-referrer" loading="lazy" style={{ height: widgetHeight(d.height, reported) }} />
-      </div>
+      </div>}
       {shareOpen && (
-        <Dialog title={tr('分享年报')} onClose={() => setShareOpen(false)} wide>
+        <Dialog title={tr('分享年报')} onClose={() => setShareOpen(false)}>
           <div className="annual-share-dialog">
             {view.kind === 'loading' && <div className="t-caption" role="status">{tr('正在生成分享链接…')}</div>}
             {view.kind === 'retry' && (
@@ -141,13 +138,11 @@ export function HtmlWidgetCard({ p }: { p: Presentation }) {
             {view.kind === 'no-link' && (
               <div className="annual-share-note" role="status">
                 <strong className="annual-share-note-title">{ANNUAL_REPORT_SHARE_NO_LINK}</strong>
-                <span className="t-caption">{ANNUAL_REPORT_SHARE_NO_LINK_HINT}</span>
               </div>
             )}
             {view.kind === 'stale' && (
               <div className="annual-share-note" role="alert">
                 <strong className="annual-share-note-title">{ANNUAL_REPORT_SHARE_STALE}</strong>
-                <span className="t-caption">{ANNUAL_REPORT_SHARE_STALE_HINT}</span>
                 {artifactId && (
                   <button type="button" className="btn sm" onClick={() => { setShareOpen(false); openArtifact(artifactId, { title, ext: 'html' }) }}>
                     {ANNUAL_REPORT_SHARE_OPEN_LATEST}
@@ -158,11 +153,9 @@ export function HtmlWidgetCard({ p }: { p: Presentation }) {
             {view.kind === 'expired' && (
               <div className="annual-share-note" role="alert">
                 <strong className="annual-share-note-title">{ANNUAL_REPORT_SHARE_STALE}</strong>
-                <span className="t-caption">{ANNUAL_REPORT_SHARE_STALE_HINT}</span>
                 <button type="button" className="btn sm" onClick={() => void openShare(false)}>{tr('刷新')}</button>
               </div>
             )}
-            {view.kind === 'ready' && <p className="t-caption annual-share-hint">{ANNUAL_REPORT_SHARE_READY_HINT}</p>}
             {view.showLink && (
               <label className="annual-share-field">
                 <span className="t-caption">{tr('分享链接')}</span>
@@ -205,13 +198,8 @@ export function HtmlWidgetCard({ p }: { p: Presentation }) {
                       onClick={() => openTarget(target.url, target.label)}>{target.label}</button>
                   ))}
                 </div>
-                <p className="t-caption annual-share-hint">{ANNUAL_REPORT_SHARE_PLATFORM_HINT}</p>
               </>
             )}
-            {view.showManualHint && <p className="t-caption annual-share-hint">{ANNUAL_REPORT_SHARE_MANUAL_HINT}</p>}
-            {view.showPlatformManualHint && <p className="t-caption annual-share-hint">{ANNUAL_REPORT_SHARE_PLATFORM_UNAVAILABLE_HINT}</p>}
-            {view.showSystemShare && <p className="t-caption annual-share-hint">{ANNUAL_REPORT_SHARE_SYSTEM_HINT}</p>}
-            <p className="t-caption annual-share-owner">{ANNUAL_REPORT_SHARE_OWNER_LINE}</p>
           </div>
         </Dialog>
       )}

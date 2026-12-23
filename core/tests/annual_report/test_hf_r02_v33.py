@@ -198,8 +198,7 @@ def test_hf轨迹_年外usage行也阻止估算(tmp_path: Path) -> None:
 
 # ---------------------------------------------------------------- 3. census 端到端
 
-def test_hf轨迹_census里tokens与usd不再是0(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """端到端：census 扫这一片盘面，tokens / usd 都是正数，且 estimated_sessions 如实标 1。"""
+def test_hf轨迹_正文不计入实测和费用(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     home = tmp_path / "home"
     monkeypatch.setenv("PAM_AGENT_HOME", str(home))
     # Familiar 自己的 pam.db 不在发现表里、也不看 --home（走 PAM_HOME / ~/.pam）：指到空目录才算真隔离，
@@ -216,8 +215,8 @@ def test_hf轨迹_census里tokens与usd不再是0(tmp_path: Path, monkeypatch: p
                         "--out", str(out), "--workers", "1"])
     assert code == 0
     data = json.loads(out.read_text(encoding="utf-8"))
-    assert data["sessions"] == {"human": 1, "spawned": 0, "total": 1, "with_usage": 1, "estimated": 1}
-    assert data["tokens"]["total"] > 0
-    assert data["cost"]["usd"] > 0  # gpt-5.5 在价目表里，估算 token 一样要能算出钱
+    assert data["sessions"] == {"human": 1, "spawned": 0, "total": 1, "with_usage": 0, "estimated": 1}
+    assert data["tokens"]["total"] == 0 and data["tokens"]["estimated_tokens"] > 0
+    assert data["cost"]["usd"] == 0 and data["cost"]["priced_subtotal"] is None
     assert data["scan"]["estimated_sessions"] == 1
     assert data["scan"]["estimated_share"] == 1.0

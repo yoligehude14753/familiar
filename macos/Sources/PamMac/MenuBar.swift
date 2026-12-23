@@ -2,7 +2,7 @@
 // 下面是正在进行的事（在回复 / 等你确认的会话、正在跑的定时任务，点了直接去那一页），再是 新旁聊 / 打开 / 设置… / 退出（specs/macos-native.md §4.2，MC27）。
 // 不显示核心名、地址等内部信息。主窗口关掉后“打开”会重建窗口。
 import AppKit
-import SwiftUI
+import Combine
 
 /// 托盘和显示菜单共用的会话 / 任务快照：连上后拉一次，agent.status / tasks.updated / sessions.updated 来了 1 s 内合并再拉（AppState.handleEvent 调 refreshSoon）
 @MainActor
@@ -10,88 +10,82 @@ final class TrayModel: ObservableObject {
     static let shared = TrayModel()
     @Published private(set) var running: [ShellNav.Running] = []
     @Published private(set) var sideOrder: [String] = []  // 旁聊顺序（同侧栏），显示菜单的上一个 / 下一个旁聊用
-    /// 连上时 AppState 设、断开时清：发一条 RPC 给 Core
-    var request: ((String, [String: Any]) async throws -> [String: Any])?
+    /// 连上时 AppState 设、断开时清：发一条 RPC 给 Core。
+    /// 每次赋值都是一次新连接（或断开），代际 +1；异步回包和菜单项都按代际丢弃过期结果。
+    private(set) var generation = 0
+    var request: ((String, [String: Any]) async throws -> [String: Any])? {
+        didSet {
+            generation &+= 1
+            pendingToken &+= 1
+            pending?.cancel()
+            pending = nil
+            running = []
+            sideOrder = []
+        }
+    }
     private var pending: Task<Void, Never>?
+    private var pendingToken = 0
 
     func refreshSoon() {
         guard pending == nil else { return }
+        let gen = generation, token = pendingToken
         pending = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 1_000_000_000)
-            await self?.refresh()
-            self?.pending = nil
+            do { try await Task.sleep(nanoseconds: 1_000_000_000) } catch { return }
+            guard let self, !Task.isCancelled, self.generation == gen, self.pendingToken == token else { return }
+            await self.refresh()
+            guard self.pendingToken == token else { return }
+            self.pending = nil
         }
     }
 
     func refresh() async {
-        guard let request else { running = []; return }
+        let gen = generation
+        guard let request else { running = []; sideOrder = []; return }
         let sessions = (try? await request("sessions.list", [:]))?["sessions"] as? [[String: Any]]
+        guard gen == generation, !Task.isCancelled else { return }
         let tasks = (try? await request("tasks.list", [:]))?["tasks"] as? [[String: Any]]  // goals 模块关着时回 module_disabled：当没有
+        guard gen == generation, !Task.isCancelled else { return }
         guard let sessions else { return }  // 这次没拉到：保留上次的
         running = ShellNav.running(sessions: sessions, tasks: tasks ?? [])
         sideOrder = ShellNav.sideOrder(sessions)
     }
 
-    func disconnected() { request = nil; pending?.cancel(); pending = nil; running = [] }
+    func disconnected() { request = nil }
 }
 
-struct MenuBarMenu: View {
-    @ObservedObject var state: AppState
-    @ObservedObject var shell = ShellModel.shared
-    @ObservedObject var tray = TrayModel.shared
-    @ObservedObject var lock = AppLock.shared
-    static let maxRows = 6
-    var body: some View {
-        Text(verbatim: status)
-        if let hint = state.versionHint, !lock.locked {  // 连着的远端 Core 比本机核旧：菜单里也给同一条提示和两个动作（判定在 AppState.swift）
-            Divider()
-            Text(verbatim: hint.text)
-            Button(L("切到本机")) { state.switchToLocalCore() }
-            Button(L("稍后")) { state.dismissVersionHint() }
-        }
-        if case .offline = state.conn, state.removed, !lock.locked {  // settings-devices §7.4：不再自动重连，给「重新连接」
-            Button(L("重新连接")) { Task { if await state.rejoin() { Shell.open() } } }
-        }
-        Divider()
-        if lock.locked {  // 应用锁锁着：不露会话标题，不能跳页、开旁聊，只能打开窗口去解锁
-            Text(L("应用已锁定"))
-            Divider()
-        } else if case .connected = state.conn {
-            if tray.running.isEmpty {
-                Text(L("没有正在进行的事"))
-            } else {
-                Text(L("正在进行"))  // 不用 Section：它自带上下分隔线，和这里的 Divider 叠成两条
-                ForEach(Array(tray.running.prefix(Self.maxRows).enumerated()), id: \.offset) { _, r in
-                    Button { Shell.go(r.route) } label: { Text(verbatim: "\(r.title) · \(r.detail)") }.disabled(shell.fallback)
-                }
-                if tray.running.count > Self.maxRows { Text(L("还有 %d 项", tray.running.count - Self.maxRows)) }
-            }
-            Divider()
-        }
-        Button(L("新旁聊")) { Shell.key("n") }.disabled(shell.fallback || lock.locked)
-        Button(L("打开 %@", appTitle)) { Shell.open() }
-        Button(L("设置…")) { Shell.go("#/settings") }.disabled(shell.fallback || lock.locked)  // 兜底页时置灰（§4.12），同主菜单
-        if state.canRemoveLocalService {  // 这台 Mac 上装过本机服务才有（docs/design/install-uninstall.md §3.4）
-            Divider()
-            Button(L("移除这台 Mac 上的 Familiar…")) { SoloRemovalPrompt.confirmAndRun(state) }.disabled(lock.locked)
-        }
-        Divider()
-        Button(L("退出 %@", appTitle)) { NSApp.terminate(nil) }.keyboardShortcut("q")
-    }
+/// 每次打开前一次性换入完整快照。跟踪期间连接和任务的变化不重排菜单，也不等待 RPC。
+@MainActor
+final class MenuBarController: NSObject, NSMenuDelegate {
+    private var state: AppState { .shared }
+    private var statusItem: NSStatusItem?
+    private var subscriptions = Set<AnyCancellable>()
+    private var tracking = false
 
-    private var status: String { MenuBarIcon.statusText(state) }
-}
+    func install() {
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        statusItem = item
+        let icon = NSApp.applicationIconImage.copy() as! NSImage
+        icon.size = NSSize(width: 19, height: 19)
+        icon.isTemplate = false
+        item.button?.image = icon
+        item.button?.setAccessibilityLabel(appTitle)
+        updateIcon()
 
-struct MenuBarIcon: View {
-    @ObservedObject var state: AppState
-    var body: some View {
-        Image(nsImage: NSApp.applicationIconImage)
-            .renderingMode(.original).resizable().interpolation(.high).scaledToFit()
-            .frame(width: 19, height: 19)
-            .opacity(connected ? 1 : 0.55)
-            // VoiceOver 同时读 App 名和连接状态。
-            .accessibilityLabel(Text(verbatim: appTitle))
-            .accessibilityValue(Text(verbatim: Self.statusText(state)))
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        menu.delegate = self
+        menuNeedsUpdate(menu)
+        item.menu = menu
+
+        // @Published 在赋值前发出通知，等本轮赋值完成再读状态。
+        state.$conn.combineLatest(state.$removed, state.$everConnected, state.$upgradingSince)
+            .dropFirst().receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.updateIcon() }
+            .store(in: &subscriptions)
+        // 锁上时立即收起含会话标题的菜单，不能等到下一次打开。
+        AppLock.shared.$locked.removeDuplicates().dropFirst().sink { [weak self] locked in
+            if locked, self?.tracking == true { menu.cancelTrackingWithoutAnimation() }
+        }.store(in: &subscriptions)
     }
 
     private var connected: Bool {
@@ -99,6 +93,95 @@ struct MenuBarIcon: View {
         return false
     }
 
+    private func updateIcon() {
+        statusItem?.button?.alphaValue = connected ? 1 : 0.55
+        statusItem?.button?.setAccessibilityValue(MenuBarIcon.statusText(state))
+    }
+
+    // NSMenuDelegate 要求在 menuNeedsUpdate 填充，menuWillOpen / menuDidClose 不能改结构。
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        guard !tracking else { return }
+        let locked = AppLock.shared.locked, fallback = ShellModel.shared.fallback
+        let generation = TrayModel.shared.generation
+        var items: [NSMenuItem] = []
+        func add(_ title: String, _ action: Selector? = nil, enabled: Bool = true, route: String? = nil, key: String = "", connectionBound: Bool = false) {
+            let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
+            if action != nil { item.target = self }
+            item.isEnabled = action != nil && enabled
+            item.representedObject = route
+            if connectionBound { item.tag = generation + 1 }
+            items.append(item)
+        }
+
+        add(MenuBarIcon.statusText(state))
+        if let hint = state.versionHint, !locked {
+            items.append(.separator())
+            add(hint.text)
+            add(L("切到本机"), #selector(switchToLocal))
+            add(L("稍后"), #selector(dismissHint))
+        }
+        if case .offline = state.conn, state.removed, !locked {
+            add(L("重新连接"), #selector(reconnect))
+        }
+        items.append(.separator())
+        if locked {
+            add(L("应用已锁定"))
+            items.append(.separator())
+        } else if connected {
+            let running = TrayModel.shared.running, maxRows = 6
+            if running.isEmpty {
+                add(L("没有正在进行的事"))
+            } else {
+                add(L("正在进行"))
+                for row in running.prefix(maxRows) {
+                    add("\(row.title) · \(row.detail)", #selector(go(_:)), enabled: !fallback, route: row.route, connectionBound: true)
+                }
+                if running.count > maxRows { add(L("还有 %d 项", running.count - maxRows)) }
+            }
+            items.append(.separator())
+        }
+        add(L("新旁聊"), #selector(newChat), enabled: !fallback && !locked)
+        add(L("打开 %@", appTitle), #selector(openWindow))
+        add(L("设置…"), #selector(go(_:)), enabled: !fallback && !locked, route: "#/settings")
+        if state.canRemoveLocalService {
+            items.append(.separator())
+            add(L("移除这台 Mac 上的 Familiar…"), #selector(removeLocalService), enabled: !locked)
+        }
+        items.append(.separator())
+        add(L("退出 %@", appTitle), #selector(quit), key: "q")
+        menu.items = items
+    }
+
+    func menuWillOpen(_ menu: NSMenu) {
+        tracking = true
+        updateIcon()
+        TrayModel.shared.refreshSoon()
+    }
+
+    func menuDidClose(_ menu: NSMenu) { tracking = false }
+
+    @objc private func switchToLocal() { state.switchToLocalCore() }
+    @objc private func dismissHint() { state.dismissVersionHint() }
+    @objc private func reconnect() {
+        guard case .offline = state.conn, state.removed else { return }
+        Task { @MainActor in if await state.rejoin() { Shell.open() } }
+    }
+    @objc private func go(_ item: NSMenuItem) {
+        guard !ShellModel.shared.fallback, !AppLock.shared.locked,
+              item.tag == 0 || item.tag == TrayModel.shared.generation + 1,
+              let route = item.representedObject as? String else { return }
+        Shell.go(route)
+    }
+    @objc private func newChat() {
+        guard !ShellModel.shared.fallback, !AppLock.shared.locked else { return }
+        Shell.key("n")
+    }
+    @objc private func openWindow() { Shell.open() }
+    @objc private func removeLocalService() { SoloRemovalPrompt.confirmAndRun(state) }
+    @objc private func quit() { NSApp.terminate(nil) }
+}
+
+enum MenuBarIcon {
     // 两次尝试之间 conn 也是 .offline，所以“重新连接”看本次运行有没有连上过，不看 offline / connecting
     @MainActor static func statusText(_ state: AppState) -> String {
         switch state.conn {

@@ -22,7 +22,7 @@ from ..base import design
 from .. import prompts
 from ..conf import switches
 from ..jobs import bg as jobs_bg, run_center
-from ..store.db import now
+from ..store.db import ControlReadBusy, now
 from ..mem.memory_guard import busy_ahead
 from ..mem.memory_infer import clean_material, writer_rules
 from ..mem import privacy_scope
@@ -168,6 +168,7 @@ class Summarizer:
         self._img_sem: anyio.CapacityLimiter | None = None
         self._running: asyncio.Task | None = None
         self._rerun = False
+        self._wake_seq = 0  # 去抖窗口 / 手动 kick 的变化序号：异步检查待摘要期间来了新唤醒，不能被 retry 盖掉
         self._loop: asyncio.AbstractEventLoop | None = None
 
     # ---------- 去抖 ----------
@@ -184,6 +185,7 @@ class Summarizer:
         self.last_update = t
         if self.first_pending is None:
             self.first_pending = t
+        self._wake_seq += 1
         self._arm(self.wait_left())
 
     def kick(self) -> None:
@@ -191,7 +193,22 @@ class Summarizer:
         self.kicked = True
         if self.first_pending is None:
             self.first_pending = now()
+        self._wake_seq += 1
         self._arm(0)
+
+    def _has_pending(self) -> bool:
+        """只判断有没有待摘要观察（SELECT 1 … LIMIT 1，只读）：真的计数留给 ingest.pending()。"""
+        return self.db.one("SELECT 1 AS x FROM observations WHERE summarized_at IS NULL LIMIT 1") is not None
+
+    async def _pending_any(self) -> bool:
+        """在登记的工作线程里看有没有待摘要：不扫整表 COUNT，也不在事件循环里查库。读不到按还有处理，稍后再看。"""
+        try:
+            return bool(await self.db.control_read(self._has_pending))
+        except ControlReadBusy:
+            return True
+        except Exception:
+            log.warning("检查待摘要观察失败，稍后再看", exc_info=True)
+            return True
 
     def wait_left(self) -> float:
         if self.kicked or self.first_pending is None:
@@ -230,9 +247,15 @@ class Summarizer:
         out: dict = {}
         tasks = self.app.tasks
         kicked = self.kicked
+        seq = self._wake_seq
         ing.last_run_items = 0
         if not kicked and busy_ahead(self.app):  # 有人在等的事：这一轮不开（不留运行记录、不读库），过 retry_s 再看
-            if ing.pending():
+            pending = await self._pending_any()
+            if self._rerun or self._wake_seq != seq or self.kicked != kicked:
+                again, self._rerun = self._rerun, False
+                if again or self.kicked:
+                    self._arm(self.wait_left())  # 等检查时来了手动 kick / 新事件已经排了更早的定时，不能用 retry 覆盖
+            elif pending:
                 self._arm(max(self.wait_left(), float(pol("retry_s", 120))))
             return {}
         try:
@@ -252,11 +275,22 @@ class Summarizer:
 
             consolidate_soon(self.app, asked=True)
         again, self._rerun = self._rerun, False
-        if not again and self.ready():
-            self.first_pending, self.kicked = None, False
         if again:
             self._arm(self.wait_left())
-        elif ing.pending():
+            return out
+        if self._wake_seq == seq and self.kicked == kicked and self.ready():
+            self.first_pending, self.kicked = None, False
+        if self._wake_seq != seq or self.kicked != kicked:
+            # 这一轮跑的时候来了新事件或手动 kick：它已经排了自己的定时，不清缓存、不拿 retry 覆盖
+            return out
+        pending = await self._pending_any()
+        if self._rerun:
+            self._rerun = False
+            self._arm(self.wait_left())
+        elif self._wake_seq != seq or self.kicked != kicked:
+            # 等检查时来了手动 kick / 新事件：同样不能覆盖它排好的定时
+            return out
+        elif pending:
             self._arm(max(self.wait_left(), float(pol("retry_s", 120))))
         elif self.cache:
             self.cache.clear()

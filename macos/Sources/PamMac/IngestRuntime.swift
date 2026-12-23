@@ -1,7 +1,7 @@
 // C0 摄取在 App 里的运行时：把各 SyncSource 接到当前 Core 连接（ingest-schema §5：sources.register 登记、sources.publish 带游标上报），按轮调度；
 // 接 FSEvents、EventKit / Contacts 变更、前台 App 切换三种事件触发增量；跟踪 agent.status，有进行中的回合时回填停在批边界（设计 §3「节奏与退让」）。
 // 开关以 Core 为准（设置 › 数据源 → sources.set）：读取关的源不读不推，持续同步关的只响应 sources.sync（ingest.sync_requested）；默认都开（用户 11-09 定）。
-// Core 侧水位被清空（sources.forget 整源删除）→ 本机游标也清掉，下一轮重新回填。
+// 换 Core 后水位为空才清掉本机游标重填。整源删除保留水位，避免重新采集用户删掉的内容。
 // 缺完全磁盘访问时复用 SystemAccess 的引导（本次启动只提示一次）；日历 / 提醒 / 通讯录在第一次连上 Core 后向系统要一次授权。
 // 前台被动观察：停留 ≥30 s 读一次焦点窗口的无障碍树（ScreenReader），AXDigest 降噪；密码管理器、用户屏蔽的 App、本 App 不读；不截图。
 // 读图（docs/design/portrait.md §A）：screenshots / pictures 两个源排在最后，先截图后照片；取文字、缩图、传图的系统调用在这里注入（IngestImageReader）。
@@ -25,6 +25,7 @@ final class IngestHub {
     let agents = AgentReader()
     private(set) var runner: IngestRunner!
     private var client: CoreClient?
+    private var connection = 0
     private var loop: Task<Void, Never>?
     private var fsWatcher: FSEventsWatcher?
     private var screenObserver: NSObjectProtocol?
@@ -118,7 +119,11 @@ final class IngestHub {
     /// 连上 Core（node.register 之后）：开始调度
     func attach(_ c: CoreClient) {
         let runner = self.runner!
+        connection &+= 1
+        let version = connection
         client = c
+        loop?.cancel()  // 旧连接的循环不再参与调度
+        loop = nil
         registered = [:]
         listStale = true
         flags.resetBusy()
@@ -133,16 +138,16 @@ final class IngestHub {
             guard let c else { throw IngestError.failed("offline") }
             return try await c.request(method, params)
         }
-        guard loop == nil else { return }
         loop = Task.detached(priority: .background) { [weak self] in  // 摄取不抢前台：系统忙时让路
-            try? await Task.sleep(nanoseconds: 5_000_000_000)  // 连上先让页面和审批补推跑完
+            do { try await Task.sleep(nanoseconds: 5_000_000_000) } catch { return }  // 连上先让页面和审批补推跑完
             while !Task.isCancelled {
                 guard let self else { return }
-                if await self.client != nil, await self.prepare() {
+                if await self.isCurrent(version), await self.prepare(version) {
+                    if Task.isCancelled { return }
                     await runner.runOnce()
                     if await self.files.permissionDenied { await self.guideFDA() }
                 }
-                try? await Task.sleep(nanoseconds: Self.tick)
+                do { try await Task.sleep(nanoseconds: Self.tick) } catch { return }
             }
         }
     }
@@ -150,14 +155,22 @@ final class IngestHub {
     func detach(_ c: CoreClient) {
         guard client === c else { return }
         client = nil
+        connection &+= 1
+        loop?.cancel()
+        loop = nil
         agents.stop()
     }
 
+    private func isCurrent(_ version: Int) -> Bool {
+        version == connection && client != nil
+    }
+
     /// 每轮之前：登记权限 / 可用性变了的源，开关过期就重拉 sources.list；Core 不收（ingest 模块关、老 Core）回 false
-    private func prepare() async -> Bool {
-        guard let c = client, !flags.paused("*") else { return false }
+    private func prepare(_ version: Int) async -> Bool {
+        guard let c = client, version == connection, !flags.paused("*") else { return false }
         let r = runner!
         let st = await Task.detached { r.status() }.value
+        guard version == connection, client === c else { return false }
         let pim = IngestPIMStore.states()
         for s in st {
             let perm = permission(s, pim: pim)
@@ -166,16 +179,21 @@ final class IngestHub {
             guard registered[s.name] != sig else { continue }
             let (id, origin) = Ingest.contract(s.name)
             do {
-                _ = try await c.request("sources.register", ["source": id, "platform": "macos", "origin_kind": origin, "permission": perm, "state": state])
+                // sources.* 参数契约是宽松档：旧 Core 忽略不认识的 control_only 并回完整行，新 Core 回控制行，都不拒收。
+                _ = try await c.request("sources.register", ["source": id, "platform": "macos", "origin_kind": origin,
+                                                             "permission": perm, "state": state, "control_only": true])
+                guard version == connection, client === c else { return false }
                 registered[s.name] = sig
                 listStale = true
             } catch {
+                guard version == connection, client === c else { return false }
                 if case CoreError.remote(let code, _) = error, let k = IngestFlags.backoffKey(code, source: id) { flags.pause(k) }
-                return !flags.paused("*")
+                if flags.paused("*") { return false }
+                break  // 已登记的源仍要刷新开关
             }
         }
-        if listStale { await refresh() }
-        return true
+        if listStale { await refresh(version) }
+        return version == connection && client === c && !listStale
     }
 
     private func permission(_ s: IngestSourceStatus, pim: [String: String]) -> String {
@@ -187,9 +205,16 @@ final class IngestHub {
     }
 
     /// 拉 sources.list：开关照抄；Core 水位空了而本机回填过 = 换了 Core，清本机游标重来（整源删除时 Core 不清水位，删掉的也不会再收）
-    private func refresh() async {
-        guard let c = client, let r = try? await c.request("sources.list", [:]), let list = r["sources"] as? [[String: Any]] else { return }
+    private func refresh(_ version: Int) async {
+        guard let c = client, version == connection else { return }
+        // 先消费本次刷新，等待期间的新开关通知留给下一轮。旧 Core 宽松忽略 control_only 并回完整列表，新 Core 回控制行。
         listStale = false
+        guard let r = try? await c.request("sources.list", ["control_only": true]),
+              version == connection, client === c, !listStale,
+              let list = r["sources"] as? [[String: Any]] else {
+            if version == connection { listStale = true }
+            return
+        }
         let byID = Dictionary(sourceNames.map { (Ingest.contract($0).id, $0) }, uniquingKeysWith: { a, _ in a })
         for row in list {
             guard let id = row["source"] as? String, let name = byID[id] else { continue }

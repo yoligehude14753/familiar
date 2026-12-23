@@ -141,7 +141,6 @@ def test_localization_catalog_fixes_titles_labels_buttons_units_in_one_place():
     assert zh["p2ses"] == zh["unitSession"] == "对话"
     assert zh["unitSessionSuffix"] == " 个对话"
     assert zh["p3days"] == "天"
-    assert zh["p5share"] == "保存竖屏海报"
     assert zh["p5reangle"] == "换个视角"
     assert zh["ev"]["sessions.total"] == "全年对话"
     assert zh["ev"]["agents"] == "使用的工具"
@@ -151,12 +150,11 @@ def test_localization_catalog_fixes_titles_labels_buttons_units_in_one_place():
     assert en["p2agent"] == "Top agents" and en["p2model"] == "Top models"
     assert en["p2ses"] == "sessions" and en["p2tok"] == "tokens"
     assert en["unitSessionSuffix"] == " Session"
-    assert en["p5share"] == "Save 9:16 poster"
     assert en["p5reangle"] == "another angle"
 
     # 每次返回独立副本；单一语言词表不混入另一语言的对应文案。
-    zh["p5share"] = "mutated"
-    assert localization.template_copy("zh")["p5share"] == "保存竖屏海报"
+    zh["p5reangle"] = "mutated"
+    assert localization.template_copy("zh")["p5reangle"] == "换个视角"
     assert "Save 9:16 poster" not in json.dumps(localization.template_copy("zh"), ensure_ascii=False)
     assert "保存竖屏海报" not in json.dumps(localization.template_copy("en"), ensure_ascii=False)
 
@@ -173,13 +171,13 @@ def test_rendered_visible_copy_is_natural_chinese_and_regular_english():
     assert zh["selectors"] == 0, "不添加语言选择器 / 双语入口"
     p1, p2, p4, p5 = (zh["screens"][key] for key in ("p1", "p2", "p4", "p5"))
     assert "年度账单" in p1 and "T O K E N S" in p1
-    assert "缓存命中" in p1 and "折合官方 API 价" in p1
+    assert "缓存命中" in p1 and "已计价小计" in p1
     assert "使用的工具" in p2 and "使用的工具" in zh["screens"]["p2"]
     assert "Agent 排行" not in p2
     assert "Claude Code" in p2
     assert "7 个项目" in p4
     assert "个对话" in p4 and "对话" in p4
-    assert "保存竖屏海报" in " ".join(zh["buttons"])
+    assert "保存竖屏海报" not in " ".join(zh["buttons"])
     assert "换个视角" in " ".join(zh["buttons"])
     assert "Token" in zh["mini"] and "对话" in zh["mini"] and "活跃天数" in zh["mini"]
     assert "Session" not in " ".join(zh["mini"])
@@ -198,7 +196,7 @@ def test_rendered_visible_copy_is_natural_chinese_and_regular_english():
     assert "Agents" in e2 and "Models" in e2 and "Token" in e2
     assert "Claude Code" in e2
     assert "Sessions" in e4 and "7 projects" in e4
-    assert "Save 9:16 poster" in " ".join(en["buttons"])
+    assert "Save 9:16 poster" not in " ".join(en["buttons"])
     assert "another angle" in " ".join(en["buttons"])
     assert "Token" in en["mini"] and "Sessions" in en["mini"] and "Active days" in en["mini"]
     assert "Claude Opus 4.5" in e5
@@ -210,7 +208,7 @@ def test_rendered_visible_copy_is_natural_chinese_and_regular_english():
 
 # ---------------------------------------------------------------- ③ 原文 / 专名 / 技术术语
 def test_original_quotes_projects_brands_and_identifiers_are_verbatim():
-    quote = "20 个 Session 在半夜跑完，先读 CLAUDE.md 再动代码"
+    quote = "我记得那晚读完 CLAUDE.md 才跑完 20 个 Session"
     zh = _census("zh")
     zh["prompt_pool"] = [quote]
     zh["projects"]["top"][0]["name"] = "Session 整理与归档"

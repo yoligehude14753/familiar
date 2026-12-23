@@ -115,7 +115,7 @@ def _annual_report_token_unit(h: gs.Hit) -> bool:
     lines = (gs.ROOT / h.path).read_text("utf-8").splitlines()
     line_text = lines[h.line - 1] if 0 < h.line <= len(lines) else ""
     if h.path == f"{report}/census.py":
-        note = "Token 合计包含按正文估算的部分，缺少计量的对话未计入。"
+        note = "Token 合计含缓存读取，不含正文估算或缺失的用量。"
         return note in h.text and "token" not in gs.check_text(h.text.replace(note, "", 1))
     if h.path == f"{report}/badges.py" and h.text in {
         "Hundred-Billion Token Burner", "Billion-Token Spender", "Token 大户", "Token Heavyweight",
@@ -135,7 +135,7 @@ def _annual_report_token_unit(h: gs.Hit) -> bool:
         key = labels.get(h.text)
         if key and f'"{key}"' in line_text:
             return True
-        return h.text == " Token" and 'f"{row[\'label\']} {row[\'display\']} Token"' in line_text
+        return h.text == " Token" and 'f"{row[\'label\']} {row[\'compact\']} Token"' in line_text
     if h.path == f"{report}/narrative.py":
         if re.fullmatch(
             r"\{year\}，你在(?: \{agents\} 个 AI Agent 上一共|一个 AI Agent 上)烧了 \{tokens\} Token"
@@ -316,7 +316,7 @@ def test_annual_report_billing_token_labels_reject_credentials(tmp_path, monkeyp
 a = "Bot Token"
 b = "Verification Token"
 c = "Token 账单 · 四项合计"
-d = f"{row['label']} {row['display']} Token"
+d = f"{row['label']} {row['compact']} Token"
 """, encoding="utf-8",
     )
     hits = gs._scan_python(sample)

@@ -15,12 +15,8 @@ html:not(.dark) #stage{background:radial-gradient(ellipse 57% 78% at 50% 47%,col
 html:not(.dark) #stage::before{background:#00000014}
 html:not(.dark) #actions button{background:#ffffffd9;color:#2b2038;box-shadow:inset 0 0 0 1px #00000016}
 html:not(.dark) #actions button:hover{background:#fff;color:#241b32}
-html:not(.dark) #actions button.primary{background:#241b32;color:#fdf9ff}
-html:not(.dark) #actions button.primary:hover{background:#3a2b4f}
 html:not(.dark) #actions button[data-reangle]{background:transparent;color:#5a3fa8}
 html:not(.dark) #empty-guide{color:#4a3b5c}html:not(.dark) #empty-guide h1{color:#241b32}
-html:not(.dark) #save-dialog{background:#fffdf8;color:#241b32}
-html:not(.dark) #save-dialog button{background:#241b321a;color:#241b32}
 button{appearance:none;background:none;font:inherit;color:inherit;cursor:pointer;border:0;padding:0;display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;touch-action:manipulation;transition:background .18s,transform .18s,color .18s}
 button:focus-visible,.slide:focus-visible{outline:2px solid #dcc7ff;outline-offset:3px}
 button:active{transform:scale(.95)}[hidden]{display:none!important}
@@ -38,22 +34,15 @@ button:active{transform:scale(.95)}[hidden]{display:none!important}
 .slide[data-pos="1"]{transform:translate(var(--side),.6%) rotate(8deg) scale(.89);filter:brightness(.65);z-index:2}
 .slide[data-pos="0"]{transform:none;z-index:4;cursor:default}
 .slide:not(.active):hover{filter:brightness(.87)}
-.slide text,#actions,.toast{font-variant-numeric:tabular-nums}
+.slide text,#actions{font-variant-numeric:tabular-nums}
 #bill-receipt{font-variant-numeric:tabular-nums}#day-latest{font-variant-numeric:tabular-nums}#mini-stats{font-variant-numeric:tabular-nums}#agent-ranking,#model-ranking{font-variant-numeric:tabular-nums}
 #actions{display:flex;align-items:center;gap:6px}
 #actions button:hover{background:#ffffff23;color:#fff}
 button svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
 #actions{position:fixed;bottom:max(14px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);z-index:7;gap:8px}
 #actions button{font-size:13px;height:39px;min-width:40px;border-radius:25px;padding:0 16px;background:#ffffff10;color:#eee9f9;box-shadow:inset 0 0 0 1px #ffffff0b}
-#actions button.primary{background:#f0ebff;color:#261b3c;font-weight:650}#actions button.primary:hover{background:#fff}
 #actions button[data-reangle]{border-radius:9px;background:transparent;box-shadow:none;padding:0 8px;color:#d9c4ff}
-#actions small{font:550 11px var(--f);opacity:.72;margin-left:1px}
 #actions button[data-reangle]:hover{color:white}
-.toast{position:fixed;z-index:20;bottom:80px;left:50%;transform:translateX(-50%);background:#12101bf2;padding:11px 18px;border-radius:24px;max-width:90vw;text-align:center;color:white;font-size:13px;pointer-events:none}
-#save-dialog{position:fixed;background:#211f29;color:#fff;max-width:96vw;max-height:96dvh;border:none;padding:14px;border-radius:21px;box-shadow:0 30px 80px #000b}
-#save-dialog::backdrop{background:#090711cb;backdrop-filter:blur(8px)}#save-dialog img{max-width:87vw;max-height:75dvh;display:block;margin:auto;object-fit:contain;border-radius:9px}
-#save-dialog .save-row{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-top:12px;font-size:13px}
-#save-dialog button{background:#ffffff1f;padding:8px 12px;border-radius:18px}
 #empty-guide{max-width:500px;padding:40px;text-align:center;line-height:1.6;color:#d8cbe8}
 #empty-guide h1{font-size:clamp(26px,5vw,48px);line-height:1.15;letter-spacing:-.035em;color:white;text-wrap:balance}
 #empty-guide svg{width:72px;display:block;margin:0 auto 30px}
@@ -64,14 +53,14 @@ button svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.7
 }
 @media(max-aspect-ratio:3/4),(max-width:600px){
   #actions{width:100%;justify-content:center;gap:6px;padding:0 8px}
-  #actions button{padding:0 11px;height:40px;font-size:12px;gap:4px}#actions small{display:none}#actions button[data-reangle]{padding:0 6px}
+  #actions button{padding:0 11px;height:40px;font-size:12px;gap:4px}#actions button[data-reangle]{padding:0 6px}
   #actions button svg{width:16px;height:16px}#actions button[data-reangle] svg{display:none}
   .slide{border-radius:0;box-shadow:none}.slide:not(.active){opacity:0;pointer-events:none}.slide::after{display:none}
   #spill{display:block;position:absolute;z-index:-1;width:108vw;height:112dvh;filter:blur(16px);opacity:.86}
   body.empty #spill{display:none}
   #stage{background:var(--tone)}#stage::before{display:none}
   #actions button[data-reangle]{color:#fff}#actions button{background:#100f1c70;color:white}
-  body[data-card="4"] #actions button:not(.primary),body.pale #actions button:not(.primary){color:#241634;background:#28173b1a}
+  body[data-card="4"] #actions button,body.pale #actions button{color:#241634;background:#28173b1a}
 }
 @media(max-height:510px) and (orientation:landscape){:root{--card-h:calc(100dvh - 52px)}#deck{transform:translateY(-17px)}#actions{bottom:5px}#actions button{height:30px;font-size:11px;padding:0 10px}}
 /* 浅色模式在窄屏（手机）里的同一套深字浅底：媒体查询里的 id 权重更高，这里必须用 id + 类压住。 */
@@ -102,11 +91,8 @@ html:not(.dark) #actions button{background:#ffffffd9;color:#2b2038}
   <div id="empty-guide" hidden></div>
 </main>
 <div id="actions">
-  <button data-share="9:16" class="primary"><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg><span></span><small>9:16</small></button>
   <button data-reangle hidden><svg viewBox="0 0 24 24"><path d="M20 10a8 8 0 0 0-14-4L3 9m0-6v6h6m-5 5a8 8 0 0 0 14 4l3-3m0 6v-6h-6"/></svg><span></span></button>
 </div>
-<div class="toast" id="toast" role="status" hidden></div>
-<dialog id="save-dialog"><img id="save-image" alt="PNG"><div class="save-row"><span id="save-tip"></span><button id="close-save"></button></div></dialog>
 <script id="pam-wrapped-data" type="application/json">__PAM_WRAPPED_DATA__</script>
 <script id="pam-wrapped-copy">window.PAM_WRAPPED_COPY = __PAM_WRAPPED_COPY__;</script>
 <script id="pam-wrapped-render" data-sidecar="__PAM_WRAPPED_SIDECAR__">
@@ -150,6 +136,8 @@ html:not(.dark) #actions button{background:#ffffffd9;color:#2b2038}
     return cur == null ? fallback : cur;
   }
   function num(v) { var n = Number(v); return isFinite(n) ? n : 0; }
+  function dayUnit(count) { return count === 1 ? T.dayUnit : T.daysUnit; }
+  function dayCount(count) { return int(count) + dayUnit(count); }
   function esc(s) {
     return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
       return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
@@ -171,7 +159,7 @@ html:not(.dark) #actions button{background:#ffffffd9;color:#2b2038}
   function cash(v) {
     var n = num(v);
     var d = n >= 1000 ? 0 : 2;
-    return "$" + trimZero(n.toFixed(d)).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+    return "$" + n.toFixed(d).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
   }
   function int(v) { return Math.round(num(v)).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ","); }
   function pct(v, d) {
@@ -182,17 +170,27 @@ html:not(.dark) #actions button{background:#ffffffd9;color:#2b2038}
     if (Math.abs(n * 100) < 0.05 && digits < 2) { text = (n * 100).toFixed(2); }
     return trimZero(text) + "%";
   }
+  function exactUsage() {
+    const usage = CEN.tokens || {};
+    return !(usage.estimated || usage.estimated_sessions || get(CEN,'scan.estimated_sessions',0) ||
+      ['estimated','partial','missing','unverified'].includes(usage.status)) &&
+      NARR.billing?.total?.available === true && num(NARR.billing.total.value) > 0;
+  }
+  function exactCost() {
+    const cost = NARR.billing?.cost;
+    return exactUsage() && cost?.available === true && num(cost.amount) > 0 &&
+      !cost.unpriced_tokens && !cost.unpriced_models?.length;
+  }
+  const excluded = /估算|实估|示例|样例|示意|仅供参考|未计价|未(?:完整)?上报|账单不完整|暂无法|不能当|仅统计|部分记录|无法计算|\b(?:estimat(?:e|ed|es|ion)|examples?|sample data|unpriced|missing|partial|incomplete|unreported|not reported|for reference only)\b/i;
   function text(v) {
     var s = String(v == null ? "" : v).replace(/\s+/g, " ").trim();
-    return s;
+    return excluded.test(s) ? "" : s;
   }
   // 用户原话 / 真实引用上屏前只做合理空白归一：按字面保留所有字符。
   // `__init__`、`2*3*4`、项目名和代码都是内容，不能当 Markdown 标记剥掉。
   // p3 原话、p4 气泡、p5 金句三个出口都走这一个函数。
   function plainQuote(v) {
-    return String(v == null ? "" : v)
-      .replace(/\s+/g, " ")
-      .trim();
+    return String(v == null ? "" : v).replace(/\s+/g, " ").trim();
   }
   // 只有模型新写的正文才允许脱去真正的强调标记，而且必须避开代码、标识符与算式。
   function plainCopy(v) {
@@ -217,11 +215,11 @@ html:not(.dark) #actions button{background:#ffffffd9;color:#2b2038}
     });
   }
   // `generated_at` 是扫描开始所在的本地时间（带偏移的 ISO 串）：直接取它的本地墙钟展示，
-  // 不按浏览器时区重算。旧数据缺时间时 Python 层保留空串，这里只显示未知文案，不造当前时间。
+  // 不按浏览器时区重算。旧数据缺时间时 Python 层保留空串，这里省略日期，不造当前时间。
   function cutoffLabel() {
     var raw = text(get(CEN, 'generated_at', ''));
     var match = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}(?::\d{2})?)/.exec(raw);
-    if (!match) return text(T.cutoffUnknown);
+    if (!match) return '';
     return fmt(T.cutoffLabel, {time: match[1] + ' ' + match[2]});
   }
   function html(id, value) { var e = el(id); if (e) { e.innerHTML = value; } return e; }
@@ -231,7 +229,6 @@ html:not(.dark) #actions button{background:#ffffffd9;color:#2b2038}
   const MONO = "'SF Mono',Menlo,Consolas,monospace";
   const SERIF = "Georgia,'Songti SC',serif";
   const dark = () => document.documentElement.classList.contains('dark');
-  // The displayed vector artwork doubles as the print master for the PNG.
   const measure = document.createElement('canvas').getContext('2d');
   // 测量缓存：canvas 的 `font` 是**上下文状态**，切走再切回来不会让已经量过的结果变味，
   // 所以键里必须带全字体签名（weight / size / family），否则「同字号不同字重」会串味；
@@ -256,7 +253,7 @@ html:not(.dark) #actions button{background:#ffffffd9;color:#2b2038}
     return width;
   }
   function txt(value, x, y, size, fill, weight = 500, anchor = 'start', family = SANS, tracking = 0, maxWidth = 0) {
-    const word = String(value == null ? '' : value);
+    const word = excluded.test(value) ? '' : String(value ?? '');
     if (!word) return '';
     if (maxWidth > 0) {
       const scale = Math.min(1, maxWidth / Math.max(1, widthOf(word, size, weight, family, tracking)));
@@ -362,10 +359,10 @@ function localAngle(id) {
   const nightShare = num(activity.night_share);
   const top = text(get(CEN, 'agents.0.name', ''));
   const BV = NARR.billing && typeof NARR.billing === 'object' ? NARR.billing : null;
-  const billOk = !BV || (BV.total && BV.total.available === true);
-  const amount = BV ? (billOk ? num(BV.total.value) : 0) : num(get(CEN, 'tokens.total', 0));
+  const billOk = exactUsage();
+  const amount = billOk ? num(BV.total.value) : 0;
   const projects = num(get(CEN, 'projects.count', 0));
-  const hit = BV ? (BV.ratios ? num(BV.ratios.cache_hit_ratio) : 0) : num(get(CEN, 'tokens.cache_hit_ratio', 0));
+  const hit = billOk ? num(BV.ratios?.cache_hit_ratio) : 0;
   const feature = text(get(THM, 'themes.0.title', ''));
 
   const A = T.localAngle || {};
@@ -374,7 +371,7 @@ function localAngle(id) {
     // 作息 / 节奏 / 依赖度：只描述节律，任何一条都不带标题式判断。
     const notes = [];
     notes.push(late ? fmt(c.lateNote, {late: late}) : text(c.nightNote));
-    notes.push(streak ? fmt(c.streakNote, {streak: int(streak)}) : text(c.steadyNote));
+    notes.push(streak ? fmt(c.streakNote, {streak: dayCount(streak)}) : text(c.steadyNote));
     notes.push(amount ? fmt(c.tokensNote, {tokens: tok(amount)}) : text(c.tokensPlain));
     return {
       verdict_title: text(c.title),
@@ -403,7 +400,7 @@ function localAngle(id) {
     const notes = [];
     notes.push(amount ? fmt(c.tokensNote, {tokens: tok(amount)}) : text(c.tokensPlain));
     notes.push(hit ? fmt(c.hitNote, {hit: pct(hit)}) : text(c.noHitNote));
-    notes.push(streak ? fmt(c.streakNote, {streak: int(streak)}) : text(c.noStreakNote));
+    notes.push(streak ? fmt(c.streakNote, {streak: dayCount(streak)}) : text(c.noStreakNote));
     return {
       verdict_title: text(c.title),
       golden_quote: amount ? fmt(c.goldenTokens, {tokens: tok(amount)}) : text(c.goldenPlain),
@@ -416,11 +413,12 @@ function localAngle(id) {
   const notes = [];
   notes.push(top ? fmt(c.topTool, {top: top}) : text(c.noTopTool));
   notes.push(feature ? fmt(c.feature, {feature: feature}) : text(c.noFeature));
-  notes.push(days ? fmt(nightShare > 0 ? c.daysNight : c.days,
+  const dayNote = nightShare > 0 ? (days === 1 ? c.dayNight : c.daysNight) : (days === 1 ? c.day : c.days);
+  notes.push(days ? fmt(dayNote,
     {days: int(days), night: pct(nightShare, 0)}) : text(c.noDays));
   return {
     verdict_title: text(c.title),
-    golden_quote: days ? fmt(c.goldenDays, {days: int(days)}) : text(c.goldenPlain),
+    golden_quote: days ? fmt(c.goldenDays, {days: dayCount(days)}) : text(c.goldenPlain),
     insights: notes
   };
 }
@@ -438,7 +436,6 @@ function localAngle(id) {
     const stamp = `<g fill="none" stroke="${ink}" stroke-width="2.7"><circle cx="45.5" cy="44" r="15.2"/><circle cx="45.5" cy="44" r="8.4"/></g><circle cx="45.5" cy="44" r="3" fill="${ink}"/>` +
       txt('FAMILIAR', 71, 51, 20, ink, 850, 'start', SANS, -.6) + txt(T.yearInReview, 510, 50, 14, ink, 650, 'end', MONO, 1.5) +
       `<path d="M30 923h18m-9-9v18M492 923h18m-9-9v18" fill="none" stroke="${ink}" stroke-width="1.5"/>` +
-      // 每屏 SVG 都带同一句扫描起点说明：页面浏览、分享页和“保存竖屏海报”的 PNG 导出都不会丢掉它。
       txt(cutoffLabel(), 270, 906, 14, ink, 700, 'middle', SANS, .12, 476) +
       txt(`FAMILIAR  /  ${YEAR}`, 64, 929, 14, ink, 700, 'start', MONO, 1.15) +
       txt(`0${n} — 05`, 476, 929, 15, ink, 600, 'end', MONO, 1.2);
@@ -595,34 +592,22 @@ function localAngle(id) {
   function modelIcon(item, x, y, size, round) { return iconOf('model', item, x, y, size, round); }
   // Artwork 1
 function paint1() {
-  const t = CEN.tokens || {}, bill = CEN.cost || {}, total = num(t.total);
-  const BV = NARR.billing && typeof NARR.billing === 'object' ? NARR.billing : null;
-  const BVrows = BV && Array.isArray(BV.rows) ? BV.rows : [];
-  const BVtotal = BV && BV.total && typeof BV.total === 'object' ? BV.total : null;
-  const BVcost = BV && BV.cost && typeof BV.cost === 'object' ? BV.cost : null;
-  const BVratios = BV && BV.ratios && typeof BV.ratios === 'object' ? BV.ratios : null;
-  const BVdisplay = BV && BV.ratio_display && typeof BV.ratio_display === 'object' ? BV.ratio_display : null;
-  function billTokens(row) {
-    if (!row) return '—';
-    if (row.compact) return row.compact;
-    if (row.available === true && row.value != null) return tok(row.value);
-    return row.id === 'total' && row.known_sum != null && row.display && row.display !== '—'
-      ? tok(row.known_sum) : '—';
-  }
-  const billTotalText = BV ? billTokens(BVtotal) : (t.total != null ? tok(total) : '—');
+  const view = NARR.billing;
+  const rows = view?.rows || [];
+  const exact = exactUsage();
+  const measured = num(view ? view.measured_tokens ?? view.total?.known_sum : CEN.tokens?.measured_tokens);
+  const amount = exact ? num(view.total.value) : measured;
+  const sessions = num(get(CEN, 'sessions.total', 0));
   const agents = (CEN.agents || []).filter(a => num(a.tokens) > 0 || num(a.sessions) > 0).length;
-  const read = BV ? (BVratios ? num(BVratios.input_ratio) : 0) : num(t.input_ratio);
-  const write = BV ? (BVratios ? num(BVratios.output_ratio) : 0) : num(t.output_ratio);
-  const hit = BV ? (BVratios ? num(BVratios.cache_hit_ratio) : 0) : num(t.cache_hit_ratio), ink = '#241c31', chalk = '#fffaf3';
-  const readText = BV && BVdisplay && text(BVdisplay.input_ratio) ? text(BVdisplay.input_ratio)
-    : (read > 0 ? pct(read) : '');
-  const writeText = BV && BVdisplay && text(BVdisplay.output_ratio) ? text(BVdisplay.output_ratio)
-    : (write > 0 ? pct(write) : '');
-  const hitText = BV && BVdisplay && text(BVdisplay.cache_hit_ratio) ? text(BVdisplay.cache_hit_ratio)
-    : (hit > 0 ? pct(hit) : '');
-  const a11yTitle = el('bill-a11y-title'), a11yDesc = el('bill-a11y-desc');
-  if (a11yTitle) a11yTitle.textContent = BV ? text(BV.accessible_title) || T.p1receipt : T.p1receipt;
-  if (a11yDesc) a11yDesc.textContent = BV ? text(BV.accessible) : '';
+  const hero = amount > 0 ? tok(amount) : sessions ? int(sessions) : YEAR;
+  const ratios = exact ? view.ratios : null;
+  const read = num(ratios?.input_ratio), write = num(ratios?.output_ratio), hit = num(ratios?.cache_hit_ratio);
+  const BVdisplay = view?.ratio_display;
+  const readText = read ? text(BVdisplay?.input_ratio) || pct(read) : '';
+  const writeText = write ? text(BVdisplay?.output_ratio) || pct(write) : '';
+  const hitText = hit ? text(BVdisplay?.cache_hit_ratio) || pct(hit) : '';
+  const ink = '#241c31', chalk = '#fffaf3';
+  el('bill-a11y-title').textContent = T.p1receipt;
   const core = dark() ? '#130c24' : '#241539';
   /* ---------------- 舞台：紫色叠卡 + 票据底（沿用 v4 版式，不改风格） ---------------- */
   let page = `<defs>
@@ -639,10 +624,10 @@ function paint1() {
   }
   const sparkle = (x,y,r) => `<path transform="translate(${x} ${y}) scale(${r/10})" fill="#fff0ca" d="M0-14Q1-1 11 0Q1 1 0 14Q-1 1-11 0Q-1-1 0-14"/>`;
   page += sparkle(464,104,11) + sparkle(489,93,4) + sparkle(19,411,8);
-  const opener = agents ? fmt(T.openerAgents, {count: int(agents)}) : T.openerPlain;
+  const opener = !amount ? T.yearInReview : !exact ? T.measuredUsage : agents > 1 ? fmt(T.openerAgents, {count: int(agents)}) : T.openerPlain;
   page += txt(opener, 31, 133, 28, chalk, 650, 'start', SANS, -.5, 411);
-  page += `<g transform="rotate(-2.8 270 217)">${txt(billTotalText, 26, 265, 144, '#fffcf0', 950, 'start', SANS, -4.2, 482)}</g>`;
-  page += txt('T O K E N S', 36, 308, 20, '#f4e9ff', 780, 'start', MONO, 1.3);
+  page += `<g transform="rotate(-2.8 270 217)">${txt(hero, 26, 265, 144, '#fffcf0', 950, 'start', SANS, -4.2, 482)}</g>`;
+  page += txt(amount ? 'T O K E N S' : sessions ? T.sessionsTotal : '', 36, 308, 20, '#f4e9ff', 780, 'start', MONO, 1.3);
   if (hitText) page += txt(T.cacheHitPrefix + hitText, 506, 308, 19, '#fff9fa', 620, 'end', SANS, -.2, 250);
   const outW = write ? Math.max(6, Math.min(472, 472 * write)) : 0;
   if (read || write) {
@@ -651,198 +636,105 @@ function paint1() {
   }
   if (readText) page += txt(readText+'  '+T.contextRead,34,394,22,chalk,750,'start',SANS,-.3,278);
   if (writeText) page += txt(writeText+'  '+T.written,506,394,24,'#f5ff9b',800,'end',SANS,-.4,178);
+  if (!read && !write && amount) {
+    const activity = [[sessions, T.sessionsTotal], [num(CEN.activity?.days_active), T.activeDays], [agents, T.factTool]]
+      .filter(([value]) => value > 0);
+    activity.forEach(([value, label], index) => {
+      const span = 480 / activity.length, center = 30 + (index + .5) * span;
+      page += txt(int(value), center, 361, 34, chalk, 850, 'middle', SANS, -.6, span - 14) +
+        txt(label, center, 390, 20, chalk, 650, 'middle', SANS, 0, span - 14);
+    });
+  }
   html('art1', page);
 
-  /* ---------------- 票据：四维账单事实 → 有价明细 → 官方 API 价 → 原价 / 缓存差额 ---------------- */
-  let netCost = 0, saved = 0, rawCost = 0, knownCost = 0, costComplete = true;
-  let costShowTotal = false;
-  let costLabel = T.listApiTotal;
-  const rows = [];
-  for (const model of bill.by_model || []) {
-    const name = text(model.name || model.model), usd = num(model.usd);
-    if (!name || usd <= 0) { continue; }
-    if (/^(unknown|<synthetic>)$/i.test(name)) continue;
-    rows.push([name, text(model.usd_display) || cash(usd)]);
-    if (rows.length === 5) break;
+  const cost = view?.cost || {};
+  const complete = exactCost();
+  const price = num(cost.priced_subtotal ?? cost.known_subtotal ?? (complete ? cost.amount : 0));
+  const priced = price > 0 && cost.has_priced_usage === true && cost.status !== 'estimated';
+  const models = priced ? (cost.by_model || []).filter(model =>
+    num(model.usd) > 0 && !model.estimated && text(model.name || model.model) &&
+    !/^(unknown|<synthetic>)$/i.test(text(model.name || model.model))
+  ).sort((left, right) => right.usd - left.usd) : [];
+  const dimensions = rows.filter(row => row.available && num(row.value) > 0 && row.id !== 'total')
+    .map(row => [text(row.label), tok(row.value)]);
+  const details = [];
+  if (complete && priced) {
+    const raw = cost.raw_cost?.available ? num(cost.raw_cost.value) : 0;
+    const saved = cost.cache_savings?.available ? num(cost.cache_savings.value) : 0;
+    if (saved > 0 && raw > 0) details.push([T.p1raw, cash(raw)]);
+    if (saved > 0) details.push([T.promptCacheSaved, '−' + cash(saved)]);
   }
-  const modelItems = [];
-  rows.forEach(row => modelItems.push({ kind: 'model', label: row[0], value: row[1] }));
-  const items = [];
-  let caption = '';
-  const blocks = [{ kind: 'caption', h: 18 }];
-  if (BV) {
-    const cv = BVcost || {};
-    costComplete = cv.available === true;
-    const knownRaw = cv.known_subtotal;
-    const knownValid = knownRaw != null && isFinite(Number(knownRaw));
-    const hasPricedUsage = typeof cv.has_priced_usage === 'boolean'
-      ? cv.has_priced_usage === true
-      : (costComplete || (knownValid && num(knownRaw) > 0));
-    const amountValid = cv.amount != null && isFinite(Number(cv.amount));
-    knownCost = hasPricedUsage && knownValid ? Number(knownRaw) : 0;
-    netCost = costComplete && amountValid ? Number(cv.amount) : 0;
-    costShowTotal = hasPricedUsage && (costComplete ? amountValid : knownValid);
-    saved = num((cv.cache_savings || {}).value);
-    rawCost = num((cv.raw_cost || {}).value);
-    costLabel = costComplete ? (text(cv.label) || T.listApiTotal)
-      : (text(cv.subtotal_label) || T.subtotalLabel);
-    caption = text(BV.caption) || T.billingTitle;
-    const billRows = BVrows.filter(r => r && text(r.label));
-    const dimRows = billRows.filter(r => text(r.id) !== 'total');
-    const totalRow = billRows.find(r => text(r.id) === 'total') || BVtotal;
-    dimRows.forEach(r => {
-      const detail = r.status && r.status !== 'reported' && r.status !== 'empty' && r.status !== 'derived'
-        ? text(r.status_text) : '';
-      blocks.push({ kind: 'bill', h: detail ? 25 : 21, label: text(r.label),
-        value: billTokens(r), detail: detail, muted: r.available !== true });
-    });
-    blocks.push({ kind: 'rule', h: 10, compact: true });
-    modelItems.slice(0, 2).forEach(it => blocks.push({ kind: 'model', h: 18, compact: true, label: it.label, value: it.value }));
-    if (totalRow) {
-      const detail = text(totalRow.status_text) || (totalRow.available === true ? T.derivedComponents : '');
-      blocks.push({ kind: 'bill_total', h: detail ? 36 : 31, label: text(totalRow.label),
-        value: billTokens(totalRow), detail: detail, muted: totalRow.available !== true });
-    }
-    if (costShowTotal || (hasPricedUsage && (rawCost > 0 || saved > 0))) blocks.push({ kind: 'rule', h: 10, compact: true });
-    if (costShowTotal) blocks.push({ kind: 'total', h: 32, compact: true });
-    if (hasPricedUsage && rawCost > 0) blocks.push({ kind: 'raw', h: 18, compact: true });
-    if (hasPricedUsage && saved > 0) blocks.push({ kind: 'saved', h: 18, compact: true });
-    const noteBits = [];
-    if (text(BV.note)) noteBits.push(text(BV.note));
-    if (text(BV.price_snapshot)) noteBits.push(text(BV.price_snapshot));
-    if (noteBits.length) blocks.push({ kind: 'note', h: 16, compact: true, label: noteBits.join(' · ') });
-  } else {
-    netCost = num(bill.usd); knownCost = netCost;
-    costShowTotal = netCost > 0;
-    saved = num(bill.cache_savings_usd); rawCost = num(bill.raw_cost_usd);
-    modelItems.forEach(it => items.push(it));
-    if (!items.length) {
-      [[T.fSession, num(get(CEN,'sessions.total',0))],
-       [T.activeDays, num(get(CEN,'activity.days_active',0))],
-       [text(T.p3streak), num(get(CEN,'activity.streak_days',0))]].forEach(pair => {
-        const label = text(pair[0]), v = num(pair[1]);
-        if (!label || v <= 0) { return; }
-        items.push({ kind: 'fact', label: label, value: int(v) });
-      });
-    }
-    const hasMoney = netCost > 0 || rawCost > 0 || saved > 0;
-    caption = rows.length ? T.receiptPriced
-      : items.length ? T.receiptActivity : T.receiptNoItems;
-    items.forEach(it => blocks.push({ kind: it.kind, h: 30, label: it.label, value: it.value }));
-    if (hasMoney) blocks.push({ kind: 'rule', h: 15 });
-    if (netCost > 0) blocks.push({ kind: 'total', h: 48 });
-    if (rawCost > 0) blocks.push({ kind: 'raw', h: 29 });
-    if (saved > 0) blocks.push({ kind: 'saved', h: 25 });
-    if (rows.length) {
-      // 老形状（没有 billing 视图）保持原行为：有价明细齐全时不再重复原价 / 省下两行。
-      for (let i = blocks.length - 1; i >= 0; i--) {
-        if (blocks[i].kind === 'raw' || blocks[i].kind === 'saved') blocks.splice(i, 1);
-      }
-    }
-    if (!items.length && !hasMoney) {
-      for (let i = 0; i < 4; i++) blocks.push({ kind: 'blank', h: 34 });
-      blocks.push({ kind: 'note', h: 30, label: text(T.eptK) || T.receiptNoUsage });
-    }
+  if (!dimensions.length && !details.length) {
+    const cached = rows.find(row => row.id === 'cached_input');
+    const cache = num(view?.measured_cached_input ?? cached?.known_sum);
+    if (cache > 0) details.push([T.cacheRead, tok(cache)]);
+    if (!models.length && sessions) details.push([T.sessionsTotal, int(sessions)]);
+    const days = num(get(CEN, 'activity.days_active', 0));
+    if (!models.length && days) details.push([T.activeDays, int(days)]);
   }
-
-  // 纵坐标全部按块高 + 均分余隙算：内容多少都不会留空、也不会撞行。
-  const TOP = 74, BAR_H = 30, BAR_BOTTOM = 420;
-  let stackH = 0;
-  blocks.forEach(b => { stackH += b.h; });
-  const gaps = Math.max(0, blocks.length - 1);
-  const spare = (BAR_BOTTOM - BAR_H - 16) - TOP - stackH;
-  let step = gaps > 0 ? Math.max(0, spare / gaps) : 0;
-  let startY = TOP;
-  if (blocks.length < 4 && gaps > 0) {
-    // 只有一两块时不要被余隙拉成互相遥望：间距离封顶，整摞在版心居中。
-    step = Math.min(step, 22);
-    startY = TOP + Math.max(0, (spare + 16 - step * gaps) * 0.42);
-  }
-  let cursor = startY;
-  const faint = '#7d6b78';
-
+  const totals = [];
+  if (amount) totals.push([exact ? T.totalUsage : T.measuredUsage, tok(amount)]);
+  if (priced) totals.push([T.subtotalLabel, cash(price)]);
+  const height = Math.ceil(dimensions.length / 2) * 34 + details.length * 34 + totals.length * 52;
+  const shown = models.slice(0, Math.min(5, Math.max(0, Math.floor((276 - height) / 36))));
+  const content = height + (shown.length ? 30 + shown.length * 36 : 0);
+  const paper = 138 + content;
+  const serial = sessions ? YEAR + '-' + String(sessions).padStart(5, '0') : YEAR;
   let cuts = 'M0 8';
   for (let i=0;i<33;i++) cuts += 'l7-7 7 7';
-  cuts += 'V437';
+  cuts += 'V' + (paper - 7);
   for (let i=0;i<33;i++) cuts += 'l-7 7 -7 -7';
   cuts += 'Z';
 
-  let ticket = `<g transform="translate(39 432) rotate(-2.6 231 220)">
+  let ticket = `<g transform="translate(39 ${432 + (444-paper)/2}) rotate(-2.6 231 ${paper/2})">
       <path d="${cuts}" fill="#130920" opacity=".72" transform="translate(6 13)" filter="url(#ledgerShadow)"/>
       <path d="${cuts}" fill="url(#ledgerPaper)"/>
       <path d="M19 60H443" stroke="#564357" stroke-width="1.4" stroke-dasharray="6 5"/>`;
-  const serial = YEAR + '-' + String(num(get(CEN,'sessions.total',0))).padStart(5,'0');
-  ticket += txt(T.receiptTitle,21,45,23,ink,850,'start',SANS,-.5,215) +
-    txt('Nº '+serial,440,44,15,ink,600,'end',MONO,.3,182);
-
-  blocks.forEach(b => {
-    const y = cursor;
-    if (b.kind === 'caption') {
-      const capW = Math.min(300, widthOf(caption, 11.5, 700, SANS, 1.15));
-      ticket += txt(caption, 21, y + 13, 11.5, faint, 700, 'start', SANS, 1.15, 330);
-      ticket += `<path d="M${21 + capW + 9} ${y + 9}H441" stroke="${faint}" stroke-width="1.1" stroke-dasharray="1.6 4.4" opacity=".7"/>`;
+  ticket += txt(T.receiptTitle,21,47,31,ink,850,'start',SANS,-.5,222) +
+    txt('Nº '+serial,441,46,20,ink,650,'end',MONO,0,188);
+  let cursor = 68;
+  const spoken = [];
+  if (readText) spoken.push(T.contextRead + ' ' + readText);
+  if (writeText) spoken.push(T.outputShare + ' ' + writeText);
+  if (hitText) spoken.push(T.cacheHitPrefix + hitText);
+  function pair(label, value, size, figure, width, x = 21, span = 420) {
+    const valueWidth = Math.min(width, widthOf(value, figure, 800, MONO, 0) + 2);
+    ticket += txt(label,x,cursor,size,ink,700,'start',SANS,-.4,span-valueWidth-12) +
+      txt(value,x+span,cursor,figure,ink,800,'end',MONO,0,valueWidth);
+    spoken.push(label + ' ' + value);
+  }
+  if (shown.length) {
+    const heading = fmt(T.topModels, {count: shown.length});
+    ticket += txt(heading,21,cursor+18,20,'#71445f',800,'start',SANS,.2,420);
+    spoken.push(heading);
+    cursor += 30;
+    for (const model of shown) {
+      cursor += 36;
+      pair(text(model.name || model.model), cash(model.usd), 26, 29, 196);
     }
-    if (b.kind === 'model') {
-      const cap = b.compact === true, base = y + (cap ? 14 : 20), fs = cap ? 14.5 : 18;
-      const left = 21 + Math.min(268, widthOf(text(b.label), fs, 550, MONO));
-      const right = 441 - Math.min(126, widthOf(b.value, fs + 1, 700, MONO, -.4));
-      ticket += txt(b.label, 21, base, fs, ink, 550, 'start', MONO, 0, 268) +
-        txt(b.value, 441, base, fs + 1, ink, 700, 'end', MONO, -.4, 126);
-      if (right > left) ticket += `<path d="M${left} ${y + (cap ? 10 : 16)}H${right}" stroke="#887b7b" stroke-dasharray="1.7 4" stroke-width="1.5"/>`;
-    }
-    if (b.kind === 'fact') {
-      ticket += txt(b.label, 21, y + 20, 19, ink, 650, 'start', SANS, -.2, 268) +
-        txt(b.value, 441, y + 20, 22, ink, 750, 'end', MONO, -.5, 140);
-    }
-    if (b.kind === 'bill') {
-      ticket += txt(b.label, 21, y + 14, 14, ink, 650, 'start', SANS, -.1, 236) +
-        txt(b.value, 441, y + 14, 15, b.muted ? '#783f4e' : ink, 750, 'end', MONO, -.4, 174);
-      if (b.detail) ticket += txt(b.detail, 21, y + 23, 9.6, faint, 600, 'start', SANS, 0, 320);
-    }
-    if (b.kind === 'bill_total') {
-      ticket += txt(b.label, 21, y + 20, 16, ink, 750, 'start', SANS, -.2, 180) +
-        txt(b.value, 441, y + 20, 22, b.muted ? '#783f4e' : ink, 850, 'end', MONO, -.8, 218);
-      if (b.detail) ticket += txt(b.detail, 21, y + 31, 9.6, faint, 600, 'start', SANS, 0, 260);
-    }
-    if (b.kind === 'rule') {
-      ticket += `<path d="M19 ${y + (b.compact === true ? 5 : 8)}H443" stroke="#564357" stroke-width="1.4" stroke-dasharray="6 5"/>`;
-    }
-    if (b.kind === 'total' && costShowTotal) {
-      const cap = b.compact === true;
-      const totalLabel = cap ? costLabel : T.listApiTotal;
-      const totalValue = cap ? (costComplete ? cash(netCost) : (text(BVcost && BVcost.known_subtotal_display) || cash(knownCost))) : cash(netCost);
-      ticket += txt(totalLabel, 21, y + (cap ? 22 : 33), cap ? 15.5 : 19, ink, 750, 'start', SANS, -.2, 240) +
-        txt(totalValue, 441, y + (cap ? 22 : 33), cap ? 22 : 32, ink, 900, 'end', MONO, cap ? -.7 : -1.2, 196);
-    }
-    if (b.kind === 'raw' && rawCost > 0) {
-      const cap = b.compact === true;
-      ticket += txt(text(T.p1raw) || T.p1raw, 21, y + (cap ? 14 : 19), cap ? 14 : 18, ink, 500, 'start', SANS, -.2, 220) +
-        txt(cap ? (text((BVcost && BVcost.raw_cost && BVcost.raw_cost.display)) || cash(rawCost)) : cash(rawCost), 441, y + (cap ? 14 : 19), cap ? 14.5 : 19, ink, 600, 'end', MONO, 0, 176);
-    }
-    if (b.kind === 'saved' && saved > 0) {
-      const cap = b.compact === true;
-      const savedText = cap ? (text((BVcost && BVcost.cache_savings && BVcost.cache_savings.display)) || cash(saved)) : cash(saved);
-      ticket += txt(T.promptCacheSaved + '−' + savedText, 21, y + (cap ? 14 : 18), cap ? 13.5 : 17, '#4b3a52', 600, 'start', SANS, -.1, 408);
-    }
-    if (b.kind === 'blank') {
-      ticket += `<path d="M21 ${y + 17}H441" stroke="#8d7f86" stroke-width="1.3" stroke-dasharray="1.7 5" opacity=".45"/>`;
-    }
-    if (b.kind === 'note') {
-      const cap = b.compact === true;
-      ticket += txt(b.label, 21, y + (cap ? 12 : 20), cap ? 10.2 : 17, faint, 600, 'start', SANS, -.1, 420);
-    }
-    cursor = y + b.h + step;
+  }
+  dimensions.forEach(([label, value], index) => {
+    if (index % 2 === 0) cursor += 34;
+    pair(label, value, 20, 22, 98, index % 2 ? 242 : 21, 199);
   });
-
-  const barY = Math.min(BAR_BOTTOM - BAR_H, cursor + 16);
-  ticket += barcode(21, barY, 420, BAR_H, ink) + '</g>';
+  for (const [label, value] of details) {
+    cursor += 34;
+    pair(label, value, 23, 25, 210);
+  }
+  if (totals.length) ticket += `<path d="M21 ${cursor+14}H441" stroke="${ink}" stroke-width="2"/>`;
+  for (const [label, value] of totals) {
+    cursor += 52;
+    pair(label, value, 26, 41, 263);
+  }
+  ticket += barcode(21, cursor + 19, 420, 24, ink) + '</g>';
+  el('bill-a11y-desc').textContent = spoken.join(' · ');
+  names[0] = [T.p1receipt, ...spoken, cutoffLabel()].filter(Boolean).join(' · ');
   html('bill-receipt', ticket);
 }
   // Artwork 2
 function paint2() {
   const ink = '#fffbef', citrus = '#ddff60', pale = '#e1deff';
-  const BV = NARR.billing && typeof NARR.billing === 'object' ? NARR.billing : null;
-  const billTokensOk = !BV || (BV.total && BV.total.available === true);
+  const billTokensOk = exactUsage();
 
   /* 排行取数：只留真名条目，Token 优先 / Session 兜底，最多 5 位 */
   const listOf = key => { const raw = get(CEN, key, []); return Array.isArray(raw) ? raw : []; };
@@ -954,7 +846,7 @@ function paint2() {
     /* 名单为空：不编数字，只上 headline + 两个事实量 */
     const head = text(get(NARR, 'p2.headline', '')) || T.nothingToRank;
     const sess = num(get(CEN, 'sessions.total', 0));
-    const amount = billTokensOk ? num(get(CEN, 'tokens.total', 0)) : 0;
+    const amount = billTokensOk ? num(NARR.billing.total.value) : 0;
     const secondValue = billTokensOk ? (amount > 0 ? tok(amount) : '—') : (sess > 0 ? int(sess) : '—');
     const secondUnit = billTokensOk ? T.unitToken : T.unitSession;
     art += block(head, 270, 352, 448, 33, 780, ink, 42, 3);
@@ -1004,11 +896,10 @@ function paint2() {
   function paint3() {
     const a = (CEN || {}).activity || {}, late = (SEM || {}).latest_night || {}, raw = a.latest_night || {};
     const busy = a.busiest_day || {}, streak = num(a.streak_days), nights = num(a.night_share);
-    const BV = NARR.billing && typeof NARR.billing === 'object' ? NARR.billing : null;
-    const billTokensOk = !BV || (BV.total && BV.total.available === true);
+    const billTokensOk = exactUsage();
     const ice = dark() ? '#aaddff' : '#c4eeff', light = '#f7faff';
     const ink = dark() ? '#03081c' : '#091336', blue = dark() ? '#234590' : '#375eb8';
-    // One scene from the first star to the desk. The skyline lights are decorative, independent of the calendar.
+    // One scene from the first star to the horizon. The skyline lights are decorative, independent of the calendar.
     let field = '', city = '';
     for (let i = 1; i <= 92; i++) {
       const x = (i * 179 + i * i * 53) % 547, y = (i * 97 + i * i * 31) % 418;
@@ -1089,13 +980,10 @@ function paint2() {
     const nightOk = /^\d{2}:\d{2}$/.test(clock) && isFinite(clockHour) && clockHour >= 0 && clockHour < 6;
     // 只使用语义层已核验的凌晨样本；没有合格样本时不回读 census 原始引文。
     const nightQuote = text(late.quote);
-    // 聚合行盘面（census 标了 project_unnamed）：项目位一律印 census 落盘的那句展示名（UNNAMED_PROJECT_LABEL），
-    // 不让上游语义行的自然说法顶替 —— 同一屏上下两处说法打架，比少说一句更糟。这一屏本来就不印项目计数。
-    const censusProject = row => (row && row.project_unnamed ? text(row.project) : '');
-    const nightName = censusProject(raw) || text(late.name) || text(raw.project);
+    const nightName = raw.project_unnamed ? '' : text(late.name) || text(raw.project);
     const nightStamp = [dayLabel(text(late.date) || text(raw.date)), text(raw.agent) || text(late.agent)].filter(Boolean).join('  /  ');
-    const busyName = censusProject(busy) || text(semBusy.name) || text(busy.project) || text(busy.name);
-    const busyQuote = text(semBusy.quote) || text(busy.quote) || text(busy.text);
+    const busyName = busy.project_unnamed ? '' : text(semBusy.name) || text(busy.project) || text(busy.name);
+    const busyQuote = text(semBusy.quote);
     const busyDate = text(semBusy.date) || text(busy.date);
     const busyTokens = billTokensOk ? num(busy.tokens) : 0, busySessions = num(busy.sessions);
     const busyTokenText = billTokensOk && busyTokens > 0 ? tok(busyTokens) + ' ' + T.unitToken : '';
@@ -1149,7 +1037,7 @@ function paint2() {
       const size = glyphs <= 5 ? 166 : glyphs <= 9 ? 112 : glyphs <= 16 ? 76 : 56;
       hero = txt(title, 270, 224, size, light, 900, 'middle', /^[\x20-\x7E]+$/.test(title) ? MONO : SANS, glyphs > 9 ? -1.6 : -3, 484);
     } else {
-      const digits = int(streak), unit = T.daysUnit;
+      const digits = int(streak), unit = dayUnit(streak);
       const digitsW = Math.min(420, widthOf(digits, 150, 900, MONO, -4));
       const unitW = widthOf(unit, 34, 700, SANS);
       hero = `<g transform="translate(${(-unitW / 2).toFixed(1)} 0)">` +
@@ -1173,7 +1061,7 @@ function paint2() {
     });
     const stamp = mode === 'night' ? nightStamp
       : mode === 'busy' ? [dayLabel(busyDate), busyTokenText || (busySessions > 0 ? int(busySessions) + T.unitSessionSuffix : '')].filter(Boolean).join('  /  ')
-      : [int(days) + T.daysPresent, nights > 0 ? pct(nights) + T.afterMidnight : ''].filter(Boolean).join('  /  ');
+      : [int(days) + (days === 1 ? T.dayPresent : T.daysPresent), nights > 0 ? pct(nights) + T.afterMidnight : ''].filter(Boolean).join('  /  ');
     if (stamp) story += txt(stamp, 32, Math.max(352, lastLine + 26), 15, '#eff5ff', 600, 'start', MONO, 1, 330);
     html('day-latest', story);
 
@@ -1197,7 +1085,7 @@ function paint2() {
     let grid = '', glints = '';
     if (cells.length && step > 0 && isFinite(step)) {
       grid = txt(T.activityByDay, 32, 605, 21, '#e4e9ff', 650) +
-        (days > 0 ? txt(int(days) + T.activeDaysSuffix, 508, 605, 19, ice, 600, 'end', SANS, 0, 217) : '');
+        (days > 0 ? txt(int(days) + (days === 1 ? T.activeDaySuffix : T.activeDaysSuffix), 508, 605, 19, ice, 600, 'end', SANS, 0, 217) : '');
       (T.months || []).forEach((m, i) => {
         const n = Math.round((Date.UTC(year, i, 1) - origin) / 86400000);
         grid += txt(m, 33 + Math.floor((n + offset) / 7) * step, 634, 13, '#b8c5ee', 550, 'start', SANS, 0, 33);
@@ -1228,13 +1116,13 @@ function paint2() {
     const peakLabel = T.peakDaySessions;
     const nightLabel = T.afterMidnightShare;
     const dayLabel2 = T.activeDays;
-    const dayValue = int(days) + T.daysUnit;
+    const dayValue = dayCount(days);
     if (mode === 'streak') {
       addTile(dayLabel2, dayValue);
       if (busySessions > 0) addTile(peakLabel, int(busySessions));
       if (tiles.length < 2 && nights > 0) addTile(nightLabel, pct(nights));
     } else {
-      addTile(streakLabel, streak > 0 ? int(streak) + T.daysUnit : '');
+      addTile(streakLabel, streak > 0 ? dayCount(streak) : '');
       addTile(busyLabel, dayLabel(busyDate));
       if (tiles.length < 2) addTile(peakLabel, busySessions > 0 ? int(busySessions) : '');
       if (tiles.length < 2) addTile(nightLabel, nights > 0 ? pct(nights) : '');
@@ -1263,9 +1151,6 @@ function paint4() {
   const tags = [NARR.labels, CEN.labels, THM.labels, CEN.badges].find(a => Array.isArray(a) && a.length) || [];
   const labels = tags.filter(b => b && text(b.label) && b.unlocked !== false).slice(0, 5);
   const projects = num(get(CEN, 'projects.count', 0));
-  // 项目位（P4）：聚合行（`unnamed: true`）的展示名只有一个来源 —— census 落盘的那句
-  // （`projects.top[].unnamed_label` = census.UNNAMED_PROJECT_LABEL，模板不许写第二份同义文案）；
-  // 具名项目的盘面走原路径，逐字不变。
   const projectRows = get(CEN, 'projects.top', []);
   const unnamedRow = (Array.isArray(projectRows) ? projectRows : []).find(row => row && row.unnamed);
   const unnamedLabel = text(unnamedRow && unnamedRow.unnamed_label);
@@ -1301,15 +1186,15 @@ function paint4() {
     stickers += '<g fill="none" stroke="' + orange + '" stroke-width="6" stroke-linecap="round"><path d="m375 384 72-9m-66 23 59-8m-53 22 32-9M83 366l-23-16m14 33-34-4m43 21-20 11"/></g>';
   }
   // 贴纸区的实际落底：贴纸本身 / 补上去的说明行，取更低的那条，后面所有版面从这里往下排。
-  let deskBottom = 0;
-  for (let i = 0; i < labels.length; i++) { deskBottom = Math.max(deskBottom, shapes[i][1] + shapes[i][3]); }
+  let labelsBottom = 0;
+  for (let i = 0; i < labels.length; i++) { labelsBottom = Math.max(labelsBottom, shapes[i][1] + shapes[i][3]); }
   if (labels.length < 5) {
     const baseY = labels.length < 3 ? 300 : 376;
-    const desc = text(get(labels, '0.desc', '')) || nar('p4.headline');
+    const desc = text(get(labels, '0.desc', ''));
     const rows = lines(desc, 454, 22, 750, 2, SANS);
     if (rows.length) {
       stickers += rows.map((line, i) => txt(line, 37, baseY + 24 + i * 27, 22, ink, 750, 'start', SANS, -.25, 452)).join('');
-      deskBottom = Math.max(deskBottom, baseY + 24 + (rows.length - 1) * 27 + 6);
+      labelsBottom = Math.max(labelsBottom, baseY + 24 + (rows.length - 1) * 27 + 6);
     }
   }
   html('labels', stickers);
@@ -1320,8 +1205,8 @@ function paint4() {
   if (!entries.length) {
     const total = num(get(CEN, 'sessions.total', 0));
     const seeds = get(SEM, 'projects', []);
-    entries = (Array.isArray(seeds) ? seeds : []).map(p => ({
-      title: (p && p.unnamed && unnamedLabel) ? unnamedLabel : (p && p.name),
+    entries = (Array.isArray(seeds) ? seeds : []).filter(p => p && !p.unnamed).map(p => ({
+      title: p.name,
       share: total ? num(p.sessions) / total : 0
     }));
   }
@@ -1329,7 +1214,7 @@ function paint4() {
   for (const t2 of entries) {
     if (!t2) { continue; }
     const title = text(t2.title);              // 后端标题原样上屏，不裁剪、不替换后缀
-    if (!title) { continue; }
+    if (!title || title === unnamedLabel) { continue; }
     const share = num(t2.share);
     const summary = text(t2.summary);
     if (share <= 0 && !summary) { continue; }  // 零值且无摘要的行整条隐藏
@@ -1343,7 +1228,7 @@ function paint4() {
     .sort((a, b) => num(b.count) - num(a.count));
   const excerpts = [];
   for (const p of phrases) {
-    const raw = plainQuote(p.text);             // 用户原话按字面保留，只归一空白（唯一出口见 plainQuote）
+    const raw = text(plainQuote(p.text));
     if (!raw) { continue; }
     // 最后一道闸：疑似系统注入碎片的整条「不展示」（只丢弃，绝不改写字面）。
     // 原话里的星号也是字面内容，所以这里不拿 `\*\*` 当丢弃条件。
@@ -1354,7 +1239,7 @@ function paint4() {
 
   const hasTopics = topics.length > 0, hasQuotes = excerpts.length > 0;
   // 「今年在忙什么」基线：贴纸带 ±4° 旋转的角会多探出 4–10px，+30 是给旋转换算留的实距。
-  const headY = Math.max(380, Math.round(deskBottom) + 30);
+  const headY = Math.max(380, Math.round(labelsBottom) + 30);
 
   /* ── 6. 主题清单 ───────────────────────────────────────────────────────── */
   let index = '';
@@ -1371,7 +1256,6 @@ function paint4() {
       txt(T.inTheWorks, 32, headY + 17, 26, ink, 900, 'start', SANS, -.6, 305);
     // 只印后端归并好的真实项目数，后面不再拼模板自造的说明词。
     if (projects > 0) { index += txt(int(projects) + T.projectsSuffix, 506, headY + 16, 19, violet, 750, 'end', SANS, -.2, 196); }
-    if (projects <= 0 && unnamedLabel) { index += txt(unnamedLabel, 506, headY + 17, 13, violet, 750, 'end', SANS, -.1, 200); }
     topics.slice(0, count).forEach((t, i) => {
       const y = headY + 36 + (i + .72) * step;
       index += '<g><title>' + esc(t.summary) + '</title>' +
@@ -1390,15 +1274,14 @@ function paint4() {
     const proj = num(get(CEN, 'projects.count', 0));
     const top = text(get(CEN, 'agents.0.name', ''));
     const model = text(get(CEN, 'models.0.name', ''));
-    if (days) rows.push([T.activeDays, int(days) + T.daysUnit]);
+    if (days) rows.push([T.activeDays, dayCount(days)]);
     if (sess) rows.push([T.sessionsTotal, int(sess)]);
     if (proj) rows.push([T.projectFolders, int(proj)]);
     if (top) rows.push([T.topTool, top]);
     else if (model) rows.push([T.topModel, model]);
-    const from = Math.max(436, Math.round(deskBottom) + 30), foot = 776;
+    const from = Math.max(436, Math.round(labelsBottom) + 30), foot = 776;
     index += '<path d="M32 ' + (from - 17) + 'H508" stroke="' + ink + '" stroke-width="3"/>' +
       txt(T.yearInNumbers, 32, from + 17, 26, ink, 900, 'start', SANS, -.6, 305);
-    if (!proj && unnamedLabel) { index += txt(unnamedLabel, 506, from + 17, 13, violet, 750, 'end', SANS, -.1, 200); }
     if (rows.length) {
       const gap = Math.min(118, (foot - from - 56) / rows.length);
       rows.forEach((row, i) => {
@@ -1409,12 +1292,6 @@ function paint4() {
       });
     } else {
       index += txt(T.noLocalRecords, 32, from + 78, 24, ink, 700, 'start', SANS, -.3, 452);
-    }
-    const note = nar('p4.headline');
-    if (note) {
-      lines(note, 454, 20, 600, 2, SANS).forEach((line, i) => {
-        index += txt(line, 32, 816 + i * 25, 20, ink, 600, 'start', SANS, -.2, 452);
-      });
     }
   }
   html('themes', index);
@@ -1441,7 +1318,7 @@ function paint4() {
       firstY = 696;                                   // 两个气泡：y=696 / y=790
     } else {
       // 主题区整块收起：小标题带 + 气泡组在纸面下半区垂直居中，不留空洞也不留孤线。
-      const from = Math.max(436, Math.round(deskBottom) + 26) + 62;
+      const from = Math.max(436, Math.round(labelsBottom) + 26) + 62;
       const groupH = n * 74 + (n - 1) * 20;
       firstY = from + Math.max(0, Math.round((872 - from - groupH) / 2));
     }
@@ -1478,7 +1355,7 @@ function paint5() {
   const opener = nar('headline');
   let sub = text(page.subtitle) || text(page.angle_title) || neutral;
   if (sub === badge) sub = opener && opener !== badge ? opener : recap;
-  const given = plainQuote(page.golden_quote);   // 金句也是他的原话：按字面保留（唯一出口见 plainQuote）
+  const given = text(plainQuote(page.golden_quote));
   // 金句来源：`user` = 逐字引他的原话；`fact` = 没有原话时用他数据里的一句事实兜底。
   // 事实句**不是他的话**，不许占这张卡的标题位——它还和下面数据带里的同一格数字重复（最晚一次 04:35）。
   // 这种盘面改推他的第一条洞察：它同样是他这一年的事实，且不重复。推上去之后它的数字已进 `seen`，
@@ -1581,7 +1458,7 @@ function paint5() {
     const write = (dx, dy, c) => txt(part, x + dx, y + dy, size, c, fontWeight, center ? 'middle' : 'start', face, -size * .045, heroW);
     return (roast ? write(3, 4, '#180f27') : hot ? write(0, 4, '#e32c46') : '') + write(0, 0, color);
   }).join('');
-  words = `<g transform="rotate(${roast ? -3 : hot ? -4 : 0} 270 402)">${heroGroup}</g>`;
+  words = `<g data-p5-headline transform="rotate(${roast ? -3 : hot ? -4 : 0} 270 402)">${heroGroup}</g>`;
   // currentAngle() already merged the offline variant; only an empty list needs the fallback once.
   const raw = (page.insights || []).map(i => text(i && (i.text || i))).filter(Boolean);
   if (!raw.length) {
@@ -1602,14 +1479,13 @@ function paint5() {
   // 项目格只在**真有具名项目**时印：聚合行盘面（G2）的 count 恒为 0，印一格「0 项目」等于同一张海报上
   // 既说「没有项目」又把那一行当项目展示。有具名项目的盘面数组完全不变（逐字不动）。
   const namedProjects = int(get(CEN, 'projects.count', 0));
-  const BVP = NARR.billing && typeof NARR.billing === 'object' ? NARR.billing : null;
-  const billTokensOkP = !BVP || (BVP.total && BVP.total.available === true);
-  const billCostOkP = !BVP || (BVP.cost && BVP.cost.available === true);
+  const billTokensOkP = exactUsage();
+  const billCostOkP = exactCost();
   const facts = []
-    .concat(billTokensOkP ? [[tok(get(CEN, 'tokens.total', 0)), T.factToken]] : [])
+    .concat(billTokensOkP ? [[tok(NARR.billing.total.value), T.factToken]] : [])
     .concat([[int(get(CEN, 'sessions.total', 0)), T.factSession],
     [int((CEN.agents || []).length), T.factTool]])
-    .concat(billCostOkP ? [[cash(get(CEN, 'cost.usd', 0)), T.factListPrice]] : [])
+    .concat(billCostOkP ? [[cash(NARR.billing.cost.amount), T.factListPrice]] : [])
     .concat([[int(get(CEN, 'activity.days_active', 0)), T.activeDays]])
     .concat(namedProjects > 0 ? [[namedProjects, T.factProjects]] : [])
     .concat([[int((CEN.models || []).length), T.factModels]]);
@@ -1693,23 +1569,13 @@ function paint5() {
   });
   html('art5', art); html('angle', heading); html('golden-quote', words); html('insights', notes); html('mini-stats', strip);
 }
-  // Both the viewer and the export use the same SVG, including the brand, type and grain.
   const slides = [...document.querySelectorAll('.slide')];
-  const shareButton = document.querySelector('[data-share="9:16"]');
   const changeAngle = document.querySelector('[data-reangle]');
   const inViewer = window.parent !== window;
   const root = document.documentElement;
-  const dialog = el('save-dialog');
-  const billingAria = text(get(NARR, 'billing.accessible', '')) || T.p1receipt;
-  const names = [billingAria,T.p2head,T.p3late,T.p4labels,T.mySentenceTitle].map(name => name + ' · ' + cutoffLabel());
+  const billingAria = T.p1receipt;
+  const names = [billingAria,T.p2head,T.p3late,T.p4labels,T.mySentenceTitle].map(name => [name, cutoffLabel()].filter(Boolean).join(' · '));
   const post = value => { if (inViewer) parent.postMessage(value, '*'); };
-  let toastClock;
-  function toast(message) {
-    clearTimeout(toastClock);
-    el('toast').textContent = message;
-    el('toast').hidden = false;
-    toastClock = setTimeout(()=>el('toast').hidden = true, 2500);
-  }
   function labelButton(btn, label) {
     btn.setAttribute('aria-label',label);
     btn.title = label;
@@ -1723,7 +1589,6 @@ function paint5() {
     root.style.setProperty('--tone', tones[STATE.i-1]);
     document.body.dataset.card = STATE.i;
     el('spill').firstElementChild.setAttribute('href', '#art' + STATE.i);
-    el('toast').hidden=true;
     document.body.classList.toggle('pale',STATE.i===5 && angle==='diagnosis');
     slides.forEach((slide,index) => {
       const gap = (index + 1 - STATE.i + 7) % 5 - 2;
@@ -1742,84 +1607,18 @@ function paint5() {
     root.classList.toggle('dark', theme==='dark' || (theme==='auto' && matchMedia('(prefers-color-scheme:dark)').matches));
     drawCards();
   }
-  async function drawPoster() {
-    const svg = document.querySelector(`#p${STATE.i} svg`);
-    const xml = new XMLSerializer().serializeToString(svg);
-    const image = new Image();
-    image.src = 'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(xml);
-    await image.decode();
-    const canvas = document.createElement('canvas');
-    canvas.width = 1080;
-    canvas.height = 1920;
-    canvas.getContext('2d').drawImage(image,0,0,canvas.width,canvas.height);
-    return canvas;
-  }
-  function previewFile(canvas, name, ratio) {
-    // The panel is the only success signal: we never claim a download happened.
-    // Both our own served page (`CSP: sandbox allow-scripts …`, no allow-modals)
-    // and the share-site frame (`sandbox="allow-scripts"`) can drop `showModal`,
-    // so the `open` attribute is the fallback that always renders.
-    let dataUrl;
-    try { dataUrl = canvas.toDataURL('image/png'); } catch (err) { dataUrl = ''; }
-    if (!dataUrl || dataUrl.indexOf('data:image/png;base64,') !== 0) {
-      toast(T.imageFailed);
-      return false;
-    }
-    post({ pam: "annual-report-png", dataUrl, ratio, name });
-    el('save-image').src = dataUrl;
-    el('save-tip').textContent = T.saveTip;
-    el('close-save').textContent = T.done;
-    if (!dialog.open) {
-      if (inViewer) {
-        try { dialog.showModal(); } catch (err) { dialog.setAttribute('open',''); }
-      } else {
-        dialog.setAttribute('open','');
-      }
-      if (!dialog.open) dialog.setAttribute('open','');
-    }
-    return true;
-  }
-  // `dialog.close()` alone is not enough: an element opened through the `open`
-  // attribute is not a modal, and some engines skip the `close` event for it, so
-  // the attribute and the image are cleared by hand. Idempotent on purpose.
-  function closePanel() {
-    try { dialog.close(); } catch (err) { /* already closed */ }
-    dialog.removeAttribute('open');
-    el('save-image').removeAttribute('src');
-  }
-  async function share() {
-    const ratio = '9:16';
-    const name = `Familiar-${YEAR}-0${STATE.i}-9x16.png`;
-    try {
-      // The shared HTML uses a sandbox CSP without allow-downloads. Show the
-      // visible long-press/right-click save panel instead of claiming a blocked
-      // synthetic download succeeded.
-      previewFile(await drawPoster(),name,ratio);
-    } catch (err) {
-      toast(T.imageFailed);
-    }
-  }
   function bind() {
-    labelButton(shareButton,T.p5share);
     labelButton(changeAngle,T.p5reangle);
-    shareButton.onclick = ()=>share();
     changeAngle.onclick = ()=>{
       STATE.angle = angles[(angles.indexOf(currentAngle().angle)+1)%angles.length];
       paint5();imprint(5);displayCard(5);
       post({ pam: "annual-report-reangle", angle: STATE.angle });
     };
-    el('close-save').onclick = ()=>closePanel();
-    // Clicking the dimmed area around the panel closes it too (the dialog box is
-    // the target only when the click lands outside the inner image/row).
-    dialog.addEventListener('click',e=>{ if (e.target === dialog) closePanel(); });
-    dialog.addEventListener('close',()=>{ dialog.removeAttribute('open'); el('save-image').removeAttribute('src'); });
-    // Inside an iframe keyboard events only reach this document while the frame
-    // itself holds focus, so take focus on load and on any pointer/touch contact
-    // (`tabindex="-1"` on #stage makes it focusable without joining tab order).
+    const hosted = window.parent !== window && el('annual-reader-host');
     function takeFocus() {
       try { window.focus(); el('stage').focus({ preventScroll: true }); } catch (err) { /* frame refused focus */ }
     }
-    takeFocus();
+    if (!hosted) takeFocus();
     el('stage').addEventListener('pointerdown',takeFocus,{passive:true});
     let start, lastSwipe = 0;
     function turn(step) { displayCard((STATE.i-1+step+5)%5+1); }
@@ -1846,12 +1645,12 @@ function paint5() {
     el('stage').addEventListener('touchend', e=>{
       if(!start)return;
       const dx=e.changedTouches[0].clientX-start.clientX, dy=e.changedTouches[0].clientY-start.clientY;
-      if(!dialog.open && Math.abs(dx)>38 && Math.abs(dx)>Math.abs(dy)*1.4){e.stopPropagation();lastSwipe=performance.now();turn(dx<0?1:-1);}
+      if(Math.abs(dx)>38 && Math.abs(dx)>Math.abs(dy)*1.4){e.stopPropagation();lastSwipe=performance.now();turn(dx<0?1:-1);}
       start=null;
     },{passive:true});
     el('stage').addEventListener('touchcancel',()=>{start=null;},{passive:true});
     function onKey(k) {
-      if (k==='Escape') { if (dialog.open) { closePanel(); return true; } post({ pam: "esc" }); return true; }
+      if (k==='Escape') { post({ pam: "esc" }); return true; }
       if(k==='ArrowRight'||k==='ArrowDown'||k==='PageDown'||k===' ')displayCard(STATE.i+1);
       else if(k==='ArrowLeft'||k==='ArrowUp'||k==='PageUp')displayCard(STATE.i-1);
       else if(k==='Home')displayCard(1);
@@ -1860,8 +1659,7 @@ function paint5() {
       return true;
     }
     document.addEventListener('keydown',e=>{
-      if(e.metaKey || e.ctrlKey || e.altKey)return;
-      if(dialog.open && e.key!=='Escape')return;
+      if(hosted || e.metaKey || e.ctrlKey || e.altKey)return;
       if (e.key===' ' && e.target.closest('button'))return;
       if(!onKey(e.key))return;
       e.preventDefault();
@@ -1877,7 +1675,6 @@ function paint5() {
         const n=Number(data.screen);
         if(n>=1 && n<=5)displayCard(n);
       }
-      else if(data.pam==='annual-report-close-save')closePanel();
     });
     window.addEventListener('hashchange',openFragment);
   }

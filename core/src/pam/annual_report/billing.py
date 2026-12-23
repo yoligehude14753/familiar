@@ -62,7 +62,7 @@ VIEW_LABELS: dict[str, dict[str, str]] = {
         "output": "输出",
         "total": "总计",
         "known_total": "已知小计",
-        "cost_label": "折合官方 API 价",
+        "cost_label": "按参考价折算",
         "cost_subtotal": "已计价小计",
         "savings": "Prompt 缓存替你省下",
         "raw": "无缓存原价约",
@@ -75,12 +75,12 @@ VIEW_LABELS: dict[str, dict[str, str]] = {
         "aria_prefix_no_year": "年度账单：",
         "aria_empty": "暂无已上报的用量。",
         "aria_ratios": "输入侧占比 {input}；命中缓存 {hit}；输出占比 {output}。",
-        "aria_cost": "折合官方 API 价 {usd}；无缓存原价约 {raw}；缓存省下 {saved}。",
+        "aria_cost": "已计价小计 {usd}；无缓存原价 {raw}；缓存省下 {saved}。",
         "aria_cost_subtotal": "已计价小计 {usd}。",
         "aria_cost_unavailable": "费用未能完整计价。",
         "note_partial": "部分分项未上报；只显示已知小计，精确总计与比例暂不计算。",
         "note_missing": "来源没有上报用量，不能当作 0。",
-        "note_estimated": "含按正文估算的用量，不能当作源上报的精确账单。",
+        "note_estimated": "正文估算不计入实测用量或已计价小计。",
         "note_unverified": "旧缓存没有来源字段证据，无法判定未报分项是否为 0。",
         "note_unpriced": "有未计价模型：已保留其 Token，不给默认价格，金额仅为有价小计。",
         "note_cost_partial": "用量账单未完整上报，金额不当作完整账单。",
@@ -92,7 +92,7 @@ VIEW_LABELS: dict[str, dict[str, str]] = {
         "output": "Output",
         "total": "Total",
         "known_total": "Known subtotal",
-        "cost_label": "At official API list price",
+        "cost_label": "Reference rates",
         "cost_subtotal": "Priced subtotal",
         "savings": "Prompt cache saved you",
         "raw": "Without cache",
@@ -105,12 +105,12 @@ VIEW_LABELS: dict[str, dict[str, str]] = {
         "aria_prefix_no_year": "Annual bill: ",
         "aria_empty": "No reported usage yet.",
         "aria_ratios": "Input side {input}; cache hit {hit}; output {output}.",
-        "aria_cost": "At official API list price {usd}; without cache {raw}; cache savings {saved}.",
+        "aria_cost": "Priced subtotal {usd}; without cache {raw}; cache savings {saved}.",
         "aria_cost_subtotal": "Priced subtotal {usd}.",
         "aria_cost_unavailable": "Cost is incomplete.",
         "note_partial": "Some components were not reported; only the known subtotal is shown and exact totals/ratios are withheld.",
         "note_missing": "The source did not report usage; it is not treated as zero.",
-        "note_estimated": "Includes usage estimated from text, not exact source-reported usage.",
+        "note_estimated": "Text estimates are excluded from measured usage and priced subtotals.",
         "note_unverified": "Unverified cache has no field evidence; missing components cannot be treated as zero.",
         "note_unpriced": "Some models are unpriced: their tokens are kept, no default price is applied, and the amount covers priced usage only.",
         "note_cost_partial": "Usage is incomplete, so the amount is not a complete bill.",
@@ -340,7 +340,6 @@ def build_tokens(sessions: Sequence[Session]) -> dict[str, Any]:
             missing_sessions += 1
 
     total_records = len(records)
-    raw_sum = {dim: 0 for dim in BILL_DIMS}
     known_sum = {dim: 0 for dim in BILL_DIMS}
     counts = {
         dim: {"reported": 0, "derived": 0, "missing": 0, "estimated": 0, "unverified": 0}
@@ -349,7 +348,6 @@ def build_tokens(sessions: Sequence[Session]) -> dict[str, Any]:
     for usage, evidence in records:
         for dim in BILL_DIMS:
             value = max(0, int(getattr(usage, dim, 0) or 0))
-            raw_sum[dim] += value
             if evidence is None:
                 counts[dim]["missing"] += 1
                 continue
@@ -413,7 +411,8 @@ def build_tokens(sessions: Sequence[Session]) -> dict[str, Any]:
 
     total_available = all(dimensions[dim]["available"] for dim in BILL_DIMS)
     total_value = sum(int(dimensions[dim]["value"] or 0) for dim in BILL_DIMS) if total_available else None
-    total_known = sum(int(dimensions[dim]["known_sum"]) for dim in BILL_DIMS)
+    unsplit = sum(usage.unsplit_input() for usage, evidence in records if evidence and not evidence.estimated)
+    total_known = sum(int(dimensions[dim]["known_sum"]) for dim in BILL_DIMS) + unsplit
     if total_records == 0:
         total_status = "empty"
     elif total_available:
@@ -457,7 +456,8 @@ def build_tokens(sessions: Sequence[Session]) -> dict[str, Any]:
     else:
         status, reported = "partial", False
 
-    total_tokens = sum(raw_sum.values())
+    raw_sum = known_sum
+    total_tokens = total_known
     input_side = raw_sum["input"] + raw_sum["cached_input"] + raw_sum["cache_write"]
     ratios: dict[str, float | None]
     if total_available:
@@ -479,6 +479,11 @@ def build_tokens(sessions: Sequence[Session]) -> dict[str, Any]:
         "cache_write": int(raw_sum["cache_write"]),
         "output": int(raw_sum["output"]),
         "total": int(total_tokens),
+        "measured_tokens": total_known,
+        "unsplit_input": unsplit,
+        "measured_cached_input": known_sum["cached_input"],
+        "cached_input_share": round(known_sum["cached_input"] / total_known, 6) if total_known else None,
+        "estimated_tokens": sum(session.usage.total for session in sessions if session.estimated),
         **ratios,
         "available": bool(total_available),
         "reported": bool(reported),
@@ -504,11 +509,14 @@ def build_cost(sessions: Sequence[Session], book: PriceBook, *, tokens: dict[str
     savings_exact = Decimal(0)
     long_context_sessions = 0
     unpriced_tokens = 0
+    proxy_tokens = 0
     unpriced_models: set[str] = set()
     model_rows: dict[str, dict[str, Any]] = {}
     tiers: Counter[str] = Counter()
 
     for session, priced in zip(sessions, session_prices):
+        if session.estimated:
+            continue
         session_usd = _exact_part(priced, "usd_exact", "usd")
         usd_exact += session_usd
         session_savings = _exact_part(priced, "cache_savings_usd_exact", "cache_savings_usd")
@@ -518,23 +526,26 @@ def build_cost(sessions: Sequence[Session], book: PriceBook, *, tokens: dict[str
         tier = str(session.service_tier or "").strip().lower()
         if tier:
             tiers[tier] += 1
-        unknown_in_session = set(priced.unknown_models or ())
         seen_models: set[str] = set()
         if priced.by_slice:
             for piece in priced.by_slice:
-                if piece.model in unknown_in_session:
-                    unpriced_tokens += int(piece.tokens)
+                if piece.unpriced_tokens:
+                    unpriced_tokens += piece.unpriced_tokens
                     unpriced_models.add(piece.model)
+                    if book.is_proxied(piece.model):
+                        proxy_tokens += piece.unpriced_tokens
+                    if piece.unpriced_tokens == piece.tokens:
+                        continue
                 row = model_rows.setdefault(
                     piece.model, {"usd": Decimal(0), "savings": Decimal(0), "sessions": 0, "tokens": 0})
                 row["usd"] += _exact_part(piece, "usd_exact", "usd")
                 row["savings"] += _exact_part(piece, "cache_savings_usd_exact", "cache_savings_usd")
-                row["tokens"] += int(piece.tokens)
+                row["tokens"] += int(piece.tokens) - piece.unpriced_tokens
                 if piece.model not in seen_models:
                     seen_models.add(piece.model)
                     row["sessions"] += 1
         else:
-            session_usage = session.usage or Usage()
+            session_usage = session.measured_usage()
             # 没有实际计量（缺 usage / 仅零证据）的场次不能凭已知价模型名造出一行 $0.00。
             if session_usage.total or session_usage.reasoning:
                 canonical = normalize_model(session.model or "") or "unknown"
@@ -558,6 +569,9 @@ def build_cost(sessions: Sequence[Session], book: PriceBook, *, tokens: dict[str
         if book.is_priced(canonical)
         and (row["tokens"] > 0 or row["usd"] > 0 or row["savings"] > 0)
     ]
+    priced_tokens = sum(int(row["tokens"]) for _, row in priced_rows)
+    bases = {book.price_basis(name) for name, _ in priced_rows}
+    basis = next(iter(bases)) if len(bases) == 1 else "mixed" if bases else "unpriced"
     by_model: list[dict[str, Any]] = []
     for canonical, row in priced_rows[:5]:
         rounded_row_usd = round_money(row["usd"])
@@ -571,6 +585,7 @@ def build_cost(sessions: Sequence[Session], book: PriceBook, *, tokens: dict[str
             "brand_id": model_brand_id(canonical),
             "share": round(_safe_ratio(row["usd"], usd_exact), 4) if usd_exact else 0.0,
             "proxied": book.proxied_from(canonical),
+            "price_basis": book.price_basis(canonical),
         })
 
     token_status = str(token_facts.get("status") or "missing")
@@ -615,6 +630,11 @@ def build_cost(sessions: Sequence[Session], book: PriceBook, *, tokens: dict[str
         "priced": bool(cost_priced),
         "status": cost_status,
         "price_source": book.snapshot(),
+        "price_basis": basis,
+        "proxy_tokens": proxy_tokens,
+        "priced_tokens": priced_tokens,
+        "priced_share": round(priced_tokens / (priced_tokens + unpriced_tokens), 6) if priced_tokens + unpriced_tokens else None,
+        "priced_subtotal": usd_rounded if priced_tokens else None,
         "unpriced_tokens": int(unpriced_tokens),
         "unpriced_models": sorted(unpriced_models),
         "rounding": "half_up_2dp",
@@ -734,13 +754,13 @@ def _structured_tokens_view(tokens: dict[str, Any]) -> tuple[
                         else "partial")
     total_cell = {
         "value": total_cell_raw.get("value") if isinstance(total_cell_raw.get("value"), int) else None,
-        "known_sum": int(sum(int(dim.get("known_sum") or 0) for dim in dims)),
+        "known_sum": sum(int(dim.get("known_sum") or 0) for dim in dims) + int(tokens.get("unsplit_input") or 0),
         "reported": False,
         "available": total_available,
         "derived": bool(total_available and total_cell_raw.get("derived", total_available)),
         "status": total_status,
         "records": int(total_cell_raw.get("records") or 0),
-        "has_known": any(bool(dim.get("has_known")) for dim in dims),
+        "has_known": bool(tokens.get("unsplit_input")) or any(bool(dim.get("has_known")) for dim in dims),
     }
     ratios: dict[str, float] | None = None
     if total_available:
@@ -920,7 +940,7 @@ def present(tokens: Any, cost: Any, lang: str = "zh", year: int | None = None) -
         notes.append(labels["note_unpriced"])
     if cost_status == "unverified" and labels["note_unverified"] not in notes:
         notes.append(labels["note_unverified"])
-    if cost_status == "estimated" and labels["note_estimated"] not in notes:
+    if (cost_status == "estimated" or token_map.get("estimated_sessions")) and labels["note_estimated"] not in notes:
         notes.append(labels["note_estimated"])
     note_text = " ".join(dict.fromkeys(n for n in notes if n))
     cost_note = ""
@@ -978,6 +998,7 @@ def present(tokens: Any, cost: Any, lang: str = "zh", year: int | None = None) -
     accessible_title = labels["title"]
 
     cost_view = {
+        **{key: cost_map[key] for key in ("price_basis", "proxy_tokens", "priced_tokens", "priced_share", "priced_subtotal") if key in cost_map},
         "available": bool(cost_available),
         "priced": bool(cost_priced),
         "status": cost_status,
@@ -1005,6 +1026,9 @@ def present(tokens: Any, cost: Any, lang: str = "zh", year: int | None = None) -
 
     return {
         "schema": VIEW_SCHEMA,
+        **{key: token_map[key] for key in ("measured_tokens", "measured_cached_input", "cached_input_share",
+                                         "estimated_tokens", "estimated_sessions", "missing_sessions", "sessions")
+           if key in token_map},
         "status": status,
         "available": bool(token_available),
         "reported": (bool(token_available and token_map.get("reported", token_available))

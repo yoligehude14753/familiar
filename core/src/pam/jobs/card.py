@@ -94,23 +94,24 @@ def book(app: "App", tid: str, *, save: bool = True) -> None:
     还在 queued 的：排着 / 等算力 / 静音 / 工单排着，名额一概不占；走到头了：问它自己的表怎么结束的（出卡 / 不出声 = succeeded、等太久 = expired、连续失败 = failed、并掉 = merged）收工。
     闸门里还有票的（判断 / 工单正在办或排着）状态以票为准，这里不碰——票放掉时闸门自己收工或交回这里。"""
     try:
-        from . import native
+        with R.defer_saves():
+            from . import native
 
-        jm = app.job_manager
-        reg = jm.registry
-        key = key_of_trigger(tid)
-        j = reg.get(KIND, key)
-        if j is not None and j.live and j.gate_kind:
-            return
-        t = app.db.one("SELECT trigger_id, kind, title, created_at, reason, status, work_id FROM proactive_triggers WHERE trigger_id=?", (tid,))
-        if t is None or t["status"] != "queued":
-            if j is not None and j.live:
-                out, why = outcome(app, tid)
-                native.end(app, KIND, key, out, why)
-            return
-        state, stage, code, since = _state_of(app, t, j, jm.clock(), paused_now(app))
-        native.put(app, KIND, key, state=state, label=(t["title"] or "")[:60], tier=_tier_of(app, t), owner="familiar", enq_at=float(t["created_at"]), stage=stage,
-                   reason_code=code, wait_since=since, save=save)
+            jm = app.job_manager
+            reg = jm.registry
+            key = key_of_trigger(tid)
+            j = reg.get(KIND, key)
+            if j is not None and j.live and j.gate_kind:
+                return
+            t = app.db.one("SELECT trigger_id, kind, title, created_at, reason, status, work_id FROM proactive_triggers WHERE trigger_id=?", (tid,))
+            if t is None or t["status"] != "queued":
+                if j is not None and j.live:
+                    out, why = outcome(app, tid)
+                    native.end(app, KIND, key, out, why)
+                return
+            state, stage, code, since = _state_of(app, t, j, jm.clock(), paused_now(app))
+            native.put(app, KIND, key, state=state, label=(t["title"] or "")[:60], tier=_tier_of(app, t), owner="familiar", enq_at=float(t["created_at"]), stage=stage,
+                       reason_code=code, wait_since=since, save=save)
     except Exception:  # 登记表出错不挡触发
         log.warning("登记表：登记触发 %s 出错（不挡这一条）", tid, exc_info=True)
 
@@ -126,12 +127,13 @@ def _tier_of(app: "App", t: dict) -> int:
 def rebook_all(app: "App") -> None:
     """排着的触发整体再对一遍：只为「总开关关 / 静音中」这种不是某一条触发自己的事件、会让一批触发同时变成已暂停（或恢复）。每 15 秒的 tick 和读运行中心时叫。"""
     try:
-        ids = [r["trigger_id"] for r in app.db.all("SELECT trigger_id FROM proactive_triggers WHERE status='queued' ORDER BY created_at LIMIT ?", (MAX_ROWS,))]
-        for tid in ids:
-            book(app, tid, save=False)
-        reg = app.job_manager.peek()
-        if reg is not None:
-            reg.save()
+        with R.defer_saves():
+            ids = [r["trigger_id"] for r in app.db.all("SELECT trigger_id FROM proactive_triggers WHERE status='queued' ORDER BY created_at LIMIT ?", (MAX_ROWS,))]
+            for tid in ids:
+                book(app, tid, save=False)
+            reg = app.job_manager.peek()
+            if reg is not None:
+                reg.save()
     except Exception:
         log.warning("登记表：整体对一遍排着的触发出错", exc_info=True)
 

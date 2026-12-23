@@ -55,7 +55,7 @@ HOOKS = (
     "angle", "insights", "golden-quote", "mini-stats",
 )
 # 底部动作条：用户要求去掉「保存横屏海报 16:9」与「一键复制图片」，只留竖屏海报与换个视角。
-SHARES = ('data-share="9:16"', "data-reangle")
+ACTIONS = ("data-reangle",)
 # 用户要求去掉横版海报整条路径与右上角那条控制条（竖卡/横版海报 + 浅色/深色切换）：
 # 这些节点、函数与钩子一个都不许再出现在产物里。
 REMOVED_TOKENS = (
@@ -289,14 +289,14 @@ def test_five_screens_only(html: str) -> None:
 def test_every_hook_present(html: str) -> None:
     for hook in HOOKS:
         assert f'id="{hook}"' in html, f"缺钩子 #{hook}"
-    for mark in SHARES:
+    for mark in ACTIONS:
         assert mark in html, f"缺 {mark}"
 
 
 def test_no_landscape_poster_no_control_bar(html: str) -> None:
     """用户要求去掉横版海报与那条控制条：横版整条路径 + 右上角工具栏 + 16:9/复制按钮都不许再出现。
 
-    要保留的是竖版 5 屏本身、左右滑动/键盘翻页、`保存竖屏海报 9:16`、`换个视角`。
+    要保留的是竖版 5 屏本身、左右滑动/键盘翻页、`换个视角`。
     删代码要删干净：不许留 `hidden` / `display:none` 的死节点。
     """
     for token in REMOVED_TOKENS:
@@ -305,7 +305,7 @@ def test_no_landscape_poster_no_control_bar(html: str) -> None:
     # 死节点也不留：没有被 hidden 藏起来的横版容器
     assert not re.search(r'<div[^>]*\bid="landscape"', html)
     assert not re.search(r'<aside[^>]*\bid="tools"', html)
-    for keep in SHARES:
+    for keep in ACTIONS:
         assert keep in html, f"该留的被删了：{keep}"
 
 
@@ -367,9 +367,9 @@ def test_zero_value_entries_are_filtered_in_template() -> None:
     """0 / 0% 的条目在渲染时直接不输出：模板里对价、占比、渠道都有硬过滤。"""
     text = TEMPLATE.read_text(encoding="utf-8")
     # 小票只收真实有价的模型（0 元 / 空名直接跳过）
-    assert "if (!name || usd <= 0) { continue; }" in text
+    assert "num(model.usd) > 0" in text and "text(model.name || model.model)" in text
     # 三行注释与省钱卡都带 > 0 判断
-    for guard in ('if (rawCost > 0)', 'if (saved > 0)', 'if (netCost > 0)'):
+    for guard in ('saved > 0 && raw > 0', 'if (saved > 0)', 'price > 0'):
         assert guard in text, f"缺少零值隐藏判断：{guard}"
     # 占比为 0 的条形不画
     # 零值隐藏：主题占比为 0 时不画那条 bar（实现形态可以是三元表达式，只要存在 share>0 的判据即可）
@@ -385,7 +385,7 @@ def test_zero_priced_model_not_in_receipt_payload_guard(fix: dict) -> None:
     payload = payload_of(html_text)
     zero = [m for m in payload["census"]["cost"]["by_model"] if m["usd"] == 0]
     assert zero and zero[0]["name"] == "Legacy Lab Model"
-    assert "usd <= 0" in html_text
+    assert "num(model.usd) > 0" in html_text
 
 
 def test_raw_prompt_pool_never_enters_payload(fix: dict) -> None:
@@ -476,7 +476,7 @@ def test_english_vocab(fix: dict) -> None:
     assert 'setAttribute("lang", "en")' in html_text
     for word in ("Annual bill / token receipt", "Top agents", "Top models",
                  "Busiest day", "Latest night", "Core themes", "Most used prompts",
-                 "Personal labels", "Save 9:16 poster", "another angle"):
+                 "Personal labels", "another angle"):
         assert word in html_text, f"英文词表缺：{word}"
 
 
@@ -486,7 +486,7 @@ def test_chinese_vocab(fix: dict) -> None:
     # v5 正式词：P1 抬头就叫「年度账单」（旧词「Token 小票」已废，见 templates/wrapped.html 的 zh 词表）
     for word in ("年度账单", "Agent 排行", "模型排行", "年度最忙一天",
                  "年度最晚时刻", "年度核心主题", "年度高频 Prompt", "个人标签",
-                 "保存竖屏海报", "换个视角"):
+                 "换个视角"):
         assert word in html_text, f"中文词表缺：{word}"
     # 统计单位统一叫「对话」，中文正文里不再出现英文 Session
     assert "对话" in html_text
@@ -508,43 +508,19 @@ def test_lang_and_theme_normalization() -> None:
     assert render._theme("pink") == "auto"
 
 
-# ───────────────────────── 6b. 导出与五屏交互（PNG / iframe / 独立页） ─────────────────────────
-FLAT_RE = re.compile(r"[ \t]*\n[ \t]*")
-SUCCESS_WORDS = ("成功", "已保存", "已下载", "已生成", "下载完成", "saved", "downloaded", "success")
-
 
 def flat(html_text: str) -> str:
     """把换行缩进压成单空格，断言才能贴着模板真实代码字符串写，又不被排版改动搞碎。"""
     return re.sub(r"\s+", " ", html_text)
 
 
-def body_of(html_text: str, signature: str) -> str:
-    """按函数签名切出函数体（到配对大括号为止），断言「这个函数里没有 X」用。"""
-    at = html_text.index(signature)
-    depth, start = 0, html_text.index("{", at)
-    for i in range(start, len(html_text)):
-        if html_text[i] == "{":
-            depth += 1
-        elif html_text[i] == "}":
-            depth -= 1
-            if depth == 0:
-                return html_text[start:i + 1]
-    raise AssertionError(f"函数体没闭合：{signature}")
-
-
 def test_interaction_bridges(html: str) -> None:
-    """桥协议：Esc / 换个视角 / 保存面板 / 翻页，一个都不能少。
-
-    `pam: "annual-report-copy"`（一键复制图片）随用户要求去掉了，这里只留导出那条。
-    """
-    for bridge in ('pam: "esc"', 'pam: "annual-report-reangle"',
-                   'pam: "annual-report-png"'):
-        assert bridge in html, f"缺桥：{bridge}"
-    assert 'pam: "annual-report-copy"' not in html, "复制图片的桥没有删干净"
-    # CSP sandbox 不允许下载；嵌入页交给宿主保存，独立页展示长按/右键保存面板。
-    assert "previewFile(await drawPoster(),name,ratio);" in html
-    assert "长按或右键图片，即可保存原图" in html
-    assert "dialog.setAttribute('open','')" in html
+    for bridge in ('pam: "esc"', 'pam: "annual-report-reangle"'):
+        assert bridge in html
+    for removed in ("data-share", "save-dialog", "drawPoster", "previewFile", "annual-report-png",
+                    "annual-report-close-save", "annual-report-copy", "保存竖屏海报", "Save 9:16 poster"):
+        assert removed not in html
+    assert "dialog.setAttribute('open','')" not in html
     assert "theblob(" not in html
     assert "createObjectURL" not in html
     assert "link.click()" not in html
@@ -557,55 +533,10 @@ def test_interaction_bridges(html: str) -> None:
         assert key in html, f"缺按键：{key}"
 
 
-def test_no_synthetic_download_paired_with_success(html: str) -> None:
-    """「合成 <a download> 弹出成功提示」这条假成功路径必须彻底不存在。
-
-    真正被禁的不是某一个函数名，而是「合成下载 + 报成功」这个组合：所以既扫全量
-    download 记号，也在 share() 函数体里逐条确认提示语只有失败态。
-    """
+def test_no_synthetic_download(html: str) -> None:
     for token in ("theblob(", "createObjectURL", "link.click()", "a.download",
                   ".download =", 'download="', "msSaveBlob", "toBlob("):
         assert token not in html, f"还在合成下载：{token}"
-    share = body_of(html, "async function share()")
-    assert "previewFile(await drawPoster(),name,ratio);" in share, "share() 必须走可见保存面板"
-    calls = re.findall(r"toast\(([^)]+)\)", share)
-    assert calls == ["T.imageFailed"], f"share() 里的提示只许是本地化失败态字段：{calls}"
-    from pam.annual_report import localization
-    assert localization.template_copy("zh")["imageFailed"] == "图片生成失败，请重试"
-    # 全站 toast：只允许失败语义，不许出现「成功 / 已保存」这类字样。
-    for call in re.findall(r"toast\((?:tr\()?'([^']*)'", html):
-        lowered = call.lower()
-        assert any(word in lowered for word in ("失败", "重试", "could not", "failed")), \
-            f"这条提示不是失败语义：{call}"
-        assert not any(word in lowered for word in SUCCESS_WORDS), f"提示在报成功：{call}"
-
-
-def test_both_save_paths_exist(html: str) -> None:
-    """`inViewer` 真/假两条路都得在，且都落到「可见面板」而不是下载。"""
-    text = flat(html)
-    assert "const inViewer = window.parent !== window;" in text
-    assert ("if (inViewer) { try { dialog.showModal(); } catch (err) { "
-            "dialog.setAttribute('open',''); } }") in text, "iframe 内的模态调用没了兜底"
-    assert "if (!dialog.open) dialog.setAttribute('open','');" in text, "showModal 抛错后没有最终兜底"
-    # 失败路径只报失败
-    assert "图片生成失败，请重试" in html
-    assert "dataUrl.indexOf('data:image/png;base64,') !== 0" in text, "没有校验 dataURL 就直接开面板"
-
-
-def test_standalone_branch_uses_open_attribute(html: str) -> None:
-    """独立页分支只靠 `open` 属性（`showModal()` 在无 allow-modals 时会抛/静默失效）。"""
-    text = flat(html)
-    preview = body_of(html, "function previewFile(canvas, name, ratio)")
-    else_at = preview.index("} else {")
-    standalone = preview[else_at:]
-    assert "dialog.setAttribute('open','')" in standalone, "独立页分支没走 open 属性"
-    assert "showModal()" not in standalone, "独立页分支不该再调 showModal()"
-    # 关闭：close() 之后还要手工去属性，否则非模态面板关不掉
-    close_body = body_of(html, "function closePanel()")
-    assert "dialog.close()" in close_body
-    assert "dialog.removeAttribute('open');" in close_body
-    assert "el('close-save').onclick = ()=>closePanel();" in text
-    assert "if (e.target === dialog) closePanel();" in text, "点遮罩关不掉"
 
 
 def test_iframe_navigation_bridge(html: str) -> None:
@@ -620,13 +551,12 @@ def test_iframe_navigation_bridge(html: str) -> None:
     # iframe 里键盘要先拿到焦点
     assert '<main id="stage" tabindex="-1">' in html
     assert "window.focus(); el('stage').focus({ preventScroll: true });" in text
+    assert "if (!hosted) takeFocus();" in text
     assert "el('stage').addEventListener('pointerdown',takeFocus,{passive:true});" in text
-    # 宿主转发：键 / 跳屏 / 关面板
-    for bridge in ("'annual-report-key'", "'annual-report-screen'", "'annual-report-close-save'"):
+    for bridge in ("'annual-report-key'", "'annual-report-screen'"):
         assert bridge in html, f"缺宿主→框架的桥：{bridge}"
     assert "if(n>=1 && n<=5)displayCard(n);" in text
-    # 面板开着时不许偷偷翻页
-    assert "if(!dialog.open && Math.abs(dx)>38" in text
+    assert "if(Math.abs(dx)>38" in text
 
 
 # ───────────────────────── 7. 落盘与兼容 ─────────────────────────

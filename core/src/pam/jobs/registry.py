@@ -8,19 +8,95 @@
 # 任何方法都不在数据通路上：调用方（镜像、闸门）自己兜住异常，登记表出错不能挡任何一件事。
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import time
+from contextlib import asynccontextmanager, contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Callable
 
-from ..store.db import new_id
+from ..base.outcome import best_effort
+from ..store.db import new_id, write_off_loop
 
 if TYPE_CHECKING:
     from ..app import App
 
 log = logging.getLogger("pam.jobs")
 KV = "jobs.registry"
+_SAVE_WARNING = "登记表快照落盘失败会影响重启接续，当前准入仍以活账为准"
+_pending = ContextVar("registry_pending", default=None)
+
+
+def _pending_writes():
+    pending = _pending.get()
+    if pending is not None:
+        try:
+            if pending[0] is asyncio.current_task():
+                return pending[1]
+        except RuntimeError:
+            pass
+    return None
+
+
+async def _await_writes(writes):
+    """等一批登记表落盘任务结束；取消了也等线程落完盘再把取消传出去。"""
+    cancelled = None
+    seen = set()
+    for worker in writes:
+        if id(worker) in seen:
+            continue
+        seen.add(id(worker))
+        while not worker.done():
+            try:
+                await asyncio.shield(worker)
+            except asyncio.CancelledError as exc:
+                cancelled = exc
+        worker.result()
+    if cancelled is not None:
+        raise cancelled
+
+
+@asynccontextmanager
+async def offload_saves():
+    """活账仍由当前协程维护，只把序列化好的快照交给线程；退出前等落盘。"""
+    writes = []
+    token = _pending.set((asyncio.current_task(), writes))
+    try:
+        yield
+    finally:
+        _pending.reset(token)
+        await _await_writes(writes)
+
+
+@contextmanager
+def defer_saves():
+    """同步入口在事件循环里调用时复用同一套延迟落盘：当前任务已有 offload_saves / defer_saves 批次就并进去；
+    没有运行中的任务（纯同步调用）时照旧由 Registry.save() 同步写。批次里的任务由登记表记着，退出后继续跑、flush 等它们。"""
+    try:
+        owner = asyncio.current_task()
+    except RuntimeError:
+        owner = None
+    if owner is None or _pending_writes() is not None:
+        yield
+        return
+    writes = []
+    token = _pending.set((owner, writes))
+    try:
+        yield
+    finally:
+        _pending.reset(token)
+
+
+def after_save(callback):
+    writes = _pending_writes()
+    if writes:
+        writes[-1].add_done_callback(lambda _: callback())
+    else:
+        callback()
+
+
 SAVE_CAP = 500  # 持久化块最多存几条（kv 是整张取整张存，只适合几百条以内）
 
 # ---------- 状态机（§3.4） ----------
@@ -205,7 +281,12 @@ class Registry:
         self.jobs: dict[str, Job] = {}          # 活账：job_id -> Job（终态的不留，历史在各 owner 自己的表里）
         self.prev: dict[str, Job] = {}          # 上一次（及更早）启动留下的在办 job：对账用，不占任何名额
         self.listeners: list[Callable[[Job, str, str], Any]] = []  # (job, 旧状态, 新状态)
-        self._saved_json = ""
+        self._saved_json = (0, "")
+        self._save_generation = 0
+        self._written_generation = 0
+        self._save_failures = 0
+        self._pending_save: tuple[str, asyncio.Task] | None = None
+        self._save_tasks: set[asyncio.Task] = set()
         self.env_events: list[dict] = []        # 运行环境来的 lease.lost / lease.paused / env.needs_user（最近 50 条，只记，不替环境改状态）
         self._load()
 
@@ -413,19 +494,69 @@ class Registry:
         return out
 
     def save(self, force: bool = False) -> bool:
-        """落盘（内容没变就不写）。存不下不挡任何事：返回 False。"""
+        """同步保存失败返回 False。offload_saves / defer_saves 内返回 True 只表示已接收，退出或 flush 时等落盘，失败记入状态。"""
         if self.app is None:
             return False
-        try:
+        with best_effort(_SAVE_WARNING, log):
             body = json.dumps({"v": 2, "boot_id": self.boot_id, "jobs": self.persisted()}, ensure_ascii=False, sort_keys=True)
-            if not force and body == self._saved_json:
+            if not force and self._saved_json == (self._save_generation, body):
+                return True
+            writes = _pending_writes()
+            if writes is not None and not self.db.in_write():
+                pending = self._pending_save
+                if not force and pending is not None and pending[0] == body and not pending[1].done():
+                    if pending[1] not in writes:  # 同一份快照已有落盘任务：不重复排，等它就好
+                        writes.append(pending[1])
+                    return True
+                self._save_generation += 1
+                writes.append(self._start_save(self._save_generation, body))
+                return True
+            self._save_generation += 1
+            return self._persist(self._save_generation, body)
+        self._save_failures += 1
+        return False
+
+    def _start_save(self, generation: int, body: str) -> asyncio.Task:
+        task = asyncio.create_task(self._save_async(generation, body))
+        self._pending_save = (body, task)
+        self._save_tasks.add(task)
+        task.add_done_callback(self._save_done)
+        return task
+
+    def _save_done(self, task: asyncio.Task) -> None:
+        self._save_tasks.discard(task)
+        if task.cancelled():
+            return
+        task.exception()  # 失败已在 _save_async 里记日志 / 计入 save_failures
+
+    async def _save_async(self, generation: int, body: str) -> bool:
+        with best_effort(_SAVE_WARNING, log):
+            return await write_off_loop(self._persist, generation, body)
+        self._save_failures += 1
+        return False
+
+    async def flush(self) -> None:
+        """等已接收的延迟落盘全部完成（关停用；取消时等线程落完盘再传播）。"""
+        while True:
+            tasks = [task for task in list(self._save_tasks) if not task.done()]
+            if not tasks:
+                return
+            await _await_writes(tasks)
+
+    def _persist(self, generation: int, body: str) -> bool:
+        """同一写锁下比较代次，旧快照不能覆盖后来同步落盘的状态。"""
+        def committed():
+            # save() 也可能并入调用方的事务。外层回滚时，同一份快照下次仍须重写。
+            if generation == self._written_generation:
+                self._saved_json = (generation, body)
+
+        with self.db.write():
+            if generation <= self._written_generation:
                 return True
             self.db.kv_set(KV, body)
-            self._saved_json = body
-            return True
-        except Exception:
-            log.warning("登记表：落盘失败（不挡任何事，重启后接不上这些）", exc_info=True)
-            return False
+            self._written_generation = generation
+            self.db.after_commit(committed)
+        return True
 
     def _changed(self) -> None:
         pass  # 落盘由调用方在合适的时机 save()（闸门每次变更后、镜像每次对完账后）；这里不逐条写库
@@ -445,7 +576,7 @@ class Registry:
                     d["owner"] = OWNER_UNKNOWN
             raw["v"] = 2
             self.db.kv_set(KV, json.dumps(raw, ensure_ascii=False, sort_keys=True))
-        self._saved_json = ""
+        self._saved_json = (0, "")
         for jid, d in ((raw.get("jobs") if isinstance(raw, dict) else None) or {}).items():
             try:
                 j = Job.load(d)
@@ -461,4 +592,5 @@ class Registry:
         by: dict[str, int] = {}
         for j in self.jobs.values():
             by[j.state] = by.get(j.state, 0) + 1
-        return {"boot_id": self.boot_id, "jobs": len(self.jobs), "by_state": by, "pools": self.usage(), "prev_boot": len(self.prev)}
+        return {"boot_id": self.boot_id, "jobs": len(self.jobs), "by_state": by, "pools": self.usage(), "prev_boot": len(self.prev),
+                "save_failures": self._save_failures}

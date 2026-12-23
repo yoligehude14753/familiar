@@ -5,6 +5,7 @@
 #   - Session 只带「够用」的字段：用户原话最多 8 条、每条 ≤ 400 字，避免扫 6500 个文件时把内存吃满。
 from __future__ import annotations
 
+import hashlib
 import json
 from dataclasses import dataclass, field
 from datetime import datetime, tzinfo
@@ -86,6 +87,26 @@ class Usage:
     @property
     def total(self) -> int:
         return self.input + self.cached_input + self.cache_write + self.output
+
+    def unsplit_input(self) -> int:
+        ev = self.evidence
+        if (ev and ev.parser == "familiar" and not ev.estimated and not ev.unverified
+                and "input" not in ev.reported + ev.derived + ev.conflicts and ev.raw_input == self.input):
+            return self.input
+        return 0
+
+    def measured(self) -> Usage:
+        evidence = self.evidence
+        if evidence is None:
+            return self
+        if evidence.estimated or evidence.unverified:
+            return ZERO
+        known = set(evidence.reported + evidence.derived).difference(evidence.conflicts)
+        if self.unsplit_input():
+            known.add("input")
+        if all(not getattr(self, dim) or dim in known for dim in _BILL_DIMS):
+            return self
+        return Usage(**{dim: getattr(self, dim) for dim in _BILL_DIMS if dim in known})
 
     def as_dict(self) -> dict[str, int]:
         return {"input": self.input, "cached_input": self.cached_input, "cache_write": self.cache_write,
@@ -243,8 +264,9 @@ def merge_usage_snapshots(prev: Usage, fresh: Usage) -> Usage:
                        estimated=fe.estimated or pe.estimated, unverified=fe.unverified or pe.unverified,
                        conflicts=tuple(d for d in _BILL_DIMS if d in conflicts),
                        cache_in_input=cache_in_input, merged=True,
-                       raw_input=(raw_total if cache_in_input and "input" not in conflicts else None),
-                       raw_input_uncached=bool(cache_in_input and "input" not in conflicts and input_uncached))
+                       raw_input=((raw_total if cache_in_input else vals["input"]) if "input" in reported + derived else None),
+                       raw_input_uncached=bool("input" in reported + derived and (input_uncached if cache_in_input
+                                               else pe.raw_input_uncached or fe.raw_input_uncached)))
     return Usage(**vals, evidence=ev)
 
 
@@ -266,10 +288,13 @@ class UsageSlice:
     service_tier: str = ""  # default-ok: 空=沿用 Session.service_tier（标准档），不是安全默认值
     long_context: bool = False
     usage: Usage = ZERO
+    replay_key: str = ""
 
     def as_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {"model": self.model, "service_tier": self.service_tier,
                                "long_context": self.long_context, "usage": self.usage.as_dict()}
+        if self.replay_key:
+            out["replay_key"] = self.replay_key
         if self.usage.evidence is not None:
             out["usage_evidence"] = self.usage.evidence.as_dict()
         return out
@@ -297,6 +322,7 @@ def slices_from_dicts(rows: Any) -> tuple[UsageSlice, ...]:
             # 旧缓存 / 无证据切片：与现行口径不可判定，标成 unverified 而不是补一组“已上报”。
             evidence = UsageEvidence(parser="unverified-cache", unverified=True)
         out.append(UsageSlice(
+            replay_key=str(row.get("replay_key") or ""),
             model=str(row.get("model") or ""),
             service_tier=str(row.get("service_tier") or ""),
             long_context=bool(row.get("long_context")),
@@ -479,8 +505,16 @@ class Session:
         """只计本人发言。自动派生会话里也可能有 user 角色的派单。"""
         return max(0, self.turns) if self.human else 0
 
+    def measured_usage(self) -> Usage:
+        if self.estimated:
+            return ZERO
+        if not self.slices:
+            return ZERO if self.usage_missing or self.zero_usage_evidence else self.usage.measured()
+        return sum((piece.usage.measured() for piece in self.slices), ZERO)
+
     def push_slice(self, usage: Usage, *, model: str = "", service_tier: str = "",  # default-ok: 空=沿用会话级模型/档位
-                   long_context: bool = False) -> None:
+                   long_context: bool = False, message_key: str = "", timestamp: float | None = None,
+                   replay_key: str = "") -> None:
         """登记一轮回包：切片入账，`usage` 同步累加（`Session.usage ≡ sum(slices)` 的不变量靠这里维持）。"""
         if not usage.total and not usage.reasoning:
             evidence = getattr(usage, "evidence", None)
@@ -488,7 +522,15 @@ class Session:
                     and (evidence.reported or evidence.derived or evidence.conflicts)):
                 self.zero_usage_evidence = (*self.zero_usage_evidence, evidence)
             return  # 空轮（纯工具回包 / 全 0）不占一个切片，免得账单里全是 0 元切片
-        self.slices = (*self.slices, UsageSlice(model=model or self.model, service_tier=service_tier or self.service_tier,
+        if self.source == "claude" and message_key.startswith(("mid:", "rid:", "uid:")):
+            stable = message_key.startswith(("mid:msg_", "rid:req_", "uid:"))
+            identity = (self.source, message_key, None if stable else timestamp, model or self.model)
+            replay_key = hashlib.sha256(json.dumps(identity).encode()).hexdigest()
+        elif message_key.startswith(("mid:", "id:")) and timestamp is not None:
+            identity = (self.source, message_key, timestamp, model or self.model, usage.as_dict())
+            replay_key = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
+        self.slices = (*self.slices, UsageSlice(model=model or self.model, replay_key=replay_key,
+                                                service_tier=service_tier or self.service_tier,
                                                 long_context=bool(long_context), usage=usage))
         self.usage = self.usage + usage
 

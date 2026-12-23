@@ -1,5 +1,4 @@
-// 干什么：BUG-48——设置 › 数据源里「读其他 AI 助手的会话（只读扫描）」那一行。新装默认关，sources.list 里还没有 agent.* 的行时
-//         这一行也要在（用户才有地方打开）；开没开、下面那行小字由 agents.ingest.status 的各工具开关算，开关接 status / enable / set。
+// 干什么：检验设置 › 数据源的工具读取开关、列表计数和旧 Core 兼容。
 // 怎么跑（web/ 下）：bash test/run_all.sh dataSourcesAgentIngest
 // 需要：web/node_modules；服务端渲染，不连 Core。
 import './env-stub'
@@ -11,7 +10,10 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createElement as h } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { AgentIngestRow, agentIngestRow, type IngestStatus } from '../src/pages/DataSources'
+import { AgentIngestRow, DataSources, agentIngestRow, needsIngestStatus, type IngestStatus } from '../src/pages/DataSources'
+import { CoreCtx } from '../src/lib/core'
+import type { CoreClient } from '../src/lib/client'
+import { cacheKey, queryCache } from '../src/lib/jobs'
 
 const src = (p: string) => readFileSync(join(process.cwd(), 'src', p), 'utf8')  // 从 web/ 下跑
 const N = (n: number) => `N${n}`
@@ -34,6 +36,56 @@ test('有工具在读：开着，小字写读几个工具、读到多少条（�
   assert.deepEqual(agentIngestRow({ agents: [agent()] }, N), { on: true, text: '正在读 1 个 AI 助手的会话' })
 })
 
+test('列表给出逻辑工具摘要后仅用它的总数，零条有效，关闭的工具和旧的分项计数不重复算', () => {
+  const status = { agents: [
+    agent({ observation_count: 7, observations: { message: 6 } }),
+    agent({ agent: 'cursor', observation_count: 0, observations: { session: 20 } }),
+    agent({ agent: 'codex', enabled: false, observation_count: 5 }),
+  ] }
+  assert.deepEqual(agentIngestRow(status, N), { on: true, text: '正在读 2 个 AI 助手的会话 · 已读到 N7 条' })
+})
+
+test('仅旧列表缺字段时请求完整状态，初次加载、导览和明确不可用时都不启动第二份查询', () => {
+  assert.equal(needsIngestStatus(null, false), false)
+  assert.equal(needsIngestStatus({ sources: [] }, true), false)
+  assert.equal(needsIngestStatus({ sources: [], agent_ingest: null }, false), false)
+  assert.equal(needsIngestStatus({ sources: [], agent_ingest: { agents: [] } }, false), false)
+  assert.equal(needsIngestStatus({ sources: [] }, false), true)
+})
+
+test('新 Core 单次请求带摘要；旧 Core 宽松接受参数后按缺字段补拉状态，不做拒参重试', () => {
+  const ds = src('pages/DataSources.tsx')
+  assert.ok(ds.includes('const LIST_PARAMS = { include_agent_ingest: true }'))
+  assert.match(ds, /useQuery<SourcesPage>\('sources\.list', LIST_PARAMS, SOURCES_UPDATED\)/)
+  assert.ok(!ds.includes('fetchSourcesPage'))
+  assert.ok(!ds.includes('bad_request'))
+  assert.ok(!src('lib/core.tsx').includes('fetcher'))
+  // 旧 Core 忽略未知参数、响应缺 agent_ingest 时才补拉；新 Core 给 null 也视为明确不可用。
+  assert.equal(needsIngestStatus({ sources: [] }, false), true)
+  assert.equal(needsIngestStatus({ sources: [], agent_ingest: null }, false), false)
+})
+
+test('没有物理来源时仍显示列表里的权威开关，不让旧状态缓存覆盖摘要或复活已禁用模块', () => {
+  const core = { info: { state: 'connected' } } as unknown as CoreClient
+  const list = cacheKey('sources.list', '{"include_agent_ingest":true}')
+  const status = cacheKey('agents.ingest.status', '{}')
+  const render = () => renderToStaticMarkup(h(CoreCtx.Provider, { value: core }, h(DataSources)))
+  try {
+    queryCache.set(status, { agents: [agent({ observations: { message: 81 } })] })
+    queryCache.set(list, { sources: [], agent_ingest: { agents: [agent({ observation_count: 9 })] } })
+    assert.match(render(), /已读到 9 条/)
+    queryCache.set(list, { sources: [], agent_ingest: null })
+    const disabled = render()
+    assert.doesNotMatch(disabled, /已读到 81 条/)
+    assert.match(disabled, /disabled=""/)
+    queryCache.set(list, { sources: [] })
+    assert.match(render(), /已读到 81 条/)
+  } finally {
+    queryCache.delete(list)
+    queryCache.delete(status)
+  }
+})
+
 test('渲染出来就是一行开关：名字带「只读扫描」，关着时 aria-checked=false；状态还没读到就点不动', () => {
   const off = renderToStaticMarkup(h(AgentIngestRow, { status: { agents: [agent({ enabled: false })] }, onChange: () => {} }))
   assert.ok(off.includes('读其他 AI 助手的会话（只读扫描）'))
@@ -46,9 +98,11 @@ test('渲染出来就是一行开关：名字带「只读扫描」，关着时 a
   assert.ok(loading.includes('disabled=""'))  // 没读到状态：灰着，不给按了没反应的假控件
 })
 
-test('数据源页：这一行常驻（空态判断之前就渲染），接的是 agents.ingest.status / enable / set', () => {
+test('数据源页：开关常驻，只有旧 Core 订阅额外状态，写回失败后同样重新读取', () => {
   const ds = src('pages/DataSources.tsx')
-  assert.ok(ds.includes("'agents.ingest.status'"))
+  assert.ok(ds.includes("'agents.ingest.status', {}, SOURCES_UPDATED, legacy"))
+  assert.match(ds, /finally\s*{\s*await Promise\.all\(\[q\.refetch\(\), legacy && oldStatus\.refetch\(\)\]\)/)
+  assert.ok(ds.includes('control_only: true'))
   assert.ok(ds.includes("'agents.ingest.enable'") && ds.includes("'agents.ingest.set'"))
   assert.ok(ds.includes('agents: \'all\''))   // 打开 = 全部工具，hooks 不传（只读扫描，不装回调）
   // 常驻：没有来源（新装一条都没有）也渲染，位置在「还没有数据源」那句空态之前

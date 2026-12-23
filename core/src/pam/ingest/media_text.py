@@ -75,12 +75,16 @@ def origin_parts() -> bool:
     return bool(pol("origin_parts", True))
 
 
+def capture_settings(app: "App") -> dict:
+    """设备采集只需要开关和切片参数，不统计排队任务或原件。"""
+    return {"on": on(app), "max_seconds": int(pol("max_seconds", 300)), "frames": int(pol("frames", 3)), "backfill": bool(pol("backfill", True))}
+
+
 def status(app: "App") -> dict:
     """sources.list 的 media_text：on = 用户开关；设备按 max_seconds 截、按 frames 取画面、backfill 决定补不补存量；
     pending = 排着没识别的录音视频条数；failed = 其中识别失败过、还会再试的条数；
     blocked = 识别整体跑不了的原因码（no_model / no_engine / engine_failed / off，没有回空串）：排着不等于正在转（D25）。"""
-    out = {"on": on(app), "max_seconds": int(pol("max_seconds", 300)), "frames": int(pol("frames", 3)), "backfill": bool(pol("backfill", True)),
-           **recognition.counts(app, KINDS)}
+    out = {**capture_settings(app), **recognition.counts(app, KINDS)}
     if origin_parts():  # 原件：一份录音 / 视频分了几段、到了几段、还缺哪几段（旧端 / 关着时没有这个键，读的人忽略即可）
         out["origins"] = recognition.origins(app.db)
     return out

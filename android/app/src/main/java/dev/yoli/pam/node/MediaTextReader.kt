@@ -96,11 +96,12 @@ object MediaTextReader {
 
         val perm = "${if (audioOk) "granted" else "denied"}/${if (videoOk) "granted" else "denied"}"
         if (registered != perm) {
-            rpc(g, "sources.register", jsonOf("source" to MediaTextRules.RECORDINGS, "platform" to "android", "origin_kind" to "device", "permission" to if (audioOk) "granted" else "denied"))
-            rpc(g, "sources.register", jsonOf("source" to MediaTextRules.VIDEOS, "platform" to "android", "origin_kind" to "device", "permission" to if (videoOk) "granted" else "denied"))
+            rpc(g, "sources.register", jsonOf("source" to MediaTextRules.RECORDINGS, "platform" to "android", "origin_kind" to "device", "permission" to if (audioOk) "granted" else "denied", "control_only" to true))
+            rpc(g, "sources.register", jsonOf("source" to MediaTextRules.VIDEOS, "platform" to "android", "origin_kind" to "device", "permission" to if (videoOk) "granted" else "denied", "control_only" to true))
             registered = perm
         }
-        val list = rpc(g, "sources.list", JsonObject(emptyMap()))
+        // 控制视图只要开关 / 水位和轻量 media_text（on / max_seconds / frames / backfill），旧 Core 忽略 control_only 仍回完整形状
+        val list = rpc(g, "sources.list", jsonOf("control_only" to true))
         val set = list.obj("media_text") ?: return // 旧 Core 没有这项：不送
         if (set.bool("on") != true) return
         val listed = list.objs("sources").associateBy { it.str("source") }

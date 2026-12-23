@@ -71,7 +71,7 @@ def make_census(*, tokens: int, usd: float, savings: float, cache: float, days: 
                      "busiest_day": {"date": "2026-03-02", "tokens": 123_456_789, "turns": 45,
                                      "sessions": busiest, "project": "familiar", "agents": ["codex"]},
                      "latest_night": ({"date": "2026-12-08", "local_time": night_time, "agent": "Codex",
-                                       "project": "familiar", "text": "显存又爆了"} if night_time else None),
+                                       "project": "familiar", "text": "我做到了啊"} if night_time else None),
                      "night_share": night_share, "night_sessions": night_sessions,
                      "weekend_share": weekend_share, "weekend_days": weekend_days,
                      "median_active_day_sessions": median, "subagent_ratio": (spawned / sessions_total)
@@ -137,10 +137,10 @@ PROFILES = {
 SEMANTIC = {"projects": [{"cwd": "/Users/someone/familiar", "name": "Familiar 发版与文档筹备", "sessions": 300}],
             "busiest_day": {"date": "2026-03-02", "name": "发版当天的联调", "quote": "打包又挂了"},
             "latest_night": {"date": "2026-12-08", "local_time": "04:25", "name": "显存排障",
-                             "quote": "显存又爆了"}}
+                             "quote": "我做到了啊"}}
 
 # 夹具里凌晨那句原话（5 字）：低于本实现的金句下限，用来验证「宁可不写也不编」
-NIGHT_TEXT = "显存又爆了"
+NIGHT_TEXT = "我做到了啊"
 
 
 def with_quotes(census: dict, *lines: str) -> dict:
@@ -454,12 +454,12 @@ def test_golden_quote_is_his_own_words(skin: str) -> None:
             pool = number_pool(census)
             for token in numbers_in(quote):
                 assert token in pool, f"{skin} 事实句的数字 {token} 找不到出处：{quote!r}"
-    # 夹具里唯一的原话是「显存又爆了」（5 字，≥ QUOTE_MIN）→ 就引这一句，逐字来自原话池
+    # 夹具里唯一的原话是「我做到了啊」（5 字，≥ QUOTE_MIN）→ 就引这一句，逐字来自原话池
     short = angles.build(profile_hype(), skin)["golden_quote"]
     assert short == NIGHT_TEXT, f"{skin} 短原话（5 字）应当被引出来：{short!r}"
     assert any(short in entry for entry in quote_pool_of(profile_hype()))
     # 挂上真正的原话就得逐字引它，且仍在 40 字以内（原话本身是唯一合法来源）
-    quoted = with_quotes(profile_hype(), "显存又爆了，今晚先睡三个小时吧", "把这个报错翻译成人话")
+    quoted = with_quotes(profile_hype(), "我终于明白今晚可以睡个好觉了", "我终于明白了这个报错")
     picked = angles.build(quoted, skin)["golden_quote"]
     assert picked and any(picked in entry for entry in quote_pool_of(quoted))
     assert 0 < len(picked) <= angles.QUOTE_MAX
@@ -634,10 +634,10 @@ def test_llm_call_raising_falls_back_to_offline() -> None:
 
 def test_llm_good_json_is_accepted() -> None:
     """合形的回包整份采信：称号 6–12 字、三句 insight 过闸、金句逐字落在原话池里。"""
-    census = with_quotes(profile_hype(), "显存又爆了，今晚先睡三个小时吧", "把这个报错翻译成人话")
+    census = with_quotes(profile_hype(), "我终于明白今晚可以睡个好觉了", "我终于明白了这个报错")
     payload = {
         "skin": "magazine",              # 回包里的皮肤字段不看：skin 只由调用方 / 匹配决定
-        "card_badge": "算力远征 114.70B",
+        "card_badge": "算力远征 114.7B",
         "subtitle": "模型乱写的副标题",   # 副标题是契约原文那一句，模型写什么都不采信
         "insights": [
             {"text": "全年 200 天有记录，最长连着 22 天没断。",
@@ -646,7 +646,7 @@ def test_llm_good_json_is_accepted() -> None:
             {"text": "缓存命中 88.9%，账单 $12,345。", "evidence": ["tokens.cache_hit_ratio", "cost.usd"]},
         ],
         # 原话池里那句 18 字的花名不是兜底会挑的（兜底挑更早的一句），所以这条能证明是「采信了模型的」
-        "golden_quote": "把这个报错翻译成人话",
+        "golden_quote": "我终于明白了这个报错",
     }
     bundle = angles.build(census, "hype", call=lambda prompt, **_: payload, semantic=SEMANTIC)
     assert bundle["engine"] == "llm"
@@ -664,7 +664,7 @@ def test_llm_good_json_is_accepted() -> None:
 
 def test_llm_hallucination_only_kills_that_one_sentence() -> None:
     """编的称号 / 编的数字 / 不在白名单的 evidence / 不是他原话的金句：都只换掉那一条，其余照用。"""
-    census = with_quotes(profile_hype(), "显存又爆了，今晚先睡三个小时吧")
+    census = with_quotes(profile_hype(), "我终于明白今晚可以睡个好觉了")
     offline = angles.build(census, "hype", semantic=SEMANTIC)
     payload = {
         "card_badge": "年度确诊单",          # 旧卡片名（§3.2 禁用词）→ 称号整条退回兜底
@@ -741,7 +741,7 @@ def test_prompt_carries_only_the_chosen_rules() -> None:
     for marker in ("<!-- skin:", "<!-- /skin"):
         assert marker not in text                         # 标记块被渲染器吃掉，模型看不到
     assert angles.build(census, "roast")["skin"] == "roast"
-    assert "1.50B" in text                                # 事实切片真的塞进去了
+    assert "1.5B" in text                                # 事实切片真的塞进去了
     assert "activity.days_active" in text                  # evidence 键目录也在
     assert "（他今年没有留下可用的原话" in text            # 这份画像没有原话池 → 明确让模型留空
     assert "短格式修复" in text and "脱敏占位" in text
@@ -756,7 +756,7 @@ def test_prompt_is_deterministic() -> None:
 def test_hard_locked_words_never_reach_the_screen() -> None:
     """硬锁：全部画像 × 四套皮肤的产物里 0「会话」、0 四个旧卡片名（含《人物》侧写 / 年度确诊单）。"""
     profiles = list(PROFILES.items()) + [("empty", profile_empty)]
-    profiles.append(("quoted", lambda: with_quotes(profile_diagnosis(), "显存又爆了，今晚先睡三个小时吧")))
+    profiles.append(("quoted", lambda: with_quotes(profile_diagnosis(), "我终于明白今晚可以睡个好觉了")))
     for name, factory in profiles:
         for skin in angles.ANGLES:
             bundle = angles.build(factory(), skin, semantic=SEMANTIC)
@@ -1038,7 +1038,7 @@ def test_f07_full_bill_angles_stitch_rejects_tool_misnaming_and_missing_denomina
 # ---------------------------------------------------------------- rc6 D：阶段解析 / 一次修复 / 诊断
 def _full_angle_payload() -> dict:
     return {
-        "card_badge": "算力远征 114.70B",
+        "card_badge": "算力远征 114.7B",
         "insights": [
             {"text": "全年 200 天有记录，最长连着 22 天没断。",
              "evidence": ["activity.days_active", "activity.streak_days"]},
@@ -1047,7 +1047,7 @@ def _full_angle_payload() -> dict:
             {"text": "缓存命中 88.9%，账单 $12,345。",
              "evidence": ["tokens.cache_hit_ratio", "cost.usd"]},
         ],
-        "golden_quote": "把这个报错翻译成人话",
+        "golden_quote": "我终于明白了这个报错",
     }
 
 
@@ -1066,7 +1066,7 @@ def test_angle_diagnostic_wrapper_keeps_contract_mapping_and_distinguishes_skips
 
 
 def test_angle_invalid_json_repairs_once_with_clean_facts_not_raw_error() -> None:
-    board = with_quotes(profile_hype(), "显存又爆了，今晚先睡三个小时吧", "把这个报错翻译成人话")
+    board = with_quotes(profile_hype(), "我终于明白今晚可以睡个好觉了", "我终于明白了这个报错")
     calls: list[tuple[str, dict]] = []
     bad = '说明 RAW_ANGLE_SECRET 不是 JSON'
 
@@ -1082,10 +1082,10 @@ def test_angle_invalid_json_repairs_once_with_clean_facts_not_raw_error() -> Non
     assert calls[1][1].get("system") == llm.JSON_ONLY_SYSTEM
     repair_prompt = calls[1][0]
     assert bad not in repair_prompt and "RAW_ANGLE_SECRET" not in repair_prompt
-    assert "114.70B" in repair_prompt and "activity.days_active" in repair_prompt
-    assert "把这个报错翻译成人话" in repair_prompt
+    assert "114.7B" in repair_prompt and "activity.days_active" in repair_prompt
+    assert "我终于明白了这个报错" in repair_prompt
     assert "card_badge" in repair_prompt and "insights" in repair_prompt and "golden_quote" in repair_prompt
-    assert bundle["engine"] == "llm" and bundle["card_badge"] == "算力远征 114.70B"
+    assert bundle["engine"] == "llm" and bundle["card_badge"] == "算力远征 114.7B"
     diag = llm.stage_diagnostic(bundle)
     assert diag["attempted"] is True and diag["parse_result"] == "ok"
     assert diag["accepted_slots"] == 5 and diag["fallback_reason"] is None
@@ -1135,7 +1135,7 @@ def test_angle_partial_bad_slot_is_fact_rejected_without_repair() -> None:
     payload = _full_angle_payload()
     payload["insights"][0] = {"text": "你在 7 个城市开着 12 台机器。", "evidence": ["tokens.not_exists"]}
     bundle = angles.build(
-        with_quotes(profile_hype(), "显存又爆了，今晚先睡三个小时吧", "把这个报错翻译成人话"),
+        with_quotes(profile_hype(), "我终于明白今晚可以睡个好觉了", "我终于明白了这个报错"),
         "hype", semantic=SEMANTIC,
         call=lambda p, **kw: calls.append(p) or payload,
     )
@@ -1151,7 +1151,7 @@ def test_angle_partial_bad_slot_is_fact_rejected_without_repair() -> None:
 
 def test_angle_partial_wrong_type_is_schema_mismatch_without_repair() -> None:
     calls: list[str] = []
-    payload = {"card_badge": "算力远征 114.70B", "insights": "not-a-list"}
+    payload = {"card_badge": "算力远征 114.7B", "insights": "not-a-list"}
     bundle = angles.build(
         profile_hype(), "hype", semantic=SEMANTIC,
         call=lambda p, **kw: calls.append(p) or payload,

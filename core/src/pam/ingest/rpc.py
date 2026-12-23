@@ -10,6 +10,7 @@ from . import SYNC_REQUESTED, history, images, media_text
 from ..base.rpc_base import Route
 from ..identity import trust
 from ..jobs import bg as jobs_bg
+from ..store.db import write_off_loop
 
 if TYPE_CHECKING:
     from ..entry.gateway_conn import Conn
@@ -31,8 +32,47 @@ def cursor_brief(cur: dict | None) -> dict | None:
 
 
 def routes(app, bg) -> "list[Route]":
+    from ..agent_ingest import policy as agent_policy
     from ..base.rpc_base import RpcError, need
     from ..base.timeconv import ms
+
+    def flag(value, name: str) -> bool:
+        if not isinstance(value, bool):
+            raise RpcError("bad_request", f"{name} 必须是布尔值", param=name)
+        return value
+
+    def source_decision(source: str, decisions: dict | None) -> dict | None:
+        agent = agent_policy.agent_for_source(source)
+        if agent is None:
+            return None
+        return decisions[agent] if decisions is not None else agent_policy.public_decision(app.db, agent)
+
+    def control(r: dict, disabled: dict, decisions: dict | None = None) -> dict:
+        """采集端只需知道能否读、能否同步和水位。未列出的设备默认开，无需从历史观察枚举设备。"""
+        source = r["source"]
+        decision = source_decision(source, decisions)
+        return {"source": source, "read_enabled": bool(decision["read"]) if decision is not None else r["read_enabled"],
+                "sync_enabled": r["sync_enabled"], "cursor": cursor_brief(r["cursor"]),
+                "devices": [{"device_id": d, "read_enabled": False} for d in disabled.get(source) or []]}
+
+    def control_sources() -> tuple[list[dict], dict]:
+        with app.db.snapshot():
+            rows = app.ingest.sources()
+            decisions = agent_policy.safe_evaluate_db(app.db, rows)
+            disabled = app.ingest._device_off_all()
+            return [control(row, disabled, decisions) for row in rows], media_text.capture_settings(app)
+
+    def agent_ingest_available() -> bool:
+        """完整列表里的摘要归 agent_ingest 模块管：服务在且模块开着才计算，关着回 null，不能绕过关模块泄漏摘要。"""
+        ai = getattr(app, "agent_ingest", None)
+        if ai is None:
+            return False
+        modules = getattr(app, "modules", None)
+        rpc_ok = getattr(modules, "rpc_ok", None)
+        if callable(rpc_ok):
+            return not rpc_ok("agents.ingest.status")
+        enabled = getattr(modules, "enabled", None)
+        return bool(enabled("agent_ingest")) if callable(enabled) else True
 
     def progress(r: dict) -> dict | None:
         """图片内容源的阅读进度（设备写在水位里，docs/design/portrait.md §A.3）：{done, total, skipped, oldest_at, state, wait}；别的源没有。"""
@@ -49,14 +89,12 @@ def routes(app, bg) -> "list[Route]":
         return {"done": num("done"), "total": num("total"), "skipped": num("skipped"), "oldest_at": num("oldest") or None,
                 "state": str(cur.get("state") or "reading"), "wait": str(cur.get("wait") or "") or None}
 
-    def view(r: dict) -> dict:
+    def view(r: dict, decisions: dict | None = None) -> dict:
         ing = app.ingest
         t = ing.tally(r["source"])  # 整源计数走缓存（线上 2 GB 库上每个 0.3–0.6 s）；整个 view 只在工作线程里拼，见 off()
         fs = getattr(app, "first_screen", None)
         hist = history.progress(r["source"], r["cursor"])
-        from ..agent_ingest import policy as agent_policy
-        logical_agent = agent_policy.agent_for_source(r["source"])
-        decision = agent_policy.public_decision(app.db, logical_agent) if logical_agent is not None else None
+        decision = source_decision(r["source"], decisions)
         out = {"label": fs.label(r["source"]) if fs is not None else r["source"], "progress": progress(r),
                 "history": hist, "history_text": history.text(app, hist),
                 "source": r["source"], "platform": r["platform"], "origin": r["origin"], "state": r["state"], "permission": r["permission"],
@@ -64,7 +102,7 @@ def routes(app, bg) -> "list[Route]":
                 "sync_enabled": r["sync_enabled"], "cursor": cursor_brief(r["cursor"]), "last_synced_at": ms(r["last_synced_at"]),
                 "items_count": r["items_count"], "observations": t["observations"], "pending": t["pending"], "error": r["error"],
                 "summarize_stuck": ing._stuck(r["source"]) is not None, "skipped_items": ing.skipped(r["source"]),
-                "devices": ing.devices(r["source"]),
+                "devices": ing.devices(r["source"], tally=t),
                 "can_sync": r["source"] in ing.syncers or r["platform"] != "core"}
         if decision is not None:
             out["stored_read_enabled"] = r["read_enabled"]
@@ -84,29 +122,61 @@ def routes(app, bg) -> "list[Route]":
             raise RpcError("not_found", f"数据源 {p['source']} 没登记")
         return r
 
-    def with_text(v: dict) -> dict:
+    def with_text(views: list[dict]) -> list[dict]:
         """其他 AI 工具的会话（agent.*）：「已读几个会话、读到哪一天、还剩多少」由 agent_ingest 拼好，端上有 progress_text 就只显示它"""
         ai = getattr(app, "agent_ingest", None)
-        if ai is not None and v["source"].startswith("agent."):
+        if ai is not None:
             from ..agent_ingest import agent_of
 
-            agent = agent_of(v["source"])
-            v["progress_text"] = ai.remote.text(agent)
-            for d in v.get("devices") or []:
-                d["progress_text"] = ai.remote.text(agent, d["device_id"])
+            targets = []
+            for row in views:
+                if row["source"].startswith("agent."):
+                    agent = agent_of(row["source"])
+                    targets.append(((agent, None), row))
+                    targets.extend(((agent, device["device_id"]), device) for device in row["devices"])
+            if targets:
+                stats = ai.list_progress({key for key, _ in targets})
+                for key, target in targets:
+                    target["progress_text"] = ai.remote.progress_text(stats[key])
         ip = getattr(app, "im_patrol", None)  # 消息巡检：哪个 App 的通知不显示内容、哪个常用会话设了免打扰
-        if ip is not None and (notes := ip.notes(v["source"])):
-            v["notes"] = [*(v.get("notes") or []), *notes]
-        return v
+        for row in views:
+            if ip is not None and (notes := ip.notes(row["source"])):
+                row["notes"] = [*(row.get("notes") or []), *notes]
+        return views
+
+    def build_source_page(include_agent_ingest: bool) -> dict:
+        with app.db.snapshot():
+            rows = app.ingest.sources()
+            decisions = agent_policy.safe_evaluate_db(app.db, rows)
+        sources = with_text([view(r, decisions) for r in rows])
+        page = {"sources": sources, "media_text": media_text.status(app)}
+        if not include_agent_ingest:
+            return page
+        # 总开关包含尚未登记的工具。复用列表已算出的现存条数，不再请求文件扫描、分类型计数和 hooks。
+        page["agent_ingest"] = None
+        if agent_ingest_available():
+            counts: dict[str, int] = {}
+            for row in sources:
+                agent = agent_policy.agent_for_source(row["source"])
+                if agent is not None:
+                    counts[agent] = counts.get(agent, 0) + row["observations"]
+            page["agent_ingest"] = {"agents": [{"agent": agent, "enabled": bool(decision["read"]), "observation_count": counts.get(agent, 0)}
+                                               for agent, decision in decisions.items()]}
+        return page
 
     async def list_(p, conn):
+        include_agent_ingest = flag(p.get("include_agent_ingest", False), "include_agent_ingest")
+        if flag(p.get("control_only", False), "control_only"):
+            rows, capture = await app.db.control_read(control_sources)
+            return {"sources": rows, "media_text": capture}
+
         from .summarize import ROLE
 
-        def build() -> dict:
-            return {"sources": [with_text(view(r)) for r in app.ingest.sources()], "media_text": media_text.status(app)}
-
-        page = await off(build)
-        return {"sources": page["sources"], "images": await images.status(app, ROLE), "media_text": page["media_text"]}
+        page = await off(build_source_page, include_agent_ingest)
+        image_settings = await images.status(app, ROLE)
+        if include_agent_ingest:
+            return {"sources": page["sources"], "images": image_settings, "media_text": page["media_text"], "agent_ingest": page["agent_ingest"]}
+        return {"sources": page["sources"], "images": image_settings, "media_text": page["media_text"]}
 
     async def media_text_set(p, conn):
         """录音和视频转成文字（docs/design/media-text.md）：on = false 时不再收、排着没转的音频删掉。"""
@@ -125,19 +195,36 @@ def routes(app, bg) -> "list[Route]":
         images.set_cloud_choice(app, choice)
         return {"images": await images.status(app, ROLE)}
 
+    def update_source(source: str, vals: dict, device, brief: bool) -> dict:
+        # 设备开关和逻辑 Agent 策略都是读改写，整个操作共用一次事务，提交后才派发更新。
+        with app.db.write():
+            try:
+                if device:
+                    app.ingest.set_device_switch(source, str(device), vals["read_enabled"])
+                    row = app.ingest._need(source)
+                else:
+                    row = app.ingest.set_switches(source, **vals)
+            except KeyError:
+                raise RpcError("not_found", f"数据源 {source} 没登记") from None
+            return control(row, app.ingest._device_off_all()) if brief else row
+
     async def set_(p, conn):
-        r = get(p)
+        brief = flag(p.get("control_only", False), "control_only")
+        need(p, "source")
         vals = {k: p[k] for k in ("read_enabled", "sync_enabled") if k in p}
         if not vals:
             raise RpcError("bad_request", "缺少参数：read_enabled 或 sync_enabled")
         if not all(isinstance(v, bool) for v in vals.values()):
             raise RpcError("bad_request", "read_enabled / sync_enabled 必须是布尔值")
-        if p.get("device_id"):  # 只关 / 开这台设备的那一行
-            if "read_enabled" not in vals:
-                raise RpcError("bad_request", "按设备只能开关 read_enabled")
-            app.ingest.set_device_switch(r["source"], str(p["device_id"]), vals["read_enabled"])
-            return {"source": await off(lambda: with_text(view(app.ingest._need(r["source"]))))}
-        return {"source": await off(view, app.ingest.set_switches(r["source"], **vals))}  # 写在循环里（短、要发事件），拼一行放线程
+        device = p.get("device_id")
+        if device and "read_enabled" not in vals:
+            raise RpcError("bad_request", "按设备只能开关 read_enabled")
+
+        app.bus.bind_loop()
+        row = await write_off_loop(update_source, str(p["source"]), vals, device, brief)
+        if brief:
+            return {"source": row}
+        return {"source": await off(lambda: with_text([view(row)])[0] if device else view(row))}
 
     async def sync(p, conn):
         r = get(p)
@@ -154,10 +241,18 @@ def routes(app, bg) -> "list[Route]":
         r = get(p)
         return await app.ingest.forget_source(r["source"])
 
+    def register_source(source: str, platform: str, origin_kind: str, kw: dict, brief: bool) -> dict:
+        with app.db.write():
+            row = app.ingest.register_source(source, platform=platform, origin_kind=origin_kind, **kw)
+            return control(row, app.ingest._device_off_all()) if brief else row
+
     async def register(p, conn):
+        brief = flag(p.get("control_only", False), "control_only")
         need(p, "source", "platform", "origin_kind")
         kw = {k: p[k] for k in ("permission", "state") if p.get(k) is not None}
-        return {"source": await off(view, app.ingest.register_source(str(p["source"]), platform=p["platform"], origin_kind=p["origin_kind"], **kw))}
+
+        row = await write_off_loop(register_source, str(p["source"]), p["platform"], p["origin_kind"], kw, brief)
+        return {"source": row if brief else await off(view, row)}
 
     async def publish(p, conn: "Conn | None"):
         r = get(p)

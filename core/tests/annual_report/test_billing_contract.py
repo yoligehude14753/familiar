@@ -128,12 +128,12 @@ def test_repro_g2_four_dims_are_conserved_in_census_narrative_and_html(tmp_path,
 
     cost = data["cost"]
     assert cost["available"] is True and cost["priced"] is True
-    assert cost["usd"] == 3.28 and cost["cache_savings_usd"] == 3.68 and cost["raw_cost_usd"] == 6.96
+    assert cost["usd"] == 6.34 and cost["cache_savings_usd"] == 7.25 and cost["raw_cost_usd"] == 13.60
     assert cost["price_source"]["as_of"] and cost["price_source"]["currency"] == "USD"
     assert set(cost["price_source"]) == {"currency", "as_of"} and cost["unpriced_tokens"] == 0
     # Row costs reconcile back to the rounded total (half-up cents).
     assert cost["by_model"][0]["model"] == "claude-sonnet-4-5"
-    assert cost["by_model"][0]["usd"] == 3.18 and cost["by_model"][1]["usd"] == 0.10
+    assert cost["by_model"][0]["usd"] == 6.24 and cost["by_model"][1]["usd"] == 0.10
     assert round(cost["by_model"][0]["usd"] + cost["by_model"][1]["usd"], 2) == cost["usd"]
 
     story = narrative.build(data, lang="zh")
@@ -143,7 +143,7 @@ def test_repro_g2_four_dims_are_conserved_in_census_narrative_and_html(tmp_path,
     assert rows["cache_write"]["reported"] is True and rows["cache_write"]["available"] is True
     assert rows["total"]["value"] == 2213603 and rows["total"]["available"] is True
     assert view["ratios"]["cache_hit_ratio"] == 0.655
-    assert "$3.28" in story["p1"]["bill_note"]
+    assert "$6.34" in story["p1"]["bill_note"]
     assert "688.84K" in view["accessible"] and "2.21M" in view["accessible"]
 
     html = render.render_html(data, story, lang="zh")
@@ -454,7 +454,7 @@ def test_real_html_receipt_chart_accessible_and_chat_share_facts(tmp_path, monke
         assert rows[dim]["label"] == label
     assert view["ratios"]["cache_hit_ratio"] == 0.655
     assert view["price_snapshot"] and "2026-12-16" in view["price_snapshot"]
-    assert "$3.28" in story["p1"]["bill_note"]
+    assert "$6.34" in story["p1"]["bill_note"]
 
     html = render.render_html(data, story, lang=lang)
     # Injected payload keeps the frozen seven-key top-level contract and carries the same view.
@@ -467,7 +467,7 @@ def test_real_html_receipt_chart_accessible_and_chat_share_facts(tmp_path, monke
     with _chromium() as browser:
         page = browser.new_page(viewport={"width": 1280, "height": 800})
         page.set_content(html)
-        page.wait_for_function("() => document.querySelectorAll('#bill-receipt text').length > 8")
+        page.wait_for_function("() => document.querySelector('#bill-a11y-desc').textContent.length > 0")
         got = page.evaluate("""() => ({
             receipt: [...document.querySelectorAll('#bill-receipt text')].map(t => t.textContent),
             art: [...document.querySelectorAll('#art1 text')].map(t => t.textContent),
@@ -482,13 +482,16 @@ def test_real_html_receipt_chart_accessible_and_chat_share_facts(tmp_path, monke
     aria = got["aria"]
     assert desc and got["title"]
     for row in view["rows"]:
+        if row["id"] == "total":
+            assert row["compact"] in got["receipt"] and row["compact"] in aria
+            continue
         assert row["label"] in got["receipt"]
         assert row["compact"] in got["receipt"]
         assert row["label"] in desc and row["compact"] in desc
         assert row["label"] in aria and row["compact"] in aria
-    for money in ("$3.28", "$6.96", "$3.68"):
+    for money in ("$6.34", "$13.60", "$7.25"):
         assert money in receipt and money in desc and money in aria
-    assert view["price_snapshot"] in receipt and view["price_snapshot"] in desc
+    assert view["price_snapshot"] not in receipt and view["price_snapshot"] not in desc
     # Chart uses the same ratios as the billing facts (no independent arithmetic in JS).
     assert "2.21M" in art
     assert "65.5%" in art and f"{view['ratios']['cache_hit_ratio'] * 100:.1f}%" == "65.5%"
@@ -507,6 +510,19 @@ def test_real_html_receipt_chart_accessible_and_chat_share_facts(tmp_path, monke
     assert chat["billing"]["accessible"] == view["accessible"]
 
 
+def test_receipt_never_promotes_raw_totals_to_complete_amounts() -> None:
+    data = {"year": 2026, "sessions": {"total": 3}, "tokens": {"total": 777}, "cost": {"usd": 888}}
+    with _chromium() as browser:
+        for story in ({}, {"billing": {"total": {"available": False, "value": 777},
+                                      "cost": {"available": False, "amount": 888}}}):
+            page = browser.new_page()
+            page.set_content(render.render_html(data, story, lang="zh"))
+            page.wait_for_selector("#p1 svg text", state="attached")
+            text = " ".join(page.locator(".slide svg text").all_text_contents())
+            assert "777" not in text and "$888" not in text and "$0" not in text
+            page.close()
+
+
 def test_partial_bill_is_explicitly_marked_in_real_render(tmp_path, monkeypatch) -> None:
     home = tmp_path / "partial-render"
     _isolate(monkeypatch, tmp_path, home)
@@ -519,17 +535,15 @@ def test_partial_bill_is_explicitly_marked_in_real_render(tmp_path, monkeypatch)
     with _chromium() as browser:
         page = browser.new_page(viewport={"width": 1280, "height": 800})
         page.set_content(html)
-        page.wait_for_function("() => document.querySelectorAll('#bill-receipt text').length > 8")
+        page.wait_for_function("() => document.querySelector('#bill-a11y-desc').textContent.length > 0")
         got = page.evaluate("""() => ({
             receipt: [...document.querySelectorAll('#bill-receipt text')].map(t => t.textContent),
             desc: (document.getElementById('bill-a11y-desc') || {}).textContent || ''
         })""")
     receipt = "\n".join(got["receipt"])
-    assert "缓存写入" in receipt and "未上报" in receipt
-    assert "已知小计" in receipt and "未完整上报" in receipt
-    assert "—" in receipt
-    assert "缓存写入 未上报" in got["desc"] and "已知小计 8 Token" in got["desc"]
-    assert "部分分项未上报" in got["desc"]
+    for visible in (receipt, got["desc"]):
+        assert "缓存写入" not in visible and "未上报" not in visible
+        assert "实测用量" in visible and "8" in visible and "—" not in visible
 
 
 @pytest.mark.parametrize("lang", ["zh", "en"])
@@ -567,7 +581,7 @@ def test_billing_accessible_notes_are_deduplicated_by_sentence(lang: str, case: 
     with _chromium() as browser:
         page = browser.new_page(viewport={"width": 1280, "height": 800})
         page.set_content(html)
-        page.wait_for_function("() => document.querySelectorAll('#bill-receipt text').length > 8")
+        page.wait_for_function("() => document.querySelector('#bill-a11y-desc').textContent.length > 0")
         got = page.evaluate("""() => ({
             receipt: [...document.querySelectorAll('#bill-receipt text')].map(t => t.textContent).join('\\n'),
             desc: (document.getElementById('bill-a11y-desc') || {}).textContent || '',
@@ -576,9 +590,8 @@ def test_billing_accessible_notes_are_deduplicated_by_sentence(lang: str, case: 
 
     normalized_desc = " ".join(got["desc"].split())
     normalized_access = " ".join(view["accessible"].split())
-    desc = normalized_desc
-    assert desc == normalized_access
-    assert normalized_access in " ".join(got["aria"].split())
+    desc = normalized_access
+    assert normalized_desc and normalized_desc in " ".join(got["aria"].split())
     for bad in ("。）。", ".)."):
         assert bad not in desc
     assert view["price_snapshot"] and view["price_snapshot"] in desc
@@ -589,13 +602,13 @@ def test_billing_accessible_notes_are_deduplicated_by_sentence(lang: str, case: 
         cost_missing_note = "用量账单未完整上报，金额不当作完整账单。"
         unpriced_note = "有未计价模型：已保留其 Token，不给默认价格，金额仅为有价小计。"
         subtotal = "已计价小计 $0.45。"
-        complete_cost = "折合官方 API 价 $0.45"
+        complete_cost = "已计价小计 $0.45"
     else:
         missing_note = "Some components were not reported; only the known subtotal is shown and exact totals/ratios are withheld."
         cost_missing_note = "Usage is incomplete, so the amount is not a complete bill."
         unpriced_note = "Some models are unpriced: their tokens are kept, no default price is applied, and the amount covers priced usage only."
         subtotal = "Priced subtotal $0.45."
-        complete_cost = "At official API list price $0.45"
+        complete_cost = "Priced subtotal $0.45"
 
     if case == "mixed_partial":
         assert desc.count(subtotal) == 1
@@ -607,8 +620,9 @@ def test_billing_accessible_notes_are_deduplicated_by_sentence(lang: str, case: 
         assert view["cost"]["note"] == unpriced_note
         assert view["note"].count(unpriced_note) == 1
         assert missing_note in view["note"] and cost_missing_note in view["note"]
-        assert missing_note in got["receipt"] and cost_missing_note in got["receipt"]
-        assert view["price_snapshot"] in got["receipt"]
+        assert missing_note not in got["receipt"] and cost_missing_note not in got["receipt"]
+        assert subtotal.rstrip("。.") in normalized_desc
+        assert view["price_snapshot"] not in got["receipt"]
     elif case == "all_unpriced":
         assert desc.count(unpriced_note) == 1
         assert desc.count(missing_note) == 0
@@ -617,7 +631,7 @@ def test_billing_accessible_notes_are_deduplicated_by_sentence(lang: str, case: 
         assert "$" not in desc
         assert "$0.00" not in got["receipt"]
         assert ("已计价小计" if lang == "zh" else "Priced subtotal") not in desc
-        assert unpriced_note in got["receipt"]
+        assert unpriced_note not in got["receipt"] and unpriced_note not in normalized_desc
     else:
         assert complete_cost in desc and desc.count(complete_cost) == 1
         for note in (missing_note, cost_missing_note, unpriced_note):
@@ -625,7 +639,7 @@ def test_billing_accessible_notes_are_deduplicated_by_sentence(lang: str, case: 
         assert view["note"] == "" and view["cost"]["note"] == ""
         assert view["cost"]["available"] is True and view["cost"]["priced"] is True
         assert "$0.45" in got["receipt"]
-        assert view["price_snapshot"] in got["receipt"]
+        assert view["price_snapshot"] not in got["receipt"]
 
 
 # ---------------------------------------------------------------- D04 partial billing narrative copy
@@ -687,20 +701,11 @@ def test_partial_bill_slices_omit_exact_total_and_output_line_matches_reported_s
 
     line = story["p1"]["output_line"]
     assert "%" not in line
-    if lang == "zh":
-        assert line == "输出已上报，因账单不完整，暂无法计算占比。"
-        assert "未上报" not in line
-    else:
-        assert "Output was reported" in line
-        assert "incomplete" in line and "cannot be calculated" in line
-        assert "Output was not reported" not in line
-
+    assert line == ""
     prompt = narrative.prompt(data, lang=lang)
     assert "真正写出来的比例（`output_ratio_pct`）" not in prompt
-    if lang == "zh":
-        assert "不要补 0" in prompt and "输出已上报，因账单不完整，暂无法计算占比。" in prompt
-    else:
-        assert "substitute 0" in prompt and "output was reported" in prompt
+    assert ("不要补 0" if lang == "zh" else "substitute 0") in prompt
+    assert view["note"] not in prompt
 
 
 @pytest.mark.parametrize("lang", ["zh", "en"])
@@ -757,11 +762,7 @@ def test_output_line_reports_missing_only_when_output_is_actually_unreported(
     assert output_row["reported"] is False and output_row["status"] == "missing"
     line = story["p1"]["output_line"]
     assert "%" not in line
-    if lang == "zh":
-        assert line == "输出未上报，暂无法计算占比。"
-    else:
-        assert "Output was not reported" in line
-        assert "Output was reported" not in line
+    assert line == ""
 
 
 @pytest.mark.parametrize("lang", ["zh", "en"])

@@ -19,6 +19,50 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
+
+_REQUEST = re.compile(
+    r'^(?:你(?:们)?(?:是不是|知道|能不能|可以帮|有没有|的知识库)|是不是|能不能|可不可以|请(?:你|把|帮|先|将|检查|打开|执行|直接)|'
+    r'帮我|打开|执行|运行|恢复(?:停止|中断)|继续[，,：:\s]*(?:恢复|执行|运行|检查)|不要联网|怎么|如何|为什么|有没有|'
+    r'please\b|(?:can|could|would|will|do|did|are) you\b|(?:open|run|execute|restart|resume|check) (?:the |my |this )|'
+    r'(?:what|how|why|where|when) (?:is|are|do|does|can|did)\b)', re.I,
+)
+
+
+def is_raw_request(value: Any) -> bool:
+    """Identify task prompts before clipping or stripping question punctuation, in either report language."""
+    body = str(value or '').strip(' \n\t“”「」\'"')
+    lead = re.sub(r'^[^：:]{1,12}[：:]\s*', '', body).lstrip('“「"')
+    return bool(_REQUEST.match(body) or _REQUEST.match(lead) or re.search(r'[?？吗][。.!！]*$', body))
+
+_PERSONAL = re.compile(
+    r'^(?:(?:今年|今天|昨天|昨晚|那天|后来|这次|这一年|原来)[，, ]*)?'
+    r'(?:我(?:们)?(?:也|才|真的|终于|慢慢|渐渐|突然|还是|已经|第一次|一直|曾经)*'
+    r'(?:发现|意识到|明白|懂了|学会|感到|感觉|记得|还记得|敢|做到了|完成了|写完了|坚持了|'
+    r'很开心|很高兴|很感激|很感谢|很庆幸|很喜欢|喜欢上|不再|开始相信|把.{1,16}了|把.{1,16}给)|'
+    r'(?:谢谢|感谢)你(?:一直|陪|让我|在|帮我.{1,12}了))'
+    r"|^(?:(?:this year|today|yesterday|last night|at last|finally)[, ]+)?"
+    r"(?:i|we)(?:['’]ve| have)? (?:finally |really |just |slowly |still |first )*"
+    r"(?:reali[sz]ed|noticed|learn(?:ed|t)|felt|remember|discovered|understood|managed to|"
+    r"finished|built|wrote|spent|moved|found|appreciate|love|enjoyed|stopped|started)\b"
+    r"|^(?:i(?:['’]m| am| was)|we(?:['’]re| are| were)) (?:so |really )?(?:proud|grateful|thankful|glad|happy|relieved)\b"
+    r"|^thank(?:s| you) for (?:being|helping|staying|listening|teaching)\b", re.I,
+)
+_DIRECTIVE = re.compile(
+    r'请|帮我|麻烦|能否|能不能|你需要|给我|翻译|总结|[?？]|'
+    r'\b(?:please|(?:can|could|would|will) you|help me|i (?:need|want) you|translate|summari[sz]e)\b', re.I,
+)
+
+
+def is_personal_quote(value: str) -> bool:
+    """Require an experiential statement, not just the absence of a known request prefix."""
+    body = value.strip(' \n\t“”「」\'"')
+    if not _PERSONAL.match(body) or is_raw_request(body) or _DIRECTIVE.search(body):
+        return False
+    clauses = re.split(r'[。!！;；:：\n,，]+|\.(?=\s)', body)
+    return all(_PERSONAL.match(part.strip()) or re.match(r'^(?:然后去|第二天再)', part.strip())
+               for part in clauses[1:] if part.strip())
+
+
 LANGUAGES: tuple[str, str] = ("zh", "en")
 DEFAULT_LANGUAGE = "zh"
 

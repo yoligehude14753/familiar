@@ -11,6 +11,7 @@ import logging
 import re
 import time
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Awaitable, NamedTuple
 
 from aiohttp import web
@@ -22,11 +23,12 @@ from ..conf import group_variant
 from ..identity import trust
 from ..identity.auth import AuthError, ip_kind
 from .auth_http import add_routes as auth_routes
-from .entry_parts import Who, health_merge
+from .entry_parts import Who, health_merge_async
 from . import test_sandbox
 from .files_http import add_routes as files_routes
 from .gateway_conn import MIN_CLIENT_PROTO, PROTO, Conn
 from .http_status import os_permission_guard
+from ..store.db import CONTROL_READ_SECONDS, ControlReadBusy
 from .http_compress import http_compress
 from .ingest_http import add_routes as ingest_routes
 from .ingest_http import prepare_image_response
@@ -224,8 +226,8 @@ class ErrorAccessLogger(AbstractAccessLogger):
 # origin_class / host / ua_class / local_cli。**绝不记令牌**：不读 Authorization、不读 cookie、不读请求体。
 audit = logging.getLogger("pam.audit")
 AUDIT_PATHS = ("/v1/auth/login", "/v1/auth/device", "/v1/auth/refresh")
-HEALTH_LOG_EVERY_S = 30.0  # health 被端上每几秒轮询一次：同一 (对端, 路由, 是否带令牌) 每 30 秒最多一行
-_health_logged: dict[tuple[str, str, bool], float] = {}
+HEALTH_LOG_EVERY_S = 30.0  # health 被端上每几秒轮询一次：同一 (对端, 路由, 是否带令牌, 状态) 每 30 秒最多一行
+_health_logged: dict[tuple[str, str, bool, int], float] = {}
 QUERY_TOKEN_LOG_EVERY_S = 30.0  # 灰度期用：老端还会往查询串塞令牌（B8），这里按 (对端, 路径) 采样记一条，确认它什么时候消失
 _query_token_logged: dict[tuple[str, str], float] = {}
 
@@ -303,7 +305,7 @@ class EdgeMixin:
     async def close_all(self, code: int = 1001, timeout_s: float = 2.0) -> int:
         """关停：把所有 WS 连接（含传输连接）一起正常关掉（1001 going away），到点没关完的不再等（对端不回关闭帧时 aiohttp 的 close 要等 10 s）。
         不关的话每条连接的处理协程要等到 runner.cleanup 的超时才被取消——有端连着就必然用满整个关停时限。返回发起关闭的条数。"""
-        tasks = [asyncio.ensure_future(c.close(code)) for c in list(self.conns)] + [asyncio.ensure_future(b.close(code)) for b in list(self.bulks)]
+        tasks = [asyncio.ensure_future(c.close(code)) for c in [*self.conns, *self._auth_pending, *self.bulks]]
         if not tasks:
             return 0
         _, late = await asyncio.wait(tasks, timeout=timeout_s)
@@ -362,23 +364,45 @@ class EdgeMixin:
         wa.router.add_get("/{tail:.*}", self.h_static)  # 最后注册：web 前端
         return wa
 
-    def _health_authed(self, req: web.Request) -> bool:
+    async def _health_authed(self, req: web.Request) -> bool:
         """带着有效登录令牌来问 health：名册、配置警告、磁盘档位、依赖状态、调度器心跳和事件循环 / 库锁度量只给已登录的设备（U-08、M21）。"""
+        header = req.headers.get("Authorization", "")
+        token = header[7:] if header.lower().startswith("bearer ") else req.query.get("access_token", "")
         try:
-            trust.bearer(req, self.app)
+            if not token and not req.query.get("ticket"):
+                return False
+            if not token or token.startswith("pct_"):
+                # 票据兑换会扣次数，Core 身份可能结算模块开关，两者留在原属主。
+                trust.bearer(req, self.app)
+            else:
+                # 普通登录令牌只读。传已解析的只读请求字段，仍由 bearer 判定身份和路径。
+                credentials = SimpleNamespace(headers=req.headers, query=req.query, path=req.path)
+                await self.app.db.control_read(trust.bearer, credentials, self.app)
         except AuthError:
             return False
         return True
 
+    def _health_busy(self, req: web.Request, who: Who) -> web.Response:
+        self._audit_health(req, who.origin, who, status=503)
+        return web.json_response({"error": {"code": "busy", "message": "暂时无法读取健康状态，请稍后再试"}}, status=503)
+
     async def h_health(self, req: web.Request) -> web.Response:
         """/v1/health：网关只给连接自己的几个键，其余各段由 entry_parts.HEALTH 登记的域各自决定给不给；
-        合并完统一过一遍公开名单（entry_parts.health_merge）——不带令牌、不是本机回环时只剩 HEALTH_PUBLIC_KEYS。"""
+        合并完统一过一遍公开名单（entry_parts.health_merge_async）——不带令牌、不是本机回环时只剩 HEALTH_PUBLIC_KEYS。"""
         cfg = self.cfg
         origin = trust.origin_of(req, self.app)
-        who = Who(origin=origin, authed=self._health_authed(req), web_dir=self.web_dir, started_at=self.started_at)
-        self._audit_health(req, origin, who)
-        base = {"ok": True, "core_id": cfg.core_id, "role": cfg.core_role, "proto": PROTO, "min_proto": MIN_CLIENT_PROTO}
-        return web.json_response(health_merge(self.app, who, base))
+        who = Who(origin=origin)
+        try:
+            # 鉴权、状态快照和版本文件共用一个截止时间，避免满载时逐项叠加等待。
+            async with asyncio.timeout(CONTROL_READ_SECONDS):
+                authed = await self._health_authed(req)
+                who = Who(origin=origin, authed=authed, web_dir=self.web_dir, started_at=self.started_at)
+                base = {"ok": True, "core_id": cfg.core_id, "role": cfg.core_role, "proto": PROTO, "min_proto": MIN_CLIENT_PROTO}
+                body = await health_merge_async(self.app, who, base)
+        except (ControlReadBusy, TimeoutError):
+            return self._health_busy(req, who)
+        self._audit_health(req, origin, who, status=200)
+        return web.json_response(body)
 
     # ---------- 访问审计（C6）----------
     def _audit(self, req: web.Request, origin: "trust.Origin | None", status: int, code: str = "") -> None:
@@ -400,10 +424,10 @@ class EdgeMixin:
         except Exception:  # 审计写不进去不能挡请求（同 login_events 的口径）
             log.warning("访问审计日志写入失败", exc_info=True)
 
-    def _audit_health(self, req: web.Request, origin: "trust.Origin", who: Who) -> None:
+    def _audit_health(self, req: web.Request, origin: "trust.Origin", who: Who, *, status: int = 200) -> None:
         """非本机 / 匿名读健康口会暴露「这台在不在、叫什么、能不能免登录」：采样记一行（detections README 的 L2）。
-        同一 (对端, 路由, 是否带令牌) 每 HEALTH_LOG_EVERY_S 秒最多一行：端上轮询很密，全量会把日志淹掉。"""
-        key = (str(origin.client or origin.ip or "")[:64], origin.route, who.authed)
+        同一 (对端, 路由, 是否带令牌, 状态) 每 HEALTH_LOG_EVERY_S 秒最多一行：端上轮询很密，全量会把日志淹掉。"""
+        key = (str(origin.client or origin.ip or "")[:64], origin.route, who.authed, status)
         t = time.monotonic()
         last = _health_logged.get(key)
         if last is not None and t - last < HEALTH_LOG_EVERY_S:
@@ -413,8 +437,8 @@ class EdgeMixin:
         _health_logged[key] = t
         try:
             audit.info(json.dumps({
-                "ev": "http.health", "ok": True, "authed": who.authed, "local": who.local,
-                "status": 200, "route": origin.route, "via": origin.via,
+                "ev": "http.health", "ok": 200 <= status < 300, "authed": who.authed, "local": who.local,
+                "status": status, "route": origin.route, "via": origin.via,
                 "peer_class": _peer_class(origin), "peer": _peer_text(origin),
                 "relayed": origin.relayed, "entry_public": origin.public(),
                 "host": str(origin.host or "")[:120], "origin_class": _origin_class(self.app, origin, req.path),
@@ -475,6 +499,11 @@ class EdgeMixin:
             origin = trust.origin_of(req, self.app)
             self._audit_query_token(req, origin)
             trust.admit(self.app, origin)
+        except ControlReadBusy:
+            # 公网准入读 network.mode 可能比 handler 更早耗尽读连接。失败时绝不能绕过准入。
+            if req.path == "/v1/health" and origin is not None:
+                return self._health_busy(req, Who(origin=origin))
+            raise
         except trust.Denied as e:
             self._audit(req, origin, e.status, e.code)
             return self.err(e.status, e.code, e.message)

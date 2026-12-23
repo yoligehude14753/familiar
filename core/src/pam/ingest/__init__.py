@@ -12,6 +12,7 @@ import logging
 import re
 import threading
 import time
+from concurrent.futures import Future
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Awaitable, Callable, NamedTuple, NotRequired, TypedDict
 
@@ -19,6 +20,7 @@ from ..base import oscompat
 from ..guard import credentials
 from ..base import design, diskspace
 from ..conf import switches
+from ..jobs import bg as jobs_bg
 from ..model import model_gate
 from ..store.db import dumps, new_id, now, write_off_loop
 from . import file_origin, hygiene, recognition
@@ -173,6 +175,34 @@ def _clean(item: Any, max_chars: int) -> dict:
 TALLY_TTL_S = 3.0  # Ingest.tally 缓存最长保留多久（不发事件的写之后数字最多旧这么久）
 
 
+class StatsFlights:
+    """仅合并同代工作线程的统计，不留已完成结果。等待方不占读连接。"""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._running: dict[tuple, Future] = {}
+
+    def run(self, key: tuple, compute: Callable):
+        with self._lock:
+            flight = self._running.get(key)
+            leader = flight is None
+            if flight is None:
+                flight = self._running[key] = Future()
+        if not leader:
+            return flight.result()
+        try:
+            result = compute()
+        except BaseException as exc:
+            flight.set_exception(exc)
+            raise
+        else:
+            flight.set_result(result)
+            return result
+        finally:
+            with self._lock:
+                del self._running[key]
+
+
 class Ingest:
     def __init__(self, app: "App", db: "DB", cfg: "Config", bus: "EventBus"):
         self.app = app
@@ -183,8 +213,9 @@ class Ingest:
         self.summarizers: dict[str | None, Summarizer] = {}  # None = 管全部源
         self.device_hooks: dict[str, Callable[[str], list[str]]] = {}  # 源 id 前缀（agent）→ 还没出过观察、但在那台设备上找到过的设备
         self._tally: dict[str, tuple[float, int, dict]] = {}  # 数据源页的三个整源计数（tally）的缓存：源 → (过期时间, 代数, 结果)
-        self._tally_gen = 0
+        self._tally_gen: dict[str, int] = {}
         self._tally_lock = threading.Lock()
+        self._tally_flights = StatsFlights()
         recognition.ensure(db)
 
     # ---------- 数据源 ----------
@@ -224,12 +255,15 @@ class Ingest:
                 c.execute("UPDATE ingest_sources SET state=? WHERE source=?", (state, source))
         return self.get_source(source)  # type: ignore[return-value]
 
+    @staticmethod
+    def _source_row(r: dict) -> dict:
+        r["cursor"] = json.loads(r["cursor"]) if r["cursor"] else None
+        r["read_enabled"], r["sync_enabled"] = bool(r["read_enabled"]), bool(r["sync_enabled"])
+        return r
+
     def get_source(self, source: str) -> dict | None:
         r = self.db.one("SELECT * FROM ingest_sources WHERE source=?", (source,))
-        if r:
-            r["cursor"] = json.loads(r["cursor"]) if r["cursor"] else None
-            r["read_enabled"], r["sync_enabled"] = bool(r["read_enabled"]), bool(r["sync_enabled"])
-        return r
+        return self._source_row(r) if r else None
 
     def _need(self, source: str) -> dict:
         r = self.get_source(source)
@@ -238,7 +272,7 @@ class Ingest:
         return r
 
     def sources(self) -> list[dict]:
-        return [self.get_source(r["source"]) for r in self.db.all("SELECT source FROM ingest_sources ORDER BY platform, source")]  # type: ignore[misc]
+        return [self._source_row(r) for r in self.db.all("SELECT * FROM ingest_sources ORDER BY platform, source")]
 
     def enabled(self, source: str) -> bool:
         r = self.get_source(source)
@@ -342,28 +376,33 @@ class Ingest:
 
     def tally(self, source: str) -> dict:
         """数据源页要的三个整源计数：{observations: 这个源的总条数, pending: 这个源待摘要条数, devices: {device_id: {n, last}}}。
-        三个都是整源扫（线上 2 GB 库、图片源几十万行，单个 0.3–0.6 s），数据源页每次刷新、每个客户端轮询都要，所以缓存：
-        写入 / 状态 / 开关 / 整源删除走 _emit，那里让缓存作废；摘要标已读、过期清理这些不发事件的写，最多让数字旧 TALLY_TTL_S 秒。
+        同一来源同一代只查一次覆盖索引。新增和删除在提交后只失效本来源，开关和采集状态不影响数量。
+        对没有新观察事件的摘要和过期清理，展示值最多滞后 TALLY_TTL_S 秒。
         决定要不要摘要、够不够条数的地方用 pending()（精确），不用这里。线程里调用（sources.list 在工作线程里拼）。"""
         t = time.monotonic()
         with self._tally_lock:
-            hit, gen = self._tally.get(source), self._tally_gen
+            hit, gen = self._tally.get(source), self._tally_gen.get(source, 0)
         if hit and hit[0] > t and hit[1] == gen:
             return hit[2]
-        r = {"observations": int(self.db.one("SELECT COUNT(*) AS n FROM observations WHERE source=?", (source,))["n"]),  # type: ignore[index]
-             "pending": int(self.db.one("SELECT COUNT(*) AS n FROM observations WHERE summarized_at IS NULL AND source=?", (source,))["n"]),  # type: ignore[index]
-             "devices": {x["device_id"]: {"n": x["n"], "last": x["last"]} for x in self.db.all(
-                 "SELECT device_id, COUNT(*) AS n, MAX(observed_at) AS last FROM observations WHERE source=? AND device_id IS NOT NULL GROUP BY device_id", (source,))}}
+        return self._tally_flights.run((source, gen), lambda: self._count_source(source, gen, t))
+
+    def _count_source(self, source: str, gen: int, t: float) -> dict:
+        # 无设备的组也计入总数和待摘要数，只在设备列表里排除。
+        rows = self.db.all("SELECT device_id, COUNT(*) AS n, SUM(summarized_at IS NULL) AS pending, MAX(observed_at) AS last "
+                           "FROM observations WHERE source=? GROUP BY device_id", (source,))
+        r = {"observations": sum(row["n"] for row in rows), "pending": sum(row["pending"] for row in rows),
+             "devices": {row["device_id"]: {"n": row["n"], "last": row["last"]} for row in rows if row["device_id"] is not None}}
         with self._tally_lock:
-            if gen == self._tally_gen:  # 算的时候没有新的写：才留；有就这一份只给这一次用
+            if gen == self._tally_gen.get(source, 0):  # 算的时候没有新的写：才留；有就这一份只给这一次用
                 self._tally[source] = (t + TALLY_TTL_S, gen, r)
         return r
 
-    def devices(self, source: str) -> list[dict]:
+    def devices(self, source: str, *, tally: dict | None = None) -> list[dict]:
         """这个来源在哪几台设备上有数据：每台 {device_id, name, platform, observations, last_at, read_enabled}；
         数据来自 observations.device_id（tally 缓存），再并上开关关着、或 extra 里报过（AI 工具在那台电脑上找到过会话）的设备"""
-        rows = {d: {"n": v["n"], "last": v["last"]} for d, v in self.tally(source)["devices"].items()}
-        ids = list(rows) + [d for d in (self._device_off_all().get(source) or []) if d not in rows]
+        rows = (tally if tally is not None else self.tally(source))["devices"]
+        disabled = self._device_off_all().get(source) or []
+        ids = list(rows) + [d for d in disabled if d not in rows]
         hook = self.device_hooks.get(source.split(".", 1)[0])
         if hook is not None:
             ids += [d for d in hook(source) if d not in ids]
@@ -373,7 +412,7 @@ class Ingest:
         for d in ids:
             n, r = known.get(d) or {}, rows.get(d) or {}
             out.append({"device_id": d, "name": n.get("display_name") or d, "platform": n.get("platform"),
-                        "observations": int(r.get("n") or 0), "last_at": r.get("last"), "read_enabled": self.device_on(source, d)})
+                        "observations": int(r.get("n") or 0), "last_at": r.get("last"), "read_enabled": not d or d not in disabled})
         out.sort(key=lambda x: (-(x["last_at"] or 0), x["device_id"]))
         return out
 
@@ -389,14 +428,16 @@ class Ingest:
         self._emit(source, 0, "state")
 
     def _emit(self, source: str, added: int, change: str) -> None:
-        with self._tally_lock:
-            self._tally_gen += 1  # 计数缓存作废：写入、状态、开关、整源删除都走这里
+        if change not in ("state", "settings"):
+            self._invalidate_tally(source)
         self.bus.emit(INGEST_UPDATED, {"source": source, "added": added, "change": change})
 
-    def _emit_many(self, sources: list[str], change: str) -> None:
-        """一次逻辑决策影响多条物理来源：只失效一次计数缓存，并逐源发固定事件。"""
+    def _invalidate_tally(self, source: str) -> None:
         with self._tally_lock:
-            self._tally_gen += 1
+            self._tally_gen[source] = self._tally_gen.get(source, 0) + 1
+            self._tally.pop(source, None)
+
+    def _emit_many(self, sources: list[str], change: str) -> None:
         for source in sources:
             self.bus.emit(INGEST_UPDATED, {"source": source, "added": 0, "change": change})
 
@@ -481,6 +522,7 @@ class Ingest:
         t = now()
         ttl = None  # 还没摘要的不过期：摘要写回时才按「摘要时间 + 保留天数」记过期时间（_write_items）
         added, ids = 0, []
+        visit_changed = False
         deleted_before = src.get("deleted_at")  # 整源删除的时间水位（forget_source 写）：发生在它之前的再报上来不入库，之后的照常采集
         for it in clean:
             hat = it["observed_at"] or t
@@ -494,6 +536,7 @@ class Ingest:
                     if old["content_hash"] != content_hash(source, it, hat):
                         if c.execute("UPDATE OR IGNORE observations SET observed_at=?, entities=?, content_hash=? WHERE id=?",
                                      (at, dumps(it["entities"]), content_hash(source, it, hat), old["id"])).rowcount:
+                            visit_changed = True
                             c.execute("UPDATE observation_bodies SET text=? WHERE obs_id=?", (it["text"], old["id"]))
                     continue
             oid, ev = new_id("obs"), it.get("event") or {}
@@ -511,6 +554,8 @@ class Ingest:
         state0 = src["state"]
 
         def after() -> None:  # 事务提交之后才发事件、交识别：回滚了不能让人以为已经入库
+            if visit_changed and not added:
+                self._invalidate_tally(source)  # 原行更新会改变设备的最近观察时间。
             for it in clean:
                 if it["kind"] == images.KIND and (p := self._raw_path(it.get("raw_ref"))) is not None and p.is_file() \
                         and images.worth_recognizing(self.app, {**it, "device_id": device_id}):
@@ -592,16 +637,16 @@ class Ingest:
         from .summarize import Deferred
 
         out = {"observations": 0, "items": 0, "pending": 0, "skipped_sources": []}
-        only_import = not self.on()  # 模块关着：只摘用户自己导入的（import.*），其它来源不动
         from . import images, rollup
 
         base = max(1, int(limit or pol("summarize.batch", 200)))
         big, big_sources = max(base, int(pol("summarize.big_batch", 2000))), tuple(pol("summarize.big_sources", []))
         budget = int(pol("summarize.max_batches", 20))
-        rows = self.db.all("SELECT o.source, s.origin, MAX(o.observed_at) AS last FROM observations o JOIN ingest_sources s ON s.source=o.source"
-                           " WHERE o.summarized_at IS NULL GROUP BY o.source")
+        rows = await jobs_bg.current().thread(
+            self.db.all, "SELECT o.source, s.origin, MAX(o.observed_at) AS last FROM observations o JOIN ingest_sources s ON s.source=o.source"
+            " WHERE o.summarized_at IS NULL GROUP BY o.source", kind="ingest_group", name="ingest.pending_sources")
         from ..agent_ingest import policy as agent_policy
-        if only_import:
+        if not self.on():
             rows = [r for r in rows if r["source"].startswith("import.")]
         rows.sort(key=lambda r: (rollup.priority(r["source"]), -(r["last"] or 0)))  # 先高信息量的来源（消息、通知、日历、位置、通话），量大的浏览、读屏在后
         for r in rows:
@@ -633,10 +678,16 @@ class Ingest:
                     marks = ",".join("?" * len(off_devices))
                     dev_sql = f" AND (o.device_id IS NULL OR o.device_id='' OR o.device_id NOT IN ({marks}))"
                     dev_args = off_devices
-                obs = self.db.all("SELECT o.*, b.text FROM observations o JOIN observation_bodies b ON b.obs_id=o.id"
-                                  " WHERE o.source=? AND o.summarized_at IS NULL" + dev_sql +
-                                  " ORDER BY o.observed_at DESC, o.created_at DESC LIMIT ?",
-                                  (source, *dev_args, batch))  # 先近后远：积压很多时最近的先进画像
+                obs = await jobs_bg.current().thread(
+                    self.db.all, "SELECT o.*, b.text FROM observations o JOIN observation_bodies b ON b.obs_id=o.id"
+                    " WHERE o.source=? AND o.summarized_at IS NULL" + dev_sql +
+                    " ORDER BY o.observed_at DESC, o.created_at DESC LIMIT ?", (source, *dev_args, batch),
+                    kind="ingest_group", name="ingest.batch")
+                if not source.startswith("import.") and not self.on():
+                    break
+                devices = {item.get("device_id") for item in obs}
+                allowed = {device for device in devices if self.source_allowed_now(source, device)}
+                obs = [item for item in obs if item.get("device_id") in allowed]
                 tg = getattr(getattr(self.app, "job_manager", None), "gate", None)  # 任务准入闸门：在办的任务总数到上限，这批留着不标（和 Deferred 一样下次再来），登记排队让运行中心看得见
                 gkey = f"ingest:{source}"
                 if not obs:
@@ -678,7 +729,7 @@ class Ingest:
                     break
         if out["items"]:
             await self.app.memory.areindex()
-        out["pending"] = self.pending()
+        out["pending"] = await jobs_bg.current().thread(self.pending, kind="ingest_group", name="ingest.pending")
         return out
 
     # ---------- 摘要卡住：缩小批次找出坏条、隔离（kv ingest.stuck:<源> = {size, tries, ids}）----------

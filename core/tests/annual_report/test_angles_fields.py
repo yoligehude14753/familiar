@@ -299,7 +299,7 @@ def test_fact_quote_falls_back_to_busiest_day_then_days() -> None:
             "sessions": {"total": 0}, "activity": {"days_active": 0, "streak_days": 0}}
     quote = angles.build(deep, "magazine")
     assert quote["golden_quote_source"] == "fact"
-    assert "3.00B" in quote["golden_quote"]
+    assert "3B" in quote["golden_quote"]
     assert all(token in number_pool(deep) for token in numbers_in(quote["golden_quote"]))
 
 
@@ -309,7 +309,7 @@ def test_user_quote_wins_over_fact() -> None:
     census = make_census(tokens=3_000_000_000, cache=0.80, days=120, streak=9, night_share=0.03,
                          night_sessions=6, night_time="04:25", weekend_share=0.10, weekend_days=6,
                          sessions_total=900, spawned=90, median=6, busiest=120,
-                         pool=("把这个报错翻译成人话", "先跑一遍再说话"))
+                         pool=("把这个报错翻译成人话", "我终于敢跑第一版了"))
     for skin in SKINS:
         bundle = angles.build(census, skin)
         quote, source = bundle["golden_quote"], bundle["golden_quote_source"]
@@ -323,12 +323,12 @@ def test_llm_quote_keeps_user_source() -> None:
     census = make_census(tokens=3_000_000_000, cache=0.80, days=120, streak=9, night_share=0.03,
                          night_sessions=6, night_time="04:25", weekend_share=0.10, weekend_days=6,
                          sessions_total=900, spawned=90, median=6, busiest=120,
-                         pool=("把这个报错翻译成人话", "先跑一遍再说话"))
+                         pool=("把这个报错翻译成人话", "我终于敢跑第一版了"))
     bundle = angles.build(census, "roast", call=lambda prompt, **_: {
-        "golden_quote": "先跑一遍再说话",
+        "golden_quote": "我终于敢跑第一版了",
         "insights": [{"text": "全年 120 天有记录", "evidence": ["activity.days_active"]}],
     })
-    assert bundle["golden_quote"] == "先跑一遍再说话"
+    assert bundle["golden_quote"] == "我终于敢跑第一版了"
     assert bundle["golden_quote_source"] == "user"
 
 
@@ -360,7 +360,7 @@ def test_empty_disk_leaves_quote_empty_and_no_shell() -> None:
     # 来源字段归一：认不出的来源按 user（v4.2 之前的金句只可能是他的真原话），空金句则两个字段一起空
     normalized = render.boot_payload(census, {}, angles={"golden_quote": "  ", "golden_quote_source": "fact"})
     assert normalized["angles"] == {"golden_quote": "", "golden_quote_source": ""}
-    legacy = render.boot_payload(census, {}, angles={"golden_quote": "先跑一遍再说话"})
+    legacy = render.boot_payload(census, {}, angles={"golden_quote": "我终于敢跑第一版了"})
     assert legacy["angles"]["golden_quote_source"] == "user"
 
 

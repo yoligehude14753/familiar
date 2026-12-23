@@ -4,6 +4,9 @@
 # 谁要给握手 / 健康口加字段：在这里照下面的样子登记一段，不用改 gateway.py。
 from __future__ import annotations
 
+import contextlib
+import contextvars
+import copy
 import hashlib
 import json
 import logging
@@ -24,6 +27,24 @@ if TYPE_CHECKING:
     from ..app import App
 
 log = logging.getLogger("pam.entry.gateway")
+_PREFETCH: contextvars.ContextVar[dict | None] = contextvars.ContextVar("pam_entry_control_prefetch", default=None)
+_MISSING = object()
+
+
+def _prefetched(key: str, default=_MISSING):
+    data = _PREFETCH.get()
+    if data is not None and key in data:
+        return data[key]
+    return default
+
+
+@contextlib.contextmanager
+def prefetch_scope(data: dict):
+    token = _PREFETCH.set(data)
+    try:
+        yield
+    finally:
+        _PREFETCH.reset(token)
 
 
 class PartClash(RuntimeError):
@@ -130,6 +151,38 @@ def health_merge(app: "App", who: Who, base: dict, timer: "dict[str, float] | No
     return out if (who.authed or who.local) else public_view(out)
 
 
+def _health_safe_reads(app: "App", who: Who) -> dict:
+    """把 health 的纯 DB 读取合并到一个快照。"""
+    from ..tasking import tasks as tasks_mod
+
+    data = {}
+    with app.db.snapshot():
+        data["claim_pending"] = app.auth.claim_pending()
+        data["naming_asked"] = naming.asked(app)
+        if who.authed or who.local:
+            data["cursor"] = app.bus.cursor()
+            data["heartbeat"] = tasks_mod.heartbeat(app)
+    return data
+
+
+def _health_files(who: Who) -> dict:
+    data = {"web": _web_info(who.web_dir)}
+    if who.local:
+        data["design_overrides"] = hotcfg.fingerprints()
+    if who.authed:
+        data["deps"] = deps_status.public()
+    return data
+
+
+async def health_merge_async(app: "App", who: Who, base: dict, timer: "dict[str, float] | None" = None) -> dict:
+    """health 的异步合并入口：只把无副作用的 DB 读取放到 control_read，段合并仍在事件循环上做。"""
+    data = await app.db.control_read(_health_safe_reads, app, who)
+    # 文件读取不占数据库读连接。磁盘档位可能触发事件和运行时状态切换，仍由事件循环结算。
+    data.update(await app.job_manager.thread(_health_files, who, kind="core_status", name="health.files"))
+    with prefetch_scope(data):
+        return health_merge(app, who, base, timer)
+
+
 # ───────────── web 产物 / 服务版本（health 的 web 段，也是 Gateway.web_version 等的实现）─────────────
 def web_version(web_dir: Path | None) -> dict:
     """web 产物里的 version.json（vite 构建时写）{version, sha}；没构建或旧产物为空。"""
@@ -145,6 +198,61 @@ def web_build(web_dir: Path | None) -> str:
     """web 构建 hash = index.html 的 sha256 前 12 位（vite 产物带内容 hash，index.html 变了就是新构建）；没构建时为空。"""
     f = web_dir / "index.html" if web_dir else None
     return hashlib.sha256(f.read_bytes()).hexdigest()[:12] if f and f.is_file() else ""
+
+
+def _modules_prefetch(app: "App") -> dict:
+    """hello 前把 modules 的三个缓存读一次性在受控线程里取好；不在这里结算模式切换。"""
+    mod = getattr(app, "modules", None)
+    if mod is None:
+        return {}
+    # 这些 getter 通过替换元组填充缓存。只在副本上读，超时、取消的请求不能修改共享状态。
+    view = copy.copy(mod)
+    previous = {key: getattr(view, key) for key in ("_cache", "_choice_epoch_cache") if hasattr(view, key)}
+    view.overrides()
+    view.choice_epochs()
+    out = {key: (old, getattr(view, key)) for key, old in previous.items() if getattr(view, key) is not old}
+    if getattr(mod, "_edition_seen", None) is None:
+        mark = getattr(mod, "_read_edition_mark", None)
+        out["edition_mark"] = mark() if callable(mark) else None
+    return out
+
+
+def _apply_modules_prefetch(app: "App", data: dict | None) -> None:
+    mod = getattr(app, "modules", None)
+    if mod is None or not data:
+        return
+    if "edition_mark" in data and getattr(mod, "_edition_seen", None) is None:
+        from ..conf import edition as edition_switch
+
+        current = edition_switch.unrestricted()
+        stored = data["edition_mark"]
+        if stored is None:
+            mod._edition_seen = (current, 0)
+        elif stored[0] == current:
+            mod._edition_seen = stored
+    # 只提交期间没有失效或被改写的缓存。沿用实际读取时刻，高频轮询也不能续期旧值。
+    for key in ("_cache", "_choice_epoch_cache"):
+        if key in data:
+            old, fresh = data[key]
+            if getattr(mod, key) is old:
+                setattr(mod, key, fresh)
+
+
+def _hello_safe_reads(app: "App", include_parts: bool) -> dict:
+    out = {}
+    with app.db.snapshot():
+        out["cursor"] = app.bus.cursor()
+        if include_parts:
+            out["soul"] = app.soul.hello()
+            out["status"] = app.agent.status_snapshot()
+            out["naming_asked"] = naming.asked(app)
+            out["modules"] = _modules_prefetch(app)
+    return out
+
+
+async def hello_prefetch(app: "App", *, include_parts: bool = True) -> dict:
+    """hello 的补推边界与回包各段的纯读取走受控线程；写库登记与内存观察仍在原属主。"""
+    return await app.db.control_read(_hello_safe_reads, app, include_parts)
 
 
 # ───────────── 语音（hello_ok.voice）─────────────
@@ -176,16 +284,19 @@ def _hello_identity(app: "App", who: Who) -> dict:
 
 @HELLO.part("soul", keys=("soul",))
 def _hello_soul(app: "App", who: Who) -> dict:
-    return {"soul": app.soul.hello()}  # soul 快照：补推时跳过 seq <= soul.seq 的 soul.state，断线期间的动作不重播
+    got = _prefetched("soul")
+    return {"soul": app.soul.hello() if got is _MISSING else got}  # soul 快照：补推时跳过 seq <= soul.seq 的 soul.state，断线期间的动作不重播
 
 
 @HELLO.part("turn", keys=("status",))
 def _hello_turn(app: "App", who: Who) -> dict:
-    return {"status": app.agent.status_snapshot()}
+    got = _prefetched("status")
+    return {"status": app.agent.status_snapshot() if got is _MISSING else got}
 
 
 @HELLO.part("modules", keys=("modules",))
 def _hello_modules(app: "App", who: Who) -> dict:
+    _apply_modules_prefetch(app, _prefetched("modules", None))
     return {"modules": app.modules.public()}
 
 
@@ -217,7 +328,8 @@ def _hello_credentials(app: "App", who: Who) -> dict:
 
 @HELLO.part("naming", keys=("naming_asked",))
 def _hello_naming(app: "App", who: Who) -> dict:
-    return {"naming_asked": naming.asked(app)}  # 首次引导那一屏要不要出：端上握手时就知道，不用先画主界面再盖（naming.get 回来才盖会闪）
+    got = _prefetched("naming_asked")
+    return {"naming_asked": naming.asked(app) if got is _MISSING else got}  # 首次引导那一屏要不要出：端上握手时就知道，不用先画主界面再盖（naming.get 回来才盖会闪）
 
 
 @HELLO.part("client_config", keys=("client_config",))
@@ -254,7 +366,10 @@ def _health_identity(app: "App", who: Who) -> dict:
 @HEALTH.part("access", keys=("auto_login", "claim_pending", "new_device", "primary"))
 def _health_access(app: "App", who: Who) -> dict:
     # owner_configured 随口令一起删除（现在没有「配没配口令」这个状态，开屏 / 登录流程不看它）
-    return {"auto_login": trust.auto_login_ok(app, who.origin), "claim_pending": app.auth.claim_pending(),
+    pending = _prefetched("claim_pending")
+    if pending is _MISSING:
+        pending = app.auth.claim_pending()
+    return {"auto_login": trust.auto_login_ok(app, who.origin), "claim_pending": pending,
             # 公网入口上新设备要加入链接或口令才能用（不是谁打开都能申请）：网页据此先出「这是一台私人的 Familiar」说明页，App 的「我已经有入口」据此提示要对方给加入链接
             **({"new_device": "invite"} if who.public else {}), "primary": None}
 
@@ -266,14 +381,20 @@ def _health_drain(app: "App", who: Who) -> dict:
 
 @HEALTH.part("naming", keys=("naming_asked",))
 def _health_naming(app: "App", who: Who) -> dict:
-    return {"naming_asked": naming.asked(app)}  # 同 hello_ok.naming_asked：网页打开时第一个请求就知道首次引导那一屏要不要出
+    got = _prefetched("naming_asked")
+    return {"naming_asked": naming.asked(app) if got is _MISSING else got}  # 同 hello_ok.naming_asked：网页打开时第一个请求就知道首次引导那一屏要不要出
+
+
+def _web_info(web_dir: Path | None) -> dict:
+    from ..conf.config import core_version
+
+    return {"web_build": web_build(web_dir), "core_version": core_version(), "web_version": web_version(web_dir)}
 
 
 @HEALTH.part("web", keys=("web_build", "core_version", "web_version"))
 def _health_web(app: "App", who: Who) -> dict:
-    from ..conf.config import core_version
-
-    return {"web_build": web_build(who.web_dir), "core_version": core_version(), "web_version": web_version(who.web_dir)}
+    got = _prefetched("web")
+    return _web_info(who.web_dir) if got is _MISSING else got
 
 
 @HEALTH.part("runtime")  # 键里有事件循环 / 库锁度量（动态），合并时再查同名
@@ -282,8 +403,15 @@ def _health_runtime(app: "App", who: Who) -> dict:
 
     if not (who.authed or who.local):  # 运行细节：带登录令牌的请求，或本机回环直连（运维在那台机器上排查）
         return {}
-    return {"epoch": app.epoch, "seq": app.bus.last_seq(), "started_at": who.started_at,
-            "scheduler": tasks_mod.heartbeat(app),  # 调度器心跳：旧了 / 重起过，健康页就看得出定时任务停了
+    cursor = _prefetched("cursor")
+    if cursor is _MISSING:
+        cursor = app.bus.cursor()
+    heartbeat = _prefetched("heartbeat")
+    if heartbeat is _MISSING:
+        heartbeat = tasks_mod.heartbeat(app)
+    epoch, seq = cursor
+    return {"epoch": epoch, "seq": seq, "started_at": who.started_at,
+            "scheduler": heartbeat,  # 调度器心跳：旧了 / 重起过，健康页就看得出定时任务停了
             "bg": app.job_manager.bg.summary(),  # 后台循环 / 散任务 / 工作线程在账条数、累计失败条数（jobs/bg.py）
             "limits": {**limits.STATS.snapshot(), "bg_gateway": app.job_manager.bg.count("gateway")},  # 入口层上限：每类真拦了几次、入口层后台任务在账数（limits.py / policies/gateway.toml）
             **app.loop_monitor.snapshot(), **app.db.lock_stats()}
@@ -293,11 +421,15 @@ def _health_runtime(app: "App", who: Who) -> dict:
 def _health_authed(app: "App", who: Who) -> dict:
     if not who.authed:  # roster / disk / deps / config_warnings 只给带登录令牌的请求（U-08）
         return {}
-    return {"roster": app.auth.roster(remote=not who.local), "disk": diskspace.public(app), "deps": deps_status.public(),
+    deps = _prefetched("deps")
+    return {"roster": app.auth.roster(remote=not who.local), "disk": diskspace.public(app), "deps": deps_status.public() if deps is _MISSING else deps,
             "config_warnings": config_check.warnings(app.cfg)}  # 配置写错 / 不认识的项（运维看，客户端只在开发者选项列）
 
 
 @HEALTH.part("hotcfg", keys=("design_overrides",))
 def _health_hotcfg(app: "App", who: Who) -> dict:
     # 参数覆盖文件的内容指纹和 Core 吃没吃上（不带内容）：ops/hotcfg.sh 写完在那台上走回环核对
-    return {"design_overrides": hotcfg.fingerprints()} if who.local else {}
+    if not who.local:
+        return {}
+    got = _prefetched("design_overrides")
+    return {"design_overrides": hotcfg.fingerprints() if got is _MISSING else got}

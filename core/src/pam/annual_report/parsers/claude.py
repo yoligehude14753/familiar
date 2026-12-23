@@ -81,11 +81,11 @@ def _row_cwd(row: dict, message: dict) -> str:
 
 def _parse_file(source, p: Path, *, year: int, tz: tzinfo | None) -> list[Session]:
     """一个 Claude 文件可能在同一 session 内切换 cwd：按真实活动目录拆成多段 Session，每段独立保留来源；
-    若同时出现多个目录且后续缺 cwd，无法可靠归属，返回只用于计 blocked 的隐私占位，不把任何段落送下游。"""
+    多目录文件无归属的记录只保留计量，不保留正文或项目。"""
     rows = list(iter_rows(p, CLAUDE_MARKS))
     y_start, y_end = year_window(year, tz)
     groups: dict[str, list[dict]] = {}
-    missing = False
+    missing = []
     for row in rows:
         message = row.get("message") if isinstance(row.get("message"), dict) else {}
         ts = to_epoch(row.get("timestamp") or row.get("time") or message.get("timestamp"))
@@ -93,19 +93,20 @@ def _parse_file(source, p: Path, *, year: int, tz: tzinfo | None) -> list[Sessio
             continue
         cwd = _row_cwd(row, message)
         if not cwd:
-            missing = True
+            missing.append(row)
             continue
         groups.setdefault(cwd, []).append(row)
     if len(groups) > 1:
-        if missing:
-            return [Session(source=str(getattr(source, "id", "") or DEFAULT_AGENT),
-                            agent=str(getattr(source, "agent", "") or DEFAULT_AGENT),
-                            session_id=str(p.stem), path=str(p), started_at=0.0, ended_at=0.0,
-                            human=False, privacy_blocked=True, cwd="")]
         out: list[Session] = []
         for cwd, group_rows in groups.items():
             parsed = _parse_group(source, p, year=year, tz=tz, _rows=group_rows, _cwd=cwd)
             out.extend(parsed)
+        for item in _parse_group(source, p, year=year, tz=tz, _rows=missing) if missing else ():
+            if item.slices:
+                out.append(Session(source=item.source, agent=item.agent, path=item.path, session_id=p.stem,
+                                   started_at=item.started_at, ended_at=item.ended_at, human=False,
+                                   usage=item.usage, slices=item.slices, model=item.model,
+                                   activity_cwds=tuple(groups)))
         return out
     # 即使目标年只有一个目录，也固定为那个目录：跨年文件里更早年份的 cwd 不能先占位覆盖今年来源。
     only_cwd = next(iter(groups)) if groups else ""
@@ -117,6 +118,7 @@ def _parse_group(source, p: Path, *, year: int, tz: tzinfo | None,
     """单文件/单目录段扫描主体：逐行记账 + 逐轮去重 → 收尾成一枚 Session 的 list。"""
     y_start, y_end = year_window(year, tz)  # 一个文件算一次，逐行只做两次浮点比较
     rounds: dict[str, _Round] = {}  # 轮次身份 → 该轮最好的那份 usage（dict 保序 = 首次出现的时间顺序）
+    timestamps = {}
     seen_turns: set[str] = set()  # 已计过轮次的用户消息身份（流式 / 续跑重复行不许虚增 turns）
     main_times: list[float] = []
     all_times: list[float] = []
@@ -179,6 +181,7 @@ def _parse_group(source, p: Path, *, year: int, tz: tzinfo | None,
                 usage_rows += 1
                 if not placeholder_model(name):  # 只有显式占位整轮不记账；空名照记（收尾时取会话主模型）
                     tier = _tier_of(raw_usage)
+                    timestamps.setdefault(key, ts)
                     _keep_round(rounds, key, _Round(model=name, service_tier=tier, usage=_usage_of(raw_usage)))
                     missing_turns.discard(key)
                     if tier:
@@ -237,13 +240,14 @@ def _parse_group(source, p: Path, *, year: int, tz: tzinfo | None,
         activity_cwds=(str(cwd),) if cwd else (),
         user_times=tuple(user_times),
     )
-    for rnd in rounds.values():
+    for key, rnd in rounds.items():
         # 这一轮自己有模型就用它；空名取会话主模型；会话级也没有 → ""（未知模型 0 价，token 一分不少照记）
         name = billing_model(rnd.model, model)
         if name is None:  # 显式占位：整轮不记账（上游已挡过，这里收尾再兜一次）
             dropped_placeholder += 1
             continue
         session.push_slice(rnd.usage, model=name, service_tier=rnd.service_tier,
+                           message_key=key, timestamp=timestamps[key],
                            long_context=_long_context(name, rnd.usage))
     if dropped_placeholder or len(rounds) < usage_rows:
         # 去重 / 占位跳过都发生了：留一行账，日后核账（1.84×–2.13× 的重复计数就靠它回看）

@@ -57,6 +57,21 @@ class DataBackfillCoreOffTest {
         assertEquals(emptySet<String>(), DataBackfill.coreOffSources(list("""{"sources": []}"""), "phone-1")!!)
     }
 
+    /** 控制视图（control_only:true）只列单项：cursor 摘要仍在、devices 只列关着的设备（缺行 = 开） */
+    @Test fun controlOnlyShapeListsOnlyDisabledDevices() {
+        val r = list(
+            """
+            {"sources": [
+              {"source": "android.sms", "read_enabled": true, "sync_enabled": true, "cursor": null, "devices": []},
+              {"source": "android.call_log", "read_enabled": true, "sync_enabled": false, "cursor": {"at": "x"}, "devices": [{"device_id": "phone-1", "read_enabled": false}]},
+              {"source": "android.photos", "read_enabled": false, "sync_enabled": true, "cursor": null, "devices": []}
+            ]}
+            """,
+        )
+        assertEquals(setOf("call_log", "photos"), DataBackfill.coreOffSources(r, "phone-1"))
+        assertEquals(setOf("photos"), DataBackfill.coreOffSources(r, "phone-2"))
+    }
+
     /** 只有一条空的 devices 段 / 没有 devices 段：按整源开关判断，不炸 */
     @Test fun missingDeviceRowsFallBackToSourceSwitch() {
         val r = list(

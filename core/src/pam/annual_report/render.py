@@ -215,7 +215,7 @@ def _census(value: Any) -> dict[str, Any]:
     """归一化 census：非映射就当空盘，并补齐 `empty` 布尔位 + 热力图档位。
 
     `generated_at` 是页面“扫描开始于”的唯一时间来源：旧报告 / 手工夹具缺这个键时保留空串，
-    页面显示未知文案——渲染 / 重新出图没有发生新采集，不能用当前时钟冒充采集时间。
+    页面省略时间——渲染 / 重新出图没有发生新采集，不能用当前时钟冒充采集时间。
     """
     data: dict[str, Any] = dict(value) if isinstance(value, Mapping) else {}
     raw_generated = data.get("generated_at")
@@ -341,11 +341,15 @@ def boot_payload(census: Any, narrative: Any, *, semantic: Any = None, themes: A
     只有一份 census（v3.3 取消 safe / display 双轨）；`semantics` 是入参 `semantic` 的落地键名。
     """
     language = _lang(lang)
+    topics = _block(themes, "themes")
+    if isinstance(topics.get("prompts"), list):
+        topics["prompts"] = [row for row in topics["prompts"] if isinstance(row, dict)
+                             and not localization.is_raw_request(row.get("text"))]
     return {
         "census": _census(census),
         "narrative": _narrative(narrative, language),
         "semantics": _block(semantic, "semantics"),
-        "themes": _block(themes, "themes"),
+        "themes": topics,
         "angles": _angles_block(angles),
         "lang": language,
         "theme": _theme(theme),

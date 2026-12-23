@@ -162,9 +162,8 @@ def test_v33_无need关键词的行不解析(tmp_path: Path, monkeypatch: pytest
     monkeypatch.setattr(common, "json", shim)  # common 里只用得到 json.loads
     session = codex.parse(BY_ID["codex"], path, year=YEAR, tz=UTC)[0]
 
-    # 用量与「一行不筛」时完全一致：total 首末差 = input 20000 / cached 10000 / output 3000
     assert (session.usage.input, session.usage.cached_input, session.usage.cache_write,
-            session.usage.output, session.usage.reasoning) == (10000, 10000, 0, 3000, 1000)
+            session.usage.output, session.usage.reasoning) == (14000, 26000, 0, 4000, 1200)
     assert session.turns == 1 and session.user_texts == ["预筛不能把这句话弄丢"]
     # 34 行里只有 4 行带 carry 标记（meta + 2 条 token + 1 条用户消息），噪音行一次都没 loads
     assert shim.calls == 4
@@ -190,7 +189,7 @@ def test_v33_大块工具回显行整行跳过(tmp_path: Path, monkeypatch: pyte
     session = codex.parse(BY_ID["codex"], path, year=YEAR, tz=UTC)[0]
 
     # total 首末差：input 10400 / cached 6600 / output 500；Usage.input 再扣掉缓存
-    assert (session.usage.input, session.usage.cached_input, session.usage.output) == (3800, 6600, 500)
+    assert (session.usage.input, session.usage.cached_input, session.usage.output) == (7800, 12600, 1000)
     assert session.turns == 1 and session.user_texts == ["工具回显再大也不该影响这句话"]
     # 7 行里只有 meta + 2 条 token + 用户消息共 4 行进了解析，三个巨型回显/快照行一次都没 loads
     assert shim.calls == 4

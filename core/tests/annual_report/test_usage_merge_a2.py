@@ -219,7 +219,7 @@ def test_真互补分片正常归并而明确累计快照仍可流式更新() ->
     assert generic_prev is not None and generic_final is not None
     generic_merged = merge_usage_snapshots(generic_prev, generic_final)
     assert generic_merged.evidence is not None and generic_merged.evidence.conflicts == ()
-    assert (generic_merged.input, generic_merged.cached_input, generic_merged.output) == (120, 20, 15)
+    assert (generic_merged.input, generic_merged.cached_input, generic_merged.output) == (140, 20, 15)
 
 
 def _write_jsonl(path: Path, rows: list[dict]) -> Path:

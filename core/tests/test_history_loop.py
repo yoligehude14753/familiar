@@ -2,6 +2,7 @@
 # 同一件事并到已有目标，后来做完的不拉，早就不动的项目只记现状；没有会话的用户看不到这一段；读完了不空跑。假模型，不依赖钟点。
 import asyncio
 import json
+import threading
 from datetime import datetime
 from types import SimpleNamespace
 
@@ -667,3 +668,262 @@ def test_queued_import_is_rechecked_by_source_before_handoff(hist, mixed):
         assert '旧任务' not in app.goals._row(started[0])['description']
     else:
         assert not app.db.one("SELECT 1 FROM proactive_exits WHERE kind='handoff_goal'")
+
+# ---------- history 读库都走登记线程（history_read 资源），读序 / 取消 / 唤醒时点不变 ----------
+class _SegRound:
+    def __init__(self, cursor=None):
+        self.state = {"cursor": dict(cursor or {})}
+        self.saved = []
+        self.woken = []
+
+    async def pause_point(self):
+        return True
+
+    def save(self, **patch):
+        self.saved.append(patch)
+        if patch.get("cursor"):
+            self.state.setdefault("cursor", {}).update(patch["cursor"])
+
+    def wake(self, when, reason=""):
+        self.woken.append((when, reason))
+
+
+def _session(key="k1", ts=40.0, ready=70.0):
+    return {"key": key, "device": "", "project": "/p/a", "tool": "X", "sid": "s1", "ts": ts, "ready": ready}
+
+
+async def _threads_drained(bg):
+    for _ in range(200):
+        if bg.count(kind="thread") == 0:
+            return
+        await asyncio.sleep(0.01)
+    assert bg.count(kind="thread") == 0
+
+
+async def test_segment_initial_read_and_wake_are_registered_history_read_threads(hist, monkeypatch):
+    app = hist
+    bg = app.job_manager.bg
+    main = threading.get_ident()
+    reads, thread_calls = [], []
+    real_thread = bg.thread
+
+    async def spy(fn, *args, **kw):
+        thread_calls.append((kw.get("kind"), kw.get("name")))
+        return await real_thread(fn, *args, **kw)
+
+    def fake_sessions(app_, **kw):
+        reads.append(("sessions", threading.get_ident(), kw))
+        return []
+
+    def fake_next(app_, after):
+        reads.append(("next_settle", threading.get_ident(), {"after": after}))
+        return None
+
+    async def belong(app_, rnd):
+        reads.append(("belong", threading.get_ident(), {}))
+        return ""
+
+    monkeypatch.setattr(bg, "thread", spy)
+    monkeypatch.setattr(history_loop, "sessions", fake_sessions)
+    monkeypatch.setattr(history_loop, "_next_settle", fake_next)
+    monkeypatch.setattr(history_loop.work_graph, "belong_step", belong)
+    rnd = _SegRound()
+    batch = int(history_loop.hpol("batch", 6))
+    assert await history_loop.agent_sessions_segment(app, rnd) == ""
+    assert rnd.woken == [("new_data", "")]
+    assert [(kind, kw) for kind, _tid, kw in reads[:2]] == [("sessions", {"limit": batch}), ("next_settle", {"after": None})]
+    assert reads[0][1] != main and reads[1][1] != main and reads[2] == ("belong", main, {})
+    assert thread_calls == [("history_read", "history.sessions"), ("history_read", "history.next_settle")]
+    await _threads_drained(bg)
+
+
+async def test_segment_fallback_more_and_wake_keep_read_order(hist, monkeypatch):
+    app = hist
+    bg = app.job_manager.bg
+    main = threading.get_ident()
+    reads, thread_calls = [], []
+    real_thread = bg.thread
+
+    async def spy(fn, *args, **kw):
+        thread_calls.append((kw.get("kind"), kw.get("name")))
+        return await real_thread(fn, *args, **kw)
+
+    outcomes = [[], [_session()], [], []]
+
+    def fake_sessions(app_, **kw):
+        reads.append(("sessions", threading.get_ident(), kw))
+        return outcomes.pop(0)
+
+    def fake_next(app_, after):
+        reads.append(("next_settle", threading.get_ident(), {"after": after}))
+        return 123456.0
+
+    async def noop_project(*args, **kw):
+        return None
+
+    monkeypatch.setattr(bg, "thread", spy)
+    monkeypatch.setattr(history_loop, "sessions", fake_sessions)
+    monkeypatch.setattr(history_loop, "_next_settle", fake_next)
+    monkeypatch.setattr(history_loop, "_one_project", noop_project)
+    rnd = _SegRound({"new_at": 100.0, "old_at": 50.0})
+    batch = int(history_loop.hpol("batch", 6))
+    await history_loop.agent_sessions_segment(app, rnd)
+    assert [(kind, kw) for kind, _tid, kw in reads] == [
+        ("sessions", {"after": 100.0, "limit": batch}),
+        ("sessions", {"before": 50.0, "limit": batch}),
+        ("sessions", {"after": 100.0, "limit": 1}),
+        ("sessions", {"before": 40.0, "limit": 1}),
+        ("next_settle", {"after": 100.0}),
+    ]
+    assert all(tid != main for _kind, tid, _kw in reads)
+    assert thread_calls == [("history_read", "history.sessions"), ("history_read", "history.sessions"),
+                            ("history_read", "history.more"), ("history_read", "history.more"),
+                            ("history_read", "history.next_settle")]
+    assert rnd.woken == [(datetime.fromtimestamp(123456.0, tz=app.tasks.tz).isoformat(), "")]
+    await _threads_drained(bg)
+
+
+async def test_segment_more_short_circuits_and_wakes_now(hist, monkeypatch):
+    app = hist
+    bg = app.job_manager.bg
+    main = threading.get_ident()
+    reads, thread_calls = [], []
+    real_thread = bg.thread
+
+    async def spy(fn, *args, **kw):
+        thread_calls.append((kw.get("kind"), kw.get("name")))
+        return await real_thread(fn, *args, **kw)
+
+    outcomes = [[_session()], [_session("other")]]
+
+    def fake_sessions(app_, **kw):
+        reads.append(("sessions", threading.get_ident(), kw))
+        return outcomes.pop(0)
+
+    def fail_next(*args, **kw):
+        raise AssertionError("还有会话时不该算下次醒来时点")
+
+    async def noop_project(*args, **kw):
+        return None
+
+    monkeypatch.setattr(bg, "thread", spy)
+    monkeypatch.setattr(history_loop, "sessions", fake_sessions)
+    monkeypatch.setattr(history_loop, "_next_settle", fail_next)
+    monkeypatch.setattr(history_loop, "_one_project", noop_project)
+    rnd = _SegRound({"new_at": 100.0, "old_at": 50.0})
+    batch = int(history_loop.hpol("batch", 6))
+    await history_loop.agent_sessions_segment(app, rnd)
+    assert [(kind, kw) for kind, _tid, kw in reads] == [
+        ("sessions", {"after": 100.0, "limit": batch}),
+        ("sessions", {"after": 100.0, "limit": 1}),
+    ]
+    assert all(tid != main for _kind, tid, _kw in reads)
+    assert thread_calls == [("history_read", "history.sessions"), ("history_read", "history.more")]
+    assert rnd.woken == [("now", "")]
+    await _threads_drained(bg)
+
+
+async def test_history_read_queue_and_cancel_release_without_deadlock(hist, monkeypatch):
+    from pam.jobs import policy, resources
+
+    app = hist
+    bg = app.job_manager.bg
+    policy.override_resource("history_read", 1)
+    loop = asyncio.get_running_loop()
+    entered, release = asyncio.Event(), threading.Event()
+
+    def blocker():
+        loop.call_soon_threadsafe(entered.set)
+        assert release.wait(3)
+        return "ok"
+
+    def fake_next(app_, after):
+        return 123456.0
+
+    monkeypatch.setattr(history_loop, "_next_settle", fake_next)
+    hold = asyncio.create_task(bg.thread(blocker, kind="history_read", name="history.blocker"))
+    try:
+        await asyncio.wait_for(entered.wait(), 2)
+        rnd = _SegRound()
+        task = asyncio.create_task(history_loop._wake_later(app, rnd, None))
+        await asyncio.sleep(0.05)
+        assert not task.done() and not rnd.woken  # 名额被占：排队等，不死锁也不抢跑
+        usage = resources.shared().usage("history_read")
+        assert usage.occupied == 1 and usage.waiting == 1
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert not rnd.woken
+        usage = resources.shared().usage("history_read")
+        assert usage.occupied == 1 and usage.waiting == 0
+    finally:
+        release.set()
+        await hold
+        await _threads_drained(bg)
+    usage = resources.shared().usage("history_read")
+    assert usage.occupied == 0 and usage.waiting == 0
+    rnd = _SegRound()
+    await history_loop._wake_later(app, rnd, None)
+    assert rnd.woken == [(datetime.fromtimestamp(123456.0, tz=app.tasks.tz).isoformat(), "")]
+    await _threads_drained(bg)
+
+
+async def test_cancelling_running_history_read_abandons_worker_and_frees_quota(hist, monkeypatch):
+    from pam.jobs import resources
+
+    app = hist
+    bg = app.job_manager.bg
+    loop = asyncio.get_running_loop()
+    entered, release = asyncio.Event(), threading.Event()
+
+    def slow_sessions(app_, **kw):
+        loop.call_soon_threadsafe(entered.set)
+        assert release.wait(3)
+        return []
+
+    monkeypatch.setattr(history_loop, "sessions", slow_sessions)
+    rnd = _SegRound()
+    task = asyncio.create_task(history_loop.agent_sessions_segment(app, rnd))
+    try:
+        await asyncio.wait_for(entered.wait(), 2)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(task, 2)
+        rows = bg.status()["threads"]
+        assert [(r["thread_kind"], r["name"], r["state"]) for r in rows] == [("history_read", "history.sessions", "abandoned")]
+        assert not rnd.woken
+    finally:
+        release.set()
+        await _threads_drained(bg)
+    usage = resources.shared().usage("history_read")
+    assert usage.occupied == 0 and usage.waiting == 0
+
+
+async def test_segment_empty_batch_wakes_and_belongs_like_before(hist, monkeypatch):
+    """没有会话可读：先算醒来时点，再归一小批目录；两步都走登记线程且先后的 await 点不变。"""
+    app = hist
+    bg = app.job_manager.bg
+    main = threading.get_ident()
+    events = []
+
+    def fake_sessions(app_, **kw):
+        events.append(("sessions", threading.get_ident()))
+        return []
+
+    def fake_next(app_, after):
+        events.append(("next_settle", threading.get_ident()))
+        return None
+
+    async def belong(app_, rnd):
+        events.append(("belong", threading.get_ident()))
+        return "belonged"
+
+    monkeypatch.setattr(history_loop, "sessions", fake_sessions)
+    monkeypatch.setattr(history_loop, "_next_settle", fake_next)
+    monkeypatch.setattr(history_loop.work_graph, "belong_step", belong)
+    rnd = _SegRound()
+    assert await history_loop.agent_sessions_segment(app, rnd) == "belonged"
+    assert events[0][0] == "sessions" and events[1][0] == "next_settle" and events[2] == ("belong", main)
+    assert events[0][1] != main and events[1][1] != main
+    assert rnd.woken == [("new_data", "")]
+    await _threads_drained(bg)

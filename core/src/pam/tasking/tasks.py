@@ -15,9 +15,11 @@ import json
 import logging
 import re
 from datetime import datetime
-from typing import TYPE_CHECKING, Any
+from functools import partial
+from typing import TYPE_CHECKING, Any, Callable
 
 from ..base import clock, design, handoff, locale as i18n, schedule as sch
+from ..base.outcome import best_effort
 from ..store import ledger
 from .. import prompts
 from ..conf import switches
@@ -27,9 +29,10 @@ from ..phone import phone_tasks, phone_use
 from ..runtime import shutdown
 from .background import OWNER_KEY, PAUSED, Halted
 from ..conf.config_check import policy_schedule
-from ..store.db import dumps, new_id, now
+from ..store.db import dumps, new_id, now, write_off_loop
 from ..store.events import TASKS_UPDATED
 from ..jobs.origins import DELEGATED
+from ..jobs.registry import offload_saves
 
 if TYPE_CHECKING:
     from ..app import App
@@ -146,6 +149,7 @@ class Tasks:
         self._halted: dict[str, str] = {}  # job_id -> 被关模块停下的原因：运行记录的 error 写它
         self._changed = asyncio.Event()
         self._ready: dict[str, str] = {}  # run_id -> 它排的执行资源（scheduled / scheduled_bg）
+        self._starting: set[str] = set()
         self._quota_subscribed = False
         self._approval_running: set[str] = set()
         self.phone_waits: dict[str, dict] = {}  # 运行会话 → 这次运行（跑着时就登记，回合结束时到的手机结果不会被当成没人收）
@@ -341,18 +345,31 @@ class Tasks:
         self.bus.emit(TASKS_UPDATED, {"job_id": job_id, "change": "finished", "finished_reason": "condition_met"})
         return True
 
-    def expire(self, at: float | None = None) -> int:
+    def expire(self, at: float | None = None, *, _defer: list[Callable] | None = None) -> int:
         """到了截止时间（until_at）还没结束的 agent 任务：标为结束（finished_reason=deadline），不再触发。调度器每轮 tick 调。"""
         t = at or _sched_now()
         rows = self.db.all("SELECT job_id FROM tasks WHERE kind='agent' AND enabled>=0 AND until_at IS NOT NULL AND until_at<=?", (t,))
+        expired = 0
         for r in rows:
             if self.running_run(r["job_id"]):
                 continue  # 正在跑的这次跑完再结（_finish 会看截止时间）
             with self.db.write() as c:
-                c.execute("UPDATE tasks SET enabled=?, next_run_at=NULL, finished_reason='deadline', finished_at=?, finish_requested=NULL, updated_at=?"
-                          " WHERE job_id=? AND enabled>=0", (DONE, t, t, r["job_id"]))
-            self.bus.emit(TASKS_UPDATED, {"job_id": r["job_id"], "change": "finished", "finished_reason": "deadline"})
-        return len(rows)
+                # 等写锁期间用户可能延期，调度器也可能已领取。只通知实际结束的任务。
+                changed = c.execute(
+                    "UPDATE tasks SET enabled=?, next_run_at=NULL, finished_reason='deadline', finished_at=?, finish_requested=NULL, updated_at=?"
+                    " WHERE job_id=? AND kind='agent' AND enabled>=0 AND until_at<=?"
+                    " AND NOT EXISTS (SELECT 1 FROM task_runs WHERE job_id=tasks.job_id AND status IN ('queued','running'))",
+                    (DONE, t, t, r["job_id"], t),
+                ).rowcount
+            if not changed:
+                continue
+            expired += 1
+            payload = {"job_id": r["job_id"], "change": "finished", "finished_reason": "deadline"}
+            if _defer is not None:  # 事务在工作线程里提交：事件回到原循环、提交后再发
+                _defer.append(lambda p=payload: self.bus.emit(TASKS_UPDATED, p))
+            else:
+                self.bus.emit(TASKS_UPDATED, payload)
+        return expired
 
     def ensure_builtin(self) -> None:
         """内置心跳任务；配置改了就同步 schedule_key。"""
@@ -883,14 +900,19 @@ class Tasks:
 
     def claim_run(self, job_id: str, source: str, *, due_at: float | None = None,
                   continuation_id: str | None = None, parent_run_id: str | None = None,
-                  ready_at: float | None = None) -> str | None:
+                  ready_at: float | None = None, _defer: list[Callable] | None = None) -> str | None:
         """唯一领取入口：先落 queued 占位；手动与自动同池，真正开跑再改 running。
         只领这一次、记下这次本该跑的时刻（scheduled_for），不排下一次：下次几点在收尾时由 _schedule_after_run 按当时的配置统一算。
         返回 run_id 只表示「有这一次排在队里」，不等于拿到开跑资格：资格由 Tasks.run 在同一次写事务里按运行行与链根取消意图判。
         已经属于被用户停掉的那条链的尝试（续领 / 接续）不再领取——领取和取消读的是同一行上的同一事实。"""
-        task = self.get(job_id)
-        t = now()
         with self.db.write() as c:
+            try:
+                task = self.get(job_id)
+            except KeyError:
+                if source in ('scheduled', PROBE) and parent_run_id is None and continuation_id is None:
+                    return None
+                raise
+            t = now()
             if continuation_id is not None:
                 row = c.execute("SELECT run_id, root_run_id FROM task_runs WHERE run_id=? AND job_id=? AND status='queued' AND ready_at<=?",
                                 (continuation_id, job_id, t)).fetchone()
@@ -903,7 +925,14 @@ class Tasks:
             elif parent_run_id is None:
                 if c.execute("SELECT 1 FROM task_runs WHERE job_id=? AND status IN ('queued','running')", (job_id,)).fetchone():
                     return None
-                if task["next_run_at"] != due_at or task["enabled"] < 0:
+                if due_at is None or task["next_run_at"] != due_at:
+                    return None
+                if source == PROBE:
+                    if task["enabled"] != 0 or task["paused_reason"] != "failures":
+                        return None
+                elif task["enabled"] != 1:
+                    return None
+                if not self._module_on([task]):
                     return None
                 if task["kind"] == "quiet_moment" and not self.app.quiet_moment.due()[0]:
                     c.execute("UPDATE tasks SET next_run_at=?, updated_at=? WHERE job_id=?",
@@ -919,13 +948,22 @@ class Tasks:
             c.execute("INSERT INTO task_runs(run_id,job_id,trigger,status,attempt,scheduled_for,started_at,continues_run_id,root_run_id,ready_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
                       (rid, job_id, source, "queued", attempt, parent["scheduled_for"] if parent else due_at, t,
                        parent_run_id, (parent["root_run_id"] or parent_run_id) if parent else rid, t if ready_at is None else ready_at))
-        self._changed.set()
-        self._book_run(job_id, True)
-        self.bus.emit(TASKS_UPDATED, {"job_id": job_id, "run_id": rid, "change": "run_queued", "trigger": source})
+            payload = {"job_id": job_id, "run_id": rid, "change": "run_queued", "trigger": source}
+            if _defer is not None:
+                event = self.bus.append_persistent_tx(c, TASKS_UPDATED, payload)
+                _defer.append(partial(self._queued, job_id))
+                _defer.append(partial(self.bus.dispatch_committed, [event]))
+        if _defer is None:
+            self._queued(job_id)
+            self.bus.emit(TASKS_UPDATED, payload)
         return rid
 
+    def _queued(self, job_id: str) -> None:
+        self._changed.set()
+        self._book_run(job_id, True)
+
     def add_continuation(self, parent_run_id: str, reason: str, *, ready_at: float,
-                         approval_id: str | None = None) -> str | None:
+                         approval_id: str | None = None, _defer: list[Callable] | None = None) -> str | None:
         """给父运行排下一次尝试（失败重试、关停接续、审批恢复都走这里）：同一父尝试 + 同一原因只建一条。
         链根已经被用户停过的，这里不建——取消先提交则接续不能再生；接续先提交则 cancel_run 在同一事务里收掉它。"""
         with self.db.write() as c:
@@ -937,7 +975,7 @@ class Tasks:
                 return None
             existing = c.execute("SELECT run_id FROM task_runs WHERE continues_run_id=? AND trigger=? AND status IN ('queued','running')",
                                  (parent_run_id, reason)).fetchone()
-            rid = existing[0] if existing else self.claim_run(parent["job_id"], reason, parent_run_id=parent_run_id, ready_at=ready_at)
+            rid = existing[0] if existing else self.claim_run(parent["job_id"], reason, parent_run_id=parent_run_id, ready_at=ready_at, _defer=_defer)
             if rid is None:
                 return None
             if not existing and reason in ("failed", "interrupted"):
@@ -1050,10 +1088,11 @@ class Tasks:
                 if mine and row["trigger"] != "manual":
                     await self.app.background.wait_clear()
                 if gate is not None:
-                    await gate.admit("scheduled", gkey, str(task["title"])[:60], rank="delegated" if row["trigger"] == "manual" or task.get("remind") is not None or is_reminder(task) else None)
-                    # 已获准的这一层登记下自己这张：手动和计划同池排队时共用 sched:<job_id> 这张票，
-                    # 谁先退出都不能把另一层（已经获准、还没开跑）的票一起放掉
-                    self._gate_users.setdefault(gkey, set()).add(run_id)
+                    async with offload_saves():
+                        await gate.admit("scheduled", gkey, str(task["title"])[:60], rank="delegated" if row["trigger"] == "manual" or task.get("remind") is not None or is_reminder(task) else None)
+                        # 已获准的这一层登记下自己这张：手动和计划同池排队时共用 sched:<job_id> 这张票，
+                        # 谁先退出都不能把另一层（已经获准、还没开跑）的票一起放掉
+                        self._gate_users.setdefault(gkey, set()).add(run_id)
                 self._ready[run_id] = slot.resource_id
                 self._changed.set()
                 while True:
@@ -1066,36 +1105,58 @@ class Tasks:
                     first = next((r["run_id"] for r in candidates
                                   if self._ready.get(r["run_id"]) == slot.resource_id
                                   or (r["trigger"] == "manual" and Scheduler.yields(self.get(r["job_id"])) == mine)), None)
-                    if first == run_id and self.quota.has_room(slot.resource_id):
-                        await slot.acquire()
-                        if not self._start(run_id):  # 拿到资源后仍在同一事务里判资格；判不上就只还自己的票
+                    if first == run_id and gkey not in self._starting and self.quota.has_room(slot.resource_id):
+                        notifications = []
+                        self._starting.add(gkey)
+                        try:
+                            await slot.acquire()
+                            started, cancelled = await self._settled(write_off_loop(self._start, run_id, _defer=notifications))
+                        finally:
+                            self._starting.discard(gkey)
+                            self._changed.set()
+                        if not started:
+                            await self._notify_committed(notifications)
+                            if cancelled is not None:
+                                raise cancelled
                             return self.db.one("SELECT * FROM task_runs WHERE run_id=?", (run_id,))
                         break
                     await self._changed.wait()
                 self._ready.pop(run_id, None)
                 self._changed.set()
                 token = run_center.SLOT.set(slot)
-                self._book_run(task["job_id"], True)
-                self.bus.emit(TASKS_UPDATED, {"job_id": task["job_id"], "run_id": run_id, "change": "run_started", "trigger": row["trigger"]})
+                _, interrupted = await self._settled(self._started(task["job_id"], run_id, row["trigger"]))
                 began = True
                 with model_gate.task_scope(gkey):
+                    if cancelled or interrupted:
+                        return await self._perform(row, cancelled or interrupted)
                     return await self._perform(row)
         except asyncio.CancelledError:
             if not began and run_id in self.user_stopped:
-                with self.db.write() as c:
-                    c.execute("UPDATE task_runs SET status='cancelled',reason_code='stopped',error='stopped',finished_at=? "
-                              "WHERE run_id=? AND status='queued'", (now(), run_id))
+                await self._settled(write_off_loop(self._stop_queued, run_id))
             raise
         finally:
             self._ready.pop(run_id, None)
-            if self.run_tasks.get(run_id) is asyncio.current_task():  # 只清自己登记的那份 owner
-                self.run_tasks.pop(run_id, None)
             if token is not None:
                 run_center.SLOT.reset(token)
             slot.release()  # 只还这一次启动实际拿到的那张执行资源票
-            if gate is not None:
-                self._release_gate(gate, gkey, run_id)  # 只把自己从准入票上撤下来：还有别的执行体用着它时票留着（不然它们开跑就不再申请，在办计数失效）
-            self._changed.set()
+            try:
+                if gate is not None:
+                    async with offload_saves():
+                        self._release_gate(gate, gkey, run_id)
+            finally:
+                if self.run_tasks.get(run_id) is asyncio.current_task():
+                    self.run_tasks.pop(run_id, None)
+                self._changed.set()
+
+    async def _started(self, jid, rid, trigger):
+        async with offload_saves():
+            self._book_run(jid, True)
+        await self.bus.emit_async(TASKS_UPDATED, {"job_id": jid, "run_id": rid, "change": "run_started", "trigger": trigger})
+
+    def _stop_queued(self, run_id):
+        with self.db.write() as conn:
+            conn.execute("UPDATE task_runs SET status='cancelled',reason_code='stopped',error='stopped',finished_at=? "
+                         "WHERE run_id=? AND status='queued'", (now(), run_id))
 
     def _release_gate(self, gate: Any, gkey: str, run_id: str) -> None:
         """执行体退出时还准入票：票归这一次执行，不归任务这个聚合名。
@@ -1116,7 +1177,7 @@ class Tasks:
                           " LEFT JOIN task_runs root ON root.run_id=COALESCE(r.root_run_id, r.run_id) WHERE r.run_id=?", (run_id,))
         return row is not None and row["status"] == "queued" and row["cancelled"] is None
 
-    def _start(self, run_id: str) -> bool:
+    def _start(self, run_id: str, *, _defer=None) -> bool:
         """取得开跑资格的唯一入口：在 DB.write 的同一次事务里重读这次运行与链根取消意图，
         只有仍是 queued、链根没被用户取消、且条件 UPDATE 命中 1 行的 owner 拿到资格（行数 0 就退出，不进入 _perform）。"""
         t = now()
@@ -1125,22 +1186,25 @@ class Tasks:
             if row is None or row["status"] != "queued":
                 return False
             if self._cancelled_at(c, self._root_of(row)) is not None:  # 已经取消：按 owner 的结束入口收尾，不假称开跑
-                self._finish(self.get(row["job_id"]), run_id, row["trigger"], "cancelled", "", "stopped", None)
+                self._finish(self.get(row["job_id"]), run_id, row["trigger"], "cancelled", "", "stopped", None, _defer=_defer)
                 return False
-            return c.execute("UPDATE task_runs SET status='running', started_at=? WHERE run_id=? AND status='queued'",
-                             (t, run_id)).rowcount == 1
+            if c.execute("UPDATE task_runs SET status='running', started_at=? WHERE run_id=? AND status='queued'",
+                         (t, run_id)).rowcount != 1:
+                return False
+            # 只清上次留下的请求。开跑提交后收到的结束请求属于这次，不能等到 _perform 再清。
+            c.execute("UPDATE tasks SET finish_requested=NULL WHERE job_id=? AND finish_requested IS NOT NULL", (row["job_id"],))
+            return True
 
-    async def _perform(self, row: dict) -> dict:
+    async def _perform(self, row: dict, cancelled=None) -> dict:
         rid, job_id, trigger, scheduled_for = row["run_id"], row["job_id"], row["trigger"], row["scheduled_for"]
         task = self.get(job_id)
-        if task.get("finish_requested"):
-            with self.db.write() as c:
-                c.execute("UPDATE tasks SET finish_requested=NULL WHERE job_id=?", (job_id,))
         status, result, error, msg_id = "succeeded", "", None, None
         if (me := asyncio.current_task()) is not None:
             self.live[job_id] = me
         parked = False
         try:
+            if cancelled is not None:
+                raise cancelled
             timeout = design.policy("goals").get("tasks.run_timeout_s", 1800)
             with switches.scope(switches.job_feature(job_id, task["kind"], task.get("created_by"))):  # 跑到一半总开关关了：下一步前停（SwitchedOff）
                 result, msg_id = await _within_run(self._execute(task, trigger, rid, scheduled_for), timeout=timeout)
@@ -1178,8 +1242,8 @@ class Tasks:
                 self.live.pop(job_id, None)
             if not parked:
                 sid = self._drop_wait(rid)
-                self._finish(task, rid, trigger, status, result, error, msg_id,
-                             phoned=bool(sid and phone_tasks.dispatched(self.app, sid)))
+                await self._finish_async(task, rid, trigger, status, result, error, msg_id,
+                                         phoned=bool(sid and phone_tasks.dispatched(self.app, sid)))
         return self.db.one("SELECT * FROM task_runs WHERE run_id=?", (rid,))
 
     def late_by(self, trigger: str, scheduled_for: float | None) -> float:
@@ -1633,14 +1697,50 @@ class Tasks:
         return ((r["result"] or "")[: design.policy("goals").get("tasks.last_result_chars", 1500)], r["started_at"]) if r else ("", None)
 
     def _emit_run_finished(self, jid: str, rid: str, status: str | None, reason_code: str | None,
-                           trigger: str | None, **extra) -> None:
+                           trigger: str | None, *, off_loop=False, **extra):
         """一次运行结束的事件只从这里发，status（task_runs 的终态词）必填：端上只认它判断成没成，不再猜。
         已经不在跑、状态由别人写的那种收尾传 status=None（只说「这次结束了」）。"""
-        self.bus.emit(TASKS_UPDATED, {"job_id": jid, "run_id": rid, "change": "run_finished", "status": status,
-                                      "reason_code": reason_code or None, "trigger": trigger, **extra})
+        payload = {"job_id": jid, "run_id": rid, "change": "run_finished", "status": status,
+                   "reason_code": reason_code or None, "trigger": trigger, **extra}
+        if off_loop:
+            return self.bus.emit_async(TASKS_UPDATED, payload)
+        self.bus.emit(TASKS_UPDATED, payload)
+
+    async def _finish_async(self, *args, **kwargs) -> None:
+        """工作线程只做事务。即使等待时被取消，也要等提交并在原循环按序通知，再传播取消。"""
+        notifications: list[Callable] = []
+        _, cancelled = await self._settled(write_off_loop(self._finish, *args, **kwargs, _defer=notifications))
+        await self._notify_committed(notifications)
+        if cancelled is not None:
+            raise cancelled
+
+    @staticmethod
+    async def _settled(coro):
+        worker = asyncio.create_task(coro)
+        cancelled = None
+        while not worker.done():
+            try:
+                await asyncio.shield(worker)
+            except asyncio.CancelledError as exc:
+                cancelled = exc
+        return worker.result(), cancelled
+
+    async def _notify_committed(self, notifications):
+        cancelled = None
+        for notify in notifications:
+            try:
+                async with offload_saves():
+                    event = notify()
+            except asyncio.CancelledError as exc:
+                cancelled = exc
+            if asyncio.iscoroutine(event):
+                _, interrupted = await self._settled(event)
+                cancelled = cancelled or interrupted
+        if cancelled is not None:
+            raise cancelled
 
     def _finish(self, task: dict, rid: str, trigger: str, status: str, result: str, error: str | None, msg_id: str | None,
-                phoned: bool = False) -> None:
+                phoned: bool = False, _defer: list[Callable] | None = None) -> None:
         """phoned：这次运行派过手机任务。超时 / 失败也不自动整件重做（手机上可能已经对外做出去了，N-C2-03），照排程等下一次。
         超时（timeout）同样不自动重试（R-04：超时多半是确定性的，同一件事同样慢，再来一次只是白烧一轮算力；tasks.retry_on_timeout = true 才恢复旧行为）。
         failed 的重试是接着做：_execute 在 trigger=retry 时带上次做到哪，对外动作走 run_ledger 幂等账，不重复。"""
@@ -1669,12 +1769,12 @@ class Tasks:
             if row and trigger != PROBE:
                 nxt = self._schedule_after_run(c, jid, run_row["scheduled_for"], t, shifts_schedule=not manual_chain and trigger != "manual")
             if row and error == PAUSED and retries < max_retries:  # 总暂停停下的：下次时间排到现在（暂停期间不认领），恢复后的下一拍接着跑；不算失败、不动重试次数
-                self.add_continuation(rid, "interrupted", ready_at=t)
+                self.add_continuation(rid, "interrupted", ready_at=t, _defer=_defer)
             elif row and trigger == PROBE:
                 self._finish_probe(c, task, status in ("succeeded", QUIET), t)
             elif row and trigger != "manual" and status == "cancelled" and self.stopping and task["kind"] == "agent" and retries < max_retries:
                 # Core 正在关停把这次掐了：按原定时间留着，下次启动补跑一次（一次性提醒不能就此记成跑完，G-D09-01、DEC-31）
-                self.add_continuation(rid, "interrupted", ready_at=t)
+                self.add_continuation(rid, "interrupted", ready_at=t, _defer=_defer)
             elif row and not manual_chain and trigger != "manual" and not c.execute("SELECT 1 FROM approvals WHERE status='pending' AND json_extract(later,'$.run_id')=? AND json_extract(later,'$.parked_at') IS NOT NULL", (rid,)).fetchone():  # 手动运行不动排程，也不改暂停状态（C2）
                 pol = design.policy("goals")
                 bad = status in ("failed", "timeout")
@@ -1684,7 +1784,7 @@ class Tasks:
                 gave_up = bad and task.get("remind") is not None and (no_redo or retries >= max_retries)
                 if bad and not no_redo and retries < max_retries:
                     delay = pol.get("tasks.retry_base_delay_s", 60) * (2 ** retries)
-                    self.add_continuation(rid, "failed", ready_at=t + delay)
+                    self.add_continuation(rid, "failed", ready_at=t + delay, _defer=_defer)
                 else:
                     enabled = row[0] if nxt else DONE  # 运行中被用户暂停的保持暂停；一次性任务跑完记 DONE
                     n_fail = pol.get("tasks.auto_pause_after_failures", 3)
@@ -1701,6 +1801,14 @@ class Tasks:
             ended = self._settle_end(c, jid, status, t) if row and not continuing and not waiting_approval else None
             if ended is None and status not in ("succeeded", QUIET):  # 这次没送达：worker 的结束请求作废，下次重新判断（不因为排了重试就留着）
                 c.execute("UPDATE tasks SET finish_requested=NULL WHERE job_id=? AND finish_requested IS NOT NULL", (jid,))
+        notify = partial(self._finished, task, rid, trigger, status, msg_id, gave_up, word, code, ended, off_loop=_defer is not None)
+        if _defer is None:
+            notify()
+        else:
+            _defer.append(notify)
+
+    def _finished(self, task, rid, trigger, status, msg_id, gave_up, word, code, ended, *, off_loop=False):
+        jid = task["job_id"]
         self._changed.set()
         self._book_run(jid, False)  # 这一次跑完：登记表那一件收工（native 自己写库，所以放在事务外）
         if trigger == "approved" and status not in ("succeeded", QUIET):
@@ -1709,7 +1817,7 @@ class Tasks:
                 self._tell_approved_failed(task, approval["approval_id"])
         if gave_up:
             msg_id = self._tell_failed(task, rid, status) or msg_id
-        self._emit_run_finished(jid, rid, word, code, trigger, message_id=msg_id, **({"finished_reason": ended} if ended else {}))
+        return self._emit_run_finished(jid, rid, word, code, trigger, off_loop=off_loop, message_id=msg_id, **({"finished_reason": ended} if ended else {}))
 
     def _tell_failed(self, task: dict, rid: str, status: str) -> str | None:
         """提醒任务重试用完还是没成（模型挂了、超时）：照实告诉他，按「你要的提醒」推一次，不静默消失（G-D16-03）。"""
@@ -1840,6 +1948,7 @@ class Scheduler:
         self.running: set[asyncio.Task] = set()
         self.jobs: dict[str, tuple[dict, asyncio.Task]] = {}  # 正在跑的 Familiar 自己的作业：job_id -> (任务行, 跑它的 asyncio 任务)
         self.halting: set[str] = set()  # 被总暂停叫停的 job_id：tasks.run 据此把这次记成「已暂停后台」、恢复后接着跑
+        self._claim_lock = asyncio.Lock()
         self._handed: set[str] = set()  # 这一拍已经交出去的 run_id（派发备忘，不是开跑资格）：避免同一行在两拍里被反复选中
         app.background.scheduler = self
 
@@ -1855,20 +1964,49 @@ class Scheduler:
     def claim(self, at: float | None = None) -> list[str]:
         """这一拍要开跑的 run_id。只负责「创建 / 选出候选」：返回 run_id 不等于拿到开跑资格，资格由 Tasks.run 的 _start 判。
         续领读的是同一份持久事实——运行行仍 queued、链根没有被用户取消（取消提交后推进几拍、重启都不会再领它）。"""
-        out: list[str] = []
-        seen: set[str] = set()
-        paused = self.app.background.paused()
+        return self._select_claims(at, self._claim_due(at, self.app.background.paused()))
+
+    def _claim_due(self, at, paused, notifications=None) -> list[str]:
+        out = []
         for task in [*self.app.tasks.due(at), *self.app.tasks.due_probes(at)]:
             if paused and self.yields(task):
                 continue
-            rid = self.app.tasks.claim_run(task["job_id"], PROBE if task["enabled"] == 0 else "scheduled", due_at=task["next_run_at"])
+            rid = self.app.tasks.claim_run(task["job_id"], PROBE if task["enabled"] == 0 else "scheduled",
+                                          due_at=task["next_run_at"], _defer=notifications)
             if rid:
-                seen.add(rid)
                 out.append(rid)
+        return out
+
+    async def _claim_async(self, at) -> list[str]:
+        async with self._claim_lock:
+            tasks = self.app.tasks
+            notifications = []
+            try:
+                fresh, cancelled = await tasks._settled(write_off_loop(
+                    self._claim_due, at, self.app.background.paused(), notifications))
+            finally:
+                await tasks._notify_committed(notifications)
+            if cancelled:
+                raise cancelled
+            if self.app.freeze.on() or self.app.drain.active():
+                return []
+            return self._select_claims(at, fresh)
+
+    def _select_claims(self, at, fresh) -> list[str]:
+        paused = self.app.background.paused()
+        out = []
+        seen = set()
         rows = self.db.all("SELECT r.* FROM task_runs r WHERE r.status='queued' AND r.ready_at<=?"
                            " AND NOT EXISTS(SELECT 1 FROM task_runs root WHERE root.run_id=COALESCE(r.root_run_id, r.run_id)"
                            "                 AND root.cancel_requested_at IS NOT NULL)"
                            " ORDER BY (r.trigger='manual') DESC,r.started_at,r.rowid", (now() if at is None else at,))
+        by_id = {row["run_id"]: row for row in rows}
+        for rid in fresh:
+            if rid not in by_id:
+                row = self.db.one("SELECT * FROM task_runs WHERE run_id=? AND status='queued' AND cancel_requested_at IS NULL", (rid,))
+                if row:
+                    by_id[rid] = row
+        rows = [by_id[rid] for rid in fresh if rid in by_id] + rows
         for row in rows:
             if row["run_id"] in seen or row["run_id"] in self.app.tasks.run_tasks or row["run_id"] in self._handed:
                 continue
@@ -1877,7 +2015,7 @@ class Scheduler:
                 continue
             seen.add(row["run_id"])
             out.append(row["run_id"])
-        out.sort(key=lambda rid: self.db.one("SELECT trigger FROM task_runs WHERE run_id=?", (rid,))["trigger"] != "manual")
+        out.sort(key=lambda rid: by_id[rid]["trigger"] != "manual")
         self._handed.update(out)
         return out
 
@@ -1918,8 +2056,17 @@ class Scheduler:
         if self.app.drain.active():  # 准备重启：到点的留着，重启后认领（过点的补一次），loop 的圈也不推
             return 0
         try:
-            self.app.tasks.expire(at)
-            self.app.tasks.skip_switched(at)  # 总开关关着的后台功能：到点的作业顺延，不认领
+            notifications: list[Callable] = []
+            try:
+                _, cancelled = await self.app.tasks._settled(
+                    write_off_loop(self.app.tasks.expire, at, _defer=notifications))
+            finally:
+                await self.app.tasks._notify_committed(notifications)
+            if cancelled is not None:
+                raise cancelled
+            _, cancelled = await self.app.tasks._settled(write_off_loop(self.app.tasks.skip_switched, at))
+            if cancelled is not None:  # 总开关关着的后台功能：到点的作业顺延，不认领
+                raise cancelled
         except Exception:
             log.exception("tasks expire")
         try:
@@ -1936,7 +2083,7 @@ class Scheduler:
         except Exception:  # loop 出错不挡定时任务
             log.exception("loops tick")
         try:
-            self.app.job_manager.tick()  # LLM 任务管理器：镜像 / 对账 / 池的影子对照（开关全关时第一行就返回，pam.jobs.manager）
+            await self.app.job_manager.tick_async()  # LLM 任务管理器：镜像 / 对账 / 池的影子对照（开关全关时第一行就返回，pam.jobs.manager）
         except Exception:
             log.exception("job_manager tick")
         try:
@@ -1946,7 +2093,7 @@ class Scheduler:
         except Exception:
             log.exception("push quiet-hours catch-up")
         try:
-            claimed = self.claim(at)
+            claimed = await self._claim_async(at)
         except Exception:
             log.exception("tasks claim")
             return 0
@@ -1957,10 +2104,8 @@ class Scheduler:
         return len(claimed)
 
     def beat(self) -> None:
-        try:
+        with best_effort("调度心跳写入失败时健康页按上次成功时间判断，下一拍重试", log):
             self.db.kv_set("daemon.heartbeat_at", str(now()))
-        except Exception:  # 心跳写不进去不停调度；健康页看到心跳旧了就知道
-            log.exception("scheduler heartbeat")
 
     # ---------- 调度循环：登记在 jobs/bg.py 的「拍」上（名字 sched） ----------
     def boot(self, stop: asyncio.Event) -> None:
@@ -1984,7 +2129,7 @@ class Scheduler:
             raise
         finally:
             # 心跳是一次同步写（kv_set 拿库锁、落盘）：放到工作线程，别在事件循环上顶着库锁写（BUG-05）
-            await asyncio.to_thread(self.beat)
+            await write_off_loop(self.beat)
 
     async def drain(self) -> None:
         """关停：在跑的 loop 圈先请它收工，和在跑的定时任务一起等 STOP_GRACE_S，没完的取消再等 STOP_CANCEL_S（记被打断，下次启动接着做）。

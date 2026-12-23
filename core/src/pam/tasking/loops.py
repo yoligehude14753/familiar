@@ -33,9 +33,10 @@ from ..runtime import shutdown as closing
 from . import goals as goals_mod
 from .background import OWNER, OWNER_KEY, PAUSED
 from .bg_paid import CAP_EXEMPT
-from ..store.db import dumps, new_id, now
+from ..store.db import ControlReadBusy, dumps, new_id, now, write_off_loop
 from ..store.events import GOAL_UPDATED, is_real
 from ..jobs import bg, vocab
+from ..jobs.registry import offload_saves
 
 if TYPE_CHECKING:
     from ..app import App
@@ -238,7 +239,19 @@ class Loops:
         self._swept = 0.0
         self._retire_checked = 0.0
         self._presets_at = 0.0
-        self._watched: tuple[float, set[str]] = (0.0, set())
+        # 只在配置变化时更新事件过滤器。观察者不查库，也不为每次通知留一份 payload 或起一个任务。
+        self._event_filters = {g["goal_id"]: ws for g in db.all("SELECT goal_id,loop_cfg FROM goals WHERE loop='active' AND status='active'")
+                               if (ws := self.cfg(g).get("on_event"))}
+        self._wakes: dict[tuple[str, str], tuple[float, str, dict | None]] = {}
+        self._waking: asyncio.Task | None = None
+        self._wake_lock = asyncio.Lock()
+        self._ticking = False
+        self._loop: asyncio.AbstractEventLoop | None = None
+        try:
+            self._loop = asyncio.get_running_loop()
+        except RuntimeError:
+            pass
+        self._tick_lock = asyncio.Lock()
         self._kick: asyncio.TimerHandle | None = None
         self.phone_sids: dict[str, str] = {}  # 派了手机任务的那一圈的会话 → goal_id（圈跑着时就登记）
         self.phone_results: dict[str, list[str]] = {}  # goal_id → 回来了、等下一圈读的手机结果（只在内存：Core 重启后接回的照旧进那个会话）
@@ -399,6 +412,19 @@ class Loops:
     # ---------- 写 ----------
     def _set(self, goal_id: str, emit: bool = True, **f: Any) -> None:
         self.app.goals.set_loop(goal_id, **f)
+        if "loop" in f or "loop_cfg" in f:
+            row = self._row(goal_id)
+            ws = self.cfg(row).get("on_event") if row.get("loop") == "active" and row["status"] == "active" else None
+
+            def update_filters() -> None:
+                filters = dict(self._event_filters)
+                if ws:
+                    filters[goal_id] = ws
+                else:
+                    filters.pop(goal_id, None)
+                self._event_filters = filters
+
+            self.db.after_commit(update_filters)
         if emit:
             self.bus.emit(GOAL_UPDATED, {"goal_id": goal_id, "change": "loop"})
 
@@ -584,7 +610,7 @@ class Loops:
             return
         self._swept = at
         for g in self.db.all("SELECT * FROM goals WHERE loop IN ('active','paused','stalled','failing') AND status='active'"):
-            if g["goal_id"] not in self.rounds and self.live(g):
+            if self.cfg(g).get("until_at") and g["goal_id"] not in self.rounds and self.live(g):
                 self._expired(g, at)
         if at - self._retire_checked >= RETIRE_CHECK_INTERVAL_S:  # 阈值是按天算的；它要扫消息表，跑在事件循环线程上，不能每分钟来一遍
             self._retire_checked = at
@@ -694,19 +720,35 @@ class Loops:
 
     def ensure_presets(self) -> None:
         """启动时：有登记工作段的系统预设目标没有就建（不建讨论线程、不建工作文件），loop 一直开着；从没排过就排第一圈。"""
-        lang = i18n.effective(self.app)
-        for key, p in PRESETS.items():
+        self._install_presets(self._preset_changes())
+
+    def _preset_changes(self) -> list[str]:
+        changes = []
+        for key in PRESETS:
             if not self.applies(key):
                 continue
             g = self.db.one("SELECT * FROM goals WHERE preset=? AND source=?", (key, SYSTEM))
-            if not g:
-                gid = self.app.goals.create_preset(i18n.t(p["title"], lang), i18n.t(p["summary"], lang), key, {"continuous": True, "started_at": now()})
-                g = self._row(gid)
-            if g.get("loop") == "active" and g.get("loop_next_at") is None and not g.get("loop_state"):
-                self._set(g["goal_id"], emit=False, loop_next_at=now() + float(lpol("preset_first_delay_s", 60)))
-            jobs = [j for seg in self.segments[key].values() for j in seg["replaces"]]
-            if jobs:
-                with self.db.write() as c:
+            if not g or (g.get("loop") == "active" and g.get("loop_next_at") is None and not g.get("loop_state")) or any(
+                    self.db.one("SELECT 1 FROM tasks WHERE job_id=? AND is_heartbeat=1 AND enabled=1", (job,))
+                    for seg in self.segments[key].values() for job in seg["replaces"]):
+                changes.append(key)
+        return changes
+
+    def _install_presets(self, keys: list[str]) -> None:
+        if not keys:
+            return
+        with self.db.write() as c:
+            lang = i18n.effective(self.app)
+            for key in keys:
+                p = PRESETS[key]
+                g = self.db.one("SELECT * FROM goals WHERE preset=? AND source=?", (key, SYSTEM))
+                if not g:
+                    gid = self.app.goals.create_preset(i18n.t(p["title"], lang), i18n.t(p["summary"], lang), key, {"continuous": True, "started_at": now()})
+                    g = self._row(gid)
+                if g.get("loop") == "active" and g.get("loop_next_at") is None and not g.get("loop_state"):
+                    self._set(g["goal_id"], emit=False, loop_next_at=now() + float(lpol("preset_first_delay_s", 60)))
+                jobs = [j for seg in self.segments[key].values() for j in seg["replaces"]]
+                if jobs:
                     c.executemany("UPDATE tasks SET enabled=0, updated_at=? WHERE job_id=? AND is_heartbeat=1 AND enabled=1", [(now(), j) for j in jobs])
 
     # ---------- 唤醒 ----------
@@ -716,6 +758,7 @@ class Loops:
             loop = asyncio.get_running_loop()
         except RuntimeError:
             return
+        self._loop = loop
         if self._kick is None or self._kick.cancelled() or self._kick.when() <= loop.time():
             self._kick = loop.call_later(float(lpol("kick_delay_s", 2)), lambda: bg.spawn(self.tick(), name="loops.tick"))
 
@@ -741,89 +784,243 @@ class Loops:
                 out.append({"kind": "loop", "name": g["title"]})
         return out
 
+    def watched(self) -> set[str]:
+        """当前在等的事件名（内存里的过滤器缓存，更新在 _set；不查库）。"""
+        return {w.get("event") for ws in self._event_filters.values() for w in ws}
+
     def _on_event(self, ev: dict) -> None:
-        """事件总线观察者（同步）：来源有新观察（ingest.updated added>0）或等的事件来了，记下唤醒；真正开工在 tick。"""
+        """只记唤醒意图，不查库、不写库。来源按源合并，带过滤器的事件先匹配、再按目标合并，后来的无关事件不会覆盖命中。"""
         name = ev.get("event") or ""
-        if not is_real(ev) or (name != INGEST_UPDATED and name not in self.watched()):
+        if not is_real(ev) or (name != INGEST_UPDATED and not self._event_filters):
             return
         p = ev.get("payload") or {}
-        if name == INGEST_UPDATED and not int(p.get("added") or 0):
-            return
+        loop: asyncio.AbstractEventLoop | None = None
         try:
             loop = asyncio.get_running_loop()
+            self._loop = loop
         except RuntimeError:
+            bus_loop = getattr(self.bus, "_loop", None)
+            loop = self._loop if self._loop is not None and self._loop.is_running() else (
+                bus_loop if bus_loop is not None and bus_loop.is_running() else None)
+        if self.db.in_write():
+            if loop is None:
+                return
+
+            def later() -> None:
+                if loop is None or loop.is_closed():
+                    return
+                try:
+                    running = asyncio.get_running_loop()
+                except RuntimeError:
+                    running = None
+                try:
+                    if running is loop:
+                        self._on_event(ev)
+                    else:
+                        loop.call_soon_threadsafe(self._on_event, ev)
+                except RuntimeError:
+                    pass
+            self.db.after_commit(later)
             return
-        if self.db.in_write():  # 发事件的一方还在写事务里：稍后再记
-            loop.call_soon(self._on_event, ev)
+        if loop is None:
             return
-        hit = False
-        for g in self.db.all("SELECT * FROM goals WHERE loop='active' AND status='active'"):
-            why = None
-            if name == INGEST_UPDATED:
-                src = str(p.get("source") or "")
-                if any(src.startswith(x) for x in self.sources(g)):
-                    why = f"new_data:{src}"
-            else:
-                for w in self.cfg(g).get("on_event") or []:
+        try:
+            running = asyncio.get_running_loop()
+        except RuntimeError:
+            running = None
+        if running is not loop:
+            try:
+                loop.call_soon_threadsafe(self._on_event, ev)
+            except RuntimeError:
+                pass
+            return
+        if name == INGEST_UPDATED:
+            if int(p.get("added") or 0) <= 0:
+                return
+            src = str(p.get("source") or "")
+            self._wakes.pop(("source", src), None)
+            self._wakes["source", src] = (now(), f"new_data:{src}", None)
+        else:
+            matched = False
+            for gid, filters in self._event_filters.items():
+                for w in filters:
                     if w.get("event") == name and all(p.get(k) == v for k, v in (w.get("filter") or {}).items()):
-                        why = f"event:{name}"
-            if why:
-                self._set(g["goal_id"], emit=False, loop_wake_at=now(), loop_wake_why=why)
-                hit = True
-        if hit:
-            self.kick()
+                        self._wakes.pop(("goal", gid), None)
+                        self._wakes["goal", gid] = (now(), f"event:{name}", w)
+                        matched = True
+                        break
+            if not matched:
+                return
+        if self._wakes and (self._waking is None or self._waking.done()):
+            self._waking = bg.spawn(self._drain_wakes(), name="loops.wake", mode="wait")
 
-    def watched(self) -> set[str]:
-        """在等的事件名（on_event；缓存 2 秒，免得每个事件都查库）。"""
-        import time
+    def _match_wakes(self, pending: dict) -> list[tuple[dict, float, str]]:
+        hits = []
+        for g in self.db.all("SELECT * FROM goals WHERE loop='active' AND status='active'"):
+            sources = None
+            for (kind, key), (at, why, watch) in reversed(pending.items()):
+                if kind == "source":
+                    if sources is None:
+                        sources = tuple(self.sources(g))
+                    matched = key.startswith(sources)
+                else:
+                    matched = key == g["goal_id"] and watch in (self.cfg(g).get("on_event") or [])
+                if matched:
+                    hits.append((g, at, why))
+                    break
+        return hits
 
-        at, val = self._watched
-        if time.monotonic() - at < 2:
-            return val
-        val = {w.get("event") for g in self.db.all("SELECT loop_cfg FROM goals WHERE loop='active' AND status='active' AND loop_cfg LIKE '%on_event%'")
-               for w in self.cfg(g).get("on_event") or []}
-        self._watched = (time.monotonic(), val)
-        return val
+    def _write_wakes(self, hits: list[tuple[dict, float, str]]) -> bool:
+        changed = False
+        with self.db.write():
+            for g, at, why in hits:
+                gid = g["goal_id"]
+                current = self.db.one("SELECT * FROM goals WHERE goal_id=? AND loop='active' AND status='active'", (gid,))
+                if not current or current["loop_cfg"] != g["loop_cfg"] or current["loop_wake_why"] == "manual":
+                    continue
+                if current["loop_seen_at"] != g["loop_seen_at"] or current["loop_wake_at"] != g["loop_wake_at"]:
+                    continue
+                self._set(gid, emit=False, loop_wake_at=at, loop_wake_why=why)
+                changed = True
+        return changed
 
-    def _poll_sources(self, at: float) -> None:
-        """兜底（事件漏了、Core 当时没在跑）：等新东西的 loop，它的来源有比上次开工更新的观察就记唤醒。每 loop.new_data_poll_s 查一次。"""
-        if at - self._polled < float(lpol("new_data_poll_s", 60)):
-            return
-        self._polled = at
+    def _restore_wakes(self, pending: dict) -> None:
+        # 没写成的这批放回去；等待期间新到的同名意图更新，不能被旧值盖掉。
+        self._wakes = {k: v for k, v in pending.items() if k not in self._wakes} | self._wakes
+
+    async def _drain_wakes(self) -> None:
+        # 和 tick 共用兜底读连接。只处理一批，持续到达的事件留给下一拍，不能一直占着调度锁。
+        async with self._tick_lock:
+            await self._flush_wakes()
+            if self._wakes:
+                self.kick()
+
+    async def _flush_wakes(self) -> bool:
+        """把收到的唤醒意图写到目标上。失败/取消不丢意图，等下一次 tick 或稍后重试；返回是否还要继续处理新到的意图。"""
+        # 每次只取一批。tick 也通过这把锁排在已收到的通知之后，持续新到的通知留给下一批。
+        async with self._wake_lock:
+            if not self._wakes:
+                return True
+            pending, self._wakes = self._wakes, {}
+            try:
+                hits = await self.db.control_read(self._match_wakes, pending)
+                if not hits:
+                    return True
+                changed, cancelled = await self.app.tasks._settled(write_off_loop(self._write_wakes, hits))
+            except asyncio.CancelledError:
+                self._restore_wakes(pending)
+                raise
+            except ControlReadBusy as exc:
+                self._restore_wakes(pending)
+                log.debug("loops 唤醒读取被占用，稍后重试：%s", exc)
+                self.kick()
+                return False
+            except Exception:
+                self._restore_wakes(pending)
+                self.kick()
+                raise
+            if changed:
+                self.kick()
+            if cancelled is not None:
+                raise cancelled
+            return True
+
+    def _poll_sources(self, at: float, running_ids: frozenset[str]) -> list[tuple[dict, float, str]]:
+        """兜底（事件漏了、Core 当时没在跑）：只找比上次开工更新的观察，写唤醒时再核对。"""
+        hits = []
         for g in self.db.all("SELECT * FROM goals WHERE loop='active' AND status='active' AND loop_wake_at IS NULL"):
-            if g["goal_id"] in self.rounds:
+            if g["goal_id"] in running_ids:
                 continue
             for src in self.sources(g):
                 if self.db.one("SELECT 1 AS x FROM observations WHERE source LIKE ? AND created_at>? LIMIT 1", (src + "%", g.get("loop_seen_at") or 0)):
-                    self._set(g["goal_id"], emit=False, loop_wake_at=at, loop_wake_why=f"new_data:{src}")
+                    hits.append((g, at, f"new_data:{src}"))
                     break
+        return hits
 
     def due(self, at: float) -> list[dict]:
         rows = self.db.all("SELECT * FROM goals WHERE loop='active' AND status='active' AND ((loop_next_at IS NOT NULL AND loop_next_at<=?)"
                            " OR loop_wake_at IS NOT NULL) ORDER BY COALESCE(loop_next_at, loop_wake_at)", (at,))
         return [g for g in rows if self.live(g)]
 
+    def _claim_round(self, g: dict, at: float, run_id: str, trigger: str) -> bool:
+        # 读到期列表后他可能已改期或取消。认领与运行记录一起提交，任一步写失败都保留下次时间和唤醒。
+        gid = g["goal_id"]
+        with self.db.write() as c:
+            current = self.db.one("SELECT * FROM goals WHERE goal_id=?", (gid,))
+            if not current or any(current[k] != g[k] for k in (
+                    "loop", "status", "loop_cfg", "loop_next_at", "loop_seen_at", "loop_wake_at", "loop_wake_why")):
+                return False
+            if not self.app.goals.claim_loop(gid, at):
+                return False
+            c.execute("INSERT INTO goal_loop_runs(run_id,goal_id,trigger,status,started_at) VALUES(?,?,?,?,?)", (run_id, gid, trigger, "running", now()))
+            return True
+
     async def tick(self, at: float | None = None) -> int:
         """调度器每拍调：到期的 loop 过闸（总暂停、前台在忙、并发满都留到下一拍，不丢）后各开一圈。返回开了几圈。
         总暂停只拦 Familiar 自己的目标（owned），用户自己开的目标推进照常。"""
-        at = at or now()
+        if self._ticking:
+            self.kick()
+            return 0
+        self._ticking = True
+        try:
+            async with self._tick_lock:
+                return await self._tick(at or now())
+        except Exception:
+            self.kick()
+            raise
+        finally:
+            self._ticking = False
+
+    async def _tick(self, at: float) -> int:
         gate = self.app.background
-        self._flush_tells(at)
-        self._sweep(at)
-        paused = gate.paused()
-        self._poll_sources(at)
-        self.drop_unreadable()
+        self.bus.bind_loop()  # 下面这些写库交给工作线程；线程里发的事件交回这个循环通知
+        await write_off_loop(self._flush_tells, at)
+        await write_off_loop(self._sweep, at)
+        if at - self._polled >= float(lpol("new_data_poll_s", 60)):
+            try:
+                hits = await self.db.control_read(self._poll_sources, at, frozenset(self.rounds))
+            except ControlReadBusy:
+                self.kick()  # 读池/线程忙：这一拍先不推进轮询水位，稍后重试
+            else:
+                if hits:
+                    _, cancelled = await self.app.tasks._settled(write_off_loop(self._write_wakes, hits))
+                    if cancelled is not None:
+                        raise cancelled
+                self._polled = at
+        await write_off_loop(self.drop_unreadable)
         if at - self._presets_at >= float(lpol("new_data_poll_s", 60)):  # 预设目标的工作段刚用得上（第一台设备开始传图）：不等重启就建
-            self._presets_at = at
-            self.ensure_presets()
+            try:
+                keys = await self.db.control_read(self._preset_changes)
+            except ControlReadBusy:
+                self.kick()
+            else:
+                if keys:
+                    _, cancelled = await self.app.tasks._settled(write_off_loop(self._install_presets, keys))
+                    if cancelled is not None:
+                        raise cancelled
+                self._presets_at = at
         n, waiting = 0, False
         for f in self.refill:
             try:
                 f()
             except Exception:  # 补开出错不挡这一拍
                 log.exception("loop refill")
-        due = self.due(at)
+        await self._flush_wakes()
+        try:
+            due = await self.db.control_read(self.due, at)
+        except asyncio.CancelledError:
+            raise
+        except ControlReadBusy:
+            self.kick()
+            due = []
+        except Exception:
+            log.exception("loops 到期查询失败，稍后重试")
+            self.kick()
+            due = []
+        paused = gate.paused()
         ahead = self._work_waiting()  # 排着的主动工单最先：每张留一个位子
+        # 这一拍的位子账只减不增：认领要等写锁，先开的圈可能在等的时候跑完让出位子，不能在同一拍又拿来多开一圈。
+        slots, idle_slots = gate.free(), gate.idle_free()
         # 他亲手点的「立即跑一圈」排在前面：位子全满 / 前台在忙时下面会 break，按到期先后排的话他自己点的那一圈会被前面的目标挡掉
         for g in sorted(due, key=lambda x: ((x.get("loop_wake_why") or "") != "manual", self.idle_only(x))):  # 闲时才跑的排在最后
             gid = g["goal_id"]
@@ -835,7 +1032,7 @@ class Loops:
             if self.switched_off(g):
                 continue  # 后台功能总开关关着（policies/features.toml）：不开这一圈，下次时间不动，开回来接着
             lazy = self.idle_only(g) and (g.get("loop_wake_why") or "") != "manual"  # 他亲手点的「立即跑一圈」照常排
-            if lazy and (waiting or ahead or gate.busy_ahead() or gate.idle_free() <= 0):
+            if lazy and (waiting or ahead or gate.busy_ahead() or min(gate.idle_free(), idle_slots) <= 0):
                 # 闲时才跑：有工单在排、有他开的目标在等位子、有人在等的事（前台 / 交办 / 定时 / 工单 / 他开的目标）在跑或在用模型、
                 # 或闲时的活已经占到「总位数 − 1」个位子，都不开。同是闲时的按到期先后来，前一个没开成后面的也不越过去。
                 # 这一拍里忙不会自己变闲（开了一圈只会更忙），后面同类的不再逐个问：几百个这类目标时每拍逐个查库卡住事件循环约 1 s
@@ -848,7 +1045,8 @@ class Loops:
             tok = CAP_EXEMPT.set(True)  # 付费 key 的每日上限下面按目标单独看（held：手动的一圈不受限）
             try:
                 front = gate.foreground()
-                full = gate.free() <= 0
+                free = min(gate.free(), slots)
+                full = free <= 0
                 stop = front or full or gate.blocked(owned=mine) or gate.share_reserved()
             finally:
                 CAP_EXEMPT.reset(tok)
@@ -856,33 +1054,45 @@ class Loops:
                 if full and not front and not lazy:
                     self.make_room(1, users=False)  # 他要的目标没有位子：闲时才跑的那一圈做完手上这一步让出来，位子一空就回到这里
                 break
-            if ahead >= gate.free() and (g.get("loop_wake_why") or "") != "manual":
+            if ahead >= free and (g.get("loop_wake_why") or "") != "manual":
                 waiting = True
                 continue  # 剩下的空位留给排着的主动工单（它在等他把话说完）：这个目标等下一个位子
             if self.held(g, at) and (g.get("loop_wake_why") or "") != "manual":
                 waiting = True
                 continue  # 云端 key 今天的花费到上限：下次时间不动，每一拍重看——过了零点、他调高或关掉上限、换成不计费的模型就接着做
             tg = getattr(getattr(self.app, "job_manager", None), "gate", None)  # 任务准入闸门：在办的任务总数到上限，这一圈留着不认领（下次时间不动），位子空了 tg 叫 kick 再来
-            if tg is not None and not tg.request("loop", gid, g["title"], rank=tg.rank_of("loop_idle" if lazy else "loop")):
-                waiting = True
-                continue
-            ok = self.app.goals.claim_loop(gid, at)  # 认领：下次时间和唤醒标记清空，同一个目标同时只有一圈
-            if not ok:
-                if tg is not None:
-                    tg.release(gid)
-                continue
-            trigger, why = self._trigger(g, at)
-            rnd = Round(self, gid, new_id("lrun"), trigger, why, lazy=lazy)
-            self.rounds[gid] = rnd
-            gate.enter("loop", gid, g["title"], idle=lazy)
-            otok = OWNER.set(f"loop:{gid}") if mine else None  # owner：Familiar 自己的目标（系统预设、从别的 AI 工具接过来的）——这一圈和它派出去的事都算 Familiar 发起的，总暂停时停；靠建任务时复制上下文
-            try:
-                with model_gate.task_scope(gid):  # 这一圈发出的模型调用记在它名下（登记的任务建的时候复制当前上下文）
-                    bg.spawn(self._run(g, rnd), name="loops.round", owner=f"loop:{gid}" if mine else None, mode="wait", stop=rnd.stop, grace_s=closing.GRACE_S)
-            finally:
-                if otok is not None:
-                    OWNER.reset(otok)
-            n += 1
+            async with offload_saves():
+                if tg is not None and not tg.request("loop", gid, g["title"], rank=tg.rank_of("loop_idle" if lazy else "loop")):
+                    waiting = True
+                    continue
+                # 等写锁前占位，不能让另一批后台工作重用同一个位子。只有数据库事务交给线程。
+                trigger, why = self._trigger(g, at)
+                rnd = Round(self, gid, new_id("lrun"), trigger, why, lazy=lazy)
+                self.rounds[gid] = rnd
+                claimed = False
+                try:
+                    gate.enter("loop", gid, g["title"], idle=lazy)
+                    claimed, cancelled = await self.app.tasks._settled(write_off_loop(self._claim_round, g, at, rnd.run_id, trigger))
+                finally:
+                    if not claimed:
+                        self.rounds.pop(gid, None)
+                        if tg is not None:
+                            tg.release(gid)
+                        gate.leave(gid)
+                if claimed:
+                    otok = OWNER.set(f"loop:{gid}") if mine else None
+                    try:
+                        with model_gate.task_scope(gid):
+                            bg.spawn(self._run(g, rnd), name="loops.round", owner=f"loop:{gid}" if mine else None, mode="wait", stop=rnd.stop, grace_s=closing.GRACE_S)
+                    finally:
+                        if otok is not None:
+                            OWNER.reset(otok)
+                    n += 1
+                    slots -= 1
+                    if lazy:
+                        idle_slots -= 1
+                if cancelled is not None:  # 已提交的圈必须先交给唯一执行者，不能留下无人运行的记录。
+                    raise cancelled
         return n
 
     # ---------- 谁先用位子（pam.background 开头那段） ----------
@@ -968,9 +1178,8 @@ class Loops:
 
     # ---------- 一圈 ----------
     async def _run(self, g: dict, rnd: Round) -> None:
-        gid, t0 = g["goal_id"], now()
-        with self.db.write() as c:
-            c.execute("INSERT INTO goal_loop_runs(run_id,goal_id,trigger,status,started_at) VALUES(?,?,?,?,?)", (rnd.run_id, gid, rnd.trigger, "running", t0))
+        gid = g["goal_id"]
+        self.bus.bind_loop()  # 收尾的写库在登记线程；线程里发的事件交回这个循环通知
         self.bus.emit(GOAL_UPDATED, {"goal_id": gid, "change": "loop", "run_id": rnd.run_id, "status": "running"})
         status, note, error = "succeeded", "", None
         if rnd.trigger == "manual":
@@ -1023,16 +1232,32 @@ class Loops:
             status, error = "cancelled", "interrupted"
             raise
         finally:
-            self.rounds.pop(gid, None)
-            if (tg := getattr(getattr(self.app, "job_manager", None), "gate", None)) is not None:
-                tg.release(gid)
-            self.app.background.leave(gid)
+            tg = getattr(getattr(self.app, "job_manager", None), "gate", None)
+            cancelled = None
             try:
-                self._settle(gid, rnd, status, note, error)
+                # 准入/后台位仍在本线程维护活账，只有登记表快照落盘交给工作线程；离开位子也并进同一批。
+                async with offload_saves():
+                    try:
+                        if tg is not None:
+                            tg.release(gid)
+                    finally:
+                        self.app.background.leave(gid)
+            except asyncio.CancelledError as exc:
+                cancelled = exc
             except Exception:
-                log.exception("loop %s 收尾失败", gid)
+                log.exception("loop %s 释放准入/后台位失败", gid)
+            try:
+                _, interrupted = await self.app.tasks._settled(
+                    write_off_loop(self._settle, gid, rnd, status, note, error))
+                if interrupted is not None:
+                    cancelled = cancelled or interrupted
+            finally:
+                # 收尾仍在等写锁时，不能让另一拍重新认领同一目标。失败交给后台登记，保留运行记录供 recover 接续。
+                self.rounds.pop(gid, None)
             if rnd.session_id and rnd.session_id in self.phone_sids:  # 圈快结束时回来的结果：圈收完再接
                 self.phone_back(rnd.session_id)
+            if cancelled is not None:
+                raise cancelled
 
     async def _execute(self, g: dict, rnd: Round) -> tuple[str, str]:
         if (g.get("source") or "user_goal") == SYSTEM:
@@ -1187,11 +1412,9 @@ class Loops:
 
     # ---------- 收尾 ----------
     def _settle(self, gid: str, rnd: Round, status: str, note: str, error: str | None) -> None:
-        try:
-            self._decide(gid, rnd, status, note, error)
-        finally:
-            word, code = vocab.convert("goal_loop_runs", status)
-            self.bus.emit(GOAL_UPDATED, {"goal_id": gid, "change": "loop", "run_id": rnd.run_id, "status": word, **({"reason_code": code} if code else {})})
+        self._decide(gid, rnd, status, note, error)
+        word, code = vocab.convert("goal_loop_runs", status)
+        self.bus.emit(GOAL_UPDATED, {"goal_id": gid, "change": "loop", "run_id": rnd.run_id, "status": word, **({"reason_code": code} if code else {})})
 
     def _decide(self, gid: str, rnd: Round, status: str, note: str, error: str | None) -> None:
         """一圈跑完：记运行、算有没有进展、定下一次。goal 可能已在这一圈里被暂停 / 停止 / 删除，按现在库里的为准。"""

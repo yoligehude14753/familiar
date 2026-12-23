@@ -241,21 +241,20 @@ def _user_item(text: str, ts: str) -> dict:
 
 
 def test_codex_total首末差与last快照去重(tmp_path):
-    last_same = _last(24000, 18000, 1600, 400)
+    last_same = _last(20000, 16000, 1000, 200)
     rows = [
         _codex_meta(),
         {"timestamp": "2026-03-01T10:00:00.500Z", "type": "turn_context",
          "payload": {"cwd": "/Users/dev/proj", "model": "gpt-5.6-codex"}},
-        _token_row(_total(100000, 80000, 5000, 1000), _last(20000, 16000, 1000, 200)),
+        _token_row(_total(100000, 80000, 5000, 1000), last_same),
         _token_row(_total(100000, 80000, 5000, 1000), last_same),  # 重复的 last 快照：去重后只算一次
-        _token_row(_total(120000, 90000, 8000, 2000), last_same),  # total 继续长，last 仍是同一快照
+        _token_row(_total(120000, 90000, 8000, 2000), _last(20000, 10000, 3000, 1000)),
         _user_item("把测试补上，覆盖 /Users/dev/proj/core/tests", "2026-03-01T10:00:20.000Z"),
     ]
     path = _write_jsonl(tmp_path / "rollout-2026-03-01T10-00-00-11111111-1111-1111-1111-111111111111.jsonl", rows)
     session = codex.parse(BY_ID["codex"], path, year=YEAR, tz=UTC)[0]
-    # total 差：input 20000、cached 10000、output 3000；Usage.input 再扣掉缓存
     assert (session.usage.input, session.usage.cached_input, session.usage.cache_write,
-            session.usage.output, session.usage.reasoning) == (10000, 10000, 0, 3000, 1000)
+            session.usage.output, session.usage.reasoning) == (14000, 26000, 0, 4000, 1200)
     assert session.turns == 1
     assert session.user_texts == ["把测试补上，覆盖"]
     assert session.human is True
@@ -266,9 +265,8 @@ def test_codex_total首末差与last快照去重(tmp_path):
     assert session.session_id == "11111111-1111-1111-1111-111111111111"
     assert session.long_context is False
     assert (session.started_at, session.ended_at) == (_ts("2026-03-01T10:00:00Z"), _ts("2026-03-01T10:00:20Z"))
-    # 口径 2：两条不同的 total 之间只有一轮增量 → 恰好一片；input + cached = 20000 远低于 OpenAI 族 272000
-    assert [sl.model for sl in session.slices] == ["gpt-5.6-codex"]
-    assert [sl.long_context for sl in session.slices] == [False]
+    assert [sl.model for sl in session.slices] == ["gpt-5.6-codex"] * 2
+    assert [sl.long_context for sl in session.slices] == [False, False]
     assert usage_of(session.slices) == session.usage  # I1
 
 
@@ -290,10 +288,9 @@ def test_codex_没有total时回退last求和(tmp_path):
 
 
 def test_codex_fork重放前缀不双算(tmp_path):
-    # fork 出来的文件把父会话的历史抄了一遍（巨大的 total 与 last），total 首末差天然吃掉这段前缀
     rows = [
         _codex_meta(forked_from="22222222-2222-2222-2222-222222222222"),
-        _token_row(_total(500000, 400000, 30000, 8000), _last(500000, 400000, 30000, 8000)),
+        _token_row(_total(500000, 400000, 30000, 8000), None),
         _token_row(_total(560000, 450000, 36000, 9000), _last(60000, 50000, 6000, 1000)),
     ]
     path = _write_jsonl(tmp_path / "rollout-fork.jsonl", rows)
@@ -335,9 +332,9 @@ def test_codex_模型兜底与单轮长上下文(tmp_path):
     ]
     path = _write_jsonl(tmp_path / "rollout-b.jsonl", rows)
     session = codex.parse(BY_ID["codex"], path, year=YEAR, tz=UTC)[0]
-    assert session.model == "gpt-5.6"  # 没有模型字段时按契约兜底
+    assert session.model == ""
     assert session.long_context is False  # 会话级开关恒 False（§1.3.2，禁止拿整场猜）
-    assert [sl.long_context for sl in session.slices] == [True]
+    assert [sl.long_context for sl in session.slices] == [False]
     assert session.slices[0].usage.input + session.slices[0].usage.cached_input == 300_001
     assert usage_of(session.slices) == session.usage  # I1
 
@@ -345,7 +342,7 @@ def test_codex_模型兜底与单轮长上下文(tmp_path):
     rows[1] = _token_row(_total(10, 0, 1, 0), _last(300001, 200000, 4000, 900), window=128000)
     rows[2] = _token_row(_total(300011, 200000, 4001, 900), _last(300001, 200000, 4000, 900), window=128000)
     narrow = codex.parse(BY_ID["codex"], _write_jsonl(tmp_path / "rollout-c.jsonl", rows), year=YEAR, tz=UTC)[0]
-    assert [sl.long_context for sl in narrow.slices] == [True]
+    assert [sl.long_context for sl in narrow.slices] == [False]
 
     # 每一轮自己都低于阈值 → 一片都不许标长上下文（I4：整场大 ≠ 长上下文）
     # 手算：第 2 条 − 第 1 条 = (101000−10, 500−0, 200−1, 40−0) → Usage.input = 100990 − 500 = 100490，
@@ -369,9 +366,8 @@ def test_codex_跨年份过滤(tmp_path):
     ]
     path = _write_jsonl(tmp_path / "rollout-year.jsonl", rows)
     session = codex.parse(BY_ID["codex"], path, year=YEAR, tz=UTC)[0]
-    # 年内只有一条 total（首末相同 → 差为 0），2025 的 900k 一点没进来
-    assert (session.usage.input, session.usage.cached_input, session.usage.output) == (0, 0, 0)
-    assert session.slices == ()  # 年内一条增量都没有 → 0 片（源里有 usage 就不许退化成估算）
+    assert (session.usage.input, session.usage.cached_input, session.usage.output) == (1000, 0, 100)
+    assert len(session.slices) == 1
     assert session.turns == 1 and session.user_texts == ["今年的问题"]
     # session_meta 是 2026-03-01，年内最早的一条；11 月那行 2026 的是最晚
     assert (session.started_at, session.ended_at) == (_ts("2026-03-01T10:00:00Z"), _ts("2026-11-03T10:00:05Z"))
@@ -403,9 +399,9 @@ def test_codex_zstd_归档(tmp_path):
     packed = tmp_path / "rollout-z.jsonl.zst"
     subprocess.run([zstd, "-q", "-f", str(plain), "-o", str(packed)], check=True)
     session = codex.parse(BY_ID["codex"], packed, year=YEAR, tz=UTC)[0]
-    assert (session.usage.input, session.usage.cached_input, session.usage.output) == (10000, 10000, 3000)
+    assert (session.usage.input, session.usage.cached_input, session.usage.output) == (14000, 26000, 4000)
     assert session.turns == 1 and session.user_texts == ["压缩文件里也要读出来"]
-    assert len(session.slices) == 1
+    assert len(session.slices) == 2
     assert usage_of(session.slices) == session.usage  # I1
     # common.iter_jsonl 对压缩归档同样逐行给 dict
     assert sum(1 for _ in iter_jsonl(packed)) == len(rows)

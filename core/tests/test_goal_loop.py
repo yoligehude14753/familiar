@@ -190,7 +190,7 @@ async def test_new_data_wakes_and_no_data_no_run(idle, fake_llm):
     app.bus.emit("ingest.updated", {"source": "mac.files", "added": 5, "change": "sync"})
     assert await spin(app) == 0  # 别的来源不算
     app.bus.emit("ingest.updated", {"source": "android.photos", "added": 3, "change": "sync"})
-    await asyncio.sleep(0)
+    await app.loops._flush_wakes()
     g = goal_row(app, gid)
     assert g["loop_wake_at"] and g["loop_wake_why"] == "new_data:android.photos"
     fake_llm.push(tool_call("goal.loop_save", progress="新来的 3 张归了类", next="等新照片"), tool_call("goal.loop_wake", when="new_data"), "归好了。")

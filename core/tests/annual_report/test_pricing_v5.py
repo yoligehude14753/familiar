@@ -89,7 +89,8 @@ def test_multislice_equals_sum_of_per_slice_cost(book: PriceBook) -> None:
     expected = 0.0
     for usage, model, tier, long_ctx in rows:
         session.push_slice(usage, model=model, service_tier=tier, long_context=long_ctx)
-        expected += cost(usage, book.priced(model, long_context=long_ctx, service_tier=tier))
+        if not book.is_proxied(model):
+            expected += cost(usage, book.priced(model, long_context=long_ctx, service_tier=tier))
     assert book.price_session(session).usd == pytest.approx(expected, abs=1e-9)
 
 
@@ -155,7 +156,8 @@ def test_long_context_slices_counts_only_models_with_long_doc(book: PriceBook) -
     session.push_slice(Usage(input=400_000), model=GEMINI, long_context=True)
     priced = book.price_session(session)
     assert priced.long_context_slices == 0
-    assert priced.usd == pytest.approx(400_000 * 0.14 / 1e6 + 400_000 * 0.3 / 1e6, abs=1e-9)
+    assert priced.usd == pytest.approx(400_000 * 0.3 / 1e6, abs=1e-9)
+    assert priced.by_slice[0].unpriced_tokens == 400_000
 
 
 def test_unknown_model_is_zero_priced_and_reported(book: PriceBook) -> None:
@@ -478,7 +480,8 @@ def test_deepseek_cache_saving_is_positive_after_calibration(book: PriceBook) ->
     usage = Usage(input=0, cached_input=1_000_000)
     price = book.resolve(DEEPSEEK)[1]
     assert cache_savings(usage, price) == pytest.approx(1_000_000 * (0.14 - 0.014) / 1e6, abs=1e-9)
-    assert book.price_session(_priced_session(DEEPSEEK, usage)).usd == pytest.approx(0.014, abs=1e-9)
+    assert book.price_session(_priced_session(DEEPSEEK, usage)).usd == 0
+    assert book.price_session(_priced_session("deepseek-v4-flash", usage)).usd == pytest.approx(0.014, abs=1e-9)
 
 
 def _priced_session(model: str, usage: Usage) -> Session:

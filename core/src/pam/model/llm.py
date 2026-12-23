@@ -28,6 +28,7 @@ from . import engine_probe, llm_json, model_gate, model_profile, system_fold, th
 from ..base import cutoff, design, image_fit, turn_context
 from ..guard import egress
 from ..store import ledger
+from ..store.db import write_off_loop
 from .. import prompts
 from . import context_fit, context_budget
 from .compute_kind import OWN, RANK, SHARE, PAID, background_chain, provider_kind, share_blocked_for_bg
@@ -1630,14 +1631,14 @@ class LLMClient:
             except asyncio.CancelledError:
                 # 被续写的那次早已记过；续写这段发出去了也没收完：按发出去的输入 + 已收到的字记一笔，不能随取消一起丢（还在门口排队时取消没发出去，不记）
                 if att["t0"] is not None:
-                        self._account(prov, mdl, role, bg, status="cancelled", sent=more, tools=tools, out=join.out, prio=prio, continues=row, **_timing(att))
+                        await self._account_off_loop(prov, mdl, role, bg, status="cancelled", sent=more, tools=tools, out=join.out, prio=prio, continues=row, **_timing(att))
                 raise
             except (LLMError, httpx.HTTPError, TimeoutError) as e:
                 if join.out:
-                    self._account(prov, mdl, role, bg, status="failed", sent=more, tools=tools, out=join.out, prio=prio, continues=row, **_timing(att))
+                    await self._account_off_loop(prov, mdl, role, bg, status="failed", sent=more, tools=tools, out=join.out, prio=prio, continues=row, **_timing(att))
                 log.warning("续写失败，保留半截的回复：%s", str(e)[:200])
                 return res
-            self._account(prov, mdl, role, bg, status="ok", usage=nxt.usage, sent=more, tools=tools, out=_result_text(nxt), prio=prio,
+            await self._account_off_loop(prov, mdl, role, bg, status="ok", usage=nxt.usage, sent=more, tools=tools, out=_result_text(nxt), prio=prio,
                           continues=row, **_timing(att))
             tail, dropped = join.finish()
             if tail:
@@ -1938,7 +1939,7 @@ class LLMClient:
                                 # 被当面说话撤下（模型门排回去重做）或调用方取消（用户停了、这一圈被叫停）：请求已经发出去，上游多半已经按输入计了费，
                                 # 已经流出来的字也算输出——按实际消耗记一笔（没有上游用量，估算，estimated=1）；被撤下的记 preempted，重做那次的 redo_of 指回它
                                 cut = "preempted" if self.gate.was_preempted(asyncio.current_task()) else "cancelled"
-                                row = self._account(prov, mdl, role, bg, status=cut, sent=sent, tools=tools, out=_att["text"], redo_of=_redo["of"], prio=prio, **_timing(_att))
+                                row = await self._account_off_loop(prov, mdl, role, bg, status=cut, sent=sent, tools=tools, out=_att["text"], redo_of=_redo["of"], prio=prio, **_timing(_att))
                                 if cut == "preempted":
                                     _redo["of"] = row
                                 raise
@@ -1954,7 +1955,7 @@ class LLMClient:
                                                     cost=estimate_prompt(sent, c_tools))  # 按每分钟字数限流（tpm）扣：估这次发出去的输入
                             self.gate.ok(prov)
                             # 记账：上游给了用量就用它，没有就按已收到的字估（estimated=1）；写入只有 usage.record 一处，调用点不再自己记
-                            row = self._account(prov, mdl, role, bg, status="ok", usage=res.usage, sent=sent, tools=tools, out=_result_text(res),
+                            row = await self._account_off_loop(prov, mdl, role, bg, status="ok", usage=res.usage, sent=sent, tools=tools, out=_result_text(res),
                                                 redo_of=redo["of"], prio=prio, **_timing(att))
                             if self._silent_overflow(res, mdl, sent, c_tools):
                                 # 上游没报错、却以 length 收尾且几乎没输出：输入已顶满窗口，按上下文超长走下面同一套分流
@@ -1983,7 +1984,7 @@ class LLMClient:
                             last_err = e
                             # 记账：已经出了字、或超时 / 断开（请求发出去、上游可能还在算）的失败按已发出的输入 + 已收到的输出估一笔；上游明确拒绝（4xx / 5xx 状态、连不上）没算，不记
                             if att["text"] or (not prov.sign and e.status is None and e.kind == "timeout"):
-                                self._account(prov, mdl, role, bg, status="failed", sent=sent, tools=tools, out=att["text"], redo_of=redo["of"], prio=prio, **_timing(att))
+                                await self._account_off_loop(prov, mdl, role, bg, status="failed", sent=sent, tools=tools, out=att["text"], redo_of=redo["of"], prio=prio, **_timing(att))
                             if streamed["any"]:  # 已经出了半段：下一次（同一条路重试或换来源）带着已写的接着往下写，不从头重放
                                 log.warning("%s 流到一半出错（已出 %d 字），接着出：%s", prov.name, len(sofar["text"]), str(e)[:200])
                             if e.kind in ("source_gone", "config"):
@@ -2094,7 +2095,7 @@ class LLMClient:
                             # 最后一条路：隧道重连常有几秒空档，按退避重试（连接没建立，不会重复输出）
                         except (httpx.HTTPError, TimeoutError) as e:
                             if att["text"] or (not prov.sign and isinstance(e, (httpx.ReadTimeout, httpx.ReadError, httpx.RemoteProtocolError, TimeoutError))):
-                                self._account(prov, mdl, role, bg, status="failed", sent=sent, tools=tools, out=att["text"], redo_of=redo["of"], prio=prio, **_timing(att))
+                                await self._account_off_loop(prov, mdl, role, bg, status="failed", sent=sent, tools=tools, out=att["text"], redo_of=redo["of"], prio=prio, **_timing(att))
                             last_err = _transport_err(prov, e, self.proxy_of(prov)) if isinstance(e, httpx.HTTPError) else \
                                 LLMError(type(e).__name__, None, "timeout", egress.host_of(prov.base_url), bool(self.proxy_of(prov)))
                             if streamed["any"]:
@@ -2182,6 +2183,19 @@ class LLMClient:
         if len(attempted_errs) > 1 and self.sources.managed:  # 只把真实尝试过的来源错误放进 per_source；冷却跳过的不能说成「试过」
             final.per_source = [((self.sources.source_info(m) or {}).get("name") or m, e) for m, e in attempted_errs]
         raise final
+
+    async def _account_off_loop(self, *args, **kwargs) -> int | None:
+        """取消也要等本次记账结束，避免重试或结算越过这笔用量。"""
+        worker = asyncio.create_task(write_off_loop(self._account, *args, **kwargs))
+        cancelled = None
+        while not worker.done():
+            try:
+                await asyncio.shield(worker)
+            except asyncio.CancelledError as exc:
+                cancelled = exc
+        if cancelled is not None:
+            raise cancelled
+        return worker.result()
 
     def _account(self, prov, mdl: str, role: str | None, bg: bool, *, status: str = "ok", usage: dict | None = None, sent: list[dict] | None = None,
                  tools: list[dict] | None = None, out: str = "", redo_of: int | None = None, prio: int | None = None,

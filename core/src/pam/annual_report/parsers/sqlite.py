@@ -719,7 +719,7 @@ def _devin(source, path: Path, *, year: int, tz: tzinfo | None = None) -> list[S
             led = ledger(sid)
             led.saw += 1
             led.touch(ts)
-            round_model = _round_model(extra.get("model"), payload.get("model"))  # 原样（可能空），见 opencode 同处注释
+            round_model = _round_model(extra.get("generation_model"), extra.get("model"), payload.get("model"))
             led.note_model(round_model)
             text = common.text_of(payload.get("content"))
             dedupe = str(payload.get("message_id") or extra.get("request_id") or payload.get("uuid")
@@ -727,7 +727,9 @@ def _devin(source, path: Path, *, year: int, tz: tzinfo | None = None) -> list[S
             if role == "user":
                 led.add_user(dedupe, ts, text)
             else:
-                led.add_round(dedupe, usage_from(extra.get("metrics")), round_model, ts)
+                metrics = extra.get("metrics")
+                exclusive = isinstance(metrics, dict) and "input_tokens" in metrics and "cache_read_tokens" in metrics
+                led.add_round(dedupe, usage_from(metrics, exclusive=exclusive), round_model, ts)
                 led.note_text(text)
         prompts = _devin_prompts(conn, tables, year, tz)
         for sid, entries in prompts.items():

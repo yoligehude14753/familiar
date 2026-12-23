@@ -31,7 +31,7 @@ from typing import Any
 from pam.group_core.errors import GroupError
 
 from pam.base import oscompat  # 跨进程文件锁：POSIX 走 flock、Windows 走 msvcrt，平台差异只在 oscompat 里判
-from pam.store.db import write_off_loop  # 一整段同步写放工作线程（不自己起 to_thread）
+from pam.jobs import bg  # 长非 DB 任务走登记线程（各自执行资源，不占 db_write 名额）
 
 OPS: frozenset[str] = frozenset({"add", "patch", "tombstone"})
 SUMMARY_MAX = 200  # §3.2：summary ≤200 字
@@ -260,7 +260,7 @@ async def append_events(
     p = _norm(path)
     async with _async_guard(p):
         # flock 是阻塞式系统调用，扔到线程池里等，别把事件循环钉住
-        return await write_off_loop(_append_with_retries, p, payload, lock_timeout, retries)
+        return await bg.current().thread(_append_with_retries, p, payload, lock_timeout, retries, kind="data_controls", name="iteration.ledger.append", settle=True)
 
 
 def append_events_sync(

@@ -215,6 +215,7 @@ def devin_db(tmp_path: Path) -> Path:
                 devin_node("dev-2", 2, "assistant", "加了 status 过滤", "2026-09-23T09:10:30Z", message_id="a2",
                            metrics={"input_tokens": 500, "output_tokens": 40, "cache_read_tokens": 0}),
                 devin_node("dev-2", 3, "assistant", "再补一列", "2026-09-23T09:12:00Z", message_id="a3",
+                           generation_model="compactor", model="swe-2-high",
                            metrics={"input_tokens": 100, "output_tokens": 10, "cache_read_tokens": 0}),
                 devin_node("dev-sub", 1, "assistant", "已经改完了", "2026-09-22T13:15:00Z", message_id="s1",
                            metrics={"input_tokens": 900, "output_tokens": 90, "cache_read_tokens": 0}),
@@ -410,6 +411,7 @@ def test_devin_returns_every_session(tmp_path: Path):
 def test_devin_session_fields_and_per_round_slices(tmp_path: Path):
     """条条 Session 自己的日期 / 项目 / 首句 / 模型；逐轮切片与 usage_of 一致（I1）。"""
     got = by_id(sqlite.parse_devin(sources.BY_ID["devin"], devin_db(tmp_path), year=YEAR, tz=TZ))
+    assert got["dev-2"].slices[-1].model == "compactor"
     one = got["dev-1"]
     assert one.started_at == epoch("2026-09-22T13:40:00Z")
     assert one.ended_at == epoch("2026-09-22T13:43:41Z")
@@ -420,8 +422,7 @@ def test_devin_session_fields_and_per_round_slices(tmp_path: Path):
     assert one.user_texts[0] == "把 CI 的红灯修掉"
     assert one.turns == 1  # user 行写了两遍，轮次不许虚增
     assert len(one.slices) == 1  # assistant 行写了两遍，用量只算一份
-    # metrics.input_tokens 含缓存读（13137 > 9620）→ 扣掉之后才是四维口径的 input
-    assert (one.usage.input, one.usage.cached_input, one.usage.output) == (13137 - 9620, 9620, 837)
+    assert (one.usage.input, one.usage.cached_input, one.usage.output) == (13137, 9620, 837)
     assert one.usage == usage_of(one.slices)
     two = got["dev-2"]
     assert len(two.slices) == 2 and two.usage == usage_of(two.slices)
@@ -477,7 +478,8 @@ def test_cursor_transcript_and_db_count_once_in_usage_and_report(tmp_path: Path,
     usage = census.scan_usage(FamiliarContext())
     report = census.scan(home=tmp_path, year=YEAR, workers=1, cache=False)
     assert (usage["sessions"], report["sessions"]["total"]) == (2, 2)
-    assert usage["estimated_tokens"] == report["tokens"]["total"] == expected
+    assert usage["estimated_tokens"] == report["tokens"]["estimated_tokens"] == expected
+    assert report["tokens"]["total"] == 0
 
 
 # ---------------------------------------------------------------- 容错：缺表 / 缺列 / 脏库 / 不存在

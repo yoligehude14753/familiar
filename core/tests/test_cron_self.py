@@ -186,7 +186,9 @@ async def test_deadline_stops_task(app, fake_llm):
     # 调度器 tick：到期的直接结束，不再跑
     r2 = app.tasks.track("跟进发票", "看发票", "daily@20:00", done_when="收到发票", object_key="发票", until_at=now() + 60)
     sch = mk(app, Scheduler)
-    sch.claim = lambda at=None: [x for x in Scheduler.claim(sch, at) if app.db.one("SELECT job_id FROM task_runs WHERE run_id=?", (x,))["job_id"] == r2["job_id"]]
+    # 往后拨 30 小时也只让待测任务到点，走 tick 实际的异步认领路径。
+    with app.db.write() as c:
+        c.execute("UPDATE tasks SET next_run_at=NULL WHERE job_id<>?", (r2["job_id"],))
     assert await sch.tick(now() + 3600 * 30) == 0
     assert app.tasks.get(r2["job_id"])["finished_reason"] == "deadline" and app.tasks.runs(r2["job_id"]) == []
 

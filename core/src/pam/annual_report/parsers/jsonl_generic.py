@@ -330,6 +330,7 @@ class Ledger:
     _rounds: list[tuple[Usage, str, str]] = field(default_factory=list)
     # 轮次身份 → _rounds 下标（§1.3.1 去重）：同一个 message.id 的流式多行只留 total 最大的那一份。
     _round_index: dict[str, int] = field(default_factory=dict)
+    receipt_times: dict[str, float | None] = field(default_factory=dict)
     # 逻辑回合身份 → 尚无任何 usage 版本（后补完整 usage 时撤销；仅 sess 有正 usage 时计入 usage_missing）
     _missing_rounds: set[str] = field(default_factory=set)
 
@@ -477,13 +478,16 @@ class Ledger:
 
     def _push_rounds(self, session: Session) -> None:
         """逐轮切片：一轮一个 `UsageSlice`，长上下文按这一轮自己的 input+cached 判（§1.3.2 / §1.3.3）。"""
-        for usage, round_model_name, tier in self._rounds:
+        keys = {slot: key for key, slot in self._round_index.items() if key in self.receipt_times}
+        for slot, (usage, round_model_name, tier) in enumerate(self._rounds):
+            key = keys.get(slot, "")
             name = round_model(round_model_name, session.model)
             if name is None:  # 显式占位（`<synthetic>` / `synthetic` / `unknown`）：整轮不进切片也不进 usage
                 log.debug("占位模型轮次跳过 path=%s model=%r", self.path, round_model_name)
                 continue
             # 注意 name 允许是 ""（这一轮与会话都没写模型名）：切片 model="" 按未知模型 0 价，token 照记不丢。
             session.push_slice(usage, model=name, service_tier=tier or session.service_tier,
+                               message_key=key, timestamp=self.receipt_times.get(key),
                                long_context=is_long_context(name, usage))
 
 
@@ -581,7 +585,7 @@ def _cached_of(raw: dict) -> int:
     return 0
 
 
-def usage_from(raw: Any) -> Usage | None:
+def usage_from(raw: Any, *, exclusive: bool = False) -> Usage | None:
     """一个 usage / tokens 对象 → 四维 Usage；一个数都认不出返回 None。
 
     口径：
@@ -606,9 +610,10 @@ def usage_from(raw: Any) -> Usage | None:
         return None
     raw_inp = max(0, inp or 0)
     raw_cached = cached
-    uncached, cached = split_input(inp or 0, raw_cached)
-    raw_input_uncached = inp is not None and raw_cached > raw_inp
-    derived = ("input",) if cached > 0 and raw_inp >= cached else ()
+    exclusive = exclusive or ("input_tokens" in raw and "cache_read_input_tokens" in raw)
+    uncached, cached = (raw_inp, raw_cached) if exclusive else split_input(inp or 0, raw_cached)
+    raw_input_uncached = inp is not None and (exclusive or raw_cached > raw_inp)
+    derived = ("input",) if not exclusive and cached > 0 and raw_inp >= cached else ()
     reported = tuple(dim for dim, present in (
         ("input", has_num(raw, *INPUT_KEYS)),
         ("cached_input", cached_present),
@@ -617,7 +622,7 @@ def usage_from(raw: Any) -> Usage | None:
     ) if present)
     return Usage(input=uncached, cached_input=cached, cache_write=max(0, write or 0),
                  output=max(0, out or 0), reasoning=max(0, reasoning or 0),
-                 evidence=UsageEvidence(parser="jsonl", reported=reported, derived=derived, cache_in_input=True,
+                 evidence=UsageEvidence(parser="jsonl", reported=reported, derived=derived, cache_in_input=not exclusive,
                                         raw_input=(raw_inp if inp is not None else None),
                                         raw_input_uncached=raw_input_uncached))
 
@@ -668,7 +673,12 @@ def _walk(source, path: Path, *, year: int, tz: tzinfo | None = None, profile: P
         model_name = str(pick(obj, *profile.model_paths) or "")
         led.note_model(model_name)
         key = round_key(obj, idx, ts)
-        usage = usage_from(pick(obj, *profile.usage_paths))
+        raw_usage = pick(obj, *profile.usage_paths)
+        usage = usage_from(raw_usage, exclusive=profile.name in {"pi", "qoder"})
+        if (profile.name == "qoder" and usage is not None and not usage.total
+                and isinstance(raw_usage.get("credits"), (float, int)) and raw_usage["credits"] > 0):
+            usage = None
+            led.saw_usage = True
         role = resolve_role(obj, profile)
         if role == "assistant":
             assistant_key = round_key(obj, idx, ts, entry_id=True)

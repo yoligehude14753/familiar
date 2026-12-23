@@ -251,7 +251,7 @@ def test_big_spender_labels_scale_with_real_magnitude():
 def test_big_spender_desc_has_tokens_and_raw_cost():
     """desc 拼全年 Token 与无缓存原价，都用 §1 的 human 格式。"""
     rows = badges.labels(census(tokens_total=114_700_000_000, raw_cost_usd=452_000.0))
-    assert rows[0]["desc"] == "全年 114.70B Token，无缓存原价 $452,000"
+    assert rows[0]["desc"] == "全年 114.7B Token，无缓存原价 $452,000"
 
 
 # ---------------------------------------------------------------- 4. multi_agent
@@ -651,11 +651,11 @@ def test_english_full_board_matches_chinese_ids_metrics_and_cap():
     (dict(night_share=0.12, night_sessions=120, latest_night="01:10"), "night_owl", "Night Owl",
      "12.0% of sessions after dark, 120 sessions after dark"),
     (dict(tokens_total=114_700_000_000, raw_cost_usd=452_000.0), "big_spender", "Hundred-Billion Token Burner",
-     "114.70B tokens this year, $452,000 at uncached rates"),
+     "114.7B tokens this year, $452,000 at uncached rates"),
     (dict(tokens_total=12_000_000_000, raw_cost_usd=100.0), "big_spender", "Billion-Token Spender",
-     "12.00B tokens this year, $100 at uncached rates"),
+     "12B tokens this year, $100 at uncached rates"),
     (dict(tokens_total=150_000_000), "big_spender", "Token Heavyweight",
-     "150.00M tokens this year, $300 at uncached rates"),
+     "150M tokens this year, $300 at uncached rates"),
     (dict(agent_sessions=(700, 400, 300, 200, 150, 90)), "multi_agent", "Tool Collector",
      "6 AI agents with at least 5 sessions each"),
     (dict(agent_sessions=(700, 400, 60)), "multi_agent", "Multi-Agent Runner",
@@ -819,12 +819,12 @@ def test_narrative_p1_labels_and_labels_note_agree_with_badges(
     board = census(language=language, agent_sessions=agent_sessions, night_share=0.02)
     out = nar.build(board, lang=language)
     if len(agent_sessions) == 1:
-        expected_headline = ("2026，你在一个 AI Agent 上烧了 50.00M Token" if language == "zh"
-                             else "2026: you burned 50.00M tokens on a single AI agent")
+        expected_headline = ("2026，你在一个 AI Agent 上烧了 50M Token" if language == "zh"
+                             else "2026: you burned 50M tokens on a single AI agent")
     else:
-        expected_headline = (f"2026，你在 {len(agent_sessions)} 个 AI Agent 上一共烧了 50.00M Token"
+        expected_headline = (f"2026，你在 {len(agent_sessions)} 个 AI Agent 上一共烧了 50M Token"
                              if language == "zh" else
-                             f"2026: you burned 50.00M tokens across {len(agent_sessions)} AI agents")
+                             f"2026: you burned 50M tokens across {len(agent_sessions)} AI agents")
     assert out["p1"]["headline"] == expected_headline
     assert [row["id"] for row in out["labels"]] == expected_ids
     assert out["labels"] == badges.labels(board)

@@ -6,7 +6,7 @@ import { test } from 'node:test'
 import { CursorStore, IngestError, Runner, baselineStep, obsDict, redactURL } from '../dist/ingest-core.js'
 import { Bookmarks, ChromiumHistory, Reader, dayOf, sqliteAvailable, sweepLeftovers, webkit } from '../dist/ingest-browser.js'
 import { FilesSource, denied, skipDir } from '../dist/ingest-files.js'
-import { IngestHub, backoffKey } from '../dist/ingest-host.js'
+import { IngestHub, backoffKey, readOn } from '../dist/ingest-host.js'
 
 // Windows 本机采集（src/ingest-*.ts）：浏览记录、书签、文件，和 Mac 同一套规则；假浏览器库、临时家目录、假 Core，时间全用固定的 NOW，不看真实钟点。
 const NOW = Date.UTC(2026, 5, 15, 4) / 1000
@@ -162,20 +162,27 @@ test('文件：壳重启后补一次对账，只发上次增量之后改过的',
 
 /** 假 Core：记登记、开关、水位；publish 照 Core 的规矩——读取关着回旧水位 */
 function fakeCore() {
-  const core = { rows: new Map(), published: [], calls: [] }
+  const core = { rows: new Map(), published: [], calls: [], params: [] }
+  const control = (r) => ({ source: r.source, read_enabled: r.read_enabled, sync_enabled: r.sync_enabled, cursor: r.cursor, devices: r.devices ?? [] })
   core.call = async (method, p) => {
     core.calls.push(method)
+    core.params.push([method, p])
     if (core.fail) throw new Error(core.fail)
     if (method === 'sources.register') {
       const r = core.rows.get(p.source) ?? { source: p.source, read_enabled: true, sync_enabled: true, cursor: null }
-      core.rows.set(p.source, { ...r, platform: p.platform, origin_kind: p.origin_kind, state: p.state })
-      return { source: r }
+      const row = { ...r, platform: p.platform, origin_kind: p.origin_kind, state: p.state }
+      core.rows.set(p.source, row)
+      return { source: p.control_only ? control(row) : r }
     }
-    if (method === 'sources.list') return { sources: [...core.rows.values()] }
+    if (method === 'sources.list') {
+      const rows = [...core.rows.values()]
+      return { sources: p?.control_only ? rows.map(control) : rows }
+    }
     if (method === 'sources.publish') {
       const r = core.rows.get(p.source)
       if (!r) throw new Error('not_found')
-      if (!r.read_enabled) return { added: 0, cursor: r.cursor }
+      const mineOff = (r.devices ?? []).some((d) => d.device_id === p.device_id && d.read_enabled === false)
+      if (!r.read_enabled || mineOff) return { added: 0, cursor: r.cursor }
       core.published.push(...p.items.map((i) => [p.source, i.kind]))
       if (p.cursor) r.cursor = p.cursor
       return { added: p.items.length, cursor: r.cursor, history: { wait_ms: 5000 } }
@@ -224,6 +231,52 @@ test('接 Core：按 win.* 登记（平台 windows），读取关着的不推，
     await hub2.tick(NOW + 15)
     assert.deepEqual(old.calls, ['sources.register'])
     assert.equal(backoffKey('bad_request', 'win.fs'), 'win.fs')
+    files.unwatch()
+  })
+})
+
+test('开关：control_only 控制行与本机设备行（缺单设备行代表开）', () => {
+  const devs = [{ device_id: 'win-a', read_enabled: false }, { device_id: 'win-b', read_enabled: true }]
+  assert.equal(readOn({ read_enabled: true, devices: devs }, 'win-a'), false)
+  assert.equal(readOn({ read_enabled: true, devices: devs }, 'win-b'), true)
+  assert.equal(readOn({ read_enabled: true, devices: devs }, 'win-c'), true)
+  assert.equal(readOn({ read_enabled: true }, 'win-c'), true)
+  assert.equal(readOn({ read_enabled: true, devices: [{ device_id: 'win-a', read_enabled: false }] }, 'win-c'), true)
+  assert.equal(readOn({ read_enabled: false, devices: devs }, 'win-b'), false)
+})
+
+test('接 Core：开关查询走 control_only，单关本机设备不读不推、不反复拉列表，重开后恢复', async () => {
+  await withDir(async (home) => {
+    touch(`${home}/Documents/已有.docx`, NOW - D)
+    const files = new FilesSource(home)
+    const store = new CursorStore(null)
+    const hub = new IngestHub([files], store, files)
+    hub.runner.wait = async () => {}
+    const core = fakeCore()
+    hub.attach(core.call, () => 'win-a')
+    await hub.tick(NOW)
+    assert.deepEqual(core.published, [['win.fs', 'file.meta']])
+    assert.ok(core.params.filter(([m]) => m === 'sources.register').every(([, p]) => p.control_only === true))
+    assert.ok(core.params.filter(([m]) => m === 'sources.list').every(([, p]) => p.control_only === true))
+    assert.equal(core.calls.filter((m) => m === 'sources.list').length, 1)
+    // 数据源页单关这台：控制视图只回关闭设备行；不再读取/上报，后续轮次不重拉列表
+    core.rows.get('win.fs').devices = [{ device_id: 'win-a', read_enabled: false }]
+    hub.noteEvent('ingest.updated', { source: 'win.fs', change: 'settings' })
+    touch(`${home}/Documents/新.docx`, NOW + 20)
+    files.enqueue(`${home}/Documents/新.docx`)
+    hub.runner.trigger('files')
+    await hub.tick(NOW + 60)
+    assert.equal(core.published.length, 1)
+    assert.equal(core.calls.filter((m) => m === 'sources.list').length, 2)
+    await hub.tick(NOW + 120)
+    assert.equal(core.published.length, 1)
+    assert.equal(core.calls.filter((m) => m === 'sources.list').length, 2)
+    // 重开这台：本机设备行消失代表开，另一台关着不影响；补推关闭期间排队的文件
+    core.rows.get('win.fs').devices = [{ device_id: 'win-b', read_enabled: false }]
+    hub.noteEvent('ingest.updated', { source: 'win.fs', change: 'settings' })
+    await hub.tick(NOW + 180)
+    assert.equal(core.published.length, 2)
+    assert.equal(core.calls.filter((m) => m === 'sources.list').length, 3)
     files.unwatch()
   })
 })

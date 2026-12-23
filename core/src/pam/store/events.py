@@ -432,6 +432,10 @@ class EventBus:
     def unsubscribe(self, q: asyncio.Queue) -> None:
         self._subs = [(x, f) for x, f in self._subs if x is not q]
 
+    def cursor(self) -> tuple[str, int]:
+        row = self.db.one("SELECT (SELECT value FROM kv WHERE key='core.epoch') AS epoch, MAX(seq) AS seq FROM events")
+        return row["epoch"] or "", int(row["seq"] or 0)
+
     def last_seq(self) -> int:
         r = self.db.one("SELECT MAX(seq) AS s FROM events")
         return int(r["s"] or 0)

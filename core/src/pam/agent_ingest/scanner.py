@@ -12,7 +12,6 @@ import json
 import logging
 import os
 import shutil
-import sqlite3
 import subprocess
 import sys
 import time
@@ -31,6 +30,13 @@ CREATE TABLE IF NOT EXISTS agent_ingest_files (
   offset INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL DEFAULT '{}', closed INTEGER NOT NULL DEFAULT 0, observations INTEGER NOT NULL DEFAULT 0,
   error TEXT, seen_at REAL NOT NULL, updated_at REAL NOT NULL);
 CREATE INDEX IF NOT EXISTS ix_agent_ingest_files_src ON agent_ingest_files(source_id, mtime);
+CREATE INDEX IF NOT EXISTS ix_agent_session_gate ON agent_ingest_files(agent, path)
+  WHERE closed=1 AND CASE WHEN json_valid(state) THEN json_extract(state,'$.turns')>0 END;
+CREATE INDEX IF NOT EXISTS ix_agent_ingest_files_progress ON agent_ingest_files(
+  agent, path, observations, closed, source_id, mtime,
+  CASE WHEN json_valid(state) THEN json_extract(state, '$.sid') END,
+  CASE WHEN json_valid(state) THEN json_extract(state, '$.first_ts') END,
+  CASE WHEN json_valid(state) THEN state ->> '$.more' END);
 """
 IDLE_S = 30 * 60  # 文件这么久没变、段还开着 → 当会话结束收尾
 ZST_SUFFIXES = (".zst", ".zstd")  # 压缩会话归档的后缀：Codex 用 .jsonl.zst，DSH 用 .jsonl.zstd，同一个解压流读法
@@ -59,6 +65,14 @@ class Receipt(NamedTuple):
     @property
     def committed(self) -> bool:
         return self.status == "committed"
+
+
+class _PageDeferred(Exception):
+    """commit_page 中途某个会话被拒收：抛出以回滚同页已写部分，再由外层转成 deferred 回执。"""
+
+    def __init__(self, reason: str | None):
+        super().__init__(reason)
+        self.reason = reason
 
 
 def _ckpt(row: dict | None) -> dict:
@@ -234,21 +248,29 @@ class Scanner:
         # ingest 入账统一为 "file://" + 路径正斜杠（POSIX => file:///h/...，Windows => file://C:/...）；
         # 分段观察带 #seg...，而 agent.project 是整会话观察无 #，两种 raw_ref 都要覆盖。
         normalized = "file://" + path.replace("\\", "/")
-        bases = list(dict.fromkeys([path, normalized]))
-        cond = " OR ".join(["raw_ref = ?", "raw_ref LIKE ? ESCAPE '\\'"] * len(bases))
-        ref_args: list[str] = []
-        for base in bases:
-            ref_args.extend((base, like_pattern(base)))
         from . import policy as agent_policy
         sources = sorted(set(agent_policy.ingest_source_ids(src.agent)) | {f"agent:{src.agent}", f"agent.{src.agent}"})
         marks = ",".join("?" * len(sources))
-        try:
+        # SQLite 各会话共用一个库路径，obs._row 把 privacy_session 放在 entities 首位。
+        # 先在 ix_observations_agent_sid 按来源、sid 定位，再核对路径和设备，不能按整座外部库回扫。
+        if src.fmt == "sqlite":
             rows = c.execute(
-                f"SELECT id, device_id, entities FROM observations WHERE source IN ({marks}) AND ({cond})",
-                (*sources, *ref_args),
+                f"SELECT id, device_id, entities FROM observations WHERE source IN ({marks}) "
+                "AND kind GLOB 'agent.*' AND raw_ref IS NOT NULL "
+                "AND CASE WHEN json_valid(entities) THEN json_extract(entities,'$[0].sid') END = ? "
+                "AND (raw_ref IN (?,?) OR raw_ref LIKE ? ESCAPE '\\' OR raw_ref LIKE ? ESCAPE '\\')",
+                (*sources, sid, path, normalized, like_pattern(path), like_pattern(normalized)),
             ).fetchall()
-        except (sqlite3.OperationalError, AttributeError, TypeError, ValueError, KeyError, OSError, RuntimeError):
-            return  # 旧库/测试库没有 observations.entities 时无可同步
+        else:
+            # '$' 紧跟 '#'。NOCASE 区间只缩小候选，整路径仍精确匹配，分段仍按转义后的 LIKE 判定。
+            rows = []
+            for base in dict.fromkeys((path, normalized)):
+                rows.extend(c.execute(
+                    f"SELECT id, device_id, entities FROM observations WHERE source IN ({marks}) "
+                    "AND raw_ref COLLATE NOCASE >= ? AND raw_ref COLLATE NOCASE < ? "
+                    "AND (raw_ref = ? OR raw_ref LIKE ? ESCAPE '\\')",
+                    (*sources, base, base + "$", base, like_pattern(base)),
+                ))
         for row in rows:
             if str(row[1] or "") != str(self.device_id or ""):
                 continue
@@ -280,36 +302,39 @@ class Scanner:
             if not res.committed:
                 return Receipt("deferred", 0, expected, res.reason)
             self._write(c, key, src, nxt, res.added, error)
-            self._sync_session_meta(c, src, path, nxt.get("state") or {})
+            sync_path = path.split("#", 1)[0] if src.fmt == "sqlite" else path
+            self._sync_session_meta(c, src, sync_path, nxt.get("state") or {})
         return Receipt("committed", res.added, nxt)
 
     def commit_page(self, src: Source, head: str, expected: dict, parts: list[tuple[str, dict, list[dict], dict]], nxt_head: dict) -> Receipt:
         """SQLite 的一页查询结果是一个原子提交单元：每个会话的解析状态、观察和库的 cursor/more 同一个事务。
         任一会话的 checkpoint 已被推进、或任一插入失败，整页都不变；重试旧 cursor 时不会把已推进的会话再加工一遍。"""
         head_key = self.prefix + head
-        with self.db.write() as c:
-            cur = _ckpt(self._row(c, head_key))
-            if _moved(cur, expected):
-                return Receipt("stale", 0, cur)
-            for key, exp, _rows, _nxt in parts:
-                now_cp = _ckpt(self._row(c, key))
-                if _moved(now_cp, exp):
-                    return Receipt("stale", 0, now_cp)
-            verdict = self.sink([], source=f"agent:{src.agent}", device_id=self.device_id, conn=c)
-            if not verdict.committed:  # 受理判断只做一次，拒绝就整页不写
-                return Receipt("deferred", 0, expected, verdict.reason)
-            added = 0
-            for key, _exp, rows, nxt in parts:
-                res = self.sink(rows, source=f"agent:{src.agent}", device_id=self.device_id, conn=c)
-                if not res.committed:  # 同一事务里同一来源：上面已经受理过，这里只可能是别的来源
-                    return Receipt("deferred", 0, expected, res.reason)
-                added += res.added
-                self._write(c, key, src, nxt, res.added)
-                st_part = nxt.get("state") if isinstance(nxt, dict) else None
-                if isinstance(st_part, dict):
-                    bare_path = key[len(self.prefix):] if self.prefix and key.startswith(self.prefix) else key
-                    self._sync_session_meta(c, src, bare_path, st_part)
-            self._write(c, head_key, src, nxt_head, 0)  # 库的 cursor / more 与这一页一起提交：半页不会让游标先跑
+        added = 0
+        try:
+            with self.db.write() as c:
+                cur = _ckpt(self._row(c, head_key))
+                if _moved(cur, expected):
+                    return Receipt("stale", 0, cur)
+                for key, exp, _rows, _nxt in parts:
+                    now_cp = _ckpt(self._row(c, key))
+                    if _moved(now_cp, exp):
+                        return Receipt("stale", 0, now_cp)
+                verdict = self.sink([], source=f"agent:{src.agent}", device_id=self.device_id, conn=c)
+                if not verdict.committed:  # 受理判断只做一次，拒绝就整页不写
+                    raise _PageDeferred(verdict.reason)
+                for key, _exp, rows, nxt in parts:
+                    res = self.sink(rows, source=f"agent:{src.agent}", device_id=self.device_id, conn=c)
+                    if not res.committed:  # 同一事务里同一来源：上面已经受理过，这里只可能是别的来源
+                        raise _PageDeferred(res.reason)  # 抛出才能回滚同页先前会话的写入
+                    added += res.added
+                    self._write(c, key, src, nxt, res.added)
+                    st_part = nxt.get("state") if isinstance(nxt, dict) else None
+                    if isinstance(st_part, dict):
+                        self._sync_session_meta(c, src, head, st_part)
+                self._write(c, head_key, src, nxt_head, 0)  # 库的 cursor / more 与这一页一起提交：半页不会让游标先跑
+        except _PageDeferred as exc:
+            return Receipt("deferred", 0, expected, exc.reason)
         return Receipt("committed", added, nxt_head)
 
     # ---------- 发现 ----------

@@ -545,3 +545,68 @@ async def test_backups_list_download_delete(client, app):  # noqa: F811
     assert (await w.req("data.backups.delete", {"backup_id": b["backup_id"]}))["result"]["backup_id"] == b["backup_id"]
     assert (await w.req("data.backups.list", {}))["result"]["backups"] == []
     assert (await client.get(lst[0]["url"], headers={"Authorization": f"Bearer {tok}"})).status == 404
+
+
+# ---- 长非 DB 任务走自己的登记线程，不占 db_write / 不饿死调度心跳（swarm-relief） ----
+async def test_two_long_report_uploads_use_data_controls_and_do_not_starve_heartbeat(app, monkeypatch):
+    """两路真实 reports.upload（ship_report 阻塞）同时进行时：占 data_controls 名额、不占 db_write；
+    调度心跳与普通控制面写能在短时限内完成；取消只等真实线程 settle（副作用做完），不提前还票。"""
+    import asyncio
+    import threading
+    import time
+
+    from pam.store.db import write_off_loop
+    from pam.tasking.tasks import Scheduler
+
+    rids = [dc.create_report(app, {"description": f"长上传 {i}", "upload": False})["report_id"] for i in range(2)]
+    monkeypatch.setattr(dc, "report_upload_url", lambda _app: "http://127.0.0.1:9")
+    entered, release, lock, count = threading.Event(), threading.Event(), threading.Lock(), [0]
+
+    def blocking_ship_report(_app, meta, _zpath):
+        with lock:
+            count[0] += 1
+            if count[0] >= 2:
+                entered.set()
+        assert release.wait(10)
+        return {"object_key": "reports/synthetic.zip", "size_bytes": meta.get("size_bytes", 0)}
+
+    monkeypatch.setattr(dc, "ship_report", blocking_ship_report)
+    routes = {r.name: r.fn for r in dc.routes(app)}
+    t1 = asyncio.create_task(routes["reports.upload"]({"report_id": rids[0]}, None))
+    t2 = asyncio.create_task(routes["reports.upload"]({"report_id": rids[1]}, None))
+    try:
+        for _ in range(300):
+            if entered.is_set():
+                break
+            await asyncio.sleep(0.01)
+        assert entered.is_set(), "两路上传没有都进入 ship_report"
+        quota = app.job_manager.resources
+        assert quota.usage("data_controls").occupied == 2
+        assert quota.usage("db_write").occupied == 0
+        rows = [r for r in app.job_manager.bg.status()["threads"] if r["name"] == "reports.upload"]
+        assert sorted((r["thread_kind"], r["state"]) for r in rows) == [("data_controls", "running")] * 2, rows
+
+        sched = Scheduler(app, app.db, app.cfg)
+
+        async def _noop_tick(*_a, **_kw):
+            return 0
+
+        monkeypatch.setattr(sched, "tick", _noop_tick)
+        t0 = time.monotonic()
+        await asyncio.wait_for(sched.beat_once(), 1.0)
+        assert time.monotonic() - t0 < 0.5, "两路上传占着名额时调度心跳被饿住"
+        await asyncio.wait_for(write_off_loop(app.db.kv_set, "control.probe", "ok"), 1.0)
+
+        t1.cancel()
+        await asyncio.sleep(0.05)
+        assert not t1.done(), "有副作用的上传线程应按 settle 契约结算后才返回取消"
+        assert quota.usage("db_write").occupied == 0
+        assert quota.usage("data_controls").occupied == 2
+    finally:
+        release.set()
+    results = await asyncio.gather(t1, t2, return_exceptions=True)
+    assert isinstance(results[0], asyncio.CancelledError) and results[1]["upload_status"] == "uploaded"
+    for rid in rids:
+        saved = json.loads((app.cfg.data_dir / "reports" / rid / "report.json").read_text(encoding="utf-8"))
+        assert saved["upload"]["upload_status"] == "uploaded"
+    assert quota.usage("data_controls").occupied == 0 and quota.usage("db_write").occupied == 0

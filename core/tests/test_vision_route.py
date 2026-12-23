@@ -285,7 +285,7 @@ async def test_chat_no_share_never_forwards_images_to_shared_source(mapp, server
     await only(mapp, t, v)
     for p in mapp.cfg.providers:
         if p.name.endswith("#" + v):
-            p.sign = lambda *args: {}
+            p.sign = lambda method, url, body: {}
             p.friend = True
     server.calls.clear()
     r = await mapp.llm.chat(MSGS, role="chat", no_share=True, allow_cloud_images=lambda: True)

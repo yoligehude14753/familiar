@@ -9,13 +9,13 @@
 **English** · [简体中文](README.zh-CN.md)
 
 <p>
-  <a href="https://github.com/yoligehude14753/familiar/releases/tag/v0.6.1"><img src="https://img.shields.io/badge/Release-v0.6.1-FFC857?labelColor=493629" alt="Release v0.6.1" /></a>
+  <a href="https://github.com/yoligehude14753/familiar/releases/tag/v0.6.2"><img src="https://img.shields.io/badge/Release-v0.6.2-FFC857?labelColor=493629" alt="Release v0.6.2" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-487568?labelColor=493629" alt="License: GPL-3.0" /></a>
   <img src="https://img.shields.io/badge/macOS%20%C2%B7%20Windows%20%C2%B7%20Android-695443" alt="macOS · Windows · Android" />
 </p>
 
 <h3>
-  <a href="https://github.com/yoligehude14753/familiar/releases/tag/v0.6.1">Download for macOS / Windows / Android →</a>
+  <a href="https://github.com/yoligehude14753/familiar/releases/tag/v0.6.2">Download for macOS / Windows / Android →</a>
   &nbsp; · &nbsp;
   <a href="#why-familiar">Explore features ↓</a>
 </h3>
@@ -127,15 +127,15 @@ Choose which local histories to share. Familiar reads the records available on y
 
 ## Download Familiar
 
-**[Get Familiar v0.6.1 →](https://github.com/yoligehude14753/familiar/releases/tag/v0.6.1)** &nbsp; · &nbsp; [SHA256SUMS-v0.6.1.txt](https://github.com/yoligehude14753/familiar/releases/download/v0.6.1/SHA256SUMS-v0.6.1.txt)
+**[Get Familiar v0.6.2 →](https://github.com/yoligehude14753/familiar/releases/tag/v0.6.2)** &nbsp; · &nbsp; [SHA256SUMS-v0.6.2.txt](https://github.com/yoligehude14753/familiar/releases/download/v0.6.2/SHA256SUMS-v0.6.2.txt)
 
 | Platform | Edition | Download |
 | :--- | :--- | :--- |
-| macOS · Apple Silicon | Chinese · signed app | [Familiar-zh-v0.6.1.app.zip](https://github.com/yoligehude14753/familiar/releases/download/v0.6.1/Familiar-zh-v0.6.1.app.zip) |
-| Windows x64 | English · seed installer | [Familiar-windows-en-v0.6.1.exe](https://github.com/yoligehude14753/familiar/releases/download/v0.6.1/Familiar-windows-en-v0.6.1.exe) |
-| Windows x64 | Chinese · seed installer | [Familiar-windows-zh-v0.6.1.exe](https://github.com/yoligehude14753/familiar/releases/download/v0.6.1/Familiar-windows-zh-v0.6.1.exe) |
-| Android 10+ | Global · release APK | [Familiar-android-global-v0.6.1.apk](https://github.com/yoligehude14753/familiar/releases/download/v0.6.1/Familiar-android-global-v0.6.1.apk) |
-| Android 10+ | CN · release APK | [Familiar-android-cn-v0.6.1.apk](https://github.com/yoligehude14753/familiar/releases/download/v0.6.1/Familiar-android-cn-v0.6.1.apk) |
+| macOS · Apple Silicon | Chinese · signed app | [Familiar-zh-v0.6.2.app.zip](https://github.com/yoligehude14753/familiar/releases/download/v0.6.2/Familiar-zh-v0.6.2.app.zip) |
+| Windows x64 | English · seed installer | [Familiar-windows-en-v0.6.2.exe](https://github.com/yoligehude14753/familiar/releases/download/v0.6.2/Familiar-windows-en-v0.6.2.exe) |
+| Windows x64 | Chinese · seed installer | [Familiar-windows-zh-v0.6.2.exe](https://github.com/yoligehude14753/familiar/releases/download/v0.6.2/Familiar-windows-zh-v0.6.2.exe) |
+| Android 10+ | Global · release APK | [Familiar-android-global-v0.6.2.apk](https://github.com/yoligehude14753/familiar/releases/download/v0.6.2/Familiar-android-global-v0.6.2.apk) |
+| Android 10+ | CN · release APK | [Familiar-android-cn-v0.6.2.apk](https://github.com/yoligehude14753/familiar/releases/download/v0.6.2/Familiar-android-cn-v0.6.2.apk) |
 
 Compare your download’s SHA-256 checksum with the entry for that filename before installing. If they differ, stop.
 

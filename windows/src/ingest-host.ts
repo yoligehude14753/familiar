@@ -1,5 +1,6 @@
 // 本机采集（浏览记录、书签、文件）在壳里的运行时，翻译自 macos/Sources/PamMac/IngestRuntime.swift 的 IngestHub：
 // 页面连上 Core 后（pam:agent-ingest-ready）开始按轮调度：sources.register 登记（platform = windows / linux）、sources.list 取开关、sources.publish 带游标上报。
+// 开关查询带 control_only:true：旧 Core 忽略未知键仍回完整行，新 Core 只回控制字段，不反复跑历史统计。
 // 调 Core 经页面转发（web lib/agentRelay.ts 放行 sources.register / publish / list）；页面把 agent.status、ingest.updated、ingest.sync_requested 转给这里。
 // 开关以 Core 为准（设置 › 数据源）：读取关的源不读不推，持续同步关的只响应「立即同步」；Core 水位被清空（整源删除）→ 本机游标也清掉，重新回填。
 // 用户有进行中的回合时，回填和往更早读停在批边界；往更早读的批间停顿照 Core 回的 history.wait_ms。
@@ -24,6 +25,13 @@ export function backoffKey(code: string, source: string): string | null {
 }
 
 const codeOf = (e: unknown): string => String((e as Error)?.message ?? e)
+
+/** 这台设备能不能读这个来源：整源开着，且数据源页里这台设备的行没关（缺单设备行代表开） */
+export function readOn(row: any, device: string): boolean {
+  if (row?.read_enabled === false) return false
+  const mine = Array.isArray(row?.devices) ? row.devices.find((d: any) => d?.device_id === device) : undefined
+  return mine?.read_enabled !== false
+}
 
 function sameCursor(got: unknown, want: Cursor): boolean {
   if (!got || typeof got !== 'object') return false
@@ -126,7 +134,7 @@ export class IngestHub {
       if (this.registered.get(s.name) === state) continue
       const [id, origin] = contract(s.name)
       try {
-        await call('sources.register', { source: id, platform: this.platform, origin_kind: origin, permission: 'not_required', state })
+        await call('sources.register', { source: id, platform: this.platform, origin_kind: origin, permission: 'not_required', state, control_only: true })
         this.registered.set(s.name, state)
         this.listStale = true
       } catch (e) {
@@ -144,14 +152,15 @@ export class IngestHub {
     const call = this.call
     if (!call) return
     let list: any[]
-    try { list = (await call('sources.list', {}))?.sources ?? [] } catch { return }
+    try { list = (await call('sources.list', { control_only: true }))?.sources ?? [] } catch { return }
     this.listStale = false
     const byID = new Map(this.sources.map((s) => [contract(s.name)[0], s.name]))
+    const device = this.deviceId()
     for (const row of list) {
       const name = byID.get(row?.source)
       if (!name) continue
       const was = !this.readOff.has(name)
-      if (row.read_enabled === false) this.readOff.add(name); else this.readOff.delete(name)
+      if (!readOn(row, device)) this.readOff.add(name); else this.readOff.delete(name)
       if (row.sync_enabled === false) this.syncOff.add(name); else this.syncOff.delete(name)
       const local = this.store.get(name)
       if (row.cursor == null && (local.backfill_done === '1' || local.published !== undefined)) {

@@ -1,7 +1,7 @@
 // 设置 › 数据源（docs/design/portrait.md §D.3）：按设备所在的平台分组，每个来源一行——名字、状态和读了多少、最近更新时间、读取开关、「删除读到的内容」（二次确认）；
 // 同一来源在两台以上设备上时下面每台一行，各自的进度和开关（sources.set 带 device_id）。
 // 关掉读取只是不再读新的，已经读到的内容还在；要删另点删除，会连同只从它得出的记忆一起删，删掉的不会再读回来。Core：sources.list / sources.set / sources.forget，收到 ingest.updated 重拉。
-// 「读其他 AI 助手的会话（只读扫描）」是常驻的一行（BUG-48）：新装默认关，没有这条来源也看得见、打得开；状态和开关走 agents.ingest.status / enable / set。
+// 「读其他 AI 助手的会话（只读扫描）」是常驻的一行（BUG-48）：开关和计数来自 sources.list 的逻辑工具摘要，没有来源行也能设置。
 // 纯函数（分组、状态和进度文案）在 lib/sources.ts。数据摄取模块关着时设置根页不出这一行，直接进来显示「此功能已关闭」（Settings.tsx）。
 import { useState } from 'react'
 import { useCore, useQuery } from '../lib/core'
@@ -31,17 +31,22 @@ function sourceName(s: Source) {
   return names[kind] || t('数据源')
 }
 
-// ---- 读其他 AI 助手的会话（只读扫描）：一行，开没开看 agents.ingest.status 里各工具的开关（Core agent_ingest/__init__.py status）
-/** 一个工具（Claude Code / Codex / Cursor…）：enabled 是它的数据源行开着没；observations 是按 kind 的条数 */
-type IngestAgent = { agent: string; name?: string; enabled: boolean; found?: string[]; files?: number; observations?: Record<string, number>; progress_text?: string | null }
-/** status 里这一行用得到的几项；enable / set 回的也是这份（hooks 那边回布尔，这里不读） */
+/** 一个逻辑工具可以对应多个来源。开关由 Core 的读取策略决定，旧版按 kind 返回条数。 */
+type IngestAgent = { agent: string; name?: string; enabled: boolean; found?: string[]; files?: number; observation_count?: number; observations?: Record<string, number>; progress_text?: string | null }
 export type IngestStatus = { local?: boolean; agents?: IngestAgent[] }
+type SourcesPage = { sources: Source[]; images?: ImageSettings; media_text?: MediaTextSettings; agent_ingest?: IngestStatus | null }
+const LIST_PARAMS = { include_agent_ingest: true }
+
+/** 列表尚未到达、模块不可用（null）和导览中都不请求旧接口。 */
+export function needsIngestStatus(page: SourcesPage | null, demo: boolean) {
+  return !demo && page !== null && page.agent_ingest === undefined
+}
 
 /** 这一行开没开、下面那行小字：有任何工具在读就算开着；条数是各工具读到的观察加起来的 */
 export function agentIngestRow(s: IngestStatus | null | undefined, fmt: (n: number) => string = String): { on: boolean; text: string } {
   const on = (s?.agents ?? []).filter((a) => a.enabled)
   if (!on.length) return { on: false, text: t('只看它们自己写在硬盘上的会话文件，不装任何东西，也不改动内容。') }
-  const n = on.reduce((sum, a) => sum + Object.values(a.observations ?? {}).reduce((x, y) => x + (Number(y) || 0), 0), 0)
+  const n = on.reduce((sum, a) => sum + (a.observation_count ?? Object.values(a.observations ?? {}).reduce((x, y) => x + (Number(y) || 0), 0)), 0)
   return { on: true, text: n ? t('正在读 {0} 个 AI 助手的会话 · 已读到 {1} 条', on.length, fmt(n)) : t('正在读 {0} 个 AI 助手的会话', on.length) }
 }
 
@@ -66,8 +71,7 @@ export function AgentIngestRow({ status, busy, onChange }: { status?: IngestStat
 
 export function DataSources() {
   const c = useCore()
-  const q = useQuery<{ sources: Source[]; images?: ImageSettings; media_text?: MediaTextSettings }>('sources.list', {}, SOURCES_UPDATED)
-  const ingest = useQuery<IngestStatus>('agents.ingest.status', {}, SOURCES_UPDATED)
+  const q = useQuery<SourcesPage>('sources.list', LIST_PARAMS, SOURCES_UPDATED)
   const [forget, setForget] = useState<Source | null>(null)
   const [busy, setBusy] = useState(false)
   const [ingestBusy, setIngestBusy] = useState(false)
@@ -78,28 +82,34 @@ export function DataSources() {
   // 锚点挂不上、气泡被迫居中，而计划要展示的 4 行 AI 会话一条也看不到（真机 macOS 上 100% 命中）。
   // 所以：**有 core 组的真实源**才走真实通路；没有 core 组（哪怕有一堆浏览器/通讯录源）仍然走预制行。
   const demo = demoAt(tour, 'data_sources')
+  const legacy = needsIngestStatus(q.data, demo)
+  const oldStatus = useQuery<IngestStatus>('agents.ingest.status', {}, SOURCES_UPDATED, legacy)
+  const ingest = legacy ? oldStatus.data : q.data?.agent_ingest
+  const control = q.data?.agent_ingest === undefined ? {} : { control_only: true }
   const hasCoreSources = list.some((s) => s.platform === 'core')
   const preview = demo && !hasCoreSources
   /** 导览的 Spotlight 锚点挂在「这台电脑上的 Familiar」分组上（真实列表和预制列表都挂） */
   const anchor = (platform: string) => (demo && platform === 'core' ? 'ds-agents' : undefined)
   const setRead = async (s: Source, v: boolean) => {
     q.setData({ ...q.data, sources: list.map((x) => (x.source === s.source ? { ...x, read_enabled: v } : x)) })  // 先改界面，失败了重拉回来
-    try { await c.request('sources.set', { source: s.source, read_enabled: v }) } catch (e) { toast(userMessage(e), { tone: 'bad' }); q.refetch() }
+    try { await c.request('sources.set', { source: s.source, read_enabled: v, ...control }) } catch (e) { toast(userMessage(e), { tone: 'bad' }); q.refetch() }
   }
   const setDeviceRead = async (s: Source, device: string, v: boolean) => {
     q.setData({ ...q.data, sources: list.map((x) => (x.source === s.source ? { ...x, devices: x.devices?.map((d) => (d.device_id === device ? { ...d, read_enabled: v } : d)) } : x)) })
-    try { await c.request('sources.set', { source: s.source, device_id: device, read_enabled: v }) } catch (e) { toast(userMessage(e), { tone: 'bad' }); q.refetch() }
+    try { await c.request('sources.set', { source: s.source, device_id: device, read_enabled: v, ...control }) } catch (e) { toast(userMessage(e), { tone: 'bad' }); q.refetch() }
   }
   // 打开：enable 会打开读盘模块、登记这些工具的数据源行并打开它们（hooks 默认 false = 只读扫描，不往别人配置里装回调）；
-  // 关掉：set 把每个工具都关掉，已经读到的内容不删。两个都回最新 status，直接拿来更新这一行，再重拉来源列表（新登记的行要出现）
+  // 关掉时使用 Core 给的完整工具清单。轻量回执不含统计，成功或失败后都从列表重新确认。
   const setIngest = async (v: boolean) => {
+    if (!ingest || ingestBusy) return
     setIngestBusy(true)
     try {
-      const agents = ingest.data?.agents ?? []
-      const r = v ? await c.request<IngestStatus>('agents.ingest.enable', { agents: 'all' })
-        : await c.request<IngestStatus>('agents.ingest.set', { agents: Object.fromEntries(agents.map((a) => [a.agent, false])) })
-      ingest.setData({ ...ingest.data, ...r })
-    } catch (e) { toast(userMessage(e), { tone: 'bad' }) } finally { setIngestBusy(false); ingest.refetch(); q.refetch() }
+      if (v) await c.request('agents.ingest.enable', { agents: 'all', ...control })
+      else await c.request('agents.ingest.set', { agents: Object.fromEntries((ingest.agents ?? []).map((a) => [a.agent, false])), ...control })
+    } catch (e) { toast(userMessage(e), { tone: 'bad' }) } finally {
+      await Promise.all([q.refetch(), legacy && oldStatus.refetch()])
+      setIngestBusy(false)
+    }
   }
   const runForget = async () => {
     if (!forget) return
@@ -127,7 +137,7 @@ export function DataSources() {
         {!demo && <ImageRow images={q.data?.images} onDone={q.refetch} />}
         {!demo && q.data?.media_text && <MediaTextRow on={q.data.media_text.on} onDone={q.refetch} />}
         {/* 常驻：sources.list 里还没有 agent.* 的行（新装默认关）时也在，用户才有地方打开 */}
-        {!demo && <AgentIngestRow status={ingest.data} busy={ingestBusy} onChange={(v) => void setIngest(v)} />}
+        {!demo && <AgentIngestRow status={ingest} busy={ingestBusy} onChange={(v) => void setIngest(v)} />}
         {!q.data && q.error ? <ErrorState compact text={t('没能读到数据源，稍后再试')} onRetry={q.refetch} />
           : !q.data && !demo ? <div className="list-rows sq set-group" aria-hidden><div className="set-row"><i className="skel" style={{ width: '60%' }} /></div></div>
           : !list.length ? <p className="t-body mem-muted">{t('还没有数据源。在手机或电脑上打开 Familiar 后，能读的内容会出现在这里。')}</p>

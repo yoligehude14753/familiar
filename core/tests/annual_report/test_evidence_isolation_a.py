@@ -106,7 +106,8 @@ def test_control_boundary_filters_current_text_keeps_history_and_all_fees(tmp_pa
     assert data["activity"]["latest_night"] is None
     assert data["prompt_pool"] == ["先把白天那份表整理一下"]
     assert TRIGGER not in json.dumps(data, ensure_ascii=False)
-    assert data["tokens"]["input"] == 600 and data["tokens"]["output"] == 60
+    assert data["tokens"]["unsplit_input"] == 600 and data["tokens"]["output"] == 60
+    assert data["tokens"]["input"] == 0 and data["tokens"]["total"] == 660
     assert data["sessions"]["total"] == 1
 
 
@@ -335,8 +336,9 @@ def test_strict_no_project_or_no_samples_never_calls_theme_model():
 
 
 def test_versions_and_durable_tool_marker():
-    assert census.CENSUS_VERSION == 10 and scan_cache.CACHE_SCHEMA == 7
-    assert not census.census_is_current({"censused_with": 9})
+    assert census.CENSUS_VERSION == 17 and scan_cache.CACHE_SCHEMA == 14
+    assert not census.census_is_current({"censused_with": 12})
+    assert not census.census_is_current({"censused_with": 11})
     seen = []
     app = SimpleNamespace(session_store=SimpleNamespace(
         message_meta_set=lambda mids, values, **kw: (seen.append((mids, values, kw)), 1)[1]))

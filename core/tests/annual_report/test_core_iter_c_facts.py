@@ -183,7 +183,7 @@ def test_zero_output_missing_denominator_and_missing_price_are_distinct() -> Non
         assert nar._billing_output_ratio(pview) is None
         pstory = nar.build(partial)
         assert "%" not in pstory["p1"]["output_line"]
-        assert "输出已上报" in pstory["p1"]["output_line"]
+        assert "" == pstory["p1"]["output_line"]
         assert nar.slices(partial)["contrast"]["output_ratio_pct"] == ""
         assert nar.fact_claim_reason("真正写出来的只有 0.8%", partial)
 
@@ -351,29 +351,29 @@ def test_incomplete_bill_fallback_model_and_p5_share_safe_facts(lang: str, statu
     cut = nar.slices(census)
     assert "busiest_day_tokens" not in cut["rhythm"]
     prompt = nar.prompt(census, lang=lang)
-    assert "289.7K" not in prompt and "289653" not in prompt
+    assert "289.65K" not in prompt and "289653" not in prompt
     safe_note = story["p3"]["busiest_note"]
-    assert "token" not in safe_note.lower() and "289.7K" not in safe_note
+    assert "token" not in safe_note.lower() and "289.65K" not in safe_note
     date_label = "12 月 6 日" if lang == "zh" else "2026-12-06"
     assert date_label in safe_note and "3" in safe_note and "6" in safe_note
     assert nar.fact_claim_reason(safe_note, census) == ""
     assert nar.scrub(story, census, anchor_numbers=True)["dropped"] == []
     assert nar.validate(story, census)["dropped"] == []
 
-    bad = ("最狠的一天是 12 月 6 日，一天烧了 289.7K Token，连着 6 天没断" if lang == "zh"
-           else "The heaviest day was 2026-12-06: 289.7K tokens, 6 days into an unbroken run")
+    bad = ("最狠的一天是 12 月 6 日，一天烧了 289.65K Token，连着 6 天没断" if lang == "zh"
+           else "The heaviest day was 2026-12-06: 289.65K tokens, 6 days into an unbroken run")
     assert nar.fact_claim_reason(bad, census)
     built = nar.build(census, lang=lang, call=lambda *_a, **_k: json.dumps(
         {"p3": {"busiest_note": bad}}, ensure_ascii=False))
     assert built["p3"]["busiest_note"] == safe_note
     assert "p3.busiest_note" in built["dropped"]
-    assert "289.7K" not in "\n".join(nar.public_texts(built).values())
+    assert "289.65K" not in "\n".join(nar.public_texts(built).values())
     assert nar.scrub(built, census, anchor_numbers=True)["dropped"] == []
     assert nar.validate(built, census)["dropped"] == []
     assert nar._stage_read(built)["fallback_reason"] == "fact_rejected"
 
     dirty = copy.deepcopy(story)
-    dirty["p5"]["card_badge"] = "全年 289.7K Token"
+    dirty["p5"]["card_badge"] = "全年 289.65K Token"
     checked = nar.scrub(dirty, census, anchor_numbers=True)
     assert "p5.card_badge" in checked["dropped"]
     assert "Token" not in checked["narrative"]["p5"]["card_badge"]
@@ -443,7 +443,7 @@ def test_p3_busiest_fallback_drops_unbacked_clauses_and_keeps_complete_token() -
     assert nar.build(no_date)["p3"]["busiest_note"] == "全年最长连着 6 天没断。"
 
     complete = nar.build(_complete_census())["p3"]["busiest_note"]
-    assert "289.7K Token" in complete and "6 天没断" in complete
+    assert "289.65K Token" in complete and "6 天没断" in complete
 
 
 def test_invalid_json_repair_once_and_stage_diagnostics_compat() -> None:
@@ -503,7 +503,7 @@ def test_narrative_uses_d_stage_parser_and_attaches_stage_document(monkeypatch) 
     census = _complete_census()
     payload = {
         "p1": {"headline": "2026，你在一个 AI Agent 上烧了 1.42M Token"},
-        "p3": {"busiest_note": "最狠的一天是 12 月 6 日，一天烧了 289.7K Token，连着 6 天没断"},
+        "p3": {"busiest_note": "最狠的一天是 12 月 6 日，一天烧了 289.65K Token，连着 6 天没断"},
     }
     raw = json.dumps(payload, ensure_ascii=False)
     angle = {"skin": "magazine", "card_badge": "稳定记录的一年",
@@ -524,7 +524,7 @@ def test_narrative_uses_d_stage_parser_and_attaches_stage_document(monkeypatch) 
 
     # parsed but every provided slot rejected → fact_rejected, no extra generation of other stages
     calls.clear()
-    bad = json.dumps({"p3": {"busiest_note": "最狠的一天是 12 月 6 日，一天烧了 289.7K Token"}},
+    bad = json.dumps({"p3": {"busiest_note": "最狠的一天是 12 月 6 日，一天烧了 289.65K Token"}},
                      ensure_ascii=False)
     partial = _partial_census()
     rejected = nar.build(partial, call=lambda _p: bad, angles_payload=angle)
@@ -638,10 +638,10 @@ def test_partial_bill_rendered_p3_and_p2_do_not_show_raw_tokens_or_shares() -> N
             p5text: [...document.querySelectorAll('#art5 text')].map(t => t.textContent).join(' ')
         })""")
     assert "发布夜" in got["p3text"]
-    assert " Token" not in got["p3text"] and "289.7K" not in got["p3text"]
+    assert " Token" not in got["p3text"] and "289.65K" not in got["p3text"]
     assert "全年占比" not in got["p2text"]
     assert "1.42M" not in got["p2text"] and "100.0%" not in got["p2text"]
-    assert "289.7K" not in got["p5text"]
+    assert "289.65K" not in got["p5text"]
 
 
 def test_u02_rendered_chart_and_accessible_use_single_canonical_ratio() -> None:

@@ -38,7 +38,9 @@ log = logging.getLogger(__name__)
 # （usage_evidence）；旧行缺这些结构或证据时整表重建，不能把目录名读成项目、也不能把未知当已上报。
 # v5：解析结果新增逐段目录来源/隐私占位/逐条原话时间；旧 v4 行缺这些归属事实，必须整表失效重解析。
 # v7：Familiar 活跃库改走事件边界直读并跳过文件缓存；清掉旧口径可能含控制输入/旧 usage 的行。
-CACHE_SCHEMA = 8
+# v14：Codex 迟到 last 补齐首轮与嵌套缓存回执（input_tokens_details.cached_tokens）修正计量；
+# 旧缓存可能带着修复前的 usage/切片证据，必须整表失效重解析，不能复用旧计量。
+CACHE_SCHEMA = 14
 
 DB_NAME = "scan_cache.sqlite"
 STATE_SUBDIR = "annual_report"  # 与 rpc.state_path 同一个落盘目录（<data_dir>/annual_report/）

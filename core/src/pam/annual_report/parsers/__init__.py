@@ -75,7 +75,19 @@ def parse_file(source, path: Path | str | None, *, year: int, tz=None) -> list[S
     if handler is None:
         return []
     try:
-        return handler(source, Path(path) if path is not None else None, year=year, tz=tz)
+        rows = handler(source, Path(path) if path is not None else None, year=year, tz=tz)
+        if path and source.id in {"claude", "workbuddy"} and "subagents" in Path(path).parts:
+            rows = [row for row in rows if not row.estimated and row.slices]
+            for row in rows:
+                row.human = False
+                row.turns = 0
+                row.user_texts = []
+                row.user_times = ()
+                row.session_id = Path(path).stem
+                row.project = ""
+                row.project_identity = None
+                row.project_identity_provenance = None
+        return rows
     except _DIRT as exc:  # 单文件脏数据不许打断整年扫描；原因记 debug，别静默
         log.debug("annual_report: 解析失败 %s %s：%r", getattr(source, "id", "?"), path, exc)
         return []
@@ -185,19 +197,24 @@ def _lex_resolve_symlinks(path: str, stop_roots: tuple[str, ...] = ()) -> str:
 
 
 def iter_files(home: Path, *, since: float, until: float, blocked: tuple[str, ...] = (),
-               disabled: frozenset[str] = frozenset(), all_off: bool = False) -> Iterator[tuple]:
+               disabled: frozenset[str] = frozenset(), all_off: bool = False,
+               pin_home: bool = False) -> Iterator[tuple]:
     """(Source, Path)：按发现表找会话文件，跳过整棵不该进的目录；元数据在发现阶段就按来源/屏蔽范围剪枝。
 
     关闭来源不进入根，已知屏蔽目录/根目录在 `scandir` 前剪掉；只有合法且未屏蔽的文件才交给解析器。
     SQLite 源的根是库文件本身，不按目录遍历；不存在的来源根静默跳过。
+    `pin_home=True` 表示显式指定了 home：只按这个家目录找根，忽略各家环境变量覆盖，且不改进程环境。
     """
     # 屏蔽根目录时，没有任何来源可读：连自带库、来源根都不能 stat/scandir。
     if any(_canonical(str(item)) == "/" for item in blocked):
         return
+    env = dict(os.environ)
+    if pin_home:
+        env["PAM_AGENT_HOME"] = str(Path(home))
     disabled_roots: list[str] = []
     for dsrc in _sources.SOURCES:
         if all_off or dsrc.id in disabled or str(getattr(dsrc, "agent", "") or "") in disabled:
-            for droot in _sources.roots(dsrc, h=Path(home)):
+            for droot in _sources.roots(dsrc, h=Path(home), env=env):
                 label = _lex_abs(droot)
                 if not label:
                     continue
@@ -209,7 +226,7 @@ def iter_files(home: Path, *, since: float, until: float, blocked: tuple[str, ..
     for src in (() if all_off else _sources.SOURCES):
         if src.id in disabled or str(getattr(src, "agent", "") or "") in disabled:
             continue
-        for root in _sources.roots(src, h=Path(home)):
+        for root in _sources.roots(src, h=Path(home), env=env):
             if _blocked(root, blocked):
                 continue
             # 来源根（含父目录/根目录本身为软链，或 SQLite 根文件为软链）指向已关闭来源：按词法解析目标后跳过，
@@ -252,7 +269,9 @@ def iter_files(home: Path, *, since: float, until: float, blocked: tuple[str, ..
                         continue
                     if _blocked(path, blocked):
                         continue
-                    if any(part in _sources.WALK_SKIP for part in path.parts):
+                    include_subagents = src.id in {"claude", "workbuddy"}
+                    if any(part in _sources.WALK_SKIP and not (include_subagents and part == "subagents")
+                           for part in path.parts):
                         continue
                     try:
                         if entry.is_dir(follow_symlinks=False):
@@ -262,7 +281,7 @@ def iter_files(home: Path, *, since: float, until: float, blocked: tuple[str, ..
                             continue
                         if not entry.is_file(follow_symlinks=False):
                             continue
-                        if not src.accepts(str(path)):
+                        if not src.accepts(str(path), include_subagents=include_subagents):
                             continue
                         mtime = entry.stat(follow_symlinks=False).st_mtime
                     except OSError:

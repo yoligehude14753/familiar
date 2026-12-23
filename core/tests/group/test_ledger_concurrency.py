@@ -295,3 +295,36 @@ def test_append_returns_row_count_and_creates_parent(tmp_path: Path) -> None:
     assert append_events_sync(path, [make_event(0, 0), make_event(0, 1)]) == 2
     assert append_events_sync(path, []) == 0
     assert len(read_events(path)[0]) == 2
+
+
+async def test_async_append_uses_registered_thread_not_db_write(tmp_path: Path, app, monkeypatch) -> None:
+    """账本追加的跨进程锁等待 / fsync 在登记线程里做，不占 db_write，事件循环与控制面写不受阻。"""
+    import threading
+
+    from pam.iteration import ledger as ledger_mod
+    from pam.store.db import write_off_loop
+
+    entered, release = threading.Event(), threading.Event()
+
+    def blocking_append(*_args, **_kwargs):
+        entered.set()
+        assert release.wait(10)
+        return 1
+
+    monkeypatch.setattr(ledger_mod, "_append_with_retries", blocking_append)
+    task = asyncio.create_task(append_events(tmp_path / "iterations.jsonl", [make_event(0, 0)]))
+    try:
+        for _ in range(300):
+            if entered.is_set():
+                break
+            await asyncio.sleep(0.01)
+        assert entered.is_set(), "账本追加没进入"
+        threads = app.job_manager.bg.status()["threads"]
+        assert [(r["thread_kind"], r["name"]) for r in threads if r["name"] == "iteration.ledger.append"] == [("data_controls", "iteration.ledger.append")]
+        assert app.job_manager.resources.usage("data_controls").occupied == 1
+        assert app.job_manager.resources.usage("db_write").occupied == 0
+        await asyncio.wait_for(write_off_loop(app.db.kv_set, "control.probe", "ok"), 1.0)
+    finally:
+        release.set()
+    assert await asyncio.wait_for(task, 5) == 1
+    assert app.job_manager.resources.usage("data_controls").occupied == 0

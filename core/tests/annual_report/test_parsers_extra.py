@@ -111,8 +111,7 @@ def test_antigravity_usage_turns_and_cross_year(tmp_path: Path):
     out = antigravity.parse(sources.BY_ID["antigravity"], path, year=YEAR, tz=TZ)
     assert len(out) == 1  # §1.2：一场 brain 会话 → 一条 Session
     sess = out[0]
-    # 第一条 input 含缓存（12000 - 8000），第二条 input 已扣过缓存（2301 < 17101 原样留）
-    assert (sess.usage.input, sess.usage.cached_input, sess.usage.output) == (4000 + 2301, 8000 + 17101, 1184)
+    assert (sess.usage.input, sess.usage.cached_input, sess.usage.output) == (12000 + 2301, 8000 + 17101, 1184)
     assert sess.turns == 1  # 去年那条不算；SYSTEM 行不算
     assert "4090" in sess.user_texts[0]
     assert sess.model == "gemini-3.5-pro"
@@ -483,8 +482,7 @@ def test_devin_db_metrics_usage(tmp_path: Path):
     out = sqlite.parse_devin(sources.BY_ID["devin"], db, year=YEAR, tz=TZ)
     assert len(out) == 1
     sess = out[0]
-    # metrics.input_tokens 含缓存读（13137 > 9620），扣掉之后才是四维口径的 input
-    assert (sess.usage.input, sess.usage.cached_input, sess.usage.output) == (13137 - 9620, 9620, 837)
+    assert (sess.usage.input, sess.usage.cached_input, sess.usage.output) == (13137, 9620, 837)
     assert sess.turns == 1
     assert sess.session_id == "dev-1"
     assert sess.model == "claude-opus-4-8" and sess.project == ""

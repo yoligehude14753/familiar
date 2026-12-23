@@ -27,6 +27,7 @@ from urllib.parse import quote
 
 from ..pricing import is_long_context
 from .. import privacy
+from .. import usage_parsers
 from ..types import USER_TEXT_CAP, USER_TEXT_MAX, ProjectIdentity, Session, Usage, UsageEvidence
 from . import common
 
@@ -448,17 +449,12 @@ def _session_meta(conn: sqlite3.Connection, table: str, registry: dict[str, str]
 
 
 def _row_usage(row: dict[str, Any]) -> tuple[Usage, UsageEvidence]:
-    """B 的逐行口径优先；独立 worktree 尚无该模块时保留旧版保守解析，旧库无新列不造假。"""
-    try:
-        from ..usage_parsers import familiar_usage
-    except ImportError:
-        familiar_usage = None
-    if callable(familiar_usage):
-        got = familiar_usage(row)
-        if isinstance(got, tuple) and len(got) == 2 and isinstance(got[0], Usage):
-            evidence = got[1] if isinstance(got[1], UsageEvidence) else got[0].evidence
-            return (Usage(input=got[0].input, cached_input=got[0].cached_input, cache_write=got[0].cache_write,
-                          output=got[0].output, reasoning=got[0].reasoning, evidence=evidence), evidence)
+    """逐行口径优先走 `usage_parsers.familiar_usage`；换过列名的老库（无原列）退回保守解析，旧库无新列不造假。"""
+    got = usage_parsers.familiar_usage(row)
+    if isinstance(got, tuple) and len(got) == 2 and isinstance(got[0], Usage):
+        evidence = got[1] if isinstance(got[1], UsageEvidence) else got[0].evidence
+        return (Usage(input=got[0].input, cached_input=got[0].cached_input, cache_write=got[0].cache_write,
+                      output=got[0].output, reasoning=got[0].reasoning, evidence=evidence), evidence)
     usage = Usage(
         input=common.as_count(_pick(row, "prompt_tokens", "input_tokens", "prompt")),
         output=common.as_count(_pick(row, "completion_tokens", "output_tokens", "completion")),

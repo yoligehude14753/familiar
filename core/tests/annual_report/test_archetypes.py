@@ -541,7 +541,7 @@ def test_token_titan_threshold_boundary():
     ok = arc.badges(_badge_census(tokens=1_000_000_000))
     assert [b["id"] for b in ok] == ["TOKEN_TITAN"]
     assert arc.badges(_badge_census(tokens=999_999_999)) == []
-    assert ok[0]["desc"] == "一年 1.00B token"
+    assert ok[0]["desc"] == "一年 1B token"
 
 
 def test_badges_only_returns_unlocked_and_at_most_four_sorted_by_rarity():

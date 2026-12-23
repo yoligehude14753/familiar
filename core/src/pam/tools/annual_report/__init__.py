@@ -14,7 +14,6 @@ from ...base import clock
 from ...base.rpc_base import RpcError
 from ...base.tool_api import Action, action_tool
 from ...chat.presentations import card_id
-from ...jobs import bg as jobs_bg
 from .. import ToolRegistry, err
 from .._schema import STR
 from ..artifact import create_file_card
@@ -145,7 +144,7 @@ async def annual_usage(app: "App", ctx: "ToolContext", a: dict) -> dict:
 
     _mark_control_input(app, ctx, "usage")
     try:
-        return await jobs_bg.current().thread(rpc.usage, app, kind="annual_report", name="annual_report.usage")
+        return await rpc.call_thread(partial(rpc.usage, app), kind="annual_report", name="annual_report.usage")
     except RpcError as e:
         return err(e)
 
@@ -159,8 +158,8 @@ async def annual_generate(app: "App", ctx: "ToolContext", a: dict) -> dict:
         options = {"language": a["language"]} if a.get("language") in ("zh", "en") else {}
         if boundary:
             options["exclude"] = boundary
-        r = await jobs_bg.current().thread(partial(rpc.generate, app, force=bool(a.get("force")), **options),
-                                           kind="annual_report", name="annual_report.generate")
+        r = await rpc.call_thread(partial(rpc.generate, app, force=bool(a.get("force")), **options),
+                                  kind="annual_report", name="annual_report.generate")
     except RpcError as e:
         return err(e)
     return _deliver_report(app, ctx, r)
@@ -173,8 +172,8 @@ async def annual_reangle(app: "App", ctx: "ToolContext", a: dict) -> dict:
     _mark_control_input(app, ctx, "reangle")
     angle = a.get("angle")
     try:
-        r = await jobs_bg.current().thread(partial(rpc.reangle, app, angle=(str(angle) if angle else None)),
-                                           kind="annual_report", name="annual_report.reangle")
+        r = await rpc.call_thread(partial(rpc.reangle, app, angle=(str(angle) if angle else None)),
+                                  kind="annual_report", name="annual_report.reangle")
     except RpcError as e:
         return err(e)
     return _deliver_report(app, ctx, r)
@@ -186,8 +185,8 @@ async def annual_restyle(app: "App", ctx: "ToolContext", a: dict) -> dict:
 
     _mark_control_input(app, ctx, "restyle")
     try:
-        r = await jobs_bg.current().thread(partial(rpc.restyle, app, style=str(a["style"])),
-                                           kind="annual_report", name="annual_report.restyle")
+        r = await rpc.call_thread(partial(rpc.restyle, app, style=str(a["style"])),
+                                  kind="annual_report", name="annual_report.restyle")
     except RpcError as e:
         return err(e)
     return _deliver_report(app, ctx, r)
@@ -199,8 +198,8 @@ async def annual_latest(app: "App", ctx: "ToolContext", a: dict) -> dict:
 
     _mark_control_input(app, ctx, "latest")
     try:
-        result = await jobs_bg.current().thread(rpc.latest, app,
-                                                kind="annual_report", name="annual_report.latest")
+        result = await rpc.call_thread(partial(rpc.latest, app),
+                                       kind="annual_report", name="annual_report.latest")
         if result.get("ok"):
             return _deliver_report(app, ctx, result)
         return result

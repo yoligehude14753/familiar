@@ -396,3 +396,48 @@ async def test_sync_publish_rpc_receipt_is_clean_and_source_files_untouched(tmp_
     assert receipt["verdict"] == "clean", receipt
     assert receipt["by_rule"] == {}, receipt
     assert sha_map(root) == before, "sync.publish 不该改源文件"
+
+
+async def test_sync_publish_build_bundle_uses_data_controls_thread(tmp_path: Path, app, monkeypatch) -> None:
+    """打包整目录 / 哈希落盘跑在 data_controls 登记线程，不占 db_write，控制面写入照常完成。"""
+    import threading
+
+    from pam.entry.rpc import Rpc
+    from pam.share_sync import bundle as bundle_mod
+    from pam.share_sync import links
+    from pam.store.db import write_off_loop
+    from pam.team import store as team_store
+
+    for mid in ("team", "project", "iteration", "share_sync"):
+        app.modules.set(mid, True)
+    team_store.ensure_schema(app.db, at=NOW)
+    links.ensure_schema(app.db)
+    root = tmp_path / "项目A"
+    pid = make_project(app.db, root)
+    put_files(root)
+    entered, release = threading.Event(), threading.Event()
+    real = bundle_mod.build_bundle
+
+    def blocking(*args, **kwargs):
+        entered.set()
+        assert release.wait(10)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(bundle_mod, "build_bundle", blocking)
+    task = asyncio.create_task(Rpc(app, background=lambda c: None).call("sync.publish", {"project_id": pid}))
+    try:
+        for _ in range(300):
+            if entered.is_set():
+                break
+            await asyncio.sleep(0.01)
+        assert entered.is_set(), "build_bundle 没进入"
+        threads = app.job_manager.bg.status()["threads"]
+        assert [(r["thread_kind"], r["name"]) for r in threads if r["name"] == "share.build_bundle"] == [("data_controls", "share.build_bundle")]
+        assert app.job_manager.resources.usage("data_controls").occupied == 1
+        assert app.job_manager.resources.usage("db_write").occupied == 0
+        await asyncio.wait_for(write_off_loop(app.db.kv_set, "control.probe", "ok"), 1.0)
+    finally:
+        release.set()
+    out = await asyncio.wait_for(task, 15)
+    assert out["bundle"]["objects"] >= 5, out["bundle"]
+    assert app.job_manager.resources.usage("data_controls").occupied == 0

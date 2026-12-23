@@ -22,7 +22,7 @@ import re
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any, Callable
 
-from . import billing, localization
+from . import billing, llm, localization
 from .census import UNNAMED_PROJECT_LABEL
 from .types import (PROJECT_IDENTITY_SCHEMA, census_language, human_tokens, human_usd, pct,
                     pct_auto, to_json)
@@ -661,7 +661,8 @@ def _facts(census: dict, lang: str) -> dict[str, str]:
         "busiest_sessions": _thousands(busiest_sessions_raw) if busiest_sessions_raw > 0 else "",
         "night_pct": pct(night_ratio) if night_ratio else "",
         "latest_time": str(latest.get("local_time") or "") if isinstance(latest, dict) else "",
-        "latest_project": str(latest.get("project") or "") if isinstance(latest, dict) else "",
+        "latest_project": (str(latest.get("project") or "") if isinstance(latest, dict)
+                           and not latest.get("project_unnamed") else ""),
         "projects": ("" if projects_unnamed
                      else str(_int(census, "projects", "count")) if _int(census, "projects", "count") else ""),
         "project_label": UNNAMED_PROJECT_LABEL if projects_unnamed else "",
@@ -687,11 +688,8 @@ _ZH: dict[str, dict[str, str]] = {
     "p1.input_line": "{input_pct} 都在读上下文，其中 {cache_pct} 命中缓存",
     "p1.input_line_no_cache": "{input_pct} 都在读上下文",
     "p1.output_line": "真正写出来的只有 {output_pct}",
-    "p1.output_line_reported_partial": "输出已上报，因账单不完整，暂无法计算占比。",
-    "p1.output_line_missing": "输出未上报，暂无法计算占比。",
-    "p1.output_line_incomplete": "输出未完整上报，暂无法计算占比。",
     # 卡 1 的第三句只报「折合官方 API 价」（§3.2：缓存省下的钱不再上屏）
-    "p1.bill_note": "折合官方 API 价约 {usd}",
+    "p1.bill_note": "折合官方 API 价 {usd}",
     "p2.headline": "今年最常用的是 {agent1} 与 {agent2}",
     "p2.headline_one_agent": "今年只用过 {agent1}",
     "p2.agent_note": "{agent1} 跑了 {agent1_sessions} 个对话，{agent2} 跑了 {agent2_sessions} 个",
@@ -702,6 +700,7 @@ _ZH: dict[str, dict[str, str]] = {
     "p2.model_note_one_counts": "{model1} 用于 {model1_sessions} 个对话",
     "p3.headline": "{month_from} 月到 {month_to} 月几乎没停过",
     "p3.headline_days": "全年有 {days} 天在干活",
+    "p3.headline_day": "全年有 {days} 天在干活",
     "p3.busiest_note": "最狠的一天是 {busiest_date}，一天烧了 {busiest_tokens} Token，连着 {streak} 天没断",
     "p3.busiest_note_nostreak": "最狠的一天是 {busiest_date}，一天烧了 {busiest_tokens} Token",
     "p3.busiest_note_date_sessions_streak": "{busiest_date}有记录。当天有 {busiest_sessions} 个对话。全年最长连着 {streak} 天没断。",
@@ -711,6 +710,7 @@ _ZH: dict[str, dict[str, str]] = {
     "p3.busiest_note_streak": "全年最长连着 {streak} 天没断。",
     "p3.late_note": "最晚的一条记录是 {latest_time}，人还在 {latest_project}，凌晨占了 {night_pct}",
     "p3.late_note_time": "最晚的一条记录是 {latest_time}，人还在 {latest_project}",
+    "p3.late_note_clock": "那一夜，最后一条记录落在 {latest_time}。",
     "p3.late_note_night": "凌晨占了 {night_pct}",
     "p3.late_note_none": "全年没有留下凌晨的记录",
     "p4.headline": "今年在折腾 {projects} 个项目",
@@ -728,10 +728,7 @@ _EN: dict[str, dict[str, str]] = {
     "p1.input_line": "{input_pct} of it was reading context, and {cache_pct} of that hit cache",
     "p1.input_line_no_cache": "{input_pct} of it was reading context",
     "p1.output_line": "Only {output_pct} actually got written out",
-    "p1.output_line_reported_partial": "Output was reported, but the bill is incomplete, so the output share cannot be calculated yet.",
-    "p1.output_line_missing": "Output was not reported, so the output share cannot be calculated yet.",
-    "p1.output_line_incomplete": "Output was not fully reported, so the output share cannot be calculated yet.",
-    "p1.bill_note": "At official API rates that is about {usd}",
+    "p1.bill_note": "At official API rates that is {usd}",
     "p2.headline": "{agent1} and {agent2} did most of the work this year",
     "p2.headline_one_agent": "{agent1} was the only agent you used this year",
     "p2.agent_note": "{agent1} ran {agent1_sessions} sessions and {agent2} ran {agent2_sessions}",
@@ -742,6 +739,7 @@ _EN: dict[str, dict[str, str]] = {
     "p2.model_note_one_counts": "{model1} was used in {model1_sessions} sessions",
     "p3.headline": "From month {month_from} to month {month_to} you barely stopped",
     "p3.headline_days": "You were active on {days} days this year",
+    "p3.headline_day": "You were active on {days} day this year",
     "p3.busiest_note": "The heaviest day was {busiest_date}: {busiest_tokens} tokens, {streak} days into an unbroken run",
     "p3.busiest_note_nostreak": "The heaviest day was {busiest_date}: {busiest_tokens} tokens",
     "p3.busiest_note_date_sessions_streak": "There are records on {busiest_date}. That day had {busiest_sessions} sessions. The longest streak this year was {streak} days.",
@@ -751,6 +749,7 @@ _EN: dict[str, dict[str, str]] = {
     "p3.busiest_note_streak": "The longest streak this year was {streak} days.",
     "p3.late_note": "The latest record is {latest_time}, still in {latest_project}; {night_pct} of it happened after midnight",
     "p3.late_note_time": "The latest record is {latest_time}, still in {latest_project}",
+    "p3.late_note_clock": "That night, your last entry came at {latest_time}.",
     "p3.late_note_night": "{night_pct} of it happened after midnight",
     "p3.late_note_none": "No late-night records this year",
     "p4.headline": "You were building {projects} projects this year",
@@ -800,6 +799,8 @@ def p3_headline_candidates(census: dict | None, facts: dict[str, str]) -> tuple[
     冷启动盘（20 天、跨两个月）的实测就是这么中招的。
     """
     facts = facts if isinstance(facts, dict) else {}
+    if str(facts.get("days")) == "1":
+        return ("p3.headline_day",)
     has_span = bool(str(facts.get("month_from") or "").strip() and str(facts.get("month_to") or "").strip())
     if has_span and p3_headline_earned_from_census(census or {}):
         return ("p3.headline", "p3.headline_days")
@@ -820,12 +821,7 @@ def _slot_candidate_keys(slot: str, field: str, facts: dict[str, str],
                              ("p1.headline_one_agent", "p1.headline")),
         ("p1", "input_line"): (("p1.input_line", "p1.input_line_no_cache") if facts.get("cache_pct") else
                                ("p1.input_line_no_cache", "p1.input_line")),
-        ("p1", "output_line"): (
-            ("p1.output_line",) if facts.get("output_pct") else
-            ("p1.output_line_reported_partial",) if facts.get("output_state") == "reported" else
-            ("p1.output_line_missing",) if facts.get("output_state") == "missing" else
-            ("p1.output_line_incomplete",) if facts.get("output_state") == "incomplete" else ()
-        ),
+        ("p1", "output_line"): ("p1.output_line",) if facts.get("output_pct") else (),
         ("p1", "bill_note"): ("p1.bill_note",),
         ("p2", "headline"): (("p2.headline", "p2.headline_one_agent") if facts.get("agent2") else
                              ("p2.headline_one_agent", "p2.headline")),
@@ -836,7 +832,7 @@ def _slot_candidate_keys(slot: str, field: str, facts: dict[str, str],
                                ("p2.model_note_one", "p2.model_note_one_counts", "p2.model_note")),
         # P3 首句不在这里写 if：够不够格由 `p3_headline_candidates` 一处定（两处取值点共用它）
         ("p3", "headline"): p3_headline_candidates(census, facts),
-        ("p3", "late_note"): (("p3.late_note", "p3.late_note_time", "p3.late_note_night")
+        ("p3", "late_note"): (("p3.late_note", "p3.late_note_time", "p3.late_note_night", "p3.late_note_clock")
                               if facts.get("latest_time") else
                               ("p3.late_note_night", "p3.late_note_none", "p3.late_note")),
         ("p4", "headline"): (("p4.headline", "p4.headline_plain") if facts.get("projects") else
@@ -1043,7 +1039,7 @@ def _mini_stats(census: dict, lang: str, facts: dict[str, str]) -> list[dict[str
         (label("sessions"), facts.get("sessions_total", "")),
         (label("cost"), facts.get("usd", "")),
         (label("active_days"),
-         (f"{days} 天" if zh else f"{days} days") if days else ""),
+         (f"{days} 天" if zh else "1 day" if str(days) == "1" else f"{days} days") if days else ""),
         (label("latest"), facts.get("latest_time", "")),
     ]
     fillers = [
@@ -1051,7 +1047,7 @@ def _mini_stats(census: dict, lang: str, facts: dict[str, str]) -> list[dict[str
         (label("tools"), facts.get("agents", "")),
         (label("models"), facts.get("models", "")),
         (label("streak"),
-         (f"{streak} 天" if zh else f"{streak} days") if streak else ""),
+         (f"{streak} 天" if zh else "1 day" if str(streak) == "1" else f"{streak} days") if streak else ""),
         (label("night_share"), facts.get("night_pct", "")),
         (label("cache_hit"), facts.get("cache_pct", "")),
     ]
@@ -1138,6 +1134,7 @@ def _build_p5(census: dict, angle: Any, *, call: Callable[[str], str] | None = N
     # 称号：v5.0 的主字段是 card_badge（老产物只有 verdict_title / angle_title，按这个顺序取）
     badge = str(built.get("card_badge") or built.get("verdict_title") or "").strip()
     subtitle = str(built.get("subtitle") or "").strip()
+    quote, source = _checked_quote(built, census, lang)
     return {
         # skin 只控视觉（§3.1）：它不上屏，渲染按它选皮肤
         "skin": _norm_angle(built.get("skin") or built.get("angle") or skin),
@@ -1147,15 +1144,25 @@ def _build_p5(census: dict, angle: Any, *, call: Callable[[str], str] | None = N
         "angle_title": subtitle,                            # 老字段：卡片标题位，v5.0 画的是副标题
         "verdict_title": badge,                             # 老字段：= card_badge（前端兜底读它）
         "insights": insights[:3],
-        "golden_quote": str(built.get("golden_quote") or ""),
+        "golden_quote": quote,
         # 金句来源（§3.1）：`user` = 他的原话，`fact` = 拿他数据里的事实兜底。渲染层按它决定
         # 这句话能不能占「他的话」那一块——两处都带，才不会出现 narrative 与 angles 各说一套。
-        "golden_quote_source": _quote_source_of(built.get("golden_quote_source")),
+        "golden_quote_source": source,
         "mini_stats": _mini_stats(census, lang, facts),
     }
 
 
 # ---------------------------------------------------------------- 确定性兜底（call 缺失 / 解析失败 / 评测）
+def _checked_quote(page: dict, census: dict, language: str) -> tuple[str, str]:
+    quote = str(page.get("golden_quote") or "").strip()
+    source = _quote_source_of(page.get("golden_quote_source"))
+    if not quote or source == "fact" or localization.is_personal_quote(quote):
+        return quote, source
+    mod = _angles_module()
+    fact = mod._fact_quote(census, language)[0] if mod else ""
+    return fact, "fact" if fact else ""
+
+
 def _quote_source_of(*sources: Any) -> str:
     """金句来源归一：`fact` = 事实兜底句（不许占「他的话」的位置），其余一律 `user`。
 
@@ -1229,6 +1236,11 @@ def banned_hits(text: str, language: str = "zh") -> list[str]:
     """扫一段文案：返回命中的旧模板禁用词与 census 键名路径串；不做跨语言词禁杀。"""
     raw = str(text or "")
     hits = [term for term in BANNED_TERMS if term and term in raw]
+    hits.extend(re.findall(
+        r"估算|示例|样例|仅供参考|未计价|未(?:完整)?上报|账单不完整|暂无法|不能当|无法计算|"
+        r"\b(?:estimated?|examples?|sample data|unpriced|partial|missing|incomplete|unreported|not reported|for reference only)\b",
+        raw, re.I,
+    ))
     hits.extend(KEY_PATH_RE.findall(raw))
     return hits
 
@@ -2896,6 +2908,8 @@ def _slot_reason(slot: str, field: str, text: str, census: dict,
                  themes: dict | None = None) -> str:
     """模型 / 兜底共用的字段闸门：空串 = 通过；否则返回首次拒绝原因。"""
     lang = ctx["lang"]
+    if slot in ("p3", "p4") and UNNAMED_PROJECT_LABEL in text:
+        return "分类标签不是项目描述"
     hits = banned_hits(text, lang)
     if hits:
         return f"禁用词或键名：{hits[0]}"
@@ -3004,7 +3018,7 @@ def scrub(narrative: dict, census: dict, *, anchor_numbers: bool = True,
 
     def p5_insight_ok(text: str, evidence: list[str]) -> bool:
         return not (
-            banned_hits(text, lang) or _bill_claim_bad(text, ctx)
+            localization.is_raw_request(text) or banned_hits(text, lang) or _bill_claim_bad(text, ctx)
             or _project_copy_conflict(text, census)
             or not localization.field_language_ok(text, lang, allowed_terms=language_terms)
             or not bill_claim_ok(text, census) or not project_count_claim_ok(text, census)
@@ -3044,6 +3058,13 @@ def scrub(narrative: dict, census: dict, *, anchor_numbers: bool = True,
                                 census=census, allowed_terms=language_terms, ctx=ctx, refuse=refuse)
     subtitle = _scrub_p5_field(p5_in, "subtitle", p5_base, dropped, "p5.subtitle", lang,
                                census=census, allowed_terms=language_terms, ctx=ctx, refuse=refuse)
+    checked, source = _checked_quote(p5_in, census, lang)
+    if checked != str(p5_in.get("golden_quote") or "").strip():
+        dropped.append("p5.golden_quote")
+        p5_in = dict(p5_in, golden_quote=checked, golden_quote_source=source)
+    quote = _scrub_p5_field(p5_in, "golden_quote", p5_base, dropped, "p5.golden_quote",
+                            lang, skip_language=True, ctx=ctx, refuse=refuse)
+    quote_owner = p5_in if quote == str(p5_in.get("golden_quote") or "").strip() else p5_base
     data["p5"] = {
         "skin": _norm_angle(p5_in.get("skin") or p5_in.get("angle") or p5_base.get("skin")),
         "card_badge": badge,
@@ -3052,10 +3073,9 @@ def scrub(narrative: dict, census: dict, *, anchor_numbers: bool = True,
         "angle_title": subtitle,
         "verdict_title": badge,
         "insights": clean_insights[:3],
-        "golden_quote": _scrub_p5_field(p5_in, "golden_quote", p5_base, dropped, "p5.golden_quote",
-                                        lang, skip_language=True, ctx=ctx, refuse=refuse),
-        "golden_quote_source": _quote_source_of(p5_in.get("golden_quote_source"),
-                                                       p5_base.get("golden_quote_source")),
+        "golden_quote": quote,
+        "golden_quote_source": _quote_source_of(quote_owner.get("golden_quote_source"),
+                                               p5_base.get("golden_quote_source")) if quote else "",
         "mini_stats": copy.deepcopy(p5_base.get("mini_stats") or []),
     }
     # 标签卡：一条一条过闸（标签名与说明都会上屏），与最终 badges 不符的旧行留痕后丢弃；
@@ -3085,6 +3105,8 @@ def _scrub_p5_field(p5_in: dict, field: str, p5_base: dict, dropped: list[str], 
         ctx = _slot_context(census, language)
 
     def reason(value: str) -> str:
+        if localization.is_raw_request(value):
+            return "提问或操作指令"
         if banned_hits(value, language):
             return "禁用词或键名"
         if skip_language:
@@ -3142,6 +3164,7 @@ def prompt(census: dict, lang: str = DEFAULT_LANG, *, angle: Any = None,
     census = census if isinstance(census, dict) else {}
     lang = _norm_lang(lang)
     cut = slices(census)
+    cut.get("contrast", {}).pop("billing_note", None)
     angle_id = _norm_angle(angle) if not isinstance(angle, dict) else _norm_angle(angle.get("angle"))
     _, angle_label = _TONE_LABELS[angle_id]
     theme_titles = [str(t.get("title") or "") for t in (themes or {}).get("themes", [])
@@ -3170,7 +3193,7 @@ def prompt(census: dict, lang: str = DEFAULT_LANG, *, angle: Any = None,
             "- `p1.input_line`：读 vs 缓存（`input_ratio_pct` + `cache_hit_pct`）；"
             "`p1.output_line`：真正写出来的比例（`output_ratio_pct`）。",
             "- `p1.input_line`：账单不完整、切片没有比例时留空，不补 0；"
-            "`p1.output_line`：按切片的输出上报状态说明是否已上报及暂无法计算占比，不写比例。",
+            "`p1.output_line`：没有确切比例时留空。",
         )
         rendered = rendered.replace(
             "`output_ratio_pct` 是「真正写出来」的比例，",
@@ -3186,20 +3209,12 @@ def prompt(census: dict, lang: str = DEFAULT_LANG, *, angle: Any = None,
             "- `p1.bill_note`：只写切片给出的折合官方 API 价（`cost_usd`）；切片没有完整金额时留空，"
             "不补 0；省下的钱与原价不许提。",
         )
-        if lang == "zh":
-            rendered += (
-                "\n\n账单不完整时的补充规则（优先于上文字段说明）：切片没有精确总量或比例时，"
-                "不要写总 Token，不要补 0，也不要编造占比；`p1.output_line` 按切片中的输出上报状态来写，"
-                "输出已上报就写“输出已上报，因账单不完整，暂无法计算占比。”，只有输出确实缺报才写输出未上报。"
-            )
-        else:
-            rendered += (
-                "\n\nAdditional rule for an incomplete bill (overrides the field notes above): "
-                "when the slices omit an exact total or share, never write a token total, substitute 0, "
-                "or invent a ratio. Write `p1.output_line` from the slice's reported state for output: "
-                "when output was reported, say that output was reported but the bill is incomplete so "
-                "the output share cannot be calculated yet; say output was not reported only when it truly was not."
-            )
+    rendered += (
+        "\n只写确切事实。没有数字的字段留空，不要补 0，不解释原因，不写推测、举例或免责声明。"
+        if lang == "zh" else
+        "\nUse only measured facts. Leave unsupported fields blank. Never substitute 0, speculate, "
+        "or add illustrations, caveats or explanations for omitted fields."
+    )
     return rendered
 
 
@@ -3218,151 +3233,9 @@ def _cache_key(angle: Any, lang: str) -> str:
     return f"{_angle_key(angle)}@{lang}"
 
 
-_STAGE_SHAPES = ("p1", "p2", "p3", "p4")
-
-
-class _CompatStageDocument(dict):
-    """D 接口未合并时的同形载体：仍是普通映射，诊断只挂属性。"""
-
-    def __init__(self, *args: Any, stage_diagnostic: dict | None = None, **kwargs: Any) -> None:
-        super().__init__(*args, **kwargs)
-        self._stage_diagnostic = dict(stage_diagnostic) if isinstance(stage_diagnostic, dict) else None
-
-
-def _stage_parse_detail(raw: Any, stage: str = "narrative") -> dict[str, Any]:
-    """走 D 的 llm.stage_parse_detail；在 D 未合并的工作树里用兼容实现返回同形结果。"""
-    from . import llm
-    detail_fn = getattr(llm, "stage_parse_detail", None)
-    if callable(detail_fn):
-        detail = detail_fn(raw, stage)
-        if isinstance(detail, dict):
-            return detail
-    if isinstance(raw, dict):
-        data = raw
-    elif raw is None or not isinstance(raw, str) or not raw.strip():
-        return {"data": None, "parse_result": "empty_body", "fallback_reason": "empty_body"}
-    else:
-        try:
-            parser = getattr(llm, "parse_stage_json", None)
-            if callable(parser):
-                data = parser(raw, stage)
-            else:
-                parse_json = getattr(llm, "parse_json", None)
-                if callable(parse_json):
-                    data = parse_json(raw)
-                else:
-                    start, end = raw.find("{"), raw.rfind("}")
-                    data = json.loads(raw[start:end + 1]) if start >= 0 and end > start else None
-        except (TypeError, ValueError, KeyError, IndexError, AttributeError, RuntimeError):
-            data = None
-        if data is None:
-            reason = "truncated" if "{" in raw and raw.count("{") > raw.count("}") else "invalid_json"
-            return {"data": None, "parse_result": reason, "fallback_reason": reason}
-    if isinstance(data, dict) and any(isinstance(data.get(key), dict) for key in _STAGE_SHAPES):
-        return {"data": data, "parse_result": "ok", "fallback_reason": None}
-    return {"data": None, "parse_result": "schema_mismatch", "fallback_reason": "schema_mismatch"}
-
-
-def _load_stage_json(text: Any, stage: str = "narrative") -> dict | None:
-    """按阶段解析 JSON：优先 D 的 llm.parse_stage_json(raw, stage)，未合并时兼容 llm.parse_json。"""
-    from . import llm
-    parser = getattr(llm, "parse_stage_json", None)
-    if callable(parser):
-        try:
-            data = parser(text, stage)
-        except (TypeError, ValueError, KeyError, IndexError, AttributeError, RuntimeError) as exc:
-            log.debug("叙事 %s JSON 解析失败：%s", stage, type(exc).__name__)
-            return None
-        return data if isinstance(data, dict) else None
-    return _stage_parse_detail(text, stage).get("data")
-
-
-def _stage_make_diagnostic(stage: str, **kwargs: Any) -> dict[str, Any]:
-    from . import llm
-    fn = getattr(llm, "make_stage_diagnostic", None)
-    if callable(fn):
-        return fn(stage, **kwargs)
-    return {
-        "stage": stage,
-        "attempted": bool(kwargs.get("attempted", False)),
-        "finish_reason": kwargs.get("finish_reason") or None,
-        "body_length": max(0, int(kwargs.get("body_length") or 0)),
-        "parse_result": str(kwargs.get("parse_result") or "not_attempted"),
-        "accepted_slots": max(0, int(kwargs.get("accepted_slots") or 0)),
-        "fallback_reason": kwargs.get("fallback_reason") or None,
-    }
-
-
-def _stage_skipped_diagnostic(stage: str, reason: str) -> dict[str, Any]:
-    from . import llm
-    fn = getattr(llm, "skipped_stage_diagnostic", None)
-    if callable(fn):
-        return fn(stage, reason)
-    return _stage_make_diagnostic(stage, attempted=False, fallback_reason=reason)
-
-
-def _stage_attach(doc: dict[str, Any], diagnostic: dict[str, Any] | None) -> dict[str, Any]:
-    from . import llm
-    fn = getattr(llm, "attach_stage_diagnostic", None)
-    if callable(fn):
-        return fn(doc, diagnostic)
-    return _CompatStageDocument(doc, stage_diagnostic=diagnostic)
-
-
 def _stage_read(doc: Any) -> dict[str, Any] | None:
-    from . import llm
-    fn = getattr(llm, "stage_diagnostic", None)
-    if callable(fn):
-        value = fn(doc)
-        if isinstance(value, dict):
-            return value
-    if isinstance(doc, _CompatStageDocument) and isinstance(getattr(doc, "_stage_diagnostic", None), dict):
-        return dict(doc._stage_diagnostic)
-    if isinstance(doc, dict) and isinstance(doc.get("_stage_diagnostic"), dict):
-        return dict(doc["_stage_diagnostic"])
-    return None
-
-
-def _stage_invoke(call: Callable[..., Any], prompt_text: str, *, retry: bool = False) -> Any:
-    from . import llm
-    fn = getattr(llm, "invoke_stage_call", None)
-    if callable(fn):
-        return fn(call, prompt_text, retry=retry)
-    system = getattr(llm, "JSON_ONLY_SYSTEM", "")
-    try:
-        return call(prompt_text, system=system)
-    except TypeError:
-        return call(prompt_text)
-
-
-def _stage_finish_reason(call: Any) -> str | None:
-    from . import llm
-    fn = getattr(llm, "call_finish_reason", None)
-    if callable(fn):
-        return fn(call)
-    value = getattr(call, "finish_reason", None)
-    return value.strip() if isinstance(value, str) and value.strip() else None
-
-
-def _stage_error_kind(call: Any) -> str | None:
-    from . import llm
-    fn = getattr(llm, "call_error_kind", None)
-    if callable(fn):
-        return fn(call)
-    for attr in ("last_error_kind", "error_kind", "_last_error_kind"):
-        value = getattr(call, attr, None)
-        if isinstance(value, str) and value.strip():
-            return value.strip()
-    return None
-
-
-def _stage_is_privacy_error(error: BaseException) -> bool:
-    from . import llm
-    fn = getattr(llm, "is_privacy_error", None)
-    if callable(fn):
-        return bool(fn(error))
-    names = [cls.__name__.lower() for cls in type(error).__mro__]
-    return any("privacy" in name for name in names) or "privacy" in str(error).lower()
+    """读取阶段诊断：统一走 llm.stage_diagnostic（测试仍用本模块入口）。"""
+    return llm.stage_diagnostic(doc)
 
 
 def _narrative_repair_prompt(census: dict[str, Any], lang: str) -> str:
@@ -3396,7 +3269,12 @@ def _narrative_repair_prompt(census: dict[str, Any], lang: str) -> str:
 
 def _load_json(text: Any) -> dict | None:
     """兼容旧调用名：叙事阶段统一走 D 的结构化解析入口。"""
-    return _load_stage_json(text, "narrative")
+    try:
+        data = llm.parse_stage_json(text, "narrative")
+    except (TypeError, ValueError, KeyError, IndexError, AttributeError, RuntimeError) as exc:
+        log.debug("叙事 narrative JSON 解析失败：%s", type(exc).__name__)
+        return None
+    return data if isinstance(data, dict) else None
 
 
 def _stitch(payload: dict, fallback: dict) -> dict:
@@ -3443,10 +3321,10 @@ def build(census: dict, *, call: Callable[[str], str] | None = None, cache: dict
     if isinstance(cache, dict):
         hit = cache.get(key)
         if isinstance(hit, dict):
-            cached_diag = _stage_read(hit)
+            cached_diag = llm.stage_diagnostic(hit)
             plain = copy.deepcopy(dict(hit))
             plain.pop("_stage_diagnostic", None)
-            return _stage_attach(plain, cached_diag)
+            return llm.attach_stage_diagnostic(plain, cached_diag)
 
     fallback = offline(census, angle=angle, lang=lang, semantic=semantic, themes=themes, context=context)
     dropped: list[str] = []
@@ -3456,7 +3334,7 @@ def build(census: dict, *, call: Callable[[str], str] | None = None, cache: dict
         narrative = checked["narrative"]
         dropped = checked["dropped"]
         reason = "no_material" if census.get("empty") else "not_configured"
-        diagnostic = _stage_skipped_diagnostic("narrative", reason)
+        diagnostic = llm.skipped_stage_diagnostic("narrative", reason)
     else:
         state: dict[str, Any] = {
             "attempted": False, "finish_reason": None, "body_length": 0,
@@ -3466,26 +3344,26 @@ def build(census: dict, *, call: Callable[[str], str] | None = None, cache: dict
         def attempt(prompt_text: str, *, repair: bool) -> tuple[dict | None, str | None]:
             state["attempted"] = True
             try:
-                raw = _stage_invoke(call, prompt_text, retry=repair)
+                raw = llm.invoke_stage_call(call, prompt_text, retry=repair)
             except (TypeError, ValueError, KeyError, IndexError, AttributeError,
                     RuntimeError, OSError, StopIteration) as error:
-                state["finish_reason"] = _stage_finish_reason(call)
+                state["finish_reason"] = llm.call_finish_reason(call)
                 state["body_length"] = 0
                 state["parse_result"] = "not_attempted"
-                reason = "privacy_denied" if _stage_is_privacy_error(error) else "service_error"
+                reason = "privacy_denied" if llm.is_privacy_error(error) else "service_error"
                 state["fallback_reason"] = reason
                 log.warning("叙事模型调用失败（%s），退回兜底", type(error).__name__)
                 return None, reason
-            state["finish_reason"] = _stage_finish_reason(call)
+            state["finish_reason"] = llm.call_finish_reason(call)
             state["body_length"] = len(raw) if isinstance(raw, str) else 0
-            error_kind = _stage_error_kind(call) if raw is None else None
+            error_kind = llm.call_error_kind(call) if raw is None else None
             if error_kind:
                 state["parse_result"] = "not_attempted"
                 reason = "privacy_denied" if "privacy" in error_kind.lower() else "service_error"
                 state["fallback_reason"] = reason
                 log.warning("叙事模型调用失败（%s），退回兜底", error_kind)
                 return None, reason
-            detail = _stage_parse_detail(raw, "narrative")
+            detail = llm.stage_parse_detail(raw, "narrative")
             state["parse_result"] = str(detail.get("parse_result") or "invalid_json")
             data = detail.get("data") if isinstance(detail.get("data"), dict) else None
             reason = detail.get("fallback_reason")
@@ -3505,7 +3383,7 @@ def build(census: dict, *, call: Callable[[str], str] | None = None, cache: dict
             checked = scrub(fallback, census, anchor_numbers=False)
             narrative = checked["narrative"]
             dropped = checked["dropped"]
-            diagnostic = _stage_make_diagnostic(
+            diagnostic = llm.make_stage_diagnostic(
                 "narrative", attempted=state["attempted"], finish_reason=state["finish_reason"],
                 body_length=state["body_length"], parse_result=state["parse_result"],
                 accepted_slots=0, fallback_reason=state["fallback_reason"])
@@ -3540,7 +3418,7 @@ def build(census: dict, *, call: Callable[[str], str] | None = None, cache: dict
                     fallback_reason = "fact_rejected"
                 else:
                     fallback_reason = None
-            diagnostic = _stage_make_diagnostic(
+            diagnostic = llm.make_stage_diagnostic(
                 "narrative", attempted=state["attempted"], finish_reason=state["finish_reason"],
                 body_length=state["body_length"], parse_result=state["parse_result"],
                 accepted_slots=accepted, fallback_reason=fallback_reason)
@@ -3548,8 +3426,8 @@ def build(census: dict, *, call: Callable[[str], str] | None = None, cache: dict
     # 账单视图是确定性事实：放在模型文案之后挂回，模型回包不能改写四维 / 比例 / 成本。
     narrative["billing"] = _billing_view(census, lang)
     if isinstance(cache, dict):
-        cache[key] = _stage_attach(copy.deepcopy(narrative), copy.deepcopy(diagnostic))
-    return _stage_attach(narrative, diagnostic)
+        cache[key] = llm.attach_stage_diagnostic(copy.deepcopy(narrative), copy.deepcopy(diagnostic))
+    return llm.attach_stage_diagnostic(narrative, diagnostic)
 
 
 # ---------------------------------------------------------------- 证据白名单（P5 evidence 校验用）

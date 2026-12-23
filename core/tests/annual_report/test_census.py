@@ -366,7 +366,7 @@ def test_contract_keys(home: Path) -> None:
     assert data["timezone"] == TZ and data["language"] == "zh"
     assert datetime.fromisoformat(data["generated_at"]).tzinfo is not None
     assert set(data["scan"]) == {"agents", "files", "sessions", "bytes", "elapsed_ms", "estimated_sessions",
-                                "estimated_share",
+                                "estimated_share", "estimated_tokens", "estimated_session_share",
                                 # v4.2 §6.4：增量缓存的命中取证 + 被 source 护栏跳过的条数
                                 "cache_hit", "cache_miss", "skipped_sources",
                                 # P0-3 护栏②的取证口径：拉黑目录整条挡掉的会话数（不计 token / 条数）
@@ -376,6 +376,7 @@ def test_contract_keys(home: Path) -> None:
                                 # 有效隐私范围绑定：屏蔽目录 / 遗忘词 / 来源策略变化使旧 census 失效
                                 "privacy_fingerprint"}
     assert set(data["tokens"]) == {"input", "cached_input", "cache_write", "output", "total", "read_ratio",
+                                   "measured_tokens", "measured_cached_input", "cached_input_share", "estimated_tokens", "unsplit_input",
                                    "write_ratio", "cache_hit_ratio",
                                    # v3.3 §1 新增的四项比率（六项自洽；read/write 老键只作兼容保留）
                                    "input_ratio", "output_ratio", "new_input_ratio",
@@ -383,6 +384,7 @@ def test_contract_keys(home: Path) -> None:
                                    "available", "reported", "status", "formula", "dimensions", "records",
                                    "sessions", "estimated_sessions", "missing_sessions", "unverified_sessions"}
     assert set(data["cost"]) == {"usd", "cache_savings_usd", "raw_cost_usd", "currency", "by_model",
+                                 "price_basis", "proxy_tokens", "priced_tokens", "priced_subtotal", "priced_share",
                                  "long_context_sessions", "service_tiers",
                                  # W11：成本可用性 / 未计价模型 / 价格快照来源
                                  "available", "priced", "status", "price_source", "unpriced_tokens",

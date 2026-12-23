@@ -67,7 +67,9 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
 import base64
+import contextvars
 import hashlib
 import json
 import logging
@@ -75,11 +77,12 @@ import math
 import os
 import re
 import sqlite3
+import threading
 import time
+from dataclasses import replace
 import zlib
 from collections import Counter
-from concurrent.futures import ProcessPoolExecutor
-from contextlib import contextmanager
+from concurrent.futures import CancelledError as _FutureCancelledError, ProcessPoolExecutor
 from datetime import date, datetime, timedelta, timezone, tzinfo
 from decimal import Decimal
 from pathlib import Path
@@ -92,9 +95,9 @@ from ..base import clock
 from . import archetypes, badges, billing, channels, privacy, scan_cache
 from .familiar_context import validate_context
 from .parsers import OWN_SOURCE, common as parser_common, familiar as familiar_parser, familiar_db_path, iter_files, parse_file
-from .pricing import PriceBook, agent_brand_id, model_brand_id, normalize_model, round_money
+from .pricing import PriceBook, agent_brand_id, is_long_context, model_brand_id, normalize_model, round_money
 from .types import (PROJECT_IDENTITY_KINDS, PROJECT_IDENTITY_SCHEMA, ProjectIdentity, Session, Usage,
-                    cutoff_metadata, day_key, iso, local_dt, to_json)
+                    cutoff_metadata, day_key, iso, local_dt, merge_usage_snapshots, to_json, usage_of)
 
 log = logging.getLogger("pam.annual_report.census")
 
@@ -123,7 +126,8 @@ SCHEMA = "pam.annual_report.census/1"
 #   8/9 —— 逐条用户原话时间、隐私与身份收口的历史版本。
 #   10 —— 排除当前年报控制输入及其后续用户文本；省略号/占位/派单信封在截断前剔除；
 #         原话时间逐事件配对后才选凌晨；Prompt 按原始消息事件计数。旧 census 必须重扫，不能复活旧引文。
-CENSUS_VERSION = 11
+#   17 —— Codex 迟到 last 补齐首轮与嵌套缓存回执计量修正；旧落盘 census 可能含修复前计量，必须重扫。
+CENSUS_VERSION = 17
 MAX_WORKERS = 4  # 契约 §4.4：默认 min(4, cpu_count)
 SERIAL_FILE_LIMIT = 8  # 小盘面（测试 / 空盘）不起进程池，直接串行跑同一套代码
 CHUNK_FACTOR = 4  # 每条源切几个块：给进程池留出负载均衡的余量
@@ -245,28 +249,6 @@ def _year_days(year: int) -> list[str]:
 # ---------------------------------------------------------------- 并行扫盘
 
 
-@contextmanager
-def _explicit_home(home: Path | None) -> Iterator[None]:
-    """显式给了 home 时，让发现表只认这一个家目录。
-
-    `iter_files` 走 `sources.roots()`，而它自己的规矩是「PAM_AGENT_HOME 在就忽略各家的环境变量覆盖」
-    （CLAUDE_CONFIG_DIR / CODEX_HOME / DSH_HOME …）。指定 home 的语义就是「只扫这台机的这个用户」，
-    所以这里临时把同一把开关竖起来，扫完还原；没显式给 home 时纹丝不动。
-    """
-    if home is None or os.environ.get("PAM_AGENT_HOME"):
-        yield
-        return
-    previous = os.environ.get("PAM_AGENT_HOME")
-    os.environ["PAM_AGENT_HOME"] = str(Path(home))
-    try:
-        yield
-    finally:
-        if previous is None:
-            os.environ.pop("PAM_AGENT_HOME", None)
-        else:
-            os.environ["PAM_AGENT_HOME"] = previous
-
-
 class _ScopedCache(str):
     """携带屏蔽目录的缓存库路径（仍是 str，进程池可按五元组 job 正常序列化）。"""
 
@@ -360,14 +342,76 @@ def _collect(files: Sequence[tuple[Any, Path]], *, year: int, tz_name: str, work
     seen_workbuddy: set[str] = set()
     result = []
     for session in sessions:
+        if blocked and _session_blocked(session, session.cwd, session.cwd, blocked):
+            session.privacy_blocked = True
+            result.append(session)
+            continue
         if session.source == "cursor_db" and session.session_id in transcripts:
             continue
-        if session.source == "workbuddy":
+        if session.source == "workbuddy" and not session.slices:
             if session.session_id in seen_workbuddy:
                 continue
             seen_workbuddy.add(session.session_id)
         result.append(session)
-    return result
+    return _unique_receipts(result)
+
+
+def _unique_receipts(sessions: list[Session]) -> list[Session]:
+    """Assign copies after scoped cache reads, never strip receipts from the file cache."""
+    ordered = sorted(sessions, key=lambda item: (not item.human, item.started_at, item.ended_at, item.path, item.cwd))
+    snapshots = {}
+    parents = {}
+    for session in ordered:
+        if session.privacy_blocked:
+            continue
+        if session.source == "claude":
+            for piece in session.slices:
+                key = piece.replay_key
+                if key:
+                    snapshots[key] = (merge_usage_snapshots(snapshots[key], piece.usage)
+                                      if key in snapshots else piece.usage)
+        elif session.source == "codex":
+            for piece in session.slices:
+                if piece.replay_key:
+                    parent = piece.replay_key.partition(":")[0]
+                    if parent:
+                        parents[hashlib.sha256(session.session_id.encode()).hexdigest()] = parent
+                    break
+    seen = set()
+    kept = []
+    for session in ordered:
+        if session.privacy_blocked:
+            kept.append(session)
+            continue
+        if session.source == "codex":
+            root = hashlib.sha256(session.session_id.encode()).hexdigest()
+            visited = set()
+            while root in parents and root not in visited:
+                visited.add(root)
+                root = parents[root]
+        unique = []
+        changed = False
+        for piece in session.slices:
+            key = piece.replay_key
+            if key and session.source == "codex":
+                key = root + piece.replay_key.partition(":")[2]
+            if key in seen:
+                changed = True
+                continue
+            if key:
+                seen.add(key)
+            if key in snapshots and snapshots[key] is not piece.usage:
+                usage = snapshots[key]
+                piece = replace(piece, usage=usage, long_context=is_long_context(piece.model, usage))
+                changed = True
+            unique.append(piece)
+        if changed:
+            if not unique and not session.usage_missing and not session.zero_usage_evidence:
+                continue
+            session.slices = tuple(unique)
+            session.usage = usage_of(unique)
+        kept.append(session)
+    return kept
 
 
 def _parse_batches(files: Sequence[tuple[Any, Path]], *, year: int, tz_name: str, workers: int,
@@ -1605,7 +1649,7 @@ class _ChannelSession:
     __slots__ = ("usage", "model", "long_context", "service_tier", "usd", "source", "agent", "env")
 
     def __init__(self, session: Session, usd: Any) -> None:
-        self.usage = session.usage
+        self.usage = session.measured_usage()
         self.model = session.model
         self.long_context = session.long_context
         self.service_tier = session.service_tier
@@ -1958,6 +2002,9 @@ def _source_policy_meta(ctx: Any) -> dict[str, Any]:
 def _session_blocked(session: Session, cwd: str, pkey: str, blocked: tuple[str, ...]) -> bool:
     if bool(getattr(session, "privacy_blocked", False)):
         return True
+    if blocked and not cwd and session.source in {"claude", "workbuddy"} and (
+            "subagents" in Path(session.path).parts or len(session.activity_cwds) > 1):
+        return True
     paths = [cwd, pkey, str(session.path or ""), *(str(x) for x in (getattr(session, "activity_cwds", ()) or ()))]
     return any(_under_blocked(path, blocked) for path in paths if path)
 
@@ -2085,7 +2132,7 @@ def _aggregate(sessions: list[Session], *, year: int, zone: tzinfo, tz_name: str
         if session.human_turns:
             speaking_sessions += 1
             human_messages += session.human_turns
-        usage = session.usage or Usage()
+        usage = session.measured_usage()
         total = total + usage
         agent_key = str(session.agent or session.source or AGENT_UNKNOWN)
         # 展示 / 聚合用**规范化名**（§8.2：未知模型归 "unknown"），计价另走 book.priced / price_for_usage 查表
@@ -2098,7 +2145,7 @@ def _aggregate(sessions: list[Session], *, year: int, zone: tzinfo, tz_name: str
             with_usage += 1
         if session.estimated:
             estimated += 1
-            token_stats["estimated_tokens"] += usage.total
+            token_stats["estimated_tokens"] += session.usage.total
         # 计费：逐片（v4.2 §1.5）。整场累计 token 猜长上下文那套已经删干净——它才是 2,144 场被整体乘 2× 的根因。
         sp = book.price_session(session)
         usd = sp.usd
@@ -2393,7 +2440,9 @@ def _aggregate(sessions: list[Session], *, year: int, zone: tzinfo, tz_name: str
             "bytes": int(bytes_),
             "elapsed_ms": int(elapsed_ms),
             "estimated_sessions": int(estimated),
-            "estimated_share": round(_safe_ratio(token_stats["estimated_tokens"], total_tokens), 4),
+            "estimated_tokens": token_stats["estimated_tokens"],
+            "estimated_session_share": round(_safe_ratio(estimated, session_count), 4),
+            "estimated_share": round(_safe_ratio(token_stats["estimated_tokens"], total_tokens + token_stats["estimated_tokens"]), 4),
             # v4.2 §6.4：增量缓存的这一轮命中情况（二次扫描提速的取证口径）
             "cache_hit": int((cache_stats or {}).get("hit", 0)),
             "cache_miss": int((cache_stats or {}).get("miss", 0)),
@@ -2548,11 +2597,11 @@ def _usage_summary(sessions: Sequence[Session], book: PriceBook) -> dict:
     for session in sessions:
         one = billing.build_tokens([session])
         if session.estimated:
-            estimated_tokens += int(one.get("total") or 0)
+            estimated_tokens += session.usage.total
         elif _session_unmetered(one):
             unmetered_sessions += 1
     total_available = bool(tokens_block.get("available") is True)
-    measured_tokens = max(0, total_tokens - estimated_tokens)
+    measured_tokens = int(tokens_block["measured_tokens"])
     unpriced_tokens = int(cost_block.get("unpriced_tokens") or 0)
     cost_complete = bool(cost_block.get("available") is True and cost_block.get("priced") is True)
     # 完整性由证据决定，不用数值真假：四维明确上报零是已知完整零（0 / $0.00），缺失/部分才为 None。
@@ -2568,7 +2617,7 @@ def _usage_summary(sessions: Sequence[Session], book: PriceBook) -> dict:
         "sessions": len(sessions),
         "tokens_total": total_tokens if known_tokens else None,
         "measured_tokens": measured_tokens if known_tokens else None,
-        "estimated_tokens": estimated_tokens if known_tokens else None,
+        "estimated_tokens": estimated_tokens,
         "unmetered_sessions": unmetered_sessions,
         "unpriced_tokens": unpriced_tokens if known_tokens else None,
         "long_context_sessions": int(cost_block.get("long_context_sessions") or 0) if known_tokens else None,
@@ -2576,24 +2625,172 @@ def _usage_summary(sessions: Sequence[Session], book: PriceBook) -> dict:
     }
 
 
-def scan_usage(ctx: Any) -> dict:
-    """只读年度计量。复用扫描器和逐片价目，不创建解析缓存、语料池或报告状态。"""
-    validate_context(ctx)
-    zone, tz_name = _zone(None)
-    moment = clock.now_local(zone)
+# ---------------------------------------------------------------- 同范围读取合并
+#
+# 同一批同时到来的同授权 / 同年度 / 同语言 / 同一输入扫描只跑一次，其余等待者共享这一份结果。
+# 只合并**真正重叠在途**的读取：入口在完成时立刻摘掉，不缓存已完成结果；等待者在 Event 上等，
+# 不持有 `_SCAN_FLIGHTS_LOCK` / 解析缓存内部锁，也不占着报告锁（rpc 侧同理）。
+# 结果返回前各等待者独立复核自己的范围与环境没有变化；变了就重新按新范围取，不复用旧结果。
+
+class _RequestToken:
+    """一次 RPC 请求的取消标记：调用方超时 / 取消后，不再把旧在途工作交给后来请求复用。"""
+
+    __slots__ = ("_cancelled",)
+
+    def __init__(self):
+        self._cancelled = threading.Event()
+
+    def cancel(self) -> None:
+        self._cancelled.set()
+
+    @property
+    def cancelled(self) -> bool:
+        return self._cancelled.is_set()
+
+
+_REQUEST_TOKEN: contextvars.ContextVar[Any] = contextvars.ContextVar("pam_annual_report_request_token", default=None)
+
+
+class _ScanFlight:
+    __slots__ = ("event", "result", "error", "retry", "owner", "token")
+
+    def __init__(self, owner: int):
+        self.event = threading.Event()
+        self.result: Any = None
+        self.error: BaseException | None = None
+        self.retry = False
+        self.owner = owner
+        self.token = _REQUEST_TOKEN.get()
+
+
+_SCAN_FLIGHTS_LOCK = threading.Lock()
+_SCAN_FLIGHTS: dict[tuple, _ScanFlight] = {}
+
+
+def _request_cancelled() -> bool:
+    token = _REQUEST_TOKEN.get()
+    return bool(token is not None and token.cancelled)
+
+
+def _drop_scan_flights_for_token(token: Any) -> None:
+    """调用方取消 / 超时后立刻摘掉它名下的在途登记，并唤醒等待者重试（旧线程仍自行收尾）。"""
+    with _SCAN_FLIGHTS_LOCK:
+        dropped = [(key, flight) for key, flight in _SCAN_FLIGHTS.items() if flight.token is token]
+        for key, flight in dropped:
+            if _SCAN_FLIGHTS.get(key) is flight:
+                del _SCAN_FLIGHTS[key]
+    for _key, flight in dropped:
+        flight.retry = True
+        flight.event.set()
+
+
+def _scan_flight_claim(key: tuple) -> tuple[str, _ScanFlight | None]:
+    owner = threading.get_ident()
+    with _SCAN_FLIGHTS_LOCK:
+        flight = _SCAN_FLIGHTS.get(key)
+        if flight is not None and flight.token is not None and flight.token.cancelled:
+            del _SCAN_FLIGHTS[key]  # 发起者已超时 / 取消：旧任务仍会收尾，但不再接管新请求
+            flight = None
+        if flight is not None:
+            if flight.owner == owner:  # 同线程重入不等待自己，直接执行，避免死锁
+                return "direct", None
+            return "follower", flight
+        flight = _ScanFlight(owner)
+        _SCAN_FLIGHTS[key] = flight
+        return "leader", flight
+
+
+def _scan_flight_finish(key: tuple, flight: _ScanFlight | None, *,
+                        result: Any = None, error: BaseException | None = None, retry: bool = False) -> None:
+    if flight is None:
+        return
+    flight.result = result
+    flight.error = error
+    flight.retry = retry
+    with _SCAN_FLIGHTS_LOCK:
+        if _SCAN_FLIGHTS.get(key) is flight:
+            del _SCAN_FLIGHTS[key]
+    flight.event.set()
+
+
+def _clone_census_data(value: Any) -> Any:
+    """给每个等待者一份独立副本，保留 `_PromptText` 的事件号（复制成普通 str 会丢事件计数）。"""
+    if isinstance(value, _PromptText):
+        return _PromptText(str(value), getattr(value, "event_ids", ()))
+    if isinstance(value, dict):
+        return {k: _clone_census_data(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_clone_census_data(v) for v in value]
+    if isinstance(value, tuple):
+        return tuple(_clone_census_data(v) for v in value)
+    if isinstance(value, set):
+        return {_clone_census_data(v) for v in value}
+    return value
+
+
+def _source_env_snapshot() -> str:
+    names = {"PAM_AGENT_HOME", "HOME", "USERPROFILE", "TZ", "PAM_HOME", "XDG_DATA_HOME", "APPDATA", "LOCALAPPDATA"}
+    for src in getattr(ingest_sources, "SOURCES", ()):
+        for var, _sub in getattr(src, "env", ()) or ():
+            if var:
+                names.add(str(var))
+    values = {name: os.environ.get(name, "") for name in sorted(names)}
+    raw = json.dumps(values, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def _resolve_scan_inputs(home: Path | None) -> tuple[Path, str]:
+    base_home = Path(home) if home is not None else ingest_sources.home()
+    return base_home, _source_env_snapshot()
+
+
+def _is_scan_retry(exc: BaseException) -> bool:
+    """取消 / 超时只结束发起它的那一个请求；同范围的其他等待者应重试，不继承这次结局。"""
+    return isinstance(exc, (asyncio.CancelledError, _FutureCancelledError, TimeoutError))
+
+
+def _scan_inputs_current(*, ctx: Any, scope_key: str, home: Path | None, base_home: Path, env_key: str,
+                         tz: str | None, tz_name: str, target_year: int, now: datetime | None,
+                         year: int | None = None) -> bool:
+    """扫描输入（权限范围 / 家目录 / 环境 / 时区 / 目标年）在开始与交付时是否仍一致。"""
+    if privacy_scope_fingerprint(ctx) != scope_key:
+        return False
+    cur_home, cur_env = _resolve_scan_inputs(home)
+    if str(cur_home) != str(base_home) or cur_env != env_key:
+        return False
+    cur_zone, cur_tz_name = _zone(tz)
+    if cur_tz_name != tz_name:
+        return False
+    cur_moment = now or clock.now_local(cur_zone)
+    if cur_moment.tzinfo is None:
+        cur_moment = cur_moment.replace(tzinfo=cur_zone)
+    cur_moment = cur_moment.astimezone(cur_zone)
+    return int(year or cur_moment.year) == target_year
+
+
+def _exclude_key(exclude: Any) -> tuple[str, str]:
+    if exclude is None:
+        return ("none", "")
+    try:
+        raw = json.dumps(exclude, sort_keys=True, ensure_ascii=False, separators=(",", ":"), default=str)
+    except (TypeError, ValueError):
+        raw = repr(sorted((str(k), repr(v)) for k, v in exclude.items())) if isinstance(exclude, dict) else repr(exclude)
+    return (type(exclude).__name__, hashlib.sha256(raw.encode("utf-8")).hexdigest())
+
+
+def _scan_usage_body(ctx: Any, base_home: Path, zone: tzinfo, tz_name: str, moment: datetime) -> dict:
     since, until = _year_bounds(moment.year, zone)
-    home = ingest_sources.home()
     blocked = tuple(str(x) for x in (ctx.blocked_dirs or ()))
     disabled = _disabled_parser_ids(ctx)
     sources = (*ingest_sources.SOURCES, OWN_SOURCE)
     enabled = {s.id: s.agent for s in sources if not _source_off(s.id, disabled, ctx.ingest_all_off)}
     all_off = bool(getattr(ctx, "ingest_all_off", False))
     files, _skipped, _blocked = _filter_discovered_files(
-        list(iter_files(home, since=since, until=until, blocked=blocked, disabled=disabled, all_off=all_off)), ctx)
+        list(iter_files(base_home, since=since, until=until, blocked=blocked, disabled=disabled, all_off=all_off)), ctx)
     sessions = _collect(files, year=moment.year, tz_name=tz_name, workers=min(MAX_WORKERS, os.cpu_count() or 1),
                         progress=None, cache=None, blocked=blocked)
     book = PriceBook.load()
-    home_dirs = _home_dirs(home)
+    home_dirs = _home_dirs(base_home)
     by_agent: dict[str, list[Session]] = {}
     for session in sessions:
         if session.source not in enabled:
@@ -2619,49 +2816,24 @@ def scan_usage(ctx: Any) -> dict:
         "source_policy": source_policy,
         "privacy_fingerprint": privacy_scope_fingerprint(ctx),
         "note": ("只统计本机当前可读的对话记录，不能据此区分共用账号的人。没有读到记录不代表没有使用。"
-                 "Token 合计包含按正文估算的部分，缺少计量的对话未计入。美元金额按本地价目逐轮估算，"
+                 "Token 合计含缓存读取，不含正文估算或缺失的用量。美元金额按本地参考价逐轮折算，可能采用同族代理价，"
                  "不含订阅扣款或采购合同价。长上下文数只统计实际命中长上下文价档的对话。"),
     }
 
 
-def scan(*, home: Path | None = None, year: int | None = None, now: datetime | None = None,
-         tz: str | None = None, language: str = "zh", workers: int | None = None,
-         progress: Callable[[str], None] | None = None,
-         # 独立模式（CLI / 评测仓）没有宿主上下文：None = 不设隐私护栏，「不放宽也不收紧」，不是安全默认值
-         ctx: Any = None,  # default-ok: 独立模式无宿主上下文，None = 不设护栏而非安全默认值
-         cache: bool = True, exclude: dict[str, Any] | None = None) -> dict:
-    """扫一遍盘，按契约 §5 聚合出 census JSON（键名逐字照抄，渲染与评测都按键取值）。
-
-    home 默认 `agent_ingest.sources.home()`（尊重 PAM_AGENT_HOME）；now 默认 `base.clock.now_local()`
-    （尊重 PAM_TEST_NOW）；tz 默认系统本地时区名；year 默认 now.year。
-    `workers` 默认 min(4, cpu_count)；小盘面直接串行（同一条代码路径）。
-    `progress` 是可选回调，收中文进度串。
-    `ctx` 是 `familiar_context.collect(app)` 的结果（契约 §6.2 的四重护栏入口；None = 独立模式，不设护栏）；
-    `cache` 关掉就不碰增量缓存（评测 / 自检要可复现时用）。
-    """
-    if ctx is not None:
-        # 独立模式显式 ctx=None 照常可跑；非 None 的上下文必须是完整隐私策略，缺字段不进入扫描（fail closed）。
-        validate_context(ctx)
-    zone, tz_name = _zone(tz)
-    moment = now or clock.now_local(zone)
-    if moment.tzinfo is None:
-        moment = moment.replace(tzinfo=zone)
-    moment = moment.astimezone(zone)
-    target_year = int(year or moment.year)
-    base_home = Path(home) if home is not None else ingest_sources.home()
-    count = int(workers) if workers else min(MAX_WORKERS, os.cpu_count() or 1)
-    count = max(1, count)
-
+def _scan_body(*, home: Path | None, base_home: Path, count: int, target_year: int, zone: tzinfo,
+               tz_name: str, language: str, progress: Callable[[str], None] | None, ctx: Any,
+               exclude: dict[str, Any] | None, cache: bool, moment: datetime) -> dict:
     started = time.perf_counter()
     since, until = _year_bounds(target_year, zone)
     if progress:
         progress(f"扫描 {base_home}（{target_year} 年，{tz_name}）")
-    with _explicit_home(home):
-        blocked_pre = tuple(str(x) for x in (getattr(ctx, "blocked_dirs", ()) or ())) if ctx is not None else ()
-        disabled_pre = _disabled_parser_ids(ctx)
-        all_off_pre = bool(getattr(ctx, "ingest_all_off", False)) if ctx is not None else False
-        discovered = list(iter_files(Path(base_home), since=since, until=until,
-                                     blocked=blocked_pre, disabled=disabled_pre, all_off=all_off_pre))
+    blocked_pre = tuple(str(x) for x in (getattr(ctx, "blocked_dirs", ()) or ())) if ctx is not None else ()
+    disabled_pre = _disabled_parser_ids(ctx)
+    all_off_pre = bool(getattr(ctx, "ingest_all_off", False)) if ctx is not None else False
+    discovered = list(iter_files(Path(base_home), since=since, until=until,
+                                 blocked=blocked_pre, disabled=disabled_pre, all_off=all_off_pre,
+                                 pin_home=home is not None))
     files: list[tuple[Any, Path]] = []
     skipped_files = blocked_files = 0
     files, skipped_files, blocked_files = _filter_discovered_files(discovered, ctx)
@@ -2697,6 +2869,117 @@ def scan(*, home: Path | None = None, year: int | None = None, now: datetime | N
         progress(f"扫完：{census['sessions']['total']} 条 Session / {census['tokens']['total']} token / "
                  f"{elapsed_ms} ms（缓存命中 {cache_stats.get('hit', 0)} / 未命中 {cache_stats.get('miss', 0)}）")
     return census
+
+
+def scan_usage(ctx: Any) -> dict:
+    """只读年度计量。复用扫描器和逐片价目，不创建解析缓存、语料池或报告状态。"""
+    validate_context(ctx)
+    while True:
+        zone, tz_name = _zone(None)
+        moment = clock.now_local(zone)
+        base_home, env_key = _resolve_scan_inputs(None)
+        scope_key = privacy_scope_fingerprint(ctx)
+        key = ("usage", str(base_home), env_key, tz_name, int(moment.year), scope_key)
+        role, flight = _scan_flight_claim(key)
+        if role == "follower":
+            flight.event.wait()
+            if flight.retry:
+                continue
+            if flight.error is not None:
+                raise flight.error
+            if not _scan_inputs_current(ctx=ctx, scope_key=scope_key, home=None, base_home=base_home,
+                                        env_key=env_key, tz=None, tz_name=tz_name,
+                                        target_year=int(moment.year), now=None):
+                continue
+            return _clone_census_data(flight.result)
+        if role == "direct":
+            result = _scan_usage_body(ctx, base_home, zone, tz_name, moment)
+            if privacy_scope_fingerprint(ctx) != scope_key:
+                continue
+            return result
+        try:
+            result = _scan_usage_body(ctx, base_home, zone, tz_name, moment)
+        except BaseException as exc:
+            _scan_flight_finish(key, flight, error=exc, retry=_is_scan_retry(exc))
+            raise
+        else:
+            if _request_cancelled():
+                _scan_flight_finish(key, flight, retry=True, result=result)
+                return result
+            if privacy_scope_fingerprint(ctx) != scope_key:
+                _scan_flight_finish(key, flight, retry=True)
+                continue
+            _scan_flight_finish(key, flight, result=result)
+            return result
+
+
+def scan(*, home: Path | None = None, year: int | None = None, now: datetime | None = None,
+         tz: str | None = None, language: str = "zh", workers: int | None = None,
+         progress: Callable[[str], None] | None = None,
+         # 独立模式（CLI / 评测仓）没有宿主上下文：None = 不设隐私护栏，「不放宽也不收紧」，不是安全默认值
+         ctx: Any = None,  # default-ok: 独立模式无宿主上下文，None = 不设护栏而非安全默认值
+         cache: bool = True, exclude: dict[str, Any] | None = None) -> dict:
+    """扫一遍盘，按契约 §5 聚合出 census JSON（键名逐字照抄，渲染与评测都按键取值）。
+
+    home 默认 `agent_ingest.sources.home()`（尊重 PAM_AGENT_HOME）；now 默认 `base.clock.now_local()`
+    （尊重 PAM_TEST_NOW）；tz 默认系统本地时区名；year 默认 now.year。
+    `workers` 默认 min(4, cpu_count)；小盘面直接串行（同一条代码路径）。
+    `progress` 是可选回调，收中文进度串。
+    `ctx` 是 `familiar_context.collect(app)` 的结果（契约 §6.2 的四重护栏入口；None = 独立模式，不设护栏）；
+    `cache` 关掉就不碰增量缓存（评测 / 自检要可复现时用）。
+    """
+    if ctx is not None:
+        # 独立模式显式 ctx=None 照常可跑；非 None 的上下文必须是完整隐私策略，缺字段不进入扫描（fail closed）。
+        validate_context(ctx)
+    count = int(workers) if workers else min(MAX_WORKERS, os.cpu_count() or 1)
+    count = max(1, count)
+    while True:
+        zone, tz_name = _zone(tz)
+        moment = now or clock.now_local(zone)
+        if moment.tzinfo is None:
+            moment = moment.replace(tzinfo=zone)
+        moment = moment.astimezone(zone)
+        target_year = int(year or moment.year)
+        explicit_now = None if now is None else moment.isoformat()
+        base_home, env_key = _resolve_scan_inputs(home)
+        scope_key = privacy_scope_fingerprint(ctx)
+        key = ("scan", str(base_home), env_key, target_year, tz_name, explicit_now, str(language),
+               scope_key, bool(cache), _exclude_key(exclude))
+        role, flight = _scan_flight_claim(key)
+        if role == "follower":
+            flight.event.wait()
+            if flight.retry:
+                continue
+            if flight.error is not None:
+                raise flight.error
+            if not _scan_inputs_current(ctx=ctx, scope_key=scope_key, home=home, base_home=base_home,
+                                        env_key=env_key, tz=tz, tz_name=tz_name, target_year=target_year,
+                                        now=now, year=year):
+                continue
+            return _clone_census_data(flight.result)
+        if role == "direct":
+            result = _scan_body(home=home, base_home=base_home, count=count, target_year=target_year,
+                                zone=zone, tz_name=tz_name, language=language, progress=progress, ctx=ctx,
+                                exclude=exclude, cache=cache, moment=moment)
+            if privacy_scope_fingerprint(ctx) != scope_key:
+                continue
+            return result
+        try:
+            result = _scan_body(home=home, base_home=base_home, count=count, target_year=target_year,
+                                zone=zone, tz_name=tz_name, language=language, progress=progress, ctx=ctx,
+                                exclude=exclude, cache=cache, moment=moment)
+        except BaseException as exc:
+            _scan_flight_finish(key, flight, error=exc, retry=_is_scan_retry(exc))
+            raise
+        else:
+            if _request_cancelled():
+                _scan_flight_finish(key, flight, retry=True, result=result)
+                return result
+            if privacy_scope_fingerprint(ctx) != scope_key:
+                _scan_flight_finish(key, flight, retry=True)
+                continue
+            _scan_flight_finish(key, flight, result=result)
+            return result
 
 
 def main(argv: list[str] | None = None) -> int:

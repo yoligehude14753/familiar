@@ -297,8 +297,8 @@ def test_template_has_no_second_copy_of_the_label() -> None:
     # 取值点都在：P3 的 `project_unnamed`、P4 聚合行与无主题兜底的 `unnamed_label`
     assert "project_unnamed" in html
     assert "'projects.top'" in html and "unnamedRow.unnamed_label" in html
-    assert "if (projects <= 0 && unnamedLabel)" in html
-    assert "if (!proj && unnamedLabel)" in html
+    assert "title === unnamedLabel" in html
+    assert "txt(unnamedLabel," not in html
 
 
 def test_template_prints_the_project_count_only_when_there_are_named_projects() -> None:

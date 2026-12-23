@@ -508,25 +508,20 @@ def test_five_screens_have_content_without_sidecar(tmp_path: Path) -> None:
     assert got["per"]["p3"]["nodes"] > 200, "热力图那屏没画出来"
 
 
-@pytest.mark.parametrize("lang,priced,activity,none", [
-    ("zh", "仅真实有价模型明细", "活动概览", "暂无明细"),
-    ("en", "PRICED MODEL LINES ONLY", "ACTIVITY SUMMARY", "NO LINE ITEMS"),
-])
-def test_receipt_caption_matches_visible_rows(lang, priced, activity, none) -> None:
-    """有价模型、只有活动、无明细三种小票各有标题。真正的空库显示引导。"""
-    priced_cost = {"usd": 2, "by_model": [{"name": "Example", "usd": 2}]}
-    free_cost = {"usd": 0, "by_model": [{"name": "Example", "usd": 0}]}
+@pytest.mark.parametrize("lang,heading", [("zh", "模型费用 · 前 1 名"), ("en", "Top 1 by cost")])
+def test_receipt_caption_matches_visible_rows(lang, heading) -> None:
     with _chromium() as browser:
         page = browser.new_page()
-        for data, caption in [
-            ({**CENSUS, "cost": priced_cost}, priced),
-            ({**CENSUS, "cost": free_cost}, activity),
-            ({**CENSUS, "sessions": {}, "activity": {}, "cost": free_cost}, none),
-        ]:
-            page.set_content(render.render_html(data, NARRATIVE, lang=lang))
+        for usd in (2, 0):
+            cost = {"usd": usd, "by_model": [{"name": "Atlas", "usd": usd}]}
+            page.set_content(render.render_html(dict(CENSUS, cost=cost), NARRATIVE, lang=lang))
+            assert "Atlas" not in page.locator("#bill-receipt text").all_text_contents()
+            view = {"cost": {"known_subtotal": usd, "has_priced_usage": usd > 0, "by_model": cost["by_model"]}}
+            page.set_content(render.render_html(CENSUS, dict(NARRATIVE, billing=view), lang=lang))
             lines = page.locator("#bill-receipt text").all_text_contents()
-            assert [s for s in lines if s in (priced, activity, none)] == [caption]
-            assert ("Example" in lines) == (caption == priced)
+            assert (heading in lines) == (usd > 0)
+            assert ("Atlas" in lines) == (usd > 0)
+            assert "$0" not in lines
         page.set_content(render.render_html({"year": 2026, "empty": True}, {}, lang=lang))
         assert page.locator("#empty-guide").is_visible()
         assert not page.locator("#deck").is_visible()
@@ -549,8 +544,12 @@ def test_compact_bill_svg(lang):
             view = billing.present(tokens, {}, lang=lang)
             data = dict(CENSUS, tokens=tokens)
             page.set_content(render.render_html(data, dict(NARRATIVE, billing=view), lang=lang))
-            assert expected in page.locator('#art1 text').all_text_contents()
             receipt = page.locator('#bill-receipt text').all_text_contents()
+            art = page.locator('#art1 text').all_text_contents()
+            if expected in ('0', '—'):
+                assert expected not in receipt and expected not in art
+                continue
+            assert expected in art
             assert expected in receipt
             if expected == '1T':
                 assert {'1.23K', '1.5M', '1B'} <= set(receipt)
@@ -558,6 +557,47 @@ def test_compact_bill_svg(lang):
                 assert view['total']['display'] == '117,895,085,460'
                 assert expected in page.locator('#bill-a11y-desc').text_content()
                 assert view['total']['display'] not in page.locator('#p1').text_content()
+
+
+@pytest.mark.parametrize('lang,width,height', [('zh', 320, 640), ('en', 1280, 1000)])
+def test_single_receipt_geometry_and_measured_scope(lang, width, height):
+    forbidden = '估算 示例 仅供参考 estimated example partial missing unpriced'
+    models = [{'name': name, 'usd': usd} for name, usd in [
+        ('Atlas', 4500000000), ('Long model name with extended context and version 2026', 2000),
+        ('Nova', 1300), ('Fourth', 1200), ('Fifth', 500), ('Unknown', 0),
+    ]]
+    data = dict(CENSUS, tokens={'total': 999000000, 'estimated_sessions': 12, 'available': False})
+    view = {'total': {'available': False, 'known_sum': 87200000},
+            'rows': [{'id': 'cached_input', 'available': False, 'known_sum': 30000000}],
+            'cost': {'available': False, 'has_priced_usage': True, 'known_subtotal': 4500005000, 'by_model': models},
+            'note': forbidden, 'accessible': forbidden}
+    story = dict(NARRATIVE, billing=view, p5={'golden_quote': forbidden})
+    with _chromium() as browser:
+        page = browser.new_page(viewport={'width': width, 'height': height})
+        page.set_content(render.render_html(data, story, lang=lang))
+        assert page.locator('#deck .slide').count() == 5
+        visible = page.locator('#deck').text_content() + page.locator('#p1').get_attribute('aria-label')
+        assert not re.search('书签|书桌|edition|999M|' + '|'.join(forbidden.split()), visible, re.I)
+        assert '87.2M' in visible and '30M' in visible
+        assert ('已计价小计' if lang == 'zh' else 'Priced subtotal') in visible
+        assert ('前 3 名' if lang == 'zh' else 'Top 3') in visible
+        boxes = page.locator('#bill-receipt text').evaluate_all('''nodes => nodes.map(node => {
+            const {x,y,width,height} = node.getBBox();
+            const rect = node.getBoundingClientRect(), svg = node.ownerSVGElement.getBoundingClientRect();
+            return {label:node.textContent, size:+node.getAttribute('font-size'), x, y,
+                right:x+width, bottom:y+height, inside:rect.left >= svg.left && rect.right <= svg.right &&
+                    rect.top >= svg.top && rect.bottom <= svg.bottom};
+        })''')
+        sizes = {box['label']: box['size'] for box in boxes}
+        assert sizes['Atlas'] >= 25 and sizes['$1,300'] >= 27 and sizes['87.2M'] >= 38
+        assert 'Fourth' not in sizes and models[1]['name'] in sizes
+        for index, box in enumerate(boxes):
+            assert box['inside'] and box['x'] >= 16 and box['right'] <= 446, box
+            for other in boxes[:index]:
+                assert (box['x'] >= other['right'] or other['x'] >= box['right'] or
+                        box['y'] >= other['bottom'] or other['y'] >= box['bottom']), (box, other)
+        page.set_content(render.render_html(data, {}, lang=lang))
+        assert '999M' not in page.locator('#deck').text_content()
 
 
 def test_payload_still_inline_in_every_variant() -> None:

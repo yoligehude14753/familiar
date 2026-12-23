@@ -4,7 +4,31 @@
 import './env-stub'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { AnnualReader } from '../src/components/AnnualReader'
+import { ANNUAL_REPORT_SHARE_TEXT } from '../src/lib/annualReportShare'
 import { CoreError } from '../src/lib/client'
+
+test('年报只渲染一张海报和五个章节，分享与全屏入口保留', () => {
+  const html = '<head></head><div id="deck">annual-report-screen</div>'
+  const card = renderToStaticMarkup(createElement(AnnualReader, { title: '2026', html, share() {} }))
+  assert.match(card, /annual-reader-host/)
+  assert.equal(card.match(/<iframe/g)?.length, 1)
+  assert.equal(card.match(/class="annual-stop"/g)?.length, 5)
+  assert.equal(card.match(/aria-current="page"/g)?.length, 1)
+  for (const label of ['上一页', '下一页', '分享年报', '全屏查看', '年报章节']) assert.ok(card.includes(label))
+  assert.doesNotMatch(card + ANNUAL_REPORT_SHARE_TEXT, /书桌|书签|估算|示例|仅供参考|不完整账单|estimated|example|pam\.annualReport\.edition/i)
+})
+
+test('无翻页协议的旧年报和空报告保留原文档，不添加无效翻页按钮', () => {
+  for (const html of ['<p>2025</p>', '<head></head><script id="pam-wrapped-data">{"census":{"empty":true}}</script>annual-report-screen']) {
+    const card = renderToStaticMarkup(createElement(AnnualReader, { title: '2025', html, share() {} }))
+    assert.match(card, /sandbox="allow-scripts"/)
+    assert.match(card, /data-turnable="false"/)
+    assert.doesNotMatch(card, /annual-strip|annual-turn/)
+  }
+})
 import { WIDGET_AUTO_MAX, WIDGET_SANDBOX, WIDGET_START, pickCap, pickError, pickedOf, readHeightMsg, togglePick, widgetDoc, widgetHeight, letterTable, optionRows } from '../src/lib/widgetCards'
 import { annualReportShareVisible, shareLinkState, sharePanelView, shareUrlOf } from '../src/lib/annualReportShare'
 

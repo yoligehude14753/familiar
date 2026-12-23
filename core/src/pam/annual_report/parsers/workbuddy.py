@@ -71,6 +71,13 @@ def parse(source, path: Path, *, year: int, tz=None) -> list[Session]:
         candidates = (provider.get("usage"), provider.get("rawUsage"), row.get("usage"),
                       row.get("rawUsage"), message.get("usage"), row if kind == "model-usage" else None)
         usage = next((value for raw in candidates if isinstance(raw, dict) and (value := _usage(raw))), None)
+        raw = provider.get("rawUsage")
+        if isinstance(raw, dict):
+            prompt, output, hit, miss, total = (num(raw, field) for field in (
+                "prompt_tokens", "completion_tokens", "prompt_cache_hit_tokens", "prompt_cache_miss_tokens", "total_tokens"))
+            if (None not in (prompt, output, hit, miss, total) and prompt == hit + miss
+                    and total == prompt + output and (usage is None or total > usage.total)):
+                usage = _usage(raw)
         if usage is None and not (assistant or kind in ("model-usage", "function_call")):
             continue
         event = row.get("id")
@@ -79,6 +86,8 @@ def parse(source, path: Path, *, year: int, tz=None) -> list[Session]:
                       if isinstance(name, str) and name.strip()), "")
         ledger.note_model(model)
         ledger.observe_assistant(key=key, usage=usage, model=model)
+        if usage is not None:
+            ledger.receipt_times.setdefault(key, ts)
         if (assistant and text) or usage is not None:
             ledger.saw += 1
             ledger.assistant(ts, text if assistant else "")

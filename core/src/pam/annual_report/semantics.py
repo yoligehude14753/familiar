@@ -1182,7 +1182,7 @@ def _day_fallback_name(block: dict, label_map: dict[str, str], default: str,
 def _accept_quote(value: Any, texts: list[str]) -> str:
     """模型给的原话 → 可用原话：必须能在素材原话里逐字找到，且不踩禁用词 / 不带路径；否则不采信。"""
     t = _normalize(value)  # 归一化里已过 privacy.clean：路径 / 密钥 / 邮箱都被换掉了
-    if not t or _banned(t) or _BAD_CHARS.search(t):
+    if not t or _banned(t) or _BAD_CHARS.search(t) or localization.is_raw_request(t):
         return ""
     pool = [" ".join(_normalize(text).split()) for text in texts]
     if not any(t in text for text in pool if text):

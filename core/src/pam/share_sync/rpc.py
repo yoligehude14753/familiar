@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 from datetime import datetime, timezone
+from functools import partial
 from typing import TYPE_CHECKING
 
 from ..base.rpc_base import Route, RpcError, need
@@ -24,7 +25,7 @@ from ..project.rpc import project_meta, project_row
 from ..share_sync import bundle as bundle_mod
 from ..share_sync import links
 from ..share_sync.export_gate import ExportRedactionGate
-from ..store.db import write_off_loop  # 一整段同步写放工作线程（不自己起 to_thread）
+from ..jobs import bg  # 长非 DB 任务走登记线程（各自执行资源，不占 db_write 名额）
 from ..team.rpc import engine_of, fail, guard, translated
 
 if TYPE_CHECKING:
@@ -196,11 +197,12 @@ def routes(app: "App") -> "list[Route]":
         out_dir = p.get("out_dir") or str(service.familiar_dir(str(row["root"])) / "bundles")
         try:
             gate = ExportRedactionGate.for_publish(p.get("export_mode", "redact"))
-            manifest = await write_off_loop(
+            build = partial(
                 bundle_mod.build_bundle, str(row["root"]), project_id=pid,
                 team_id=str(me.team_id or meta.get("team_id") or "tm_local"),
                 quota=meta.get("quota") or None, since_offset=since, out_dir=out_dir,
                 built_by=str(me.member_id or ""), export_gate=gate)
+            manifest = await bg.current().thread(build, kind="data_controls", name="share.build_bundle", settle=True)
         except GroupError as e:
             raise fail(e) from None
         except OSError as e:

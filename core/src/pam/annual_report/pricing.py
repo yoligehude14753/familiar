@@ -107,6 +107,8 @@ _SPELLING_FIXES: tuple[tuple[str, str], ...] = (
 )
 # 别名表（契约 §3.2 点名的那几条 + 各家会话里真实出现过的写法）。
 _ALIASES: dict[str, str] = {
+    **{f"claude-opus-{version}-{effort}": "claude-opus-5.5"
+       for version in ("5-5", "5.5") for effort in ("high", "medium", "max")},
     "gpt5": "gpt-5",
     "gpt-5-turbo": "gpt-5",
     "claude-sonnet-4-5": "claude-sonnet-4-5",
@@ -451,6 +453,7 @@ class PriceBook:
                  override_path: Path | None = None) -> None:
         self.path = path
         self.override_path = override_path
+        self.provided_models: set[str] = set()
         self.schema = str(data.get("schema") or "pam.annual_report.price_book/1")
         self.currency = str(data.get("currency") or "USD")
         # 取价日期（快照里的 `as_of`）：价目是一份**快照**，不是实时价，所以日期必须跟着产物走。
@@ -494,6 +497,7 @@ class PriceBook:
             raise ValueError(f"价目快照顶层必须是对象：{book_path}")
         apply_override = (not explicit) if with_override is None else with_override
         override_path: Path | None = None
+        provided_models: set[str] = set()
         if apply_override:
             candidate = _override_path()
             if candidate is not None and candidate.exists():
@@ -504,10 +508,14 @@ class PriceBook:
                 else:
                     if isinstance(override, dict):
                         data = _deep_merge(data, override)
+                        if isinstance(override.get("models"), dict):
+                            provided_models.update(override["models"])
                         override_path = candidate
                     else:
                         log.warning("覆盖价目顶层不是对象，忽略：%s", candidate)
-        return cls(data, path=book_path, override_path=override_path)
+        book = cls(data, path=book_path, override_path=override_path)
+        book.provided_models = provided_models
+        return book
 
     # ---- 查询
 
@@ -554,6 +562,16 @@ class PriceBook:
         if entry is None:
             return False
         return str(entry.get("source") or "") == PROXY_SOURCE
+
+    def price_basis(self, model: str) -> str:
+        canonical, entry = self._lookup(model)
+        if entry is None or not self.is_priced(model):
+            return "unpriced"
+        if self.is_proxied(model):
+            return "family-proxy"
+        if self.path != PRICE_BOOK_PATH or canonical in self.provided_models:
+            return "provided"
+        return "reference"
 
     def snapshot(self) -> dict[str, Any]:
         """公开的价目快照元数据（仅 currency / as_of，跟着产物走；缺字段不编造日期/来源）。
@@ -620,13 +638,13 @@ class PriceBook:
         return self._effective(canonical, entry, long_context=long_context, service_tier=service_tier)
 
     def price_for_usage(self, model: str, usage: Usage, *, service_tier: str = "") -> Price:  # default-ok: 空=default 档（价目乘数 ×1），不是安全默认值
-        """按四维用量自动判长上下文档：input + cached_input > threshold 时吃长上下文价。"""
+        """按单轮上下文判档，Claude 上下文包括缓存写入。"""
         canonical, entry = self._lookup(model)
         if entry is None:
             self._note_unknown(model)
             return UNKNOWN_PRICE  # 同上：查不到价就是 0，长上下文/档位都无从谈起
         threshold = _long_threshold(canonical, entry)
-        used = int(usage.input) + int(usage.cached_input)
+        used = _context_tokens(canonical, usage)
         long_context = threshold is not None and used > threshold
         return self._effective(canonical, entry, long_context=long_context, service_tier=service_tier)
 
@@ -669,31 +687,36 @@ class PriceBook:
             name = (raw_model or "").strip()
             canonical, entry = self._lookup(name)
             price = self.priced(name, long_context=long_context, service_tier=service_tier)
-            if entry is None or not _is_real_price(price):
+            incomplete_rollout = session.source == "codex" and session.usage_missing > 0
+            if incomplete_rollout or entry is None or not _is_real_price(price) or entry.get("source") == PROXY_SOURCE:
                 key = canonical or UNKNOWN_MODEL_ID
                 if key not in seen:  # 同一场里同一个无价模型只记一次，别让 unknown_models 里堆重复
                     seen.add(key)
                     unknown.append(key)
                 rows.append(SlicePrice(model=key, long_context=bool(long_context), tokens=int(usage.total),
-                                       usd=0.0, cache_savings_usd=0.0))
+                                       usd=0.0, cache_savings_usd=0.0, unpriced_tokens=usage.total))
                 return  # 0 价：金额不加（也不进账单名次，census 用 unknown_models 过滤）
-            piece = _exact_cost(usage, price)
-            saved = _exact_cache_savings(usage, price)
+            covered = Usage(**{dim: getattr(usage, dim) for dim in ("input", "cached_input", "cache_write", "output")
+                               if (_as_float(entry.get(dim)) or 0) > 0 and getattr(price, dim) > 0
+                               and not (dim == "input" and usage.unsplit_input())})
+            piece = _exact_cost(covered, price)
+            saved = _exact_cache_savings(covered, price)
             total += piece
             savings += saved
             rows.append(SlicePrice(model=canonical, long_context=bool(long_context), tokens=int(usage.total),
                                    usd=float(piece), cache_savings_usd=float(saved),
-                                   usd_exact=piece, cache_savings_usd_exact=saved))
+                                   usd_exact=piece, cache_savings_usd_exact=saved,
+                                   unpriced_tokens=usage.total - covered.total))
             # 只有「这个模型真的有长上下文档」时，long_context=True 的片子才真吃到了放大价
             if long_context and _long_threshold(canonical, entry) is not None:
                 long_slices += 1
 
-        if session.slices:
+        if session.slices and not session.estimated:
             for item in session.slices:
-                charge(item.model or session.model, item.usage, bool(item.long_context),
+                charge(item.model or session.model, item.usage.measured(), bool(item.long_context),
                        item.service_tier or session.service_tier)
-        else:
-            charge(session.model, session.usage, bool(session.long_context), session.service_tier)
+        elif not session.estimated:
+            charge(session.model, session.measured_usage(), bool(session.long_context), session.service_tier)
         # 中间逐片 / 逐场都用未舍入的十进制定点成本累计，最终出口由 billing 一次 half-up。
         return SessionPrice(usd=float(total), long_context_slices=long_slices,
                             unknown_models=tuple(unknown), by_slice=tuple(rows),
@@ -821,12 +844,16 @@ def long_threshold(model: str) -> int | None:
     return threshold
 
 
+def _context_tokens(canonical: str, usage: Usage) -> int:
+    return usage.input + usage.cached_input + (usage.cache_write if canonical.startswith("claude-") else 0)
+
+
 def is_long_context(model: str, usage: Usage) -> bool:
-    """这一轮是否吃长上下文价：`input + cached_input > 该模型阈值`（口径与 price_for_usage 完全一致）。"""
+    """按与 price_for_usage 相同的口径判档。"""
     threshold = long_threshold(model)
     if not threshold:
         return False
-    return int(usage.input) + int(usage.cached_input) > threshold
+    return _context_tokens(normalize_model(model), usage) > threshold
 
 
 def clear_threshold_cache() -> None:
@@ -853,6 +880,7 @@ class SlicePrice:
     # 内部精确十进制值：下游汇总必须用它们，不能把已转成 float 的中间结果再加总 / 舍入。
     usd_exact: Decimal = Decimal(0)
     cache_savings_usd_exact: Decimal = Decimal(0)
+    unpriced_tokens: int = 0
 
 
 @dataclass(frozen=True)

@@ -18,7 +18,7 @@ from tests.annual_report.test_narrative_v33 import census_v33
 
 CJK = re.compile(r"[\u4e00-\u9fff]")
 PROJECT = "Familiar 开源发版与文档筹备"
-QUOTE = "改一下间距再睡"
+QUOTE = "我终于敢把这一版发出去了"
 
 
 def _has_cjk(text: object) -> bool:

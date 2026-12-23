@@ -120,6 +120,7 @@ def _session(source, path: Path, *, year: int, tz: tzinfo | None = None) -> Sess
     led = Ledger.of(source, path, session_id=path.parent.name or path.stem)
     depth = 0
     rounds: dict[str, _Round] = {}
+    timestamps = {}
     for idx, obj in enumerate(common.iter_jsonl(path), start=1):
         if not isinstance(obj, dict):
             continue
@@ -155,6 +156,7 @@ def _session(source, path: Path, *, year: int, tz: tzinfo | None = None) -> Sess
                 # 同一身份只留**最终 / 最大**那份 usage：total 更大就换掉，并列取最后出现的一行
                 # （流式中间态可能先写一份已完整的 usage、尾行反而只带增量字段；按 total 取大对两种写法都成立）
                 key = _round_key(msg, data, idx, ts)
+                timestamps.setdefault(key, ts)
                 prev = rounds.get(key)
                 if prev is None or usage.total >= prev.usage.total:
                     rounds[key] = _Round(model=model.strip(), usage=usage)
@@ -164,7 +166,8 @@ def _session(source, path: Path, *, year: int, tz: tzinfo | None = None) -> Sess
         if kind in {"turn/end", "step/end"}:
             led.touch(ts)  # 只有边界行也给会话首末时间一个证据
     # 去重后的每一轮交给账本，收尾时由 Ledger 一轮一个 UsageSlice（长上下文逐轮判，§1.3.2）
-    for rnd in rounds.values():
-        led.add_usage(rnd.usage, model=rnd.model)
+    for key, rnd in rounds.items():
+        led.add_usage(rnd.usage, model=rnd.model, key=key)
+        led.receipt_times[key] = timestamps[key]
     led.human = led.human and depth == 0  # delegationDepth>0 = 父会话派出来的分身会话
     return led.session()

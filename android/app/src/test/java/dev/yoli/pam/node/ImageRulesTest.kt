@@ -250,4 +250,13 @@ class ImageRulesTest {
         assertFalse(ImageRules.readOn(jsonOf("read_enabled" to false, "devices" to devs), "phone-b"))
         assertFalse(ImageRules.readOn(null, "phone-a"))
     }
+
+    /** 控制视图（control_only:true）的 devices 只列关着的那台，缺行 = 开，和完整行的读取判断一致 */
+    @Test fun controlViewDeviceRowsKeepOnWhenAbsent() {
+        val onlyOff = JsonArray(listOf(jsonOf("device_id" to "phone-a", "read_enabled" to false)))
+        assertFalse(ImageRules.readOn(jsonOf("read_enabled" to true, "devices" to onlyOff), "phone-a"))
+        assertTrue(ImageRules.readOn(jsonOf("read_enabled" to true, "devices" to onlyOff), "phone-b"))
+        assertTrue(ImageRules.readOn(jsonOf("read_enabled" to true, "cursor" to null, "devices" to JsonArray(emptyList())), "phone-a"))
+        assertFalse(ImageRules.readOn(jsonOf("read_enabled" to false, "cursor" to null, "devices" to JsonArray(emptyList())), "phone-b"))
+    }
 }

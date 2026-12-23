@@ -113,7 +113,7 @@ BASE="$(mktemp -d /tmp/pt-XXXXXXXX)" || {
 }
 case "$BASE" in
   /tmp/pt-????????) ;;
-  *) echo "✗ mktemp 返回了意外路径：$BASE（拒绝继续）" >&2; exit 2 ;;
+  *) echo "✗ mktemp 返回了意外路径：${BASE}（拒绝继续）" >&2; exit 2 ;;
 esac
 LOG_DIR="$REPO/build/verify"
 mkdir -p "$LOG_DIR"

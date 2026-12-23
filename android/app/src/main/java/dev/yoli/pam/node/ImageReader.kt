@@ -175,13 +175,13 @@ object ImageReader {
         val sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val seen = seen(ctx)
 
-        // 1. 登记（幂等）、读开关和水位
+        // 1. 登记（幂等）、读开关和水位：只取控制视图（开关 / 水位 / 关着的设备），旧 Core 忽略 control_only 仍回完整行
         val perm = if (granted) "granted" else "denied"
         if (registered != perm) {
-            for (s in ImageRules.SOURCES) rpc(g, "sources.register", jsonOf("source" to s, "platform" to "android", "origin_kind" to "image", "permission" to perm))
+            for (s in ImageRules.SOURCES) rpc(g, "sources.register", jsonOf("source" to s, "platform" to "android", "origin_kind" to "image", "permission" to perm, "control_only" to true))
             registered = perm
         }
-        val listed = rpc(g, "sources.list", JsonObject(emptyMap())).objs("sources").associateBy { it.str("source") }
+        val listed = rpc(g, "sources.list", jsonOf("control_only" to true)).objs("sources").associateBy { it.str("source") }
         for (s in ImageRules.SOURCES) {
             val src = listed[s] ?: continue
             // Core 侧水位是 null 而本机有已读记录：换了 Core，清掉重来（A.3 第 5 条）。用户在数据源页删除时 Core 不清水位，不走这里

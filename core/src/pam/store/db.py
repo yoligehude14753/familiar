@@ -37,11 +37,25 @@ NO_PARAMS: tuple = ()
 用常量而不是裸 `()`：这类升级 UPDATE 带不带 ? 是语句自己的事，调用点照抄常量就是「这条语句确实没有参数」，
 不是「忘了填参数就按空参数跑」——空参数跑一条带 ? 的语句 sqlite 会直接报错，那不该看起来像正常写法。"""
 log = logging.getLogger("pam.db")
+_write_worker = threading.local()
+
+
+class ControlReadBusy(sqlite3.OperationalError):
+    """The control operation could not read a committed value within its budget."""
 
 
 async def write_off_loop(write: Callable, /, *args, **kwargs):
-    """在工作线程执行完整的同步写调用，返回时其事务已经提交。"""
-    return await asyncio.to_thread(write, *args, **kwargs)
+    """在登记线程执行一次完整同步写。开工后的取消等到提交或回滚，票由写线程归还。"""
+    from ..jobs import bg  # jobs.registry 落盘也经过这里，线程只在 bg 的内存账登记
+
+    def run():
+        _write_worker.active = True
+        try:
+            return write(*args, **kwargs)
+        finally:
+            del _write_worker.active
+
+    return await bg.current().thread(run, kind="db_write", name="db.write", settle=True)
 
 
 class SchemaTooNew(RuntimeError):
@@ -461,6 +475,11 @@ CREATE TABLE IF NOT EXISTS observations (
   event_class TEXT, event TEXT);
 CREATE TABLE IF NOT EXISTS observation_bodies (obs_id TEXT PRIMARY KEY, text TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS ix_observations_source ON observations(source, observed_at);
+CREATE INDEX IF NOT EXISTS ix_observations_tally ON observations(source, device_id, summarized_at, observed_at);
+CREATE INDEX IF NOT EXISTS ix_observations_agent_kind ON observations(source, kind) WHERE source GLOB 'agent.*';
+CREATE INDEX IF NOT EXISTS ix_observations_session_ref ON observations(source, raw_ref COLLATE NOCASE) WHERE raw_ref IS NOT NULL;
+CREATE INDEX IF NOT EXISTS ix_observations_agent_sid ON observations(source, CASE WHEN json_valid(entities) THEN json_extract(entities,'$[0].sid') END)
+  WHERE kind GLOB 'agent.*' AND raw_ref IS NOT NULL;
 CREATE INDEX IF NOT EXISTS ix_observations_pending ON observations(summarized_at);
 CREATE INDEX IF NOT EXISTS ix_observations_ttl ON observations(ttl_until);
 CREATE INDEX IF NOT EXISTS ix_observations_created ON observations(created_at);
@@ -732,6 +751,8 @@ def _trigger_targets(sql: str | None) -> set[str]:
     return out
 
 
+RESERVE_QUERY_SECONDS = 0.1
+CONTROL_READ_SECONDS = 2.0
 READ_POOL = 4  # 只读连接数：先写死，有线上数据再调
 
 WAL_AUTOCHECKPOINT_PAGES = 1000  # SQLite 默认的自动检查点阈值；冷初始化期间临时关掉（见 ColdInit），裸库用完恢复它
@@ -811,7 +832,7 @@ class ColdInit:
 
 class DB:
     """1 个写连接（线程锁）+ READ_POOL 个只读连接：写走 write()，读走 all() / one()，读不等写事务提交（WAL 快照读）。
-    所有调用都很短，在事件循环线程里直接执行。"""
+    网关和调度器的控制读取经 control_read 在登记线程执行，排队与查询共用一个截止时间。"""
 
     _init_lock = threading.Lock()
 
@@ -839,6 +860,8 @@ class DB:
         self._checkpoint_delegated = False  # 服务启动检查点循环之后由它接管 WAL 检查点（delegate_checkpoints）
         self._tx_owner: int | None = None  # 正在最外层写事务里的线程；它自己的读要走写连接才读得到没提交的写
         self._readers: queue.Queue | None = None
+        self._loop_reader: queue.Queue | None = None
+        self.loop_reader_fallbacks = 0
         self._readers_n = 0
         self._tl = threading.local()  # snapshot() 里借走的读连接
         self.loop_warn_ms = LOOP_READ_WARN_MS  # 在事件循环线程里查库超过这么久报警（测试里可改）
@@ -914,12 +937,13 @@ class DB:
         if str(self.path) == ":memory:" or not self.path.exists():
             return
         pool: queue.Queue = queue.Queue()
-        for _ in range(READ_POOL):
-            c = sqlite3.connect(str(self.path), isolation_level=None, check_same_thread=False, timeout=30)
+        reserve: queue.Queue = queue.Queue(maxsize=1)
+        for target in [pool] * READ_POOL + [reserve]:
+            c = sqlite3.connect(str(self.path), isolation_level=None, check_same_thread=False, timeout=30 if target is pool else 0)
             c.row_factory = sqlite3.Row
-            c.execute("PRAGMA busy_timeout=30000")
             c.execute("PRAGMA query_only=1")
-            pool.put(c)
+            target.put(c)
+        self._loop_reader = reserve
         self._readers_n = READ_POOL
         self._readers = pool
 
@@ -927,6 +951,12 @@ class DB:
 
     def _close_readers(self) -> None:
         pool, self._readers = self._readers, None  # 新来的读先走写连接
+        reserve, self._loop_reader = self._loop_reader, None
+        if reserve is not None:
+            try:
+                reserve.get(timeout=self._reader_wait_s).close()
+            except queue.Empty:
+                log.warning("事件循环读连接未归还")
         if pool is None:
             return
         for _ in range(self._readers_n):  # 借出去的读完会还回来：等齐了再关；关停时不能无限等一条还在跑的长查询（进程退出时 SQLite 自己收尾）
@@ -1361,9 +1391,84 @@ class DB:
     def table_columns(self, table: str) -> list[str]:
         return [r["name"] for r in self.all(f'PRAGMA table_info("{table}")')]
 
+    async def control_read(self, read: Callable, /, *args, **kwargs):
+        """只运行无副作用的同步读取。等候者可以离开，槽位和线程票由执行者归还。"""
+        from ..jobs import bg
+
+        until = time.monotonic() + CONTROL_READ_SECONDS
+        stop = threading.Event()
+
+        def perform():
+            self._tl.control = (until, stop)
+            try:
+                self._check_control()
+                result = read(*args, **kwargs)
+                self._check_control()
+                return result
+            finally:
+                del self._tl.control
+
+        try:
+            async with asyncio.timeout(CONTROL_READ_SECONDS):
+                return await bg.current().thread(perform, kind="control_read", name="db.control_read")
+        except TimeoutError as exc:
+            raise ControlReadBusy("control read deadline exceeded") from exc
+        finally:
+            stop.set()
+
+    def _check_control(self) -> float:
+        until, stop = self._tl.control
+        remaining = until - time.monotonic()
+        if stop.is_set() or remaining <= 0:
+            raise ControlReadBusy("control read cancelled or expired")
+        return remaining
+
+    def _acquire_control_lock(self) -> None:
+        """控制读取回退到写连接时，拿库锁也受同一个截止时间 / 取消约束，不能无限期等写锁。"""
+        while True:
+            remaining = self._check_control()
+            if self._lock.acquire(timeout=min(remaining, 0.025)):
+                return
+
     def _borrow(self):
         """借一个读连接；池被收回（换库 / 关库）时返回 (None, None)，调用方走写连接。"""
         pool = self._readers
+        control = getattr(self._tl, "control", None)
+        if pool is not None and (control or getattr(_write_worker, "active", False)):
+            # 写线程在事务外借读槽也要有界，不能占着写名额等空池。写锁等待不扣下一次借读的预算。
+            until = time.monotonic() + CONTROL_READ_SECONDS
+            while self._readers is pool:
+                remaining = self._check_control() if control else until - time.monotonic()
+                if remaining <= 0:
+                    raise ControlReadBusy("writer waiting for a read slot timed out")
+                try:
+                    return pool, pool.get_nowait()
+                except queue.Empty:
+                    pass
+                reserve = self._loop_reader
+                if reserve is None:
+                    break
+                try:
+                    reader = reserve.get(timeout=min(remaining, 0.025))
+                except queue.Empty:
+                    continue
+                self.loop_reader_fallbacks += 1
+                return reserve, reader
+            raise ControlReadBusy("readers replaced")
+        if pool is not None and asyncio._get_running_loop() is not None:
+            try:
+                return pool, pool.get_nowait()
+            except queue.Empty:
+                reserve = self._loop_reader
+                if reserve is not None and self._readers is pool:
+                    try:
+                        reader = reserve.get_nowait()
+                    except queue.Empty:
+                        pass
+                    else:
+                        self.loop_reader_fallbacks += 1
+                        return reserve, reader
+                raise ControlReadBusy("event loop reader unavailable") from None
         borrow_started_at = time.perf_counter()
         while pool is not None:
             try:
@@ -1416,13 +1521,60 @@ class DB:
             pool, c = self._borrow()
             if c is not None:
                 try:
+                    if pool is self._loop_reader or getattr(self._tl, "control", None):
+                        return self._reserve_fetch(c, sql, args, one)
                     return self._fetch(c, sql, args, one)
                 finally:
                     pool.put(c)
         if c is not None:  # snapshot() 里：同一个连接、同一份快照
+            if self._tl.reserve_snapshot or getattr(self._tl, "control", None):
+                return self._reserve_fetch(c, sql, args, one)
             return self._fetch(c, sql, args, one)
+        if getattr(self._tl, "control", None):
+            self._acquire_control_lock()
+            try:
+                self._check_control()
+                return self._reserve_fetch(self.conn, sql, args, one)
+            finally:
+                self._lock.release()
         with self._lock:  # 在自己的写事务里读（要读到没提交的写）、:memory:、读池收回期间
             return self._fetch(self.conn, sql, args, one)
+
+    def _reserve_fetch(self, reader, sql, args, one):
+        control = getattr(self._tl, "control", None)
+        changed_busy = False
+        busy_before = None
+        if control:
+            self._check_control()
+            deadline, stop = control
+            busy_before = reader.execute("PRAGMA busy_timeout").fetchone()[0]
+            remaining_ms = max(1, int((deadline - time.monotonic()) * 1000))
+            if busy_before > remaining_ms:
+                reader.execute(f"PRAGMA busy_timeout={remaining_ms}")
+                changed_busy = True
+        else:
+            deadline, stop = time.monotonic() + RESERVE_QUERY_SECONDS, None
+        reader.set_progress_handler(lambda: time.monotonic() >= deadline or (stop is not None and stop.is_set()), 1000)
+        try:
+            try:
+                result = self._fetch(reader, sql, args, one)
+            except sqlite3.OperationalError as exc:
+                code = getattr(exc, "sqlite_errorcode", None)
+                msg = str(exc).lower()
+                if control and (code in (sqlite3.SQLITE_INTERRUPT, sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED)
+                                or "interrupted" in msg or "locked" in msg or "busy" in msg):
+                    raise ControlReadBusy("control read interrupted") from exc
+                raise
+            if control:
+                self._check_control()
+            return result
+        finally:
+            reader.set_progress_handler(None, 0)
+            if changed_busy:
+                try:
+                    reader.execute(f"PRAGMA busy_timeout={busy_before}")
+                except sqlite3.Error:
+                    pass
 
     @staticmethod
     def _fetch(c: sqlite3.Connection, sql: str, args, one: bool):
@@ -1440,12 +1592,23 @@ class DB:
             return
         pool, c = (None, None) if (self._readers is None or self._tx_owner == threading.get_ident()) else self._borrow()
         if c is None:
+            if getattr(self._tl, "control", None):
+                self._acquire_control_lock()
+                try:
+                    self._check_control()
+                    yield
+                finally:
+                    self._lock.release()
+                return
             with self._lock:
                 yield
             return
         try:
+            if getattr(self._tl, "control", None):
+                self._check_control()
             c.execute("BEGIN")
             self._tl.snap = c
+            self._tl.reserve_snapshot = pool is self._loop_reader
             try:
                 yield
             finally:

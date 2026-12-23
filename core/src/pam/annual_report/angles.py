@@ -1314,6 +1314,8 @@ def _insight(text: Any, language: str = "zh", *,
     """
     normalized = _space_units(str(text or ""))
     reason = _copy_reason(normalized)
+    if not reason and localization.is_raw_request(normalized):
+        reason = "提问或操作指令"
     if not reason and not localization.field_language_ok(
             normalized, language, allowed_terms=allowed_terms):
         reason = f"字段语言不符：{localization.normalize_language(language)}"
@@ -1328,7 +1330,7 @@ def _quote_ok(text: Any, language: str = "zh") -> bool:
     """
     value = str(text or "").strip()
     cap = QUOTE_MAX_EN if language == "en" else QUOTE_MAX
-    if not (QUOTE_MIN <= len(value) <= cap):
+    if not (QUOTE_MIN <= len(value) <= cap) or localization.is_raw_request(value):
         return False
     low = value.lower()
     if any(word.lower() in low for word in BANNED) or any(word.lower() in low for word in GUSHING):
@@ -1344,6 +1346,8 @@ def _badge_ok(text: Any, pool: tuple[set[str], list[float]], language: str = "zh
     """称号过闸：中文 6–12 字 / 英文 8–48 字符、不是皮肤名 / 通用词、无禁用词 / 键名，
     且里面每个数字都能回指 census。"""
     value = str(text or "").strip()
+    if localization.is_raw_request(value):
+        return False
     low = value.lower()
     if language == "en":
         if not (BADGE_MIN_EN <= len(value) <= BADGE_MAX_EN):
@@ -1488,6 +1492,8 @@ def _quote_pool(census: dict, ctx: dict[str, tuple[str, ...]] | None = None,  # 
     out: list[str] = []
     for item in raw:
         text = " ".join(str(item or "").split())
+        if not localization.is_personal_quote(text):
+            continue
         if not text or _KEY_NAME.search(text) or _SECRET_RE.search(text):
             continue
         # 护栏③：有 FamiliarContext 就先过 scrub（遗忘词命中整句清空 = 这句不能引）
@@ -1553,13 +1559,13 @@ def _fact_candidates(census: dict, language: str = "zh") -> list[tuple[str, str]
     days = _opt_num(census, "activity", "days_active")
     streak = _opt_num(census, "activity", "streak_days")
     if days and streak and days == streak:
-        out.append(((f"{int(days)} active days straight, not one gap." if language == "en"
+        out.append(((f"{_en_count(str(int(days)), 'active day')} straight, not one gap." if language == "en"
                      else f"全年 {int(days)} 天有记录，一天没断。"), "activity.days_active"))
     elif days:
-        out.append(((f"{int(days)} active days on record." if language == "en"
+        out.append(((f"{_en_count(str(int(days)), 'active day')} on record." if language == "en"
                      else f"全年 {int(days)} 天有记录。"), "activity.days_active"))
     if streak and not (days and days == streak):
-        out.append(((f"The longest streak ran {int(streak)} days." if language == "en"
+        out.append(((f"The longest streak ran {_en_count(str(int(streak)), 'day')}." if language == "en"
                      else f"最长连着 {int(streak)} 天有记录。"), "activity.streak_days"))
     bill = billing.present(census.get("tokens"), census.get("cost"), lang=census_language(census),
                            year=census.get("year"))
@@ -1610,7 +1616,7 @@ def _golden_quote(census: dict, facts: dict, ctx: dict[str, tuple[str, ...]] | N
     best, best_score = "", -1
     for entry in _quote_pool(census, ctx, context):
         quote = _trim_quote(entry, QUOTE_MAX_EN if language == "en" else QUOTE_MAX)
-        if not _quote_ok(quote, language):
+        if not localization.is_personal_quote(quote) or not _quote_ok(quote, language):
             continue
         score = _quote_score(quote, facts, language)
         if score > best_score:
@@ -1727,8 +1733,14 @@ def _offline(census: dict, skin: str, semantic: dict, ctx: dict[str, tuple[str, 
                 or not _text_ok(text, pool, cap, language, census=census,
                                 allowed_terms=language_terms) or text in seen):
             log.debug("皮肤 %s 的 %s 段没有能上屏的数据，换备用句", skin, axis)
-            text, evidence = _spare_sentence(skin, axis, facts, pool, language,
-                                             census=census, allowed_terms=language_terms), []
+            day_line = (f"{_en_count(facts['days'], 'active day')} on record." if language == 'en'
+                        else f"全年 {facts['days']} 天有记录。")
+            if (axis == 'rhythm' and facts['days'] and day_line not in seen
+                    and _text_ok(day_line, pool, cap, language, census=census)):
+                text, evidence = day_line, ['activity.days_active']
+            else:
+                text, evidence = _spare_sentence(skin, axis, facts, pool, language,
+                                                 census=census, allowed_terms=language_terms), []
         if text in seen:  # 三句不许雷同：备用句也撞了就换无数字那一档
             text = _space_units(plain_spare[skin][axis])
         seen.add(text)
@@ -1868,6 +1880,7 @@ def _repair_prompt(census: dict, skin: str, semantic: dict, context: Any,
             '"golden_quote":"..."}\n'
             "Give exactly three insights, each with a real number copied from the facts and at least one allowed "
             "evidence key; golden_quote must be copied verbatim from the quote list or be an empty string. "
+            "Choose reflections, not questions or task instructions, for the quote, title and insights. "
             "Never use ellipsis, punctuation-only text, or redaction placeholders."
         )
     return (
@@ -1887,6 +1900,7 @@ def _repair_prompt(census: dict, skin: str, semantic: dict, context: Any,
         '"golden_quote":"..."}\n'
         "insights 必须正好三条，每条含一个从事实中原样照抄的真实数字，并至少给一个白名单内的 evidence 键；"
         "golden_quote 只能逐字取自原话清单，没有合适原话时输出空字符串；"
+        "金句选有个人感受的原话，称号与洞察回顾全年，都不要用提问或操作指令；"
         "不得用省略号、纯标点或脱敏占位代替。"
     )
 
@@ -1972,7 +1986,8 @@ def _model_evidence(raw: Any, allowed_keys: set[str]) -> list[str]:
 def _pool_quote(text: str, pool: list[str], language: str = "zh") -> bool:
     """模型写的金句必须是他原话里的子串（逐字引用，不许润色、不许编）。"""
     value = str(text or "").strip()
-    return bool(value) and _quote_ok(value, language) and any(value in entry for entry in pool)
+    return (localization.is_personal_quote(value) and _quote_ok(value, language)
+            and any(value in entry for entry in pool))
 
 
 def _project_claim_reason(text: str, language: str = "zh", *, count: int | None = None) -> str:

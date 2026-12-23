@@ -25,7 +25,7 @@ from ..phone import phone_tasks
 from ..identity import trust
 from ..store import admission
 from ..store.workspace import DEFAULT_NAME
-from ..store.db import write_off_loop  # 一整段同步写放工作线程（不自己起 to_thread）
+from ..jobs import bg  # 长非 DB 任务走登记线程（各自执行资源，不占 db_write 名额）
 from ..store import tables as _tb
 from ..identity.auth import NATIVE_VERIFY
 from ..compute_share.link import HOST_KEY, host_id_of, host_key_file
@@ -1540,14 +1540,6 @@ def _incoming_package(app: "App", row: dict, ignore: frozenset[str]) -> bool:
         return False  # 读不出来 / 不是 zip：按普通上传算（宁可判非空，也不悄悄当成空白机）
 
 
-def _uploads_probe(app: "App", ignore: frozenset[str]) -> bool:
-    """上传的文件里有没有用户的东西：挂了会话的附件一定有；没挂会话的只有「待导入的 Familiar 导出包」不算（见 _incoming_package）。
-    先走一条只会命中附件的快查，没命中才去开那几行没挂会话的文件：core.status 每次轮询都问这一句，不常做文件 IO。"""
-    if app.db.one("SELECT 1 AS x FROM uploads WHERE session_id IS NOT NULL LIMIT 1"):
-        return True
-    return any(not _incoming_package(app, row, ignore) for row in app.db.all("SELECT file_id, session_id, path FROM uploads"))
-
-
 def _ws_memory(app: "App") -> bool:
     """工作区里的记忆有没有写过东西：MEMORY.md 只剩标题和空行 = 还是模板（新装就是模板），memory/ 下有 .md = 记过事。"""
     try:
@@ -1562,30 +1554,46 @@ def _ws_memory(app: "App") -> bool:
         return False
 
 
-def has_user_data(app: "App", *, ignore_uploads: tuple[str, ...] = ()) -> str | None:
-    """这台机器上有没有用户能感知到的数据：有就返回那一类的中文名（「作品」「定时任务和提醒」…），空白新库返回 None。
-    契约 3 的唯一判据——is_empty 是它的取反，data.import 的「空白库免验证」和「非空库要说清会覆盖什么」用的是同一句。
-    只读、存在性探测；模块没开过 / 老库还没建那张表 = 没有这类数据（不算异常）。
-    ignore_uploads：这次导入自己的包不算「这台机器上已有的数据」（见 _uploads_probe）。"""
-    ignore = frozenset(ignore_uploads)
+def user_data_probe(app: "App", *, ignore_uploads: tuple[str, ...] = ()) -> Callable[[], str | None]:
+    """先读库，返回只查文件的收尾函数。core.status 归还快照和读线程名额后才检查 ZIP 和工作区。"""
+    uploads, upload_label = [], ""
+    found = None
     for table, where, label in USER_DATA_PROBES:
         try:
-            # uploads 要按 ignore 拼条件，单独走一支；名字、类目仍在上面那张清单里
-            hit = _uploads_probe(app, ignore) if table == "uploads" else \
-                bool(app.db.one(f'SELECT 1 AS x FROM "{table}" {where} LIMIT 1'))
+            if table == "uploads":
+                # 会话附件必算，只有未挂会话的上传才可能是待导入的包。
+                if not app.db.one("SELECT 1 AS x FROM uploads WHERE session_id IS NOT NULL LIMIT 1"):
+                    uploads = app.db.all("SELECT file_id, session_id, path FROM uploads")
+                    upload_label = label
+                    continue
+            elif not app.db.one(f'SELECT 1 AS x FROM "{table}" {where} LIMIT 1'):
+                continue
         except sqlite3.OperationalError as e:
             if not missing_table(e):  # 没开过这个模块 / 老库还没建这张表：等于没有这类数据
                 raise
             continue
-        if hit:
-            return label
-    return "记忆文件" if _ws_memory(app) else None
+        found = label
+        break
+
+    def finish() -> str | None:
+        # 保持清单优先级：上传件排在 media_refs 前，导入被拦时仍提示第一类已有数据。
+        ignore = frozenset(ignore_uploads)
+        if any(not _incoming_package(app, row, ignore) for row in uploads):
+            return upload_label
+        return found or ("记忆文件" if _ws_memory(app) else None)
+
+    return finish
 
 
-def is_empty(app: "App") -> bool:
+def has_user_data(app: "App", *, ignore_uploads: tuple[str, ...] = ()) -> str | None:
+    """返回首个用户数据类目，空白新库返回 None。导入时重查，并忽略这次导入自己的包。"""
+    return user_data_probe(app, ignore_uploads=ignore_uploads)()
+
+
+def is_empty(app: "App", *, probe: Callable[[], str | None] | None = None) -> bool:
     """空白新库（契约 3）：has_user_data 一样都没命中——没聊过、没记下事，也没有作品、目标、定时任务、待办、上传的文件、
     用户看得见的会话（含归档）、记忆文件。只读、存在性探测：core.status 每次轮询都调它。"""
-    return has_user_data(app) is None
+    return (probe() if probe is not None else has_user_data(app)) is None
 
 
 # ---------- RPC ----------
@@ -1982,13 +1990,13 @@ def routes(app) -> "list[Route]":
         return {"name": agent_name(app), "sources": count(), "verify": "confirm"}
 
     async def report(p, conn):
-        return await write_off_loop(create_report, app, p)
+        return await bg.current().thread(create_report, app, p, kind="data_controls", name="reports.create", settle=True)
 
     async def report_upload(p, conn):
         """失败一键重试：按留档重打脱敏包再传（上传不通不阻塞本地留档，所以重试这条路必须在）。
         回包在这里写死字面量：契约表要静态看出回包键（S0-01 的口径）。"""
         try:
-            r = await write_off_loop(upload_report, app, str(p.get("report_id") or ""))
+            r = await bg.current().thread(upload_report, app, str(p.get("report_id") or ""), kind="data_controls", name="reports.upload", settle=True)
         except KeyError:
             raise RpcError("not_found", "报告不存在") from None
         return {"report_id": r.get("report_id"), "upload_configured": r.get("upload_configured"),
@@ -2056,7 +2064,7 @@ def routes(app) -> "list[Route]":
         _idle()
         async with _lock:  # ChatGPT / Claude / Gemini 导出自动识别，不截会话数
             try:
-                r = await write_off_loop(ing_imp.import_file, app, app.ws.path(f["path"]), None, f["name"], True)
+                r = await bg.current().thread(ing_imp.import_file, app, app.ws.path(f["path"]), None, f["name"], True, kind="data_controls", name="data.imports.chatgpt", settle=True)
             except ing_imp.BadExport as e:
                 raise RpcError("unsupported_archive", str(e)) from e
             app.uploads.drop([fid])

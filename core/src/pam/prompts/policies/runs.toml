@@ -188,6 +188,8 @@ agent_ingest = 2
 runtime_lease = 1
 db_checkpoint = 1
 db_maint = 1
+db_write = 2
+core_status = 2
 ingest_group = 1
 ingest_view = 4
 agent_ingest_view = 2
@@ -296,6 +298,20 @@ where = "thread"
 resource = "ingest_group"
 timeout_s = 600
 replay = "never"
+[work.kinds.db_write]              # 写任务由执行线程持票，提交或回滚后归还
+where = "thread"
+resource = "db_write"
+replay = "never"
+drain = "wait"
+[work.kinds.core_status]           # 状态查询的文件检查，不占数据库控制读取名额
+where = "thread"
+resource = "core_status"
+replay = "never"
+[work.kinds.control_read]
+where = "thread"
+resource = "thread"
+replay = "never"
+
 [work.kinds.ingest_view]           # 数据源页（sources.list / set / register）一次拼整页：整源计数、整表聚合、逐行解析 state（ingest/rpc.py），线上库上几百毫秒到几秒；多个客户端会同时轮询
 where = "thread"
 resource = "ingest_view"

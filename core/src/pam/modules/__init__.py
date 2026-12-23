@@ -212,14 +212,16 @@ class Modules:
         return self._derived_memo
 
     def choice_epochs(self) -> dict[str, int]:
+        writing = self.db.in_write()
         at, val = self._choice_epoch_cache
-        if time.monotonic() - at < CACHE_S:
+        if not writing and time.monotonic() - at < CACHE_S:
             return val
         try:
             val = {k: int(v) for k, v in json.loads(self.db.kv_get(EPOCHS_KEY) or "{}").items()}
         except (ValueError, TypeError, AttributeError):
             val = {}
-        self._choice_epoch_cache = (time.monotonic(), val)
+        if not writing:
+            self._choice_epoch_cache = (time.monotonic(), val)
         return val
 
     def layered_value(self, mid: str, edition_state: tuple[bool, int]) -> bool:
@@ -307,14 +309,16 @@ class Modules:
         return self._sync_edition(current_unrestricted)
 
     def overrides(self) -> dict[str, bool]:
+        writing = self.db.in_write()
         at, val = self._cache
-        if time.monotonic() - at < CACHE_S:
+        if not writing and time.monotonic() - at < CACHE_S:
             return val
         try:
             val = {k: bool(v) for k, v in json.loads(self.db.kv_get(KV_KEY) or "{}").items() if k in self.specs}
         except (ValueError, AttributeError):
             val = {}
-        self._cache = (time.monotonic(), val)
+        if not writing:
+            self._cache = (time.monotonic(), val)
         return val
 
     def _forget_retired(self) -> None:
@@ -387,17 +391,18 @@ class Modules:
             raise ValueError(f"{mid} 是基础功能，不能关")
         if user and on and self.locked(mid):  # 界面 / RPC 来的：没做完的功能打不开
             raise ValueError("这个功能还没做好，现在不能打开")
-        before = self.flags()
-        current_epoch = self.edition_state()[1]
-        user_choices = dict(self.overrides())
-        epochs = dict(self.choice_epochs())
-        targets = [mid] + (self.requirements(mid) if on else [])
-        for m in targets:
-            if not self.specs[m].core:
-                self._choose(user_choices, epochs, m, on, current_epoch)
-        self.db.kv_set(KV_KEY, json.dumps(user_choices, sort_keys=True))
-        self.db.kv_set(EPOCHS_KEY, json.dumps(epochs, sort_keys=True) if epochs else None)
-        after, changed = self._settle(before)
+        with self.db.write():
+            before = self.flags()
+            current_epoch = self.edition_state()[1]
+            user_choices = dict(self.overrides())
+            epochs = dict(self.choice_epochs())
+            targets = [mid] + (self.requirements(mid) if on else [])
+            for m in targets:
+                if not self.specs[m].core:
+                    self._choose(user_choices, epochs, m, on, current_epoch)
+            self.db.kv_set(KV_KEY, json.dumps(user_choices, sort_keys=True))
+            self.db.kv_set(EPOCHS_KEY, json.dumps(epochs, sort_keys=True) if epochs else None)
+            after, changed = self._settle(before)
         return {"id": mid, "enabled": after[mid], "changed": changed,
                 "dependents_disabled": [m for m in changed if m != mid and not after[m]],
                 "requirements_enabled": [m for m in changed if m != mid and after[m]]}
@@ -413,16 +418,30 @@ class Modules:
             epochs[mid] = current_epoch
 
     def _settle(self, before: dict[str, bool]) -> tuple[dict[str, bool], list[str]]:
-        """开关写完之后（before = 写之前的 flags()）：算出实际变了的模块，同步作业、停掉变成关着的模块在做的事、发 modules.updated。"""
-        self._cache = (0.0, {})
-        self._choice_epoch_cache = (0.0, {})
+        """开关写完之后（before = 写之前的 flags()）：算出实际变了的模块，缓存作废、同步作业、停掉变成关着的模块在做的事、发 modules.updated。
+        这些副作用只在最外层写事务提交后执行；回滚不留下缓存或外部动作，未提交的开关也不进共享缓存。"""
+        if not self.db.in_write():
+            self._cache = (0.0, {})
+            self._choice_epoch_cache = (0.0, {})
         after = self.flags()
         changed = [m for m in self.specs if before[m] != after[m]]
+        off = [m for m in changed if not after[m]]
+
+        def committed() -> None:
+            self._cache = (0.0, {})
+            self._choice_epoch_cache = (0.0, {})
+            if changed:
+                try:
+                    self.app.tasks.sync_modules(changed)
+                except Exception:  # 已提交：同步失败不能拖累事件派发，也不能把事务说成失败
+                    log.exception("同步模块作业失败：%s", changed)
+                self._halt(off)
+
+        self.db.after_commit(committed)
         if changed:
-            self.app.tasks.sync_modules(changed)
-            self._halt([m for m in changed if not after[m]])
-            self.bus.emit(EVENT, {"changed": changed, "modules": self.public()})
-            self._notify_children(changed)
+            payload = {"changed": changed, "modules": self.public()}
+            self.bus.emit(EVENT, payload)
+            self.db.after_commit(lambda: self._notify_children(changed))
         return after, changed
 
     def sensitive_ids(self) -> list[str]:
@@ -430,22 +449,32 @@ class Modules:
 
     def reset(self) -> dict:
         """恢复默认（管理页「恢复默认」）：清掉 modules.set 写的模块与工具运行时覆盖，回到 config.toml / 注册表的值（无限制模式开着时派生层照旧）；返回实际变了的模块。"""
-        before = self.flags()
-        tools_had = bool(self.tool_overrides())
-        self.db.kv_set(KV_KEY, None)
-        self.db.kv_set(EPOCHS_KEY, None)
-        self.db.kv_set(TOOL_KV_KEY, None)
-        self._cache = (0.0, {})
-        self._choice_epoch_cache = (0.0, {})
-        self._tool_cache = (0.0, {})
-        after = self.flags()
-        changed = [m for m in self.specs if before[m] != after[m]]
-        if changed:
-            self.app.tasks.sync_modules(changed)
-            self._halt([m for m in changed if not after[m]])
-        if changed or tools_had:
-            self.bus.emit(EVENT, {"changed": changed, "modules": self.public()})
-        self._notify_children(changed)
+        with self.db.write():
+            before = self.flags()
+            tools_had = bool(self.tool_overrides())
+            self.db.kv_set(KV_KEY, None)
+            self.db.kv_set(EPOCHS_KEY, None)
+            self.db.kv_set(TOOL_KV_KEY, None)
+            after = self.flags()
+            changed = [m for m in self.specs if before[m] != after[m]]
+            off = [m for m in changed if not after[m]]
+
+            def committed() -> None:
+                self._cache = (0.0, {})
+                self._choice_epoch_cache = (0.0, {})
+                self._tool_cache = (0.0, {})
+                if changed:
+                    try:
+                        self.app.tasks.sync_modules(changed)
+                    except Exception:  # 已提交：同步失败不能拖累事件派发，也不能把事务说成失败
+                        log.exception("同步模块作业失败：%s", changed)
+                    self._halt(off)
+
+            self.db.after_commit(committed)
+            if changed or tools_had:
+                self.bus.emit(EVENT, {"changed": changed, "modules": self.public()})
+            if changed:
+                self.db.after_commit(lambda: self._notify_children(changed))
         return {"changed": changed, "tools_reset": tools_had}
 
     def _notify_children(self, changed: list[str]) -> None:
@@ -622,14 +651,16 @@ class Modules:
 
     # ---------- 工具级开关（D4） ----------
     def tool_overrides(self) -> dict[str, bool]:
+        writing = self.db.in_write()
         at, val = self._tool_cache
-        if time.monotonic() - at < CACHE_S:
+        if not writing and time.monotonic() - at < CACHE_S:
             return val
         try:
             val = {str(k): bool(v) for k, v in json.loads(self.db.kv_get(TOOL_KV_KEY) or "{}").items()}
         except (ValueError, AttributeError):
             val = {}
-        self._tool_cache = (time.monotonic(), val)
+        if not writing:
+            self._tool_cache = (time.monotonic(), val)
         return val
 
     def tool_switches(self) -> dict[str, bool]:
@@ -650,17 +681,18 @@ class Modules:
         name = canonical(name)
         if not self._known_tool(name):
             raise KeyError(f"没有工具 {name}")
-        before = self.tool_ok(name)
-        ov = dict(self.tool_overrides())
-        if (getattr(self.cfg, "tool_switches", {}) or {}).get(name, True) == on:
-            ov.pop(name, None)
-        else:
-            ov[name] = on
-        self.db.kv_set(TOOL_KV_KEY, json.dumps(ov, sort_keys=True))
-        self._tool_cache = (0.0, {})
-        after = self.tool_ok(name)
-        if before != after:
-            self.bus.emit(EVENT, {"changed": [], "tools_changed": [name], "modules": self.public()})
+        with self.db.write():
+            before = self.tool_ok(name)
+            ov = dict(self.tool_overrides())
+            if (getattr(self.cfg, "tool_switches", {}) or {}).get(name, True) == on:
+                ov.pop(name, None)
+            else:
+                ov[name] = on
+            self.db.kv_set(TOOL_KV_KEY, json.dumps(ov, sort_keys=True))
+            self.db.after_commit(lambda: setattr(self, "_tool_cache", (0.0, {})))
+            after = self.tool_ok(name)
+            if before != after:
+                self.bus.emit(EVENT, {"changed": [], "tools_changed": [name], "modules": self.public()})
         return {"tool": name, "enabled": after, "changed": before != after}
 
     def tools_public(self) -> list[dict]:

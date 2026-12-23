@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import json
 import sqlite3
+import threading
 import time
 
 import pytest
@@ -113,6 +114,50 @@ def est(text: str) -> int:
 
 
 # ---------- 成功 ----------
+@pytest.mark.parametrize("cancel", [False, True])
+async def test_paid_account_waits_for_writer_without_blocking_loop(app, up, monkeypatch, cancel):
+    llm = wire(app, up, monkeypatch, order=("b",), paid=("b",))
+    app.bg_paid.set(on=True, cap=500)
+    loop = asyncio.get_running_loop()
+    locked, recording = asyncio.Event(), asyncio.Event()
+    release = threading.Event()
+    record = app.bg_paid.record
+
+    def hold():
+        with app.db.write():
+            loop.call_soon_threadsafe(locked.set)
+            return release.wait(3)
+
+    def observe(*args, **kwargs):
+        loop.call_soon_threadsafe(recording.set)
+        return record(*args, **kwargs)
+
+    monkeypatch.setattr(app.bg_paid, "record", observe)
+    holder = asyncio.create_task(asyncio.to_thread(hold))
+    try:
+        await asyncio.wait_for(locked.wait(), 1)
+        with ledger.scope(origin="task", session_id="paid-job"):
+            call = asyncio.create_task(llm.chat(MSGS, role="memory_writer"))
+        await asyncio.wait_for(recording.wait(), 2)
+        if cancel:
+            call.cancel()
+        start = loop.time()
+        await asyncio.sleep(0.03)
+        assert loop.time() - start < 0.25 and not call.done()
+    finally:
+        release.set()
+        assert await holder
+    if cancel:
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(call, 2)
+    else:
+        await asyncio.wait_for(call, 2)
+    [row] = rows(app)
+    assert (row["source"], row["bg"], row["session_id"], row["status"]) == ("paid", 1, "paid-job", "ok")
+    assert app.bg_paid.bg_tokens() == 37
+    await llm.aclose()
+
+
 async def test_success_records_upstream_usage_with_source_origin_and_tier(app, up, monkeypatch):
     llm = wire(app, up, monkeypatch)
     with ledger.scope(origin="chat", session_id="main"):

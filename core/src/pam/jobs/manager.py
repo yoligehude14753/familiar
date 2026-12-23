@@ -9,7 +9,7 @@ import time
 from typing import TYPE_CHECKING, Any, Callable
 
 from . import policy
-from .registry import Registry
+from .registry import Registry, defer_saves, offload_saves
 
 if TYPE_CHECKING:
     from ..app import App
@@ -130,8 +130,11 @@ class Jobs:
         return self.bg.thread_sync(fn, *args, kind=kind, **kw)
 
     async def stop_all(self, deadline_s: float = 5.0) -> list[str]:
-        """关停所有登记的后台循环 / 散任务，返回到点没停下来的名字。"""
-        return await self.bg.stop_all(deadline_s)
+        """关停所有登记的后台循环 / 散任务，返回到点没停下来的名字；顺手把已接收的登记表快照落完盘。"""
+        left = await self.bg.stop_all(deadline_s)
+        if self._registry is not None:
+            await self._registry.flush()
+        return left
 
     # ---------- 启动恢复表、重启前排空、对账报告（M47） ----------
     @property
@@ -169,21 +172,31 @@ class Jobs:
         return self._report
 
     # ---------- 调度器每一拍 ----------
+    def _tick_body(self) -> None:
+        from . import card, delegation
+
+        delegation.reap_stale(self.app)  # 上一次启动留下的交办根：那一轮随进程没了，记被重启打断
+        card.rebook_all(self.app)
+        from . import expiry
+
+        expiry.sweep(self.app, self)  # 停在等人的任务过了截止：统一收成过期（jobs/expiry.py）
+
     def tick(self) -> None:
-        """调度器每拍叫一下：限频，把排着的触发整体对一遍（总开关关 / 静音中会让一批触发同时变成已暂停；每小时对账是 boot 表里登记的循环）。"""
+        """调度器每拍叫一下（同步入口）：限频，把排着的触发整体对一遍（总开关关 / 静音中会让一批触发同时变成已暂停；每小时对账是 boot 表里登记的循环）。
+        在事件循环线程里调用时，登记表快照走同一套延迟落盘，不在循环上同步等写锁。"""
         now = self.clock()
         try:
             if now - self._last_tick >= TICK_GAP_S:
                 self._last_tick = now
-                from . import card, delegation
-
-                delegation.reap_stale(self.app)  # 上一次启动留下的交办根：那一轮随进程没了，记被重启打断
-                card.rebook_all(self.app)
-                from . import expiry
-
-                expiry.sweep(self.app, self)  # 停在等人的任务过了截止：统一收成过期（jobs/expiry.py）
+                with defer_saves():
+                    self._tick_body()
         except Exception:
             log.warning("登记表：tick 出错（不挡调度器）", exc_info=True)
+
+    async def tick_async(self) -> None:
+        """调度器每拍用：tick 外面套 offload_saves，退出前等登记表快照落盘（活账仍在事件循环线程维护）。"""
+        async with offload_saves():
+            self.tick()
 
     def reconcile(self, why: str = "boot") -> dict | None:
         from .reconcile import Reconciler

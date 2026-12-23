@@ -77,7 +77,6 @@ ROW_SAMPLE_CAP = 3             # 每行项目自己留的原话条数（兜底 s
 CORPUS_MIN = 2                 # 「有正文语料」的门槛：少于 2 条真人原话，2–3 条主题就只能靠编
 CONTROL_CMD_MAX = 12           # 控制命令判定：整条不超过 12 字（「撤回刚才的停止指令」那种）
 MASK_TOKEN = "已隐去"
-QUOTES_PER_ACT = 2             # 没有具名项目时，一个动作词最多支撑 2 条主题（同一个动作的不同原话）
 # 没有具名项目时的句式：标题只由「他的原话里认出来的动作词」拼出来，绝不出现项目名
 _QUOTE_FRAMES: tuple[str, ...] = ("{act}上的来回", "反复{act}的一段")
 _QUOTE_SUMMARY: tuple[str, ...] = ("这一年常挂在嘴边的是「{q}」", "一遍遍说的是「{q}」")
@@ -410,24 +409,6 @@ def _shares_name(row: dict, item: dict) -> bool:
         if any(base in other.lower() for other in theirs if other):
             return True
     return False
-
-
-def _load_json(text: Any) -> dict | None:
-    """模型输出 → dict：容忍 ```json 围栏与前后解释，解析失败返回 None（调用方退回确定性兜底）。"""
-    if not isinstance(text, str) or not text.strip():
-        return None
-    from . import llm  # 延迟 import：llm 会读端点配置，不该在 import 时拉起
-
-    staged = getattr(llm, "parse_stage_json", None)
-    if callable(staged):
-        got = staged(text, "themes")
-        if isinstance(got, tuple) and got:
-            got = got[0]
-        if isinstance(got, dict) and isinstance(got.get("payload"), dict):
-            got = got["payload"]
-        if isinstance(got, dict) or got is None:
-            return got
-    return llm.parse_json(text)
 
 
 # ---------------------------------------------------------------- 清洗
@@ -1009,6 +990,7 @@ def _summary(row: dict, index: int = 0, language: str = "zh") -> str:
     n = _as_int(row.get("sessions"))
     texts = [str(text) for text in (row.get("texts") or []) if str(text or "").strip()]
     acts = _row_actions(texts, language)
+    texts = [text for text in texts if not localization.is_raw_request(text)]
     if language == "en":
         unit = _session_unit(n)
         if acts:
@@ -1228,10 +1210,10 @@ def _quote_themes(census: dict, language: str = "zh", *, allow_generic: bool = F
     按目录拼标题那条路一条都长不出来，卡片上就一句「今年在忙什么」都没有。
     这一档只吃 `_corpus`（真人原话，已过硬过滤）里的动作词：
       - 标题 = 动作词 + 固定句式（`发版上的来回`），绝不出现项目名 / 目录名 / 数字；
-      - summary = 照抄那一句原话（`这一年常挂在嘴边的是「…」`），不改写；
+      - summary = 优先逐字引用，只有指令时只说明动作；
       - share = 该动作词命中的原话条数 / 原话总条数 —— 没有具名项目就没有 Session 分母，
         这里**不编 Session 数**，只用「他在这个话题上说过几次」这个真实计数。
-    凑不出 2 条（原话太少 / 一句都认不出动作）就返回空，调用方继续 offline。
+    同一动作只占一行，不用另一句原话重复展示同一份占比。
     英文分支用同一份分组与计数，只换标题 / 外框的措辞，原话逐字保留。
     """
     corpus = _corpus(census) if corpus_override is None else list(corpus_override)
@@ -1254,30 +1236,36 @@ def _quote_themes(census: dict, language: str = "zh", *, allow_generic: bool = F
     summaries = _QUOTE_SUMMARY_EN if language == "en" else _QUOTE_SUMMARY
     soft = SUMMARY_SOFT_MAX_EN if language == "en" else SUMMARY_SOFT_MAX
     for act, texts in groups.items():
-        for text in texts[:QUOTES_PER_ACT]:
-            if len(out) >= THEME_MIN:
-                break
-            title = _fit_title(frames[len(out) % len(frames)].format(act=act), language)
-            if not _title_ok(title, language) or title in seen:
+        if len(out) >= THEME_MIN:
+            break
+        title = _fit_title(frames[len(out) % len(frames)].format(act=act), language)
+        if not _title_ok(title, language) or title in seen:
+            continue
+        summary = ""
+        for text in texts:
+            if localization.is_raw_request(text):
                 continue
-            summary = ""
             for frame in summaries:
                 cand = frame.format(q=_short(text, soft - 20))
                 if _summary_ok(cand, language):
                     summary = cand[:soft]
                     break
-            if not summary:
-                continue
-            seen.add(title)
-            out.append({"title": title, "summary": summary, "share": round(len(texts) / total * share_scale, 4)})
-    if len(out) < THEME_MIN:
+            if summary:
+                break
+        if not summary:
+            summary = f"You asked about {act}." if language == "en" else f"你也聊到了{act}。"
+        seen.add(title)
+        out.append({"title": title, "summary": summary, "share": round(len(texts) / total * share_scale, 4)})
+    if not out:
         if allow_generic:
             # 当前身份口径且没有具名项目：零散记录的真实原话仍然要能形成（不具名、不造项目 / 数字的）活动主题。
             # 标题用确定的宽说法，summary 只逐字引用真实原话，share 只按真实原话条数算。
             generic: list[dict] = []
             generic_titles = _GENERIC_QUOTE_FRAMES_EN if language == "en" else _GENERIC_QUOTE_FRAMES
             generic_seen: set[str] = set()
-            for pos, text in enumerate(corpus):
+            for text in corpus:
+                if localization.is_raw_request(text):
+                    continue
                 if len(generic) >= THEME_MIN:
                     break
                 title = _fit_title(generic_titles[len(generic) % len(generic_titles)], language)
@@ -1296,7 +1284,7 @@ def _quote_themes(census: dict, language: str = "zh", *, allow_generic: bool = F
                                 "share": round(1 / len(corpus) * share_scale, 4)})
             if len(generic) >= THEME_MIN:
                 return _normalize_shares(generic)
-        return []                        # 撑不满 2 条就不写：一条同样撑不起「今年在忙什么」
+        return []
     return _normalize_shares(out)
 
 
@@ -1447,6 +1435,8 @@ def _stitch(payload: dict, census: dict, semantic: dict, language: str = "zh") -
             continue
         title = _tidy(item.get("title"))
         summary = _tidy(item.get("summary"))
+        if localization.is_raw_request(title) or localization.is_raw_request(summary):
+            continue
         if not _title_ok(title, language) or not _summary_ok(summary, language):
             continue
         if language == "en" and _CJK.search(title) and not _names_a_project(title, rows):
@@ -1487,113 +1477,30 @@ def build(census: dict, call: Callable[[str], str] | None = None, semantic: dict
     semantic = semantic if isinstance(semantic, dict) else {}
     language = census_language(census)
     prompts = extract_prompts(census)
-    def _attach(doc: dict, diagnostic: dict | None) -> dict:
-        attach = getattr(llm, "attach_stage_diagnostic", None)
-        return attach(doc, diagnostic) if callable(attach) and diagnostic is not None else doc
 
     if len(_corpus(census)) < CORPUS_MIN:
         log.debug("没有正文语料（只有计数没有原话），主题块输出空，不编")
-        skip = getattr(llm, "skipped_stage_diagnostic", None)
-        return _attach({"themes": [], "prompts": prompts, "engine": "offline"},
-                       skip("themes", "no_material") if callable(skip) else None)
+        return llm.attach_stage_diagnostic(
+            {"themes": [], "prompts": prompts, "engine": "offline"},
+            llm.skipped_stage_diagnostic("themes", "no_material"))
     rows = _project_rows(census, semantic, language)
     # 当前身份口径下 `_stitch` 只接受真实具名项目行；无行或全无样本时模型结果必被丢弃。
     # 有可用原话仍由确定性兜底生成不造项目的主题，没原话保持空主题，不发无效请求。
     if _strict_identity(census, semantic) and (not rows or not any(row.get("texts") for row in rows)):
         themes, engine = _fallback(census, semantic, language)
-        skip = getattr(llm, "skipped_stage_diagnostic", None)
-        return _attach({"themes": themes, "prompts": prompts, "engine": engine},
-                       skip("themes", "no_named_project_samples") if callable(skip) else None)
+        return llm.attach_stage_diagnostic(
+            {"themes": themes, "prompts": prompts, "engine": engine},
+            llm.skipped_stage_diagnostic("themes", "no_named_project_samples"))
     diagnostic: dict[str, Any] = {}
     themes, engine = _pick_themes(census, semantic, call, language, diagnostic=diagnostic)
-    make = getattr(llm, "make_stage_diagnostic", None)
     doc = {"themes": themes, "prompts": prompts, "engine": engine}
-    return _attach(doc, make("themes", **diagnostic) if callable(make) and diagnostic else None)
+    if diagnostic:
+        return llm.attach_stage_diagnostic(doc, llm.make_stage_diagnostic("themes", **diagnostic))
+    return doc
 
 
 _THEME_RECOVERABLE = frozenset({"empty_body", "truncated", "invalid_json", "schema_mismatch"})
 _THEME_CALL_ERRORS = (TypeError, ValueError, KeyError, IndexError, AttributeError, RuntimeError, OSError, StopIteration)
-
-
-def _theme_privacy_error(exc: BaseException) -> bool:
-    fn = getattr(llm, "is_privacy_error", None)
-    if callable(fn):
-        try:
-            return bool(fn(exc))
-        except (TypeError, ValueError, AttributeError):
-            pass
-    names = [cls.__name__.lower() for cls in type(exc).__mro__]
-    text = str(exc or "").lower()
-    return any("privacy" in name for name in names) or "privacy" in text or "隐私" in text
-
-
-def _theme_finish_reason(call: Any) -> str | None:
-    fn = getattr(llm, "call_finish_reason", None)
-    if callable(fn):
-        try:
-            value = fn(call)
-        except (TypeError, ValueError, AttributeError):
-            value = None
-        if isinstance(value, str) and value.strip():
-            return value.strip()
-    value = getattr(call, "finish_reason", None)
-    return value.strip() if isinstance(value, str) and value.strip() else None
-
-
-def _theme_call_error_kind(call: Any) -> str | None:
-    fn = getattr(llm, "call_error_kind", None)
-    if callable(fn):
-        try:
-            value = fn(call)
-        except (TypeError, ValueError, AttributeError):
-            value = None
-    else:
-        value = getattr(call, "last_error_kind", None)
-    return value.strip() if isinstance(value, str) and value.strip() else None
-
-
-def _invoke_theme_call(call: Callable[..., Any], prompt_text: str, *, repair: bool) -> Any:
-    """优先走 D 的统一调用器；兼容旧工作树时只按签名过滤参数，绝不在内部 TypeError 后重发。"""
-    invoke = getattr(llm, "invoke_stage_call", None)
-    if callable(invoke):
-        return invoke(call, prompt_text, retry=repair)
-    import inspect
-
-    kwargs: dict[str, Any] = {"system": getattr(llm, "JSON_ONLY_SYSTEM", "")}
-    if repair:
-        kwargs["retries"] = 0
-    try:
-        sig = inspect.signature(call)
-    except (TypeError, ValueError):
-        return call(prompt_text)
-    params = list(sig.parameters.values())
-    if not any(param.kind == param.VAR_KEYWORD for param in params):
-        names = {param.name for param in params
-                 if param.kind in (param.POSITIONAL_OR_KEYWORD, param.KEYWORD_ONLY)}
-        kwargs = {name: value for name, value in kwargs.items() if name in names}
-    return call(prompt_text, **kwargs)
-
-
-def _theme_parse_detail(raw: Any) -> dict[str, Any]:
-    fn = getattr(llm, "stage_parse_detail", None)
-    if callable(fn):
-        detail = fn(raw, "themes")
-        if isinstance(detail, dict):
-            return detail
-    if raw is None:
-        return {"data": None, "parse_result": "empty_body", "fallback_reason": "empty_body"}
-    if isinstance(raw, dict):
-        if isinstance(raw.get("themes"), list):
-            return {"data": raw, "parse_result": "ok", "fallback_reason": None}
-        return {"data": None, "parse_result": "schema_mismatch", "fallback_reason": "schema_mismatch"}
-    if not isinstance(raw, str) or not raw.strip():
-        return {"data": None, "parse_result": "empty_body", "fallback_reason": "empty_body"}
-    payload = _load_json(raw)
-    if payload is None:
-        return {"data": None, "parse_result": "invalid_json", "fallback_reason": "invalid_json"}
-    if not isinstance(payload.get("themes"), list):
-        return {"data": None, "parse_result": "schema_mismatch", "fallback_reason": "schema_mismatch"}
-    return {"data": payload, "parse_result": "ok", "fallback_reason": None}
 
 
 def _theme_repair_prompt(census: dict, semantic: dict, language: str) -> str:
@@ -1633,27 +1540,25 @@ def _run_theme_stage(census: dict, semantic: dict, call: Callable[..., Any] | No
     def attempt(prompt_text: str, *, repair: bool) -> tuple[dict[str, Any] | None, str | None]:
         state["attempted"] = True
         try:
-            raw = _invoke_theme_call(call, prompt_text, repair=repair)
+            raw = llm.invoke_stage_call(call, prompt_text, retry=repair)
         except _THEME_CALL_ERRORS as exc:
-            state["finish_reason"] = _theme_finish_reason(call)
+            state["finish_reason"] = llm.call_finish_reason(call)
             state["body_length"] = 0
             state["parse_result"] = "not_attempted"
-            reason = "privacy_denied" if _theme_privacy_error(exc) else "service_error"
+            reason = "privacy_denied" if llm.is_privacy_error(exc) else "service_error"
             state["fallback_reason"] = reason
             log.warning("主题归纳调用失败（%s），退回确定性兜底", type(exc).__name__)
             return None, reason
-        state["finish_reason"] = _theme_finish_reason(call)
-        body_length = getattr(llm, "stage_body_length", None)
-        state["body_length"] = (body_length(raw) if callable(body_length)
-                                else len(raw) if isinstance(raw, str) else 0)
-        error_kind = _theme_call_error_kind(call) if raw is None else None
+        state["finish_reason"] = llm.call_finish_reason(call)
+        state["body_length"] = llm.stage_body_length(raw)
+        error_kind = llm.call_error_kind(call) if raw is None else None
         if error_kind:
             state["parse_result"] = "not_attempted"
             reason = "privacy_denied" if "privacy" in error_kind.lower() else "service_error"
             state["fallback_reason"] = reason
             log.warning("主题归纳调用失败（%s），退回确定性兜底", error_kind)
             return None, reason
-        detail = _theme_parse_detail(raw)
+        detail = llm.stage_parse_detail(raw, "themes")
         state["parse_result"] = str(detail.get("parse_result") or "not_attempted")
         state["fallback_reason"] = detail.get("fallback_reason")
         data = detail.get("data") if isinstance(detail.get("data"), dict) else None

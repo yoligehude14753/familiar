@@ -74,7 +74,7 @@ def census_v33() -> dict:
                                      "agents": ["codex"]},
                      "latest_night": {"date": "2026-12-16", "local_time": "04:25", "agent": "Codex",
                                       "agent_id": "codex", "project": "Familiar 开源发版与文档筹备",
-                                      "text": "改一下间距再睡"},
+                                      "text": "我终于敢把这一版发出去了"},
                      "night_share": 0.177, "weekend_share": 0.31,
                      "median_active_day_sessions": 12, "night_sessions": 230,
                      "subagent_ratio": 0.95, "avg_user_chars": 210.5,
@@ -298,7 +298,7 @@ def test_p1_three_ratios_match_census():
     assert "0.3%" in p1["output_line"]
     # v4.2 §3.2：账单第三句只报「折合官方 API 价」（human_usd(153_847.0) == "$153,847"）。
     # 无缓存原价 ($566,811) 与缓存少花的钱 ($412,964) 一律不上屏：省下的钱留在 census 里核算。
-    assert p1["bill_note"] == f"折合官方 API 价约 {human_usd(census['cost']['usd'])}"
+    assert p1["bill_note"] == f"折合官方 API 价 {human_usd(census['cost']['usd'])}"
     assert human_usd(census["cost"]["usd"]) in p1["bill_note"]
     assert human_usd(census["cost"]["raw_cost_usd"]) not in p1["bill_note"]
     assert human_usd(census["cost"]["cache_savings_usd"]) not in p1["bill_note"]
@@ -436,7 +436,7 @@ def test_given_angles_result_is_used_for_p5():
              "subtitle": "你的 2026 AI 年度侧写",
              "insights": [{"text": "88.9% 的输入命中缓存", "evidence": ["tokens.cache_hit_ratio"]},
                           {"text": "17.7% 的对话落在半夜", "evidence": ["activity.night_share"]}],
-             "golden_quote": "改一下间距再睡"}
+             "golden_quote": "我终于敢把这一版发出去了"}
     out = nar.build(census, angle=built)
     p5 = out["p5"]
     assert p5["skin"] == "roast"
@@ -727,7 +727,7 @@ def test_quote_source_survives_the_scrub_pass() -> None:
             "golden_quote": "最晚的一条记录停在 04:35。", "golden_quote_source": "fact",
             "verdict_title": "稳稳天天肝",
             "insights": [{"text": "战果：全年折合 $17,472。", "evidence": ["cost.usd"]}]}
-    user = dict(fact, golden_quote="这个接口的返回字段先对齐一下", golden_quote_source="user")
+    user = dict(fact, golden_quote="我学会了先读接口文档", golden_quote_source="user")
 
     def fake(_prompt, **_kw):
         return '{"p1":{},"p2":{},"p3":{},"p4":{},"p5":{}}'

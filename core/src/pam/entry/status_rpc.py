@@ -7,14 +7,16 @@ import asyncio
 import logging
 import time
 import weakref
+from collections.abc import Callable
 
 import httpx
 
 from ..base import design, lifecycle
 from ..runtime import procs
 from ..conf.config import ROLES, core_version
-from ..base.rpc_base import Route, Schema
-from .entry_parts import web_build, web_version
+from ..base.rpc_base import Route, RpcError, Schema
+from ..store.db import CONTROL_READ_SECONDS, ControlReadBusy
+from .entry_parts import _apply_modules_prefetch, _modules_prefetch, web_build, web_version
 
 log = logging.getLogger(__name__)
 
@@ -39,12 +41,14 @@ def prime_relay(app, ok: bool = True) -> None:
 
 
 _probing: "weakref.WeakKeyDictionary" = weakref.WeakKeyDictionary()  # app -> 正在进行的那一次探测（同一时刻只探一次）
+_scanning: "weakref.WeakKeyDictionary" = weakref.WeakKeyDictionary()  # app -> 正在读取的迁移提示
 
 
 async def _probe(app) -> bool:
     ok = False
     for pv in app.cfg.providers:
-        tok = pv.read_token()
+        async with asyncio.timeout(CONTROL_READ_SECONDS):
+            tok = await app.job_manager.thread(pv.read_token, kind="core_status", name="core.status.provider")
         try:
             async with httpx.AsyncClient(timeout=3, trust_env=False) as c:
                 r = await c.get(pv.base_url + "/models", headers={"Authorization": f"Bearer {tok}"} if tok else {})
@@ -64,25 +68,36 @@ async def relay_ok(app) -> bool:
         return ok
     t = _probing.get(app)
     if t is None or t.done():
-        t = _probing[app] = asyncio.ensure_future(_probe(app))
+        t = _probing[app] = app.job_manager.spawn(_probe(app), name="core.status.relay")
     return await asyncio.shield(t)
 
 
-def migration_notices(app) -> list[dict]:
-    """改名迁移留下的历史提示（旧包 duplicate/renamed、同机含数据但没被接管的历史数据目录）。
-    只读、纯附加：读不出来就是空列表，绝不影响 core.status 本身。结论缓存 NOTICE_TTL_S，端上轮询不重新扫盘。"""
-    at, got = _notices.get(app, (0.0, None))
-    if got is not None and time.monotonic() - at < NOTICE_TTL_S:
-        return got
+async def _scan_notices(app) -> list[dict]:
     try:
         from ..conf.pre_rename_migration import startup_notices
 
-        found: list[dict] = startup_notices(app.cfg.data_dir)
+        found = await app.job_manager.thread(startup_notices, app.cfg.data_dir, kind="migration", name="core.status.migration")
     except Exception as err:  # noqa: BLE001 —— 这只是提示，读不出来就当没有（状态查询不许被它拖死）
         log.warning("改名迁移提示读不出来：%s", err)
         found = []
     _notices[app] = (time.monotonic(), found)
     return found
+
+
+async def migration_notices(app) -> list[dict]:
+    """迁移探测会检查历史目录和数据库。缓存和在途请求只在循环内更新，取消一个轮询不影响其他等待者。"""
+    at, got = _notices.get(app, (0.0, None))
+    if got is not None and time.monotonic() - at < NOTICE_TTL_S:
+        return got
+    task = _scanning.get(app)
+    if task is None or task.done():
+        task = _scanning[app] = app.job_manager.spawn(_scan_notices(app), name="core.status.migration")
+    try:
+        async with asyncio.timeout(CONTROL_READ_SECONDS):
+            return await asyncio.shield(task)
+    except TimeoutError:
+        # 迁移线程正忙时先省略提示，保留在途扫描，后续轮询能拿到真实结果。
+        return []
 
 
 def web_version_out(gateway) -> dict:
@@ -93,23 +108,47 @@ def web_version_out(gateway) -> dict:
     return {**web_version(gateway.web_dir), "build": web_build(gateway.web_dir)}
 
 
+def _status_files(app, gateway, probe: Callable[[], str | None]) -> dict:
+    from ..datalife.data_controls import is_empty
+
+    return {"core_version": core_version() if gateway else {"version": "", "sha": ""},
+            "web_version": web_version_out(gateway), "reactions": reactions_status(),
+            "is_empty": is_empty(app, probe=probe)}
+
+
+def _status_data(app) -> tuple[str, Callable[[], str | None], dict]:
+    from ..datalife.data_controls import user_data_probe
+
+    # epoch 和空库判据取同一份快照，文件在归还连接后查。导入仍由 data.import 重新校验。
+    with app.db.snapshot():
+        return app.epoch, user_data_probe(app), _modules_prefetch(app)
+
+
 def routes(app, gateway) -> "list[Route]":
     async def core_status(p: dict, conn) -> dict:
-        from ..datalife.data_controls import is_empty  # 空白新库探测归数据生命周期（契约 3），入口外壳只透出
-
         cfg = app.cfg
-        return {"core_id": cfg.core_id, "role": cfg.core_role, "epoch": app.epoch, "host_id": app.keys.host_id, "models": {r: cfg.model_for(r) for r in ROLES},
-                "fallback": cfg.fallback, "relay_ok": await relay_ok(app), "peers": [],
-                "is_empty": is_empty(app),  # 契约 3：没聊过也没记下任何事；端上据此决定要不要走免校验导入（只读）
-                "features": {"diaries": app.modules.enabled("diaries"), "soul_state": app.modules.enabled("soul"), "reactions": True},
-                "modules": app.modules.public(),
-                # 服务版本（设置 → 关于）：只改了 core / web 时 App 版本不变，靠这两项让用户看到服务端已更新
-                "core_version": core_version() if gateway else {"version": "", "sha": ""},
-                # web_version 多一个 build（web_build）：老 Core 没有这个字段，端上照旧只显示 version · sha
-                "web_version": web_version_out(gateway),
-                "reactions": reactions_status(),  # RC-POL-3
+        try:
+            relay = await relay_ok(app)
+            notices = await migration_notices(app)
+            epoch, probe, prefetch = await app.db.control_read(_status_data, app)
+            _apply_modules_prefetch(app, prefetch)
+            # 模式切换结算和模块缓存仍归事件循环；先读完，避免验包耗时让缓存再次过期。
+            features = {"diaries": app.modules.enabled("diaries"), "soul_state": app.modules.enabled("soul"), "reactions": True}
+            modules = app.modules.public()
+            async with asyncio.timeout(CONTROL_READ_SECONDS):
+                files = await app.job_manager.thread(_status_files, app, gateway, probe, kind="core_status", name="core.status.files")
+        except (ControlReadBusy, TimeoutError) as exc:
+            raise RpcError("busy", "暂时无法确认数据状态，请稍后再试") from exc
+        return {"core_id": cfg.core_id, "role": cfg.core_role, "epoch": epoch, "host_id": app.keys.host_id, "models": {r: cfg.model_for(r) for r in ROLES},
+                "fallback": cfg.fallback, "relay_ok": relay, "peers": [],
+                "is_empty": files["is_empty"],
+                "features": features,
+                "modules": modules,
+                "core_version": files["core_version"],
+                "web_version": files["web_version"],
+                "reactions": files["reactions"],
                 "sandbox_off": procs.sandbox_off(),  # 开发者选项据此写「沙箱已关」
-                "migration_notices": migration_notices(app),  # 只读：改名迁移留下的旧包 / 历史数据目录提示（P0-1）
+                "migration_notices": notices,
                 "services": lifecycle.status(app)}  # 启停登记表各服务的状态（排查用，端上不显示）
 
     return [Route("core.status", core_status, owner="U25-entry-shell", kind="read",

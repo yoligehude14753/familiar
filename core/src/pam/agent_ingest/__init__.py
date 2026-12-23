@@ -18,6 +18,7 @@ import re
 import secrets
 import sqlite3
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -27,7 +28,7 @@ from ..base.bodyread import read_capped
 from ..conf import switches
 from ..conf.deploy_config import SOLO_NODES
 from ..identity import trust
-from ..ingest import Accept, history
+from ..ingest import Accept, StatsFlights, history
 from ..jobs import bg
 from ..store.db import missing_table
 from ..store.events import AGENTS_SESSION_ENDED as SESSION_ENDED  # 会话结束事件名只有一处定义（store/events.py）
@@ -129,7 +130,11 @@ class AgentIngest:
         self._lock = asyncio.Lock()
         self._bg: set[asyncio.Task] = set()
         self.remote = Remote(self)
-        policy.migrate(self.db)
+        self._stats = StatsFlights()
+        self._probe_lock = threading.Lock()
+        self._probe: sqlite3.Connection | None = None
+        self._probe_users = 0
+        policy.migrate(self.db)  # 只在装配时迁移，运行时查询不写策略。
 
     # ---------- 设置 ----------
     def _stored(self) -> "dict[str, Any] | None":
@@ -147,7 +152,12 @@ class AgentIngest:
         s = self._stored() or {}
         # hooks（往别的 AI 工具的配置里装会话结束回调）恒默认不装（D5）：读别人的会话是只读扫描，改别人的配置是另一件事，
         # 必须用户在设置里明说（agents.ingest.set / enable 的 hooks），不能因为「只读扫描默认开」就静默改写 .claude / .codex / .cursor
-        return {"hooks": bool(s.get("hooks", False)), "local": s.get("local"), "agents": dict(s.get("agents") or {})}
+        agents = s.get("agents")
+        hooks = s.get("hooks")
+        local = s.get("local")
+        return {"hooks": hooks if isinstance(hooks, bool) else False,
+                "local": local if isinstance(local, bool) else None,
+                "agents": dict(agents) if isinstance(agents, dict) else {}}
 
     def hooks_choice(self) -> "bool | None":
         """设置里对「装 hook」的表态：True / False = 用户明说过（装 / 拆）；None = 这里没有可用的表态
@@ -196,28 +206,37 @@ class AgentIngest:
             if callable(emit_many):
                 emit_many(res["touched"], "settings")
 
-    def enable(self, agents: "list[str] | None" = None, *, hooks: bool = False, platform: str = "core") -> dict:
+    def enable(self, agents: "list[str] | None" = None, *, hooks: bool = False, platform: str = "core",
+               control_only: bool = False) -> dict:
         """用户主动开启读其他 AI 工具的会话（Q11）：agents = 要读的工具（None = 全部）；打开模块、登记并打开这些工具的数据源行，其余工具保持关。
         hooks 默认 False：往别的工具配置里装会话结束回调是另一件事，要用户明说。已有的行只改开关，不删已读到的内容。"""
         want = list(AGENTS) if agents is None else list(agents)
         bad = [a for a in want if a not in AGENTS]
         if bad:
             raise ValueError(f"agent 取 {' / '.join(AGENTS)}，不认识：{', '.join(bad)}")
-        self.app.modules.set(MODULE, True, user=True)
-        st = self.settings()
         ing = getattr(self.app, "ingest", None)
-        for agent in AGENTS:
-            on = agent in want
-            st["agents"][agent] = on
-            if ing is not None and hasattr(ing, "register_source"):
-                src = source_id(f"agent:{agent}")
-                ing.register_source(src, platform=platform, origin_kind=ORIGIN_KIND)
-                ing.set_switches(src, read_enabled=on, sync_enabled=on)
-            else:
-                policy.set_user_decision(self.db, agent, on, sync_enabled=on)
-        st["hooks"] = bool(hooks)
-        self._save(st)
-        return {"enabled": want, "hooks": bool(hooks)}
+        out = {"enabled": want, "hooks": bool(hooks)}
+        modules = getattr(self.app, "modules", None)
+        # 模块开关、数据源行、策略和旧配置镜像共用一次事务：任一写入失败整体回滚，
+        # 模块事件/需求同步的副作用也只随最外层提交派发。
+        with self.db.write():
+            st = self.settings()
+            for agent in AGENTS:
+                on = agent in want
+                st["agents"][agent] = on
+                if ing is not None and hasattr(ing, "register_source"):
+                    src = source_id(f"agent:{agent}")
+                    ing.register_source(src, platform=platform, origin_kind=ORIGIN_KIND)
+                    ing.set_switches(src, read_enabled=on, sync_enabled=on)
+                else:
+                    policy.set_user_decision(self.db, agent, on, sync_enabled=on)
+            st["hooks"] = bool(hooks)
+            self._save(st)
+            if control_only:
+                out["agents"] = self._agent_controls()
+            if modules is not None:
+                modules.set(MODULE, True, user=True)
+        return out
 
     @staticmethod
     def switched_on() -> bool:
@@ -312,14 +331,15 @@ class AgentIngest:
 
     def observation_counts(self) -> dict[str, dict[str, int]]:
         try:
-            rows = self.db.all("SELECT source, kind, COUNT(*) AS n FROM observations WHERE source LIKE 'agent.%' GROUP BY source, kind")
+            rows = self.db.all("SELECT source, kind, COUNT(*) AS n FROM observations WHERE source GLOB 'agent.*' GROUP BY source, kind")
         except sqlite3.OperationalError as e:
             if not missing_table(e):
                 raise
             return {}
         out: dict[str, dict[str, int]] = {}
         for r in rows:
-            out.setdefault(agent_of(r["source"]), {})[r["kind"]] = r["n"]
+            counts = out.setdefault(agent_of(r["source"]), {})
+            counts[r["kind"]] = counts.get(r["kind"], 0) + r["n"]
         return out
 
     # ---------- hook ----------
@@ -334,13 +354,13 @@ class AgentIngest:
         want = self.on() and self.local() and self.hooks_wanted()
         decisions = policy.safe_evaluate_db(self.db)
         out = []
-        if want:
+        if want and any(decisions.get(t, {}).get("read") and inject.present(t, self.h) for t in inject.TARGETS):
             inject.write_scripts(self.hook_dir, self.hook_url(), self.token())
         for t in inject.TARGETS:
             dec = decisions.get(t, {"read": False, "status": "blocked"})
             if want and dec["read"] and inject.present(t, self.h):
                 out.append(inject.install(t, self.hook_dir, self.h, self.plat))
-            elif want and dec["status"] == "blocked" and inject.present(t, self.h):
+            elif want and dec["status"] == "blocked" and _hook_installed(t, self.h):
                 # 设置 / 策略读不出来时只停读取，不把用户已有 hook 静默拆掉（与 hooks_wanted 的保守口径一致）。
                 out.append({"target": t, "changed": False, "kept": True})
             else:
@@ -509,26 +529,60 @@ class AgentIngest:
             self._watcher = None
 
     # ---------- 状态 ----------
-    def status(self) -> dict:
-        policy.migrate(self.db)  # 运行期进入的旧状态也在此幂等规范为当前策略表示
-        s = self.settings()
-        counts = self.scanner.counts()
-        obs = self.observation_counts()
+    def _read_stats(self, key, compute):
+        """仅在重叠调用期间用同一只读连接比较 data_version，不占读池或写锁。"""
+        pool = self.db._readers
+        if pool is None or self.db.in_write() or getattr(self.db._tl, "snap", None) is not None:
+            return compute()
+        with self._probe_lock:
+            self._probe_users += 1
+        try:
+            try:
+                with self._probe_lock:
+                    if self._probe is None:
+                        uri = self.db.path.absolute().as_uri() + "?mode=ro"
+                        self._probe = sqlite3.connect(uri, uri=True, timeout=0, check_same_thread=False)
+                    version = self._probe.execute("PRAGMA data_version").fetchone()[0]
+            except sqlite3.OperationalError:
+                return compute()
+            return self._stats.run((key, pool, version), compute)
+        finally:
+            with self._probe_lock:
+                self._probe_users -= 1
+                if not self._probe_users and self._probe is not None:
+                    self._probe.close()
+                    self._probe = None
+
+    def list_progress(self, keys: set[tuple[str, str | None]]) -> dict:
+        return self._read_stats(frozenset(keys), lambda: self.remote.progress_many(keys))
+
+    def _status_counts(self):
+        return self.scanner.counts(), self.observation_counts(), self.remote.progress_many({(agent, None) for agent in AGENTS})
+
+    def _agent_controls(self) -> list[dict]:
+        """只读取有效策略。设置回执在同一写事务中取值，不借统计读槽。"""
         decisions = policy.safe_evaluate_db(self.db)
-        agents = []
-        for agent in AGENTS:
+        return [{"agent": a, "name": NAMES.get(a, a), "enabled": bool(decisions[a]["read"]), "source_policy": decisions[a]}
+                for a in AGENTS]
+
+    def status(self) -> dict:
+        counts, obs, progress = self._read_stats("status", self._status_counts)
+        with self.db.snapshot():
+            s = self.settings()
+            local = self.local()
+            agents = self._agent_controls()
+        for row in agents:
+            agent = row["agent"]
             srcs = [x for x in SOURCES if x.agent == agent]
-            found = [str(r) for x in srcs for r in roots(x, self.plat, self.h) if r.exists()] if self.local() else []
-            dec = decisions[agent]
-            agents.append({"agent": agent, "name": NAMES.get(agent, agent), "enabled": bool(dec["read"]), "found": found,
-                           "files": (counts.get(agent) or {}).get("files", 0), "observations": obs.get(agent, {}),
-                           "last_read_at": (counts.get(agent) or {}).get("last_read_at"), "progress": self.remote.progress(agent),
-                           "progress_text": self.remote.text(agent),
-                           "source_policy": dict(dec)})
-        return {"local": self.local(), "hooks": {"enabled": s["hooks"], "targets": self.hooks_status()}, "agents": agents,
+            found = [str(r) for x in srcs for r in roots(x, self.plat, self.h) if r.exists()] if local else []
+            current = progress[agent, None]
+            row.update({"found": found, "files": (counts.get(agent) or {}).get("files", 0), "observations": dict(obs.get(agent, {})),
+                        "last_read_at": (counts.get(agent) or {}).get("last_read_at"), "progress": dict(current),
+                        "progress_text": self.remote.progress_text(current)})
+        return {"local": local, "hooks": {"enabled": s["hooks"], "targets": self.hooks_status()}, "agents": agents,
                 "last_scan": self.last_scan, "home": str(self.h or home()),
                 "source_policy": {"unresolved": [],
-                                  "blocked": [a for a, d in decisions.items() if d["status"] == "blocked"]}}
+                                  "blocked": [row["agent"] for row in agents if row["source_policy"]["status"] == "blocked"]}}
 
 
 def routes(app) -> "list[Route]":
@@ -538,27 +592,39 @@ def routes(app) -> "list[Route]":
         return app.agent_ingest
 
     async def status(p: dict, conn: "Conn | None") -> dict:
-        # 每个工具一次 progress（整表 json_extract 聚合 + 逐行解析 state）+ 文件计数 + 观察计数：放登记线程，不占事件循环
+        # 按工具分组的进度、文件计数、观察计数：放登记线程，不占事件循环
         return await bg.current().thread(svc().status, kind="agent_ingest_view", name="agents.ingest.status")
 
     async def set_(p: dict, conn: "Conn | None") -> dict:
-        s = svc().settings()
-        if "hooks" in p:
-            if not isinstance(p["hooks"], bool):
-                raise RpcError("bad_request", "hooks 取 true / false")
-            s["hooks"] = p["hooks"]
-        if "local" in p:
-            if p["local"] is not None and not isinstance(p["local"], bool):
-                raise RpcError("bad_request", "local 取 true / false / null（自动）")
-            s["local"] = p["local"]
+        control_only = p.get("control_only", False)
+        if not isinstance(control_only, bool):
+            raise RpcError("bad_request", "control_only 取 true / false")
+        if "hooks" in p and not isinstance(p["hooks"], bool):
+            raise RpcError("bad_request", "hooks 取 true / false")
+        if p.get("local") is not None and not isinstance(p["local"], bool):
+            raise RpcError("bad_request", "local 取 true / false / null（自动）")
         if "agents" in p:
             if not isinstance(p["agents"], dict) or any(k not in AGENTS or not isinstance(v, bool) for k, v in p["agents"].items()):
                 raise RpcError("bad_request", f"agents 是 {{agent: true/false}}，agent 取 {' / '.join(AGENTS)}")
-            s["agents"].update(p["agents"])
-            svc().apply_agent_settings(p["agents"])
-        svc()._save(s)
-        hooks = await bg.current().thread(svc().apply_hooks, kind="agent_ingest", name="agent_ingest.apply_hooks")
-        return {**await bg.current().thread(svc().status, kind="agent_ingest_view", name="agents.ingest.status"), "applied": hooks}
+
+        def update() -> dict:
+            ai = svc()
+            with ai.db.write():
+                s = ai.settings()
+                s.update({k: p[k] for k in ("hooks", "local") if k in p})
+                if "agents" in p:
+                    s["agents"].update(p["agents"])
+                    ai.apply_agent_settings(p["agents"])
+                ai._save(s)
+                out = {"agents": ai._agent_controls()} if control_only else {}
+            out["applied"] = ai.apply_hooks()
+            return out
+
+        app.bus.bind_loop()
+        out = await bg.current().thread(update, kind="agent_ingest", name="agent_ingest.set")
+        if control_only:
+            return {"agents": out["agents"], "applied": out["applied"]}
+        return {**await status({}, conn), "applied": out["applied"]}
 
     async def enable(p: dict, conn: "Conn | None") -> dict:
         """首次引导 / 设置里「读其他 AI 工具的会话」：agents 给数组 = 只读这几个，省略或 "all" = 全部；hooks 默认不装"""
@@ -569,13 +635,20 @@ def routes(app) -> "list[Route]":
             raise RpcError("bad_request", f"agents 取 \"all\" 或数组（agent 取 {' / '.join(AGENTS)}）")
         if "hooks" in p and not isinstance(p["hooks"], bool):
             raise RpcError("bad_request", "hooks 取 true / false")
+        control_only = p.get("control_only", False)
+        if not isinstance(control_only, bool):
+            raise RpcError("bad_request", "control_only 取 true / false")
+        app.bus.bind_loop()
         try:
-            out = await bg.current().thread(lambda: svc().enable(a, hooks=bool(p.get("hooks", False))), kind="agent_ingest", name="agent_ingest.enable")
+            out = await bg.current().thread(lambda: svc().enable(a, hooks=bool(p.get("hooks", False)), control_only=control_only),
+                                            kind="agent_ingest", name="agent_ingest.enable")
         except ValueError as e:
             raise RpcError("bad_request", str(e)) from None
         hooks = await bg.current().thread(svc().apply_hooks, kind="agent_ingest", name="agent_ingest.apply_hooks")
-        status = await bg.current().thread(svc().status, kind="agent_ingest_view", name="agents.ingest.status")
-        return {"local": status["local"], "agents": status["agents"], "last_scan": status["last_scan"], "home": status["home"],
+        if control_only:
+            return {"agents": out["agents"], "enabled": out["enabled"], "hooks": out["hooks"], "applied": hooks}
+        full = await status({}, conn)
+        return {"local": full["local"], "agents": full["agents"], "last_scan": full["last_scan"], "home": full["home"],
                 "enabled": out["enabled"], "hooks": out["hooks"], "applied": hooks}
 
     async def scan(p: dict, conn: "Conn | None") -> dict:

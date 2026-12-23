@@ -4,9 +4,7 @@
 #      一行都没有 / 读不动给 `[]`（I6：永不抛）；
 #   1. `last_token_usage` 按快照签名 (input, cached, cache_write, output, reasoning) 去重，重复行只算一次；
 #   2. 有 `total_token_usage` 时**逐行做差**：第 k 行 total − 第 k−1 行 total 就是第 k 轮的回包增量，
-#      第一行 total 只作基线、不记账。telescoping 之后逐轮之和恒等于「最后一个 total − 第一个 total」
-#      （contract §4.2 考点 2 的原口径），而**基线里已经含 fork 重放的前缀**，所以 fork 出来的文件
-#      不会把父会话的历史再算一遍；
+#      第一行有可信 last 时记入该轮，累计基线只排除 total - last；没有 last 时不推算。
 #   3. 没有 total 时才回退到「去重后的 last 增量求和」；**两条路径绝不并行记账**（否则同一份账算两遍：
 #      fork 文件里那条巨大的 `last_token_usage` 就是被这么双算的）；
 #   4. Codex 的 input 含缓存 → Usage.input = input − cached_input；
@@ -17,15 +15,16 @@
 #   7. 整份文件一个非零 usage 都没有（HF 轨迹形态，见下面 _HF_TRAJECTORY_NOTE）→ 按正文估 token 并标
 #      estimated=True，**不生成任何切片**（§1.3.4：估算轮不造假，账单里不许出现无模型的幽灵切片）；
 #   8. 占位模型（`<synthetic>` / `synthetic` / 空 / `unknown`）的轮次不进切片、不进 usage（§1.3.3）；
-#      空模型名走「这一轮的模型 → 会话模型 → gpt-5.6」兜底（考点 5），只有显式占位才整轮丢掉。
+#      空模型名只回退到有记录的会话模型，只有显式占位才整轮丢掉。
 # 跨年：token / 用户原话 / 时间轴按行判年，元数据（session_meta 的 originator、cwd、模型）不分年。
 # 性能（v3.3 §9）：逐行先做字节级预筛，不带 token/时间/元数据标记的行不 decode 不 json.loads；
 # 大块 reasoning / tool_result / world_state 行整行跳过（这些字段 codex.py 一个都不读）。
 from __future__ import annotations
 
+import hashlib
 import logging
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import tzinfo
 from pathlib import Path
@@ -34,14 +33,13 @@ from typing import Any
 from .. import usage_parsers
 from ..pricing import is_long_context
 from ..types import USER_TEXT_CAP, USER_TEXT_MAX, Session, Usage, UsageEvidence
-from .common import (as_count, clean_text, iter_jsonl, project_identity_from_metadata, span, text_of, to_epoch,
+from .common import (clean_text, iter_jsonl, project_identity_from_metadata, span, text_of, to_epoch,
                      year_window, real_model)
 from .jsonl_generic import ESTIMATE_CHARS, PARSE_ERRORS, round_model
 
 log = logging.getLogger(__name__)
 
 DEFAULT_AGENT = "codex"
-DEFAULT_MODEL = "gpt-5.6"  # 契约 §4.2 考点 5 的兜底：拿不到模型名时按 gpt-5.6 计价
 HUMAN_ORIGINATORS = frozenset({"codex_cli_rs", "codex_cli", "codex_tui", "codex desktop", "codex"})
 NON_HUMAN_ORIGINATORS = frozenset({"codex_exec"})  # 唯一自带「非人开」语义的 originator
 NON_HUMAN_SOURCES = frozenset({"sdk-cli", "exec", "sdk"})  # source / thread_source 的整串等值判定
@@ -51,7 +49,7 @@ NON_HUMAN_FLAGS = ("subagent", "exec", "sdk", "fork_child", "agent_created")
 # 会话级模型名不接受占位（§1.3.3 / §8.2）：`<synthetic>` 是错误消息、`unknown` 是客户端自己都说不知道。
 # 名单只有一份 —— `common.PLACEHOLDER_MODELS`（判定 `common.placeholder_model`）；空名同样不进候选。
 # 「这一轮记不记账」另走 `jsonl_generic.round_model`（= common.billing_model）：空名照记账，只有占位才丢。
-_META_KEYS = ("id", "session_id", "cwd", "originator", "source", "thread_source", "subagent", "forked_from")
+_META_KEYS = ("id", "session_id", "cwd", "originator", "source", "thread_source", "subagent", "forked_from", "forked_from_id")
 _UUID_RE = re.compile(r"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})", re.I)
 
 # HF 轨迹形态（israellaguan/codex-tool-use-trajectories 的 `traces/**` 子集，hydrate 成 rollout 后的长相）：
@@ -99,11 +97,12 @@ class _Round:
     """一轮 API 回包的增量账：`usage` 是这一轮自己的 token（不是累计），`model` 是这一轮当时的模型名。
 
     `model` 允许是占位名 / 空串 —— 是不是真能记账留到收尾时由 `jsonl_generic.round_model` 判（§1.3.3）：
-    这一轮自己报了占位名就整轮丢掉，报空名才取会话模型（考点 5：会话级没有真模型时它就是 gpt-5.6）。
+    这一轮自己报了占位名就整轮丢掉，报空名才取会话模型；未知模型不计价。
     """
 
-    model: str  # default-ok: 空=这一行没写模型名，收尾时取会话模型（会话级无真模型时是 gpt-5.6），不是安全默认值
+    model: str
     usage: Usage
+    cumulative: tuple[int, ...] = ()
 
 
 def parse(source, path: Path, *, year: int, tz: tzinfo | None = None) -> list[Session]:
@@ -122,12 +121,56 @@ def parse(source, path: Path, *, year: int, tz: tzinfo | None = None) -> list[Se
         return []
 
 
+def _rollout_rows(path: Path) -> Iterator[dict]:
+    """token_count 是累计账本。只将尚未被它覆盖的末尾直报交给同一条差分链。"""
+    pending: list[dict] = []
+    previous = previous_last = None
+    for row in iter_jsonl(path, need=_NEED_MARKERS, skip=_SKIP_MARKERS):
+        payload = row.get("payload")
+        if isinstance(payload, dict):
+            if row.get("type") == "token_usage_record" and "thread_token_usage" in payload and "usage" in payload:
+                # 直报与随后写入的 token_count 通常是同一轮。旧客户端的两套累计基线并不总一致，
+                # 不能交错相减。保留本行的模型和时间，只有未落快照的尾部才参与计量。
+                pending.append({"timestamp": row.get("timestamp"), "type": "token_usage_record",
+                                "payload": {"model": payload.get("model"), "info": {
+                                    "total_token_usage": payload["thread_token_usage"],
+                                    "last_token_usage": payload["usage"]}}})
+            elif isinstance(payload.get("info"), dict) and "total_token_usage" in payload["info"]:
+                info = payload["info"]
+                total = info["total_token_usage"]
+                for index, direct in enumerate(pending):
+                    if direct["payload"]["info"]["total_token_usage"] == total:
+                        reported = direct["payload"]["info"]["last_token_usage"]
+                        # 同位置的快照可能仍带着上一轮 last。直报与累计差逐维一致才能替换。
+                        if info.get("last_token_usage") == previous_last and reported != previous_last:
+                            before, after, usage = _receipt(previous), _receipt(total), _receipt(reported)
+                            if before and after and usage and after.delta(before) == usage:
+                                info = dict(info, last_token_usage=reported)
+                                row = dict(row, payload=dict(payload, info=info))
+                        # 用直报时间归年，避免跨年延迟落盘让同一笔用量换年。
+                        if reported == info.get("last_token_usage") and to_epoch(direct["timestamp"]) is not None:
+                            row = dict(row, timestamp=direct["timestamp"])
+                        del pending[:index + 1]
+                        break
+                else:
+                    if total != previous:
+                        pending.clear()
+                previous, previous_last = total, info.get("last_token_usage")
+        yield row
+    yield from pending
+
+
 def _parse_file(source, p: Path, *, year: int, tz: tzinfo | None) -> list[Session]:
     """单文件扫描主体：逐行记账 + 逐轮增量 → 收尾成一枚 Session 的 list。"""
     y_start, y_end = year_window(year, tz)  # 一个文件算一次，逐行只做两次浮点比较
     meta: dict[str, Any] = {}
-    prev_total: list[int] | None = None  # 上一条 total 快照；None = 还没见到基线
-    total_rounds: list[_Round] = []  # 口径 2：total 逐行增量（第一个 total 只作基线）
+    prev_total: _Receipt | None = None
+    prev_last: _Receipt | None = None
+    prev_interval: _Receipt | None = None
+    pending_first_model: str | None = None
+    broken_chain = False
+    incomplete = False
+    total_rounds: list[_Round] = []
     last_rounds: list[_Round] = []  # 口径 3 回退候选：去重后的 last 增量
     seen_last: set[tuple[int, ...]] = set()  # last_token_usage 快照签名（去重）
     saw_total = False  # 目标年内出现过 total_token_usage（决定最终走哪条口径）
@@ -160,7 +203,7 @@ def _parse_file(source, p: Path, *, year: int, tz: tzinfo | None) -> list[Sessio
             est_chars += len(chunk)
         return est_chars < ESTIMATE_CHARS
 
-    for row in iter_jsonl(p, need=_NEED_MARKERS, skip=_SKIP_MARKERS):
+    for row in _rollout_rows(p):
         payload = row.get("payload")
         payload = payload if isinstance(payload, dict) else {}
         kind = str(row.get("type") or "")
@@ -172,7 +215,9 @@ def _parse_file(source, p: Path, *, year: int, tz: tzinfo | None) -> list[Sessio
 
         # 「这份文件到底给没给 usage」不限年：跨年的 token 行同样证明源里有真值，
         # 年内首末差算出来是 0 时也不许退回文本估算（否则会把别的年份的正文当成本年用量）。
-        if not saw_usage and _has_usage(info):
+        total = _receipt(info.get("total_token_usage"))
+        last = _receipt(info.get("last_token_usage"))
+        if (total and any(total.counts)) or (last and any(last.counts)):
             saw_usage = True
 
         if kind == "session_meta" or rtype == "session_meta":
@@ -190,43 +235,86 @@ def _parse_file(source, p: Path, *, year: int, tz: tzinfo | None) -> list[Sessio
             if real_model(name):
                 session_model = name  # 会话级模型只收真实名（§8.2：绝不把占位名当模型交出去）
 
+        if in_year:
+            rows_in_year += 1
+            times.append(ts)
+        elif ts is None or ts >= y_end:
+            continue
+
+        if "total_token_usage" in info:
+            if last_rounds:
+                incomplete = True
+            first_in_year = in_year and not saw_total
+            saw_total |= in_year
+            if broken_chain:
+                continue
+            if total is None:
+                incomplete = True
+                broken_chain = prev_total is not None
+                continue
+            if total == prev_total and rtype == "token_count" and _context_refresh(info):
+                # 压缩后的上下文大小只更新窗口占用，未新增请求，也不能撤销前一轮真实回执。
+                continue
+            if kind == "token_usage_record" and prev_total is not None and total != prev_total:
+                # 只补能逐维对上的尾部。基线不一致时不能把历史累计差当成本次调用。
+                if last is None or total.delta(prev_total) != last:
+                    incomplete = True
+                    continue
+            invalid_last = "last_token_usage" in info and (last is None or not total.contains(last))
+            if prev_total is None:
+                interval = last
+            elif (first_in_year and total == last and total.counts[0] < prev_total.counts[0]
+                  and total.counts[3] < prev_total.counts[3]):
+                interval = last
+            else:
+                interval = total.delta(prev_total)
+                if interval is None:
+                    broken_chain = incomplete = True
+                    continue
+                if not any(interval.counts):
+                    repeated_total += 1
+                    if last is not None:
+                        invalid_last |= prev_last is not None and last != prev_last
+                        invalid_last |= prev_interval is not None and not prev_interval.contains(last)
+                    if invalid_last:
+                        broken_chain = incomplete = True
+                        if total_rounds and total_rounds[-1].cumulative == total.counts:
+                            total_rounds.pop()
+                    elif last is not None:
+                        # 首个累计位置可能先报 total，随后才补 last。只补本年缺报的一轮，沿用首次的模型。
+                        if pending_first_model is not None and in_year and any(last.counts):
+                            total_rounds.append(_Round(model=pending_first_model, usage=last.usage(), cumulative=total.counts))
+                        pending_first_model = None
+                        prev_last = last
+                    continue
+                if invalid_last or (last and not interval.contains(last)):
+                    broken_chain = incomplete = True
+                    if in_year and not invalid_last:
+                        total_rounds.append(_Round(model=model, usage=interval.usage(unverified=True)))
+                    continue
+            pending_first_model = model if prev_total is None and in_year and "last_token_usage" not in info else None
+            prev_total = total
+            prev_last = last
+            prev_interval = interval
+            if invalid_last:
+                incomplete = True
+            elif in_year and interval and any(interval.counts):
+                total_rounds.append(_Round(model=model, usage=interval.usage(), cumulative=total.counts))
+            continue
+
+        if prev_total is not None and ("last_token_usage" in info or (rtype == "token_count" and info)):
+            broken_chain = incomplete = True
+            continue
         if not in_year:
             continue
-        rows_in_year += 1
-        if ts is not None:
-            times.append(ts)
-
         if info:
-            # 口径 2：total 逐行做差。第一个 total 只作基线（fork 重放的前缀就在基线里，不记账）；
-            # 与上一行完全相同的 total（同一条快照被写多行）差值是全零，天然只记一次。
-            total = info.get("total_token_usage")
-            if isinstance(total, dict):
-                snap = _fields(total)
-                reported = _reported_fields(total)
-                saw_total = True
-                prev = prev_total
-                prev_total = snap
-                if prev is None:
-                    log.debug("total 基线（fork 重放的前缀不记账）：%s", p)
-                else:
-                    delta = [max(0, snap[i] - prev[i]) for i in range(5)]
-                    if any(delta):
-                        total_rounds.append(_Round(model=model, usage=_usage_of(delta, reported=reported)))
-                    else:
-                        repeated_total += 1
-            # 口径 3 的回退候选：last 本身就是「这一轮的增量」，按快照签名去重后一轮一条。
-            # 只有在目标年内一个 total 都没有时才会被采用（两条路径绝不并行记账）。
-            last = info.get("last_token_usage")
-            if isinstance(last, dict):
-                snap_last = _fields(last)
-                last_reported = _reported_fields(last)
-                sig = tuple(snap_last)
-                if sig in seen_last:
-                    log.debug("重复的 last_token_usage 快照跳过：%s", p)
-                else:
-                    seen_last.add(sig)
-                    last_rounds.append(_Round(model=model, usage=_usage_of(snap_last, reported=last_reported)))
-            continue  # token_count 行不是用户消息
+            if "last_token_usage" in info:
+                if last is None:
+                    incomplete = True
+                elif last.counts not in seen_last:
+                    seen_last.add(last.counts)
+                    last_rounds.append(_Round(model=model, usage=last.usage()))
+            continue
 
         if rtype == "message" and str(payload.get("role") or "").lower() == "user":
             text = text_of(payload.get("content"))
@@ -249,7 +337,7 @@ def _parse_file(source, p: Path, *, year: int, tz: tzinfo | None) -> list[Sessio
     if not rows_in_year:
         log.debug("没有目标年的行，跳过：%s", p)
         return []
-    if not saw_usage:
+    if not saw_usage and not incomplete:
         # 补扫：主循环里被字节级预筛整行甩掉的工具回显（`function_call_output` / `custom_tool_call_output`）
         # 才是估算正文的大头，漏掉它们估算会低一个数量级。只在这种「源里没 usage」的文件上多读一遍；
         # 有 usage 的正常 rollout 一次都不会走到这里（§9 的预筛不受影响）。
@@ -271,7 +359,7 @@ def _parse_file(source, p: Path, *, year: int, tz: tzinfo | None) -> list[Sessio
         usage=Usage(),  # 只由 push_slice 累加 / 估算分支直接赋值：I1（usage ≡ usage_of(slices)）靠这一条维持
         cwd=cwd,
         project=project_identity.name if project_identity is not None else "",
-        model=session_model or DEFAULT_MODEL,  # 考点 5：拿不到真实模型名时按 gpt-5.6 计价
+        model=session_model,
         human=_human_of(meta),
         estimated=False,
         turns=len(prompts),
@@ -283,17 +371,26 @@ def _parse_file(source, p: Path, *, year: int, tz: tzinfo | None) -> list[Sessio
         project_identity_provenance=project_identity.provenance if project_identity is not None else None,
     )
     rounds = total_rounds if saw_total else last_rounds  # 口径 2 / 口径 3：二选一，绝不并行记账
+    session.usage_missing = int(incomplete)
     dropped = 0
     if saw_usage:
+        parent = meta.get("forked_from_id") or meta.get("forked_from")
+        parent = parent if isinstance(parent, str) else ""
+        rollout = meta.get("id") or meta.get("session_id")
+        prefix = hashlib.sha256()
         for rnd in rounds:
             # §1.3.3：这一轮报了占位模型（`<synthetic>` / `synthetic` / `unknown`）就整轮不记账；
-            # 报空名则取会话模型（考点 5：会话级没有真模型时是 gpt-5.6），空名本身不构成「无模型的幽灵切片」。
             round_name = round_model(rnd.model, session.model)
             if round_name is None:  # None = 显式占位（唯一允许丢账的情形）；"" = 记账但模型未知（0 价）
                 dropped += 1
                 continue
-            session.push_slice(rnd.usage, model=round_name, long_context=_long_context(round_name, rnd.usage))
-    elif est_texts:
+            key = ""
+            if rnd.cumulative and rollout:
+                prefix.update(repr((round_name, rnd.cumulative, rnd.usage.as_dict())).encode())
+                key = f"{hashlib.sha256(parent.encode()).hexdigest() if parent else ''}:{prefix.hexdigest()}"
+            session.push_slice(rnd.usage, model=round_name, long_context=_long_context(round_name, rnd.usage),
+                               replay_key=key)
+    elif est_texts and not incomplete:
         # §1.3.4 估算轮不造假：只把估算额度记进 usage 并标 estimated，**不生成**任何切片
         # （否则账单里会出现一条没有模型的幽灵切片，按 unknown 价计费）。
         session.usage = _scale_estimate(usage_parsers.estimate(est_texts, session.model), est_chars, est_total)
@@ -345,19 +442,6 @@ def _long_context(model: str, usage: Usage) -> bool:
     except PARSE_ERRORS:
         log.debug("annual_report codex 长上下文判定失败 model=%r", model, exc_info=True)
         return False
-
-
-def _has_usage(info: dict) -> bool:
-    """`info` 里有没有任何一维非零 usage（`total_token_usage` / `last_token_usage` 任一即可）。
-
-    全零不算：有些客户端照样会写 `token_count` 行但每一维都是 0（qoder 那种形态），
-    这时整年按 0 记与按正文估算，后者的量级更接近真实（同 Ledger.add_usage 的判据）。
-    """
-    for key in ("total_token_usage", "last_token_usage"):
-        raw = info.get(key)
-        if isinstance(raw, dict) and any(_fields(raw)):
-            return True
-    return False
 
 
 def _collect_tool_outputs(path: Path, y_start: float, y_end: float, keep_est: Callable[[str], bool]) -> None:
@@ -429,40 +513,73 @@ def _flat(value: Any) -> str:
     return ""
 
 
-def _fields(raw: dict) -> list[int]:
-    """token 快照 → [input(含缓存), cached, cache_write, output, reasoning]，缺字段按 0。"""
-    cached = raw.get("cached_input_tokens")
-    if cached is None:
-        cached = raw.get("cache_read_input_tokens")
-    return [as_count(raw.get("input_tokens")), as_count(cached), as_count(raw.get("cache_write_input_tokens")),
-            as_count(raw.get("output_tokens")), as_count(raw.get("reasoning_output_tokens"))]
+_COUNTERS = ("input_tokens", "cached_input_tokens", "cache_write_input_tokens", "output_tokens",
+             "reasoning_output_tokens")
+_DIMENSIONS = ("input", "cached_input", "cache_write", "output", "reasoning")
 
 
-def _reported_fields(raw: dict) -> tuple[str, ...]:
-    """这一份 token 快照实际带了哪些四维字段（显式 0 也算带了）。"""
-    cached = raw.get("cached_input_tokens")
-    if cached is None:
-        cached = raw.get("cache_read_input_tokens")
-    out: list[str] = []
-    if raw.get("input_tokens") is not None:
-        out.append("input")
-    if cached is not None:
-        out.append("cached_input")
-    if raw.get("cache_write_input_tokens") is not None:
-        out.append("cache_write")
-    if raw.get("output_tokens") is not None:
-        out.append("output")
-    return tuple(out)
+@dataclass(frozen=True)
+class _Receipt:
+    counts: tuple[int, ...]
+    present: tuple[str, ...]
+
+    def contains(self, part: _Receipt) -> bool:
+        """扣除子回执后，剩余各维及去缓存输入、非推理输出也必须非负。"""
+        return set(part.present) <= set(self.present) and _consistent(
+            tuple(limit - value for limit, value in zip(self.counts, part.counts)))
+
+    def delta(self, previous: _Receipt) -> _Receipt | None:
+        if self.present != previous.present or not self.contains(previous):
+            return None
+        return _Receipt(tuple(now - old for now, old in zip(self.counts, previous.counts)), self.present)
+
+    def usage(self, *, unverified: bool = False) -> Usage:
+        inclusive, hit, write, output, reasoning = self.counts
+        reported = tuple(dim for dim in self.present if dim != "reasoning")
+        derived = ("input",) if "cached_input" in reported else ()
+        return Usage(input=inclusive - hit, cached_input=hit, cache_write=write, output=output,
+                     reasoning=reasoning, evidence=UsageEvidence(parser="codex", reported=reported, derived=derived,
+                                                                unverified=unverified))
 
 
-def _usage_of(fields: list[int], *, reported: tuple[str, ...] | None = None) -> Usage:
-    """[input(含缓存), cached, cache_write, output, reasoning] → 一轮的四维用量。
+def _consistent(counts: tuple[int, ...]) -> bool:
+    inclusive, hit, write, output, reasoning = counts
+    return 0 <= hit <= inclusive and write >= 0 and 0 <= reasoning <= output
 
-    考点 3：Codex 的 `input_tokens` **含**缓存命中，所以 `Usage.input = input − cached`；
-    `output` 已含 reasoning（`reasoning` 另留一维，重复计费由 pricing 侧决定，不在这里扣）。
-    """
-    present = reported if reported is not None else ("input", "cached_input", "cache_write", "output")
-    derived = ("input",) if "input" in present and "cached_input" in present else ()
-    return Usage(input=max(0, fields[0] - fields[1]), cached_input=fields[1], cache_write=fields[2],
-                 output=fields[3], reasoning=fields[4],
-                 evidence=UsageEvidence(parser="codex", reported=present, derived=derived))
+
+def _context_refresh(info: dict) -> bool:
+    raw = info.get("last_token_usage")
+    if not isinstance(raw, dict) or "model_context_window" not in info:
+        return False
+    # 此种 token_count 的 total_tokens 是上下文占用量，五个用量分量均显式归零。
+    return (type(raw.get("total_tokens")) is int and 0 <= raw["total_tokens"] < 2**63
+            and all(type(raw.get(key)) is int and raw[key] == 0 for key in _COUNTERS)
+            and not (raw.get("cache_read_input_tokens") or raw.get("input_tokens_details")))
+
+
+def _receipt(raw: Any) -> _Receipt | None:
+    """只接受原生非负整数；缺失维度保留未报状态，不用宽松转换修补非法值。"""
+    if not isinstance(raw, dict) or "input_tokens" not in raw:
+        return None
+    for key in (*_COUNTERS, "cache_read_input_tokens", "total_tokens"):
+        if key in raw and (type(raw[key]) is not int or not 0 <= raw[key] < 2**63):
+            return None
+    if "cache_read_input_tokens" in raw:
+        read = raw["cache_read_input_tokens"]
+        if raw.get("cached_input_tokens", read) != read:
+            return None
+        raw = dict(raw, cached_input_tokens=read)
+    details = raw.get("input_tokens_details")
+    if isinstance(details, dict) and "cached_tokens" in details:
+        hit = details["cached_tokens"]
+        if type(hit) is not int or raw.get("cached_input_tokens", hit) != hit:
+            return None
+        raw = dict(raw, cached_input_tokens=hit)
+    if "cached_input_tokens" not in raw:
+        return None
+    counts = tuple(raw.get(key, 0) for key in _COUNTERS)
+    if not _consistent(counts):
+        return None
+    if "total_tokens" in raw and raw["total_tokens"] != counts[0] + counts[3]:
+        return None
+    return _Receipt(counts, tuple(dim for dim, key in zip(_DIMENSIONS, _COUNTERS) if key in raw))

@@ -404,10 +404,13 @@ class Admission:
             # 等位的任务被取消（超时回收、关停、用户停掉）：它的排队票不能留着——留着就成了没人再来问的幽灵，在运行中心挂到 orphan_s（6 小时）才被清
             t = self.tickets.get(key)
             if t is not None and t.state != HELD:
-                self.tickets.pop(key, None)
-                self._ended_as(t.kind, key, "cancelled", "等位时被取消了")
-                self._save()
-                self._notify()
+                from .registry import after_save, defer_saves
+
+                with defer_saves():
+                    self.tickets.pop(key, None)
+                    self._ended_as(t.kind, key, "cancelled", "等位时被取消了")
+                    self._save()
+                    after_save(self._notify)
             raise
 
     async def _wait_seat(self, kind: str, key: str, label: str, rank: Any, session_id: str) -> None:
@@ -427,9 +430,12 @@ class Admission:
     def release(self, key: str) -> None:
         """收工（做完、失败、被取消都叫）：让出名额，叫各类的主人再来问一次，下一个顺位的补上。没登记的忽略。"""
         try:
-            if self.tickets.pop(key, None) is not None:
-                self._save()
-            self._notify()
+            from .registry import after_save, defer_saves
+
+            with defer_saves():
+                if self.tickets.pop(key, None) is not None:
+                    self._save()
+                after_save(self._notify)
         except Exception:  # 让出名额出错不挡收尾
             log.warning("任务闸门：释放 %s 出错", key, exc_info=True)
 
@@ -595,9 +601,12 @@ class Admission:
         self._saved = set(self.tickets)
 
     def _save(self) -> None:
-        """票变了：同步进登记表并落盘（登记表是票的唯一存处）。"""
+        """票变了：同步进登记表并落盘（登记表是票的唯一存处）。在事件循环里走延迟落盘，不在循环上同步等写锁。"""
         self._saved = {k for k, t in self.tickets.items() if t.state != HELD}
-        self._project()
+        from .registry import defer_saves
+
+        with defer_saves():
+            self._project()
 
     def _ended_as(self, kind: str, key: str, outcome: str, reason: str) -> None:
         """撤掉一张票时记一笔「怎么结束的」：同步进登记表时用它收那一件（没记的按 owner 自己的表问）。"""

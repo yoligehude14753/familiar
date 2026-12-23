@@ -37,6 +37,18 @@ async def settle(n: int = 20) -> None:
         await asyncio.sleep(0)
 
 
+async def wait_live(app, jid: str, timeout: float = 5.0) -> None:
+    """等到任务真正进入运行态：开跑前有线程落盘和闸门准入，固定让出事件循环轮次不足以保证。"""
+    async def wait() -> None:
+        while jid not in app.tasks.live:
+            await asyncio.sleep(0.01)
+
+    try:
+        await asyncio.wait_for(wait(), timeout)
+    except asyncio.TimeoutError:
+        raise AssertionError(f"任务 {jid} 没有在 {timeout}s 内进入运行态") from None
+
+
 # ---------- 停止类方法永远放行；回调和调模型的通道归手机能力 ----------
 def test_stop_actions_pass_when_module_off(app):
     app.modules.set("browser", False)
@@ -189,8 +201,7 @@ async def test_running_task_of_module_is_cancelled_and_chat_told(app, monkeypatc
 
     monkeypatch.setattr(app.tasks, "_execute", slow)
     run = asyncio.create_task(run_task(app, jid, trigger='manual'))
-    await settle()
-    assert jid in app.tasks.live
+    await wait_live(app, jid)
     app.modules.set("cron", False)
     with pytest.raises(asyncio.CancelledError):
         await asyncio.wait_for(run, 2)
@@ -214,7 +225,7 @@ async def test_task_run_session_and_its_subagents_stop(app, monkeypatch):
     monkeypatch.setattr(app.tasks, "_execute", slow)
     monkeypatch.setattr(app.subagents, "cancel_for", lambda s, *a: cancelled.append(s) or 1)
     run = asyncio.create_task(run_task(app, jid, trigger='manual'))
-    await settle()
+    await wait_live(app, jid)
     app.modules.set("cron", False)
     with pytest.raises(asyncio.CancelledError):
         await asyncio.wait_for(run, 2)

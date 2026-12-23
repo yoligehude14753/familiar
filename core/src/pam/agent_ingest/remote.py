@@ -384,36 +384,64 @@ class Remote:
     def progress(self, agent: str, nid: str | None = None) -> dict:
         """nid 给了：只算这台电脑的；不给：所有设备合计——同一会话在几台电脑上各有一行（各读各的，不再照抄别的设备的进度），
         所以合计按会话号去重算一次，不翻倍"""
-        sq = tuple(s.id for s in SOURCES if s.fmt == "sqlite")
-        marks = ",".join("?" * len(sq)) or "''"
-        count = "COUNT(*)" if nid else "COUNT(DISTINCT COALESCE(json_extract(state, '$.sid'), path))"
-        mine_q, mine_a = ("path LIKE ?", (f"node:{nid}:%",)) if nid else ("1=1", ())
-        r = self.db.one(f"SELECT {count} AS n, MIN(COALESCE(json_extract(state, '$.first_ts'), mtime)) AS oldest FROM agent_ingest_files "
-                        f"WHERE agent=? AND (observations > 0 OR closed = 1) AND NOT (source_id IN ({marks}) AND path NOT LIKE '%#%') AND {mine_q}",
-                        (agent, *sq, *mine_a))
-        n = int(r["n"] or 0) if r else 0
-        oldest = float(r["oldest"]) if r and r["oldest"] else None
-        more, left = False, 0
-        for d, mine in self._dict(self.db.kv_get(TOTALS_KEY)).items():
-            if nid and d != nid:
+        return self.progress_many({(agent, nid)})[agent, nid]
+
+    def progress_many(self, keys: set[tuple[str, str | None]]) -> dict:
+        """每个范围（合计 / 一台设备）按 agent 一起查。合计和设备行共用各台剩余数。
+        进度查询只走覆盖索引 ix_agent_ingest_files_progress，不扫含大 state JSON 的表页；
+        节点前缀按字面区间 [node:<id>:, node:<id>;) 限定，设备 id 里的 % _ 不当通配符。"""
+        sqlite_ids = tuple(src.id for src in SOURCES if src.fmt == "sqlite")
+        marks = ",".join("?" * len(sqlite_ids)) or "''"
+        sid = "CASE WHEN json_valid(state) THEN json_extract(state, '$.sid') END"
+        first_ts = "CASE WHEN json_valid(state) THEN json_extract(state, '$.first_ts') END"
+        more = "CASE WHEN json_valid(state) THEN state ->> '$.more' END"
+        scopes: dict[str | None, list[str]] = {}
+        out = {}
+        for agent, nid in keys:
+            scopes.setdefault(nid, []).append(agent)
+            out[agent, nid] = {"sessions": 0, "oldest_at": None, "left": None, "reading": False}
+        for nid, agents in scopes.items():
+            count = "COUNT(*)" if nid else f"COUNT(DISTINCT COALESCE({sid}, path))"
+            where = f"agent IN ({','.join('?' * len(agents))})" + (" AND path >= ? AND path < ?" if nid else "")
+            node_args = ((f"node:{nid}:", f"node:{nid};") if nid else ())
+            args = (*agents, *node_args, *sqlite_ids)
+            for row in self.db.all(f"SELECT agent, {count} AS n, MIN(COALESCE({first_ts}, mtime)) AS oldest "
+                                   f"FROM agent_ingest_files WHERE {where} AND (observations > 0 OR closed = 1) "
+                                   f"AND NOT (source_id IN ({marks}) AND path NOT LIKE '%#%') GROUP BY agent", args):
+                out[row["agent"], nid].update(sessions=row["n"], oldest_at=float(row["oldest"]) if row["oldest"] else None)
+            for row in self.db.all(f"SELECT agent, {more} AS more FROM agent_ingest_files WHERE {where} AND path NOT LIKE '%#%' "
+                                   f"AND source_id IN ({marks})", args):
+                item = out[row["agent"], nid]
+                item["reading"] = item["reading"] or bool(row["more"])
+
+        for nid, mine in self._dict(self.db.kv_get(TOTALS_KEY)).items():
+            totals: dict[str, int] = {}
+            for sid_key, value in (mine or {}).items():
+                src = BY_ID.get(sid_key)
+                if src and src.fmt != "sqlite" and isinstance(value, dict) and ((src.agent, nid) in keys or (src.agent, None) in keys):
+                    totals[src.agent] = totals.get(src.agent, 0) + int(value.get("files") or 0)
+            if not any(totals.values()):
                 continue
-            total = sum(int(v.get("files") or 0) for sid, v in (mine or {}).items()
-                        if BY_ID.get(sid) is not None and BY_ID[sid].agent == agent and BY_ID[sid].fmt != "sqlite" and isinstance(v, dict))
-            if not total:
-                continue
-            files = self.db.one(f"SELECT COUNT(*) AS n FROM agent_ingest_files WHERE agent=? AND path LIKE ? AND path NOT LIKE '%#%' AND source_id NOT IN ({marks})",
-                                (agent, f"node:{d}:%", *sq))
-            left = max(left, total - int(files["n"] or 0))  # 合计取最多的那台：同一家目录的两个节点剩下的是同一批会话
-        for h in self.db.all("SELECT state FROM agent_ingest_files WHERE agent=? AND path NOT LIKE '%#%' AND source_id IN (" + marks + ")"
-                             + (" AND path LIKE ?" if nid else ""), (agent, *sq, *((f"node:{nid}:%",) if nid else ()))):
-            more = more or bool(json.loads(h["state"] or "{}").get("more"))
-        return {"sessions": n, "oldest_at": oldest, "left": left or None, "reading": bool(left) or more}
+            files = {row["agent"]: row["n"] for row in self.db.all(
+                f"SELECT agent, COUNT(*) AS n FROM agent_ingest_files WHERE agent IN ({','.join('?' * len(totals))}) "
+                f"AND path >= ? AND path < ? AND path NOT LIKE '%#%' "
+                f"AND source_id NOT IN ({marks}) GROUP BY agent",
+                (*tuple(totals), f"node:{nid}:", f"node:{nid};", *sqlite_ids))}
+            for agent, total in totals.items():
+                left = total - files.get(agent, 0)
+                for scope in (nid, None):  # 同一家目录的两个节点剩下的是同一批会话，合计取最多的那台
+                    item = out.get((agent, scope))
+                    if item and left > (item["left"] or 0):
+                        item.update(left=left, reading=True)
+        return out
 
     def text(self, agent: str, nid: str | None = None) -> str | None:
+        return self.progress_text(self.progress(agent, nid))
+
+    def progress_text(self, p: dict) -> str | None:
         from ..base import locale
 
         en = locale.effective(self.app) == "en"
-        p = self.progress(agent, nid)
         n, left = p["sessions"], p["left"]
         day = self._day(p["oldest_at"], en) if p["oldest_at"] else None
         if not n:

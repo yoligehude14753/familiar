@@ -11,6 +11,7 @@ import pytest
 
 from pam.jobs import bg, policy
 from pam.jobs.bg import Bg
+from pam.store.db import write_off_loop
 
 KIND = "heavy_selftest"
 
@@ -180,6 +181,76 @@ async def test_registry_is_empty_after_shutdown(jm):
 
 
 # ---------- thread ----------
+@pytest.mark.parametrize("kind", ["control_read", "db_write"])
+async def test_cancel_before_thread_start_returns_ticket_and_fences_late_dispatch(jm, monkeypatch, kind):
+    ready, pending, calls = asyncio.Event(), [], []
+
+    async def pause_dispatch(body, **kwargs):
+        pending.append(body)
+        ready.set()
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(bg.to_thread, "run_sync", pause_dispatch)
+    resource = policy.spec(kind).resource
+    task = asyncio.create_task(jm.thread(calls.append, kind, kind=kind, settle=kind == "db_write"))
+    await asyncio.wait_for(ready.wait(), 2)
+    assert jm.resources.usage(resource).occupied == 1
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert not jm.bg.names("thread") and jm.resources.usage(resource).occupied == 0
+    pending[0]()  # 派发已进队列但实际线程迟到，不能无票执行。
+    assert not calls
+
+
+@pytest.mark.parametrize("rollback", [False, True])
+async def test_write_holds_ticket_through_commit_or_rollback_despite_repeated_cancel(app, jm, rollback):
+    assert policy.spec("db_write").resource == "db_write"
+    policy.override_resource("db_write", 1)
+    policy.override("db_write", timeout_s=0.01)
+    book, quota = jm.bg, jm.resources
+    loop = asyncio.get_running_loop()
+    entered, release = asyncio.Event(), threading.Event()
+    calls, commits = [], []
+
+    def write(value, *, key):
+        calls.append(threading.get_ident())
+        with app.db.write():
+            app.db.kv_set(key, value)
+            app.db.after_commit(lambda: commits.append(quota.usage("db_write").occupied))
+            loop.call_soon_threadsafe(entered.set)
+            assert release.wait(5)
+            if rollback:
+                raise ValueError("rollback")
+
+    task = asyncio.create_task(write_off_loop(write, "saved", key="writer_test"))
+    try:
+        await asyncio.wait_for(entered.wait(), 2)
+        assert calls[0] != threading.get_ident()
+        task.cancel()
+        await asyncio.sleep(0)
+        task.cancel()
+        await asyncio.sleep(0.03)
+        assert not task.done() and not commits
+        assert quota.usage("db_write").occupied == 1
+        assert "db.write" in book.names("thread")
+        assert app.db.kv_get("writer_test") is None
+        queued = asyncio.create_task(write_off_loop(calls.append, "queued"))
+        await asyncio.sleep(0)
+        assert quota.usage("db_write").waiting == 1
+        queued.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await queued
+        assert quota.usage("db_write").waiting == 0
+    finally:
+        release.set()
+    with pytest.raises(ValueError if rollback else asyncio.CancelledError):
+        await task
+    assert len(calls) == 1 and commits == ([] if rollback else [1])
+    assert app.db.kv_get("writer_test") == (None if rollback else "saved")
+    assert quota.usage("db_write").occupied == 0 and "db.write" not in book.names("thread")
+
+
 async def test_thread_queues_over_resource_capacity_and_times_out(jm):
     policy.override_resource("bg_test_res", 1)
     policy.override(KIND, where="thread", resource="bg_test_res", timeout_s=0.3)

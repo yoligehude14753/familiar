@@ -28,7 +28,7 @@ class Source:
     env: tuple[tuple[str, str], ...] = field(default_factory=tuple)  # (环境变量, 子路径)：设了就只用它
     exclude_dirs: tuple[str, ...] = ()
 
-    def accepts(self, path: str) -> bool:
+    def accepts(self, path: str, *, include_subagents: bool = False) -> bool:
         p = path.replace("\\", "/")
         if not p.endswith(self.exts):
             return False
@@ -37,7 +37,7 @@ class Source:
             relative = p.lower().partition("/projects/")[-1]
             if any(part in self.exclude_dirs for part in relative.split("/")[:-1]):
                 return False
-        if any(seg in SKIP_DIRS for seg in parts[:-1]):
+        if any(seg in SKIP_DIRS and not (include_subagents and seg == "subagents") for seg in parts[:-1]):
             return False
         base = parts[-1]
         return (not self.seg or f"/{self.seg}/" in p) and (not self.names or base in self.names) and base.startswith(self.prefix)

@@ -261,16 +261,31 @@ class Bg:
                 log.warning("后台循环 %s 一拍占着事件循环 %.0f ms（阈值 %.0f ms，第 %d 次）：重活请挪进 jobs.heavy / 登记线程", e.name, ms, limit, e.slow_beats)
 
     # ---------- thread ----------
-    async def thread(self, fn: Callable[..., Any], *args: Any, kind: str, name: str = "", owner: str | None = None, timeout_s: float | None = None) -> Any:
+    async def thread(self, fn: Callable[..., Any], *args: Any, kind: str, name: str = "", owner: str | None = None,
+                     timeout_s: float | None = None, settle: bool = False) -> Any:
         """在工作线程里跑 fn(*args)，等它的结果。名额是策略表里这一类引用的执行资源（缺省 thread；resource = "none" 不占资源，直接起）；满了排队。
-        超时抛 TimeoutError：只是不再等，线程停不了，会继续跑到自己结束（账里标 abandoned，结束才出账）。取消同理。"""
+        默认超时或取消就不再等，已开工的线程继续跑到结束（账里标 abandoned）。settle 用于写事务，开工后不设等待超时，结算完才传播取消。"""
         sp = policy.spec(kind)
         quota = resources.shared()
         e = self._add(name or f"thread:{kind}", "thread", owner, "external", _caller(), thread_kind=kind)  # 线程停不了，stop_all 不等它
         loop = asyncio.get_running_loop()
         ticket: Any = None
+        dispatch = threading.Lock()
+        started = withdrawn = False
+
+        def withdraw() -> bool:
+            # anyio 可能已入队但线程还没进 body。和线程争一次交接，只有赢的一方还票。
+            nonlocal withdrawn
+            with dispatch:
+                withdrawn = not started
+                return withdrawn
 
         def body() -> Any:
+            nonlocal started
+            with dispatch:
+                if withdrawn:
+                    return None
+                started = True
             try:
                 return fn(*args)
             finally:
@@ -281,33 +296,40 @@ class Bg:
                 except RuntimeError:  # 事件循环已经关了
                     pass
 
-        if sp.resource:
-            try:
-                ticket = await quota.acquire(sp.resource, f"thread:{kind}:{e.eid}")
-            except BaseException:
-                self._drop(e)
-                raise
-        started = False
         try:
+            if sp.resource:
+                ticket = await quota.acquire(sp.resource, f"thread:{kind}:{e.eid}")
+            limiter = anyio.CapacityLimiter(1)
+            if settle:
+                worker = asyncio.create_task(to_thread.run_sync(body, limiter=limiter))
+                cancelled = None
+                while not worker.done():
+                    try:
+                        await asyncio.shield(worker)
+                    except asyncio.CancelledError as exc:
+                        cancelled = exc
+                        if withdraw():
+                            worker.cancel()
+                result = worker.result()
+                if cancelled is not None:
+                    raise cancelled
+                return result
             tmo = timeout_s if timeout_s is not None else sp.timeout_s
             scope = anyio.move_on_after(tmo)
             res: Any = _UNSET
             with scope:
-                started = True
-                res = await to_thread.run_sync(body, abandon_on_cancel=True, limiter=anyio.CapacityLimiter(1))
+                res = await to_thread.run_sync(body, abandon_on_cancel=True, limiter=limiter)
             if res is _UNSET and scope.cancel_called:
                 e.state = "abandoned"
                 self._fail(e, f"超时 {tmo:g} 秒", log_it=False)
                 raise TimeoutError(f"线程 {e.name} 超时（线程不会被停，会跑到自己结束）")
             return res
         except asyncio.CancelledError:
-            if started:
+            if not settle:
                 e.state = "abandoned"  # 等的人走了，线程还在跑；它自己结束时出账
-            else:
-                self._drop(e)
             raise
         finally:
-            if not started:
+            if withdraw():
                 if ticket is not None:
                     quota.release(ticket)
                 self._drop(e)
