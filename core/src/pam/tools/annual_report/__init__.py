@@ -16,7 +16,6 @@ from ...base.tool_api import Action, action_tool
 from ...chat.presentations import card_id
 from .. import ToolRegistry, err
 from .._schema import STR
-from ..artifact import create_file_card
 
 if TYPE_CHECKING:
     from ...app import App
@@ -107,35 +106,12 @@ def _deliver_report(app: "App", ctx: "ToolContext", result: dict) -> dict:
     """为聊天选一张有效年报卡。已被历史消息认领的预览重建一张，历史消息仍持有原卡。"""
     if not result.get("ok"):
         return result
-    pid = result.get("presentation_id") or card_id(result.get("embed_token"))
-    try:
-        card = app.presentations.get(pid)
-    except KeyError as exc:
-        return err(exc)
-    if card["kind"] != "file" or not result.get("artifact_id") or card["data"].get("artifact_id") != result["artifact_id"]:
-        return {"error": "年度总结的文件卡与产物不匹配"}
-    preview = result.get("preview")
-    preview_pid = (preview.get("presentation_id") or card_id(preview.get("embed_token"))) if isinstance(preview, dict) else None
-    if preview_pid:
-        try:
-            preview_card = app.presentations.get(preview_pid)
-        except KeyError:
-            preview_card = None
-        if (preview_card is None or preview_card["kind"] != "html_widget"
-                or preview_card["data"].get("artifact_id") != result["artifact_id"]
-                or not preview_card["data"].get("html")):
-            preview = None
-            result = {**result, "preview": None}
-        elif preview_card["message_id"] or preview_card["session_id"] not in (None, ctx.session_id):
-            from ..widget import clone_html_card
-            fresh_preview = clone_html_card(app, preview_card["data"], None)
-            preview = {**preview, "presentation_id": fresh_preview["presentation_id"],
-                       "embed_token": fresh_preview["embed_token"]}
-            result = {**result, "preview": preview}
-    if (not preview and (card["message_id"] or card["session_id"] not in (None, ctx.session_id))):
-        fresh = create_file_card(app, result["artifact_id"], None)
-        result = {**result, "presentation_id": fresh["presentation_id"], "embed_token": fresh["embed_token"]}
-    return attach_card(ctx, result)
+    from ...annual_report.runner import prepare_delivery_card
+
+    prepared, pid, _ = prepare_delivery_card(app, str(getattr(ctx, "session_id", "") or ""), result)
+    if not pid:
+        return prepared
+    return attach_card(ctx, prepared)
 
 
 async def annual_usage(app: "App", ctx: "ToolContext", a: dict) -> dict:
@@ -150,15 +126,24 @@ async def annual_usage(app: "App", ctx: "ToolContext", a: dict) -> dict:
 
 
 async def annual_generate(app: "App", ctx: "ToolContext", a: dict) -> dict:
-    """出一份今年的年终总结：不带 force 时复用上次扫好的盘面（几秒内出结果），force=true 重扫一遍盘。"""
-    from ...annual_report import rpc
+    """出一份今年的年终总结：命中缓存几秒内当场出卡；需要全量重扫时自动转入独立后台链路，完成后推卡回当前对话。"""
+    from ...annual_report import rpc, runner
 
     boundary = _mark_control_input(app, ctx, "generate")
+    lang = a["language"] if a.get("language") in ("zh", "en") else None
+    force = bool(a.get("force"))
+    if runner.can_background(app, ctx):
+        try:
+            inline, payload = await runner.run_generate(
+                app, ctx, force=force, language=lang, exclude=boundary)
+        except RpcError as e:
+            return err(e)
+        return _deliver_report(app, ctx, payload) if inline else payload
     try:
-        options = {"language": a["language"]} if a.get("language") in ("zh", "en") else {}
+        options = {"language": lang} if lang else {}
         if boundary:
             options["exclude"] = boundary
-        r = await rpc.call_thread(partial(rpc.generate, app, force=bool(a.get("force")), **options),
+        r = await rpc.call_thread(partial(rpc.generate, app, force=force, **options),
                                   kind="annual_report", name="annual_report.generate")
     except RpcError as e:
         return err(e)
@@ -240,14 +225,17 @@ def annual_report_tool():
             "usage": A(annual_usage, {}, [],
                        "按当前读取权限重新统计本机今年的用量与工具覆盖范围。只读，无需先生成报告。"
                        "区分实测、估算和未计量。不能据此认定其他设备、共用账号中的个人归属、实际扣费或合同价。"),
-            "generate": A(annual_generate, {"force": {"type": "boolean"},
-                                            "language": {"type": "string", "enum": ["zh", "en"],
-                                                         "description": "仅当用户明确指定成品语言时传入，默认省略，不询问。"}},
-                          [], "出一份今年的年终总结（读本机的 Session 记录，保存一份 HTML 产物，聊天只显示一张可翻页的报告卡）。不带 force 复用上次扫好的盘面；"
-                              "明确要求重做报告并更新数据才传 force=true。仅重查数字用 usage。"
-                              "报告与导出的图片都标出扫描开始于 census.generated_at（本地时间），以本次实际读到的记录为准；"
-                              "它不是按该时刻严格截断的全年最终实时值。"
-                              "返回里带 writing_rules：用户接着说「导出 Word」「写摘要」时，衍生文案照这套词写。"),
+            "generate": Action(annual_generate, {"force": {"type": "boolean"},
+                                                 "language": {"type": "string", "enum": ["zh", "en"],
+                                                              "description": "仅当用户明确指定成品语言时传入，默认省略，不询问。"}},
+                               [], "出一份今年的年终总结（读本机的 Session 记录，保存一份 HTML 产物，聊天只显示一张可翻页的报告卡）。"
+                                   "默认严禁传 force=true（全量重扫可能耗时数分钟）；除非用户本轮明确要求重扫或更新到最新数据才传 force=true。"
+                                   "仅重查数字用 usage。若返回 background=true 表示已转入独立后台生成，完成后系统会自动把卡片发到当前对话，"
+                                   "如实告知用户耐心等待即可，不要报错、不要重试或重复调用 generate。"
+                                   "报告与导出的图片都标出扫描开始于 census.generated_at（本地时间），以本次实际读到的记录为准；"
+                                   "它不是按该时刻严格截断的全年最终实时值。"
+                                   "返回里带 writing_rules：用户接着说「导出 Word」「写摘要」时，衍生文案照这套词写。",
+                               audiences=CHAT, side_effect=True),
             "reangle": A(annual_reangle, {"angle": STR}, [],
                          "只换第 5 屏那个收官视角，重出叙事与网页（不重扫盘、不换盘面）。angle：diagnosis（诊断）/ roast（吐槽）/"
                              "hype（吹爆）/ magazine（杂志）；不传就自动换下一个视角。用户说「换个视角」「再换一个说法」时用它。"),
@@ -261,7 +249,7 @@ def annual_report_tool():
                         "回包里也带 writing_rules：接着要「导出 Word」「写摘要」时，衍生文案照这套词写。"),
         },
         summary="只读查询今年 AI 用量和覆盖范围，制作或查看 5 屏年终总结、切换视角",
-        read_only=("usage", "latest"), approval="never")
+        read_only=("usage", "latest"), approval="never", timeout_s=900.0)
 
 
 def register(reg: ToolRegistry) -> None:

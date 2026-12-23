@@ -580,7 +580,7 @@ def test_single_receipt_geometry_and_measured_scope(lang, width, height):
         assert not re.search('书签|书桌|edition|999M|' + '|'.join(forbidden.split()), visible, re.I)
         assert '87.2M' in visible and '30M' in visible
         assert ('已计价小计' if lang == 'zh' else 'Priced subtotal') in visible
-        assert ('前 3 名' if lang == 'zh' else 'Top 3') in visible
+        assert ('前 5 名' if lang == 'zh' else 'Top 5') in visible
         boxes = page.locator('#bill-receipt text').evaluate_all('''nodes => nodes.map(node => {
             const {x,y,width,height} = node.getBBox();
             const rect = node.getBoundingClientRect(), svg = node.ownerSVGElement.getBoundingClientRect();
@@ -589,8 +589,8 @@ def test_single_receipt_geometry_and_measured_scope(lang, width, height):
                     rect.top >= svg.top && rect.bottom <= svg.bottom};
         })''')
         sizes = {box['label']: box['size'] for box in boxes}
-        assert sizes['Atlas'] >= 25 and sizes['$1,300'] >= 27 and sizes['87.2M'] >= 38
-        assert 'Fourth' not in sizes and models[1]['name'] in sizes
+        assert sizes['Atlas'] >= 26 and sizes['$1,300'] >= 30 and sizes['87.2M'] >= 42
+        assert {'Fourth', 'Fifth', models[1]['name']} <= set(sizes)
         for index, box in enumerate(boxes):
             assert box['inside'] and box['x'] >= 16 and box['right'] <= 446, box
             for other in boxes[:index]:

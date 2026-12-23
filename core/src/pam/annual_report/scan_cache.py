@@ -45,7 +45,16 @@ CACHE_SCHEMA = 14
 DB_NAME = "scan_cache.sqlite"
 STATE_SUBDIR = "annual_report"  # 与 rpc.state_path 同一个落盘目录（<data_dir>/annual_report/）
 
-_TIMEOUT_S = 5.0  # 写锁等待：并发写同一个库时排队，超时就放弃这次写（降级，不抛）
+_TIMEOUT_S = 15.0  # 写锁等待：多进程并发写同一个库时充分等待，超时降级跳过本次写（绝不当坏库隔离）
+_BUSY_TIMEOUT_MS = int(_TIMEOUT_S * 1000)
+_CORRUPT_CODES = frozenset({
+    getattr(sqlite3, "SQLITE_CORRUPT", 11),
+    getattr(sqlite3, "SQLITE_NOTADB", 26),
+})
+_BUSY_CODES = frozenset({
+    getattr(sqlite3, "SQLITE_BUSY", 5),
+    getattr(sqlite3, "SQLITE_LOCKED", 6),
+})
 _TABLE = "scan_cache"
 _META = "scan_cache_meta"
 
@@ -132,18 +141,56 @@ def reset_stats() -> None:
 
 # ---------------------------------------------------------------- 连接与建表
 
+def _is_busy_error(exc: BaseException) -> bool:
+    """区分瞬时锁争用（BUSY/LOCKED）与文件损坏：锁争用绝不能触发坏库隔离。"""
+    code = getattr(exc, "sqlite_errorcode", None)
+    if code in _BUSY_CODES:
+        return True
+    msg = str(exc).lower()
+    return "locked" in msg or "busy" in msg
+
+
+def _is_corrupt_error(exc: BaseException) -> bool:
+    """只有明确的 SQLite 损坏/非库文件错误才允许隔离挪走旧库。"""
+    if _is_busy_error(exc):
+        return False
+    code = getattr(exc, "sqlite_errorcode", None)
+    if code in _CORRUPT_CODES:
+        return True
+    msg = str(exc).lower()
+    return any(tok in msg for tok in ("malformed", "not a database", "corrupt", "file is encrypted"))
+
+
 def _connect(db: Path) -> sqlite3.Connection | None:
     try:
-        return sqlite3.connect(str(db), timeout=_TIMEOUT_S, check_same_thread=False)
+        conn = sqlite3.connect(str(db), timeout=_TIMEOUT_S, check_same_thread=False)
+        conn.execute(f"PRAGMA busy_timeout={_BUSY_TIMEOUT_MS}")
+        return conn
     except DB_ERRORS as exc:  # 目录没权限 / 路径是目录 / 驱动下不来：当作缓存不可用
         log.debug("scan_cache 打不开 %s：%r", db, exc)
         return None
 
 
-def _prepare(conn: sqlite3.Connection) -> None:
+def _is_schema_current(conn: sqlite3.Connection) -> bool:
+    """纯只读检查：父进程已建好表且版本一致时，worker 跳过 WAL/DDL/DELETE 写事务，避免多进程首开撞锁。"""
+    try:
+        row = conn.execute(f"SELECT value FROM {_META} WHERE key='schema_ver'").fetchone()
+        if row is None or str(row[0]) != str(CACHE_SCHEMA):
+            return False
+        tbl = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (_TABLE,)).fetchone()
+        return tbl is not None
+    except sqlite3.OperationalError as exc:
+        if "no such table" in str(exc).lower():
+            return False
+        raise
+
+
+def _prepare(conn: sqlite3.Connection, *, force_wal: bool = False) -> None:
     """建表 + 校版本戳；`schema_ver` 与 `CACHE_SCHEMA` 不符就把旧行整表清掉。任何 sqlite3 错误往上抛，由 `_open` 兜。"""
-    conn.execute("PRAGMA journal_mode=WAL")  # 读写不互斥：扫盘并发命中时读不会被写锁住
     conn.execute("PRAGMA synchronous=NORMAL")
+    if not force_wal and _is_schema_current(conn):
+        return
+    conn.execute("PRAGMA journal_mode=WAL")  # 读写不互斥：扫盘并发命中时读不会被写锁住
     conn.execute(
         f"CREATE TABLE IF NOT EXISTS {_TABLE} ("
         " source_id TEXT NOT NULL,"
@@ -169,8 +216,20 @@ def _prepare(conn: sqlite3.Connection) -> None:
     conn.commit()
 
 
+def prepare_cache(cache: Any) -> bool:
+    """由父进程在启动扫描进程池前单次初始化 WAL 与 schema，避免多 worker 首开并发 DDL/切 WAL 撞锁。"""
+    db = _resolve(cache)
+    if db is None:
+        return False
+    conn = _open(db, heal=True, force_wal=True)
+    if conn is None:
+        return False
+    _close(conn)
+    return True
+
+
 def _quarantine(db: Path) -> bool:
-    """把读不出来的库改名挪开（连同 `-wal` / `-shm`），下一轮从空库重建。失败就当没这回事。"""
+    """把确认已损坏的库改名挪开（连同 `-wal` / `-shm`），下一轮从空库重建。失败就当没这回事。"""
     try:
         if db.exists() and db.stat().st_size > 0:
             target = db.with_name(f"{db.name}.corrupt-{int(time.time())}")
@@ -186,11 +245,11 @@ def _quarantine(db: Path) -> bool:
         return False
 
 
-def _open(db: Path, *, heal: bool = True) -> sqlite3.Connection | None:
-    """开连接；第一次见到这个库时建表 + 校版本（本进程内只做一次）。坏库就地挪开重建一次，再不行返回 `None`。"""
+def _open(db: Path, *, heal: bool = True, force_wal: bool = False) -> sqlite3.Connection | None:
+    """开连接；第一次见到这个库时建表 + 校版本（本进程内只做一次）。仅在明确损坏时隔离重建，锁冲突绝不隔离。"""
     key = str(db)
     with _prepare_lock:
-        ready = key in _prepared
+        ready = (not force_wal) and (key in _prepared)
     if not ready:
         try:
             db.parent.mkdir(parents=True, exist_ok=True)
@@ -202,18 +261,28 @@ def _open(db: Path, *, heal: bool = True) -> sqlite3.Connection | None:
         return None
     if ready:
         return conn
-    try:
-        _prepare(conn)
-    except SQLITE_ERRORS as exc:
+    last_exc: BaseException | None = None
+    for attempt in range(3):
+        try:
+            _prepare(conn, force_wal=force_wal)
+            last_exc = None
+            break
+        except SQLITE_ERRORS as exc:
+            last_exc = exc
+            if _is_busy_error(exc) and attempt < 2:
+                time.sleep(0.05 * (attempt + 1))
+                continue
+            break
+    if last_exc is not None:
         conn.close()
-        log.debug("scan_cache 建表/校版本失败 %s：%r", db, exc)
-        if not heal or not _quarantine(db):
+        log.debug("scan_cache 建表/校版本失败 %s：%r", db, last_exc)
+        if not heal or not _is_corrupt_error(last_exc) or not _quarantine(db):
             return None
         conn = _connect(db)
         if conn is None:
             return None
         try:
-            _prepare(conn)
+            _prepare(conn, force_wal=True)
         except SQLITE_ERRORS as exc2:
             conn.close()
             log.debug("scan_cache 重建仍失败 %s：%r", db, exc2)
@@ -333,7 +402,8 @@ def load(cache: Any, *, source_id: str, path: Path, year: int) -> list[Session] 
             (str(source_id), str(path), int(year)),
         ).fetchone()
     except SQLITE_ERRORS as exc:
-        _forget(db)  # 库坏了：断开重开（下次 `_open` 会挪走坏库重建）
+        if not _is_busy_error(exc):
+            _forget(db)  # 非锁冲突：断开重开（仅确认损坏时由 `_open` 隔离重建）
         log.debug("scan_cache 读失败 %s：%r", db, exc)
         _count("skip")
         return None
@@ -369,16 +439,30 @@ def store(cache: Any, *, source_id: str, path: Path, year: int, sessions: list[S
     conn = _acquire(db)
     if conn is None:
         return
-    try:
-        conn.execute(
-            f"INSERT OR REPLACE INTO {_TABLE} (source_id, path, year, schema_ver, size, mtime_ns, payload, stored_at)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            (str(source_id), str(path), int(year), CACHE_SCHEMA, size, mtime_ns, payload, time.time()),
-        )
-        conn.commit()
-    except SQLITE_ERRORS as exc:
-        _forget(db)
-        log.debug("scan_cache 写失败 %s：%r", db, exc)
+    for attempt in range(2):
+        try:
+            conn.execute(
+                f"INSERT OR REPLACE INTO {_TABLE} (source_id, path, year, schema_ver, size, mtime_ns, payload, stored_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (str(source_id), str(path), int(year), CACHE_SCHEMA, size, mtime_ns, payload, time.time()),
+            )
+            conn.commit()
+            return
+        except SQLITE_ERRORS as exc:
+            if _is_busy_error(exc):
+                if conn.in_transaction:
+                    try:
+                        conn.rollback()
+                    except SQLITE_ERRORS:
+                        pass
+                if attempt == 0:
+                    time.sleep(0.05)
+                    continue
+                log.debug("scan_cache 写锁忙跳过 %s：%r", db, exc)
+                return
+            _forget(db)
+            log.debug("scan_cache 写失败 %s：%r", db, exc)
+            return
 
 
 def clear(cache: Any) -> None:
@@ -480,13 +564,27 @@ def store_many(cache: Any, entries: Iterable[tuple[str, Path, int, list[Session]
     conn = _acquire(db)
     if conn is None:
         return
-    try:
-        conn.executemany(
-            f"INSERT OR REPLACE INTO {_TABLE} (source_id, path, year, schema_ver, size, mtime_ns, payload, stored_at)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            rows,
-        )
-        conn.commit()
-    except SQLITE_ERRORS as exc:
-        _forget(db)
-        log.debug("scan_cache 批量写失败 %s：%r", db, exc)
+    for attempt in range(2):
+        try:
+            conn.executemany(
+                f"INSERT OR REPLACE INTO {_TABLE} (source_id, path, year, schema_ver, size, mtime_ns, payload, stored_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                rows,
+            )
+            conn.commit()
+            return
+        except SQLITE_ERRORS as exc:
+            if _is_busy_error(exc):
+                if conn.in_transaction:
+                    try:
+                        conn.rollback()
+                    except SQLITE_ERRORS:
+                        pass
+                if attempt == 0:
+                    time.sleep(0.05)
+                    continue
+                log.debug("scan_cache 批量写锁忙跳过 %s：%r", db, exc)
+                return
+            _forget(db)
+            log.debug("scan_cache 批量写失败 %s：%r", db, exc)
+            return

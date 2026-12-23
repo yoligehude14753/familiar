@@ -32,9 +32,10 @@ import threading
 import time
 from concurrent.futures import CancelledError as _FutureCancelledError
 from contextlib import contextmanager
+from contextvars import ContextVar
 from functools import partial
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Callable
 
 from ..base import clock, oscompat
 from ..base.rpc_base import Route, RpcError, need
@@ -913,9 +914,12 @@ def _census_of(app: "App", state: dict, *, force: bool, year: int, lang: "str | 
     if ctx is _CTX_UNSET:
         ctx = ctx_for_check
     try:
-        scan_kwargs = {"year": year, "language": target, "ctx": ctx}
+        scan_kwargs: dict[str, Any] = {"year": year, "language": target, "ctx": ctx}
         if exclude:
             scan_kwargs["exclude"] = exclude
+        progress_cb = _PROGRESS_CB.get()
+        if progress_cb is not None and _accepts_kwarg(mod.scan, "progress"):
+            scan_kwargs["progress"] = progress_cb
         fresh = mod.scan(**scan_kwargs)
     except PrivacyPolicyUnavailable:
         raise
@@ -2480,6 +2484,7 @@ def _generate_locked(app: "App", *, year: int, lang: str, force: bool, exclude: 
         raise _ScopeChanged()
     if _request_cancelled():
         raise _RequestCancelled()
+    _emit_progress("scanning", "正在扫描本机年度记录…" if lang != "en" else "Scanning local annual records...")
     try:
         raw_census, census_meta = _census_of(app, state, force=force, year=year, lang=lang, ctx=ctx,
                                              exclude=exclude)
@@ -2503,6 +2508,7 @@ def _generate_locked(app: "App", *, year: int, lang: str, force: bool, exclude: 
     # 叙事那一段不吃自己的 kind（它要的是「给段提示词回段文字」），跟视角同源：v4.2 与 `reangle()` 对齐，
     # 都走 angles 的调用器——这样宿主内是同一个原生 kind（annual_report.angles），换视角与首出用的是同一条模型路。
     stage_diags: dict[str, Any] = {}
+    _emit_progress("analyzing", "正在整理项目主题与叙事…" if lang != "en" else "Analyzing themes and narrative...")
     semantic, semantics_ms = _semantics_of(census, call_sem, ctx=ctx, diagnostics=stage_diags)
     themes_doc, themes_ms = _themes_of(census, call_th, semantic, ctx=ctx, diagnostics=stage_diags)
     angles_doc, angles_ms = _angles_of(census, angle="", call=call_ang, semantic=semantic, ctx=ctx,
@@ -2510,6 +2516,7 @@ def _generate_locked(app: "App", *, year: int, lang: str, force: bool, exclude: 
     narrative = _narrative_of(census, angle=angles_doc, call=call_ang, semantic=semantic, themes=themes_doc,
                               lang=lang, ctx=ctx, diagnostics=stage_diags)
     public_census = _public_census_view(census)
+    _emit_progress("rendering", "正在生成 5 屏年度总结…" if lang != "en" else "Rendering 5-screen report...")
     html = _render(public_census, narrative, semantic=semantic, themes=themes_doc, angles=angles_doc, lang=lang)
     audit = _audit(public_census, narrative, semantic=semantic, themes=themes_doc, angles=angles_doc, html=html)
 
@@ -3069,10 +3076,43 @@ def latest(app: "App") -> dict:
 
 
 # ───────────────────────── RPC 登记 ─────────────────────────
-def _run_with_token(token: _RequestToken, fn: Any) -> Any:
-    """工作线程里绑定本次调用方的取消标记；调用方超时 / 取消后，旧在途登记不再被下次请求复用。"""
-    _REQUEST_TOKEN.set(token)
-    return fn()
+_PROGRESS_CB: ContextVar[Callable[[str], None] | None] = ContextVar("annual_report_progress_cb", default=None)
+_STAGE_CB: ContextVar[Callable[[str, str], None] | None] = ContextVar("annual_report_stage_cb", default=None)
+
+
+def _accepts_kwarg(fn: Any, name: str) -> bool:
+    try:
+        sig = inspect.signature(fn)
+    except (TypeError, ValueError):
+        return False
+    for p in sig.parameters.values():
+        if p.kind == inspect.Parameter.VAR_KEYWORD or p.name == name:
+            return True
+    return False
+
+
+def _emit_progress(stage: str, detail: str) -> None:
+    cb = _STAGE_CB.get()
+    if cb is not None:
+        try:
+            cb(stage, detail)
+        except (ValueError, TypeError, RuntimeError):
+            pass
+
+
+def _run_with_token(token: _RequestToken, fn: Any,
+                    progress_cb: Callable[[str], None] | None = None,
+                    stage_cb: Callable[[str, str], None] | None = None) -> Any:
+    """工作线程里绑定本次调用方的取消标记与可选进度回调；调用方超时 / 取消后，旧在途登记不再被下次请求复用。"""
+    tok_reset = _REQUEST_TOKEN.set(token)
+    prog_reset = _PROGRESS_CB.set(progress_cb)
+    stage_reset = _STAGE_CB.set(stage_cb)
+    try:
+        return fn()
+    finally:
+        _STAGE_CB.reset(stage_reset)
+        _PROGRESS_CB.reset(prog_reset)
+        _REQUEST_TOKEN.reset(tok_reset)
 
 
 async def call_thread(fn: Any, *, kind: str, name: str) -> Any:

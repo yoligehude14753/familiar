@@ -89,6 +89,7 @@ const ACTIONS: Record<string, string> = {
   widget: tr('卡片'), exec: tr('执行命令'), message: tr('消息'), mail: tr('邮件'), contacts: tr('联系人'),
   calendar: tr('日历'), date: tr('日历'), goal: tr('目标'), user_goal: tr('目标'), idea: tr('点子'), feed: tr('动态'),
   subagent: tr('子任务'), workflow: tr('工作流'), permissions: tr('权限'), brief: tr('简报'), skill: tr('技能'),
+  annual_report: tr('年度总结'),
 }
 
 /** 同一动作可能来自 cron.view，或来自 cron.use 的 action 字段。不能把 list 误写成已设置。 */
@@ -107,6 +108,14 @@ export function stepAction(tool: ToolCall): string {
   if (group === 'device' && action === 'list') return tr('查看设备')
   if (group === 'file' && (action === 'write' || action === 'edit')) return tr('修改文件')
   if (group === 'memory' && action === 'search') return tr('搜索记忆')
+  if (group === 'annual_report') {
+    switch (action) {
+      case 'generate': return tr('生成年度总结')
+      case 'usage': return tr('统计年度用量')
+      case 'latest': return tr('读取年度总结')
+      case 'reangle': case 'restyle': return tr('切换年报视角')
+    }
+  }
   if (group === 'web_search' || tool.web?.kind === 'search' || tool.name === 'browser.search') {
     const query = publicTarget(tool.web?.query ?? tool.args?.query)
     return query ? tr('{0}：{1}', tr('搜索'), query) : tr('搜索')

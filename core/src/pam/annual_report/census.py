@@ -414,6 +414,19 @@ def _unique_receipts(sessions: list[Session]) -> list[Session]:
     return kept
 
 
+_POOL_LOCK = threading.Lock()  # 同一时间全进程最多运行一组扫描进程池，防止重叠请求叠出 8+ worker 拖垮主循环
+
+
+def _worker_init() -> None:
+    """降低扫描子进程调度优先级，保证扫盘期间 Core 主事件循环与健康检查保持响应。"""
+    nice = getattr(os, "nice", None)
+    if callable(nice):
+        try:
+            nice(10)
+        except OSError:
+            pass
+
+
 def _parse_batches(files: Sequence[tuple[Any, Path]], *, year: int, tz_name: str, workers: int,
                    progress: Callable[[str], None] | None, cache: str | None,
                    cache_stats: dict[str, int] | None,
@@ -436,6 +449,9 @@ def _parse_batches(files: Sequence[tuple[Any, Path]], *, year: int, tz_name: str
         for key, value in delta.items():
             tally[key] = int(tally.get(key, 0)) + int(value)
 
+    if cache is not None:
+        scan_cache.prepare_cache(cache)
+
     if workers <= 1 or len(files) <= SERIAL_FILE_LIMIT:
         for index, job in enumerate(jobs, 1):
             take(_parse_chunk(job))
@@ -443,11 +459,12 @@ def _parse_batches(files: Sequence[tuple[Any, Path]], *, year: int, tz_name: str
                 progress(f"解析 {index}/{total} 批（{len(sessions)} 条 Session）")
         return sessions
     try:
-        with ProcessPoolExecutor(max_workers=workers) as pool:
-            for index, batch in enumerate(pool.map(_parse_chunk, jobs), 1):
-                take(batch)
-                if progress:
-                    progress(f"解析 {index}/{total} 批（{len(sessions)} 条 Session）")
+        with _POOL_LOCK:
+            with ProcessPoolExecutor(max_workers=workers, initializer=_worker_init) as pool:
+                for index, batch in enumerate(pool.map(_parse_chunk, jobs), 1):
+                    take(batch)
+                    if progress:
+                        progress(f"解析 {index}/{total} 批（{len(sessions)} 条 Session）")
         return sessions
     except (OSError, RuntimeError, ValueError) as exc:  # 进程池受限：同一条代码路径串行跑完，不降级到假数据
         log.debug("进程池起不来，退回串行扫盘：%s", exc)

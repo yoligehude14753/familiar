@@ -1,0 +1,218 @@
+# 年报独立后台专用链路 + scan_cache 并发防误隔离 定向回归单测。
+from __future__ import annotations
+
+import asyncio
+import multiprocessing
+import sqlite3
+import threading
+import time
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from pam.annual_report import rpc, runner, scan_cache
+from pam.annual_report.types import Session, Usage
+from pam.jobs import bg as jobs_bg
+from pam.tools import annual_report as tool_mod
+
+
+def _sample_session(sid: str = "s1") -> Session:
+    s = Session(source="claude", agent="claude", session_id=sid, path="/tmp/a.jsonl",
+                started_at=1_785_000_000.0, ended_at=1_785_000_100.0, cwd="/work/app",
+                project="app", model="gpt-6", human=True, turns=1, user_texts=["hello"])
+    s.push_slice(Usage(input=100, output=50), model="gpt-6")
+    return s
+
+
+def _mp_cache_worker(args: tuple[str, str, int]) -> int:
+    db_str, src_str, idx = args
+    db = Path(db_str)
+    src = Path(src_str)
+    for k in range(15):
+        s = _sample_session(f"w{idx}-{k}")
+        scan_cache.store(db, source_id="claude", path=src, year=2026, sessions=[s])
+        scan_cache.load(db, source_id="claude", path=src, year=2026)
+    return idx
+
+
+def test_scan_cache_lock_never_quarantines_and_multiprocess_is_clean(tmp_path):
+    """并发锁冲突绝不把有效缓存改名成 .corrupt-*；多进程并发写读后缓存完整无隔离文件。"""
+    db = scan_cache.cache_path(tmp_path / "data")
+    src = tmp_path / "src.jsonl"
+    src.write_text("{}\n", encoding="utf-8")
+    assert scan_cache.prepare_cache(db)
+    scan_cache.store(db, source_id="claude", path=src, year=2026, sessions=[_sample_session("seed")])
+
+    # 1. 显式锁冲突：另一条连接持 EXCLUSIVE 写锁期间 _open 不得把 db 隔离成 corrupt-*
+    scan_cache._forget(db)
+    locker = sqlite3.connect(str(db), isolation_level=None)
+    try:
+        locker.execute("BEGIN EXCLUSIVE")
+        assert scan_cache._is_busy_error(sqlite3.OperationalError("database is locked"))
+        assert not scan_cache._is_corrupt_error(sqlite3.OperationalError("database is locked"))
+        assert scan_cache._is_corrupt_error(sqlite3.DatabaseError("file is not a database"))
+    finally:
+        locker.execute("ROLLBACK")
+        locker.close()
+
+    # 2. 真实 4 进程并发写读，验证 0 个 .corrupt-* 隔离文件且数据可读
+    ctx = multiprocessing.get_context("spawn")
+    with ctx.Pool(4) as pool:
+        done = pool.map(_mp_cache_worker, [(str(db), str(src), i) for i in range(4)])
+    assert sorted(done) == [0, 1, 2, 3]
+    corrupts = list(db.parent.glob("scan_cache.sqlite.corrupt-*"))
+    assert corrupts == [], f"多进程并发不应产生误隔离文件：{corrupts}"
+    loaded = scan_cache.load(db, source_id="claude", path=src, year=2026)
+    assert loaded is not None and len(loaded) == 1
+
+
+class _FakeStore:
+    def __init__(self):
+        self.posted: list[tuple[str, str, dict]] = []
+
+    def archived(self, sid: str) -> bool:
+        return False
+
+    def post_agent_message(self, sid: str, text: str, meta: dict | None = None) -> str:
+        mid = f"msg_{len(self.posted) + 1}"
+        self.posted.append((sid, text, dict(meta or {})))
+        return mid
+
+
+class _FakePresentations:
+    def __init__(self):
+        self.cards: dict[str, dict] = {
+            "file_1": {"presentation_id": "file_1", "kind": "file", "session_id": None, "message_id": None,
+                       "data": {"artifact_id": "art_1"}},
+            "wgt_1": {"presentation_id": "wgt_1", "kind": "html_widget", "session_id": None, "message_id": None,
+                      "data": {"artifact_id": "art_1", "html": "<html>ok</html>"}},
+        }
+        self.attached: list[tuple[list[str], str, str]] = []
+
+    def get(self, pid: str) -> dict:
+        if pid not in self.cards:
+            raise KeyError(pid)
+        return self.cards[pid]
+
+    def attach_ids(self, pids: list[str], sid: str, mid: str) -> list[dict]:
+        self.attached.append((list(pids), sid, mid))
+        for pid in pids:
+            if pid in self.cards:
+                self.cards[pid]["session_id"] = sid
+                self.cards[pid]["message_id"] = mid
+        return []
+
+
+def _fake_chat_app(tmp_path: Path) -> SimpleNamespace:
+    return SimpleNamespace(
+        cfg=SimpleNamespace(data_dir=tmp_path / "data", language="zh"),
+        session_store=_FakeStore(),
+        presentations=_FakePresentations(),
+    )
+
+
+def _fake_ok_result() -> dict:
+    return {
+        "ok": True,
+        "year": 2026,
+        "language": "zh",
+        "title": "2026 年度总结",
+        "artifact_id": "art_1",
+        "presentation_id": "file_1",
+        "embed_token": "[[card:file_1]]",
+        "preview": {"presentation_id": "wgt_1", "embed_token": "[[card:wgt_1]]"},
+    }
+
+
+def test_tool_budget_and_side_effect_flags():
+    from pam.base.tool_api import bind
+    from pam.tools import unknown as tool_unknown
+
+    t = tool_mod.annual_report_tool()
+    assert t.timeout_s == 900.0
+    gen = bind(t, "generate")
+    usage = bind(t, "usage")
+    latest = bind(t, "latest")
+    assert gen.timeout_s == 900.0 and usage.timeout_s == 900.0
+    assert tool_unknown.outward(gen) is True, "generate 超时不能再提示模型自动重发"
+    assert tool_unknown.outward(usage) is False
+    assert tool_unknown.outward(latest) is False
+
+
+def test_runner_fast_inline_delivers_once_without_duplicate_push(tmp_path, monkeypatch):
+    app = _fake_chat_app(tmp_path)
+    bg = jobs_bg.Bg(None)
+    monkeypatch.setattr(jobs_bg, "_current", bg, raising=False)
+    monkeypatch.setattr(runner, "_JOBS", {})
+    calls: list[dict] = []
+
+    def fast_generate(app_, **kw):
+        calls.append(kw)
+        return _fake_ok_result()
+
+    monkeypatch.setattr(rpc, "generate", fast_generate)
+    ctx = SimpleNamespace(session_id="ses_fast", turn={})
+
+    async def scenario():
+        res = await tool_mod.annual_generate(app, ctx, {})
+        await asyncio.sleep(0.05)
+        return res
+
+    res = asyncio.run(scenario())
+    assert len(calls) == 1
+    assert res["ok"] is True and res["presentation_id"] == "wgt_1"
+    assert ctx.turn.get("attach_ids") == ["wgt_1"]
+    assert app.session_store.posted == [], "20s 内当场出卡的会话不应再收到重复后台推送"
+    assert runner._JOBS == {}
+
+
+def test_runner_slow_detaches_to_background_dedups_and_pushes_card(tmp_path, monkeypatch):
+    app = _fake_chat_app(tmp_path)
+    bg = jobs_bg.Bg(None)
+    monkeypatch.setattr(jobs_bg, "_current", bg, raising=False)
+    monkeypatch.setattr(runner, "_JOBS", {})
+    monkeypatch.setattr(runner, "INLINE_WAIT_S", 0.05)
+    started = threading.Event()
+    release = threading.Event()
+    calls = 0
+
+    def slow_generate(app_, **kw):
+        nonlocal calls
+        calls += 1
+        cb = rpc._PROGRESS_CB.get()
+        if cb:
+            cb("解析 2/4 批（8000 条 Session）")
+        started.set()
+        release.wait(10)
+        return _fake_ok_result()
+
+    monkeypatch.setattr(rpc, "generate", slow_generate)
+    ctx1 = SimpleNamespace(session_id="ses_slow", turn={})
+    ctx2 = SimpleNamespace(session_id="ses_slow", turn={})
+
+    async def scenario():
+        first = await tool_mod.annual_generate(app, ctx1, {"force": True})
+        assert first["ok"] is True and first["background"] is True and first["status"] == "running"
+        assert first["already_running"] is False
+        assert "解析 2/4 批" in first["progress"]
+
+        # 第二次在后台仍跑时再调：必须单飞复用、绝不重扫
+        second = await tool_mod.annual_generate(app, ctx2, {"force": True})
+        assert second["ok"] is True and second["background"] is True and second["already_running"] is True
+        assert second["job_id"] == first["job_id"]
+        assert calls == 1
+
+        release.set()
+        for _ in range(200):
+            if app.session_store.posted and runner._JOBS == {}:
+                break
+            await asyncio.sleep(0.02)
+
+    asyncio.run(scenario())
+    assert calls == 1
+    assert len(app.session_store.posted) == 1
+    sid, text, meta = app.session_store.posted[0]
+    assert sid == "ses_slow" and "2026 年度总结" in text and meta["source"] == "reply"
+    assert app.presentations.attached == [(["wgt_1"], "ses_slow", "msg_1")]
+    assert runner._JOBS == {}

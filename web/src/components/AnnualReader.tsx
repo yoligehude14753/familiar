@@ -87,7 +87,7 @@ export function AnnualReader({ title, html, share }: { title: string; html: stri
       {arrow(-1)}
       {chapters.map((name, index) => <button type="button" key={name} className="annual-stop"
         aria-current={page === index + 1 ? 'page' : undefined} aria-label={`${index + 1} · ${name}`}
-        onClick={() => turn(index + 1)}>{name}</button>)}
+        title={name} onClick={() => turn(index + 1)} />)}
       {arrow(1)}
       <span className="annual-live" role="status">{position}</span>
     </nav>}

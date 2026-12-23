@@ -237,6 +237,7 @@ class Action:
     volatile_read: bool | None = None
     proactive_ask_first: bool | None = None
     no_consequence: bool | None = None
+    timeout_s: float | None = None  # 这个动作自己的超时；None = 继承工具的
     effect: Effect | None = None  # 不写 = 继承工具（工具没写 = prepare）；声明 commit 的动作必须在 tools.CONSENT_GATED 里登记，注册期就断言
     effect_args: Callable[["App", dict], dict] | None = None  # 同 Tool.effect_args
 
@@ -249,14 +250,15 @@ def action_tool(name: str, description: str, actions: dict[str, Action], *, resi
                 audiences: frozenset | None = None, approval: str, location: str = "core", max_depth=None,
                 available=None, desc_fn: Callable[[], str] | None = None, common: dict | None = None,
                 placement: Placement | None = None, read_only: bool | tuple[str, ...] = False, volatile: tuple[str, ...] = (),
-                ask_first: tuple[str, ...] = (), no_consequence: bool | tuple[str, ...] = False) -> Tool:
+                ask_first: tuple[str, ...] = (), no_consequence: bool | tuple[str, ...] = False,
+                timeout_s: float | None = None) -> Tool:
     """建一个 action 工具。audiences 不给 = 各动作受众的并集；common：每个动作都认的参数；placement 是执行位置默认值。
     属性声明（没写 = 否，保守）：read_only / no_consequence 给 True 是整个工具，给动作名元组是这几个动作；
     volatile（只读且结果会自己变）、ask_first（主动消息那一轮先问）只能点名动作。点名的动作不存在直接报错，写错名字注册时就发现。"""
     aud = audiences or frozenset().union(*[(a.audiences or ALL) for a in actions.values()])
     t = Tool(name, description, {}, _unbound, location=location, approval=approval, audiences=aud, resident=resident, summary=summary,
              max_depth=max_depth, available=available, desc_fn=desc_fn, actions=dict(actions), placement=placement,
-             read_only=read_only is True, no_consequence=no_consequence is True)
+             timeout_s=timeout_s, read_only=read_only is True, no_consequence=no_consequence is True)
     for field_, names in (("read_only", () if read_only is True else read_only), ("volatile_read", volatile), ("proactive_ask_first", ask_first),
                           ("no_consequence", () if no_consequence is True else no_consequence)):
         for n in names or ():
@@ -326,7 +328,8 @@ def bind(t: Tool, action: str) -> Tool:
                    max_depth=pick(a.max_depth, t.max_depth), available=a.available or t.available,
                    silent=pick(a.silent, t.silent), ends_turn_with_text=pick(a.ends_turn_with_text, t.ends_turn_with_text),
                    terminal=pick(a.terminal, t.terminal), location=pick(a.location, t.location), placement=pick(a.placement, t.placement),
-                   prepare=a.prepare or t.prepare, side_effect=pick(a.side_effect, t.side_effect), actions=None,
+                   prepare=a.prepare or t.prepare, side_effect=pick(a.side_effect, t.side_effect),
+                   timeout_s=pick(a.timeout_s, t.timeout_s), actions=None,
                    read_only=pick(a.read_only, t.read_only), volatile_read=pick(a.volatile_read, t.volatile_read),
                    proactive_ask_first=pick(a.proactive_ask_first, t.proactive_ask_first), no_consequence=pick(a.no_consequence, t.no_consequence),
                    effect=pick(a.effect, t.effect), effect_args=a.effect_args or t.effect_args)
