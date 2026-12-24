@@ -17,7 +17,7 @@
 
 <a href="#why-familiar">Why Familiar</a> · <a href="#showcase">Product tour</a> · <a href="#download-quick-start">Download &amp; 30-second start</a> · <a href="#core-capabilities">Capabilities</a> · <a href="#privacy-security">Privacy &amp; control</a> · <a href="#run-from-source">Build from source</a> · <a href="#contributing-docs-license">Open source</a>
 
-<img src="docs/readme/hero-en.webp" width="100%" alt="Familiar remembers where you left off, with three ready files and mili standing beside them" />
+<img src="docs/readme/hero-en.webp?v=2" width="100%" alt="Familiar remembers where you left off, with three ready files and mili standing beside them" />
 
 </div>
 
@@ -52,7 +52,7 @@ Familiar turns your own computer into a **local-first Agent Computer**: one home
 
 ## Product tour
 
-<img src="docs/readme/devices-en.webp" width="100%" alt="Step away. Stay in the loop: mili stands on a host computer while a desktop, laptop, and phone show the same three finished files" />
+<img src="docs/readme/devices-en.webp?v=2" width="100%" alt="Step away. Stay in the loop: mili stands on a host computer while a desktop, laptop, and phone show the same three finished files" />
 
 **Your computer does the work. Your phone shows the result.** Leave Familiar running on your host while desktop, laptop, and phone stay in sync on the same finished files. Ask for something from your phone, check the result on your laptop, and pick up the same thread whenever you are back at your desk.
 

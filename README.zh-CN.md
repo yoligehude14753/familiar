@@ -17,7 +17,7 @@
 
 <a href="#why-familiar">为什么是 Familiar</a> · <a href="#showcase">界面一览</a> · <a href="#download-quick-start">下载与 30 秒上手</a> · <a href="#core-capabilities">核心能力</a> · <a href="#privacy-security">隐私与本地掌控</a> · <a href="#run-from-source">源码运行</a> · <a href="#contributing-docs-license">开源与协议</a>
 
-<img src="docs/readme/hero-zh.webp" width="100%" alt="Familiar 记得你做到哪一步：右侧是今天整理好的 3 份资料和 mili" />
+<img src="docs/readme/hero-zh.webp?v=2" width="100%" alt="Familiar 记得你做到哪一步：右侧是今天整理好的 3 份资料和 mili" />
 
 </div>
 
@@ -52,7 +52,7 @@ Familiar 把你自己的一台电脑变成 **本地优先的 Agent Computer**：
 
 ## 界面一览
 
-<img src="docs/readme/devices-zh.webp" width="100%" alt="电脑接着做，手机上看结果：mili 站在主机上，桌面、笔记本和手机显示同一份整理好的三件事" />
+<img src="docs/readme/devices-zh.webp?v=2" width="100%" alt="电脑接着做，手机上看结果：mili 站在主机上，桌面、笔记本和手机显示同一份整理好的三件事" />
 
 **电脑接着做，手机上看结果。** 主机上的 Familiar 持续工作，桌面、笔记本和手机同步看到同一份整理好的文件。在手机上交代一句，在笔记本上查看结果，回到桌前继续同一段对话。
 
