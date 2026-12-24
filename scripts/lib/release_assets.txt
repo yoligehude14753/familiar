@@ -13,7 +13,7 @@
 Familiar-web-zh-<tag>.tar.gz
 Familiar-web-en-<tag>.tar.gz
 Familiar-android-cn-<tag>.apk
-Familiar-android-global-<tag>.apk
+Familiar-android-en-<tag>.apk
 Familiar-zh-<tag>.app.zip
 Familiar-en-<tag>.app.zip
 Familiar-core-src-<tag>.zip

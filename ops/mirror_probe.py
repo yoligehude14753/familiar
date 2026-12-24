@@ -64,7 +64,7 @@ RELEASE_ASSET_NAMES: dict[tuple[str, str], str] = {
     ("seed", "macos-zh"): "Familiar-zh-{tag}.app.zip",
     ("seed", "macos-en"): "Familiar-en-{tag}.app.zip",
     ("seed", "android-cn"): "Familiar-android-cn-{tag}.apk",
-    ("seed", "android-global"): "Familiar-android-global-{tag}.apk",
+    ("seed", "android-global"): "Familiar-android-en-{tag}.apk",
     ("seed", "windows-zh"): "Familiar-windows-zh-{tag}.exe",
     ("seed", "windows-en"): "Familiar-windows-en-{tag}.exe",
     ("seed", "linux-deb"): "Familiar-linux-{tag}.deb",

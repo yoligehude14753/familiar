@@ -125,59 +125,6 @@ Proactive messages are off/on, paused, or tuned in **Settings › Proactive mess
 
 Core is a single-writer Python service per data directory (`core.lock`). It keeps state in SQLite plus a git-backed workspace, broadcasts an ordered event stream for reconnect, and rotates models through a router. Clients do not call model providers directly; they talk to Core over HTTP/WebSocket or the encrypted `/v1/noise` channel.
 
-```mermaid
-flowchart TB
-  subgraph clients["Clients"]
-    mac["macOS · SwiftUI"]
-    win["Windows · Electron"]
-    android["Android · Compose"]
-    web["Web · React SPA"]
-  end
-
-  subgraph transport["Transport"]
-    direct["LAN / Tailscale direct"]
-    relay["Noise E2E relay"]
-  end
-
-  subgraph core["pam-core · Python"]
-    gateway["Gateway · HTTP / WebSocket / Noise"]
-    memory["Memory · SQLite · Workspace"]
-    ingest["Agent Ingest · read-only"]
-    scheduler["Scheduler · Tasks · Proactive"]
-    approval["Tool Approval · Permissions"]
-    router["Model Router"]
-  end
-
-  subgraph upstream["Models and tools"]
-    local["Local Ollama / LM Studio"]
-    byo["BYO API providers"]
-    shared["Shared compute"]
-    tools["Device tools · files · browser"]
-  end
-
-  mac --> direct
-  win --> direct
-  android --> direct
-  web --> direct
-  mac --> relay
-  win --> relay
-  android --> relay
-  web --> relay
-  direct <--> gateway
-  relay <--> gateway
-  gateway <--> memory
-  gateway <--> ingest
-  gateway <--> scheduler
-  gateway <--> approval
-  gateway <--> router
-  router --> local
-  router --> byo
-  router --> shared
-  approval --> tools
-  tools -.->|node commands| mac
-  tools -.->|node commands| android
-```
-
 ### Monorepo layout
 
 | Path | What is inside |
@@ -203,10 +150,10 @@ flowchart TB
 
 | Platform | Requirements | Download / how to run |
 | :--- | :--- | :--- |
-| macOS · Apple Silicon | macOS 14 or later, arm64 (no Intel build) | [Familiar-zh-v0.6.3.app.zip](https://github.com/yoligehude14753/familiar/releases/download/v0.6.3/Familiar-zh-v0.6.3.app.zip) — Chinese build, Developer ID signed but not notarized. English builds are published on the official download page and can be built from source. |
+| macOS · Apple Silicon | macOS 14 or later, arm64 (no Intel build) | Chinese: [Familiar-zh-v0.6.3.app.zip](https://github.com/yoligehude14753/familiar/releases/download/v0.6.3/Familiar-zh-v0.6.3.app.zip) · English: [Familiar-en-v0.6.3.app.zip](https://github.com/yoligehude14753/familiar/releases/download/v0.6.3/Familiar-en-v0.6.3.app.zip). Both are Developer ID signed but not notarized by Apple yet. |
 | Windows x64 | Windows 10 or 11, x64 | Chinese: [Familiar-windows-zh-v0.6.3.exe](https://github.com/yoligehude14753/familiar/releases/download/v0.6.3/Familiar-windows-zh-v0.6.3.exe) · English: [Familiar-windows-en-v0.6.3.exe](https://github.com/yoligehude14753/familiar/releases/download/v0.6.3/Familiar-windows-en-v0.6.3.exe). Seed installers, unsigned. |
 | Linux x64 | x64 Linux host, `curl` and `python3`, 1 GB+ RAM, 5 GB+ free disk, systemd optional | The v0.6.3 GitHub release does not attach `.deb` / `.AppImage`. Run Familiar as an always-on host with the server installer under [Path B](#download-quick-start) (add `-- --no-systemd` if needed), or run Core from source below. |
-| Android 10+ | Android 10 or later, ARM64 | CN: [Familiar-android-cn-v0.6.3.apk](https://github.com/yoligehude14753/familiar/releases/download/v0.6.3/Familiar-android-cn-v0.6.3.apk) · Global: [Familiar-android-global-v0.6.3.apk](https://github.com/yoligehude14753/familiar/releases/download/v0.6.3/Familiar-android-global-v0.6.3.apk). Pick one channel; CN and Global use different app IDs. |
+| Android 10+ | Android 10 or later, ARM64 | CN: [Familiar-android-cn-v0.6.3.apk](https://github.com/yoligehude14753/familiar/releases/download/v0.6.3/Familiar-android-cn-v0.6.3.apk) · EN: [Familiar-android-en-v0.6.3.apk](https://github.com/yoligehude14753/familiar/releases/download/v0.6.3/Familiar-android-en-v0.6.3.apk). Pick one channel: CN and EN use different app IDs and cannot overwrite or upgrade each other. |
 | iPhone | iOS Safari (web client) | No native app. Open your Familiar URL in Safari to chat. It cannot read notifications from other apps and does not receive system push. |
 | Web | A modern browser | Served by Core at `http://<host>:18810` using the `web/dist` (zh) or `web/dist-en` (en) build. |
 
@@ -234,7 +181,7 @@ Install notes:
 
 - **macOS**: unzip, drag Familiar to Applications, and open it. The app is Developer ID signed but not notarized; on macOS 15 use System Settings › Privacy & Security › Open Anyway, or Control-click › Open on macOS 14.
 - **Windows**: run the installer. It is unsigned, so SmartScreen may warn; verify the file hash and source before choosing More info › Run anyway.
-- **Android**: allow installs from the browser/file manager if prompted. Keep one channel installed; CN and Global cannot upgrade each other.
+- **Android**: allow installs from the browser/file manager if prompted. Keep one channel installed; CN and EN use different app IDs and cannot upgrade each other.
 
 ### Path A: make your desktop the Agent Computer
 

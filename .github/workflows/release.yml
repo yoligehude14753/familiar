@@ -4,7 +4,7 @@
 #   Familiar-web-zh-${GITHUB_REF_NAME}.tar.gz
 #   Familiar-web-en-${GITHUB_REF_NAME}.tar.gz
 #   Familiar-android-cn-${GITHUB_REF_NAME}.apk
-#   Familiar-android-global-${GITHUB_REF_NAME}.apk
+#   Familiar-android-en-${GITHUB_REF_NAME}.apk
 #   Familiar-zh-${GITHUB_REF_NAME}.app.zip
 #   Familiar-en-${GITHUB_REF_NAME}.app.zip
 #   Familiar-core-src-${GITHUB_REF_NAME}.zip
@@ -111,7 +111,7 @@ jobs:
           n=$(( ($(git log -1 --format=%ct) - 1767225600) / 60 )); [ "$n" -gt 0 ] || n=1
           ./gradlew -PpamBuild="$n" testCnDebugUnitTest assembleCnRelease assembleGlobalRelease
           cp app/build/outputs/apk/cn/release/app-cn-release.apk "Familiar-android-cn-${GITHUB_REF_NAME}.apk"
-          cp app/build/outputs/apk/global/release/app-global-release.apk "Familiar-android-global-${GITHUB_REF_NAME}.apk"
+          cp app/build/outputs/apk/global/release/app-global-release.apk "Familiar-android-en-${GITHUB_REF_NAME}.apk"
           # 逐个上传，先问远端有没有：gh 报上传失败常常只是响应丢包，包体其实已经到 GitHub 了。
           # 原来这两个 132MB 是一批重试 5 次，每次重传整包——v0.2.0 那 16m04s 的主要来源
           # （gradlew 07:17:53 就结束了，job 07:33:57 才完）。同名且同字节数就跳过，重试降到 3。
@@ -121,7 +121,7 @@ jobs:
           # 全失败就退回正常上传——空值不能当成"没有附件"，否则会白重传一遍。
           assets=""
           for i in 1 2 3; do assets=$(gh release view "${GITHUB_REF_NAME}" --json assets --jq '.assets[] | select(.state == "uploaded") | "\(.name) \(.size)"' 2>/dev/null) && break; sleep 3; done
-          for a in "Familiar-android-cn-${GITHUB_REF_NAME}.apk" "Familiar-android-global-${GITHUB_REF_NAME}.apk"; do
+          for a in "Familiar-android-cn-${GITHUB_REF_NAME}.apk" "Familiar-android-en-${GITHUB_REF_NAME}.apk"; do
             sz=$(wc -c < "$a" | tr -d ' ')
             if printf '%s\n' "$assets" | grep -qxF "$a $sz"; then echo "$a 已在 Release（$sz 字节），跳过"; continue; fi
             ok=false

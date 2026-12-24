@@ -125,59 +125,6 @@ Familiar 读取 AI 编程与对话工具留在电脑上的本地会话，不改�
 
 Core 在每个数据目录上是单写者 Python 服务（`core.lock`）。状态保存在 SQLite 和受 git 管理的工作区里，通过有序事件流支持断线续推，模型调用经统一路由分发。客户端不直接调用模型服务商，只通过 HTTP/WebSocket 或加密的 `/v1/noise` 通道和 Core 通信。
 
-```mermaid
-flowchart TB
-  subgraph clients["客户端"]
-    mac["macOS · SwiftUI"]
-    win["Windows · Electron"]
-    android["Android · Compose"]
-    web["Web · React SPA"]
-  end
-
-  subgraph transport["传输层"]
-    direct["LAN / Tailscale 直连"]
-    relay["Noise 端到端加密中继"]
-  end
-
-  subgraph core["pam-core · Python"]
-    gateway["Gateway · HTTP / WebSocket / Noise"]
-    memory["Memory · SQLite · 工作区"]
-    ingest["Agent Ingest · 只读"]
-    scheduler["调度器 · 任务 · 主动消息"]
-    approval["工具审批 · 权限"]
-    router["模型路由"]
-  end
-
-  subgraph upstream["模型与工具"]
-    local["本地 Ollama / LM Studio"]
-    byo["外部 API 来源"]
-    shared["共享算力"]
-    tools["设备工具 · 文件 · 浏览器"]
-  end
-
-  mac --> direct
-  win --> direct
-  android --> direct
-  web --> direct
-  mac --> relay
-  win --> relay
-  android --> relay
-  web --> relay
-  direct <--> gateway
-  relay <--> gateway
-  gateway <--> memory
-  gateway <--> ingest
-  gateway <--> scheduler
-  gateway <--> approval
-  gateway <--> router
-  router --> local
-  router --> byo
-  router --> shared
-  approval --> tools
-  tools -.->|设备命令| mac
-  tools -.->|设备命令| android
-```
-
 ### Monorepo 目录
 
 | 路径 | 内容 |
@@ -203,10 +150,10 @@ flowchart TB
 
 | 平台 | 系统要求 | 下载 / 运行方式 |
 | :--- | :--- | :--- |
-| macOS · Apple 芯片 | macOS 14 起，arm64（没有 Intel 版） | [Familiar-zh-v0.6.3.app.zip](https://github.com/yoligehude14753/familiar/releases/download/v0.6.3/Familiar-zh-v0.6.3.app.zip)：中文版，Developer ID 签名，尚未通过 Apple 公证。英文版在官网下载页发布，也可以从源码构建。 |
+| macOS · Apple 芯片 | macOS 14 起，arm64（没有 Intel 版） | 中文：[Familiar-zh-v0.6.3.app.zip](https://github.com/yoligehude14753/familiar/releases/download/v0.6.3/Familiar-zh-v0.6.3.app.zip) · 英文：[Familiar-en-v0.6.3.app.zip](https://github.com/yoligehude14753/familiar/releases/download/v0.6.3/Familiar-en-v0.6.3.app.zip)。两份均为 Developer ID 签名，尚未通过 Apple 公证。 |
 | Windows x64 | Windows 10 或 11，x64 | 中文：[Familiar-windows-zh-v0.6.3.exe](https://github.com/yoligehude14753/familiar/releases/download/v0.6.3/Familiar-windows-zh-v0.6.3.exe) · 英文：[Familiar-windows-en-v0.6.3.exe](https://github.com/yoligehude14753/familiar/releases/download/v0.6.3/Familiar-windows-en-v0.6.3.exe)。离线首装包，未签名。 |
 | Linux x64 | x64 Linux 主机、`curl` 和 `python3`、内存 1 GB 以上、可用磁盘 5 GB 以上，systemd 可选 | v0.6.3 GitHub Release 未附 `.deb` / `.AppImage`。用 [路径 B](#download-quick-start) 的服务器安装脚本作为常开主机运行（没有 systemd 时加 `-- --no-systemd`），或按下方源码运行 Core。 |
-| Android 10+ | Android 10 起，ARM64 | CN：[Familiar-android-cn-v0.6.3.apk](https://github.com/yoligehude14753/familiar/releases/download/v0.6.3/Familiar-android-cn-v0.6.3.apk) · Global：[Familiar-android-global-v0.6.3.apk](https://github.com/yoligehude14753/familiar/releases/download/v0.6.3/Familiar-android-global-v0.6.3.apk)。两个渠道包名不同，选一个渠道使用。 |
+| Android 10+ | Android 10 起，ARM64 | CN：[Familiar-android-cn-v0.6.3.apk](https://github.com/yoligehude14753/familiar/releases/download/v0.6.3/Familiar-android-cn-v0.6.3.apk) · 英文（EN）：[Familiar-android-en-v0.6.3.apk](https://github.com/yoligehude14753/familiar/releases/download/v0.6.3/Familiar-android-en-v0.6.3.apk)。中文 CN 与英文 EN 使用不同包名，选一个渠道使用，不能互相覆盖升级。 |
 | iPhone | iOS Safari（网页版） | 没有独立 App。用 Safari 打开你的 Familiar 地址聊天；读不到其他 App 的通知，也不接收系统推送。 |
 | Web | 现代浏览器 | Core 在 `http://<host>:18810` 托管前端，中文用 `web/dist`，英文用 `web/dist-en`。 |
 
@@ -234,7 +181,7 @@ Get-FileHash .\Familiar-windows-zh-v0.6.3.exe -Algorithm SHA256
 
 - **macOS**：解压后把 Familiar 拖进「应用程序」并打开。应用已用 Developer ID 签名，尚未通过 Apple 公证；macOS 15 在 系统设置 › 隐私与安全性 里点「仍要打开」，macOS 14 在 Familiar 上右键 › 打开。
 - **Windows**：运行安装程序。安装包未签名，SmartScreen 可能提示风险；先核对文件哈希和来源，再选「更多信息」›「仍要运行」。
-- **Android**：按系统提示允许从浏览器或文件管理器安装。固定使用一个渠道，CN 与 Global 不能互相覆盖升级。
+- **Android**：按系统提示允许从浏览器或文件管理器安装。固定使用一个渠道，中文 CN 与英文 EN 包名不同，不能互相覆盖升级。
 
 ### 路径 A：把桌面端设成 Agent Computer
 

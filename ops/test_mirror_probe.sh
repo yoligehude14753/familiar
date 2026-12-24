@@ -21,6 +21,9 @@ def check(name, want, got):
         fail = 1
         print(f"FAIL {name}：期望 [{want}] 实际 [{got}]")
 
+check("android-global 对外附件名统一为 Familiar-android-en",
+      "Familiar-android-en-v0.6.3.apk", mirror_probe.release_asset_name("seed", "android-global", "v0.6.3"))
+
 SIZE = 4096
 hits: dict[str, int] = {}
 
@@ -83,20 +86,20 @@ check("503 限连，不重试 → unavailable", "unavailable", P("/busy/b", retr
 check("空响应（Empty reply）→ unavailable", "unavailable", P("/empty/a"))
 check("连不上 → unavailable", "unavailable", mirror_probe.probe_mirror(f"http://127.0.0.1:{dead}/x", SIZE, timeout=2).code)
 
-# ── release_ota.sh 里写 manifest 的真实代码块（抠出来跑）：502 / 长度不符 / 好的 ─────────────────
+# ── release_ota.sh 里写 manifest 的真实代码块（抠出来跑）：只写 R2 主链，不再探测旧下载口 ──────────
 src = (OPS / "release_ota.sh").read_text()
 m = re.search(r"^python3 - \"\$\{OTA\}\" \"\$\{VERSION\}[^\n]*<<'EOF'\n(.*?)\nEOF\n", src, re.S | re.M)
 assert m, "release_ota.sh 里找不到写 manifest 的 python 块"
 block = m.group(1)
-check("release_ota.sh 的 manifest 块调用了探测", True, "mirror_probe.add_mirrors" in block)
-check("release_ota.sh 不再无条件写 mirror", False, "m[key][\"mirror\"] =" in block)
+check("release_ota.sh 的 manifest 块用 mirror_probe.r2_url 拼主链", True, "mirror_probe.r2_url" in block)
+check("release_ota.sh 不再写旧 mirror", False, '"mirror"' in block or "add_mirrors" in block)
 
-def run_block(cn_dl: str):
+def run_block():
     with tempfile.TemporaryDirectory() as t:
         d = pathlib.Path(t)
         for k in ("android-cn.apk", "android-global.apk", "macos-zh.zip", "macos-en.zip", "windows-zh.exe", "windows-en.exe", "core-src.zip"):
             (d / k).write_bytes(k.encode() * 3)
-        r = subprocess.run([sys.executable, "-", str(d), "0.3.9+1", "1", "n", "", "", cn_dl, str(OPS)], input=block,
+        r = subprocess.run([sys.executable, "-", str(d), "0.3.9+1", "1", "n", "", "", str(OPS)], input=block,
                            capture_output=True, text=True, env={**os.environ})
         man = json.loads((d / "ota-manifest.json").read_text()) if (d / "ota-manifest.json").exists() else {}
         return r, man, d
@@ -119,25 +122,13 @@ srv3 = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H3); srv3.daemon_thread
 threading.Thread(target=srv3.serve_forever, daemon=True).start()
 B3 = f"http://127.0.0.1:{srv3.server_address[1]}"
 
-H3.BEHAV = {"android-cn.apk": "ok", "macos-zh.zip": "badsize", "windows-zh.exe": "e502"}
-r, man, _ = run_block(B3)
-check("块 exit 0（写 manifest 本身不因 mirror 失败）", 0, r.returncode)
-check("探测通过的包写了 mirror", f"{B3}/v1/app/i/{sha16('android-cn.apk')}/android-cn.apk", man["android-cn"].get("mirror"))
-check("长度不符的包不写 mirror", None, man["macos-zh"].get("mirror"))
-check("502 的包不写 mirror", None, man["windows-zh"].get("mirror"))
-check("警告里点名并写「不写 mirror」", True, "不写 mirror" in r.stderr and "windows-zh" in r.stderr and "macos-zh" in r.stderr)
-check("非中文渠道本来就没有 mirror", None, man["macos-en"].get("mirror"))
+r, man, _ = run_block()
+check("manifest 块 exit 0", 0, r.returncode)
+check("manifest 七个包齐全", {"android-cn", "android-global", "macos-zh", "macos-en", "windows-zh", "windows-en", "core-src"}, set(man))
+check("每包写 R2 内容寻址主链、不带旧 mirror", True,
+      all(man[k]["url"] == mirror_probe.r2_url(man[k]["file"], man[k]["sha256"]) and "mirror" not in man[k] for k in man))
 check("manifest 其它字段没变（size 是真实文件大小）", size_of("macos-zh.zip"), man["macos-zh"]["size"])
-
-H3.BEHAV = {"android-cn.apk": "np", "macos-zh.zip": "np", "windows-zh.exe": "np"}
-r, man, _ = run_block(B3)
-check("部署前 404（带缓存头，回源通）→ 三个都写 mirror", 3, sum(1 for k in ("android-cn", "macos-zh", "windows-zh") if man[k].get("mirror")))
-
-r, man, _ = run_block(f"http://127.0.0.1:{dead}")
-check("下载口整个连不上 → 一个 mirror 都不写、块 exit 0", (0, 0), (r.returncode, sum(1 for k in man if man[k].get("mirror"))))
-
-r, man, _ = run_block("")
-check("没配 HA_CN_DL_URL → 不探测不写", (0, 0), (r.returncode, sum(1 for k in man if man[k].get("mirror"))))
+check("manifest 版本、build、notes 照传", ("0.3.9+1", 1, "n"), (man["macos-zh"]["version"], man["macos-zh"]["build"], man["macos-zh"]["notes"]))
 
 # ── 部署后核对（check）和常驻监控（watch）──────────────────────
 with tempfile.TemporaryDirectory() as t:
