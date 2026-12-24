@@ -151,9 +151,10 @@ def install(monkeypatch, *, llm_on=True, llm_reply='{"ok": 1}', leaks=0, census=
     monkeypatch.setattr(rpc, "clock", SimpleNamespace(now_local=lambda: now))
 
     def scan(**kw):
-        """记录生成报告时传入的年份、语言与上下文。"""
+        """记录生成报告时传入的年份、语言、上下文与强制重扫标志。"""
         seen.scan.append({"language": kw.get("language", "zh"), "ctx": kw.get("ctx"),
-                          "cache": kw.get("cache", True), "year": kw.get("year")})
+                          "cache": kw.get("cache", True), "year": kw.get("year"),
+                          "bypass_cache": kw.get("bypass_cache", False)})
         return data
 
     def collect(app):
@@ -183,10 +184,12 @@ def install(monkeypatch, *, llm_on=True, llm_reply='{"ok": 1}', leaks=0, census=
         seen.angles_match.append(c)
         return "magazine"
 
-    def angles_build(c, angle, *, call=None, semantic=None, context=None):
+    def angles_build(c, angle, *, call=None, semantic=None, context=None,
+                     themes=None, narrative=None, assistant_name=None):
         seen.order.append("angles")
         seen.angles_build.append({"census": c, "angle": angle, "call": call, "semantic": semantic,
-                                  "context": context})
+                                  "context": context, "themes": themes, "narrative": narrative,
+                                  "assistant_name": assistant_name})
         if call is not None:
             call(f"视角：{angle} 的三句洞察")
         return {"angle": angle, "angle_title": f"{angle} 的那一版",
@@ -260,19 +263,23 @@ def install(monkeypatch, *, llm_on=True, llm_reply='{"ok": 1}', leaks=0, census=
 
 # ───────────────────────── generate：编排顺序 + 真模型 ─────────────────────────
 def test_generate_wires_the_llm_into_every_segment_in_order(tmp_path, monkeypatch):
-    """有 key 时：semantics → themes → angles → narrative → render → audit 依次走一遍，
-    三段生成的 call 都是那个「数成功次数」的包装器，narrative 拿到 angle / semantic / themes，render 拿到三段结果。"""
+    """有 key 时：semantics → themes → narrative(P1–P4) → angles(P5) → render → audit 依次走一遍；
+    narrative 先拿轻量 skin 档位写前四页，最后 angles 拿到 themes 与前四页 narrative 直传写 P5 来信。"""
     app = fake_app(tmp_path)
     seen = install(monkeypatch)
     r = rpc.generate(app)
 
-    assert seen.order == ["semantics", "themes", "angles", "narrative", "render", "audit"]
+    assert seen.order == ["semantics", "themes", "narrative", "angles", "render", "audit"]
     assert [x["call"] is not None for x in seen.semantics + seen.themes + seen.angles_build] == [True] * 3
-    # v3.3 起 rpc 把**已构建的视角 dict** 传给 narrative（避免真实 LLM 下 angles 跑两遍），
-    # 所以这里断的是 dict 里的 angle，而不是视角 id 字符串。
-    assert seen.narrative[0]["angle"]["angle"] == "magazine" and seen.narrative[0]["lang"] == "zh"
+    # narrative 先跑：只拿轻量 skin/angle 档位名，不触发 angles.build。
+    assert seen.narrative[0]["angle"] == {"skin": "magazine", "angle": "magazine"}
+    assert seen.narrative[0]["lang"] == "zh"
     assert seen.narrative[0]["semantic"]["projects"][0]["sessions"] == 120
     assert seen.narrative[0]["themes"]["prompts"][0]["count"] == 42
+    # 最后 angles.build 拿到同一份 themes 与前四页 narrative，以及当前小助手默认称呼 mili。
+    assert seen.angles_build[0]["themes"]["themes"][0]["title"] == "Familiar 发版与开源"
+    assert seen.angles_build[0]["narrative"]["headline"] == "2026 这一年"
+    assert seen.angles_build[0]["assistant_name"] == "mili"
     assert seen.render[0]["semantic"] is not None and seen.render[0]["angles"]["angle"] == "magazine"
     assert seen.render[0]["theme"] == "auto" and seen.render[0]["lang"] == "zh"
     # v4.2 §6.2：Familiar 上下文注进去了（扫盘一份、语义与视角各一份）
@@ -402,10 +409,15 @@ def test_reangle_switches_to_next_angle_without_rescanning(tmp_path, monkeypatch
     assert app.ws.written["artifacts/art_1.html"].count("data-angle=\"diagnosis\"") == 1
     state = json.loads((tmp_path / "data" / "annual_report" / "state.json").read_text(encoding="utf-8"))
     assert state["angles"]["angle"] == "diagnosis"
-    # 叙事替身把 angle 原样回传：只要传进去的是「已构建的视角 dict 且视角正确」，字段内容不在这里钉死
+    assert state["angles"].get("insights") and state["angles"].get("golden_quote")
+    # narrative 先跑时只拿轻量 skin/angle；reangle 同样先叙事再 angles，且 angles 拿到落盘 themes 与本次 narrative。
     stored = state["narrative"]["angle"]
-    assert isinstance(stored, dict) and stored.get("angle") == "diagnosis"
-    assert stored.get("insights") and stored.get("golden_quote")
+    assert isinstance(stored, dict) and stored.get("skin") == "diagnosis"
+    assert seen.narrative[-1]["angle"] == {"skin": "diagnosis", "angle": "diagnosis"}
+    assert seen.narrative[-1]["themes"]["themes"][0]["title"] == "Familiar 发版与开源"
+    assert seen.angles_build[-1]["themes"] is seen.narrative[-1]["themes"]
+    assert seen.angles_build[-1]["narrative"] is not None
+    assert seen.order[-4:] == ["narrative", "angles", "render", "audit"]
 
 
 def test_reangle_wraps_around_and_accepts_an_explicit_angle(tmp_path, monkeypatch):
@@ -812,3 +824,52 @@ def test_tool_card_has_reangle_and_no_banned_words_in_the_copy():
     hits = [w for w in BANNED for t in texts if w in t]
     assert hits == [], f"工具文案里有禁用词：{hits}"
     assert "5 屏" in tool.description
+
+
+# ---------------------------------------------------------------- 小助手称呼 / P5 直传 / force 重扫
+def test_generate_uses_renamed_assistant_from_persona(tmp_path, monkeypatch):
+    app = fake_app(tmp_path)
+    app.persona = SimpleNamespace(identity=lambda: {"name": "小满"})
+    seen = install(monkeypatch)
+    rpc.generate(app)
+    assert seen.angles_build[0]["assistant_name"] == "小满"
+
+
+def test_reangle_keeps_passing_themes_narrative_and_assistant_name(tmp_path, monkeypatch):
+    app = fake_app(tmp_path)
+    app.persona = SimpleNamespace(identity=lambda: {"name": "栗子"})
+    seen = install(monkeypatch)
+    rpc.generate(app)
+    rpc.reangle(app, angle="roast")
+    last = seen.angles_build[-1]
+    assert last["angle"] == "roast"
+    assert last["themes"]["themes"][0]["summary"] == "一年都在把它推上线"
+    assert last["narrative"]["headline"] == "2026 这一年"
+    assert last["assistant_name"] == "栗子"
+
+
+def test_force_rescan_passes_bypass_cache_and_wakes_online_remote_device(tmp_path, monkeypatch):
+    app = fake_app(tmp_path)
+    seen = install(monkeypatch)
+    woken = []
+    events = []
+    app.agent_ingest = SimpleNamespace(trigger_sync=lambda **kw: woken.append(kw))
+    app.nodes = SimpleNamespace(list=lambda: [{"node_id": "mac-1", "platform": "macos", "online": True}])
+    app.bus = SimpleNamespace(emit=lambda name, payload: events.append((name, payload)))
+    rpc.generate(app, force=True)
+    assert seen.scan[-1]["bypass_cache"] is True, "force=true 时若 scan 接受 bypass_cache 就必须传 true"
+    assert woken and woken[0].get("platforms") == ["macos"]
+    assert any(name == "ingest.sync_requested" and payload["platform"] == "macos"
+               for name, payload in events)
+
+
+def test_force_rescan_does_not_wake_without_online_remote_device(tmp_path, monkeypatch):
+    app = fake_app(tmp_path)
+    seen = install(monkeypatch)
+    woken, events = [], []
+    app.agent_ingest = SimpleNamespace(trigger_sync=lambda **kw: woken.append(kw))
+    app.nodes = SimpleNamespace(list=lambda: [{"node_id": "mac-1", "platform": "macos", "online": False}])
+    app.bus = SimpleNamespace(emit=lambda name, payload: events.append((name, payload)))
+    rpc.generate(app, force=True)
+    assert seen.scan[-1]["bypass_cache"] is True
+    assert woken == [] and events == []

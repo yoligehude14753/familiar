@@ -113,7 +113,7 @@ do {
     eq(ReadyLine.model(true), .ok, "模型 ✓")
     eq(ReadyLine.model(nil), .checking, "模型正在读")
     eq(ReadyLine.model(false).text, "✗ 还没有", "模型还没有")
-    eq(ReadyCopy.setupButton(share: true), "填 API key 或输入共享算力口令", "有共享算力：按钮带口令")
+    eq(ReadyCopy.setupButton(share: true), "填 API key 或输入共享算力链接", "有共享算力：按钮带口令")
     eq(ReadyCopy.setupButton(share: false), "填 API key", "没共享算力：只填 key")
     eq(ReadyCopy.noModel(share: false).contains("口令"), false, "没共享算力不提口令")
     // 视图能用假 model 实例化，按钮调 finish（这里只验证编译和 finish 可调）

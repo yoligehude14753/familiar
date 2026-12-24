@@ -642,3 +642,76 @@ def test_no_toolbar_layout_left_behind() -> None:
     assert "--tool-h" not in tpl and "--tool-gap" not in tpl, "--tool-h / --tool-gap 这两个死旋钮还在"
     # 底部动作栏的位置规则要留着（它才是现在唯一那条控制条）
     assert re.search(r"#actions\{position:fixed;bottom:max\(", tpl), "#actions 的定位规则被误删"
+
+
+def test_english_report_visible_copy_and_model_spacing():
+    from pam.annual_report import angles, badges, narrative, themes
+    from playwright.sync_api import sync_playwright
+
+    data = _fixture()['census']
+    quote = 'Please review the changes carefully'
+    second = 'Keep the changes small and focused'
+    letter = ('You kept looking for the missing piece until the answer made sense.\n\n'
+              'A partial example helped you estimate what was still incomplete, '
+              'and you stayed with the missing detail until it fit.')
+    data.update(language='en', keywords={}, prompt_pool=[quote] * 5 + [second] * 3,
+                projects={'count': 1, 'top': [{'name': 'Docs Site', 'sessions': 1,
+                                                'quotes': [quote, second]}]})
+    data['activity']['busiest_day']['date'] = '2026-03-01'
+    data['activity']['heatmap'] = data['activity']['heatmap'][:58]
+    data['labels'] = badges.labels(data)
+    topics = themes.build(data)
+    doc = angles.build(data, call=lambda *_a, **_kw: {'letter': letter})
+    story = narrative.build(data, lang='en', themes=topics, angles_payload=doc)
+    html = render.render_html(data, story, lang='en', themes=topics, angles=doc)
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(headless=True)
+        page = browser.new_page(viewport={'width': 390, 'height': 844})
+        page.set_content(html)
+        screens = [' '.join(page.locator(f'#p{i} svg text').all_text_contents()).split() for i in range(1, 6)]
+        pages = [' '.join(words) for words in screens]
+        assert all(pages) and not re.search(r'[\u3400-\u9fff]', ''.join(pages))
+        assert 'Of 11,015 sessions, Claude Opus 5.5 appeared in 3,918 and GPT-6 Astra in 2,640.' in pages[1]
+        assert '17.7% of sessions took place after midnight.' in pages[2]
+        assert '1 project' in pages[3] and '1 projects' not in pages[3] and quote in pages[3]
+        assert ' '.join(letter.split()) in pages[4]
+        assert 'missing piece' in pages[4] and 'incomplete' in pages[4]
+        metric, share = [page.get_by_text(t, exact=True).evaluate(
+            'e => { const b = e.getBBox(); return {x: b.x, width: b.width}; }')
+            for t in ('33.9B tokens', '29.6%')]
+        assert share['x'] - metric['x'] - metric['width'] >= 10
+        browser.close()
+
+
+def test_english_p2_headline_60_chars_renders_without_ellipsis():
+    """60 字符英文 P2 标题必须完整放下（可缩字号 / 3 行），不能被截断成 `…`。"""
+    from pam.annual_report import angles, badges, narrative, themes
+    from playwright.sync_api import sync_playwright
+
+    data = _fixture()['census']
+    quote = 'Please review the changes carefully'
+    second = 'Keep the changes small and focused'
+    letter = ('You kept looking for the missing piece until the answer made sense.\n\n'
+              'A partial example helped you estimate what was still incomplete, '
+              'and you stayed with the missing detail until it fit.')
+    data.update(language='en', keywords={}, prompt_pool=[quote] * 5 + [second] * 3,
+                projects={'count': 1, 'top': [{'name': 'Docs Site', 'sessions': 1,
+                                                'quotes': [quote, second]}]})
+    data['activity']['busiest_day']['date'] = '2026-03-01'
+    data['activity']['heatmap'] = data['activity']['heatmap'][:58]
+    data['labels'] = badges.labels(data)
+    topics = themes.build(data)
+    doc = angles.build(data, call=lambda *_a, **_kw: {'letter': letter})
+    story = narrative.build(data, lang='en', themes=topics, angles_payload=doc)
+    headline = 'Claude Code and Codex were the two agents you used this year'
+    assert len(headline) == 60
+    story['p2']['headline'] = headline
+    html = render.render_html(data, story, lang='en', themes=topics, angles=doc)
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(headless=True)
+        page = browser.new_page(viewport={'width': 390, 'height': 844})
+        page.set_content(html)
+        p2_text = ' '.join(page.locator('#p2 svg text').all_text_contents())
+        assert headline in ' '.join(p2_text.split())
+        assert '…' not in p2_text
+        browser.close()

@@ -2,6 +2,7 @@
 // 行名和图标是界面固定文字和图形，留在 SettingsScreen 按 key 取；这里不认识的 key 端上不显示，Core 没给的行端上也不凭空加。
 package dev.yoli.pam.ui
 
+import dev.yoli.pam.R
 import dev.yoli.pam.proto.bool
 import dev.yoli.pam.proto.objs
 import dev.yoli.pam.proto.str
@@ -22,7 +23,7 @@ object SettingsRows {
         // 模型与设备：设备行永远在（退出登录 / 换地址的入口），兜底分区也是这一组
         SettingsSectionDef("models", listOf(row("model"), row("devices"), row("bots", "bots"), row("default-assistant", "default_assistant"))),
         // 提醒与偏好：称呼（原顶部账号卡附近的那一行）、回复偏好、主动、通知
-        SettingsSectionDef("preferences", listOf(row("naming"), row("appearance"), row("proactive", "proactive"), row("notifications"))),
+        SettingsSectionDef("preferences", listOf(row("appearance"), row("proactive", "proactive"), row("notifications"))),
         // 数据与权限：数据源、权限（无限制模式在这一页里）、应用锁、备份与重置
         SettingsSectionDef("security", listOf(row("data-sources", "ingest"), row("permissions"), row("app-lock", "app_lock"), row("data-controls", "data_controls"))),
         SettingsSectionDef("about", listOf(row("report-issue", "data_controls"), row("about"))),
@@ -34,21 +35,23 @@ object SettingsRows {
     const val MODELS = "models"
 
     /** 5 组设置的显示名（契约 1：与 Web settingsRows.ts sectionTitle() 逐字一致；组名只在端上映射，Core 不下发）。
-     *  契约 1 定死的字，不跟着 strings.xml 里相近但不相同的模块组名走（mg_models 是「模型与算力」、mg_security 是「安全与隐私」）。
-     *  新增文案的键交 WP-7 统一落盘：set_section_main / set_section_models / set_section_preferences / set_section_security / set_section_about */
+     *  契约 1 定死的字，不跟着 strings.xml 里相近但不相同的模块组名走（mg_models 是「模型与算力」、mg_security 是「安全与隐私」）。 */
     private val SECTION_TITLES = mapOf(
-        "main" to "主功能",
-        "models" to "模型与设备",
-        "preferences" to "提醒与偏好",
-        "security" to "数据与权限",
-        "about" to "关于",
+        "main" to R.string.set_section_main,
+        "models" to R.string.set_section_models,
+        "preferences" to R.string.set_section_preferences,
+        "security" to R.string.set_section_security,
+        "about" to R.string.set_section_about,
     )
     /** 设置根页分组的标题；端上不认识的分区（新 Core 加的）回 null，由界面按旧办法（模块组名）兜 */
-    fun sectionTitle(id: String): String? = SECTION_TITLES[id]
+    fun sectionTitle(id: String): Int? = SECTION_TITLES[id]
 
     /** 根页真正用的清单：拿到就用拿到的，没拿到用内置；「设备」行（退出登录 / 换地址入口）无论如何都在（Core 清单缺了就补回「模型与设备」组最前）。 */
     fun effective(remote: List<SettingsSectionDef>?): List<SettingsSectionDef> {
-        val base = remote?.takeIf { it.any { s -> s.rows.isNotEmpty() } } ?: DEFAULT
+        val base = remote?.takeIf { it.any { s -> s.rows.isNotEmpty() } } ?: DEFAULT.map { section ->
+            // Core 已合并称呼与回复偏好，Android 的离线入口仍分别打开两页。
+            if (section.id == "preferences") section.copy(rows = listOf(row("naming")) + section.rows) else section
+        }
         if (base.any { s -> s.rows.any { it.key == DEVICES } }) return base
         val devices = SettingsRowDef(DEVICES, null, false)
         return if (base.any { it.id == MODELS }) base.map { if (it.id == MODELS) it.copy(rows = listOf(devices) + it.rows) else it }

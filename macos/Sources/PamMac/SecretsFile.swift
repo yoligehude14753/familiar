@@ -290,8 +290,15 @@ enum SecretSession {
         return migrateLocked(bundleID: bundleID)
     }
 
-    /// 只问「存过刷新令牌没有」（首启判断用）。没有文件时走那一次迁移。
+    /// 只问「存过刷新令牌没有」（刷新令牌路径用）。没有文件时走那一次迁移。
     static func hasToken(bundleID: String) -> Bool { load(bundleID: bundleID).refresh != nil }
+
+    /// 有刷新令牌或设备凭据任一 = 有可恢复凭据（启动判定用）：缺刷新令牌时设备凭据还能走契约 2 换新令牌，
+    /// 绝不能把这类状态当无凭据残骸清掉或踢回首次态。
+    static func hasCredential(bundleID: String) -> Bool {
+        let s = load(bundleID: bundleID)
+        return s.refresh != nil || s.secret != nil
+    }
 
     // MARK: 写
 
@@ -317,7 +324,9 @@ enum SecretSession {
     @discardableResult
     static func clearSession(bundleID: String) -> Bool {
         lock.lock(); defer { lock.unlock() }
-        var s = currentLocked(bundleID: bundleID)
+        // 目标文件本来不存在时不要凭空写一个 40 字节的空 session.json（会盖掉/伪造「已迁移」状态）
+        guard let obj = SecretFile.read(fileName) else { return true }
+        var s = snapshot(obj)
         s.refresh = nil
         s.secret = nil
         return saveLocked(s)
@@ -332,16 +341,29 @@ enum SecretSession {
         return saveLocked(s)
     }
 
-    /// 启动期清理已有凭据文件里的 refresh_token / device_secret（无凭据残骸）：
+    /// 启动期清理已有凭据文件里的无凭据残骸：
     /// **不新建文件、不改 migrated_from_keychain 标记**——旧钥匙串这次读不出明确答复（P5）时不能被封成「已迁移」，
     /// 下次启动还要能按原规则补迁找回老用户令牌。没有文件时什么都不做。
+    /// 有效的 device_secret（非空）是可恢复凭据（契约 2 的 4401 回退），不是残骸，绝不清掉。
     @discardableResult
     static func clearDangling(bundleID: String) -> Bool {
         lock.lock(); defer { lock.unlock() }
         guard var obj = SecretFile.read(fileName) else { return true }
-        guard obj["refresh_token"] != nil || obj["device_secret"] != nil else { return true }
-        obj.removeValue(forKey: "refresh_token")
-        obj.removeValue(forKey: "device_secret")
+        var changed = false
+        if obj["refresh_token"] != nil {
+            obj.removeValue(forKey: "refresh_token")
+            changed = true
+        }
+        if let secret = obj["device_secret"] as? String {
+            if secret.isEmpty {
+                obj.removeValue(forKey: "device_secret")
+                changed = true
+            }
+        } else if obj["device_secret"] != nil {
+            obj.removeValue(forKey: "device_secret")
+            changed = true
+        }
+        guard changed else { return true }
         // 标记保持磁盘原值：0/1 仍留给 P5 自愈，2 已决定就是 2
         guard SecretFile.write(fileName, obj) else { return false }
         migrated = snapshot(obj)

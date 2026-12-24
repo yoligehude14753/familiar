@@ -607,7 +607,7 @@ export function FirstOpen({ onDone, onExit }: { onDone: () => void; /** 浏览�
   const osName = offer.k === 'download' && offer.os === 'mac' ? t('Mac 版') : offer.k === 'download' && offer.os === 'windows' ? t('Windows 版') : ''
   /** 主按钮：剪贴板里已经有一条**能用**的算力链接就说清「装完自动接上」（D3）；知道是哪一档包就把版本写进按钮里 */
   const setupLabel = compute ? t('在这台电脑上安装并自动接上算力')
-    : osName ? `${t('将这台电脑设为我的 Agent Computer')}（${osName}）` : t('将这台电脑设为我的 Agent Computer')
+    : osName ? `${t('将这台电脑设为我的 Agent Computer')}${t('（')}${osName}${t('）')}` : t('将这台电脑设为我的 Agent Computer')
   return (
     <main className="first-run entry-page">
       {onExit && (

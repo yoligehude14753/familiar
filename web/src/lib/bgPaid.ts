@@ -28,7 +28,7 @@ export function todayLine(v: BgPaid): string {
 /** 每日上限选项上的文字：「200 万 token（约 ¥5.00）（默认）」；0 = 不限 */
 export function capLabel(n: number, v: BgPaid): string {
   const m = n && n === v.cap ? money(v.cap_cost) : ''
-  return `${n ? tokens(n) : tr('不限@@cap')}${m ? `（${m}）` : ''}${n === v.cap_default ? tr('（默认）') : ''}`
+  return `${n ? tokens(n) : tr('不限@@cap')}${m ? `${tr('（')}${m}${tr('）')}` : ''}${n === v.cap_default ? tr('（默认）') : ''}`
 }
 
 /** 到了上限时的一句（「后台在做什么」和设置里都用）；没到返回空串 */

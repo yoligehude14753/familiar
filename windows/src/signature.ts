@@ -24,11 +24,16 @@ export function readSignature(file: string): Promise<Signature> {
   })
 }
 
-export function judge(current: Signature, next: Signature): string | null {
+export function judge(current: Signature, next: Signature, locale = 'zh'): string | null {
   if (current.status === 'Valid') {
-    if (next.status !== 'Valid') return `新安装包签名不对（${next.status}），本程序是 ${current.subject} 签的`
-    return next.subject === current.subject ? null : `新安装包换了发布者：${next.subject}，本程序是 ${current.subject}`
+    if (next.status !== 'Valid') return locale === 'en'
+      ? `Invalid installer signature (${next.status}). This app was signed by ${current.subject}.`
+      : `新安装包签名不对（${next.status}），本程序是 ${current.subject} 签的`
+    if (next.subject === current.subject) return null
+    return locale === 'en'
+      ? `The installer publisher (${next.subject}) differs from the current publisher (${current.subject}).`
+      : `新安装包换了发布者：${next.subject}，本程序是 ${current.subject}`
   }
   if (next.status === 'Valid' || next.status === 'NotSigned') return null
-  return `新安装包签名不对（${next.status}）`
+  return locale === 'en' ? `Invalid installer signature (${next.status}).` : `新安装包签名不对（${next.status}）`
 }

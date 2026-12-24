@@ -72,18 +72,6 @@ import kotlinx.serialization.json.JsonObject
 /** others：最近还在用的；past：离线超过 30 天的（DeviceGroups，同 web）；all：原样，详情页按 node_id 找；removed：已移除但还留着数据的（devices.removed） */
 private class DeviceList(val me: String, val mine: JsonObject?, val others: List<JsonObject>, val past: List<JsonObject>, val all: List<JsonObject>, val removed: List<JsonObject> = emptyList())
 
-// 「运行主机（Agent Computer）」状态卡的新增文案（不进 strings.xml：五路并发禁改 res/values*，键与中英文交 WP-7 统一落盘）：
-// ac_title → 运行主机（Agent Computer）/ Running host (Agent Computer)；ac_switch → 切换主机 › / Switch host ›；
-// ac_running → 在这台电脑上运行 / Running on this computer；ac_on → 已连接 / Connected；ac_connecting → 正在连接… / Connecting…；
-// ac_off → 当前离线 / Offline；ac_sleep → 这台电脑当前离线（合盖或关机时 Familiar 会暂停）/ This computer is offline right now (Familiar pauses while it sleeps).
-private const val AC_TITLE = "运行主机（Agent Computer）"
-private const val AC_SWITCH = "切换主机 ›"
-private const val AC_RUNNING = "在这台电脑上运行"
-private const val AC_ON = "已连接"
-private const val AC_CONNECTING = "正在连接…"
-private const val AC_OFF = "当前离线"
-private const val AC_SLEEP = "这台电脑当前离线（合盖或关机时 Familiar 会暂停）"
-
 /** 顶部「运行主机（Agent Computer）」状态卡（D4 + D11）：主线只有一条——现在连的是哪台电脑、通不通、点一下换一台。
  *  主机名取 machine.uninstall_info 的 name（卸载确认用的同一个名字，用户认得）；没连上时不显示名字（旧的已作废，别骗人）。
  *  未连接时说明这台电脑可能是合盖休眠（A02 在 CoreClient 里区分休眠与网络不通，这里先按「连不上就明说会暂停」措辞，不猜原因）。 */
@@ -95,9 +83,9 @@ internal fun AgentComputerCard(onSwitch: () -> Unit) {
     val host = rememberLoader(connected) { if (!connected) null else runCatching { g.client.request("machine.uninstall_info").str("name") }.getOrNull() }
     val name = host.data?.takeIf { it.isNotBlank() }
     val state = when {
-        connected -> AC_ON
-        conn is ConnState.Connecting || conn is ConnState.Waiting -> AC_CONNECTING
-        else -> AC_OFF
+        connected -> tr(R.string.ac_on)
+        conn is ConnState.Connecting || conn is ConnState.Waiting -> tr(R.string.ac_connecting)
+        else -> tr(R.string.ac_off)
     }
     MuseCard(padding = PaddingValues(0.dp)) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
@@ -105,20 +93,20 @@ internal fun AgentComputerCard(onSwitch: () -> Unit) {
                 Icon(FamiliarIcons.monitor, null, Modifier.size(20.dp), tint = Muse.textSecondary)
                 Spacer(Modifier.size(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(AC_TITLE, style = MuseType.cardTitle)
+                    Text(tr(R.string.ac_title), style = MuseType.cardTitle)
                     // 主机名只说当前这台：换主机后旧名字要等新主机连上才出现，不拿旧名字冒充新主机
-                    (name?.takeIf { connected }?.let { "$it · $AC_RUNNING" })?.let {
+                    (name?.takeIf { connected }?.let { "$it · ${tr(R.string.ac_running)}" })?.let {
                         Text(it, style = MuseType.caption.copy(color = Muse.textSecondary), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
                     }
                 }
-                Pill(AC_SWITCH, onSwitch, kind = PillKind.Ghost, compact = true)
+                Pill(tr(R.string.ac_switch), onSwitch, kind = PillKind.Ghost, compact = true)
             }
             Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(6.dp).background(if (connected) Muse.success else Muse.textTertiary, CircleShape))
                 Spacer(Modifier.size(6.dp))
                 Text(state, style = MuseType.caption.copy(color = if (connected) Muse.textSecondary else Muse.textTertiary))
             }
-            if (!connected) Text(AC_SLEEP, style = MuseType.caption.copy(color = Muse.textTertiary), modifier = Modifier.padding(top = 4.dp))
+            if (!connected) Text(tr(R.string.ac_sleep), style = MuseType.caption.copy(color = Muse.textTertiary), modifier = Modifier.padding(top = 4.dp))
         }
     }
 }

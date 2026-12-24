@@ -10,6 +10,8 @@ import { spawn, spawnSync, SpawnOptions } from 'node:child_process'
 import { createHash, createPrivateKey, createPublicKey } from 'node:crypto'
 import { accessSync, appendFileSync, closeSync, constants, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { lstat, readFile, readdir } from 'node:fs/promises'
+import { request as httpRequest, type ClientRequest, type IncomingMessage } from 'node:http'
+import { request as httpsRequest } from 'node:https'
 import { connect } from 'node:net'
 import { homedir, tmpdir, userInfo } from 'node:os'
 import * as path from 'node:path'
@@ -91,7 +93,7 @@ export const INTERRUPTED_WITHIN_MS = 30 * 60 * 1000
 const SLOW_WINDOW_S = 60
 const SLOW_MIN_KBPS = 30
 
-/** 安装失败的详情（页面「查看详情」直接给用户看）跟着这份包的语言：en 包不能出现中文。壳启动时按 build-info 的 locale 设（main.ts），默认 zh（测试、开发） */
+/** 安装失败的详情（页面「查看详情」直接给用户看）跟着这份包的语言：en 包不能出现中文。壳启动时按界面语言设（main.ts），默认 zh（测试、开发） */
 let LANG: 'zh' | 'en' = 'zh'
 export function setInstallLang(l: string | undefined): void { LANG = l === 'en' ? 'en' : 'zh' }
 const L = (zh: string, en: string) => (LANG === 'en' ? en : zh)
@@ -229,7 +231,7 @@ export function retireDir(dir: string, to: string, nowMs: number = Date.now()): 
 export function checkHome(home: string, userHome: string, platform: NodeJS.Platform): void {
   const p = platform === 'win32' ? path.win32 : path.posix
   const norm = (s: string) => (platform === 'win32' ? p.resolve(s).toLowerCase() : p.resolve(s))
-  if (norm(home) === norm(p.join(userHome, '.pam'))) throw new Error('拒绝使用旧 ~/.pam 当这台电脑上的 Familiar 数据目录')
+  if (norm(home) === norm(p.join(userHome, '.pam'))) throw new Error(L('拒绝使用旧 ~/.pam 当这台电脑上的 Familiar 数据目录', 'Familiar cannot use the legacy ~/.pam folder to store data on this computer.'))
 }
 
 /** 把老位置（数据目录里的 runtime/）整体搬到机器本地：装好的 Python 与已 .ready 的依赖环境不用重下。
@@ -777,12 +779,15 @@ export function base32(buf: Buffer): string {
   return out
 }
 
-/** 结束本机核的残留进程（PowerShell）：只停有归属证据的（pid 文件里的 pid、命令行里写着我的数据目录的），
+/** 结束本机核的残留进程（PowerShell）：只停有归属证据的（pid 文件里的 pid、命令行里写着我的数据目录的、
+ *  ExecutablePath 在本 app 目录且 CommandLine 含 core-keeper.js 的老看护），
  *  看护先、核后；占着我端口的别人进程不杀，打一行 `warn ` 告警交回去记日志（旧版本是按端口扫着杀，会误停另一个 HOME 的实例）。
  *  最后停掉动作里带 core-keeper.js / pam.cli 的计划任务（别的计划任务不碰）。命令行匹配按 $PID 排除自己 */
 export function stopLeftoversScript(port: number, appDir = '', own: Partial<OwnEvidence> = {}): string {
   const dir = appDir.replace(/'/g, "''")
   const inApp = dir ? ` -and $_.ExecutablePath -like '${dir}\\*'` : ''
+  // 老看护的命令行可能只有 app.asar\dist\core-keeper.js（不带数据目录），单靠 homeTest 匹配不到；按 app 目录收进 $mine
+  const appKeeper = dir ? `($_.ExecutablePath -like '${dir}\\*' -and $_.CommandLine -like '*core-keeper.js*')` : '$false'
   const taskRe = dir ? `${dir.replace(/[\\.^$|?*+()[\]{}]/g, '\\$&')}.*core-keeper\\.js|pam\\.cli.*--port.*${port}` : 'core-keeper\\.js|pam\\.cli'
   const ownPids = [...new Set((own.pids ?? []).filter((p) => Number.isInteger(p) && p > 0))]
   const ownSeq = ownPids.length ? `@(${ownPids.join(',')})` : '@()'
@@ -792,8 +797,8 @@ export function stopLeftoversScript(port: number, appDir = '', own: Partial<OwnE
     "$ErrorActionPreference='SilentlyContinue'",
     `$own = ${ownSeq}`,
     "$procs = Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID }",
-    // 只有两条归属证据：pid 文件里记着它，或它的命令行里写着我的数据目录
-    `$mine = $procs | Where-Object { ($own -contains $_.ProcessId) -or ${homeTest} }`,
+    // 三条归属证据：pid 文件里记着它、命令行里写着我的数据目录、或它是本 app 目录里的 core-keeper.js 看护
+    `$mine = $procs | Where-Object { ($own -contains $_.ProcessId) -or ${homeTest} -or ${appKeeper} }`,
     `$mine | Where-Object { $_.CommandLine -like '*core-keeper.js*'${inApp} } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }`,
     `$mine | Where-Object { $_.CommandLine -like '*pam.cli*serve*' } | ForEach-Object { & taskkill.exe /PID $_.ProcessId /T /F | Out-Null }`,
     // 占着这个端口的不是我的（另一个数据目录的 Familiar / 别的程序）：不杀，说清楚
@@ -1159,13 +1164,17 @@ export function dataDirAclCommand(dataDir: string, user: string, platform: NodeJ
   }
 }
 
+/** icacls 即使带 /C 忽略单文件失败、退出码仍是 0；输出里出现这些字样（或修后探测仍受阻）就不能算修好 */
+const ICACLS_FAILED_RE = /Failed processing\s*[1-9]|失败处理\s*[1-9]|(?:Access is denied|拒绝访问|0x80070005)/i
+
 export interface DataDirHealResult {
   /** 真的跑了 icacls 吗 */
   attempted: boolean
   ok: boolean
   /** 同 ok（直观字段） */
   healed: boolean
-  reason: 'not-win32' | 'missing' | 'accessible' | 'healed' | 'icacls-failed' | 'already-attempted' | 'no-user'
+  /** still-blocked = icacls 退出码 0 但输出报告失败或修后实测目标仍不可读（常见于管理员属主目录） */
+  reason: 'not-win32' | 'missing' | 'accessible' | 'healed' | 'icacls-failed' | 'still-blocked' | 'already-attempted' | 'no-user'
   status?: number | null
   target?: string
   blocked?: string[]
@@ -1182,6 +1191,8 @@ export interface HealDataDirOptions {
   force?: boolean
   /** 可替的只读探测（默认 dataDirBlockedPaths） */
   blocked?: (home: string) => string[]
+  /** 可替的修后验证：返回仍不可读的路径（空 = 真的修好了；默认 dataDirBlockedPaths） */
+  verify?: (home: string) => string[]
   /** 可替的 icacls 执行器（必须返回 RunResult；LocalCore 用 this.exec，测试用假 runner） */
   run: (c: Command) => Promise<RunResult>
   log?: (m: string) => void
@@ -1216,10 +1227,25 @@ export async function healDataDirPermissions(home: string, opts: HealDataDirOpti
   } catch (e) {
     r = { status: -1, stderr: e instanceof Error ? e.message : String(e) }
   }
-  const ok = r.status === 0
   const output = `${r.stderr || ''}${r.stderr && r.stdout ? '\n' : ''}${r.stdout || ''}`.trim().slice(-300)
-  opts.log?.(`icacls ${home} /grant "${user}:(OI)(CI)F" /T /C → 退出码 ${r.status ?? '无'}${ok ? '' : (output ? `：${output}` : '')}`)
-  return { attempted: true, ok, healed: ok, reason: ok ? 'healed' : 'icacls-failed', status: r.status, target: home, blocked, ...(output ? { output } : {}) }
+  // /C 会把单文件失败吞掉、仍返回 0：必须同时看输出和修后的真实可读性，不能只看退出码
+  const outputFailed = r.status === 0 && ICACLS_FAILED_RE.test(output)
+  let residual: string[] = []
+  if (r.status === 0 && !outputFailed) {
+    try {
+      residual = (opts.verify ?? ((h) => dataDirBlockedPaths(h, platform)))(home)
+    } catch {
+      residual = [home]
+    }
+  }
+  const ok = r.status === 0 && !outputFailed && residual.length === 0
+  const reason: DataDirHealResult['reason'] = ok ? 'healed' : (r.status === 0 ? 'still-blocked' : 'icacls-failed')
+  const why = residual.length ? `仍不可读：${residual.join('、')}` : (output ? output : '退出码非 0')
+  opts.log?.(`icacls ${home} /grant "${user}:(OI)(CI)F" /T /C → 退出码 ${r.status ?? '无'}${ok ? '' : `：${why}`}`)
+  if (!ok) {
+    opts.log?.(`普通权限无法修复管理员属主目录（${home}）：${why}；请用管理员身份再跑一次 icacls 或重新安装 Familiar（不要在管理员身份下运行 Familiar）`)
+  }
+  return { attempted: true, ok, healed: ok, reason, status: r.status, target: home, blocked, ...(output ? { output } : {}) }
 }
 
 /** 日志文件最后 maxBytes 字节（默认 2 KB）：Core 起不来 / 没就绪的原因都写在 pam-core.log 里，页面「查看详情」直接给人看（BUG-27）。
@@ -1342,7 +1368,8 @@ export const realRunner: Runner = {
           if (!watching || child.exitCode !== null) return
           const now = await dirBytes(dir)
           if (now - before >= needBytes) { before = now; continue }
-          stalled = `下载太慢（${Math.round(windowMs / 1000)} 秒不到 ${Math.round(needBytes / 1024)} KB）：换下一个源`
+          const seconds = Math.round(windowMs / 1000), kb = Math.round(needBytes / 1024)
+          stalled = L(`下载太慢（${seconds} 秒不到 ${kb} KB）：换下一个源`, `Download too slow (less than ${kb} KB in ${seconds} seconds). Trying the next source.`)
           child.kill()
           return
         }
@@ -1359,7 +1386,7 @@ export const realRunner: Runner = {
     if (process.platform === 'win32') {
       const r = await this.runAsync!(detachedStartCommand(c, logFile))
       const pid = Number((r.stdout || '').trim().split(/\r?\n/).pop())
-      if (r.status !== 0 || !Number.isInteger(pid) || pid <= 0) throw new Error(`没能启动：${r.stderr.trim().slice(-400) || r.status}`)
+      if (r.status !== 0 || !Number.isInteger(pid) || pid <= 0) throw new Error(L('没能启动：', 'Could not start Familiar: ') + (r.stderr.trim().slice(-400) || r.status))
       return pid
     }
     const fd = openSync(logFile, 'a')
@@ -1395,16 +1422,44 @@ export const realRunner: Runner = {
     return emptyReport()
   },
   async health(url, headers) {
-    const ac = new AbortController()
-    const t = setTimeout(() => ac.abort(), 1500)
-    try {
-      const r = await fetch(`${url}/v1/health`, { signal: ac.signal, ...(headers && Object.keys(headers).length ? { headers } : {}) })
-      return r.ok ? await r.json() : null
-    } catch {
-      return null
-    } finally {
-      clearTimeout(t)
-    }
+    // 不用全局 fetch（Electron 内置 undici）：杀核瞬间连接重置 + AbortSignal 会触发 Socket.onHttpSocketError 读 null.statusCode 的主进程未捕获异常。
+    // 直接用 node:http / node:https 的 request，异常、超时、断链都走 finish(null) 单一 settle，并显式 destroy 请求。
+    let target: URL
+    try { target = new URL(`${url}/v1/health`) } catch { return null }
+    const request = target.protocol === 'https:' ? httpsRequest : target.protocol === 'http:' ? httpRequest : undefined
+    if (!request) return null
+    return await new Promise<unknown>((resolve) => {
+      let settled = false
+      let timer: NodeJS.Timeout | undefined
+      let req: ClientRequest | undefined
+      const finish = (v: unknown) => {
+        if (settled) return
+        settled = true
+        if (timer) clearTimeout(timer)
+        try { if (req && !req.destroyed) req.destroy() } catch { /* 已经断了 */ }
+        resolve(v)
+      }
+      timer = setTimeout(() => finish(null), 1500)
+      try {
+        req = request(target, { method: 'GET', ...(headers && Object.keys(headers).length ? { headers } : {}) }, (res: IncomingMessage) => {
+          if (res.statusCode === undefined || res.statusCode < 200 || res.statusCode >= 300) { res.resume(); finish(null); return }
+          const chunks: Buffer[] = []
+          res.on('data', (chunk: Buffer | string) => chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)))
+          res.on('end', () => {
+            try { finish(JSON.parse(Buffer.concat(chunks).toString('utf8'))) } catch { finish(null) }
+          })
+          res.on('error', () => finish(null))
+          res.on('aborted', () => finish(null))
+          res.on('close', () => { if (!res.complete) finish(null) })
+        })
+        req.on('error', () => finish(null))
+        req.on('timeout', () => finish(null))
+        req.setTimeout(1500)
+        req.end()
+      } catch {
+        finish(null)
+      }
+    })
   },
 }
 
@@ -1428,8 +1483,11 @@ export class LocalCore {
               private readonly perm: {
                 platform?: NodeJS.Platform
                 blocked?: (home: string) => string[]
+                verify?: (home: string) => string[]
                 run?: (c: Command) => Promise<RunResult>
-              } = {}) {}
+              } = {},
+              /** 退休本机核前先停看护（main.ts 注入 core-keeper 的 haltKeeper；默认没有看护） */
+              private readonly haltKeeper: () => Promise<unknown> = async () => 'absent') {}
 
   private get permissionPlatform(): NodeJS.Platform { return this.perm.platform ?? this.layout.platform }
 
@@ -1473,6 +1531,8 @@ export class LocalCore {
     const body = await this.runner.health(this.url)
     const got = body && typeof body === 'object' ? (body as Record<string, unknown>).host_id : undefined
     if (!hostMismatch(bound, got)) return false
+    // 先停看护再停核：看护每 10 秒一拍，核先停了它下一拍又把本机 18820 拉起来，端口永远放不开、retired.json 也写不下去
+    try { await this.haltKeeper() } catch (e) { console.warn(`切远程前停本机看护失败：${e instanceof Error ? e.message : String(e)}`) }
     await this.quiesce(10_000, 250, true)
     if (await this.serving()) return false  // 停不下来（不是我们起的）：数据不动
     retireDir(this.layout.home, String(bound).toLowerCase())
@@ -1497,7 +1557,7 @@ export class LocalCore {
     const detail = describeFailure(r, this.p.installLog, always)
     try {
       mkdirSync(this.layout.home, { recursive: true })
-      appendFileSync(this.p.installLog, `[${new Date().toISOString()}] ${prefix}\n命令：${path.basename(c.cmd)} ${c.args.join(' ').slice(0, 300)}\n退出码：${r.status ?? '无'}\n--- stderr ---\n${r.stderr || ''}\n--- stdout ---\n${r.stdout || ''}\n\n`)
+      appendFileSync(this.p.installLog, `[${new Date().toISOString()}] ${prefix}\n${L('命令：', 'Command: ')}${path.basename(c.cmd)} ${c.args.join(' ').slice(0, 300)}\n${L('退出码：', 'Exit code: ')}${r.status ?? L('无', 'none')}\n--- stderr ---\n${r.stderr || ''}\n--- stdout ---\n${r.stdout || ''}\n\n`)
     } catch { /* 记不下来不挡着报原因 */ }
     return failWith(prefix, detail, `${clixmlText(r.stderr || '')}\n${r.stdout || ''}`.slice(-2000))
   }
@@ -1703,7 +1763,7 @@ export class LocalCore {
   /** 装 uv / Python / 依赖、写 config（幂等；首次要下载，几分钟）。有 runAsync 时不阻塞主进程。
    *  干完落一份幂等标记（prepared.json）：紧随其后的 start() 判 stale 时看到它就不再白跑一遍配置 + 防火墙 */
   async prepare(): Promise<void> {
-    if (!this.bundled) throw new Error('这个 Familiar 包没有带这台电脑上的 Familiar，请用完整安装包')
+    if (!this.bundled) throw new Error(L('这个 Familiar 包没有带这台电脑上的 Familiar，请用完整安装包', 'This package does not include the local Familiar Core. Use the full installer.'))
     checkHome(this.layout.home, homedir(), this.layout.platform)
     mkdirSync(this.layout.home, { recursive: true })
     this.runtimeReady()
@@ -1892,6 +1952,7 @@ export class LocalCore {
       attempted: this.healTried,
       force,
       ...(this.perm.blocked ? { blocked: this.perm.blocked } : {}),
+      ...(this.perm.verify ? { verify: this.perm.verify } : {}),
       run: this.perm.run ?? ((c) => this.exec(c)),
       log: (m) => console.warn(m),
     })
@@ -1929,7 +1990,7 @@ export class LocalCore {
     if (!blocked.length) return
     if (!this.healTried) {
       const res = await this.healPermissions(false)
-      if (!res.ok && res.reason === 'icacls-failed') {
+      if (!res.ok) {
         const err = corePermissionError('access_denied', blocked.join('；'))
         this.recordPermissionFailure(err)
         throw new InstallError(err.notice, 'permission')

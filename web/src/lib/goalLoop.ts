@@ -62,7 +62,7 @@ export interface HandoffCandidate { cand_id: string; name: string; tool: string;
 export interface HandoffProject { name: string; goal: string; progress: string; blocker: string; next: string; tools: string[]; last_at: number; open: string[] }
 export interface Handoff { candidates: HandoffCandidate[]; projects: HandoffProject[] }
 /** 候选里一件事的一行：标题，差什么写在后面 */
-export const handoffItemLine = (x: { title: string; missing?: string }) => (x.missing ? `${x.title}（${x.missing}）` : x.title)
+export const handoffItemLine = (x: { title: string; missing?: string }) => (x.missing ? `${x.title}${tr('（')}${x.missing}${tr('）')}` : x.title)
 /** 项目现状里有内容的几行（目标、进展、卡点、下一步），空的不出；label 由调用方翻译 */
 export function handoffProjectRows(p: HandoffProject, label: Record<'goal' | 'progress' | 'blocker' | 'next', string>): [string, string][] {
   return (['goal', 'progress', 'blocker', 'next'] as const).filter((k) => p[k]?.trim()).map((k) => [label[k], p[k].trim()] as [string, string])
@@ -202,11 +202,11 @@ export function endedText(e?: GoalEnded | null): string {
     e.plans ? tr('自动推进计划') : '',
     e.sub_goals?.length ? tr('子目标{0}', q(e.sub_goals)) : '',
   ].filter(Boolean)
-  return parts.length ? tr('一起结束了：{0}', parts.join(lang === 'zh' ? '、' : '; ')) : ''
+  return parts.length ? tr('一起结束了：{0}', parts.join(lang === 'zh' ? tr('、') : '; ')) : ''
 }
 /** 勾完成后的提示：「已完成「X」。一起结束了：…」 */
 export const doneToast = (title: string, e?: GoalEnded | null) =>
-  [tr('已完成「{0}」', title), endedText(e)].filter(Boolean).join(lang === 'zh' ? '。' : '. ')
+  [tr('已完成「{0}」', title), endedText(e)].filter(Boolean).join(lang === 'zh' ? tr('。') : '. ')
 
 // 系统预设目标的工作段：段名是 Core 登记时起的（register_segment），认得的换成人话，认不出的原样显示
 const SEG: Record<string, string> = {
@@ -221,7 +221,7 @@ export const segmentList = (l?: GoalLoop | null) =>
 export function loopProgress(l?: GoalLoop | null): string {
   if (!l) return ''
   if (l.progress) return l.progress
-  return segmentList(l).filter((s) => s.progress).map((s) => `${s.name}${lang === 'zh' ? '：' : ': '}${s.progress}`).join(lang === 'zh' ? '；' : '; ')
+  return segmentList(l).filter((s) => s.progress).map((s) => `${s.name}${lang === 'zh' ? tr('：') : ': '}${s.progress}`).join(lang === 'zh' ? tr('；') : '; ')
 }
 
 /** 为什么醒（goals.loop.runs 的 trigger） */
@@ -346,7 +346,7 @@ export function sourceLine(g?: RunGate): string {
   }).join(' · ')
 }
 /** 没处理成的一条：「标题：没处理成：原因」；原因已经自带「没处理成」就不再重复 */
-export const failedText = (f: Pick<RunFailed, 'title' | 'reason'>) => [f.title, f.reason].filter(Boolean).join('：')
+export const failedText = (f: Pick<RunFailed, 'title' | 'reason'>) => [f.title, f.reason].filter(Boolean).join(tr('：'))
 
 /** 模型那边的一句话：在算几个、谁在排队、是否在等模型服务缓一缓；什么都没有返回空 */
 export function modelLine(m: RunsStatus['model']): string {
@@ -360,7 +360,7 @@ export function modelLine(m: RunsStatus['model']): string {
   const cool = Math.max(0, ...m.backends.map((b) => b.cooling_s))
   return [
     busy ? tr('模型正在算 {0} 个请求', busy) : '',
-    waiting.length ? tr('排队：{0}', waiting.join('、')) : '',
+    waiting.length ? tr('排队：{0}', waiting.join(tr('、'))) : '',
     cool > 0 ? tr('模型服务有点忙，后台的活 {0} 秒后再接着', Math.ceil(cool)) : '',
   ].filter(Boolean).join(' · ')
 }

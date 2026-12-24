@@ -18,14 +18,14 @@ BANNED = (
 )
 NIGHT_WORDS = ("熬夜", "凌晨", "深夜", "通宵", "半夜")
 SAMPLE_HEAVY = (
-    "这一年最记得凌晨三点测试早绿了，你还在拆 WAL 恢复路径，口头禅永远是「别绕直接给根因」。\n\n"
-    "把脏活放心丢给我并行跑，自己盯最硬的边界，连转了三十八天。\n\n"
-    "年底了，允许自己合上盖子歇两天。"
+    "你常把一个问题拆到最细，确认每一步都站得住，才肯往下走。\n\n"
+    "嘴上说着随便，手上却把每个细节改到顺眼，累了也很少吭声。\n\n"
+    "2026 快过去了，偶尔也允许自己慢一点。"
 )
 SAMPLE_LIGHT = (
-    "这一年我们只白天碰过五天面，理过几篇读书笔记，调过几次页面间距。\n\n"
-    "你每次带着明确的小问题来，解决完就干脆离开，用工具很清醒。\n\n"
-    "我们才刚打照面，明年有需要随时叫我。"
+    "这一年我们只碰过几次面，理过几篇笔记，调过几处间距。\n\n"
+    "你每次带着明确的小问题来，解决完就干脆离开，很清醒。\n\n"
+    "我们才刚认识，明年有需要随时叫我。"
 )
 
 
@@ -64,7 +64,7 @@ def assert_letter_shape(text: str, *, language: str = "zh") -> None:
     if language == "zh":
         assert len(re.sub(r"\s+", "", text)) <= 130
     else:
-        assert len(text.split()) <= 80
+        assert len(text.split()) <= 55
     for word in BANNED:
         assert word not in text, f"来信命中禁用词 {word}：{text!r}"
     assert "…" not in text
@@ -193,11 +193,11 @@ def test_letter_length_boundaries_zh_and_en() -> None:
     too_long = "甲" * 66 + "。\n\n" + "乙" * 66 + "。"
     assert len(re.sub(r"\s+", "", too_long)) > 130
     assert not angles._letter_ok(too_long, "zh", census=board())
-    # 英文 ≤80 words
-    en_ok = " ".join(["word"] * 38) + ".\n\n" + " ".join(["edge"] * 38) + "."
-    assert len(en_ok.split()) == 76
+    # 英文 ≤55 words
+    en_ok = " ".join(["word"] * 27) + ".\n\n" + " ".join(["edge"] * 28) + "."
+    assert len(en_ok.split()) == 55
     assert angles._letter_ok(en_ok, "en", census=board())
-    en_too_long = " ".join(["word"] * 42) + ".\n\n" + " ".join(["edge"] * 42) + "."
+    en_too_long = " ".join(["word"] * 28) + ".\n\n" + " ".join(["edge"] * 28) + "."
     assert not angles._letter_ok(en_too_long, "en", census=board())
 
 
@@ -286,3 +286,87 @@ def test_render_angles_block_and_boot_payload_preserve_letter_paragraphs() -> No
     html = render.render_html(data, narrative.offline(data), angles=angles_doc)
     assert "第一段，留下 140 天的记录。\\n\\n第二段，最长连着 38 天。" in html or \
         "第一段，留下 140 天的记录。\n\n第二段，最长连着 38 天。" in html
+
+
+# ---------------------------------------------------------------- 小助手称呼 / 固定 2026 / P1–P4 直传
+def test_prompt_uses_assistant_name_fixed_2026_and_pages_context() -> None:
+    data = board()
+    themes = {
+        "themes": [{"title": "把年度报告做上线", "summary": "反复打磨 P5 来信", "share": 0.6}],
+        "prompts": [{"text": "先读 CLAUDE.md 再动代码", "count": 42},
+                    {"text": "好了，继续", "count": 9}, {"text": "测试", "count": 3}],
+    }
+    narrative = {
+        "p1": {"headline": "全年 140 天有记录", "bill_note": "折合 $1,234"},
+        "p2": {"headline": "主力模型 Claude", "model_note": "占全年 Token 的 60%"},
+        "p3": {"headline": "最长连着 38 天", "late_note": "最晚停在 03:15"},
+        "p4": {"headline": "今年在忙这些", "labels_note": "标签说明"},
+    }
+    text = angles.prompt(data, "magazine", themes=themes, narrative=narrative,
+                         assistant_name="小满")
+    assert "你就是这一年一直陪在用户身边的 小满。2026 年快要结束了" in text
+    assert "{{" not in text and "{{year}}" not in text
+    assert "陪在用户身边的 Familiar" not in text
+    for marker in ('"p1_overview"', '"p2_tools_models"', '"p3_rhythm"', '"p4_focus"'):
+        assert marker in text, marker
+    assert "把年度报告做上线" in text and "反复打磨 P5 来信" in text
+    assert "先读 CLAUDE.md 再动代码" in text
+    assert "好了，继续" not in text and "测试" not in text.split("## 底线与禁忌")[1]
+    assert "全年 140 天有记录" in text and "最长连着 38 天" in text
+
+
+def test_prompt_defaults_assistant_name_to_mili() -> None:
+    text = angles.prompt(board(), "magazine")
+    assert "你就是这一年一直陪在用户身边的 mili。2026 年快要结束了" in text
+    assert "{{year}}" not in text
+    # 英文段同步用 {{assistant_name}} 与 2026
+    en = dict(board(), language="en", prompt_pool=["别绕直接给根因"])
+    en_text = angles.prompt(en, "magazine", assistant_name="栗子")
+    assert "You are 栗子" in en_text and "2026 is almost over" in en_text
+    assert "{{year}}" not in en_text and "{{assistant_name}}" not in en_text
+
+
+def test_repair_prompt_uses_fixed_2026_and_pages_context() -> None:
+    from types import SimpleNamespace
+
+    context = SimpleNamespace(
+        kind="familiar_context", empty=False, scrub=lambda text: text, is_empty=lambda: False,
+        goals=("12 月 3 日天津往返",), claims=(), projects=(), portrait={},
+    )
+    text = angles._repair_prompt(
+        board(), "magazine", {}, context, angles._context_signals(context),
+        themes={"themes": [{"title": "年度主线", "summary": "一整年的长摘要"}], "prompts": []},
+        narrative={"p1": {"headline": "P1 的标题"}}, assistant_name="栗子",
+    )
+    assert "年份：2026" in text and "2026" in text and "{{year}}" not in text
+    assert "栗子" in text
+    assert "年度主线" in text and "一整年的长摘要" in text and "P1 的标题" in text
+    assert "月 日天津往返" not in text and '"goal"' not in text.replace(" ", "")
+
+
+def test_prompt_drops_digit_mangled_goal_from_context() -> None:
+    from types import SimpleNamespace
+
+    context = SimpleNamespace(
+        kind="familiar_context", empty=False, scrub=lambda text: text, is_empty=lambda: False,
+        goals=("12 月 3 日天津往返",), claims=(), projects=(), portrait={},
+    )
+    text = angles.prompt(board(), "magazine", context=context)
+    assert "月 日天津往返" not in text
+    assert '"goal":' not in text.replace(" ", "")
+
+
+def test_build_threads_themes_narrative_and_assistant_name_into_prompt() -> None:
+    data = board()
+    captured: list[str] = []
+    bundle = angles.build(
+        data, "magazine",
+        call=lambda prompt, **_k: captured.append(prompt) or {"letter": "第一段。\n\n第二段。"},
+        themes={"themes": [{"title": "主题甲", "summary": "摘要甲"}], "prompts": []},
+        narrative={"p1": {"headline": "头部文案"}},
+        assistant_name="栗子",
+    )
+    assert bundle["engine"] == "llm" and bundle["letter"] == "第一段。\n\n第二段。"
+    assert captured and "栗子" in captured[0]
+    assert "主题甲" in captured[0] and "头部文案" in captured[0]
+    assert "身边的 mili" not in captured[0]

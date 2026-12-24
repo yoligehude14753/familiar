@@ -5,8 +5,29 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-OUT="$(mktemp -d "${TMPDIR:-/tmp}/pam-test-firstrun.XXXXXX")"; trap 'rm -rf "$OUT"' EXIT
+OUT="$(mktemp -d "${TMPDIR:-/tmp}/pam-test-firstrun.XXXXXX")"
 mkdir -p "$OUT"
+
+# 真实家目录里的 session.json 只读取证：脚本开头记哈希/不存在状态，退出时断言完全未变（测试必须全程隔离）。
+REAL_SESSION="$HOME/Library/Application Support/Familiar/secrets/session.json"
+session_sig() {
+  if [ -f "$1" ]; then shasum -a 256 "$1" | awk '{print $1}'; else echo "absent"; fi
+}
+REAL_SESSION_BEFORE="$(session_sig "$REAL_SESSION")"
+cleanup() {
+  local rc=$?
+  local after
+  after="$(session_sig "$REAL_SESSION")"
+  if [ "$after" = "$REAL_SESSION_BEFORE" ]; then
+    echo "✓ 真实 session.json 未受影响（${REAL_SESSION_BEFORE}）"
+  else
+    echo "✗ 真实 session.json 被改动：前 ${REAL_SESSION_BEFORE} 后 ${after}" >&2
+    rc=1
+  fi
+  rm -rf "$OUT"
+  exit "$rc"
+}
+trap cleanup EXIT
 
 # ── CLT VFS 覆盖 ──────────────────────────────────────────────────────────
 ARGS=()
@@ -67,14 +88,19 @@ func secretsSetUp() {
 func tokenWrite(_ token: String) { _ = SecretSession.setToken(token, bundleID: testBundleID) }
 func tokenClear() { _ = SecretSession.clearSession(bundleID: testBundleID) }
 
-// 清理
+let now = Date().timeIntervalSince1970
+// 必须最先建立隔离凭据目录：在此之前绝不能调用任何 SecretSession.* / SecretFile.*（tokenClear 也算）
+secretsSetUp()
+ok(SecretFile.directory.path.hasPrefix(secretsHome), "凭据目录落在隔离临时目录内（绝不碰真实 session.json）")
+
+// 清理（都在隔离目录内）
 [emptyUD, rosterUD, adoptedUD].forEach {
     $0.removeObject(forKey: "roster"); $0.removeObject(forKey: OwnMachineEntry.key); $0.synchronize()
 }
+let sessionPath = SecretFile.url(SecretSession.fileName).path
+ok(!FileManager.default.fileExists(atPath: sessionPath), "隔离凭据目录初始没有 session.json")
 tokenClear()
-
-let now = Date().timeIntervalSince1970
-secretsSetUp()
+ok(!FileManager.default.fileExists(atPath: sessionPath), "目标文件不存在时 clearSession 不新建空文件")
 
 // ── 0. keychainService：中英文正式包不共用条目（bugs-0.3.7 B2）────────────────
 print("\n── 0. FirstRun.keychainService")
@@ -96,8 +122,23 @@ rosterUD.removeObject(forKey: "roster"); rosterUD.synchronize()
 
 tokenWrite("tok")
 ok(!FirstRun.detect(defaults: emptyUD, bundleID: testBundleID),  "凭据文件里有令牌 → 非首次")
+_ = SecretSession.setSecret("pds-only", bundleID: testBundleID)
+_ = SecretSession.clearToken(bundleID: testBundleID)  // 只留 device_secret，去掉 refresh_token
+let credsOnlySecret = FirstRun.credentialState(bundleID: testBundleID)
+ok(credsOnlySecret.hasDeviceSecret && !credsOnlySecret.hasRefreshToken, "只写 device_secret：凭据状态认得出来")
+ok(FirstRun.hasSavedCredential(bundleID: testBundleID), "只有 device_secret 也算可恢复凭据")
+ok(!FirstRun.detect(defaults: emptyUD, bundleID: testBundleID), "只有 device_secret（无 refresh_token）→ 非首次")
 tokenClear()
 ok( FirstRun.detect(defaults: emptyUD, bundleID: testBundleID),  "登出清空后 → 又是首次（文件里没有令牌了）")
+
+// clearDangling 不清掉有效 device_secret
+_ = SecretSession.setToken("rt-valid", bundleID: testBundleID)
+_ = SecretSession.setSecret("pds-valid", bundleID: testBundleID)
+_ = SecretSession.clearDangling(bundleID: testBundleID)
+let afterDangling = SecretSession.load(bundleID: testBundleID)
+ok(afterDangling.secret == "pds-valid", "clearDangling 保留有效 device_secret")
+ok(afterDangling.refresh == nil, "clearDangling 清掉 refresh_token 残骸")
+tokenClear()
 
 // ── 2. OwnMachineEntry.isFirstRun ────────────────────────────────────────────
 print("\n── 2. OwnMachineEntry.isFirstRun")
@@ -110,7 +151,20 @@ ok(!OwnMachineEntry.isFirstRun(hasSession: false, hasRefreshToken: true,  hasRos
 ok(!OwnMachineEntry.isFirstRun(hasSession: false, hasRefreshToken: false, hasRoster: true,  adopted: nil, localCorePresent: true),
     "有 roster + 本机核还在 → 非首次")
 ok(OwnMachineEntry.isFirstRun(hasSession: false, hasRefreshToken: false, hasRoster: true,  adopted: nil, localCorePresent: false),
-    "只剩悬挂 roster、无凭据且本机核不在 → 干净首次态")
+    "只剩本机 loopback 悬挂 roster、无凭据且本机核不在 → 干净首次态")
+ok(!OwnMachineEntry.isFirstRun(hasSession: false, hasRefreshToken: false, hasRoster: false, adopted: nil, hasDeviceSecret: true),
+    "只有 device_secret → 有可恢复凭据，非首次")
+ok(!OwnMachineEntry.isFirstRun(hasSession: false, hasRefreshToken: false, hasRoster: true, adopted: nil, localCorePresent: false, hasDeviceSecret: true),
+    "只有 device_secret + 悬挂 roster → 不清，非首次")
+ok(!OwnMachineEntry.shouldCleanDanglingStartup(hasSession: false, hasRefreshToken: false, hasRoster: true, adopted: nil,
+                                                localCorePresent: false, hasDeviceSecret: true),
+    "只有 device_secret → 启动清理不动 roster")
+ok(!OwnMachineEntry.isFirstRun(hasSession: false, hasRefreshToken: false, hasRoster: true, adopted: nil,
+                               localCorePresent: false, hasExternalBinding: true),
+    "无凭据但有外部绑定 → 非首次（交给 reverify）")
+ok(!OwnMachineEntry.shouldCleanDanglingStartup(hasSession: false, hasRefreshToken: false, hasRoster: true, adopted: nil,
+                                                localCorePresent: false, hasExternalBinding: true),
+    "无凭据但有外部绑定 → 不清理残骸 / 不调 forgetCore")
 
 // ── 3. 连过一次后重启不出首次页（adopted != nil）────────────────────────────
 print("\n── 3. 连过一次后重启不出首次页")
@@ -189,5 +243,6 @@ swiftc -O ${ARGS[@]+"${ARGS[@]}"} \
  \
   "$OUT/main.swift"
 
-echo "运行测试："
-"$OUT/run"
+echo "运行测试（进程级 HOME / CFFIXED_USER_HOME 隔离）："
+mkdir -p "$OUT/home"
+HOME="$OUT/home" CFFIXED_USER_HOME="$OUT/home" "$OUT/run"

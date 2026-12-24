@@ -73,6 +73,53 @@ eq(A.connectionPlan(adopted: nil, roster: roster, bootstrap: boot), roster, "没
 eq(A.allowsLocalCore(adopted: m0), false, "接管外部远端机器后不拉本地核")
 eq(A.allowsLocalCore(adopted: nil), true, "没接管可拉本地核")
 eq(A.allowsLocalCore(adopted: solo), true, "本机核 mac-solo 允许拉起本地核（不再被 allowsLocalCore 拦死）")
+
+// ── 启动判定三场景：仅 device_secret / 无凭据有外部绑定 / 纯本机残骸清理 ──
+// 1) 仅 device_secret（无 refresh_token）是可恢复凭据（契约 2 的 4401 回退），绝不能判首次或清残骸
+eq(A.isFirstRun(hasSession: false, hasRefreshToken: false, hasRoster: false, adopted: nil, hasDeviceSecret: true), false,
+   "仅 device_secret：有可恢复凭据，非首次")
+eq(A.isFirstRun(hasSession: false, hasRefreshToken: false, hasRoster: true, adopted: nil, localCorePresent: false, hasDeviceSecret: true), false,
+   "仅 device_secret + 悬挂本机 roster：保留配置，非首次")
+eq(A.shouldCleanDanglingStartup(hasSession: false, hasRefreshToken: false, hasRoster: true, adopted: nil, localCorePresent: false, hasDeviceSecret: true), false,
+   "仅 device_secret：启动期不清理 roster / 不触发 forgetCore")
+eq(A.shouldCleanDanglingStartup(hasSession: false, hasRefreshToken: false, hasRoster: false, adopted: solo, localCorePresent: false, hasDeviceSecret: true), false,
+   "仅 device_secret + 悬挂 mac-solo：不清接管记录")
+
+// 2) 无凭据但存在外部绑定（bound_host 非仅本机 / 外部 roster / 自选入口）：非首次、不清理，交给 reverify 保留配置
+eq(A.hasExternalBinding(boundHost: "abcdefghijklmnop", boundLocal: false, rosterURLs: [], hasCustomEntry: false), true,
+   "bound_host 非空且非本机绑定 → 外部绑定")
+eq(A.hasExternalBinding(boundHost: "abcdefghijklmnop", boundLocal: true, rosterURLs: [], hasCustomEntry: false), false,
+   "bound_host 仅本机绑定（bound_local=true）→ 不算外部绑定")
+eq(A.hasExternalBinding(boundHost: "", boundLocal: false, rosterURLs: ["https://familiar.example.com"], hasCustomEntry: false), true,
+   "roster 含非 loopback 入口 → 外部绑定")
+eq(A.hasExternalBinding(boundHost: "", boundLocal: false, rosterURLs: ["http://127.0.0.1:18820", "http://localhost:18820", "http://[::1]:18820"], hasCustomEntry: false), false,
+   "roster 全是 loopback → 不算外部绑定")
+eq(A.hasExternalBinding(boundHost: "", boundLocal: false, rosterURLs: [], hasCustomEntry: true), true,
+   "自选入口非空 → 外部绑定")
+let extBound = A.hasExternalBinding(boundHost: "abcdefghijklmnop", boundLocal: false, rosterURLs: [], hasCustomEntry: false)
+eq(A.isFirstRun(hasSession: false, hasRefreshToken: false, hasRoster: false, adopted: nil, localCorePresent: false, hasExternalBinding: extBound), false,
+   "无凭据 + 外部 bound_host → 非首次（保留配置等 reverify）")
+eq(A.shouldCleanDanglingStartup(hasSession: false, hasRefreshToken: false, hasRoster: true, adopted: nil, localCorePresent: false, hasExternalBinding: extBound), false,
+   "无凭据 + 外部 bound_host → 启动期不清理")
+let extRoster = A.hasExternalBinding(boundHost: "", boundLocal: false, rosterURLs: ["https://familiar.example.com"], hasCustomEntry: false)
+eq(A.isFirstRun(hasSession: false, hasRefreshToken: false, hasRoster: true, adopted: nil, localCorePresent: false, hasExternalBinding: extRoster), false,
+   "无凭据 + 外部 roster → 非首次（不误杀外部绑定）")
+eq(A.shouldCleanDanglingStartup(hasSession: false, hasRefreshToken: false, hasRoster: true, adopted: nil, localCorePresent: false, hasExternalBinding: extRoster), false,
+   "无凭据 + 外部 roster → 启动期不清理")
+
+// 3) 纯本机残骸（无凭据、仅 loopback roster / bound_local、无外部绑定、本机核不在）：仍能自愈清理
+let localBound = A.hasExternalBinding(boundHost: "mac-local-host", boundLocal: true,
+                                      rosterURLs: ["http://127.0.0.1:18820", "http://localhost:18820"], hasCustomEntry: false)
+eq(localBound, false, "纯本机残骸：bound_local + loopback roster → 无外部绑定")
+eq(A.isFirstRun(hasSession: false, hasRefreshToken: false, hasRoster: true, adopted: nil, localCorePresent: false, hasExternalBinding: localBound), true,
+   "纯本机残骸 → 首次分流")
+eq(A.shouldCleanDanglingStartup(hasSession: false, hasRefreshToken: false, hasRoster: true, adopted: nil, localCorePresent: false, hasExternalBinding: localBound), true,
+   "纯本机残骸 → 启动期清理残骸")
+eq(A.isFirstRun(hasSession: false, hasRefreshToken: false, hasRoster: false, adopted: solo, localCorePresent: false, hasExternalBinding: localBound), true,
+   "纯本机 mac-solo 悬挂记录 → 首次分流")
+eq(A.shouldCleanDanglingStartup(hasSession: false, hasRefreshToken: false, hasRoster: false, adopted: solo, localCorePresent: false, hasExternalBinding: localBound), true,
+   "纯本机 mac-solo 悬挂记录 → 启动期清理")
+
 // 持久化往返（独立 suite）
 let suite = "dev.yoli.pam.test.ownmachine.\(getpid())"
 let d = UserDefaults(suiteName: suite)!
@@ -100,21 +147,41 @@ if [ -f "$STALE" ] && [ -f "$CLT/usr/include/swift/bridging.modulemap" ]; then  
   ARGS+=(-vfsoverlay "$OUT/vfs.yaml" -Xcc -ivfsoverlay -Xcc "$OUT/vfs.yaml")
 fi
 swiftc -O ${ARGS[@]+"${ARGS[@]}"} -o "$OUT/run" $(python3 -I scripts/lib/swift_deps.py --stub "$OUT/main.swift" Sources/PamMac/OwnMachineEntry.swift) "$OUT/main.swift"
-"$OUT/run"
+mkdir -p "$OUT/home"
+HOME="$OUT/home" CFFIXED_USER_HOME="$OUT/home" "$OUT/run"
 
 # ── AppState 启动判定接线（静态核对）──
-python3 -I - Sources/PamMac/AppState.swift <<'PY'
+python3 -I - Sources/PamMac/AppState.swift Sources/PamMac/CoreClient.swift <<'PY'
 import pathlib, sys
 app = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
+core = pathlib.Path(sys.argv[2]).read_text(encoding="utf-8")
 fails = []
 def need(cond, msg):
     print(("ok   " if cond else "FAIL ") + msg)
     if not cond: fails.append(msg)
-need("OwnMachineEntry.shouldCleanDanglingStartup(hasSession: false" in app and "Store.forgetCore()" in app
-     and "Keychain.clearDanglingCredentialRemnants()" in app and "OwnMachineEntry.clear()" in app,
-     "AppState.init 清理悬挂 mac-solo / 旧 roster / 无凭据残骸（不清死旧钥匙串补迁标记）")
-need("OwnMachineEntry.isFirstRun(hasSession: false" in app and "localCorePresent: localPresent" in app,
-     "AppState.init 用 localCorePresent 保住本机核老用户、悬挂记录进首启")
+need("let creds = FirstRun.credentialState()" in app and "let hasSession = creds.hasAny" in app
+     and "OwnMachineEntry.isFirstRun(hasSession: hasSession" in app
+     and "hasDeviceSecret: creds.hasDeviceSecret" in app and "hasExternalBinding: hasExternalBinding" in app,
+     "AppState.init 用真实凭据状态（refresh_token / device_secret）判定首次，并传入外部绑定")
+need("OwnMachineEntry.shouldCleanDanglingStartup(hasSession: hasSession" in app
+     and "hasDeviceSecret: creds.hasDeviceSecret" in app and "hasExternalBinding: hasExternalBinding" in app
+     and "OwnMachineEntry.clear()" in app and "Store.forgetCore()" in app
+     and "Keychain.clearDanglingCredentialRemnants()" in app,
+     "AppState.init 仅在无凭据 / 无外部绑定 / 本机核不在时清理残骸，且不写死 hasSession: false")
+need("static func hasExternalBinding() -> Bool" in app
+     and "OwnMachineEntry.hasExternalBinding(boundHost: Store.boundHost, boundLocal: Store.boundLocal" in app
+     and "hasCustomEntry: Store.customEntry != nil" in app,
+     "AppState.hasExternalBinding 读取 bound_host / bound_local / roster / custom_entry")
+need("if !creds.hasAny, hasExternalBinding, !cleanFirstRun" in app and "reverify = true" in app,
+     "无凭据但有外部绑定 → 进入 reverify，保留 roster / bound_host / core_pub / last_seq / node_id")
+need("if FirstRun.credentialState().hasAny" in app and "if Self.hasExternalBinding()" in app,
+     "fallbackToBundledFirstOpenForMissingSession 不误杀可恢复凭据或外部绑定")
+need('guard let a = o["access_token"] as? String, !a.isEmpty' in core
+     and 'let r = o["refresh_token"] as? String, !r.isEmpty' in core,
+     "CoreHTTP.parseAuth 拒绝缺失或空串 access_token / refresh_token")
+need('guard let access = s["access_token"] as? String, !access.isEmpty' in app
+     and 'let refresh = s["refresh_token"] as? String, !refresh.isEmpty' in app,
+     "AppState.adoptWebSession 拒绝缺失或空串令牌，避免把有效 session.json 覆写成空令牌")
 need("let wantsLocal = soloAdopted || Store.boundLocal" in app and "OwnMachineEntry.allowsLocalCore(adopted: adopted)" in app,
      "startConnection 对 boundLocal / mac-solo 确定性拉起本机核")
 sys.exit(1 if fails else 0)

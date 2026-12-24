@@ -1316,7 +1316,7 @@ export function mergeHistory(local: Message[], page: Message[], opts: { deleted?
     if (o.stepping) m = { ...m, stepping: true, ...(o.tools?.length ? { tools: o.tools } : {}) } // 这一步还在跑工具：历史里没结果的工具不算数，以本地的为准
     else if (o.tools?.length) {
       const lt = o.tools
-      m = !m.tools?.length ? { ...m, tools: lt } : { ...m, tools: m.tools.map((t, i) => (lt[i]?.name === t.name ? { ...t, started_at: lt[i].started_at, ended_at: lt[i].ended_at, args: t.args ?? lt[i].args, web: t.web ?? lt[i].web, phone: t.phone ?? lt[i].phone, label: t.label ?? lt[i].label, step: t.step ?? lt[i].step, tool_call_id: lt[i].tool_call_id } : t)) }
+      m = !m.tools?.length ? { ...m, tools: lt } : { ...m, tools: m.tools.map((t, i) => (lt[i]?.name === t.name ? { ...t, ...(lt[i].started_at !== undefined ? { started_at: lt[i].started_at } : {}), ...(lt[i].ended_at !== undefined ? { ended_at: lt[i].ended_at } : {}), args: t.args ?? lt[i].args, web: t.web ?? lt[i].web, phone: t.phone ?? lt[i].phone, label: t.label ?? lt[i].label, step: t.step ?? lt[i].step, tool_call_id: lt[i].tool_call_id } : t)) }
     }
     // 本地发出时带的引用：Core 还没回 reply_to 对象时保留
     if (o.quote && !(m.reply_to && typeof m.reply_to === 'object')) m = { ...m, quote: o.quote }

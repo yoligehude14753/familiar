@@ -113,16 +113,28 @@ def _expand(tpl: str, h: Path, env: dict[str, str]) -> Path | None:
     return h / tpl
 
 
+def _mac_path_alias(path: str) -> str:
+    """macOS 的 NSFileManager 会把 /tmp、/var 规范化为 /private/tmp、/private/var；归属比较时两边按同一前缀看"""
+    for base in ("/private/tmp", "/private/var"):
+        if path == base or path.startswith(base + "/"):
+            return path[len("/private"):]
+    return path
+
+
 def roots(src: Source, plat: str | None = None, h: Path | None = None, env: dict[str, str] | None = None) -> list[Path]:
-    """这一条在这台机器上的根目录（SQLite 条目是库文件本身）；环境变量覆盖时只用覆盖值"""
+    """这一条在这台机器上的根目录（SQLite 条目是库文件本身）；环境变量覆盖时只用覆盖值，
+    但 DSH 例外：Mac / Windows 客户端同时扫描 DSH_HOME/sessions 与 ~/.dsh/sessions，服务端根目录保持同样并集去重"""
     env = dict(os.environ) if env is None else env
     h = h or home()
+    over = []
     if "PAM_AGENT_HOME" not in env:
         over = [Path(env[var]) / sub if sub else Path(env[var]) for var, sub in src.env if env.get(var)]
-        if over:
+        if over and src.id != "dsh":
             return list(dict.fromkeys(over))
     tpls = src.win if (plat or platform()) == "win" else src.mac
     out = [p for t in tpls if (p := _expand(t, h, env)) is not None]
+    if over:
+        out.extend(over)
     return list(dict.fromkeys(out))
 
 
@@ -131,9 +143,14 @@ def owner(path: str, plat: str | None = None, h: Path | None = None) -> Source |
     norm = str(PurePath(path)).replace("\\", "/")
     if "/../" in norm or "\x00" in norm:
         return None
+    mac = (plat or platform()) == "mac"
+    if mac:
+        norm = _mac_path_alias(norm)
     for src in SOURCES:
         for r in roots(src, plat, h):
             base = str(r).replace("\\", "/")
+            if mac:
+                base = _mac_path_alias(base)
             if src.fmt == "sqlite" and norm == base:
                 return src
             if src.fmt != "sqlite" and norm.startswith(base.rstrip("/") + "/") and src.accepts(norm):

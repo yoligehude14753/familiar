@@ -146,6 +146,11 @@ def normalize_language(value: Any, default: str = DEFAULT_LANGUAGE) -> str:
     return default if default in LANGUAGES else DEFAULT_LANGUAGE
 
 
+def english_count(value: str, noun: str) -> str:
+    """Format a displayed count with a regular English noun."""
+    return f"{value} {noun}" if value == "1" else f"{value} {noun}s"
+
+
 def report_title(year: Any, language: Any = DEFAULT_LANGUAGE) -> str:
     """文件卡与报告页标题；中英文各只有一份固定写法。"""
     lang = normalize_language(language)

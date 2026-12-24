@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING, Any
 from . import parse, sqlite_child
 from .scanner import Receipt, Scanner, is_archive
 from .scanner import limit as scanner_limit
-from .sources import BY_ID, SOURCES, Source, home as local_home, roots
+from .sources import BY_ID, SOURCES, Source, _mac_path_alias, home as local_home, roots
 
 if TYPE_CHECKING:
     from . import AgentIngest
@@ -148,8 +148,12 @@ class Remote:
         p = _norm(path, win)
         if "/../" in p or "\x00" in p:
             return False
+        if not win:
+            p = _mac_path_alias(p)
         for r in self.roots_of(src, dev):
             base = _norm(r, win).rstrip("/")
+            if not win:
+                base = _mac_path_alias(base)
             if src.fmt == "sqlite" and p == base:
                 return True
             if src.fmt != "sqlite" and p.startswith(base + "/") and src.accepts(path):

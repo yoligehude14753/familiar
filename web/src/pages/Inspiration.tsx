@@ -257,7 +257,7 @@ function DetailContent({ detail, media, busy, starting, onUse, onDemo, onRun, on
         <div className="t-caption insp-detail-meta">{[categoryLabel(e.market_category), inspirationMark(e)].filter(Boolean).join(' · ')}</div>
       </div>
     </div>
-    {needs.length > 0 && <p className="t-caption insp-detail-need">{t('需要：{0}', needs.join('；'))}</p>}
+    {needs.length > 0 && <p className="t-caption insp-detail-need">{t('需要：{0}', needs.join(t('；')))}</p>}
     {e.delisted ? <p className="t-caption insp-detail-need">{t('这条灵感已从灵感库下架。你加过的这份照常能用，不想要了可以移除。')}</p>
       : e.adoption?.modified && <p className="t-caption insp-detail-need">{t('这条灵感的技能文件改过，灵感库出新版时不会自动升级，照改过的用。')}</p>}
     <div className="insp-detail-actions">

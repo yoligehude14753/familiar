@@ -123,7 +123,7 @@ export function coreTimeLabel(iso?: string, tz?: string) {
   const off = m[6] === 'Z' ? 0 : (m[7] === '-' ? -1 : 1) * (Number(m[8]) * 60 + Number(m[9]))
   if (off === -new Date(at).getTimezoneOffset()) return label
   const name = zoneName(tz, off)
-  return zh ? `${label}（${name}）` : `${label} (${name})`
+  return zh ? `${label}${t('（')}${name}${t('）')}` : `${label} (${name})`
 }
 
 /** 暂停到的时间；没暂停或已过期返回 '' */

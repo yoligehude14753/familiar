@@ -852,7 +852,7 @@ def test_d05_wrong_token_share_as_dialogue_share_falls_back_to_model_counts(lang
     assert out["p2"]["model_note"] == fallback["p2"]["model_note"]
     assert "%" not in out["p2"]["model_note"]
     expected = ("Claude Sonnet 4.5 用于 21 个对话中的 17 个" if lang == "zh"
-                else "Claude Sonnet 4.5 was used in 17 of 21 sessions")
+                else "Of 21 sessions, Claude Sonnet 4.5 appeared in 17 and Claude Haiku 4.5 in 3.")
     assert expected in out["p2"]["model_note"]
 
 
@@ -1236,3 +1236,31 @@ def test_f09_topic_support_tightens_duration_evidence():
                                  evidence=["activity.streak_days"])
     assert nar.fact_claim_reason("最长连续在线 32 分钟", census,
                                  evidence=["activity.longest_session_minutes"]) == ""
+
+
+def test_english_p3_raw_decimal_ratio_is_blocked_and_falls_back_to_formatted_pct():
+    """P3 英文模型句把 0.3333 裸小数抄上屏时必须拦截，回落成格式化百分比句。"""
+    census = census_v33()
+    census["language"] = "en"
+    census["activity"]["night_share"] = 0.3333
+    census["activity"]["latest_night"] = {
+        "date": "2026-12-16", "local_time": "01:14",
+        "project": UNNAMED_PROJECT_LABEL, "project_unnamed": True,
+    }
+    cut = nar.slices(census)
+    assert cut["rhythm"]["night_pct"] == "33.3%"
+    assert "night_share" not in cut["rhythm"]
+    prompt_text = nar.prompt(census, "en")
+    assert '"night_pct":"33.3%"' in prompt_text
+    assert "0.3333" not in prompt_text
+
+    bad = ("The latest record was at 01:14 in Everyday, unclassified; "
+           "0.3333 of your time was at night.")
+    assert nar.fact_claim_reason(bad, census)
+    out = nar.build(
+        census, lang="en",
+        call=lambda _prompt: json.dumps({"p3": {"late_note": bad}}, ensure_ascii=False),
+    )
+    assert "p3.late_note" in out["dropped"]
+    assert out["p3"]["late_note"] == "33.3% of sessions took place after midnight."
+    assert "0.3333" not in "\n".join(nar.public_texts(out).values())

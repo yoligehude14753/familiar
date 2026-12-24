@@ -39,8 +39,6 @@ object PhoneCards {
     const val EXPANDED_STEPS_MAX_DP = 144
     /** 问题、要你做什么、结果这几段说明：先最多几行，放不下才出「展开」 */
     const val BLURB_LINES = 3
-    /** Core phone_use.WAIT：排队卡上那个按钮是 Core 选项卡上的原文 */
-    const val QUEUE_WAIT = "排队等"
     /** 看着卡时多久续一次（Core phone_card.WATCH_S = 20 秒） */
     const val WATCH_EVERY_MS = 8_000L
 

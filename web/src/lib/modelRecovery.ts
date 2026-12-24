@@ -820,9 +820,9 @@ export function recoverySummary(v: ModelRecoveryView | null | undefined): Recove
       .map((s) => availabilityText(s))
       .filter(Boolean))]
     let detail = reasonText(v.chat_reason || '')
-    if (v.chat_reason === 'all_sources_unavailable' && specific.length) detail = specific.join('；')
+    if (v.chat_reason === 'all_sources_unavailable' && specific.length) detail = specific.join(t('；'))
     if (!detail && blockedSource) detail = availabilityText(blockedSource)
-    if (!detail && specific.length) detail = specific.join('；')
+    if (!detail && specific.length) detail = specific.join(t('；'))
     if (!detail) detail = t('原来的模型配置已保留，可以选择下面的恢复方式。')
     return { tone: 'bad', title: t('当前没有可以正常回复的模型'), detail }
   }
@@ -837,7 +837,7 @@ export function recoverySummary(v: ModelRecoveryView | null | undefined): Recove
     if (active) parts.push(t('当前来源：{0}', active.name || active.model || active.id))
     else parts.push(t('当前有已验证可用的模型来源。'))
     if (last) parts.push(t('上次使用：{0}', last.name || last.model || last.id))
-    return { tone: 'ok', title: t('模型可以正常使用'), detail: parts.join('；') }
+    return { tone: 'ok', title: t('模型可以正常使用'), detail: parts.join(t('；')) }
   }
   return null
 }

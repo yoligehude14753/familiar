@@ -9,7 +9,7 @@ import type { LoginResult } from './types'
 
 declare const __PAM_VERSION__: string // vite.config.ts define：仓库 VERSION
 declare const __PAM_BUILD__: string // vite.config.ts define：环境变量 PAM_BUILD，没有为空串
-declare const __PAM_NOTES__: string // vite.config.ts define：这一版的更新说明（PAM_RELEASE_NOTES，「；」分隔），没有为空串
+declare const __PAM_NOTES__: string // vite.config.ts define：这一版的更新说明（PAM_RELEASE_NOTES / 英文构建的 PAM_RELEASE_NOTES_EN，「；」分隔），没有为空串
 
 export interface StoredSession extends LoginResult { base: string; node_id: string; saved_at: number }
 

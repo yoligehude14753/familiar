@@ -136,6 +136,9 @@ html:not(.dark) #actions button{background:#ffffffd9;color:#2b2038}
     return cur == null ? fallback : cur;
   }
   function num(v) { var n = Number(v); return isFinite(n) ? n : 0; }
+  function tokenUnit(n) { return LANG === 'en' && num(n) !== 1 ? T.unitTokens : T.unitToken; }
+  function sessionUnit(n) { return LANG === 'en' && num(n) !== 1 ? T.unitSessions : T.unitSession; }
+  function sessionCount(n) { return int(n) + (LANG === 'en' ? ' ' + sessionUnit(n) : T.unitSessionSuffix); }
   function dayUnit(count) { return count === 1 ? T.dayUnit : T.daysUnit; }
   function dayCount(count) { return int(count) + dayUnit(count); }
   function esc(s) {
@@ -181,10 +184,16 @@ html:not(.dark) #actions button{background:#ffffffd9;color:#2b2038}
     return exactUsage() && cost?.available === true && num(cost.amount) > 0 &&
       !cost.unpriced_tokens && !cost.unpriced_models?.length;
   }
-  const excluded = /估算|实估|示例|样例|示意|仅供参考|未计价|未(?:完整)?上报|账单不完整|暂无法|不能当|仅统计|部分记录|无法计算|\b(?:estimat(?:e|ed|es|ion)|examples?|sample data|unpriced|missing|partial|incomplete|unreported|not reported|for reference only)\b/i;
+  const excluded = /估算|实估|示例|样例|示意|仅供参考|未计价|未(?:完整)?上报|账单不完整|暂无法|不能当|仅统计|部分记录|无法计算/;
+  const billContext = /\b(?:bills?|billing|costs?|pricing|prices?|spend(?:ing)?|charges?|tokens?|usage|usd|unpriced)\b|\$\d/i;
+  const disclaimer = /\b(?:estimat(?:e|ed|es|ion)|examples?|sample data|unpriced|missing|partial|incomplete|unreported|not reported|for reference only)\b/i;
+  function isExcluded(value) {
+    return excluded.test(value) || (disclaimer.test(value) && (LANG !== 'en' || String(value).split(/[.!?\n]/).some(
+      sentence => billContext.test(sentence) && disclaimer.test(sentence))));
+  }
   function text(v) {
     var s = String(v == null ? "" : v).replace(/\s+/g, " ").trim();
-    return excluded.test(s) ? "" : s;
+    return isExcluded(s) ? "" : s;
   }
   // 用户原话 / 真实引用上屏前只做合理空白归一：按字面保留所有字符。
   // `__init__`、`2*3*4`、项目名和代码都是内容，不能当 Markdown 标记剥掉。
@@ -253,7 +262,7 @@ html:not(.dark) #actions button{background:#ffffffd9;color:#2b2038}
     return width;
   }
   function txt(value, x, y, size, fill, weight = 500, anchor = 'start', family = SANS, tracking = 0, maxWidth = 0) {
-    const word = excluded.test(value) ? '' : String(value ?? '');
+    const word = isExcluded(value) ? '' : String(value ?? '');
     if (!word) return '';
     if (maxWidth > 0) {
       const scale = Math.min(1, maxWidth / Math.max(1, widthOf(word, size, weight, family, tracking)));
@@ -631,7 +640,7 @@ function paint1() {
   const opener = !amount ? T.yearInReview : T.openerPlain;
   page += txt(opener, 31, 133, 28, chalk, 650, 'start', SANS, -.5, 411);
   page += `<g transform="rotate(-2.8 270 217)">${txt(hero, 26, 265, 144, '#fffcf0', 950, 'start', SANS, -4.2, 482)}</g>`;
-  page += txt(amount ? 'T O K E N S' : sessions ? T.sessionsTotal : '', 36, 308, 20, '#f4e9ff', 780, 'start', MONO, 1.3);
+  page += txt(amount ? (LANG === 'en' && amount === 1 ? 'T O K E N' : 'T O K E N S') : sessions ? T.sessionsTotal : '', 36, 308, 20, '#f4e9ff', 780, 'start', MONO, 1.3);
   if (hitText) page += txt(T.cacheHitPrefix + hitText, 506, 308, 19, '#fff9fa', 620, 'end', SANS, -.2, 250);
   const outW = write ? Math.max(6, Math.min(472, 472 * write)) : 0;
   if (read || write) {
@@ -758,10 +767,10 @@ function paint2() {
   const rowStep = count > 1 ? 313 / (count - 1) : 0;
 
   const nameOf = item => text(item && (item.name || item.id));
-  const metric = item => billTokensOk && num(item.tokens) > 0 ? tok(item.tokens) + ' ' + T.unitToken : int(item.sessions) + T.unitSessionSuffix;
+  const metric = item => billTokensOk && num(item.tokens) > 0 ? tok(item.tokens) + ' ' + tokenUnit(item.tokens) : sessionCount(item.sessions);
   const valueOf = item => billTokensOk && num(item.tokens) > 0 ? tok(item.tokens) : int(item.sessions);
-  const unitOf = item => billTokensOk && num(item.tokens) > 0 ? T.unitToken : T.unitSession;
-  const subOf = item => billTokensOk && num(item.tokens) > 0 && num(item.sessions) > 0 ? int(item.sessions) + T.unitSessionSuffix : '';
+  const unitOf = item => billTokensOk && num(item.tokens) > 0 ? tokenUnit(item.tokens) : sessionUnit(item.sessions);
+  const subOf = item => billTokensOk && num(item.tokens) > 0 && num(item.sessions) > 0 ? sessionCount(item.sessions) : '';
   const heroLine = item => billTokensOk && num(item.share) > 0 ? pct(item.share) + ' ' + T.shareOfYear : metric(item);
 
   /* 图标严格分调：Agent 列只走 agentIcon，模型列只走 modelIcon，item 原样交给查表函数读 brand_id */
@@ -772,6 +781,22 @@ function paint2() {
   const block = (value, x, y, w, size, weight, fill, lead, maxLines) =>
     lines(value, w, size, weight, maxLines == null ? 2 : maxLines)
       .map((row, i) => txt(row, x, y + i * lead, size, fill, weight, 'middle', SANS, -.45, w)).join('');
+  /* 英文 P2 标题：允许最多 3 行并按可用高度上移 / 适度缩字号，完整放下，绝不用省略号截断。 */
+  const fitHeadline = (value, x, width, bottom, size, weight, fill, minSize) => {
+    const copy = text(value);
+    if (!copy) return '';
+    const floor = minSize == null ? 16 : minSize;
+    for (let s = size; s >= floor; s--) {
+      const rows = wrapExact(copy, width, s, weight, SANS);
+      if (rows.length > 3) continue;
+      const lead = Math.round(s * 1.22);
+      const y = bottom - (rows.length - 1) * lead;
+      if (y < 640) continue;
+      return block(copy, x, y, width, s, weight, fill, lead, 3);
+    }
+    const lead = Math.round(floor * 1.22);
+    return block(copy, x, bottom - 2 * lead, width, floor, weight, fill, lead, 3);
+  };
 
   /* 冠军位：金箔徽章底先画，图标叠在上面；方形给 Agent，圆形给模型 */
   function crest(item, isModel, x, y, size) {
@@ -800,17 +825,18 @@ function paint2() {
   /* 只有两位搭档时，第二位并进同一块玻璃面板，版面高度与轻度用户对齐 */
   function runnerPanel(item, isModel, cx, y, w) {
     const half = w / 2, share = billTokensOk ? Math.max(0, Math.min(1, num(item.share))) : 0;
+    const split = LANG === 'en' && share > 0;
     const bar = share > 0
       ? `<rect x="${cx - half + 24}" y="${y + 182}" width="${w - 48}" height="6" rx="3" fill="#241a52" fill-opacity=".55"/>` +
         `<rect x="${cx - half + 24}" y="${y + 182}" width="${(w - 48) * share}" height="6" rx="3" fill="${citrus}"/>` +
-        txt(pct(share), cx + half - 24, y + 166, 13, pale, 700, 'end', MONO, .2)
+        txt(pct(share), cx + half - 24, y + (split ? 162 : 166), 13, pale, 700, 'end', MONO, .2, split ? 54 : 0)
       : '';
     return `<rect x="${cx - half}" y="${y}" width="${w}" height="210" rx="16" fill="url(#crewGlass)"/>` +
       `<rect x="${cx - half}" y="${y}" width="${w}" height="210" rx="16" fill="none" stroke="${pale}" stroke-opacity=".2"/>` +
       txt(isModel ? T.p2secondModel : T.p2secondTools, cx, y + 40, 15, pale, 750, 'middle', SANS, .35, w - 40) +
       (isModel ? modelMark(item, cx - 26, y + 54, 52, true) : agentMark(item, cx - 26, y + 54, 52, false)) +
       txt(nameOf(item), cx, y + 136, 21, ink, 750, 'middle', SANS, -.6, w - 36) +
-      txt(metric(item), cx, y + 162, 16, pale, 650, 'middle', MONO, -.3, w - 40) + bar;
+      txt(metric(item), split ? cx - half + 24 : cx, y + 162, 16, pale, 650, split ? 'start' : 'middle', MONO, -.3, split ? w - 116 : w - 40) + bar;
   }
 
   /* 舞台：紫色渐变 + 玻璃 + 金箔，深浅两套底 */
@@ -848,9 +874,17 @@ function paint2() {
     const note = text(get(NARR, 'p2.model_note', '')) || text(get(NARR, 'p2.agent_note', '')) ||
       T.nextYearRoster;
     art += `<path d="M74 494H466" stroke="${pale}" stroke-opacity=".2" stroke-width="1.2" stroke-dasharray="5 7"/>`;
-    art += block(head, 270, 766, 452, 31, 780, ink, 38, 2);
+    art += LANG === 'en'
+      ? fitHeadline(head, 270, 452, 804, 31, 780, ink, 16)
+      : block(head, 270, 766, 452, 31, 780, ink, 38, 2);
     art += `<path d="M234 822h72" stroke="${citrus}" stroke-width="3" stroke-linecap="round"/>`;
-    art += block(note, 270, 856, 436, 18, 600, pale, 24, 2);
+    if (LANG === 'en') {
+      let size = 18;
+      while (size > 1 && wrapExact(note, 436, size, 600).length > 3) size--;
+      art += block(note, 270, 856, 436, size, 600, pale, 24, 99);
+    } else {
+      art += block(note, 270, 856, 436, 18, 600, pale, 24, 2);
+    }
     art += spangle(36, 492, 7) + spangle(504, 492, 7);
   } else {
     /* 名单为空：不编数字，只上 headline + 两个事实量 */
@@ -858,14 +892,14 @@ function paint2() {
     const sess = num(get(CEN, 'sessions.total', 0));
     const amount = billTokensOk ? num(NARR.billing.total.value) : 0;
     const secondValue = billTokensOk ? (amount > 0 ? tok(amount) : '—') : (sess > 0 ? int(sess) : '—');
-    const secondUnit = billTokensOk ? T.unitToken : T.unitSession;
+    const secondUnit = billTokensOk ? tokenUnit(amount) : sessionUnit(sess);
     art += block(head, 270, 352, 448, 33, 780, ink, 42, 3);
     art += `<path d="M120 470H420" stroke="${pale}" stroke-opacity=".26" stroke-width="1.4"/>`;
     art += `<rect x="40" y="496" width="460" height="196" rx="16" fill="url(#crewGlass)"/>` +
       `<rect x="40" y="496" width="460" height="196" rx="16" fill="none" stroke="${pale}" stroke-opacity=".2"/>` +
       `<path d="M270 530V660" stroke="${pale}" stroke-opacity=".18" stroke-width="1.2"/>` +
       txt(sess > 0 ? int(sess) : '—', 155, 600, 42, ink, 850, 'middle', MONO, -1.4, 190) +
-      txt(T.unitSession, 155, 634, 17, pale, 700, 'middle', MONO, .9) +
+      txt(sessionUnit(sess), 155, 634, 17, pale, 700, 'middle', MONO, .9) +
       txt(secondValue, 385, 600, 42, ink, 850, 'middle', MONO, -1.4, 190) +
       txt(secondUnit, 385, 634, 17, pale, 700, 'middle', MONO, .9);
     art += block(T.emptyCrewHint, 270, 748, 430, 19, 600, pale, 26, 2);
@@ -996,7 +1030,7 @@ function paint2() {
     const busyQuote = text(semBusy.quote);
     const busyDate = text(semBusy.date) || text(busy.date);
     const busyTokens = billTokensOk ? num(busy.tokens) : 0, busySessions = num(busy.sessions);
-    const busyTokenText = billTokensOk && busyTokens > 0 ? tok(busyTokens) + ' ' + T.unitToken : '';
+    const busyTokenText = billTokensOk && busyTokens > 0 ? tok(busyTokens) + ' ' + tokenUnit(busyTokens) : '';
     const busyStrong = (billTokensOk && busyTokens >= 2000000) || busySessions >= 3;
     const mode = nightOk ? 'night' : (busyStrong && (busyName || busyQuote) ? 'busy' : 'streak');
     // 文案表只是垫底：带未替换占位符的句子一律当空，宁可换一句也不把 {xxx} 送上屏。
@@ -1041,7 +1075,7 @@ function paint2() {
       hero = txt(clock, 270, 224, 158, light, 900, 'middle', SANS, -5, 490);
     } else if (mode === 'busy') {
       const busyFallback = dayLabel(busyDate)
-        || (busySessions > 0 ? int(busySessions) + T.unitSessionSuffix : (busyTokenText || T.busiestDayShort));
+        || (busySessions > 0 ? sessionCount(busySessions) : (busyTokenText || T.busiestDayShort));
       const title = busyName || busyFallback;
       const glyphs = Array.from(title).length;
       const size = glyphs <= 5 ? 166 : glyphs <= 9 ? 112 : glyphs <= 16 ? 76 : 56;
@@ -1070,7 +1104,7 @@ function paint2() {
       story += txt(row, 270, y, block.size, '#ffffff', 600, 'middle', SANS, 0, QUOTE_W);
     });
     const stamp = mode === 'night' ? nightStamp
-      : mode === 'busy' ? [dayLabel(busyDate), busyTokenText || (busySessions > 0 ? int(busySessions) + T.unitSessionSuffix : '')].filter(Boolean).join('  /  ')
+      : mode === 'busy' ? [dayLabel(busyDate), busyTokenText || (busySessions > 0 ? sessionCount(busySessions) : '')].filter(Boolean).join('  /  ')
       : [int(days) + (days === 1 ? T.dayPresent : T.daysPresent), nights > 0 ? pct(nights) + T.afterMidnight : ''].filter(Boolean).join('  /  ');
     if (stamp) story += txt(stamp, 32, Math.max(352, lastLine + 26), 15, '#eff5ff', 600, 'start', MONO, 1, 330);
     html('day-latest', story);
@@ -1275,7 +1309,7 @@ function paint4() {
     index += '<path d="M32 ' + (headY - 20) + 'H508" stroke="' + ink + '" stroke-width="3"/>' +
       txt(T.inTheWorks, 32, headY + 18, 26, ink, 900, 'start', SANS, -.6, 305);
     // 只印后端归并好的真实项目数，后面不再拼模板自造的说明词。
-    if (projects > 0) { index += txt(int(projects) + T.projectsSuffix, 506, headY + 16, 19, violet, 750, 'end', SANS, -.2, 196); }
+    if (projects > 0) { index += txt(int(projects) + (LANG === 'en' && projects === 1 ? T.projectSuffix : T.projectsSuffix), 506, headY + 16, 19, violet, 750, 'end', SANS, -.2, 196); }
     topics.slice(0, count).forEach((t, i) => {
       const y = headY + 36 + (i + .72) * step;
       index += '<g><title>' + esc(t.summary) + '</title>' +
@@ -1378,7 +1412,7 @@ function paint4() {
     function p5SanitizeLetter(value) {
       const raw = String(p5Raw(value)).replace(/\r\n?/g, '\n');
       if (!raw.trim()) return '';
-      if (excluded.test(raw.replace(/\s+/g, ' '))) return '';
+      if (isExcluded(raw)) return '';
       return raw;
     }
     function p5SourceText() {
@@ -1647,6 +1681,11 @@ function paint4() {
       if (!lineCount) continue;
       const gapCount = Math.max(0, rows.length - 1);
       const visualH = (lineCount - 1) * plan.lead + gapCount * plan.gap + plan.size * 1.12;
+      if (LANG === 'en' && pi === letterPlans.length - 1 && visualH > LETTER_BOTTOM - LETTER_TOP) {
+        const scale = (LETTER_BOTTOM - LETTER_TOP) / visualH;
+        layout = { plan: { size: plan.size * scale, lead: plan.lead * scale, gap: plan.gap * scale }, rows, visualH: LETTER_BOTTOM - LETTER_TOP };
+        break;
+      }
       if (visualH <= LETTER_BOTTOM - LETTER_TOP + .01 || pi === letterPlans.length - 1) {
         layout = { plan: plan, rows: rows, visualH: visualH };
         break;

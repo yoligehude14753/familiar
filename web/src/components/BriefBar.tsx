@@ -65,7 +65,7 @@ export function BriefBar({ sessionId, isMine, online, onRevise }: {
             ))}
             {brief.assumptions.length > 0 && (
               <div className="brief-sec"><div className="brief-k">{tr('没说的，我先这么定')}</div>
-                <ul>{brief.assumptions.map((a, i) => <li key={i}><span>{a.item}：{a.default}</span><span className="brief-default">{tr('默认')}</span></li>)}</ul>
+                <ul>{brief.assumptions.map((a, i) => <li key={i}><span>{a.item}{tr('：')}{a.default}</span><span className="brief-default">{tr('默认')}</span></li>)}</ul>
               </div>
             )}
             {brief.question && <div className="brief-sec"><div className="brief-k">{tr('想跟你确认')}</div><div>{brief.question}</div></div>}

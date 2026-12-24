@@ -38,10 +38,10 @@ export const envSince = (since: number | null, nowMs: number = Date.now()): stri
 /** 占多少：采不到写「—」（不写 0） */
 export function envUsage(u: EnvRow['usage']): string {
   if (!u || (u.rss_mb == null && u.procs == null)) return tr('占用 —')
-  return [u.rss_mb != null ? tr('占内存 {0} MB', Math.round(u.rss_mb)) : '', u.procs != null ? tr('{0} 个进程', u.procs) : ''].filter(Boolean).join('，')
+  return [u.rss_mb != null ? tr('占内存 {0} MB', Math.round(u.rss_mb)) : '', u.procs != null ? tr('{0} 个进程', u.procs) : ''].filter(Boolean).join(tr('，'))
 }
 /** 限额写了但没生效要直说；没问题或不知道返回空 */
-export const envLimit = (l: EnvRow['limits']): string => (l.ok === false ? tr('限额没生效：{0}', l.why.join('、') || tr('原因不明')) : '')
+export const envLimit = (l: EnvRow['limits']): string => (l.ok === false ? tr('限额没生效：{0}', l.why.join(tr('、')) || tr('原因不明')) : '')
 /** 一行的补充：谁要的 · 开了多久 · 占多少 · 状态 */
 export const envMeta = (r: EnvRow, nowMs?: number): string => [envBy(r.by), envSince(r.since, nowMs), envUsage(r.usage), envState(r)].filter(Boolean).join(' · ')
 export const residueLine = (n: number): string => tr('有 {0} 处没人用的临时文件', n)

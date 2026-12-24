@@ -231,7 +231,7 @@ def _kv_kept(key: str) -> bool:
 
 # JSON 里的 "client_secret": "…"：credentials.SECRET_PATTERNS 的 KEY=值 规则要求名字后直接跟 = / :，带引号的键名认不出（G-D30-07）。
 # 键名不认光秃秃的 "key"（自己库里的结构化数据常用它存普通值）
-_JSON_SECRET = re.compile(r'(?i)("(?:[A-Za-z0-9]+[_.-]?)+?(?:key|token|secret|password|passwd)"|"(?:secret|token|password|passwd|pwd)")(\s*:\s*")([^"\\\s]{8,})(")')
+_JSON_SECRET = re.compile(r'(?i)("(?:[A-Za-z0-9][A-Za-z0-9_.-]*?(?:key|token|secret|password|passwd|pwd))"|"(?:secret|token|password|passwd|pwd)")(\s*:\s*")([^"\\\s]{8,})(")')
 # 文本列先用 LIKE 粗筛再逐行跑密钥规则：大库里绝大多数行一条都不命中
 _HINTS = ("key", "token", "secret", "passw", "pwd", "private", "bearer", "sk-", "akia", "aiza", "ghp_", "gho_", "ghu_", "ghs_", "ghr_",
           "github_pat", "xox", "xapp-", "tvly-", "hf_", "eyj", "://", "glpat")

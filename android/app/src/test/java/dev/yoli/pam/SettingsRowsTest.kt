@@ -22,8 +22,8 @@ class SettingsRowsTest {
     private val fixtureKeys = fixture.flatMap { it.rows }.map { it.key }
 
     /** 契约 1 的那份清单：内置 DEFAULT 逐项等于 core/src/pam/modules/settings_rows.toml（SettingsRowsFallbackTest 锁住），
-     *  所以这里按内置清单跑分组 / 行 / 路由断言——生成物 settings_rows.json 由 WP-7 收口时统一重生成，端上验收不该被它卡住。 */
-    private val secs = SettingsRows.parse(SettingsRows.toJson(SettingsRows.DEFAULT).jsonObject)
+     *  所以这里按 Android 离线清单跑分组 / 行 / 路由断言——生成物 settings_rows.json 由 WP-7 收口时统一重生成，端上验收不该被它卡住。 */
+    private val secs = SettingsRows.parse(SettingsRows.toJson(SettingsRows.effective(null)).jsonObject)
     private val rowKeys = secs.flatMap { it.rows }.map { it.key }
 
     @Test fun droppedPlaceholdersNotInRows() {
@@ -42,7 +42,7 @@ class SettingsRowsTest {
     @Test fun sectionTitlesAreTheFiveContractNames() {
         // 契约 1：组名只在端上映射（与 Web settingsRows.ts sectionTitle() 逐字一致），Core 不下发
         assertEquals(
-            listOf("主功能", "模型与设备", "提醒与偏好", "数据与权限", "关于"),
+            listOf(R.string.set_section_main, R.string.set_section_models, R.string.set_section_preferences, R.string.set_section_security, R.string.set_section_about),
             listOf("main", "models", "preferences", "security", "about").map { SettingsRows.sectionTitle(it) },
         )
         assertNull("旧组名不该还有标题", SettingsRows.sectionTitle("assistant"))

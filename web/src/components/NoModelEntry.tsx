@@ -84,7 +84,7 @@ export function startRefusal(r: EngineStartResult | null | undefined): string {
   const detail = (startError(r) || '').trim()
   const code = typeof r?.reason === 'string' ? r.reason.trim() : ''
   if (!detail || detail === code || line.includes(detail)) return line || t('没启动，再试一次')
-  return `${line}：${detail}`
+  return `${line}${t('：')}${detail}`
 }
 
 /** 旧 Core 的点「启动」：models.engine_start（BUG-41 / D4）。前端只说「哪一台」，Core 只按自己 detect_engines 的白名单组装启动命令、

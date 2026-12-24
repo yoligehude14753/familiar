@@ -65,6 +65,7 @@ type UpstreamResult = { ok: boolean; models: UpstreamModel[]; count?: number; tr
 type MultiRow = { model: string; state: 'run' | 'ok' | 'bad'; result?: TestResult; reason?: string }
 const batchFailText = (r: TestResult) => (r.error_kind && r.error) || r.error || t('模型测试失败')
 const modelCountLabel = (n: number) => (n === 1 ? t('{0} 个模型@@one', n) : t('{0} 个模型', n))
+const savedSourcesLabel = (n: number) => (n === 1 ? t('已保存 {0} 个模型来源@@one', n) : t('已保存 {0} 个模型来源', n))
 
 const TEST_MS = 300_000 // 三项真实请求 + 引擎自检四项（quick），每项最多 90 s（Core 侧 total_timeout）
 const FULL_MS = 600_000 // 完整测试：生成到上限、长输入实测上下文，每项最多 180 s
@@ -451,7 +452,7 @@ function Edit({ id, view, code, onChanged, onSaved }: { onSaved: (r: TestResult 
   }
   const runMultiSave = async (ids: string[], plain = false, priorSaved = 0, total = ids.length, priorAskBg = false) => {
     if (!ids.length) {
-      toast(t('已保存 {0} 个模型来源', priorSaved), { tone: 'ok' })
+      toast(savedSourcesLabel(priorSaved), { tone: 'ok' })
       if (priorAskBg) setBgAsk(true); else backFromSource(id)
       return
     }
@@ -486,13 +487,17 @@ function Edit({ id, view, code, onChanged, onSaved }: { onSaved: (r: TestResult 
       const failed = done.filter((x) => x.state !== 'ok')
       const totalSaved = priorSaved + saved.length
       if (!failed.length) {
-        toast(t('已保存 {0} 个模型来源', totalSaved), { tone: 'ok' })
+        toast(savedSourcesLabel(totalSaved), { tone: 'ok' })
         if (askBg) setBgAsk(true); else backFromSource(id)
         return
       }
       setModel(formatModelDraft(failed.map((x) => x.model)))
-      if (totalSaved > 0) toast(t('已保存 {0} 个模型来源，{1} 个未保存，失败原因见下方', totalSaved, failed.length), { tone: 'bad' })
-      else toast(t('{0} 个模型都没有保存成功，失败原因见下方', failed.length), { tone: 'bad' })
+      if (totalSaved > 0) toast(totalSaved === 1
+        ? t('已保存 {0} 个模型来源，{1} 个未保存，失败原因见下方@@one', totalSaved, failed.length)
+        : t('已保存 {0} 个模型来源，{1} 个未保存，失败原因见下方', totalSaved, failed.length), { tone: 'bad' })
+      else toast(failed.length === 1
+        ? t('{0} 个模型都没有保存成功，失败原因见下方@@one', failed.length)
+        : t('{0} 个模型都没有保存成功，失败原因见下方', failed.length), { tone: 'bad' })
     } finally { setBusy(null) }
   }
   const save = async (plain = false) => {

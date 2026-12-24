@@ -8,7 +8,7 @@
 // 同一用户只留一个（命名管道占位）；本机核卸掉（config 没了）就退出。日志：%APPDATA%\Familiar\logs\core-keeper.log。不依赖 Electron，测试直接调。
 // Linux：占位从命名管道换成 UNIX socket（$XDG_RUNTIME_DIR/，没有就落 tmpdir），日志去 ${XDG_STATE_HOME:-~/.local/state}/familiar/logs；
 // 进程被杀留下的陈旧 socket 在 listen 之前先清掉（否则新看护永远占不到，「已有看护在运行」而其实一个都没有）。
-import { connect, createServer } from 'node:net'
+import { connect, createServer, type Socket } from 'node:net'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync, rmSync } from 'node:fs'
 import * as os from 'node:os'
@@ -174,6 +174,22 @@ export async function runKeeper(core: KeptCore, log: (m: string) => void, pipe: 
   // 占位上的控制口令：覆盖安装前壳会连上来喊 halt（haltKeeper）。收到就先把本机核停掉，
   // 不然安装程序整棵替换 resources\Core 时这只 Python 正从这棵树里 import（V4 09:10:35–09:10:47 的 6 次 KeyError）
   let halted = false
+  let haltDone = false
+  const haltSocks: Socket[] = []
+  const finishHalt = async () => {
+    if (haltDone) return
+    haltDone = true
+    log('收到 halt：停掉本机 Familiar、看护退出（安装程序要整棵替换 resources/Core）')
+    let stopped = true
+    try {
+      await core.quiesce(QUIESCE_MS, QUIESCE_STEP_MS, true)
+    } catch (e) {
+      stopped = false
+      log(`halt：本机 Familiar 没停干净：${e instanceof Error ? e.message : String(e)}`)
+    }
+    // 停完核才回 ok：haltKeeper 解析时看护已经不再会拉起下一拍，调用方紧接着 quiesce 不会和看护抢
+    for (const s of haltSocks.splice(0)) { try { s.end(stopped ? 'ok\n' : 'no\n') } catch { /* 对端先走 */ } }
+  }
   const wake: Array<() => void> = []
   const pause = (ms: number) => new Promise<void>((res) => {
     const done = () => {
@@ -197,9 +213,11 @@ export async function runKeeper(core: KeptCore, log: (m: string) => void, pipe: 
       }
       const cmd = buf.split('\n')[0].trim().toLowerCase()
       if (cmd === KEEPER_HALT) {
-        halted = true
-        sock.end('ok\n')
-        wake.splice(0).forEach((f) => f())  // 不等这一拍睡完
+        haltSocks.push(sock)
+        if (!halted) {
+          halted = true
+          wake.splice(0).forEach((f) => f())  // 不等这一拍睡完
+        }
       } else if (cmd === KEEPER_PING) sock.end('ok\n')
       else sock.end('no\n')
     })
@@ -207,19 +225,19 @@ export async function runKeeper(core: KeptCore, log: (m: string) => void, pipe: 
   try {
     for (;;) {
       if (halted) {
-        log('收到 halt：停掉本机 Familiar、看护退出（安装程序要整棵替换 resources/Core）')
-        try {
-          await core.quiesce(QUIESCE_MS, QUIESCE_STEP_MS, true)
-        } catch (e) {
-          log(`halt：本机 Familiar 没停干净：${e instanceof Error ? e.message : String(e)}`)
-        }
+        await finishHalt()
         return
       }
       const s = await keeper.tick()
       if (s !== last) log(`这台电脑上的 Familiar：${s}`)
       last = s
-      if (s === 'gone') return
+      if (s === 'gone') {
+        if (halted) await finishHalt()
+        return
+      }
       everyTick(false)
+      // halt 可能是在 tick 进行中到达的：别再多睡一拍（否则要多等 10 秒才退出）
+      if (halted) continue
       await pause(everyMs)
     }
   } finally {

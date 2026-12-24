@@ -322,6 +322,10 @@ android {
     }
     testOptions {
         unitTests.isReturnDefaultValues = true
+        // 全量单测（约 380 个测试类、2562 条）如果共用同一个测试 JVM，前面用例遗留的线程 / 连接 /
+        // 定时任务会累积，net.LoginFlowTest 的 5 秒握手超时在全量尾部会偶发饿死（单独跑通过）。
+        // 按 50 个测试类分叉一次测试 JVM，单个用例与全量都稳定。
+        unitTests.all { test -> test.forkEvery = 50 }
     }
     // 原生库压缩进 APK、安装时解出（sherpa-onnx 24 MB 原生库压缩后约 9 MB；mlkit 的库也随之压缩），OTA 下载的安装包更小
     packaging {

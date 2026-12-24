@@ -137,7 +137,8 @@ def install_fakes(monkeypatch, *, census=None, leaks=0) -> dict:
         """v4.2 契约：`scan(*, home, year, now, tz, language="zh", workers, progress, ctx=None, cache=True)`。
         rpc 只传 language 与 ctx（cache 走默认），所以这里按关键字收，顺手把 ctx 记下来断言注入。"""
         seen["scan"].append({"language": kw.get("language", "zh"), "ctx": kw.get("ctx"),
-                             "cache": kw.get("cache", True), "year": kw.get("year")})
+                             "cache": kw.get("cache", True), "year": kw.get("year"),
+                             "bypass_cache": kw.get("bypass_cache", False)})
         return census
 
     def collect(app):
@@ -156,14 +157,17 @@ def install_fakes(monkeypatch, *, census=None, leaks=0) -> dict:
         return {"themes": [{"title": "Familiar 发版与开源", "summary": "一年都在把它推上线", "share": 0.32}],
                 "prompts": [{"text": "先读 CLAUDE.md 再动代码", "count": 42}]}
 
-    def angles_build(c, angle, *, call=None, semantic=None, context=None):
-        seen["angles"].append({"angle": angle, "call": call, "context": context})
+    def angles_build(c, angle, *, call=None, semantic=None, context=None,
+                     themes=None, narrative=None, assistant_name=None):
+        seen["angles"].append({"angle": angle, "call": call, "context": context,
+                               "themes": themes, "narrative": narrative,
+                               "assistant_name": assistant_name})
         return {"angle": angle, "angle_title": f"{angle} 的那一版", "verdict_title": "这一年你把工具当成了同事",
                 "insights": [{"text": "凌晨四点还在调间距", "evidence": ["activity.latest_night.local_time"]}],
                 "golden_quote": "写完这一版，天才刚亮"}
 
     def narrative_build(c, *, angle=None, semantic=None, themes=None, call=None, lang="zh"):
-        seen["narrative"].append({"angle": angle, "lang": lang})
+        seen["narrative"].append({"angle": angle, "lang": lang, "themes": themes})
         return {"engine": "llm" if call is not None else "offline", "headline": f"{c['year']} 这一年",
                 "subtag": "+ 凌晨四点调间距", "lang": lang, "angle": angle}
 

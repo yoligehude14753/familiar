@@ -166,7 +166,7 @@ function SystemRow({ label, icon, state, restart, onTap }: { label: string; icon
     : state === 'unknown' ? [t('去设置'), false, true]
     : [t('去开启'), true, false]
   return (
-    <button className="set-row perm-row" disabled={state === 'restricted'} aria-label={`${label}${text ? '，' + text : ''}`} onClick={onTap}>
+    <button className="set-row perm-row" disabled={state === 'restricted'} aria-label={`${label}${text ? t('，') + text : ''}`} onClick={onTap}>
       <Icon name={icon} size={20} />
       <span className="grow perm-text">
         <span className="t-body perm-name">{label}</span>

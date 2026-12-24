@@ -117,7 +117,7 @@ function PairChip({ p, aligned }: { p: ComparePair; aligned: boolean }) {
   const right = p.fork?.version || t('没有')
   return (
     <span className={`chip${aligned ? ' accent' : ''}`} title={p.base?.summary ? scrub(p.base.summary) : undefined}>
-      {p.version}：{left} ↔ {right}
+      {p.version}{t('：')}{left} ↔ {right}
     </span>
   )
 }

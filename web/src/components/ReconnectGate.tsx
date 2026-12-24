@@ -62,7 +62,7 @@ export function JoinDiagnostics({ error }: { error: unknown }) {
     <details className="reconnect-diag">
       <summary>{t('详情')}<Icon name="expand" size={16} /></summary>
       <ul className="t-caption reconnect-diag-list">
-        {tried.map((r) => <li key={r.url}>{routeLabel(r)}：{triedReasonText(r.reason)}</li>)}
+        {tried.map((r) => <li key={r.url}>{routeLabel(r)}{t('：')}{triedReasonText(r.reason)}</li>)}
       </ul>
       {error instanceof JoinError && error.code === 'unreachable' && <p className="t-caption reconnect-diag-hint">{t('请将两台设备连到同一个 Wi-Fi，或检查远程连接。')}</p>}
     </details>

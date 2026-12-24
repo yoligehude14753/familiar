@@ -28,6 +28,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ n: Notification) {
         NSApp.setActivationPolicy(.regular)  // 裸二进制运行时也要有 Dock 图标和菜单
         menuBar.install()
+        URLProtocol.registerClass(TailnetHTTPProtocol.self)  // URLSession.shared 发往 tailnet（100.64/10）的明文 HTTP 直连 TCP：ATS 不放行 CGNAT、系统代理也常漏例外（TailnetProbe.swift）
         URLProtocol.registerClass(SslipURLProtocol.self)   // URLSession.shared 发往 *.sslip.io 的请求本地解析 IP、绕过 fake-IP（SslipDns.swift）
         URLProtocol.registerClass(TunnelURLProtocol.self)  // URLSession.shared 发往这台 Core 的数据请求走 Noise（Tunnel.swift）；后注册先匹配，Noise 隧道优先
         Task { @MainActor in await Notifier.shared.requestOnLaunch() }  // 首次 / 升级后首次打开申请一次通知授权（NotifyAuth）

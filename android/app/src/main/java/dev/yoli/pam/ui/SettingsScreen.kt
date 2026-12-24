@@ -160,7 +160,7 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
         }
         groups.forEach { (gid, g) ->
             // 5 组的组名按契约 1 定死（SettingsRows.sectionTitle）；端上不认识的组（新 Core 加的）回退到模块组名
-            Text(SettingsRows.sectionTitle(gid) ?: tr(ModuleGroups.label(gid)), style = MuseType.section,
+            Text(tr(SettingsRows.sectionTitle(gid) ?: ModuleGroups.label(gid)), style = MuseType.section,
                 modifier = Modifier.fillMaxWidth().semantics { heading() }.padding(top = 24.dp, bottom = 8.dp))
             SetGroup {
                 g.forEachIndexed { i, r ->

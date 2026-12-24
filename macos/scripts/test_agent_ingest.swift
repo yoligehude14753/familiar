@@ -212,6 +212,60 @@ let l = run { try await AgentReader().round(deviceID: "mac1", home: tmp.path, en
 check("Core 自己读盘：plan 之后就停", !l.on && l.reason == "core_reads_local" && local.calls.count == 1)
 sqlite3_close(h)
 
+// ---------- SQLite 来源同样受 turn 上限：大库不能独占一轮把后序来源饿死 ----------
+let bigDb = tmp.appendingPathComponent("oc-turn/opencode.db").path
+try! fm.createDirectory(atPath: (bigDb as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+var bh: OpaquePointer?
+sqlite3_open(bigDb, &bh)
+sqlite3_exec(bh, "CREATE TABLE t(id INTEGER PRIMARY KEY, v TEXT);", nil, nil, nil)
+for i in 1...20 {
+    sqlite3_exec(bh, "INSERT INTO t(v) VALUES ('v\(i)');", nil, nil, nil)
+}
+let wbRoot = tmp.appendingPathComponent("turn/workbuddy").path
+write(wbRoot + "/wb.jsonl", line(["type": "user", "message": ["content": "wb"]]))
+final class SqliteTurnCore: @unchecked Sendable {
+    let db: String, wbRoot: String
+    var offsets: [String: Int] = [:]
+    var dbPushes = 0, wbPushes = 0
+    var order: [String] = []
+    init(db: String, wbRoot: String) { self.db = db; self.wbRoot = wbRoot }
+    func call(_ m: String, _ p: [String: Any]) async throws -> [String: Any] {
+        switch m {
+        case "agents.ingest.plan":
+            return ["on": true, "env_keys": [] as [String], "advice": ["wait_ms": 0],
+                    "limits": ["chunk_bytes": 1 << 20, "push_bytes": 1 << 20, "push_files": 1, "diff_page": 50, "sql_limit": 2, "whole_bytes": 1 << 20],
+                    "sources": [
+                        ["id": "opencode", "agent": "opencode", "fmt": "sqlite", "roots": [db],
+                         "match": ["exts": [".db"], "skip_dirs": [] as [String]],
+                         "sqlite": [db: ["sql": "SELECT id, v FROM t WHERE id > ? ORDER BY id LIMIT ?", "params": [0, 2], "cursor": ["id": 0]]]],
+                        ["id": "workbuddy", "agent": "workbuddy", "fmt": "jsonl", "roots": [wbRoot],
+                         "match": ["exts": [".jsonl"], "skip_dirs": [] as [String]]]]]
+        case "agents.ingest.diff":
+            return ["want": (p["files"] as? [[String: Any]] ?? []).compactMap { f -> [String: Any]? in
+                let path = f["path"] as! String, size = f["size"] as! Int
+                return (offsets[path] ?? 0) < size ? ["source": f["source"]!, "path": path, "offset": offsets[path] ?? 0] : nil }]
+        default:
+            if let d = (p["db"] as? [[String: Any]])?.first {
+                dbPushes += 1; order.append("opencode")
+                let rows = d["rows"] as? [[Any]] ?? []
+                let last = (rows.last?.first as? Int64).map(Int.init) ?? 0
+                return ["added": rows.count, "advice": ["wait_ms": 0],
+                        "db": [["more": true, "query": ["sql": "SELECT id, v FROM t WHERE id > ? ORDER BY id LIMIT ?", "params": [last, 2], "cursor": ["id": last]]]]]
+            }
+            for f in p["files"] as? [[String: Any]] ?? [] {
+                offsets[f["path"] as! String] = f["end"] as? Int
+                wbPushes += 1; order.append("workbuddy")
+            }
+            return ["added": 1, "files": [] as [Any], "advice": ["wait_ms": 0]]
+        }
+    }
+}
+let stc = SqliteTurnCore(db: bigDb, wbRoot: wbRoot)
+let sr0 = run { try await AgentReader().round(deviceID: "mac-sqlite-turn", home: tmp.path, env: [:], call: stc.call) }
+check("SQLite 来源单轮最多 turn 批，跑满即让出本源", stc.dbPushes == AgentReader.turn && sr0.more && !sr0.yielded)
+check("大 SQLite 不饿死后序来源：同轮轮到 workbuddy 并入库", stc.wbPushes == 1 && stc.order == ["opencode", "opencode", "opencode", "workbuddy"])
+sqlite3_close(bh)
+
 // ---------- zstd 流式解压（Zstd.swift，译自 fzstd） ----------
 func unzstd(_ d: Data, step: Int) throws -> Data {
     let s = ZstdStream()
@@ -229,6 +283,148 @@ let tinyZ = Data(base64Encoded: "KLUv/SQ7hQEAlAJ7ImEiOjF9CnsiYiI6ImhlbGxvIHpzdGQ
 let tinyText = "{\"a\":1}\n{\"b\":\"hello hello hello hello zstd\"}\n{\"c\":[1,2,3]}\n"
 check("解压内置样本（一次喂完 / 一字节一字节喂）", (try? unzstd(tinyZ, step: 1 << 20)) == Data(tinyText.utf8) && (try? unzstd(tinyZ, step: 1)) == Data(tinyText.utf8))
 check("坏数据报错不崩", (try? unzstd(Data(tinyZ.prefix(20)) + Data(repeating: 0xff, count: 40), step: 7)) == nil)
+
+// ---------- 跨来源轮转：yield 只暂停本轮，不把排在后面的来源饿死 ----------
+final class RotCore: @unchecked Sendable {
+    let roots: [String]
+    var offsets: [String: Int] = [:]
+    var sourceOf: [String: String] = [:]
+    var pushed: [String] = []
+    init(roots: [String]) { self.roots = roots }
+    func call(_ m: String, _ p: [String: Any]) async throws -> [String: Any] {
+        switch m {
+        case "agents.ingest.plan":
+            let ids = ["codex", "dsh", "workbuddy"]
+            return ["on": true, "env_keys": [] as [String], "advice": ["wait_ms": 0],
+                    "limits": ["chunk_bytes": 1 << 20, "push_bytes": 1 << 20, "push_files": 1, "diff_page": 50, "sql_limit": 2, "whole_bytes": 1 << 20],
+                    "sources": zip(ids, roots).map { id, root in
+                        ["id": id, "agent": id, "fmt": "jsonl", "roots": [root],
+                         "match": ["exts": [".jsonl"], "skip_dirs": [] as [String]]] as [String: Any] }]
+        case "agents.ingest.diff":
+            return ["want": (p["files"] as? [[String: Any]] ?? []).compactMap { f -> [String: Any]? in
+                let path = f["path"] as! String, size = f["size"] as! Int
+                return (offsets[path] ?? 0) < size ? ["source": f["source"]!, "path": path, "offset": offsets[path] ?? 0] : nil }]
+        default:
+            for f in p["files"] as? [[String: Any]] ?? [] {
+                let path = f["path"] as! String
+                offsets[path] = f["end"] as? Int
+                if let s = sourceOf[(path as NSString).lastPathComponent] { pushed.append(s) }
+            }
+            return ["added": 0, "files": [] as [Any], "advice": ["wait_ms": 0, "yield": true]]
+        }
+    }
+}
+let rotRoots = ["codex", "dsh", "workbuddy"].map { name -> String in
+    let root = tmp.appendingPathComponent("rot/\(name)").path
+    for i in 0..<4 {
+        let p0 = root + "/\(name)-\(i).jsonl"
+        write(p0, line(["i": i]), mtime: 1000 + Double(i))
+    }
+    return root
+}
+let rot = RotCore(roots: rotRoots)
+for name in ["codex", "dsh", "workbuddy"] {
+    for i in 0..<4 { rot.sourceOf["\(name)-\(i).jsonl"] = name }
+}
+let rotReader = AgentReader()
+var rotSeq: [String] = []
+var rotYielded = true
+for _ in 0..<6 {
+    let rr = run { try await rotReader.round(deviceID: "mac-rot", home: tmp.path, env: [:], call: rot.call) }
+    rotYielded = rotYielded && rr.yielded && rr.more
+}
+rotSeq = rot.pushed
+check("yield 不饿死后序来源：来源游标跨轮轮转", rotYielded && rotSeq == ["codex", "dsh", "workbuddy", "codex", "dsh", "workbuddy"])
+
+// ---------- 同一来源：活跃明文 .jsonl 与历史 .jsonl.zst backlog 交替推进 ----------
+let laneRoot = tmp.appendingPathComponent("lane/codex/sessions").path
+let activePath = laneRoot + "/rollout-active.jsonl"
+let old1 = laneRoot + "/rollout-old1.jsonl.zst", old2 = laneRoot + "/rollout-old2.jsonl.zst"
+var activeText = (0..<200).map { line(["a": $0]) }.joined()
+write(activePath, activeText, mtime: 5000)
+write(old1, String(decoding: tinyZ, as: UTF8.self), mtime: 1000)
+write(old2, String(decoding: tinyZ, as: UTF8.self), mtime: 1100)
+final class LaneCore: @unchecked Sendable {
+    let root: String
+    var offsets: [String: Int] = [:], done: Set<String> = [], pushes: [[String: Any]] = []
+    init(root: String) { self.root = root }
+    func call(_ m: String, _ p: [String: Any]) async throws -> [String: Any] {
+        switch m {
+        case "agents.ingest.plan":
+            return ["on": true, "advice": ["wait_ms": 0],
+                    "limits": ["chunk_bytes": 100, "push_bytes": 1 << 20, "push_files": 1, "diff_page": 50, "sql_limit": 2, "whole_bytes": 1 << 20],
+                    "sources": [["id": "codex", "agent": "codex", "fmt": "jsonl", "roots": [root],
+                                 "match": ["exts": [".jsonl", ".jsonl.zst"], "prefix": "rollout-", "skip_dirs": [] as [String]]]]]
+        case "agents.ingest.diff":
+            return ["want": (p["files"] as? [[String: Any]] ?? []).compactMap { f -> [String: Any]? in
+                let path = f["path"] as! String, size = f["size"] as! Int
+                return !(path.hasSuffix(".zst") && done.contains(path)) && (offsets[path] ?? 0) < size ? ["source": "codex", "path": path, "offset": offsets[path] ?? 0] : nil }]
+        default:
+            var out: [[String: Any]] = []
+            for f in p["files"] as? [[String: Any]] ?? [] {
+                let path = f["path"] as! String, end = f["end"] as? Int ?? 0
+                offsets[path] = end
+                if path.hasSuffix(".zst") && f["eof"] as? Bool == true { done.insert(path) }
+                pushes.append(f)
+                out.append(["path": path, "offset": end, "done": path.hasSuffix(".zst") ? done.contains(path) : end >= (f["size"] as? Int ?? 0)])
+            }
+            return ["added": 0, "files": out, "advice": ["wait_ms": 0]]
+        }
+    }
+}
+let lc = LaneCore(root: laneRoot), lr = AgentReader()
+let l1 = run { try await lr.round(deviceID: "mac-lane", home: tmp.path, env: [:], call: lc.call) }
+let round1Paths = lc.pushes.map { ($0["path"] as! String) as NSString }.map { $0.lastPathComponent }
+check("同一来源第一轮先推增量明文（大文件占满份额），历史归档留到下一轮", l1.more && !round1Paths.isEmpty && round1Paths.allSatisfy { $0 == "rollout-active.jsonl" } && !round1Paths.contains { $0.hasSuffix(".zst") })
+lc.pushes = []
+activeText += line(["a": 201]); write(activePath, activeText, mtime: 5100)
+_ = run { try await lr.round(deviceID: "mac-lane", home: tmp.path, env: [:], call: lc.call) }
+let round2Paths = lc.pushes.map { ($0["path"] as! String) as NSString }.map { $0.lastPathComponent }
+let zstRound2 = round2Paths.filter { $0.hasSuffix(".jsonl.zst") }
+check("同一来源下一轮先推历史 .zst backlog，不被持续增长的 .jsonl 饿死", zstRound2.count == 2 && zstRound2.first == round2Paths.first)
+lc.pushes = []
+activeText += line(["a": 202]); write(activePath, activeText, mtime: 5200)
+_ = run { try await lr.round(deviceID: "mac-lane", home: tmp.path, env: [:], call: lc.call) }
+let round3Paths = lc.pushes.map { ($0["path"] as! String) as NSString }.map { $0.lastPathComponent }
+check("同一来源两类文件交替优先：第三轮又回到增量 .jsonl", round3Paths.first == "rollout-active.jsonl" && round3Paths.allSatisfy { $0 == "rollout-active.jsonl" })
+
+// ---------- DSH_HOME 指向临时目录：仍扫描默认 ~/.dsh/sessions，去重 ----------
+let dshHome = tmp.appendingPathComponent("dsh-real-home").path
+let dshTmp = tmp.appendingPathComponent("dsh-tmp-home").path
+let realSession = dshHome + "/.dsh/sessions/proj/u1/session.v4.jsonl.zstd"
+let tempSession = dshTmp + "/sessions/proj/u2/session.v4.jsonl.zstd"
+write(realSession, String(decoding: tinyZ, as: UTF8.self))
+write(tempSession, String(decoding: tinyZ, as: UTF8.self))
+let sr = AgentReader.sourceRoots(id: "dsh", agent: "dsh", roots: [dshTmp + "/sessions"], home: dshHome, env: ["DSH_HOME": dshTmp])
+check("DSH_HOME 临时目录：同时保留 DSH_HOME/sessions 与默认 ~/.dsh/sessions", sr.count == 2 && sr.contains(dshTmp + "/sessions") && sr.contains(dshHome + "/.dsh/sessions"))
+let srDup = AgentReader.sourceRoots(id: "dsh", agent: "dsh", roots: [dshHome + "/.dsh/sessions"], home: dshHome, env: ["DSH_HOME": dshHome + "/.dsh"])
+check("DSH 根目录去重（默认 == DSH_HOME/sessions 时只扫一次）", srDup == [dshHome + "/.dsh/sessions"])
+final class DshCore: @unchecked Sendable {
+    let tmpRoot: String
+    var diffed: [String] = [], pushed: [String] = []
+    init(tmpRoot: String) { self.tmpRoot = tmpRoot }
+    func call(_ m: String, _ p: [String: Any]) async throws -> [String: Any] {
+        switch m {
+        case "agents.ingest.plan":
+            return ["on": true, "env_keys": ["DSH_HOME"], "advice": ["wait_ms": 0],
+                    "limits": ["chunk_bytes": 1 << 20, "push_bytes": 1 << 20, "push_files": 40, "diff_page": 50, "sql_limit": 2, "whole_bytes": 1 << 20],
+                    "sources": [["id": "dsh", "agent": "dsh", "fmt": "jsonl", "roots": [tmpRoot + "/sessions"],
+                                 "match": ["exts": [".jsonl.zstd"], "prefix": "session.", "skip_dirs": [] as [String]]]]]
+        case "agents.ingest.diff":
+            let files = p["files"] as? [[String: Any]] ?? []
+            diffed += files.compactMap { $0["path"] as? String }
+            return ["want": files.map { ["source": "dsh", "path": $0["path"]!, "offset": 0] }]
+        default:
+            for f in p["files"] as? [[String: Any]] ?? [] { pushed.append(f["path"] as! String) }
+            return ["added": 0, "files": [] as [Any], "advice": ["wait_ms": 0]]
+        }
+    }
+}
+let dc = DshCore(tmpRoot: dshTmp), dr = AgentReader()
+_ = run { try await dr.round(deviceID: "mac-dsh", home: dshHome, env: ["DSH_HOME": dshTmp], call: dc.call) }
+let canon = { (p: String) in URL(fileURLWithPath: p).resolvingSymlinksInPath().path }
+let gotDsh = Set(dc.diffed.map(canon))
+check("DSH_HOME 临时目录时真实 ~/.dsh/sessions 也被发现并推送", gotDsh == Set([canon(realSession), canon(tempSession)]) && Set(dc.pushed.map(canon)) == gotDsh)
 
 /// 生成的假会话：n 行，内容有重复也有变化（压出来有 Huffman 字面量、FSE 序列、重复偏移）
 func fakeSession(_ n: Int) -> String {

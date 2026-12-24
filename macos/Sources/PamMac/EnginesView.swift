@@ -31,7 +31,7 @@ func engineDisplayName(_ kind: String) -> String {
     case "lmstudio": return "LM Studio"
     case "llamacpp": return "llama.cpp"
     case "tgi": return "TGI"
-    case "unknown": return "推理引擎"
+    case "unknown": return L("推理引擎")
     default: return kind
     }
 }
@@ -88,7 +88,7 @@ struct EnginesView<M: OwnMachineModeling>: View {
                 if manualOpen { testButton() }
                 // 正在接上时等结果；其余时候都能先进就绪页，在那里填 API key 或共享算力链接
                 if !model.modelLink.isLinking {
-                    Button(guide == .noEngine ? "用 API key 或共享算力链接" : "先跳过，用 API key 或共享算力链接") { model.continueWithoutModel() }
+                    Button(guide == .noEngine ? L("用 API key 或共享算力链接") : L("先跳过，用 API key 或共享算力链接")) { model.continueWithoutModel() }
                         .buttonStyle(StateButtonStyle())
                         .keyboardShortcut(.defaultAction)
                 }
@@ -140,10 +140,10 @@ struct EnginesView<M: OwnMachineModeling>: View {
     /// 手动填：引擎地址 + 模型名
     private func manualFields() -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            TextField("服务器地址", text: $manualURL)
+            TextField(L("服务器地址"), text: $manualURL)
                 .textFieldStyle(.roundedBorder)
 
-            TextField("模型名称", text: $manualModel)
+            TextField(L("模型名称"), text: $manualModel)
                 .textFieldStyle(.roundedBorder)
         }
     }
@@ -157,12 +157,12 @@ struct EnginesView<M: OwnMachineModeling>: View {
                 if plan.ok {
                     VStack(alignment: .leading, spacing: 6) {
                         Button(plan.buttonTitle) { model.installEngine() }.buttonStyle(StateButtonStyle())
-                        Text(verbatim: plan.text.isEmpty ? "\(plan.gpu)，显存 \(plan.vramGB) GB；装 Strata 并下载 \(plan.label)，装好开机自动启动"
-                                                         : "\(plan.gpu)，显存 \(plan.vramGB) GB。\(plan.text)装好开机自动启动。")
+                        Text(verbatim: plan.text.isEmpty ? L("%@，显存 %d GB；装 Strata 并下载 %@，装好开机自动启动", plan.gpu, plan.vramGB, plan.label)
+                                                         : L("%@，显存 %d GB。%@装好开机自动启动。", plan.gpu, plan.vramGB, plan.text))
                             .type(.caption).foregroundStyle(StateColor.textSecondary).fixedSize(horizontal: false, vertical: true)
                     }
                 } else {
-                    Text(verbatim: "这台机器暂时装不了推理引擎：\(plan.unavailableText)")
+                    Text(verbatim: L("这台机器暂时装不了推理引擎：%@", plan.unavailableText))
                         .type(.caption).foregroundStyle(StateColor.textSecondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -170,19 +170,19 @@ struct EnginesView<M: OwnMachineModeling>: View {
             HStack(alignment: .top, spacing: 8) {
                 ProgressView().controlSize(.small)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(verbatim: "正在安装推理引擎，下载期间可以放着不管").type(.body).foregroundStyle(StateColor.textPrimary)
+                    Text(verbatim: L("正在安装推理引擎，下载期间可以放着不管")).type(.body).foregroundStyle(StateColor.textPrimary)
                     Text(verbatim: last).type(.caption).foregroundStyle(StateColor.textSecondary).lineLimit(2)
-                    Button("取消安装") { model.cancelEngineInstall() }.buttonStyle(.plain)
+                    Button(L("取消安装")) { model.cancelEngineInstall() }.buttonStyle(.plain)
                         .type(.caption).foregroundStyle(StateColor.textSecondary).padding(.top, 2)
                 }
             }
         case .done(let models):
-            Text(verbatim: "推理引擎已装好\(models.isEmpty ? "" : "，模型 \(models.joined(separator: "、"))")")
+            Text(verbatim: models.isEmpty ? L("推理引擎已装好") : L("推理引擎已装好，模型 %@", models.joined(separator: L("、"))))
                 .type(.body).foregroundStyle(StateColor.textPrimary)
         case .failed(let e):
             VStack(alignment: .leading, spacing: 6) {
-                Text(verbatim: "安装没成功：\(e)").type(.caption).foregroundStyle(Color.red).fixedSize(horizontal: false, vertical: true)
-                Button("重试") { model.installEngine() }.buttonStyle(StateButtonStyle())
+                Text(verbatim: L("安装没成功：%@", e)).type(.caption).foregroundStyle(Color.red).fixedSize(horizontal: false, vertical: true)
+                Button(L("重试")) { model.installEngine() }.buttonStyle(StateButtonStyle())
             }
         }
     }
@@ -191,9 +191,9 @@ struct EnginesView<M: OwnMachineModeling>: View {
     private func machineInfoRow(_ detect: DetectResult) -> some View {
         var parts = [
             detect.os,
-            "\(detect.cpu_cores) 核",
-            "\(detect.mem_gb) GB 内存",
-            "\(detect.disk_free_gb) GB 可用"
+            L("%d 核", detect.cpu_cores),
+            L("%d GB 内存", detect.mem_gb),
+            L("%d GB 可用", detect.disk_free_gb)
         ]
         if let gpuInfo = detect.gpu_info {
             parts.append(gpuInfo)
@@ -256,7 +256,7 @@ struct EnginesView<M: OwnMachineModeling>: View {
             HStack(spacing: 4) {
                 Image(systemName: "checkmark.circle.fill")
                     .foregroundStyle(Color.green)
-                Text(verbatim: "运行中")
+                Text(verbatim: L("运行中"))
                     .type(.caption)
                     .foregroundStyle(StateColor.textSecondary)
             }
@@ -267,11 +267,11 @@ struct EnginesView<M: OwnMachineModeling>: View {
                     .scaleEffect(0.7)
                     .frame(width: 12, height: 12)
                 if auto, let reason = engine.auto_start_reason {
-                    Text(verbatim: "正在自动启动 · \(reason)")
+                    Text(verbatim: L("正在自动启动 · %@", reason))
                         .type(.caption)
                         .foregroundStyle(StateColor.textSecondary)
                 } else {
-                    Text(verbatim: "正在启动")
+                    Text(verbatim: L("正在启动"))
                         .type(.caption)
                         .foregroundStyle(StateColor.textSecondary)
                 }
@@ -279,17 +279,17 @@ struct EnginesView<M: OwnMachineModeling>: View {
 
         case .failed(let msg):
             VStack(alignment: .leading, spacing: 4) {
-                Text(verbatim: "启动失败：\(msg)")
+                Text(verbatim: L("启动失败：%@", msg))
                     .type(.caption)
                     .foregroundStyle(Color.red)
-                Button("启动") {
+                Button(L("启动")) {
                     model.startEngine(key: engine.key)
                 }
                 .buttonStyle(StateButtonStyle())
             }
 
         case .skipped:
-            Text(verbatim: "未启动")
+            Text(verbatim: L("未启动"))
                 .type(.caption)
                 .foregroundStyle(StateColor.textSecondary)
 
@@ -307,19 +307,19 @@ struct EnginesView<M: OwnMachineModeling>: View {
         let reason = engine.needs_choice == true ? L("本机有多个模型，启动后用引擎加载的那一个") : (engine.auto_start_reason ?? "")
 
         return VStack(alignment: .leading, spacing: 12) {
-            Text(verbatim: "检测到 \(displayName) · \(modelName)（未启动）。\(reason)。要启动吗？")
+            Text(verbatim: L("检测到 %@ · %@（未启动）。%@。要启动吗？", displayName, modelName, reason))
                 .type(.body)
                 .foregroundStyle(StateColor.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
 
             HStack(spacing: 12) {
-                Button("启动") {
+                Button(L("启动")) {
                     showStartConfirm[engine.key] = false
                     model.startEngine(key: engine.key)
                 }
                 .buttonStyle(StateButtonStyle())
 
-                Button("暂不") {
+                Button(L("暂不")) {
                     showStartConfirm[engine.key] = false
                     model.skipEngine(key: engine.key)
                 }
@@ -333,14 +333,14 @@ struct EnginesView<M: OwnMachineModeling>: View {
     /// 没有引擎时的视图
     private func noEnginesView() -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(verbatim: "这台机器上没有推理引擎")
+            Text(verbatim: L("这台机器上没有推理引擎"))
                 .type(.body)
                 .foregroundStyle(StateColor.textPrimary)
-            Text(verbatim: "可以直接用模型来源的 API key，或朋友分享的共享算力链接，不用填地址和模型名。")
+            Text(verbatim: L("可以直接用模型来源的 API key，或朋友分享的共享算力链接，不用填地址和模型名。"))
                 .type(.caption)
                 .foregroundStyle(StateColor.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
-            Button(showManual ? "收起" : "我有推理引擎地址") { showManual.toggle() }
+            Button(showManual ? L("收起") : L("我有推理引擎地址")) { showManual.toggle() }
                 .buttonStyle(.plain).foregroundStyle(StateColor.textSecondary).type(.caption)
 
             if showManual { manualFields() }
@@ -350,7 +350,7 @@ struct EnginesView<M: OwnMachineModeling>: View {
     /// 有引擎服务但没找到权重：地址用引擎的 base_url，只让用户填模型名
     private func noWeightsView(name: String, baseURL: String) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(verbatim: "检测到 \(name)，但没找到模型权重，请手动填写模型名")
+            Text(verbatim: L("检测到 %@，但没找到模型权重，请手动填写模型名", name))
                 .type(.body)
                 .foregroundStyle(StateColor.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -359,7 +359,7 @@ struct EnginesView<M: OwnMachineModeling>: View {
                     .type(.caption)
                     .foregroundStyle(StateColor.textSecondary)
             }
-            TextField("模型名称", text: $manualModel)
+            TextField(L("模型名称"), text: $manualModel)
                 .textFieldStyle(.roundedBorder)
         }
         .onAppear {
@@ -374,7 +374,7 @@ struct EnginesView<M: OwnMachineModeling>: View {
                 Text(verbatim: e).type(.caption).foregroundStyle(Color.red)
             }
             ForEach(r.checks.filter { !$0.ok }, id: \.name) { c in
-                Text(verbatim: "\(c.name)：\(c.detail ?? "没通过")").type(.caption).foregroundStyle(Color.red)
+                Text(verbatim: L("%@：%@", c.name, c.detail ?? L("没通过"))).type(.caption).foregroundStyle(Color.red)
             }
         }
     }
@@ -393,11 +393,11 @@ struct EnginesView<M: OwnMachineModeling>: View {
                 HStack(spacing: 8) {
                     ProgressView()
                         .scaleEffect(0.8)
-                    Text(verbatim: "测试中...")
+                    Text(verbatim: L("测试中..."))
                         .type(.body)
                 }
             } else {
-                Text(verbatim: "测试并完成")
+                Text(verbatim: L("测试并完成"))
                     .type(.body)
             }
         }
@@ -409,7 +409,7 @@ struct EnginesView<M: OwnMachineModeling>: View {
 
     /// 获取引擎的模型名称显示
     private func modelDisplayName(_ engine: DetectEngine) -> String {
-        engine.modelLabel ?? "模型未知"
+        engine.modelLabel ?? L("模型未知")
     }
 
     /// 判断是否可以测试：地址和模型名都填了

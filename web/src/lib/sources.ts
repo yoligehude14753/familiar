@@ -24,6 +24,102 @@ export type SourceDevice = { device_id: string; name: string; platform?: string 
 export const SOURCES_UPDATED = ['ingest.updated', 'models.updated', 'config.updated']
 export const LIST_PARAMS = { include_agent_ingest: true }
 
+/** 后台推送触发 sources.list 刷新的尾部防抖窗口（ms）：突发推送合并到窗口结束只刷一次。 */
+export const SOURCES_REFRESH_DEBOUNCE_MS = 600
+
+export interface SourcesRefreshOptions {
+  debounceMs?: number
+  setTimeout?: (fn: () => void, ms: number) => unknown
+  clearTimeout?: (id: unknown) => void
+  onError?: (err: unknown) => void
+}
+
+export interface SourcesRefresh {
+  /** 后台事件（ingest.updated / models.updated / config.updated）：尾部防抖；已有在途时只记 dirty，结束后至多补一次 */
+  notify(): void
+  /** 用户手动操作（开关 / 删除 / 重试）：立即刷新不等待防抖；已有在途时等当前结束后立即补一次 */
+  refresh(): Promise<void>
+  /** 组件卸载时清理定时器，之后不再触发刷新 */
+  dispose(): void
+  /** 有在途请求、待触发的防抖或待补发的 dirty */
+  busy(): boolean
+}
+
+/** 数据源页 sources.list 的刷新调度：在途 single-flight + 高频推送 trailing debounce。
+ *  突发 50 次事件若没有在途请求 → 防抖结束后只发 1 次；若已有在途 → 只记一次 dirty，
+ *  当前请求结束后至多补发 1 次，绝不并发堆出上百个请求。手动 refresh() 立即执行。 */
+export function createSourcesRefresh(run: () => unknown, opts: SourcesRefreshOptions = {}): SourcesRefresh {
+  const debounceMs = opts.debounceMs ?? SOURCES_REFRESH_DEBOUNCE_MS
+  const setT: (fn: () => void, ms: number) => unknown = opts.setTimeout ?? ((fn, ms) => setTimeout(fn, ms))
+  const clearT: (id: unknown) => void = opts.clearTimeout ?? ((id) => clearTimeout(id as ReturnType<typeof setTimeout>))
+  let timer: unknown = null
+  let running = false
+  let dirty = false
+  let disposed = false
+  let idle: Promise<void> | null = null
+  let idleResolve: (() => void) | null = null
+
+  const clearTimer = () => {
+    if (timer === null) return
+    clearT(timer)
+    timer = null
+  }
+  const finishIfIdle = () => {
+    if (running || dirty || timer !== null || !idleResolve) return
+    const resolve = idleResolve
+    idleResolve = null
+    idle = null
+    resolve()
+  }
+  const waitIdle = () => {
+    if (!running && !dirty && timer === null) return Promise.resolve()
+    if (!idle) idle = new Promise<void>((resolve) => { idleResolve = resolve })
+    return idle
+  }
+  const kick = () => {
+    if (disposed) return
+    if (running) { dirty = true; return }
+    clearTimer()
+    running = true
+    dirty = false
+    Promise.resolve()
+      .then(() => run())
+      .then(() => {}, (err) => { opts.onError?.(err) })
+      .then(() => {
+        running = false
+        if (disposed) { finishIfIdle(); return }
+        if (dirty) { dirty = false; kick() } else finishIfIdle()
+      })
+  }
+
+  return {
+    notify() {
+      if (disposed) return
+      clearTimer()
+      timer = setT(() => {
+        timer = null
+        if (disposed) return
+        if (running) dirty = true
+        else kick()
+      }, debounceMs)
+    },
+    refresh() {
+      if (disposed) return Promise.resolve()
+      clearTimer()
+      if (running) dirty = true
+      else kick()
+      return waitIdle()
+    },
+    dispose() {
+      disposed = true
+      clearTimer()
+      dirty = false
+      finishIfIdle()
+    },
+    busy: () => running || dirty || timer !== null,
+  }
+}
+
 /** 给人看的名字：Core 按实例语言给的 label，没有就显示源 id */
 export const sourceTitle = (s: Pick<Source, 'source' | 'label'>) => s.label?.trim() || s.source
 

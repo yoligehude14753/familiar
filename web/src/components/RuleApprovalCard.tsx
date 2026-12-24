@@ -57,7 +57,7 @@ export function RuleApprovalCard({ a, onDecide }: { a: Approval; onDecide: OnDec
         <>
           <pre className="dg-cmd" aria-label={tr('完整命令')}><code>{c.command || r.what}</code></pre>
           {/* 记的是「这一类的命令」（门类），不是执行这一次：说清命中哪几类，范围一行由类名承担 */}
-          {classes.length > 0 && <p className="t-caption dg-rule-classes">{scope ? `${scope}：${classes.map((k) => k.label).join(tr('、'))}` : classes.map((k) => k.label).join(tr('、'))}</p>}
+          {classes.length > 0 && <p className="t-caption dg-rule-classes">{scope ? `${scope}${tr('：')}${classes.map((k) => k.label).join(tr('、'))}` : classes.map((k) => k.label).join(tr('、'))}</p>}
         </>
       ) : (
         <dl className="ap-fields">

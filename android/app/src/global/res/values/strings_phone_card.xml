@@ -36,8 +36,8 @@
     <string name="phc_place_order">Place order</string>
     <string name="phc_hands_fmt">Your turn: %1$s</string>
     <string name="phc_hands_default">You need to do this step on the phone</string>
-    <string name="phc_hands_front">That page is now on the phone screen. Tap \"I\'ll do it\", then come back and tap \"好了\" (Done) so I can continue.</string>
-    <string name="phc_hands_notice">That page couldn\'t be moved to the phone screen. Open the app on the phone yourself to do this step, then tap \"好了\" (Done) and I\'ll continue.</string>
+    <string name="phc_hands_front">That page is now on the phone screen. Tap \"I\'ll do it\", then come back and tap \"Done\" so I can continue.</string>
+    <string name="phc_hands_notice">That page couldn\'t be moved to the phone screen. Open the app on the phone yourself to do this step, then tap \"Done\" and I\'ll continue.</string>
     <string name="phc_hands_locked">\u0020The phone is locked; unlock it to see the page.</string>
     <string name="phc_take_over">I\'ll do it</string>
     <string name="phc_ahead_none">The phone is busy with something else. This starts when that finishes.</string>

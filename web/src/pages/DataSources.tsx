@@ -3,15 +3,17 @@
 // 关掉读取只是不再读新的，已经读到的内容还在；要删另点删除，会连同只从它得出的记忆一起删，删掉的不会再读回来。Core：sources.list / sources.set / sources.forget，收到 ingest.updated 重拉。
 // 「读其他 AI 助手的会话（只读扫描）」是常驻的一行（BUG-48）：开关和计数来自 sources.list 的逻辑工具摘要，没有来源行也能设置。
 // 纯函数（分组、状态和进度文案）在 lib/sources.ts。数据摄取模块关着时设置根页不出这一行，直接进来显示「此功能已关闭」（Settings.tsx）。
-import { useState } from 'react'
-import { useCore, useQuery } from '../lib/core'
+import { useEffect, useRef, useState } from 'react'
+import { useCore, useEvents, useQuery } from '../lib/core'
 import { Icon } from '../components/Icon'
 import { Dialog, ErrorState, toast } from '../components/ui'
 import { Switch } from '../components/ui'
-import { num, t } from '../lib/i18n'
+import { lang, num, t } from '../lib/i18n'
 import { when } from '../lib/format'
 import { userMessage } from '../lib/errors'
-import { LIST_PARAMS, SOURCES_UPDATED, deviceRows, groupSources, hasRead, imageSetting, sourceIcon, sourceStatus, type ImageSettings, type MediaTextSettings, type Source } from '../lib/sources'
+import { LIST_PARAMS, SOURCES_UPDATED, createSourcesRefresh, deviceRows, groupSources, hasRead, imageSetting, sourceIcon, sourceStatus, type ImageSettings, type MediaTextSettings, type Source } from '../lib/sources'
+import { cacheKey } from '../lib/jobs'
+import { flight } from '../lib/queryFlight'
 // WP-3：3 步导览第 1 步（计划 §三 WP-3）。演示态只在前端内存里（lib/tourPreview.ts 纯只读），开关全部禁用、一个字节都不写 Core；
 // 如果 WP-1 的极速首拍已经扫到真实来源，就按「真实数据优先」渲染真实列表（同样只读），没有真实数据时无缝走预制态。
 import { demoAt, useTour } from '../lib/onboarding'
@@ -62,6 +64,28 @@ export function needsIngestStatus(page: SourcesPage | null, demo: boolean) {
 }
 
 /** 这一行开没开、下面那行小字：有任何工具在读就算开着；条数是各工具读到的观察加起来的 */
+/** Core 拼好的英文进度文案（"Read 1 sessions, back to …" / "Reading … 1 sessions so far"）把 1 个会话也写成复数；
+ *  按仓库 @@one 规则把数量为 1 的那一处换成单数（其它数字保持 Read {0} sessions）。中文没有单复数，原样返回。 */
+export function localizeProgressText(
+  text: string | null | undefined,
+  locale: string = lang,
+  tr: (key: string, n: string) => string = t,
+): string | null | undefined {
+  if (locale !== 'en' || !text) return text
+  return text.replace(/\b(\d[\d,]*) sessions\b/g, (_, n: string) => (n.replace(/,/g, '') === '1'
+    ? tr('{0} 个会话@@one', n)
+    : tr('{0} 个会话', n)))
+}
+
+/** 来源行（含每台设备行）显示的进度文案：英文把 Core 给的 1 sessions 说成 1 session，其余字段不动 */
+export function localizedSource(s: Source, locale: string = lang, tr: (key: string, n: string) => string = t): Source {
+  if (locale !== 'en') return s
+  const progress_text = localizeProgressText(s.progress_text, locale, tr)
+  const devices = s.devices?.map((d) => ({ ...d, progress_text: localizeProgressText(d.progress_text, locale, tr) }))
+  if (progress_text === s.progress_text && !devices) return s
+  return { ...s, progress_text, ...(devices ? { devices } : {}) }
+}
+
 export function agentIngestRow(s: IngestStatus | null | undefined, fmt: (n: number) => string = String): { on: boolean; text: string } {
   const on = (s?.agents ?? []).filter((a) => a.enabled)
   if (!on.length) return { on: false, text: t('只看它们自己写在硬盘上的会话文件，不装任何东西，也不改动内容。') }
@@ -90,7 +114,9 @@ export function AgentIngestRow({ status, busy, onChange }: { status?: IngestStat
 
 export function DataSources() {
   const c = useCore()
-  const q = useQuery<SourcesPage>('sources.list', LIST_PARAMS, SOURCES_UPDATED)
+  // 高频事件不再交给 useQuery 每次直接 run(true)：同一 key 的事件订阅改为尾部防抖 + 在途合并（createSourcesRefresh）。
+  // 注意仍然用 flight.watch 登记事件让缓存过期，离开页面期间错过的事件下次进页会重拉。
+  const q = useQuery<SourcesPage>('sources.list', LIST_PARAMS, [])
   const [forget, setForget] = useState<Source | null>(null)
   const [busy, setBusy] = useState(false)
   const [ingestBusy, setIngestBusy] = useState(false)
@@ -102,20 +128,45 @@ export function DataSources() {
   // 所以：**有 core 组的真实源**才走真实通路；没有 core 组（哪怕有一堆浏览器/通讯录源）仍然走预制行。
   const demo = demoAt(tour, 'data_sources')
   const legacy = needsIngestStatus(q.data, demo)
-  const oldStatus = useQuery<IngestStatus>('agents.ingest.status', {}, SOURCES_UPDATED, legacy)
+  const oldStatus = useQuery<IngestStatus>('agents.ingest.status', {}, [], legacy)
   const ingest = legacy ? oldStatus.data : q.data?.agent_ingest
   const control = q.data?.agent_ingest === undefined ? {} : { control_only: true }
   const hasCoreSources = list.some((s) => s.platform === 'core')
   const preview = demo && !hasCoreSources
   /** 导览的 Spotlight 锚点挂在「这台电脑上的 Familiar」分组上（真实列表和预制列表都挂） */
   const anchor = (platform: string) => (demo && platform === 'core' ? 'ds-agents' : undefined)
+  const latest = useRef({ q, oldStatus, legacy })
+  latest.current = { q, oldStatus, legacy }
+  const alive = useRef(false)
+  const refreshRef = useRef<ReturnType<typeof createSourcesRefresh> | null>(null)
+  const runRefresh = () => Promise.all([
+    latest.current.q.refetch(),
+    latest.current.legacy ? latest.current.oldStatus.refetch() : Promise.resolve(),
+  ]).then(() => {})
+  const getRefresh = () => refreshRef.current ?? (refreshRef.current = createSourcesRefresh(runRefresh))
+  const refreshNow = () => (alive.current ? getRefresh().refresh() : Promise.resolve())
+  useEffect(() => {
+    alive.current = true
+    getRefresh()
+    flight.watch(cacheKey('sources.list', JSON.stringify(LIST_PARAMS)), SOURCES_UPDATED)
+    flight.watch(cacheKey('agents.ingest.status', '{}'), SOURCES_UPDATED)
+    return () => {
+      alive.current = false
+      const s = refreshRef.current
+      refreshRef.current = null
+      s?.dispose()
+    }
+  }, [])
+  useEvents(SOURCES_UPDATED, () => { if (alive.current) getRefresh().notify() })
+  /** 手动操作触发的刷新立即执行，不等尾部防抖 */
+  const refreshImmediate = () => { void refreshNow() }
   const setRead = async (s: Source, v: boolean) => {
     q.setData({ ...q.data, sources: list.map((x) => (x.source === s.source ? { ...x, read_enabled: v } : x)) })  // 先改界面，失败了重拉回来
-    try { await c.request('sources.set', { source: s.source, read_enabled: v, ...control }) } catch (e) { toast(userMessage(e), { tone: 'bad' }); q.refetch() }
+    try { await c.request('sources.set', { source: s.source, read_enabled: v, ...control }) } catch (e) { toast(userMessage(e), { tone: 'bad' }); refreshImmediate() }
   }
   const setDeviceRead = async (s: Source, device: string, v: boolean) => {
     q.setData({ ...q.data, sources: list.map((x) => (x.source === s.source ? { ...x, devices: x.devices?.map((d) => (d.device_id === device ? { ...d, read_enabled: v } : d)) } : x)) })
-    try { await c.request('sources.set', { source: s.source, device_id: device, read_enabled: v, ...control }) } catch (e) { toast(userMessage(e), { tone: 'bad' }); q.refetch() }
+    try { await c.request('sources.set', { source: s.source, device_id: device, read_enabled: v, ...control }) } catch (e) { toast(userMessage(e), { tone: 'bad' }); refreshImmediate() }
   }
   // 打开：enable 会打开读盘模块、登记这些工具的数据源行并打开它们（hooks 默认 false = 只读扫描，不往别人配置里装回调）；
   // 关掉时使用 Core 给的完整工具清单。轻量回执不含统计，成功或失败后都从列表重新确认。
@@ -126,7 +177,7 @@ export function DataSources() {
       if (v) await c.request('agents.ingest.enable', { agents: 'all', ...control })
       else await c.request('agents.ingest.set', { agents: Object.fromEntries((ingest.agents ?? []).map((a) => [a.agent, false])), ...control })
     } catch (e) { toast(userMessage(e), { tone: 'bad' }) } finally {
-      await Promise.all([q.refetch(), legacy && oldStatus.refetch()])
+      await refreshNow()
       setIngestBusy(false)
     }
   }
@@ -136,8 +187,8 @@ export function DataSources() {
     try {
       const r = await c.request<{ claims?: number; kept_claims?: number }>('sources.forget', { source: forget.source })
       const kept = r?.kept_claims ? t('另有 {0} 条在别处也看到过，留着了', num(r.kept_claims)) : ''
-      toast(r?.claims ? t('已删除，连同只从这里得出的 {0} 条记忆', num(r.claims)) + (kept ? `。${kept}` : '') : kept ? `${t('已删除')}。${kept}` : t('已删除'), { tone: 'ok' })
-    } catch (e) { toast(userMessage(e), { tone: 'bad' }) } finally { setBusy(false); setForget(null); q.refetch() }
+      toast(r?.claims ? t('已删除，连同只从这里得出的 {0} 条记忆', num(r.claims)) + (kept ? t('。@@sep') + kept : '') : kept ? `${t('已删除')}${t('。@@sep')}${kept}` : t('已删除'), { tone: 'ok' })
+    } catch (e) { toast(userMessage(e), { tone: 'bad' }) } finally { setBusy(false); setForget(null); refreshImmediate() }
   }
   return (
     <div className="stack ds">
@@ -153,11 +204,11 @@ export function DataSources() {
           </div>
         </section>
       ) : (<>
-        {!demo && <ImageRow images={q.data?.images} onDone={q.refetch} />}
-        {!demo && q.data?.media_text && <MediaTextRow on={q.data.media_text.on} onDone={q.refetch} />}
+        {!demo && <ImageRow images={q.data?.images} onDone={refreshImmediate} />}
+        {!demo && q.data?.media_text && <MediaTextRow on={q.data.media_text.on} onDone={refreshImmediate} />}
         {/* 常驻：sources.list 里还没有 agent.* 的行（新装默认关）时也在，用户才有地方打开 */}
         {!demo && <AgentIngestRow status={ingest} busy={ingestBusy} onChange={(v) => void setIngest(v)} />}
-        {!q.data && q.error ? <ErrorState compact text={t('没能读到数据源，稍后再试')} onRetry={q.refetch} />
+        {!q.data && q.error ? <ErrorState compact text={t('没能读到数据源，稍后再试')} onRetry={refreshImmediate} />
           : !q.data && !demo ? <div className="list-rows sq set-group" aria-hidden><div className="set-row"><i className="skel" style={{ width: '60%' }} /></div></div>
           : !list.length ? <p className="t-body mem-muted">{t('还没有数据源。在手机或电脑上打开 Familiar 后，能读的内容会出现在这里。')}</p>
           : groupDataSourceRows(list).map((g) => (
@@ -188,10 +239,11 @@ function SourceRow({ s, onRead, onDeviceRead, onForget, updatedText, locked }: {
   updatedText?: string
   locked?: boolean
 }) {
-  const name = sourceName(s)
-  const st = sourceStatus(s, num)
-  const devicePlatform = new Map((s.devices ?? []).map((d) => [d.device_id, d.platform]))
-  const devs = deviceRows(s, num).map(d => {
+  const shown = localizedSource(s)
+  const name = sourceName(shown)
+  const st = sourceStatus(shown, num)
+  const devicePlatform = new Map((shown.devices ?? []).map((d) => [d.device_id, d.platform]))
+  const devs = deviceRows(shown, num).map(d => {
     const platform = PLATFORM_TEXT[devicePlatform.get(d.id) ?? ''] ?? devicePlatform.get(d.id) ?? ''
     return { ...d, name: d.name === d.id ? t('未命名设备') : d.name, platform }
   })

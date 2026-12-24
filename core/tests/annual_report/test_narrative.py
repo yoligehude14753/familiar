@@ -122,11 +122,12 @@ def test_slices_only_contract_sections():
     assert len(cut["projects"]["top"]) <= 5
     assert len(cut["keywords"]) <= 8
     assert len(cut["quotes"]) <= nar.QUOTE_CAP
-    # 节律只送 7 个数字
+    # 节律只送 6 个数字 + 1 个已格式化百分比；原始 night_share 浮点不再暴露给文案模型
     rhythm_numbers = {k: v for k, v in cut["rhythm"].items() if isinstance(v, (int, float))}
-    assert set(rhythm_numbers) == {"days_active", "streak_days", "night_share",
+    assert set(rhythm_numbers) == {"days_active", "streak_days",
                                    "longest_session_minutes", "busiest_day_tokens",
                                    "busiest_day_turns", "peak_hour"}
+    assert cut["rhythm"]["night_pct"] == "34.0%"
     assert cut["totals"]["tokens_human"] == human_tokens(2_450_000_000)
     assert cut["archetype"]["subtag"] == "+ 凌晨四点调间距"
     # 反差段用 v3.3 的三项比率（旧键 read_ratio/write_ratio 也要能顶上来）

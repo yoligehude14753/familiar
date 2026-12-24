@@ -270,10 +270,7 @@ private fun MediaTextCard() {
 /** 读其他 AI 助手的会话（只读扫描）（BUG-48 / docs/design/agent-ingest-client.md）：Claude Code / Codex / Cursor 里的会话只读一遍写进记忆。
  *  这一行常驻：`sources.list` 里还没有 `agent.*` 行时也画（新装默认关，得有个地方让他打开）；
  *  打开走 `agents.ingest.enable{agents:"all"}`（Core 顺手打开 agent_ingest 模块、登记并打开各工具的数据源行），
- *  关某一家走 `agents.ingest.set{agents:{<agent>:false}}`——只是不再读，已经写进去的记忆不删。
- *  文案是代码里的中文常量，字符串键交给 WP-7 落盘（BRIEF §3）。 */
-private const val AGENT_INGEST_TITLE = "读其他 AI 助手的会话（只读扫描）"
-private const val AGENT_INGEST_DESC = "Claude Code、Codex、Cursor 里的会话只读一遍记下来，不改它们的文件。新装默认关。"
+ *  关某一家走 `agents.ingest.set{agents:{<agent>:false}}`——只是不再读，已经写进去的记忆不删。 */
 
 @Composable
 private fun AgentIngestCard() {
@@ -300,10 +297,10 @@ private fun AgentIngestCard() {
             Icon(FamiliarIcons.code, null, Modifier.padding(top = 2.dp).size(20.dp), tint = Muse.textSecondary)
             Spacer(Modifier.size(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(AGENT_INGEST_TITLE, style = MuseType.body)
-                Text(AGENT_INGEST_DESC, style = MuseType.caption, color = Muse.textSecondary)
+                Text(tr(R.string.agent_ingest_title), style = MuseType.body)
+                Text(tr(R.string.agent_ingest_desc), style = MuseType.caption, color = Muse.textSecondary)
             }
-            FamiliarSwitch(anyOn, AGENT_INGEST_TITLE, !busy) { on ->
+            FamiliarSwitch(anyOn, tr(R.string.agent_ingest_title), !busy) { on ->
                 if (on) call("agents.ingest.enable", buildJsonObject { put("agents", JsonPrimitive("all")) })
                 else call("agents.ingest.set", buildJsonObject {
                     put("agents", buildJsonObject { agents.forEach { a -> a.str("agent")?.let { id -> put(id, JsonPrimitive(false)) } } })

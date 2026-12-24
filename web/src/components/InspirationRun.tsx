@@ -27,7 +27,7 @@ export function InspirationRun({ view, busy, onClose, onRefresh, onCancel, onCha
       {view.materials.length > 0 && <section><h4 className="t-section">{t('本次预置材料')}</h4><ul>{view.materials.map((m, i) => <li key={i}>{m.name}{m.description && <p className="t-caption">{m.description}</p>}</li>)}</ul></section>}
       {view.prompt && <section><h4 className="t-section">{t('本次运行说明')}</h4><p>{view.prompt}</p></section>}
       {view.restrictions.length > 0 && <section><h4 className="t-section">{t('执行限制')}</h4><ul>{view.restrictions.map((item, i) => <li key={i}>{item}</li>)}</ul></section>}
-      {view.cost && <p className="t-caption">{t('预计消耗')}：{view.cost}</p>}
+      {view.cost && <p className="t-caption">{t('预计消耗')}{t('：')}{view.cost}</p>}
       {view.blockers.length > 0 && <section aria-label={t('待准备')}><h4 className="t-section">{t('开始前还需要')}</h4>{view.blockers.map((b, i) => <div key={i} className="card"><strong>{b.label}</strong>{b.detail && <p className="t-caption">{b.detail}</p>}</div>)}</section>}
       {view.error && <p className="error-text" role="alert">{view.error}</p>}
       {view.outputs.length > 0 && <section><h4 className="t-section">{t('真实成果')}</h4>{view.outputs.map((o, i) => <button className="btn ghost" key={i} onClick={o.onOpen}><Icon name="artifact" size={18} />{o.name}</button>)}</section>}

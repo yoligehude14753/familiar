@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { inflateRawSync, zstdCompressSync } from 'node:zlib'
-import { NewestFiles, accepts, createConcurrencyGate, discover, isZstPath, readRange, runQuery, runRound, sqliteAvailable, trimLine, trimLines, zstSegments } from '../dist/agent-ingest.js'
+import { NewestFiles, TURN, accepts, createConcurrencyGate, discover, isZstPath, readRange, rootsFor, runQuery, runRound, sqliteAvailable, trimLine, trimLines, zstSegments } from '../dist/agent-ingest.js'
 
 // 读本机其他 AI 工具的会话（src/agent-ingest.ts）：发现、按偏移读整行、裁剪、一轮 plan → diff → push。假 Core，不连网。
 const CLAUDE = { keep: [{ type: ['user', 'assistant'] }], drop: ['toolUseResult', 'snapshot'], cap_in: ['tool_result'], cap: 20 }
@@ -299,4 +299,162 @@ test('DSH 的 .jsonl.zstd 也算压缩归档：判据与 Core scanner.ZST_SUFFIX
   assert.equal(mine.at(-1).eof, true, '读到底标 eof')
   assert.equal(mine.at(-1).end, Buffer.byteLength(text), '水位是解压后的字节数')
   assert.ok(mine.every((f) => f.size > 0 && f.mtime > 0), 'size / mtime 照旧带上（Core 用来判重读）')
+}))
+
+
+test('yield 不饿死后序来源：来源游标跨轮轮转', () => withDir(async (dir) => {
+  const roots = ['codex', 'dsh', 'workbuddy'].map((name) => join(dir, 'rot', name))
+  const sourceOf = new Map(), offsets = new Map(), pushed = []
+  for (const name of ['codex', 'dsh', 'workbuddy']) {
+    const root = join(dir, 'rot', name)
+    await mkdir(root, { recursive: true })
+    for (let i = 0; i < 4; i++) {
+      const p = join(root, `${name}-${i}.jsonl`)
+      await writeFile(p, line({ i }))
+      sourceOf.set(join(root, `${name}-${i}.jsonl`), name)
+    }
+  }
+  const call = async (method, q) => {
+    if (method === 'agents.ingest.plan') return {
+      on: true, env_keys: [], advice: { wait_ms: 0 },
+      limits: { chunk_bytes: 1 << 20, push_bytes: 1 << 20, push_files: 1, diff_page: 50, sql_limit: 10, whole_bytes: 1 << 20 },
+      sources: ['codex', 'dsh', 'workbuddy'].map((id, i) => ({ id, agent: id, name: id, fmt: 'jsonl', roots: [roots[i]], match: MATCH })),
+    }
+    if (method === 'agents.ingest.diff') {
+      return { want: q.files.filter((f) => (offsets.get(f.path) ?? 0) < f.size).map((f) => ({ source: f.source, path: f.path, offset: offsets.get(f.path) ?? 0 })) }
+    }
+    for (const f of q.files ?? []) { offsets.set(f.path, f.end); pushed.push(sourceOf.get(f.path)) }
+    return { files: [], added: 0, advice: { wait_ms: 0, yield: true } }
+  }
+  const deps = { call, deviceId: 'win-rot', home: dir, env: {}, sleep: async () => {} }
+  for (let i = 0; i < 6; i++) {
+    const r = await runRound(deps)
+    assert.ok(r.yielded && r.more)
+  }
+  assert.deepEqual(pushed, ['codex', 'dsh', 'workbuddy', 'codex', 'dsh', 'workbuddy'])
+}))
+
+test('同一来源：活跃 .jsonl 与历史 .jsonl.zst backlog 交替推进', () => withDir(async (dir) => {
+  const root = join(dir, 'lane', 'codex', 'sessions')
+  await mkdir(root, { recursive: true })
+  const active = join(root, 'rollout-active.jsonl')
+  const old1 = join(root, 'rollout-old1.jsonl.zst'), old2 = join(root, 'rollout-old2.jsonl.zst')
+  let text = Array.from({ length: 200 }, (_, i) => line({ a: i })).join('')
+  const ztext = line({ a: 1 }) + line({ b: 2 }) + line({ c: 3 })
+  await writeFile(active, text)
+  await writeFile(old1, zstdCompressSync(Buffer.from(ztext)))
+  await writeFile(old2, zstdCompressSync(Buffer.from(ztext)))
+  await utimes(old1, 1000, 1000); await utimes(old2, 1100, 1100)
+  const offsets = new Map(), done = new Set(), pushes = []
+  const call = async (method, q) => {
+    if (method === 'agents.ingest.plan') return {
+      on: true, advice: { wait_ms: 0 },
+      limits: { chunk_bytes: 100, push_bytes: 1 << 20, push_files: 1, diff_page: 50, sql_limit: 10, whole_bytes: 1 << 20 },
+      sources: [{ id: 'codex', agent: 'codex', name: 'Codex', fmt: 'jsonl', roots: [root], match: { ...MATCH, exts: ['.jsonl', '.jsonl.zst'], prefix: 'rollout-' } }],
+    }
+    if (method === 'agents.ingest.diff') {
+      return { want: q.files.filter((f) => !(f.path.endsWith('.zst') && done.has(f.path)) && (offsets.get(f.path) ?? 0) < f.size)
+        .map((f) => ({ source: 'codex', path: f.path, offset: offsets.get(f.path) ?? 0 })) }
+    }
+    const out = []
+    for (const f of q.files ?? []) {
+      offsets.set(f.path, f.end)
+      if (f.path.endsWith('.zst') && f.eof) done.add(f.path)
+      pushes.push(f)
+      out.push({ path: f.path, offset: f.end, done: f.path.endsWith('.zst') ? done.has(f.path) : f.end >= f.size })
+    }
+    return { files: out, added: 0, advice: { wait_ms: 0 } }
+  }
+  const deps = { call, deviceId: 'win-lane', home: dir, env: {}, sleep: async () => {} }
+  await runRound(deps)
+  const r1 = pushes.map((f) => f.path)
+  assert.ok(r1.length > 0 && r1.every((p) => p === active), '第一轮先推增量明文（占满份额），归档留到下一轮')
+  pushes.length = 0
+  text += line({ a: 201 }); await writeFile(active, text)
+  await runRound(deps)
+  const r2 = pushes.map((f) => f.path)
+  const z2 = r2.filter((p) => p.endsWith('.jsonl.zst'))
+  assert.equal(z2.length, 2, '下一轮先推历史 .zst backlog')
+  assert.equal(z2[0], r2[0], '归档优先于持续增长的 .jsonl')
+  pushes.length = 0
+  text += line({ a: 202 }); await writeFile(active, text)
+  await runRound(deps)
+  const r3 = pushes.map((f) => f.path)
+  assert.ok(r3.length > 0 && r3.every((p) => p === active), '第三轮又回到增量 .jsonl')
+}))
+
+test('DSH_HOME 指向临时目录：同时扫 DSH_HOME/sessions 与默认 ~/.dsh/sessions 并去重', () => withDir(async (dir) => {
+  const home = join(dir, 'dsh-real-home'), tmpDsh = join(dir, 'dsh-tmp-home')
+  const real = join(home, '.dsh', 'sessions', 'proj', 'u1', 'session.v4.jsonl.zstd')
+  const temp = join(tmpDsh, 'sessions', 'proj', 'u2', 'session.v4.jsonl.zstd')
+  const text = line({ role: 'user', text: 'hi' })
+  await mkdir(join(real, '..'), { recursive: true }); await mkdir(join(temp, '..'), { recursive: true })
+  await writeFile(real, zstdCompressSync(Buffer.from(text)))
+  await writeFile(temp, zstdCompressSync(Buffer.from(text)))
+  const src = { id: 'dsh', agent: 'dsh', name: 'DSH', fmt: 'jsonl', roots: [join(tmpDsh, 'sessions')], match: { ...MATCH, exts: ['.jsonl.zstd'], prefix: 'session.' } }
+  assert.deepEqual(rootsFor(src, home, { DSH_HOME: tmpDsh }).sort(), [join(home, '.dsh', 'sessions'), join(tmpDsh, 'sessions')].sort())
+  assert.deepEqual(rootsFor({ ...src, roots: [join(home, '.dsh', 'sessions')] }, home, { DSH_HOME: join(home, '.dsh') }), [join(home, '.dsh', 'sessions')])
+  const diffed = [], pushed = []
+  const call = async (method, q) => {
+    if (method === 'agents.ingest.plan') return {
+      on: true, env_keys: ['DSH_HOME'], advice: { wait_ms: 0 },
+      limits: { chunk_bytes: 1 << 20, push_bytes: 1 << 20, push_files: 40, diff_page: 50, sql_limit: 10, whole_bytes: 1 << 20 },
+      sources: [src],
+    }
+    if (method === 'agents.ingest.diff') {
+      for (const f of q.files ?? []) diffed.push(f.path)
+      return { want: (q.files ?? []).map((f) => ({ source: 'dsh', path: f.path, offset: 0 })) }
+    }
+    for (const f of q.files ?? []) pushed.push(f.path)
+    return { files: [], added: 0, advice: { wait_ms: 0 } }
+  }
+  await runRound({ call, deviceId: 'win-dsh', home, env: { DSH_HOME: tmpDsh }, sleep: async () => {} })
+  assert.equal(diffed.length, 2)
+  assert.deepEqual(new Set(diffed), new Set([real, temp]))
+  assert.deepEqual(new Set(pushed), new Set([real, temp]))
+}))
+
+test('SQLite 来源也受 TURN 上限：大 opencode 单轮最多 3 批，立刻轮转到 workbuddy 并入库', { skip: !sqliteAvailable() && 'node:sqlite 不可用（Node < 22.5）' }, () => withDir(async (dir) => {
+  const { DatabaseSync } = await import('node:sqlite')
+  const dbPath = join(dir, 'opencode.db')
+  const db = new DatabaseSync(dbPath)
+  db.exec('CREATE TABLE t(id INTEGER PRIMARY KEY, v TEXT)')
+  const ins = db.prepare('INSERT INTO t(v) VALUES (?)')
+  for (let i = 0; i < 20; i++) ins.run(`v${i}`)
+  db.close()
+  const wbRoot = join(dir, 'workbuddy')
+  await mkdir(wbRoot, { recursive: true })
+  const wbFile = join(wbRoot, 'wb.jsonl')
+  await writeFile(wbFile, line({ type: 'user', message: { content: 'wb' } }))
+  const query = (last) => ({ sql: 'SELECT id, v FROM t WHERE id > ? ORDER BY id LIMIT ?', params: [last, 2], cursor: { id: last } })
+  const dbPushes = [], filePushes = [], order = []
+  const call = async (method, q) => {
+    if (method === 'agents.ingest.plan') return {
+      on: true, env_keys: [], advice: { wait_ms: 0 },
+      limits: { chunk_bytes: 1 << 20, push_bytes: 1 << 20, push_files: 1, diff_page: 50, sql_limit: 2, whole_bytes: 1 << 20 },
+      sources: [
+        { id: 'opencode', agent: 'opencode', name: 'OpenCode', fmt: 'sqlite', roots: [dbPath], match: MATCH, sqlite: { [dbPath]: query(0) } },
+        { id: 'workbuddy', agent: 'workbuddy', name: 'WorkBuddy', fmt: 'jsonl', roots: [wbRoot], match: MATCH },
+      ],
+    }
+    if (method === 'agents.ingest.diff') {
+      return { want: q.files.filter((f) => f.path === wbFile && !filePushes.some((x) => x.path === f.path)).map((f) => ({ source: f.source, path: f.path, offset: 0 })) }
+    }
+    if (q.db) {
+      const item = q.db[0]
+      dbPushes.push(item); order.push('opencode')
+      const rows = item.rows ?? []
+      const last = rows.at(-1)?.[0] ?? 0
+      return { added: rows.length, advice: { wait_ms: 0 }, db: [{ more: true, query: query(last) }] }
+    }
+    for (const f of q.files ?? []) { filePushes.push(f); order.push('workbuddy') }
+    return { added: (q.files ?? []).length, files: [], advice: { wait_ms: 0 } }
+  }
+  const r = await runRound({ call, deviceId: 'win-sqlite-turn', home: dir, env: {}, sleep: async () => {} })
+  assert.equal(dbPushes.length, TURN)
+  assert.equal(filePushes.length, 1)
+  assert.equal(filePushes[0].path, wbFile)
+  assert.deepEqual(order, ['opencode', 'opencode', 'opencode', 'workbuddy'])
+  assert.equal(r.more, true)
+  assert.equal(r.yielded, false)
 }))

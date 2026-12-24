@@ -12,6 +12,7 @@ import { translateCode } from './i18n-transform.mjs'
 // 打包时的地址与口令：构建配置文件（FAMILIAR_ENV_FILE > 覆盖层 secrets/familiar.env > profiles/out/<档>.env，档由 FAMILIAR_PROFILE 指定，默认 open）里写了的，没写就是配置表默认值（scripts/lib/build_env.mjs）
 const be = buildEnv()
 const target = process.env.PAM_CORE ?? 'http://127.0.0.1:18811'
+const CJK = /[\u4e00-\u9fff]/
 /** 构建语言：vite --mode zh|en（npm 脚本用，跨平台）；没给就看环境变量 VITE_LOCALE，再默认 zh */
 function localeOf(mode: string): 'zh' | 'en' {
   const v = ['zh', 'en'].includes(mode) ? mode : process.env.VITE_LOCALE
@@ -46,7 +47,7 @@ function groupOf(): '0' | '1' {
 }
 
 /** en 构建：src 里 t('原文') / tr('原文') 的第一个参数换成 src/i18n/en.ts 里的英文；缺失的 key 构建时列出来 */
-function i18n(LOCALE: 'zh' | 'en'): Plugin {
+export function i18n(LOCALE: 'zh' | 'en'): Plugin {
   const missing = new Set<string>()
   let dict: Record<string, string> = {}
   return {
@@ -60,6 +61,11 @@ function i18n(LOCALE: 'zh' | 'en'): Plugin {
     transform(code, id) {
       // CSS 里的 content 文案
       if (LOCALE === 'en' && id.endsWith('/src/styles.css')) return code.replace("content: '定位到这条'", "content: 'Linked message'")
+      // 英文包只需要 AGENT_TEXT 的 *.en 两份：去掉 *.zh 大段中文，避免中文提示词整块进英文产物（源文件仍由 gen.py 校验）
+      if (LOCALE === 'en' && id.endsWith('/src/lib/agentPromptText.ts')) return code.replace(/\n  "(?:server|join)\.zh": \{[\s\S]*?\n  \},/g, '')
+      // 设置搜索的中文别名词表在英文构建里不会走（searchSettings 按 lang 只取 en 数组），去掉它免得中文词进英文产物；
+      // 这里只改 code、不提前 return：后面还要继续走 translateCode，否则设置侧栏 / 标题里的 t('主功能') 等会原样留中文
+      if (LOCALE === 'en' && id.endsWith('/src/lib/settingsRows.ts')) code = code.replace(/\bzh:\s*\[[^\]]*\],?\s*/g, '')
       if (LOCALE !== 'en' || !/\/src\/.*\.tsx?$/.test(id) || id.includes('/src/i18n/') || id.endsWith('/lib/i18n.ts')) return
       // 第一个参数表达式里的每个带汉字的字面量都换（含 t(cond ? '甲' : '乙')）；规则同 test/i18nTransform.test.ts，见 i18n-transform.mjs
       return translateCode(code, dict, missing)
@@ -134,8 +140,11 @@ export default defineConfig(({ mode }) => {
     __GROUP_ENABLED__: JSON.stringify(GROUP_ON),
     // 设置 → 关于：普通浏览器显示的版本 / build（macOS 壳内显示原生 App 的，见 lib/bridge.ts）
     // 显示版本号 PAM_DISPLAY_VERSION（发版序号脚本算的版本号）没给就用 VERSION；PAM_RELEASE_NOTES 是这一版的更新说明（「；」分隔）
+    // 英文构建优先用 PAM_RELEASE_NOTES_EN；只给了中文说明时不把中文注进英文包（宁可不显示，也不让英文具体验混进中文）
     __PAM_VERSION__: JSON.stringify(VERSION),
-    __PAM_NOTES__: JSON.stringify(process.env.PAM_RELEASE_NOTES ?? ''),
+    __PAM_NOTES__: JSON.stringify(LOCALE === 'en'
+      ? ((process.env.PAM_RELEASE_NOTES_EN ?? '').trim() || (CJK.test(process.env.PAM_RELEASE_NOTES ?? '') ? '' : (process.env.PAM_RELEASE_NOTES ?? '')))
+      : (process.env.PAM_RELEASE_NOTES ?? '')),
     __PAM_BUILD__: JSON.stringify(process.env.PAM_BUILD ?? ''),
     // 官方站点 / 中继地址换成自己的：改构建配置文件里的 PAM_SITE_URL / PAM_RELAY_URL / PAM_RELAY_JOIN_TOKEN（lib/endpoints.ts；没写 = 配置表默认）
     __PAM_SITE_URL__: JSON.stringify(be.get('PAM_SITE_URL')),

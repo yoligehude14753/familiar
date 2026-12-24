@@ -115,6 +115,8 @@ _COST_CLAIM_RE = re.compile(
 # P3 的夸张句（P1-3）：只有 `p3_headline_earned` 判据通过时才能上屏。
 # 模型自己写回来这一句时由 scrub 兜住——数字与键名都干净，锚定拦不住它。
 _P3_STOPPED_RE = re.compile(r"(?:几乎没停过|没停过|全年无休|barely stopped|never really stopped)")
+# 原始小数比例（如 0.3333）：比例只能以切片里格式化好的百分比（33.3%）上屏，裸小数一律拦回落。
+_RAW_DECIMAL_RATIO_RE = re.compile(r"(?<![\d.])0\.\d{3,}(?!\d)")
 _FALLBACK_SECRET = re.compile(
     r"(?:/Users/[\w.\-]+|/home/[\w.\-]+|[A-Za-z]:\\\\?[\w.\\\-]+)"          # 绝对路径
     r"|(?:sk-[A-Za-z0-9\-_]{8,}|ghp_[A-Za-z0-9]{8,}|AKIA[0-9A-Z]{8,})"      # 常见 Key 形状
@@ -444,11 +446,13 @@ def _render_sections(census: dict, caps: dict[str, int]) -> dict[str, Any]:
 
     busiest = _at(census, "activity", "busiest_day")
     latest = _at(census, "activity", "latest_night")
+    night_ratio = _num(census, "activity", "night_share")
     rhythm = {
         # 完整账单才给单日精确 Token；不可用时整键省略，不传伪零。
         "days_active": _int(census, "activity", "days_active"),
         "streak_days": _int(census, "activity", "streak_days"),
-        "night_share": round(_num(census, "activity", "night_share"), 4),
+        # 只给格式化后的百分比串，绝不把裸浮点（如 0.3333）交给文案模型误抄。
+        "night_pct": pct(night_ratio) if night_ratio > 0 else "",
         "longest_session_minutes": _int(census, "activity", "longest_session_minutes"),
         "busiest_day_turns": int(_num(census, "activity", "busiest_day", "turns")),
         "peak_hour": _peak_hour(census),
@@ -729,11 +733,11 @@ _EN: dict[str, dict[str, str]] = {
     "p1.input_line_no_cache": "{input_pct} of it was reading context",
     "p1.output_line": "Only {output_pct} actually got written out",
     "p1.bill_note": "At official API rates that is {usd}",
-    "p2.headline": "{agent1} and {agent2} did most of the work this year",
-    "p2.headline_one_agent": "{agent1} was the only agent you used this year",
+    "p2.headline": "{agent1} and {agent2} led your year",
+    "p2.headline_one_agent": "{agent1} was your only agent this year",
     "p2.agent_note": "{agent1} ran {agent1_sessions} sessions and {agent2} ran {agent2_sessions}",
     "p2.agent_note_one": "{agent1} ran {agent1_sessions} sessions",
-    "p2.model_note": "{model1} was used in {model1_sessions} of {sessions_total} sessions, and {model2} was used in {model2_sessions} of {sessions_total} sessions",
+    "p2.model_note": "Of {sessions_total} sessions, {model1} appeared in {model1_sessions} and {model2} in {model2_sessions}.",
     "p2.model_note_one": "{model1} was used in {model1_sessions} of {sessions_total} sessions",
     "p2.model_note_counts": "{model1} was used in {model1_sessions} sessions, and {model2} was used in {model2_sessions} sessions",
     "p2.model_note_one_counts": "{model1} was used in {model1_sessions} sessions",
@@ -747,10 +751,10 @@ _EN: dict[str, dict[str, str]] = {
     "p3.busiest_note_date_sessions": "There are records on {busiest_date}. That day had {busiest_sessions} sessions.",
     "p3.busiest_note_date": "There are records on {busiest_date}.",
     "p3.busiest_note_streak": "The longest streak this year was {streak} days.",
-    "p3.late_note": "The latest record is {latest_time}, still in {latest_project}; {night_pct} of it happened after midnight",
+    "p3.late_note": "The latest record is {latest_time}, still in {latest_project}. {night_pct} of sessions took place after midnight.",
     "p3.late_note_time": "The latest record is {latest_time}, still in {latest_project}",
     "p3.late_note_clock": "That night, your last entry came at {latest_time}.",
-    "p3.late_note_night": "{night_pct} of it happened after midnight",
+    "p3.late_note_night": "{night_pct} of sessions took place after midnight.",
     "p3.late_note_none": "No late-night records this year",
     "p4.headline": "You were building {projects} projects this year",
     "p4.headline_plain": "What you were building this year",
@@ -875,6 +879,11 @@ def _candidate_texts(slot: str, field: str, facts: dict[str, str], lang: str,
         if any(not str(facts.get(name) or "").strip() for name in needed):
             continue
         try:
+            if lang == "en":
+                template = re.sub(
+                    r"\{(\w+)\} (sessions|tokens|projects|days)\b",
+                    lambda m: m[0][:-1] if facts[m[1]] == "1" else m[0], template,
+                )
             text = template.format(**facts)
         except KeyError as exc:  # 模板要的槽位没在 _facts 里：这是模板 bug，不是数据问题
             log.warning("叙事兜底模板 %s 缺槽位 %s", key, exc)
@@ -1010,21 +1019,21 @@ def _p5_letter_text(census: dict, lang: str, facts: dict[str, str]) -> str:
     elif days:
         first = f"There were records on {day_word}."
     elif sessions:
-        first = f"We logged {sessions} sessions together this year."
+        first = f"We logged {localization.english_count(sessions, 'session')} together this year."
     elif tokens:
-        first = f"{tokens} tokens went through the year."
+        first = f"{localization.english_count(tokens, 'token')} went through the year."
     else:
         first = "There is almost nothing on record this year."
     parts = []
     if project:
-        parts.append(f"Most of the work was in {project}.")
+        parts.append(f"You worked on {localization.english_count(project, 'project')}.")
     if model:
         parts.append(f"The top model was {model}.")
     if not parts:
         if sessions and days:
-            parts.append(f"{sessions} sessions in all.")
+            parts.append(f"{localization.english_count(sessions, 'session')} in all.")
         elif tokens and days:
-            parts.append(f"{tokens} tokens in all.")
+            parts.append(f"{localization.english_count(tokens, 'token')} in all.")
         elif usd:
             parts.append(f"The bill came to {usd}.")
     second = " ".join(parts[:2]) if parts else "Call me whenever you need next year."
@@ -1307,15 +1316,19 @@ def offline(census: dict, *, angle: Any = None, lang: str = DEFAULT_LANG,
 
 
 # ---------------------------------------------------------------- 禁用词 / 键名 / 数字锚定自检
-def banned_hits(text: str, language: str = "zh") -> list[str]:
+_BILL_CONTEXT = re.compile(r"\b(?:bills?|billing|costs?|pricing|prices?|spend(?:ing)?|charges?|tokens?|usage|usd|unpriced)\b|\$\d", re.I)
+_BILL_DISCLAIMER = re.compile(
+    r"\b(?:estimat(?:e|ed|es|ion)|examples?|sample data|unpriced|partial|missing|incomplete|unreported|not reported|for reference only)\b", re.I)
+
+
+def banned_hits(text: str, language: str = "zh", *, billing: bool = False) -> list[str]:
     """扫一段文案：返回命中的旧模板禁用词与 census 键名路径串；不做跨语言词禁杀。"""
     raw = str(text or "")
     hits = [term for term in BANNED_TERMS if term and term in raw]
-    hits.extend(re.findall(
-        r"估算|示例|样例|仅供参考|未计价|未(?:完整)?上报|账单不完整|暂无法|不能当|无法计算|"
-        r"\b(?:estimated?|examples?|sample data|unpriced|partial|missing|incomplete|unreported|not reported|for reference only)\b",
-        raw, re.I,
-    ))
+    hits.extend(re.findall(r"估算|示例|样例|仅供参考|未计价|未(?:完整)?上报|账单不完整|暂无法|不能当|无法计算", raw))
+    for sentence in re.split(r"[.!?\n]", raw):
+        if billing or language != "en" or _BILL_CONTEXT.search(sentence):
+            hits.extend(_BILL_DISCLAIMER.findall(sentence))
     hits.extend(KEY_PATH_RE.findall(raw))
     return hits
 
@@ -1362,7 +1375,7 @@ def self_check(narrative: dict) -> list[str]:
     rows: list[tuple[str, str]] = []
     language = _norm_lang(str((narrative or {}).get("lang") or DEFAULT_LANG)) if isinstance(narrative, dict) else DEFAULT_LANG
     for slot_id, text in public_texts(narrative).items():
-        for hit in banned_hits(text, language):
+        for hit in banned_hits(text, language, billing=slot_id.startswith("p1.")):
             rows.append((slot_id, hit))
     return rows
 
@@ -2523,6 +2536,9 @@ def fact_claim_reason(text: Any, census: Any, *, evidence: Any = None) -> str:
     census = census if isinstance(census, dict) else {}
     if not raw_text.strip():
         return ""
+    raw_ratio = _RAW_DECIMAL_RATIO_RE.search(raw_text)
+    if raw_ratio:
+        return f"原始小数比例未格式化为百分比：{raw_ratio.group(0)}"
     flags = _bill_flags(census)
     allowed = _allowed_numbers(census)
     values = _allowed_values(census)
@@ -2985,7 +3001,7 @@ def _slot_reason(slot: str, field: str, text: str, census: dict,
     lang = ctx["lang"]
     if slot in ("p3", "p4") and UNNAMED_PROJECT_LABEL in text:
         return "分类标签不是项目描述"
-    hits = banned_hits(text, lang)
+    hits = banned_hits(text, lang, billing=slot == "p1")
     if hits:
         return f"禁用词或键名：{hits[0]}"
     if _project_copy_conflict(text, census):
@@ -2994,6 +3010,8 @@ def _slot_reason(slot: str, field: str, text: str, census: dict,
         return "账单不完整却声明精确 Token 或金额"
     if not localization.field_language_ok(text, lang, allowed_terms=ctx["language_terms"]):
         return "字段语言不符"
+    if _RAW_DECIMAL_RATIO_RE.search(text):
+        return "原始小数比例未格式化为百分比"
     if slot == "p1" and not bill_claim_ok(text, census):
         return "金额或账单状态不符"
     if slot == "p1" and field == "output_line" and ctx.get("output_spec") is not None:

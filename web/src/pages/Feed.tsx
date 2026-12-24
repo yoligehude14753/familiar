@@ -376,7 +376,7 @@ function Mentions() {
           <li key={m.mention_id}>
             <div className="grow">
               <div className="row"><span className="chip accent">{label[m.kind]}</span><span className="m-what">{m.what}</span>{m.until && <span className="xs tertiary">{left(m.until)}</span>}</div>
-              {m.quote && m.quote !== m.what && <div className="xs tertiary m-quote">「{m.quote}」</div>}
+              {m.quote && m.quote !== m.what && <div className="xs tertiary m-quote">{t('「{0}」', m.quote)}</div>}
             </div>
             <button className="icon-btn" aria-label={t('删掉这条：{0}', m.what)} title={t('删掉')} onClick={() => del(m)}><Icon name="close" size={16} /></button>
           </li>))}</ul>}

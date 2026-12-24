@@ -114,6 +114,24 @@ export async function discover(src: PlanSource, gate = createConcurrencyGate(8),
   return out.newest()
 }
 
+/** 这条来源要扫的根目录。DSH 的 `DSH_HOME` 指向临时目录时 Core 下发的 roots 只有临时目录，
+ *  这里补上家目录默认的 `~/.dsh/sessions`（Windows `%USERPROFILE%\.dsh\sessions`）和显式的 `DSH_HOME/sessions`，去重后一起扫 */
+export function rootsFor(src: PlanSource, home: string, env: Record<string, string | undefined>): string[] {
+  if (src.id !== 'dsh' && src.agent !== 'dsh') return src.roots
+  const roots = [...src.roots]
+  if (home) roots.push(join(home, '.dsh', 'sessions'))
+  if (env.DSH_HOME) roots.push(join(env.DSH_HOME, 'sessions'))
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const p of roots) {
+    const key = p.replace(/[\\/]+$/, '')
+    if (seen.has(key)) continue
+    seen.add(key)
+    out.push(p)
+  }
+  return out
+}
+
 // ---------- 并发上限（Orca createConcurrencyGate） ----------
 export function createConcurrencyGate(maxInFlight: number): <T>(run: () => Promise<T>) => Promise<T> {
   const limit = Math.max(1, Math.floor(maxInFlight))
@@ -323,6 +341,23 @@ const pause = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 /** 一轮里每个来源最多传几批就换下一个：几个 AI 工具轮着读，不是一个读完才轮到下一个（T-358，同 Mac AgentReader.turn） */
 export const TURN = 3
 
+/** 跨来源轮转游标与同一来源的明文/归档偏好：按设备+家目录记，跨 runRound 保留（同一台机器多轮接续） */
+type RoundState = { nextSource?: string; preferArchive: Record<string, boolean> }
+const roundStates = new Map<string, RoundState>()
+function stateFor(d: Deps): RoundState {
+  const key = `${d.deviceId}\0${d.home}`
+  let st = roundStates.get(key)
+  if (!st) {
+    st = { preferArchive: {} }
+    roundStates.set(key, st)
+    if (roundStates.size > 64) {
+      const first = roundStates.keys().next().value
+      if (first !== undefined && first !== key) roundStates.delete(first)
+    }
+  }
+  return st
+}
+
 /** 一轮：plan → 每条来源发现 → diff（分页）→ 读 / 裁剪 / 压缩 → push。more = 这一轮因为让路 / 上限没读完 */
 export async function runRound(d: Deps): Promise<RoundResult> {
   const sleep = d.sleep ?? pause
@@ -343,59 +378,96 @@ export async function runRound(d: Deps): Promise<RoundResult> {
     return !!d.signal?.aborted
   }
   const gate = createConcurrencyGate(8)
-  for (const src of plan.sources) {
+  const state = stateFor(d)
+  const sources = plan.sources ?? []
+  let start = 0
+  if (state.nextSource) {
+    const idx = sources.findIndex((s) => s.id === state.nextSource)
+    if (idx >= 0) start = idx
+  }
+  for (let step = 0; step < sources.length; step++) {
+    const idx = (start + step) % sources.length
+    const src = sources[idx]
     if (d.signal?.aborted) break
-    if (src.fmt === 'sqlite') {
-      if (!sqliteAvailable()) continue
-      for (const [root, first] of Object.entries(src.sqlite ?? {})) {
-        const st = await stat(root).catch(() => null)
-        if (!st?.isFile()) continue
-        let q: Query | null = first
-        while (q) {
-          let item: Record<string, unknown>
-          try { item = { rows: runQuery(root, q), cursor: q.cursor } } catch (e) { item = { error: String((e as Error).message ?? e).slice(0, 200) } }
-          const r = await d.call('agents.ingest.push', { device_id: d.deviceId, db: [{ source: src.id, path: root, size: st.size, mtime: st.mtimeMs / 1000, ...item }] })
-          res.added += r.added ?? 0; res.pushed++
-          const got = r.db?.[0]
-          q = got?.more ? got.query : null
-          if (await yieldNow(r.advice)) return res
+    // 不管这次是读完、用完份额还是让路，游标都落到下一个来源：让路时只暂停本轮，
+    // 下一轮从下一个来源接着推，排在后面的 dsh / workbuddy 不会被前面的来源反复饿死
+    const nextId = sources[(idx + 1) % sources.length].id
+    try {
+      if (src.fmt === 'sqlite') {
+        if (!sqliteAvailable()) continue
+        let turns = 0
+        let pending = false
+        const dbs = Object.entries(src.sqlite ?? {})
+        for (let i = 0; i < dbs.length; i++) {
+          if (turns >= TURN) { pending = true; break }
+          const [root, first] = dbs[i]
+          const st = await stat(root).catch(() => null)
+          if (!st?.isFile()) continue
+          let q: Query | null = first
+          while (q) {
+            let item: Record<string, unknown>
+            try { item = { rows: runQuery(root, q), cursor: q.cursor } } catch (e) { item = { error: String((e as Error).message ?? e).slice(0, 200) } }
+            const r = await d.call('agents.ingest.push', { device_id: d.deviceId, db: [{ source: src.id, path: root, size: st.size, mtime: st.mtimeMs / 1000, ...item }] })
+            res.added += r.added ?? 0; res.pushed++; turns++
+            const got = r.db?.[0]
+            q = got?.more ? got.query : null
+            if (await yieldNow(r.advice)) return res
+            if (turns >= TURN) {
+              if (q) pending = true  // 还有下一批：让出本源，外层游标轮到下一个来源，下一轮接着读
+              break
+            }
+          }
+          if (turns >= TURN) {
+            if (i + 1 < dbs.length) pending = true
+            break
+          }
         }
+        if (pending) res.more = true
+        continue
       }
-      continue
-    }
-    const files = await discover(src, gate, d.signal)
-    if (!files.length) continue
-    await d.call('agents.ingest.diff', { device_id: d.deviceId, files: [], totals: { [src.id]: { files: files.length, oldest: files[files.length - 1].mtimeMs / 1000 } } })
-    let turns = 0
-    for (let i = 0; i < files.length; i += L.diff_page) {
-      const page = files.slice(i, i + L.diff_page)
-      const byPath = new Map(page.map((f) => [f.path, f]))
-      const r = await d.call('agents.ingest.diff', { device_id: d.deviceId, files: page.map((f) => ({ source: src.id, path: f.path, size: f.size, mtime: f.mtimeMs / 1000 })) })
-      let batch: Record<string, unknown>[] = [], bytes = 0
-      const flush = async (): Promise<boolean> => {
-        if (!batch.length) return false
-        const p = await d.call('agents.ingest.push', { device_id: d.deviceId, files: batch })
-        res.added += p.added ?? 0; res.pushed++
-        batch = []; bytes = 0; turns++
-        return yieldNow(p.advice)
-      }
-      let cut = false
-      for (const w of r.want ?? []) {
-        if (turns >= TURN) { cut = true; break }  // 换来源只在两份文件之间：一份大文件这一轮照样读完
-        const f = byPath.get(w.path)
-        if (!f) continue
-        // 大文件一段接一段：每段一份，攒满一批就传；读到的都先进这一批再传，让路时不丢已读的段
-        const items = readWanted(src, f, w, L)
-        for (;;) {
-          let next: IteratorResult<Record<string, unknown>>
-          try { next = await items.next() } catch (e) { d.log?.(`agent-ingest read ${src.id}: ${(e as Error).message}`); break }
-          if (next.done) break
-          batch.push(next.value); bytes += String(next.value.z ?? '').length
-          if ((batch.length >= L.push_files || bytes >= L.push_bytes) && await flush()) { await items.return(undefined); return res }
+      const roots = rootsFor(src, d.home, d.env)
+      const files = await discover({ ...src, roots }, gate, d.signal)
+      if (!files.length) continue
+      await d.call('agents.ingest.diff', { device_id: d.deviceId, files: [], totals: { [src.id]: { files: files.length, oldest: files[files.length - 1].mtimeMs / 1000 } } })
+      // 同一来源里增量明文和历史压缩归档交替优先：两类都有待读文件时，每读一轮就换另一类先推
+      const pref = !!state.preferArchive[src.id]
+      const archives = files.filter((f) => isZstPath(f.path))
+      const plain = files.filter((f) => !isZstPath(f.path))
+      if (archives.length && plain.length) state.preferArchive[src.id] = !pref
+      const ordered = pref ? [...archives, ...plain] : [...plain, ...archives]
+      let turns = 0
+      for (let i = 0; i < ordered.length; i += L.diff_page) {
+        const page = ordered.slice(i, i + L.diff_page)
+        const byPath = new Map(page.map((f) => [f.path, f]))
+        const r = await d.call('agents.ingest.diff', { device_id: d.deviceId, files: page.map((f) => ({ source: src.id, path: f.path, size: f.size, mtime: f.mtimeMs / 1000 })) })
+        let batch: Record<string, unknown>[] = [], bytes = 0
+        const flush = async (): Promise<boolean> => {
+          if (!batch.length) return false
+          const p = await d.call('agents.ingest.push', { device_id: d.deviceId, files: batch })
+          res.added += p.added ?? 0; res.pushed++
+          batch = []; bytes = 0; turns++
+          return yieldNow(p.advice)
         }
+        let cut = false
+        for (const w of r.want ?? []) {
+          if (turns >= TURN) { cut = true; break }  // 换来源只在两份文件之间：一份大文件这一轮照样读完
+          const f = byPath.get(w.path)
+          if (!f) continue
+          // 大文件一段接一段：每段一份，攒满一批就传；读到的都先进这一批再传，让路时不丢已读的段
+          const items = readWanted(src, f, w, L)
+          for (;;) {
+            let next: IteratorResult<Record<string, unknown>>
+            try { next = await items.next() } catch (e) { d.log?.(`agent-ingest read ${src.id}: ${(e as Error).message}`); break }
+            if (next.done) break
+            batch.push(next.value); bytes += String(next.value.z ?? '').length
+            if ((batch.length >= L.push_files || bytes >= L.push_bytes) && await flush()) { await items.return(undefined); return res }
+          }
+        }
+        if (await flush()) return res
+        if (cut || (turns >= TURN && i + L.diff_page < ordered.length)) { res.more = true; break }  // 这个来源这轮的份额用完：没传的下一轮 diff 还会要
       }
-      if (await flush()) return res
-      if (cut || (turns >= TURN && i + L.diff_page < files.length)) { res.more = true; break }  // 这个来源这轮的份额用完：没传的下一轮 diff 还会要
+    } finally {
+      state.nextSource = nextId
     }
   }
   return res

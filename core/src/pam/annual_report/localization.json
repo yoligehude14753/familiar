@@ -347,9 +347,11 @@
       "eptAgents": "tools",
       "columnTools": "Agents",
       "columnModels": "Models",
-      "unitToken": "Token",
-      "unitSession": "Session",
-      "unitSessionSuffix": " Session",
+      "unitToken": "token",
+      "unitTokens": "tokens",
+      "unitSession": "session",
+      "unitSessions": "sessions",
+      "unitSessionSuffix": " session",
       "shareOfYear": "of the year",
       "dayUnit": " day",
       "daysUnit": " days",
@@ -358,6 +360,7 @@
       "afterMidnight": " after midnight",
       "activeDaySuffix": " active day",
       "activeDaysSuffix": " active days",
+      "projectSuffix": " project",
       "projectsSuffix": " projects",
       "yearInReview": "YEAR IN REVIEW",
       "yearTeam": "My AI crew",
@@ -405,7 +408,7 @@
       "topModel": "Top model",
       "yearInNumbers": "Your year in numbers",
       "noLocalRecords": "No local records yet",
-      "whatYouSayMost": "What you say most",
+      "whatYouSayMost": "Things you often tell AI",
       "inMyOwnWords": "In my own words",
       "sessionsTotal": "Sessions",
       "neutralWithYear": "Your {year} in AI",
@@ -495,7 +498,7 @@
         "p2.model_note": "自然中文，保留模型原名；优先用对话次数句并写清分母；写百分比时必须注明 Token 或对话，账单不完整时只写次数。",
         "p3.headline": "自然中文，写时间跨度或活跃天数。",
         "p3.busiest_note": "自然中文，日期与连肝天数照切片；只有切片给出 busiest_day_tokens 的完整账单才写 Token，账单不完整时不写任何单日精确 Token。",
-        "p3.late_note": "自然中文，时间与项目名原样。",
+        "p3.late_note": "自然中文，时间与项目名原样；夜间占比只用切片里已格式化的百分比（如 33.3%），不得写裸小数比例。",
         "p4.headline": "自然中文的语法完整短句：把主题或工作内容改写为能独立成立的自然表达；不直接照搬主题短语，不把中英文词生硬拼成残句，不虚构项目；项目数量只照切片，不把零散记录写成具名项目。",
         "p4.labels_note": "自然中文标签句；没有标签就留空。"
       },
@@ -521,12 +524,12 @@
         "p1.input_line": "Natural English; context read and cache-hit ratios from slices. Leave blank without exact data.",
         "p1.output_line": "Natural English; written-output ratio from slices. Leave blank without exact data.",
         "p1.bill_note": "Natural English; list API cost only, from slices. Leave blank without exact data.",
-        "p2.headline": "Natural English; name the top tools, keep brand and model names verbatim.",
+        "p2.headline": "Natural English; name the top tools, keep brand and model names verbatim; at most 48 characters so it fits the P2 layout without truncation.",
         "p2.agent_note": "Natural English; use Sessions for a run, report session counts only, never turn a token share into a session share; keep agent names verbatim.",
         "p2.model_note": "Natural English; keep model names verbatim, prefer session-count sentences and name the denominator; never label a token share as a session share, and use counts only when billing is incomplete.",
         "p3.headline": "Natural English; date span or active days from slices.",
         "p3.busiest_note": "Natural English; date and streak from slices. Write a single-day Token amount only when the slices include busiest_day_tokens for a complete bill; never write exact single-day Tokens for an incomplete bill.",
-        "p3.late_note": "Natural English; time and project name verbatim.",
+        "p3.late_note": "Natural English; time and project name verbatim. Use the formatted `night_pct` percentage from the slices (for example `33.3% of sessions took place after midnight.`); never write raw decimal ratios such as 0.xxx.",
         "p4.headline": "Natural English grammatically complete sentence: rewrite the theme or work content as a standalone natural expression; never paste a raw theme title, splice Chinese and English fragments, or invent projects; project count from slices only; never turn scattered records into named projects.",
         "p4.labels_note": "Natural English label sentence; empty when no labels."
       },
@@ -653,8 +656,8 @@
   },
   "en_stage_rules": {
     "semantics": "## Language requirement: English\n\nThe target language of this report is English. Write every `name` (`projects[].name`, `busiest_day.name`, `latest_night.name`) in natural English. Keep the evidence rules and bans below, but the names themselves must be English.\n\n- project names: 2–8 words, at most 56 characters, verb-led where possible.\n- Keep the user's own project names, product names, module names and every `quote` exactly as given; never translate, polish or invent them. A `quote` stays in its original language.\n- Where the Chinese rules below say 字, read it as characters for English.\n- English only, except for proper nouns copied verbatim from the material; never translate a quote.",
-    "narrative": "## Language requirement: English\n\nThe target language of this report is English. Write every visible field in `p1`, `p2`, `p3` and `p4` in natural English. Use Sessions, Agents and Tokens as normal English domain nouns. Keep project names, tool brands, model names and quoted user material exactly as given; never translate a quote. Take every number and project fact from the slices; never override structured data.\n\n- English only, except proper nouns and verbatim quotes copied from the slices.\n- `p4.headline`: one grammatically complete, natural, standalone sentence that rewrites the theme or work content. Never paste a raw theme title, splice Chinese and English fragments into a sentence, or invent projects or project counts. Keep real project names, tool brands and model names verbatim; never turn scattered records into named projects.",
+    "narrative": "## Language requirement: English\n\nThe target language of this report is English. Write every visible field in `p1`, `p2`, `p3` and `p4` in natural English. Use Sessions, Agents and Tokens as normal English domain nouns. Keep project names, tool brands, model names and quoted user material exactly as given; never translate a quote. Take every number and project fact from the slices; never override structured data.\n\n- English only, except proper nouns and verbatim quotes copied from the slices.\n- `p2.headline`: keep it concise and at most 48 characters (for example `Claude Code and Codex led your year`) so the P2 layout never truncates it with an ellipsis.\n- `p3.late_note`: use the formatted `night_pct` percentage from the slices (for example `33.3% of sessions took place after midnight.`); never write raw decimal ratios such as 0.xxx.\n- `p4.headline`: one grammatically complete, natural, standalone sentence that rewrites the theme or work content. Never paste a raw theme title, splice Chinese and English fragments into a sentence, or invent projects or project counts. Keep real project names, tool brands and model names verbatim; never turn scattered records into named projects.",
     "themes": "## Language requirement: English\n\nThe target language of this report is English. Write every `title` and `summary` in natural English. The rules below are written in Chinese; keep their evidence discipline, tone and structure, but the copy itself must be English.\n\n- `title`: a complete phrase, 2–8 words, at most 48 characters; no numbers, no percentages.\n- `summary`: one sentence, 8–28 words, at most 120 characters; name the action or output. Sessions is the normal English noun for a run; Agents and Tokens are normal domain nouns.\n- Keep project names, product names, model names, repo names and people's names exactly as given; do not translate proper nouns. If a project name is Chinese, keep it in Chinese.\n- `projects[].samples`, `keywords` and `prompts` are verbatim user material: read them, never translate or rewrite them, and never copy a sample wholesale as a title.\n- Validate the target field, not a global word list: English Sessions is valid domain usage; do not mechanically reject or string-replace it.\n- Do not answer in Chinese. English only; output only the JSON object.",
-    "angles": "## Language requirement: English\n\nThe target language of this report is English. Write every user-facing string in English: `card_badge` and every `insights[].text`. The tone rules below are written in Chinese; keep their tone, structure and evidence rules, but the copy itself must be natural English.\n\n- `card_badge`: 8–48 characters, specific to this person, no trailing punctuation.\n- each insight: at most 180 characters, with at least one real number copied verbatim from `facts`; Sessions, Agents and Tokens are normal English domain nouns.\n- `golden_quote`: copy one line from `quote_pool` verbatim, even when that line is Chinese; never translate, polish or invent it, and keep it under 140 characters.\n- Keep model names, agent names, project names, numbers and evidence keys exactly as given; do not translate proper nouns.\n- Where the Chinese rules below say 字, read it as characters for English.\n- Do not answer in Chinese. English only."
+    "angles": "## Language requirement: English\n\nEnglish only. Write `letter` in 2-3 short paragraphs separated by a blank line (\\n\\n), at most 55 words in total. Keep proper names and numbers exact. Use only English quotes verbatim and never translate or invent quotes."
   }
 }

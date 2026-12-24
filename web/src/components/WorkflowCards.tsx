@@ -80,7 +80,7 @@ export function WorkflowApproval({ a, onDecide }: { a: Approval; onDecide: (deci
         {c.phases?.length > 0 && <><dt className="t-caption">{t('阶段')}</dt><dd className="t-body">{c.phases.map((p: any) => p.title).join(' → ')}</dd></>}
         <dt className="t-caption">{t('预计')}</dt>
         <dd className="t-body">{c.agents_estimate == null ? t('不确定（上限 {0}）', c.max_agents) : t('{0} 个子任务（上限 {1}）', c.agents_estimate, c.max_agents)}</dd>
-        {args.length > 0 && <><dt className="t-caption">{t('参数')}</dt><dd className="t-body">{args.map(([k, v]) => `${k} = ${Array.isArray(v) ? v.join(', ') : typeof v === 'string' ? v : JSON.stringify(v)}`).join('；')}</dd></>}
+        {args.length > 0 && <><dt className="t-caption">{t('参数')}</dt><dd className="t-body">{args.map(([k, v]) => `${k} = ${Array.isArray(v) ? v.join(', ') : typeof v === 'string' ? v : JSON.stringify(v)}`).join(t('；'))}</dd></>}
       </dl>
       {pending ? (
         <>

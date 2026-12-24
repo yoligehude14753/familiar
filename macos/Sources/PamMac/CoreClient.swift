@@ -111,7 +111,9 @@ enum CoreHTTP {
     }
 
     static func parseAuth(_ o: [String: Any]) throws -> AuthResult {
-        guard let a = o["access_token"] as? String, let r = o["refresh_token"] as? String else {
+        // 空串和缺失同样不可接受：空令牌一旦落盘会把有效的 session.json 覆写成无令牌文件。
+        guard let a = o["access_token"] as? String, !a.isEmpty,
+              let r = o["refresh_token"] as? String, !r.isEmpty else {
             throw CoreError.bad(L("登录响应缺少令牌"))
         }
         let roster = (o["roster"] as? [[String: Any]] ?? []).compactMap { e -> RosterEntry? in

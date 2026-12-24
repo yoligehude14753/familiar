@@ -887,7 +887,7 @@ export class CoreClient {
     clearRejected()
     this.wrong = undefined
     this.session = { ...this.session, base: w.url, access_token: '', refresh_token: '', host_id: undefined, core_pub: undefined, roster: [], saved_at: Date.now() }
-    saveSession(this.session)
+    // 上面只是清掉内存里的旧绑定；空令牌绝不落盘（原生 session.save 会把 session.json 覆写成无令牌形态），等 autoLogin 拿到真实令牌再存
     this.setInfo({ state: this.everUp ? 'reconnecting' : 'connecting', error: undefined, retryIn: undefined })
     try { this.adopt(await autoLogin(w.url, { bound: null })) } catch (e) { this.loginFailed(e) }
   }

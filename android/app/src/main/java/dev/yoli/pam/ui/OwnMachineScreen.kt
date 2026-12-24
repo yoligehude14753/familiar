@@ -313,7 +313,7 @@ private fun ManualOwnMachinePage(onBack: () -> Unit, onAdopted: (() -> Unit)?, o
                 // ③ 折叠的高级路径：交给别的 AI / 自己在服务器上跑一行命令（D11：主推之外收起来，默认只露上面两条）
                 Spacer(Modifier.size(16.dp))
                 TextButton({ advanced = !advanced }, modifier = Modifier.padding(bottom = 4.dp)) {
-                    Text(if (advanced) OM_ADVANCED_HIDE else OM_ADVANCED, style = MuseType.caption, color = Muse.textSecondary)
+                    Text(if (advanced) tr(R.string.om_advanced_hide) else tr(R.string.om_advanced), style = MuseType.caption, color = Muse.textSecondary)
                 }
                 if (advanced) {
                     Button(onClick = { scope.launch { startJoin(g) { phase = it } } },
@@ -527,15 +527,15 @@ private fun HandoffCard(busy: Boolean) {
     OmGroup {
         Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(end = 12.dp)) {
-                Text(OM_CARRY_TITLE, style = MuseType.cardTitle)
-                Text(OM_CARRY_DESC, style = MuseType.caption, color = Muse.textSecondary, modifier = Modifier.padding(top = 2.dp))
+                Text(tr(R.string.om_carry_title), style = MuseType.cardTitle)
+                Text(tr(R.string.om_carry_desc), style = MuseType.caption, color = Muse.textSecondary, modifier = Modifier.padding(top = 2.dp))
             }
-            FamiliarSwitch(auto, OM_CARRY_TITLE, !busy && !working) { v -> auto = v; HostHandoff.setAutoCarry(ctx, v) }
+            FamiliarSwitch(auto, tr(R.string.om_carry_title), !busy && !working) { v -> auto = v; HostHandoff.setAutoCarry(ctx, v) }
         }
         if (pending > 0) {
             HorizontalDivider(color = Muse.divider, thickness = 1.dp)
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(OM_CARRY_PENDING_FMT.format(fmtSize(pending)), style = MuseType.caption, color = Muse.textSecondary, modifier = Modifier.weight(1f))
+                Text(tr(R.string.om_carry_pending_fmt, fmtSize(pending)), style = MuseType.caption, color = Muse.textSecondary, modifier = Modifier.weight(1f))
                 Spacer(Modifier.size(8.dp))
                 TextButton(enabled = !working && !busy, onClick = {
                     working = true
@@ -546,9 +546,9 @@ private fun HandoffCard(busy: Boolean) {
                             .onFailure { AppLog.w("Handoff", "手动导入没成：${it.javaClass.simpleName} ${it.message}") }
                             .getOrDefault(false)
                         working = false
-                        snack.show(if (ok) OM_CARRY_DONE else OM_CARRY_FAILED)
+                        snack.show(if (ok) tr(R.string.om_carry_done) else tr(R.string.om_carry_failed))
                     }
-                }) { Text(if (working) OM_CARRY_IMPORTING else OM_CARRY_GO, color = if (working) Muse.textTertiary else Muse.accent) }
+                }) { Text(if (working) tr(R.string.om_carry_importing) else tr(R.string.om_carry_go), color = if (working) Muse.textTertiary else Muse.accent) }
             }
         }
     }
@@ -570,10 +570,10 @@ private fun PasteHostCard(onSwitched: () -> Unit) {
     val ok = link.isNotBlank() && !busy
     OmGroup {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
-            Text(OM_PASTE_TITLE, style = MuseType.cardTitle)
-            Text(OM_PASTE_DESC, style = MuseType.caption, color = Muse.textSecondary, modifier = Modifier.padding(top = 2.dp, bottom = 10.dp))
+            Text(tr(R.string.om_paste_title), style = MuseType.cardTitle)
+            Text(tr(R.string.om_paste_desc), style = MuseType.caption, color = Muse.textSecondary, modifier = Modifier.padding(top = 2.dp, bottom = 10.dp))
             OutlinedTextField(link, { link = it }, Modifier.fillMaxWidth(), singleLine = true, textStyle = MuseType.body,
-                enabled = !busy, placeholder = { Text(OM_PASTE_HINT, style = MuseType.body, color = Muse.textTertiary) })
+                enabled = !busy, placeholder = { Text(tr(R.string.om_paste_hint), style = MuseType.body, color = Muse.textTertiary) })
             Spacer(Modifier.size(10.dp))
             Button(enabled = ok, onClick = {
                 val target = link.trim()
@@ -585,48 +585,26 @@ private fun PasteHostCard(onSwitched: () -> Unit) {
                     val carry = HostHandoff.autoCarry(ctx)
                     val r = HostHandoff.switchTo(g, carry, target)
                     busy = false
-                    if (r == CarryResult.NotSwitched) { snack.show(OM_PASTE_BAD); return@launch }
+                    if (r == CarryResult.NotSwitched) { snack.show(tr(R.string.om_paste_bad)); return@launch }
                     // 切过去了（连上就不再是旧入口）：父页把「生成接入码」那套状态归零
                     link = ""
                     onSwitched()
                     when (r) {
-                        CarryResult.Moved -> snack.show(OM_CARRY_DONE)
+                        CarryResult.Moved -> snack.show(tr(R.string.om_carry_done))
                         // 没搬成 / 新主机不是空白库：备份留着，上面的卡片里有「在新主机上导入」
-                        is CarryResult.Kept -> snack.show(OM_CARRY_FAILED)
+                        is CarryResult.Kept -> snack.show(tr(R.string.om_carry_failed))
                         else -> Unit // Skip：没勾自动带走，只切主机
                     }
                 }
             }, modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.buttonColors(containerColor = Muse.accent, contentColor = Muse.surface)) {
-                Text(if (busy) OM_CARRY_IMPORTING else OM_PASTE_GO)
+                Text(if (busy) tr(R.string.om_carry_importing) else tr(R.string.om_paste_go))
             }
         }
     }
 }
 
 // ---- 换运行主机时自动带走当前记忆与聊天（D4 + D11）----
-
-// 新增文案（不进 strings.xml：五路并发禁改 res/values*，键与中英文交 WP-7 统一落盘）：
-// om_carry_title → 自动带走当前记忆与聊天 / Bring my memories and chats along；om_carry_desc → 换主机前先在现在这台静默导出，新主机还是空白时自动导进去 / …；
-// om_carry_pending_fmt → 上次导出的备份还在这台手机上（%1$s），新主机是空白库时会自动导入 / …；om_carry_importing → 正在把记忆与聊天搬到新主机… / …；
-// om_carry_done → 已经搬到新主机 / Moved to the new host；om_carry_go → 在新主机上导入 / Import on the new host；om_carry_failed → 没搬过去；备份还留着，新主机变成空白库后可以再来一次 / …；
-// om_paste_title → 已经装好了？粘贴加入链接 / Already installed? Paste the join link；om_paste_desc → 服务器终端里打印的 familiar://join#… 或电脑「添加设备」给的一次性链接，不走官方中继 / …；
-// om_paste_hint → familiar://join#… / Paste the join link；om_paste_go → 连上这台主机 / Connect to this host；om_paste_bad → 这不像是加入链接 / …；
-// om_advanced → 交给别的 AI，或自己在服务器上跑一行命令 / …；om_advanced_hide → 收起 / Hide。
-private const val OM_CARRY_TITLE = "自动带走当前记忆与聊天"
-private const val OM_CARRY_DESC = "换主机前先在现在这台静默导出，新主机还是空白时自动导进去"
-private const val OM_CARRY_PENDING_FMT = "上次导出的备份还在这台手机上（%1\$s），新主机是空白库时会自动导入"
-private const val OM_CARRY_GO = "在新主机上导入"
-private const val OM_CARRY_IMPORTING = "正在把记忆与聊天搬到新主机…"
-private const val OM_CARRY_DONE = "已经搬到新主机"
-private const val OM_CARRY_FAILED = "没搬过去；备份还留着，新主机变成空白库后可以再来一次"
-private const val OM_PASTE_TITLE = "已经装好了？粘贴加入链接"
-private const val OM_PASTE_DESC = "服务器终端里打印的 familiar://join#… 或电脑「添加设备」给的一次性链接，不走官方中继"
-private const val OM_PASTE_HINT = "familiar://join#…"
-private const val OM_PASTE_GO = "连上这台主机"
-private const val OM_PASTE_BAD = "这不像是加入链接（要 familiar://join#… 或带令牌的加入地址）"
-private const val OM_ADVANCED = "交给别的 AI，或自己在服务器上跑一行命令"
-private const val OM_ADVANCED_HIDE = "收起"
 
 // ---- 自动带走的阶段化执行器（P0：真机 2/2 崩在「自动带走」和「切主机要先断开旧 Core」撞在同一拍）----
 

@@ -13,7 +13,7 @@ enum BrowserSelfCheck {
 
     static func run(base: URL, accessToken: String, session: URLSession = .shared, timeout: TimeInterval = 10) async -> BrowserCheck {
         guard let url = url(base: base, tunnelHost: Tunnel.current?.host) else {
-            return BrowserCheck(status: .unverified, reason: "经 Familiar 通道时要先建好加密连接")
+            return BrowserCheck(status: .unverified, reason: L("经 Familiar 通道时要先建好加密连接"))
         }
         var req = URLRequest(url: url)
         req.httpMethod = "GET"
@@ -28,14 +28,14 @@ enum BrowserSelfCheck {
                     return parse(status: (resp as? HTTPURLResponse)?.statusCode ?? 0, body: data)
                 } catch {
                     if Task.isCancelled { return nil }
-                    return BrowserCheck(status: .unverified, reason: "请求失败：\(error.localizedDescription)")
+                    return BrowserCheck(status: .unverified, reason: L("请求失败：%@", error.localizedDescription))
                 }
             }
             g.addTask {
                 try? await Task.sleep(nanoseconds: UInt64(max(0, timeout) * 1_000_000_000))
-                return Task.isCancelled ? nil : BrowserCheck(status: .unverified, reason: "检查超时（\(Int(timeout.rounded())) 秒）")
+                return Task.isCancelled ? nil : BrowserCheck(status: .unverified, reason: L("检查超时（%d 秒）", Int(timeout.rounded())))
             }
-            var out = BrowserCheck(status: .unverified, reason: "检查超时（\(Int(timeout.rounded())) 秒）")
+            var out = BrowserCheck(status: .unverified, reason: L("检查超时（%d 秒）", Int(timeout.rounded())))
             for await r in g { if let r { out = r; break } }
             g.cancelAll()
             return out
@@ -58,14 +58,14 @@ enum BrowserSelfCheck {
     static func parse(status code: Int, body: Data) -> BrowserCheck {
         guard code == 200 else { return BrowserCheck(status: .unverified, reason: "HTTP \(code)") }
         guard let o = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any], let s = o["status"] as? String else {
-            return BrowserCheck(status: .unverified, reason: "返回内容无法解析")
+            return BrowserCheck(status: .unverified, reason: L("返回内容无法解析"))
         }
         let reason = (o["reason"] as? String) ?? ""
         switch BrowserStatus(rawValue: s) {
         case .ok?: return BrowserCheck(status: .ok, reason: reason)
-        case .failed?: return BrowserCheck(status: .failed, reason: reason.isEmpty ? "检查未通过" : reason)
-        case .unverified?: return BrowserCheck(status: .unverified, reason: reason.isEmpty ? "未给出原因" : reason)
-        case nil: return BrowserCheck(status: .unverified, reason: "未知状态 \(s)")
+        case .failed?: return BrowserCheck(status: .failed, reason: reason.isEmpty ? L("检查未通过") : reason)
+        case .unverified?: return BrowserCheck(status: .unverified, reason: reason.isEmpty ? L("未给出原因") : reason)
+        case nil: return BrowserCheck(status: .unverified, reason: L("未知状态 %@", s))
         }
     }
 }
@@ -86,15 +86,15 @@ enum ReadyLine: Equatable {
     /// 模型一行：nil = 正在读 models.list；false = 一个可用来源都没有
     static func model(_ ready: Bool?) -> ReadyLine {
         guard let ready else { return .checking }
-        return ready ? .ok : .failed("还没有")
+        return ready ? .ok : .failed(L("还没有"))
     }
 
     var text: String {
         switch self {
-        case .checking: return "正在检查…"
+        case .checking: return L("正在检查…")
         case .ok: return "✓"
-        case .failed(let r): return "✗ \(r)"
-        case .unverified(let r): return "未验证：\(r)"
+        case .failed(let r): return L("✗ %@", r)
+        case .unverified(let r): return L("未验证：%@", r)
         }
     }
 }
@@ -102,9 +102,9 @@ enum ReadyLine: Equatable {
 /// 就绪页「还没有可用的模型」的文案（同 web components/NoModelEntry.tsx）
 enum ReadyCopy {
     static func noModel(share: Bool) -> String {
-        share ? "还没有可用的模型。填一个模型来源的 API key，或者输入朋友分享的共享算力链接，就能开始。" : "还没有可用的模型。填一个模型来源的 API key 就能开始。"
+        share ? L("还没有可用的模型。填一个模型来源的 API key，或者输入朋友分享的共享算力链接，就能开始。") : L("还没有可用的模型。填一个模型来源的 API key 就能开始。")
     }
-    static func setupButton(share: Bool) -> String { share ? "填 API key 或输入共享算力链接" : "填 API key" }
+    static func setupButton(share: Bool) -> String { share ? L("填 API key 或输入共享算力链接") : L("填 API key") }
 
     /// 「让 Familiar 帮我配」进行中的一行：name 为空 = Core 还在找引擎；有名字 = 正在接上它
     static func linking(_ name: String) -> String {
@@ -121,16 +121,16 @@ struct ReadyView<M: OwnMachineModeling>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(verbatim: "已就绪").type(.pageTitle).foregroundStyle(StateColor.textPrimary)
+            Text(verbatim: L("已就绪")).type(.pageTitle).foregroundStyle(StateColor.textPrimary)
                 .accessibilityAddTraits(.isHeader)
             Text(verbatim: L("你服务器上的 Familiar 已经能用了")).type(.body).foregroundStyle(StateColor.textSecondary)
                 .padding(.top, 4)
             VStack(spacing: 0) {
-                row("模型", ReadyLine.model(model.modelReady))  // Core 接上模型后进来的是 ✓；引擎页「先跳过」进来的看 models.list.usable
-                row("对话", .ok)
-                row("云电脑", ReadyLine.browser(model.browser))
-                row("数据单独存放", .ok)  // install_core.sh 只用 ~/.pam-own，不碰那台机器上已有的 Core 数据
-                row("主动产出", .ok)  // 新装 Core 默认开（pam init），主动程度在 设置 › 主动 里调
+                row(L("模型"), ReadyLine.model(model.modelReady))  // Core 接上模型后进来的是 ✓；引擎页「先跳过」进来的看 models.list.usable
+                row(L("对话"), .ok)
+                row(L("云电脑"), ReadyLine.browser(model.browser))
+                row(L("数据单独存放"), .ok)  // install_core.sh 只用 ~/.pam-own，不碰那台机器上已有的 Core 数据
+                row(L("主动产出"), .ok)  // 新装 Core 默认开（pam init），主动程度在 设置 › 主动 里调
             }
             .background(StateColor.fillSecondary, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .padding(.top, 16)
@@ -150,7 +150,7 @@ struct ReadyView<M: OwnMachineModeling>: View {
             }
             HStack {
                 Spacer()
-                Button("开始使用") { model.finish() }.buttonStyle(StateButtonStyle())
+                Button(L("开始使用")) { model.finish() }.buttonStyle(StateButtonStyle())
             }
             .padding(.top, 16)
         }

@@ -136,7 +136,7 @@ export function OwnMachine() {
     // 导出 / 取包 / 切主机这三步失败：压根没换过去，旧主机和数据都还在（说清原因，别只留一句「失败」）
     if (r.k === 'failed' && (r.step === 'export' || r.step === 'download' || r.step === 'switch')) {
       const why = carryState().detail
-      setPhase({ k: 'error', msg: `${moveDoneText(r)}${why ? '（' + why + '）' : ''}` })
+      setPhase({ k: 'error', msg: `${moveDoneText(r)}${why ? t('（') + why + t('）') : ''}` })
       return false
     }
     return true

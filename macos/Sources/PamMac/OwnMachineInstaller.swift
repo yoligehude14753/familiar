@@ -91,14 +91,14 @@ struct HTTPOwnMachineRelay: OwnMachineRelay {
     }
 
     func join() async throws -> String {
-        guard let u = URL(string: baseURL + "/join") else { throw InstallFailure.relay("Familiar 通道的地址不对") }
+        guard let u = URL(string: baseURL + "/join") else { throw InstallFailure.relay(L("Familiar 通道的地址不对")) }
         var req = URLRequest(url: u, timeoutInterval: 15)
         req.httpMethod = "POST"
         req.setValue(Self.platformToken, forHTTPHeaderField: "X-Platform-Token")
         let (d, status) = try await http(req)
         guard status == 200, let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
               let code = o["code"] as? String, OwnMachineInstaller.validCode(code) else {
-            throw InstallFailure.relay(status == 429 ? "申请加入码太频繁，过一分钟再试" : "申请加入码失败（\(status)）")
+            throw InstallFailure.relay(status == 429 ? L("申请加入码太频繁，过一分钟再试") : L("申请加入码失败（%d）", status))
         }
         return code
     }
@@ -106,17 +106,17 @@ struct HTTPOwnMachineRelay: OwnMachineRelay {
     func wait(code: String) async throws -> RelayWait {
         var c = URLComponents(string: baseURL + "/wait")
         c?.queryItems = [URLQueryItem(name: "code", value: code)]
-        guard let u = c?.url else { throw InstallFailure.relay("Familiar 通道的地址不对") }
+        guard let u = c?.url else { throw InstallFailure.relay(L("Familiar 通道的地址不对")) }
         let (d, status) = try await http(URLRequest(url: u, timeoutInterval: 40))
         let o = (try? JSONSerialization.jsonObject(with: d) as? [String: Any]) ?? [:]
         switch o["status"] as? String {
         case "ready":
-            guard let h = o["host_id"] as? String, !h.isEmpty else { throw InstallFailure.relay("Familiar 通道没认出这台机器，重新开始安装") }
+            guard let h = o["host_id"] as? String, !h.isEmpty else { throw InstallFailure.relay(L("Familiar 通道没认出这台机器，重新开始安装")) }
             return .ready(hostId: h, corePub: o["core_pub"] as? String ?? "")
         case "expired": return .expired
         case "not_found": return .notFound
         case "pending": return .pending
-        default: throw InstallFailure.relay("等待机器上线失败（\(status)）")
+        default: throw InstallFailure.relay(L("等待机器上线失败（%d）", status))
         }
     }
 }
@@ -139,7 +139,7 @@ protocol OwnMachineHost: AnyObject, Sendable {
 actor OwnMachineInstaller {
     static let remotePath = "/tmp/pam_install.sh"
     /// 页面上固定的 6 步（web lib/ownMachine.ts INSTALL_STEPS），下标 0…5 = step
-    static let steps = ["连接服务器", "检查系统", "下载 Familiar", "安装并启动", "连上 Familiar 通道", "检测模型引擎"]
+    static let steps = [L("连接服务器"), L("检查系统"), L("下载 Familiar"), L("安装并启动"), L("连上 Familiar 通道"), L("检测模型引擎")]
     /// 装完 ssh 连接留多久（给「启动引擎」）
     static let keepConnNs: UInt64 = 30 * 60 * 1_000_000_000
 
@@ -248,19 +248,19 @@ actor OwnMachineInstaller {
     /// `install_engine.sh --plan`：能不能装、装哪个模型、预计下载量和时间；不改那台机器
     func enginePlan() async throws -> EnginePlan {
         guard !running else { throw InstallFailure.busy }
-        guard let c = conn else { throw InstallFailure.engine("和服务器的连接已经断开，重新添加这台服务器再试") }
+        guard let c = conn else { throw InstallFailure.engine(L("和服务器的连接已经断开，重新添加这台服务器再试")) }
         try await remote.upload(c, data: try await engineScript(), remotePath: Self.engineRemotePath)
         let out = Locked2<[String]>([])
         _ = try await remote.exec(c, command: "bash \(Self.engineRemotePath) --plan", stdinLines: [],
                                   onOutput: { s in out.mutate { $0.append(s) } }, onError: { _ in })
-        guard let p = EnginePlan.parse(out.value) else { throw InstallFailure.engine("装引擎脚本没给出计划（输出看不懂）") }
+        guard let p = EnginePlan.parse(out.value) else { throw InstallFailure.engine(L("装引擎脚本没给出计划（输出看不懂）")) }
         return p
     }
 
     /// `install_engine.sh --yes`：真装（用户点了按钮才调）。输出逐行交给 onLine；成功后探 /v1/models 返回模型 id
     func installEngine(onLine: @escaping @Sendable (String) -> Void) async throws -> [String] {
         guard !running else { throw InstallFailure.busy }
-        guard let c = conn else { throw InstallFailure.engine("和服务器的连接已经断开，重新添加这台服务器再试") }
+        guard let c = conn else { throw InstallFailure.engine(L("和服务器的连接已经断开，重新添加这台服务器再试")) }
         scheduleRelease()  // 下载要十几分钟，连接从现在起再留一轮
         try await remote.upload(c, data: try await engineScript(), remotePath: Self.engineRemotePath)
         let failMsg = Locked2<String?>(nil)
@@ -279,14 +279,14 @@ actor OwnMachineInstaller {
         do { _ = try await t.value }
         catch {
             if engineCancelled { throw InstallFailure.engine(Self.engineCancelledText) }
-            if case SSHError.commandFailed(let n) = error { throw InstallFailure.engine(failMsg.value ?? tail.last ?? "装引擎脚本失败（退出码 \(n)）") }
+            if case SSHError.commandFailed(let n) = error { throw InstallFailure.engine(failMsg.value ?? tail.last ?? L("装引擎脚本失败（退出码 %d）", n)) }
             throw error
         }
         if engineCancelled { throw InstallFailure.engine(Self.engineCancelledText) }
         let out = Locked2<[String]>([])
         _ = try? await remote.exec(c, command: Self.modelsProbeCommand(Self.engineBaseURL), stdinLines: [],
                                    onOutput: { s in out.mutate { $0.append(s) } }, onError: { _ in })
-        guard let models = Self.parseProbe(out.value) else { throw InstallFailure.engine("脚本说装好了，但 \(Self.engineBaseURL)/models 还没响应，稍等再重新检测") }
+        guard let models = Self.parseProbe(out.value) else { throw InstallFailure.engine(L("脚本说装好了，但 %@/models 还没响应，稍等再重新检测", Self.engineBaseURL)) }
         return models
     }
 
@@ -319,7 +319,7 @@ actor OwnMachineInstaller {
     @Sendable static func bundledEngineScript() async throws -> Data {
         if let u = Bundle.main.url(forResource: "install_engine", withExtension: "sh"), let d = try? Data(contentsOf: u) { return d }
         if let p = ProcessInfo.processInfo.environment["PAM_INSTALL_ENGINE_SCRIPT"], let d = FileManager.default.contents(atPath: p) { return d }
-        throw InstallFailure.engine("找不到装引擎脚本（install_engine.sh 没打进 App）")
+        throw InstallFailure.engine(L("找不到装引擎脚本（install_engine.sh 没打进 App）"))
     }
 
     /// 用户走完流程：ssh 连接不再要了，留着的 claim 也清掉
@@ -333,9 +333,9 @@ actor OwnMachineInstaller {
 
     private func run(_ h: String, _ port: Int?, _ user: String?, _ password: String) async throws -> OwnMachinePairing {
         let hostName = h.trimmingCharacters(in: .whitespaces), userName = user?.trimmingCharacters(in: .whitespaces)
-        guard !hostName.isEmpty, !hostName.hasPrefix("-"), port.map({ (1...65535).contains($0) }) ?? true else { throw InstallFailure.badInput("服务器地址或端口不对") }
-        if let u = userName { guard !u.isEmpty, !u.hasPrefix("-") else { throw InstallFailure.badInput("用户名不对") } }
-        guard !password.contains("\n") else { throw InstallFailure.badInput("密码里不能有换行") }
+        guard !hostName.isEmpty, !hostName.hasPrefix("-"), port.map({ (1...65535).contains($0) }) ?? true else { throw InstallFailure.badInput(L("服务器地址或端口不对")) }
+        if let u = userName { guard !u.isEmpty, !u.hasPrefix("-") else { throw InstallFailure.badInput(L("用户名不对")) } }
+        guard !password.contains("\n") else { throw InstallFailure.badInput(L("密码里不能有换行")) }
         let c = SSHConnection(host: hostName, port: port, user: userName, password: password)
 
         // 0. 连接服务器：试连（密钥不通又没填密码 / 密码错 / 不通 / 指纹变了在这里就报）、claim、接入码、上传脚本，都好了推 done
@@ -345,7 +345,7 @@ actor OwnMachineInstaller {
         let reuse = inFlight.flatMap { $0.target == target && Date().timeIntervalSince($0.at) < Self.inFlightTTL ? $0 : nil }
         let claim: String, code: String
         if let r = reuse { claim = r.claim; code = r.code } else { claim = try claimGen(); code = try await relay.join() }
-        guard Self.validCode(code) else { throw InstallFailure.relay("加入码格式不对") }
+        guard Self.validCode(code) else { throw InstallFailure.relay(L("加入码格式不对")) }
         try await remote.upload(c, data: try await script(), remotePath: Self.remotePath)
         inFlight = InFlight(target: target, code: code, claim: claim, at: reuse?.at ?? Date())
         await push(0, state: "done")
@@ -407,7 +407,7 @@ actor OwnMachineInstaller {
         paired = pairing
 
         // 5. 检测模型引擎：health 和 DETECT_RESULT 都到了才算完成，带 detectResult 和 online 推 done
-        guard let d = detectResult else { throw InstallFailure.script("安装脚本没给出模型引擎检测结果") }
+        guard let d = detectResult else { throw InstallFailure.script(L("安装脚本没给出模型引擎检测结果")) }
         inFlight = nil
         conn = c
         scheduleRelease()
@@ -474,8 +474,8 @@ actor OwnMachineInstaller {
             switch r {
             case .ready(let h, let p): return (h, p)
             case .pending: continue
-            case .expired: throw InstallFailure.relay("加入码过期了，重新开始安装")
-            case .notFound: throw InstallFailure.relay("这个加入码查不到了，重新开始安装")
+            case .expired: throw InstallFailure.relay(L("加入码过期了，重新开始安装"))
+            case .notFound: throw InstallFailure.relay(L("这个加入码查不到了，重新开始安装"))
             }
         }
         throw InstallFailure.timeout
@@ -492,24 +492,24 @@ actor OwnMachineInstaller {
             port = Self.probedPort(err.value) ?? port
             if i < Self.healthTries - 1 { try await Task.sleep(nanoseconds: enginePollNs) }
         }
-        throw InstallFailure.script("装完了，但服务器上的 Familiar 没起来（127.0.0.1:\(port) 不通）：到服务器上看 ~/.pam-own 里的日志")
+        throw InstallFailure.script(L("装完了，但服务器上的 Familiar 没起来（127.0.0.1:%d 不通）：到服务器上看 ~/.pam-own 里的日志", port))
     }
 
     // MARK: 启动引擎
 
     private func bootEngine(_ key: String) async throws -> [String] {
-        guard let c = conn else { throw InstallFailure.engine("和服务器的连接已经断开，重新添加这台服务器再启动") }
+        guard let c = conn else { throw InstallFailure.engine(L("和服务器的连接已经断开，重新添加这台服务器再启动")) }
         guard let d = detectResult, let obj = try? JSONSerialization.jsonObject(with: Data(d.utf8)) as? [String: Any],
               let engines = obj["engines"] as? [[String: Any]],
               let e = engines.first(where: { Self.engineKey($0) == key }) else {
-            throw InstallFailure.engine("检测结果里没有这个引擎")
+            throw InstallFailure.engine(L("检测结果里没有这个引擎"))
         }
         guard let cmd = e["start_cmd"] as? String, !cmd.trimmingCharacters(in: .whitespaces).isEmpty else {
-            throw InstallFailure.engine("这个引擎没有启动命令，请到服务器上手动启动")
+            throw InstallFailure.engine(L("这个引擎没有启动命令，请到服务器上手动启动"))
         }
         let baseURL = e["base_url"] as? String ?? ""
         guard let url = URL(string: baseURL), ["http", "https"].contains(url.scheme ?? ""), url.host != nil else {
-            throw InstallFailure.engine("这个引擎没有可检查的地址，启动后没法确认它起来了")
+            throw InstallFailure.engine(L("这个引擎没有可检查的地址，启动后没法确认它起来了"))
         }
 
         _ = try await remote.exec(c, command: Self.engineStartCommand(cmd), stdinLines: [], onOutput: { _ in }, onError: { _ in })
@@ -523,7 +523,7 @@ actor OwnMachineInstaller {
             if let models = Self.parseProbe(out.value) { return models }
             try await Task.sleep(nanoseconds: enginePollNs)
         }
-        throw InstallFailure.engine("引擎启动后一直没响应，到服务器上看看它的日志")
+        throw InstallFailure.engine(L("引擎启动后一直没响应，到服务器上看看它的日志"))
     }
 
     /// 同 DetectEngine.key：有地址用地址，没有用启动命令，再没有用 kind
@@ -647,7 +647,7 @@ actor OwnMachineInstaller {
     /// 32 字节随机数，base64url 无填充（43 字符）
     @Sendable static func makeClaim() throws -> String {
         var b = [UInt8](repeating: 0, count: 32)
-        guard SecRandomCopyBytes(kSecRandomDefault, b.count, &b) == errSecSuccess else { throw InstallFailure.badInput("生成随机数失败") }
+        guard SecRandomCopyBytes(kSecRandomDefault, b.count, &b) == errSecSuccess else { throw InstallFailure.badInput(L("生成随机数失败")) }
         return Data(b).base64EncodedString()
             .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
     }
@@ -656,9 +656,9 @@ actor OwnMachineInstaller {
     @Sendable static func bundledScript() async throws -> Data {
         if let u = Bundle.main.url(forResource: "install_core", withExtension: "sh"), let d = try? Data(contentsOf: u) { return d }
         let s = Endpoints.siteURL("/install")
-        guard let u = URL(string: s), u.scheme == "https" else { throw InstallFailure.script("找不到安装脚本") }
+        guard let u = URL(string: s), u.scheme == "https" else { throw InstallFailure.script(L("找不到安装脚本")) }
         let (d, r) = try await URLSession.shared.data(from: u)
-        guard (r as? HTTPURLResponse)?.statusCode == 200, d.starts(with: Data("#!".utf8)) else { throw InstallFailure.script("下载安装脚本失败") }
+        guard (r as? HTTPURLResponse)?.statusCode == 200, d.starts(with: Data("#!".utf8)) else { throw InstallFailure.script(L("下载安装脚本失败")) }
         return d
     }
 
@@ -684,19 +684,20 @@ actor OwnMachineInstaller {
     /// 错误翻成给用户看的中文
     static func message(_ e: Error) -> String {
         switch e {
-        case SSHError.hostUnreachable: return "连不上服务器：检查地址、端口，以及这台 Mac 能不能访问它"
-        case SSHError.authFailed: return "用户名或密码不对"
+        case SSHError.hostUnreachable: return L("连不上服务器：检查地址、端口，以及这台 Mac 能不能访问它")
+        case SSHError.authFailed: return L("用户名或密码不对")
         case SSHError.needPassword: return L("这台 Mac 没有能登录它的密钥，请填密码")
-        case SSHError.hostFingerprintMismatch: return "服务器的身份指纹和上次不一样：可能重装过系统，也可能有人在中间冒充。确认是你自己的机器再继续"
-        case SSHError.permissionDenied: return "sudo 没通过：密码不对，或这个用户没有 sudo 权限"
-        case SSHError.commandFailed(let c): return "服务器上的命令失败了（退出码 \(c)）"
-        case let f as ScriptFailed: return "安装脚本失败（退出码 \(f.exit)）" + (f.detail.map { "：\($0)" } ?? "")
-        case is HostIdMismatch: return "连上来的机器和刚装的那台对不上，可能不是你的机器。重新开始安装"
-        case InstallFailure.busy: return "已经在进行了，等这次完成再试"
+        case SSHError.hostFingerprintMismatch: return L("服务器的身份指纹和上次不一样：可能重装过系统，也可能有人在中间冒充。确认是你自己的机器再继续")
+        case SSHError.permissionDenied: return L("sudo 没通过：密码不对，或这个用户没有 sudo 权限")
+        case SSHError.commandFailed(let c): return L("服务器上的命令失败了（退出码 %d）", c)
+        case let f as ScriptFailed:
+            return f.detail.map { L("安装脚本失败（退出码 %d）：%@", f.exit, $0) } ?? L("安装脚本失败（退出码 %d）", f.exit)
+        case is HostIdMismatch: return L("连上来的机器和刚装的那台对不上，可能不是你的机器。重新开始安装")
+        case InstallFailure.busy: return L("已经在进行了，等这次完成再试")
         case InstallFailure.badInput(let m), InstallFailure.relay(let m), InstallFailure.script(let m), InstallFailure.engine(let m): return m
-        case InstallFailure.timeout: return "机器装好了，但一直没连上 Familiar 通道：看看服务器能不能访问外网"
-        case is CancellationError: return "已取消"
-        default: return "安装失败：\(e.localizedDescription)"
+        case InstallFailure.timeout: return L("机器装好了，但一直没连上 Familiar 通道：看看服务器能不能访问外网")
+        case is CancellationError: return L("已取消")
+        default: return L("安装失败：%@", e.localizedDescription)
         }
     }
 }

@@ -316,7 +316,11 @@ private fun StateBlock(c: PhoneCardInfo, vm: ChatViewModel) {
         }
         "queued" -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(aheadLine(c), style = MuseType.body.copy(fontWeight = FontWeight.Medium))
-            Choices(c.optionCard, c.cardOptions, st.messages, vm, primary = PhoneCards.QUEUE_WAIT)
+            // Core phone_use 的队列选项是 [jump?, wait, drop]。仅翻译按钮，选择和回传仍用原值。
+            val options = c.cardOptions
+            val labels = listOf(R.string.phc_queue_jump, R.string.phc_queue_wait, R.string.phc_queue_drop)
+                .takeLast(options.size).takeIf { options.size in 2..3 }.orEmpty()
+            Choices(c.optionCard, options, st.messages, vm, primary = options.getOrNull(options.size - 2), labels = labels)
         }
         else -> {}
     }
@@ -330,16 +334,16 @@ private fun PcDivider() = Box(Modifier.fillMaxWidth().height(1.dp).background(Mu
  *  忙时这一下由 Core 定去向（并进当前这一轮 / 排队），送出去之前按钮上转圈、别让人点两下。 */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Choices(pid: String?, options: List<String>, msgs: List<ChatMsg>, vm: ChatViewModel, primary: String?, lead: (@Composable () -> Unit)? = null) {
+private fun Choices(pid: String?, options: List<String>, msgs: List<ChatMsg>, vm: ChatViewModel, primary: String?, labels: List<Int> = emptyList(), lead: (@Composable () -> Unit)? = null) {
     val p = pid?.let { id -> msgs.firstNotNullOfOrNull { m -> m.presentations.firstOrNull { it.id == id } } }
     if ((p == null || options.isEmpty()) && lead == null) return
     val picked = p?.selectedText
     var sending by remember(p?.id) { mutableStateOf<String?>(null) } // 这一下还在路上（要等主模型把动作送进任务）
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         lead?.invoke()
-        if (p != null) options.forEach { o ->
+        if (p != null) options.forEachIndexed { index, o ->
             val i = p.options.indexOf(o).takeIf { it >= 0 } ?: options.indexOf(o)
-            PillButton(o, primary = o == primary && lead == null, selected = picked == o, busy = sending == o,
+            PillButton(labels.getOrNull(index)?.let { tr(it) } ?: o, primary = o == primary && lead == null, selected = picked == o, busy = sending == o,
                 enabled = picked == null && sending == null) { sending = o; vm.selectOption(p, i) { sending = null } }
         }
     }

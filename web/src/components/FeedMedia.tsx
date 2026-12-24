@@ -107,7 +107,7 @@ function Chart({ a, title }: { a: FeedAttachment; title: string }) {
   const step = (W - L - R) / pts.length
   const cx = (i: number) => L + step * (i + 0.5)
   const fmt = (v: number) => (Math.abs(v) >= 1e4 ? v.toLocaleString(locale) : String(v))
-  const label = `${title}：` + pts.map((p) => `${p.x} ${fmt(p.y)}${a.unit ?? ''}`).join('，')
+  const label = `${title}${t('：')}` + pts.map((p) => `${p.x} ${fmt(p.y)}${a.unit ?? ''}`).join(t('，'))
   return (
     <figure className="fm-chart" aria-label={label}>
       <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-hidden="true">
@@ -121,7 +121,7 @@ function Chart({ a, title }: { a: FeedAttachment; title: string }) {
           <text className="x" x={cx(i)} y={H - 8} textAnchor="middle">{p.x.length > 6 ? p.x.slice(0, 6) + '…' : p.x}</text>
         </g>)}
       </svg>
-      {(a.y_label || a.unit) && <figcaption className="t-caption">{[a.y_label, a.unit && `（${a.unit}）`].filter(Boolean).join('')}</figcaption>}
+      {(a.y_label || a.unit) && <figcaption className="t-caption">{[a.y_label, a.unit && `${t('（')}${a.unit}${t('）')}`].filter(Boolean).join('')}</figcaption>}
     </figure>
   )
 }

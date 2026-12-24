@@ -32,11 +32,36 @@ enum FirstRun {
         hasSavedToken(bundleID: _testBundleID ?? Bundle.main.bundleIdentifier ?? "")
     }
 
+    /// 启动判定要看的「真实凭据状态」：refresh_token 或 device_secret 任一存在都算可恢复凭据。
+    struct CredentialState: Equatable {
+        var hasRefreshToken: Bool
+        var hasDeviceSecret: Bool
+        var hasAny: Bool { hasRefreshToken || hasDeviceSecret }
+    }
+
+    nonisolated static func credentialState(bundleID: String) -> CredentialState {
+        let s = SecretSession.load(bundleID: bundleID)
+        return CredentialState(hasRefreshToken: s.refresh != nil, hasDeviceSecret: s.secret != nil)
+    }
+
+    nonisolated static func credentialState() -> CredentialState {
+        credentialState(bundleID: _testBundleID ?? Bundle.main.bundleIdentifier ?? "")
+    }
+
+    /// 有 refresh_token 或 device_secret 任一 = 有可恢复凭据（零 SecItem 走凭据文件）。
+    nonisolated static func hasSavedCredential(bundleID: String) -> Bool {
+        SecretSession.hasCredential(bundleID: bundleID)
+    }
+
+    nonisolated static func hasSavedCredential() -> Bool {
+        hasSavedCredential(bundleID: _testBundleID ?? Bundle.main.bundleIdentifier ?? "")
+    }
+
     // MARK: 组合检查（roster + 凭据文件）
 
-    /// 名册和存下的令牌都没有 → true（首次）；有任一 → false
+    /// 名册和可恢复凭据（刷新令牌或设备凭据）都没有 → true（首次）；有任一 → false
     nonisolated static func detect(defaults: UserDefaults, bundleID: String) -> Bool {
         if defaults.data(forKey: "roster") != nil { return false }
-        return !hasSavedToken(bundleID: bundleID)
+        return !credentialState(bundleID: bundleID).hasAny
     }
 }

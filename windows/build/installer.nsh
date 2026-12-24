@@ -11,6 +11,18 @@
 !define /ifndef FAMILIAR_PROTOCOL "familiar"
 !define /ifndef FAMILIAR_UPDATER_DIR "familiar-windows-updater"
 
+; electron-builder 在 addLangs 后调用这个钩子，只登记当前安装包启用的语言。
+!macro customHeader
+  !ifdef LANG_ENGLISH
+    LangString familiarInstallerBusy ${LANG_ENGLISH} "Another Familiar installer is still running (an automatic update may be stuck), so this one cannot continue. Open it again in a minute or two; if it keeps happening, restart the computer and install again."
+    LangString familiarCannotClose ${LANG_ENGLISH} "Familiar is running and cannot be closed, so this install cannot continue. End Familiar.exe in Task Manager (or restart the computer) and run the installer again."
+  !endif
+  !ifdef LANG_SIMPCHINESE
+    LangString familiarInstallerBusy ${LANG_SIMPCHINESE} "上一个 Familiar 安装程序还没有退出（可能是自动更新卡住了），这次装不了。$\r$\n$\r$\n请过一两分钟再打开这个安装包；一直这样的话，重启电脑后再装。"
+    LangString familiarCannotClose ${LANG_SIMPCHINESE} "Familiar 正在运行，而且关不掉，这次装不了。$\r$\n$\r$\n请在任务管理器里结束 Familiar.exe（或者重启电脑）再装一次。"
+  !endif
+!macroend
+
 ; 现场取证：安装器自己这一趟干了什么写到 $TEMP\familiar-setup.log（模板里的 ${LogSet} 要 makensis 开了 NSIS_CONFIG_LOG 才有内容，
 ; electron-builder 那份没有开，所以壳的这次安装事后没有可看的痕迹）。追加写、失败就跳过，绝不影响安装本身。
 !macro familiar_log text
@@ -60,7 +72,7 @@
       Goto familiar_wait_installer
     familiar_installer_busy:
       !insertmacro familiar_log "busy: 等了 10 秒互斥量还在，提示后退出"
-      MessageBox MB_OK|MB_ICONEXCLAMATION "上一个 Familiar 安装程序还没有退出（可能是自动更新卡住了），这次装不了。$\r$\n$\r$\n请过一两分钟再打开这个安装包；一直这样的话，重启电脑后再装。$\r$\n$\r$\nAnother Familiar installer is still running (an automatic update may be stuck), so this one cannot continue. Open it again in a minute or two; if it keeps happening, restart the computer and install again." /SD IDOK
+      MessageBox MB_OK|MB_ICONEXCLAMATION "$(familiarInstallerBusy)" /SD IDOK
       SetErrorLevel 3
       Quit
     familiar_installer_free:
@@ -120,14 +132,22 @@
 !ifndef BUILD_UNINSTALLER
   !macro customUnInstallCheck
     ${if} $R0 != 0
-      DetailPrint `旧版卸载程序返回 $R0，跳过清理继续覆盖安装`
+      ${If} $LANGUAGE == 2052
+        DetailPrint "旧版卸载程序返回 $R0，跳过清理继续覆盖安装"
+      ${Else}
+        DetailPrint "The previous uninstaller returned $R0. Skipping cleanup and continuing the upgrade."
+      ${EndIf}
       StrCpy $R0 0
     ${endif}
     SetErrorLevel 0
   !macroend
   !macro customUnInstallCheckCurrentUser
     ${if} $R0 != 0
-      DetailPrint `旧版卸载程序返回 $R0，跳过清理继续覆盖安装`
+      ${If} $LANGUAGE == 2052
+        DetailPrint "旧版卸载程序返回 $R0，跳过清理继续覆盖安装"
+      ${Else}
+        DetailPrint "The previous uninstaller returned $R0. Skipping cleanup and continuing the upgrade."
+      ${EndIf}
       StrCpy $R0 0
     ${endif}
     SetErrorLevel 0
@@ -176,11 +196,15 @@ Var pid
     Pop $0
     StrCmp $0 "1" 0 familiar_app_closed
     !insertmacro familiar_log "app: 第 $R8 轮还有带线程的 Familiar 进程没关掉"
-    DetailPrint `还有 Familiar 进程没关掉（第 $R8 轮）`
+    ${If} $LANGUAGE == 2052
+      DetailPrint "还有 Familiar 进程没关掉（第 $R8 轮）"
+    ${Else}
+      DetailPrint "Familiar processes are still running (attempt $R8)."
+    ${EndIf}
     IntCmp $R8 3 familiar_close_app familiar_app_blocked familiar_app_blocked
   familiar_app_blocked:
     !insertmacro familiar_log "app: 三轮都关不掉，提示后退出（rc=4）"
-    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Familiar 正在运行，而且关不掉，这次装不了。$\r$\n$\r$\n请在任务管理器里结束 Familiar.exe（或者重启电脑）再装一次。$\r$\n$\r$\nFamiliar is running and cannot be closed, so this install cannot continue. End Familiar.exe in Task Manager (or restart the computer) and run the installer again." /SD IDCANCEL IDRETRY familiar_close_app
+    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(familiarCannotClose)" /SD IDCANCEL IDRETRY familiar_close_app
     SetErrorLevel 4
     Quit
   familiar_app_closed:

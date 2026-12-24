@@ -67,9 +67,9 @@ function HandoffSection({ h, onDrop }: { h: Handoff; onDrop: (id: string) => voi
     {h.projects.length > 0 && <button className="btn sm" aria-expanded={open === 'proj'} onClick={() => setOpen(open === 'proj' ? null : 'proj')}>{open === 'proj' ? tr('收起') : tr('各项目现在的情况（{0} 个）', h.projects.length)}</button>}
     {open === 'proj' && <ul className="goals-rows">
       {h.projects.map((p, n) => <li key={n} className="bg-row">
-        <span className="t-body grow">{p.name}<span className="t-caption muted"> · {p.tools.join('、')}{p.last_at ? ` · ${when(p.last_at)}` : ''}</span>
-          {handoffProjectRows(p, label).map(([k, v]) => <span key={k} className="t-caption muted" style={{ display: 'block' }}>{k}：{v}</span>)}
-          {p.open.length > 0 && <span className="t-caption muted" style={{ display: 'block' }}>{tr('还没做完')}：{p.open.join('；')}</span>}
+        <span className="t-body grow">{p.name}<span className="t-caption muted"> · {p.tools.join(tr('、'))}{p.last_at ? ` · ${when(p.last_at)}` : ''}</span>
+          {handoffProjectRows(p, label).map(([k, v]) => <span key={k} className="t-caption muted" style={{ display: 'block' }}>{k}{tr('：')}{v}</span>)}
+          {p.open.length > 0 && <span className="t-caption muted" style={{ display: 'block' }}>{tr('还没做完')}{tr('：')}{p.open.join(tr('；'))}</span>}
         </span>
       </li>)}
     </ul>}

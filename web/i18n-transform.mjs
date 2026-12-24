@@ -38,7 +38,40 @@ function firstArg(code, start) {
   return null
 }
 
-/** 把注释换成等长空白（位置不变），免得「不经 t()」这类注释被当成调用；字符串里的 // 不算注释 */
+const REGEX_PREV = new Set('(,=:[!&|?{};+-*%~^<>')
+const REGEX_KEYWORDS = new Set(['return', 'typeof', 'case', 'in', 'of', 'new', 'delete', 'void', 'instanceof', 'yield', 'await'])
+
+/** i 指着 '/'：靠前一个非空白 token 猜它是不是正则字面量的开头（而不是除号），口径同 scripts/check_i18n.py */
+function regexAllowed(code, i) {
+  let j = i - 1
+  while (j >= 0 && /\s/.test(code[j])) j--
+  if (j < 0) return true
+  if (REGEX_PREV.has(code[j])) return true
+  let k = j
+  while (k >= 0 && /[\w$]/.test(code[k])) k--
+  return REGEX_KEYWORDS.has(code.slice(k + 1, j + 1))
+}
+
+/** i 指着正则开头的 '/'，返回收尾 '/'（含 flags）之后的位置；读不完（跨行）返回 -1 */
+function readRegex(code, i) {
+  let j = i + 1
+  let inClass = false
+  for (; j < code.length; j++) {
+    const c = code[j]
+    if (c === '\\') { j++; continue }
+    if (c === '\n') return -1
+    if (c === '[') { inClass = true; continue }
+    if (c === ']') { inClass = false; continue }
+    if (c === '/' && !inClass) {
+      j++
+      while (j < code.length && /[a-z]/i.test(code[j])) j++
+      return j
+    }
+  }
+  return -1
+}
+
+/** 把注释和正则字面量换成等长空白（位置不变），免得「不经 t()」这类注释或正则里的 // 被当成调用/注释；字符串里的 // 不算注释 */
 export function maskComments(code) {
   let out = ''
   for (let i = 0; i < code.length; i++) {
@@ -53,6 +86,15 @@ export function maskComments(code) {
     if (c === '/' && n === '*') {
       let j = code.indexOf('*/', i + 2); j = j < 0 ? code.length : j + 2
       out += code.slice(i, j).replace(/[^\n]/g, ' '); i = j - 1; continue
+    }
+    if (c === '/') {
+      let j = i - 1
+      while (j >= 0 && /\s/.test(code[j])) j--
+      const jsxEdge = n === '>' || (j >= 0 && code[j] === '<' && (n === '>' || /[a-z]/i.test(n ?? '')))
+      if (!jsxEdge && regexAllowed(code, i)) {
+        const e = readRegex(code, i)
+        if (e > 0) { out += code.slice(i, e).replace(/[^\n]/g, ' '); i = e - 1; continue }
+      }
     }
     out += c
   }

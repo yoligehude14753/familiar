@@ -78,7 +78,7 @@ export const stopSharing = (c: Rpc, id: string) => c.request('artifacts.unshare'
 export function forwardNote(r: ForwardResult): { text: string; tone: 'ok' | 'bad' } | null {
   return r === 'copied' ? { text: t('已复制只读链接，拿到的人不用登录就能看'), tone: 'ok' }
     : r === 'gone' ? { text: t('这个产物已删除'), tone: 'bad' }
-    : r === 'stale' ? { text: '这份年报已经更新，请刷新或打开最新报告后再分享', tone: 'bad' }
+    : r === 'stale' ? { text: t('这份年报已经更新，请刷新或打开最新报告后再分享'), tone: 'bad' }
     : r === 'failed' ? { text: t('没能生成链接，稍后再试'), tone: 'bad' }
     : null
 }

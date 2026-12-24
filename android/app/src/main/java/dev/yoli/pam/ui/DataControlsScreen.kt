@@ -369,19 +369,6 @@ private fun ResetDialog(onDismiss: () -> Unit) {
     )
 }
 
-/** D8 新增文案（strings.xml 的键与英文由 WP-7 统一落盘，见交接清单） */
-private object ReportText {
-    const val UPLOAD_SWITCH = "同步上传脱敏日志给 Familiar 团队排查（不含聊天内容与密钥）"
-    const val UPLOAD_DESC = "上传的是已脱敏的日志和应用版本、机型、系统信息；不含聊天内容与密钥，任何密码和令牌都已抹掉。"
-    const val PRIVACY_UPLOAD = "报告含应用版本、机型和系统信息。勾了上面那项才会把脱敏日志同步给 Familiar 团队排查。"
-    const val LOCAL_ONLY = "已脱敏保存到本机；这台 Familiar 没配置上传地址，不会外发。"
-    const val UPLOADED = "脱敏日志已上传给 Familiar 团队。"
-    const val UPLOAD_FAILED = "脱敏日志上传失败，报告已在本机留档。"
-    const val NOT_UPLOADED = "这次没有上传脱敏日志，报告只存在本机。"
-    const val RETRY_UPLOAD = "重试上传"
-    const val RETRYING = "正在上传…"
-}
-
 /** 一次提交的结果（D8）：报告号 + 这台 Familiar 能不能上传 + 上传态（skipped / uploaded / failed） */
 data class ReportResult(val id: String, val uploadConfigured: Boolean, val uploadStatus: String = "", val error: String? = null) {
     val uploadFailed get() = uploadConfigured && uploadStatus == "failed"
@@ -389,10 +376,10 @@ data class ReportResult(val id: String, val uploadConfigured: Boolean, val uploa
 
 /** 上传结果那句话：没配上传地址就老实说在本机，配了就按 Core 回的上传态说 */
 private fun uploadLine(r: ReportResult): String = when {
-    !r.uploadConfigured -> ReportText.LOCAL_ONLY
-    r.uploadStatus == "uploaded" -> ReportText.UPLOADED
-    r.uploadFailed -> ReportText.UPLOAD_FAILED
-    else -> ReportText.NOT_UPLOADED
+    !r.uploadConfigured -> tr(R.string.ri_local_only)
+    r.uploadStatus == "uploaded" -> tr(R.string.ri_uploaded)
+    r.uploadFailed -> tr(R.string.ri_upload_failed)
+    else -> tr(R.string.ri_not_uploaded)
 }
 
 @Composable
@@ -427,7 +414,7 @@ fun ReportIssuePage() {
         scope.launch {
             runCatching { g.client.request("reports.upload", jsonOf("report_id" to res.id), timeoutMs = 60_000) }
                 .onSuccess { r -> result = res.copy(uploadStatus = r.str("upload_status") ?: "uploaded", error = r.str("error")) }
-                .onFailure { snack.show(ReportText.UPLOAD_FAILED) }
+                .onFailure { snack.show(tr(R.string.ri_upload_failed)) }
             retrying = false
         }
     }
@@ -442,7 +429,7 @@ fun ReportIssuePage() {
                     val copied = runCatching { copyText(g.app, res.id) }.isSuccess
                     snack.show(tr(if (copied) R.string.copied_short else R.string.copy_failed))
                 }, compact = true)
-                if (res.uploadFailed) Pill(if (retrying) ReportText.RETRYING else ReportText.RETRY_UPLOAD, { retry(res) }, compact = true, enabled = !retrying)
+                if (res.uploadFailed) Pill(if (retrying) tr(R.string.ri_retrying) else tr(R.string.ri_retry_upload), { retry(res) }, compact = true, enabled = !retrying)
                 Pill(tr(R.string.ri_again), { result = null }, kind = PillKind.Ghost, compact = true)
             }
         }
@@ -490,15 +477,15 @@ fun ReportIssuePage() {
         MuseCard(padding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 14.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(ReportText.UPLOAD_SWITCH, style = MuseType.body, modifier = Modifier.weight(1f))
-                Switch(upload, { upload = it }, enabled = !busy, modifier = Modifier.semantics { contentDescription = ReportText.UPLOAD_SWITCH },
+                Text(tr(R.string.ri_upload_switch), style = MuseType.body, modifier = Modifier.weight(1f))
+                Switch(upload, { upload = it }, enabled = !busy, modifier = Modifier.semantics { contentDescription = tr(R.string.ri_upload_switch) },
                     colors = SwitchDefaults.colors(checkedTrackColor = Muse.accent, checkedThumbColor = Muse.surface, uncheckedTrackColor = Muse.fill,
                         uncheckedBorderColor = Muse.divider, uncheckedThumbColor = Muse.textTertiary))
             }
-            Text(ReportText.UPLOAD_DESC, style = MuseType.caption, color = Muse.textSecondary)
+            Text(tr(R.string.ri_upload_desc), style = MuseType.caption, color = Muse.textSecondary)
         }
     }
-    Text(if (canUpload) ReportText.PRIVACY_UPLOAD else tr(R.string.ri_privacy), style = MuseType.caption, color = Muse.textSecondary,
+    Text(if (canUpload) tr(R.string.ri_privacy_upload) else tr(R.string.ri_privacy), style = MuseType.caption, color = Muse.textSecondary,
         modifier = Modifier.padding(vertical = 12.dp))
     Pill(tr(if (busy) R.string.ri_saving else R.string.ri_submit), {
         busy = true

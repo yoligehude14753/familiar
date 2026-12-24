@@ -10,11 +10,12 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createElement as h } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { AgentIngestRow, DataSources, agentIngestRow, groupDataSourceRows, needsIngestStatus, sourceGroupKey, type IngestStatus } from '../src/pages/DataSources'
+import { AgentIngestRow, DataSources, agentIngestRow, groupDataSourceRows, localizeProgressText, localizedSource, needsIngestStatus, sourceGroupKey, type IngestStatus } from '../src/pages/DataSources'
 import type { Source } from '../src/lib/sources'
 import { CoreCtx } from '../src/lib/core'
 import type { CoreClient } from '../src/lib/client'
 import { cacheKey, queryCache } from '../src/lib/jobs'
+import { en } from '../src/i18n/en'
 
 const src = (p: string) => readFileSync(join(process.cwd(), 'src', p), 'utf8')  // 从 web/ 下跑
 const N = (n: number) => `N${n}`
@@ -57,7 +58,9 @@ test('仅旧列表缺字段时请求完整状态，初次加载、导览和明�
 test('新 Core 单次请求带摘要；旧 Core 宽松接受参数后按缺字段补拉状态，不做拒参重试', () => {
   const ds = src('pages/DataSources.tsx')
   assert.ok(src('lib/sources.ts').includes('const LIST_PARAMS = { include_agent_ingest: true }'))
-  assert.match(ds, /useQuery<SourcesPage>\('sources\.list', LIST_PARAMS, SOURCES_UPDATED\)/)
+  assert.match(ds, /useQuery<SourcesPage>\('sources\.list', LIST_PARAMS, \[\]\)/)
+  assert.match(ds, /useEvents\(SOURCES_UPDATED, .*getRefresh\(\)\.notify\(\)/)
+  assert.ok(ds.includes('createSourcesRefresh'))
   assert.ok(!ds.includes('fetchSourcesPage'))
   assert.ok(!ds.includes('bad_request'))
   assert.ok(!src('lib/core.tsx').includes('fetcher'))
@@ -101,8 +104,8 @@ test('渲染出来就是一行开关：名字带「只读扫描」，关着时 a
 
 test('数据源页：开关常驻，只有旧 Core 订阅额外状态，写回失败后同样重新读取', () => {
   const ds = src('pages/DataSources.tsx')
-  assert.ok(ds.includes("'agents.ingest.status', {}, SOURCES_UPDATED, legacy"))
-  assert.match(ds, /finally\s*{\s*await Promise\.all\(\[q\.refetch\(\), legacy && oldStatus\.refetch\(\)\]\)/)
+  assert.ok(ds.includes("'agents.ingest.status', {}, [], legacy"))
+  assert.match(ds, /finally\s*{\s*await refreshNow\(\)\s*setIngestBusy\(false\)/)
   assert.ok(ds.includes('control_only: true'))
   assert.ok(ds.includes("'agents.ingest.enable'") && ds.includes("'agents.ingest.set'"))
   assert.ok(ds.includes('agents: \'all\''))   // 打开 = 全部工具，hooks 不传（只读扫描，不装回调）
@@ -160,4 +163,49 @@ test('数据源页渲染：跨端 WorkBuddy 只在 AI 工具会话组，设备�
   } finally {
     queryCache.delete(list)
   }
+})
+
+test('英文 locale：分组 / 平台标签 / 删除提示都有英文资源，英文标点不泄露全角', () => {
+  assert.equal(en['AI 工具会话'], 'AI tool sessions')
+  assert.equal(en['Windows 电脑'], 'Windows PC')
+  assert.equal(en['这台电脑上的 Familiar'], 'Familiar on this computer')
+  assert.equal(en['手机'], 'Phone')
+  assert.equal(en['。@@sep'], '. ')
+  assert.equal(en['（'], ' (')
+  assert.equal(en['）'], ')')
+  const keys = [
+    'AI 工具会话', 'Windows 电脑', '这台电脑上的 Familiar', '手机', '已删除',
+    '另有 {0} 条在别处也看到过，留着了', '已删除，连同只从这里得出的 {0} 条记忆',
+  ]
+  for (const k of keys) assert.doesNotMatch(en[k], /[\u4e00-\u9fff]/, k)
+  const ds = src('pages/DataSources.tsx')
+  assert.ok(ds.includes("macos: 'Mac'"), 'Mac 是中英共用字面量')
+  assert.ok(ds.includes("t('AI 工具会话')") && ds.includes("t('Windows 电脑')"), '分组与平台标签走 t()')
+  assert.ok(ds.includes("t('。@@sep')"), '删除提示按语言选英文句点分隔')
+})
+
+test('英文进度单复数：Read 1 sessions 按 @@one 变 Read 1 session，复数保持 Read {0} sessions', () => {
+  const fmt = (key: string, n: string) => (en[key] ?? key).replace('{0}', n)
+  assert.equal(en['{0} 个会话@@one'], '{0} session')
+  assert.equal(en['{0} 个会话'], '{0} sessions')
+  assert.equal(localizeProgressText('Read 1 sessions, back to Jan 2, 2026', 'en', fmt), 'Read 1 session, back to Jan 2, 2026')
+  assert.equal(localizeProgressText('Reading from newest to oldest: 1 sessions so far, back to Jan 2, 2026', 'en', fmt),
+    'Reading from newest to oldest: 1 session so far, back to Jan 2, 2026')
+  assert.equal(localizeProgressText('Read 2 sessions, back to Jan 2, 2026', 'en', fmt), 'Read 2 sessions, back to Jan 2, 2026')
+  assert.equal(localizeProgressText('Read 1,204 sessions, back to Jan 2, 2026', 'en', fmt), 'Read 1,204 sessions, back to Jan 2, 2026')
+  assert.equal(localizeProgressText('Read 1,001 sessions, back to Jan 2, 2026', 'en', fmt), 'Read 1,001 sessions, back to Jan 2, 2026')
+  assert.equal(localizeProgressText('已读 1 个会话，最早到 2026年1月2日', 'zh', fmt), '已读 1 个会话，最早到 2026年1月2日')
+  // 来源行与每台设备行都走同一套单复数修正
+  const src = (text: string): Source => ({
+    source: 'agent.codex', platform: 'macos', state: 'idle', permission: 'not_required', read_enabled: true, last_synced_at: null,
+    progress_text: text, observations: 1, pending: 0, error: null, progress: null,
+    devices: [
+      { device_id: 'm1', name: 'MacBook', observations: 1, read_enabled: true, progress_text: 'Read 1 sessions, back to Jan 2, 2026' },
+      { device_id: 'm2', name: 'iMac', observations: 3, read_enabled: true, progress_text: 'Read 3 sessions, back to Jan 2, 2026' },
+    ],
+  })
+  const fixed = localizedSource(src('Read 1 sessions, back to Jan 2, 2026'), 'en', fmt)
+  assert.equal(fixed.progress_text, 'Read 1 session, back to Jan 2, 2026')
+  assert.deepEqual(fixed.devices?.map((d) => d.progress_text), ['Read 1 session, back to Jan 2, 2026', 'Read 3 sessions, back to Jan 2, 2026'])
+  assert.equal(localizedSource(src('Read 1 sessions'), 'zh', fmt).progress_text, 'Read 1 sessions')
 })

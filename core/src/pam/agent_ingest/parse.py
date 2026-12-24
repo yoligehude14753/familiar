@@ -192,6 +192,96 @@ def _meta(st: dict, **kv: Any) -> None:
             st[k] = str(v)
 
 
+# ---------- 远端逐轮用量（写入 st["usage_rounds"]，年报 familiar 统一消费） ----------
+# 元组格式与 workbuddy 已验证路径完全一致：[ts, key, model, data]；
+# data = [input, cached_input, cache_write, output, reasoning, reported, derived, raw_input]。
+# 每条按 key 收敛（流式重复只留合并后的最终值），避免同一轮反复堆进解析状态。
+def _usage_round_data(usage: Any) -> list:
+    ev = getattr(usage, "evidence", None)
+    reported = [str(x) for x in (getattr(ev, "reported", ()) or ())]
+    derived = [str(x) for x in (getattr(ev, "derived", ()) or ())]
+    raw = getattr(ev, "raw_input", None) if ev is not None else None
+    if type(raw) is not int or raw < 0:
+        raw = None
+    return [max(0, int(usage.input)), max(0, int(usage.cached_input)), max(0, int(usage.cache_write)),
+            max(0, int(usage.output)), max(0, int(usage.reasoning)), reported, derived, raw]
+
+
+def _rounds_index(st: dict, rounds: list) -> dict:
+    idx = st.get("_usage_round_idx")
+    if not isinstance(idx, dict) or len(idx) != len(rounds):
+        idx = {str(row[1]): i for i, row in enumerate(rounds)
+               if isinstance(row, list) and len(row) == 4 and isinstance(row[1], str)}
+        st["_usage_round_idx"] = idx
+    return idx
+
+
+def _stored_usage(row: list, cache_in_input: bool) -> Any:
+    from ..annual_report.types import Usage, UsageEvidence
+
+    data = row[3]
+    ev = UsageEvidence(parser="", reported=tuple(data[5]), derived=tuple(data[6]),
+                       cache_in_input=cache_in_input, raw_input=data[7] if type(data[7]) is int else None)
+    return Usage(*data[:5], evidence=ev)
+
+
+def _add_usage_round(st: dict, ts: Any, key: Any, model: Any, usage: Any, *, cache_in_input: bool = False) -> None:
+    """登记一轮用量；usage=None 表示这轮没有 usage 证据（保留给 Ledger 计 usage_missing）。"""
+    if not isinstance(ts, (int, float)) or isinstance(ts, bool) or not ts > 0:
+        return
+    key = str(key or "")
+    if not key:
+        return
+    rounds = st.get("usage_rounds")
+    if not isinstance(rounds, list):
+        rounds = []
+        st["usage_rounds"] = rounds
+    idx = _rounds_index(st, rounds)
+    pos = idx.get(key)
+    data = _usage_round_data(usage) if usage is not None else None
+    model = str(model or "")
+    if pos is not None and 0 <= pos < len(rounds):
+        old = rounds[pos]
+        if data is None:
+            if isinstance(old, list) and len(old) == 4 and old[3] is None and model:
+                rounds[pos] = [old[0], key, model, None]
+            return
+        if isinstance(old, list) and len(old) == 4 and old[3] is None:
+            rounds[pos] = [float(ts), key, model, data]
+            return
+        if isinstance(old, list) and len(old) == 4:
+            from ..annual_report.types import merge_usage_snapshots
+
+            merged = merge_usage_snapshots(_stored_usage(old, cache_in_input), usage)
+            rounds[pos] = [old[0], key, model or str(old[2] or ""), _usage_round_data(merged)]
+            return
+        rounds[pos] = [float(ts), key, model, data]
+        return
+    idx[key] = len(rounds)
+    rounds.append([float(ts), key, model, data])
+
+
+def _record_usage_message(st: dict, m: dict) -> None:
+    """SQLite 远端转换出的逐轮 usage 伪消息（不进入对话段，不落 transcript）。"""
+    tokens = m.get("tokens")
+    if isinstance(tokens, str):
+        try:
+            tokens = json.loads(tokens)
+        except ValueError:
+            return
+    if not isinstance(tokens, dict):
+        return
+    from ..annual_report.parsers.sqlite import _open_tokens, _round_model
+
+    usage = _open_tokens(tokens)
+    if usage is None:
+        return
+    ts = iso(m.get("ts"))
+    models = m.get("models") if isinstance(m.get("models"), list) else []
+    model = _round_model(*models)
+    _add_usage_round(st, ts, m.get("key"), model, usage)
+
+
 # ---------- 各家一行 ----------
 def _dsh(o: dict, st: dict) -> list[dict]:
     """DSH（DeepSeek Harness）的会话事件流：一行一个事件 {type, seq, time(ms), data}。
@@ -211,7 +301,13 @@ def _dsh(o: dict, st: dict) -> list[dict]:
     if t == "assistant/message":
         msg = data.get("message") if isinstance(data.get("message"), dict) else {}
         src = msg.get("source") if isinstance(msg.get("source"), dict) else {}
-        _meta(st, model=msg.get("model") or src.get("model"))
+        model = str(msg.get("model") or src.get("model") or "").strip()
+        _meta(st, model=model or None)
+        from ..annual_report.parsers import dsh as dsh_parser
+        usage = dsh_parser._usage(data.get("usage"))
+        if usage is not None:
+            key = dsh_parser._round_key(msg, data, len(st.get("usage_rounds") or ()) + 1, ts or None)
+            _add_usage_round(st, ts, key, model, usage)
         return _blocks("assistant", msg.get("content"), ts)
     if t == "tool/call":  # 一次工具调用：name + arguments（改代码的工具会额外给出 files / code）
         return [tool_msg(data.get("name") or "", data.get("arguments"), ts)]
@@ -222,15 +318,41 @@ def _dsh(o: dict, st: dict) -> list[dict]:
     return []
 
 
-def _claude(o: dict, st: dict) -> list[dict]:
+def _claude_family(o: dict, st: dict, agent: str) -> list[dict]:
     t = o.get("type")
-    if t not in ("user", "assistant") or o.get("isMeta") or o.get("isSidechain"):
+    if t not in ("user", "assistant"):
         return []
     msg = o.get("message") if isinstance(o.get("message"), dict) else {}
+    ts = iso(o.get("timestamp"))
+    role = str(msg.get("role") or o.get("role") or "")
+    model = str(msg.get("model") or o.get("model") or "").strip()
+    if t == "assistant" or role == "assistant":
+        raw_usage = msg.get("usage") if isinstance(msg.get("usage"), dict) else o.get("usage")
+        if isinstance(raw_usage, dict):
+            if agent == "claude":
+                from ..annual_report.parsers import claude as claude_parser
+                if claude_parser._reported_dims(raw_usage) and not claude_parser.placeholder_model(model):
+                    key = claude_parser._round_key(o, msg, len(st.get("usage_rounds") or ()) + 1, ts or None)
+                    _add_usage_round(st, ts, key, model, claude_parser._usage_of(raw_usage))
+            else:
+                from ..annual_report.parsers import jsonl_generic as jg
+                profile = jg.PROFILES[agent]
+                raw_usage = jg.pick(o, *profile.usage_paths)
+                if raw_usage is not None:
+                    usage = jg.usage_from(raw_usage, exclusive=(agent in {"pi", "qoder"}))
+                    if agent == "qoder" and usage is not None and not usage.total \
+                            and isinstance(raw_usage, dict) and isinstance(raw_usage.get("credits"), (float, int)) \
+                            and raw_usage["credits"] > 0:
+                        usage = None
+                    round_model = str(jg.pick(o, *profile.model_paths) or model or "").strip()
+                    if usage is not None and not jg.common.placeholder_model(round_model):
+                        key = jg.round_key(o, len(st.get("usage_rounds") or ()) + 1, ts or None, entry_id=True)
+                        _add_usage_round(st, ts, key, round_model, usage)
+    if o.get("isMeta") or o.get("isSidechain"):
+        return []
     _meta(st, sid=o.get("sessionId"), cwd=o.get("cwd"), branch=o.get("gitBranch"), model=msg.get("model"))
     if o.get("entrypoint") == "sdk-cli":  # claude -p / SDK：别的程序或 agent 派出去的会话，不是人开的
         st.setdefault("spawned", "sdk")
-    ts = iso(o.get("timestamp"))
     human = o.get("humanInput") if isinstance(o.get("humanInput"), dict) else None  # Qoder：人打的字单独放
     if t == "user" and human and isinstance(human.get("text"), str):
         m = _user(human["text"], ts)
@@ -239,11 +361,182 @@ def _claude(o: dict, st: dict) -> list[dict]:
     return _blocks(t, msg.get("content"), ts)
 
 
+def _claude(o: dict, st: dict) -> list[dict]:
+    return _claude_family(o, st, "claude")
+
+
+def _qoder(o: dict, st: dict) -> list[dict]:
+    return _claude_family(o, st, "qoder")
+
+
+def _codebuddy(o: dict, st: dict) -> list[dict]:
+    return _claude_family(o, st, "codebuddy")
+
+
+def _droid(o: dict, st: dict) -> list[dict]:
+    return _claude_family(o, st, "droid")
+
+
+def _codex_usage_state(st: dict) -> dict:
+    cs = st.get("_codex_usage")
+    if not isinstance(cs, dict):
+        cs = {}
+        st["_codex_usage"] = cs
+    return cs
+
+
+def _codex_receipt_store(receipt: Any) -> dict | None:
+    if receipt is None:
+        return None
+    return {"counts": list(receipt.counts), "present": list(receipt.present)}
+
+
+def _codex_receipt_load(raw: Any, cx: Any) -> Any:
+    if not isinstance(raw, dict):
+        return None
+    counts, present = raw.get("counts"), raw.get("present")
+    if not isinstance(counts, list) or not isinstance(present, list):
+        return None
+    try:
+        return cx._Receipt(tuple(counts), tuple(str(x) for x in present))
+    except (TypeError, ValueError):
+        return None
+
+
+def _codex_usage_line(o: dict, p: dict, t: str, ts: float, st: dict) -> None:
+    """远端 Codex 逐行差分：复用 parsers/codex.py 的 _Receipt / _context_refresh 口径，
+    上次累计快照保存在 st['_codex_usage']，跨批次接着算，避免总账被重复相加。"""
+    from ..annual_report.parsers import codex as cx
+
+    if t == "token_usage_record":
+        if "thread_token_usage" not in p or "usage" not in p:
+            return
+        info: dict = {"total_token_usage": p.get("thread_token_usage"), "last_token_usage": p.get("usage")}
+        if isinstance(p.get("model"), str):
+            info["model"] = p.get("model")
+    elif t == "event_msg":
+        rtype = str(p.get("type") or "")
+        if rtype == "token_count":
+            info = p.get("info") if isinstance(p.get("info"), dict) else {}
+        elif rtype == "token_usage_record" and "thread_token_usage" in p and "usage" in p:
+            info = {"total_token_usage": p.get("thread_token_usage"), "last_token_usage": p.get("usage")}
+            if isinstance(p.get("model"), str):
+                info["model"] = p.get("model")
+        else:
+            return
+    else:
+        return
+    if not info or ("total_token_usage" not in info and "last_token_usage" not in info):
+        return
+
+    cs = _codex_usage_state(st)
+    row_model = str(p.get("model") or info.get("model") or "").strip()
+    if not row_model and isinstance(info.get("model"), str):
+        row_model = info["model"].strip()
+    if row_model:
+        cs["model"] = row_model
+    model = str(cs.get("model") or st.get("model") or "").strip()
+
+    def emit(usage: Any, suffix: str) -> None:
+        if usage is None or not ts or ts <= 0:
+            return
+        _add_usage_round(st, ts, f"codex:{suffix}", model, usage)
+
+    def load(name: str) -> Any:
+        return _codex_receipt_load(cs.get(name), cx)
+
+    total = cx._receipt(info.get("total_token_usage"))
+    last = cx._receipt(info.get("last_token_usage"))
+
+    if "total_token_usage" in info:
+        prev_total = load("prev_total")
+        prev_last = load("prev_last")
+        prev_interval = load("prev_interval")
+        rtype = str(p.get("type") or "")
+        cs["saw_total"] = True
+        if cs.get("broken_chain"):
+            return
+        if total is None:
+            cs["broken_chain"] = prev_total is not None
+            return
+        if total == prev_total and t == "event_msg" and rtype == "token_count" and cx._context_refresh(info):
+            return
+        if t == "token_usage_record" and prev_total is not None and total != prev_total:
+            if last is None or total.delta(prev_total) != last:
+                return
+        direct_total = cs.get("direct_total")
+        if t != "token_usage_record" and direct_total == list(total.counts):
+            return
+        if t != "token_usage_record" and direct_total is not None and prev_total is not None and total != prev_total:
+            cs.pop("direct_total", None)
+        invalid_last = "last_token_usage" in info and (last is None or not total.contains(last))
+        if prev_total is None:
+            interval = last
+        elif (total == last and total.counts[0] < prev_total.counts[0] and total.counts[3] < prev_total.counts[3]):
+            interval = last
+        else:
+            interval = total.delta(prev_total)
+            if interval is None:
+                cs["broken_chain"] = True
+                return
+            if not any(interval.counts):
+                if last is not None:
+                    invalid_last = invalid_last or (prev_last is not None and last != prev_last) \
+                        or (prev_interval is not None and not prev_interval.contains(last))
+                if invalid_last:
+                    cs["broken_chain"] = True
+                    return
+                if last is not None:
+                    pending = cs.get("pending_first_model")
+                    if pending is not None and any(last.counts) and ts and ts > 0:
+                        _add_usage_round(st, ts, f"codex:cum:{','.join(map(str, total.counts))}",
+                                         str(pending), last.usage())
+                    cs["pending_first_model"] = None
+                    cs["prev_last"] = _codex_receipt_store(last)
+                return
+            if invalid_last or (last is not None and not interval.contains(last)):
+                cs["broken_chain"] = True
+                if not invalid_last and interval is not None:
+                    emit(interval.usage(unverified=True), f"cum:{','.join(map(str, total.counts))}")
+                return
+
+        pending_model = model if prev_total is None and "last_token_usage" not in info else None
+        cs["pending_first_model"] = pending_model
+        cs["prev_total"] = _codex_receipt_store(total)
+        cs["prev_last"] = _codex_receipt_store(last)
+        cs["prev_interval"] = _codex_receipt_store(interval)
+        if t == "token_usage_record":
+            cs["direct_total"] = list(total.counts)
+        else:
+            cs.pop("direct_total", None)
+        if not invalid_last and interval is not None and any(interval.counts):
+            emit(interval.usage(), f"cum:{','.join(map(str, total.counts))}")
+        return
+
+    prev_total = load("prev_total")
+    if prev_total is not None and ("last_token_usage" in info or (t == "event_msg" and rtype == "token_count" and info)):
+        cs["broken_chain"] = True
+        return
+    if "last_token_usage" in info:
+        if last is None:
+            return
+        seen = cs.get("seen_last")
+        if not isinstance(seen, list):
+            seen = []
+            cs["seen_last"] = seen
+        signature = list(last.counts)
+        if signature not in seen:
+            seen.append(signature)
+            emit(last.usage(), f"last:{','.join(map(str, last.counts))}")
+
+
 def _codex(o: dict, st: dict) -> list[dict]:
     t, p = o.get("type"), o.get("payload")
     if not isinstance(p, dict):
         return []
     ts = iso(o.get("timestamp"))
+    if isinstance(p.get("model"), str) and p["model"].strip():
+        _codex_usage_state(st)["model"] = p["model"].strip()
     if t == "session_meta":
         _meta(st, sid=p.get("id") or p.get("session_id"), cwd=p.get("cwd"), branch=(p.get("git") or {}).get("branch") if isinstance(p.get("git"), dict) else "")
         sub = (p.get("source") or {}).get("subagent") if isinstance(p.get("source"), dict) else None
@@ -255,6 +548,9 @@ def _codex(o: dict, st: dict) -> list[dict]:
         return []
     if t == "turn_context":
         _meta(st, cwd=p.get("cwd"), model=p.get("model"))
+        return []
+    if t in ("event_msg", "token_usage_record"):
+        _codex_usage_line(o, p, t, ts, st)
         return []
     if t != "response_item":
         return []
@@ -289,18 +585,27 @@ def _cursor(o: dict, st: dict) -> list[dict]:
     return _blocks(role, msg.get("content"), iso(o.get("timestamp")), raw_user=True)
 
 
-def _pi(o: dict, st: dict) -> list[dict]:
+def _pi_family(o: dict, st: dict, agent: str) -> list[dict]:
     t = o.get("type")
     if t == "session":
         _meta(st, sid=o.get("id"), cwd=o.get("cwd"))
         return []
     if t == "model_change":
-        _meta(st, model=o.get("modelId"))
+        _meta(st, model=o.get("modelId") or o.get("model"))
         return []
     if t != "message" or not isinstance(o.get("message"), dict):
         return _generic(o, st)
     m = o["message"]
     role, ts = m.get("role"), iso(o.get("timestamp") or m.get("timestamp"))
+    from ..annual_report.parsers import jsonl_generic as jg
+    profile = jg.PROFILES[agent]
+    raw_usage = jg.pick(o, *profile.usage_paths)
+    if raw_usage is not None:
+        usage = jg.usage_from(raw_usage, exclusive=(agent in {"pi", "qoder"}))
+        if usage is not None:
+            round_model = str(jg.pick(o, *profile.model_paths) or "").strip()
+            key = jg.round_key(o, len(st.get("usage_rounds") or ()) + 1, ts or None, entry_id=(role == "assistant"))
+            _add_usage_round(st, ts, key, round_model, usage)
     if role in ("toolResult", "tool"):
         r = result_msg(m.get("content"), ts)
         return [r] if r else []
@@ -311,6 +616,14 @@ def _pi(o: dict, st: dict) -> list[dict]:
         if isinstance(c, dict) and c.get("type") == "toolCall":
             out.append(tool_msg(c.get("name") or "", c.get("arguments"), ts))
     return out
+
+
+def _pi(o: dict, st: dict) -> list[dict]:
+    return _pi_family(o, st, "pi")
+
+
+def _openclaw(o: dict, st: dict) -> list[dict]:
+    return _pi_family(o, st, "openclaw")
 
 
 def _grok(o: dict, st: dict) -> list[dict]:
@@ -441,12 +754,8 @@ def _workbuddy(obj: dict, st: dict) -> list[dict]:
     if event is not None:
         key, model, usage = event
         _meta(st, model=model)
-        # 按原始顺序保留快照，跨批次和跨年都由同一 Ledger 在裁年后归并。
-        data = None
-        if usage is not None:
-            data = [usage.input, usage.cached_input, usage.cache_write, usage.output, usage.reasoning,
-                    usage.evidence.reported, usage.evidence.derived, usage.evidence.raw_input]
-        st.setdefault("usage_rounds", []).append([stamp / 1000, key, model, data])
+        # 按原始顺序保留快照，跨批次和跨年都由同一 Ledger 在裁年后归并；同 key 只留合并后的最终值。
+        _add_usage_round(st, stamp / 1000, key, model, usage, cache_in_input=True)
     text = workbuddy_text(obj)
     if not text:
         return []
@@ -456,8 +765,8 @@ def _workbuddy(obj: dict, st: dict) -> list[dict]:
 
 LINE_PARSERS: dict[str, Callable[[dict, dict], list[dict]]] = {
     "workbuddy": _workbuddy,
-    "claude": _claude, "qoder": _claude, "codebuddy": _claude, "droid": _claude,
-    "codex": _codex, "cursor": _cursor, "pi": _pi, "openclaw": _pi, "grok": _grok, "copilot": _copilot,
+    "claude": _claude, "qoder": _qoder, "codebuddy": _codebuddy, "droid": _droid,
+    "codex": _codex, "cursor": _cursor, "pi": _pi, "openclaw": _openclaw, "grok": _grok, "copilot": _copilot,
     "antigravity": _antigravity, "kimi": _kimi, "muse": _generic, "dsh": _dsh,
 }
 
@@ -473,7 +782,8 @@ _BLOCK_RESULTS = ["tool_result", "tool-result"]
 LINE_KEEP: dict[str, list[dict[str, list[str]]]] = {
     "workbuddy": [{"type": list(WORKBUDDY_TYPES)}],
     "claude": _CLAUDE_KEEP, "qoder": _CLAUDE_KEEP, "codebuddy": _CLAUDE_KEEP, "droid": _CLAUDE_KEEP,
-    "codex": [{"type": ["session_meta", "turn_context"]},
+    "codex": [{"type": ["session_meta", "turn_context", "token_usage_record"]},
+              {"type": ["event_msg"], "payload.type": ["token_count", "token_usage_record"]},
               {"type": ["response_item"], "payload.type": ["message", "function_call", "custom_tool_call", "local_shell_call",
                                                            "function_call_output", "custom_tool_call_output"]}],
     "cursor": [{"role": ["user", "assistant"]}],
@@ -607,6 +917,9 @@ def segment(st: dict, msgs: list[dict], *, seen_at: float) -> list[dict]:
     seen_privacy = set(privacy_files)
     seen_files = set(f for f in files if isinstance(f, str))
     for m in msgs:
+        if m.get("role") == "__usage__":
+            _record_usage_message(st, m)
+            continue
         if cwd:
             for key in ("files", "privacy_files"):
                 vals = m.get(key)

@@ -2,8 +2,9 @@
 #
 # 编排口径（CONTRACT-v3.3 §2 的 D-rpc-v3 一行 + §3 payload）：
 #   census.scan →（llm.available() 时才把 llm.call 传下去）
-#   semantics.build(call=…) → themes.build(call=…) → angles.match/build(call=…)
-#   → narrative.build(…, angle=…, semantic=…, themes=…) → render.render_html(census, narrative, semantic=…, themes=…, angles=…)
+#   semantics.build(call=…) → themes.build(call=…) → angles.match(census)（轻量 skin）
+#   → narrative.build(…, angle=轻量 skin, …) 出 P1–P4 → angles.build(…, themes=…, narrative=…, assistant_name=…) 出 P5 来信
+#   → render.render_html(census, narrative, semantic=…, themes=…, angles=…)
 #   → privacy.audit({...}) 只取「扫了多少段 / 有几处」的计数 → 落成自包含 HTML 产物并挂文件卡。
 #
 # 与 v1 的三处硬差别：
@@ -937,6 +938,148 @@ def _registry_changed(census: dict, ctx: Any) -> bool:
 
 
 _CTX_UNSET = object()
+DEFAULT_ASSISTANT_NAME = "mili"  # 离线 / 测试 / 还没起名时的小助手称呼
+
+
+def _assistant_name(app: "App | None") -> str:
+    """当前小助手的称呼：优先 chat.naming.assistant_name(app)，退 persona.identity()["name"]，缺省 mili。"""
+    if app is None:
+        return DEFAULT_ASSISTANT_NAME
+    try:
+        from ..chat import naming as chat_naming
+    except ImportError:
+        chat_naming = None
+    getter = getattr(chat_naming, "assistant_name", None) if chat_naming is not None else None
+    if callable(getter):
+        try:
+            value = getter(app)
+        except (AttributeError, TypeError, ValueError, KeyError, OSError, RuntimeError):
+            value = ""
+        text = str(value or "").strip()
+        if text:
+            return text
+    persona = getattr(app, "persona", None)
+    identity = getattr(persona, "identity", None)
+    if callable(identity):
+        try:
+            info = identity()
+        except (AttributeError, TypeError, ValueError, KeyError, OSError, RuntimeError):
+            info = None
+        if isinstance(info, dict):
+            text = str(info.get("name") or "").strip()
+            if text:
+                return text
+    return DEFAULT_ASSISTANT_NAME
+
+
+def _online_remote_devices(app: "App | None") -> list[dict]:
+    """在线的远端设备（nodes.list 里 online 的非假 / 非核节点；缺 nodes 时看 gateway.online_nodes）。"""
+    if app is None:
+        return []
+    out: list[dict] = []
+    lister = getattr(getattr(app, "nodes", None), "list", None)
+    if callable(lister):
+        try:
+            rows = lister()
+        except (AttributeError, TypeError, ValueError, KeyError, OSError, RuntimeError):
+            rows = []
+        for row in rows if isinstance(rows, (list, tuple)) else []:
+            if not isinstance(row, dict) or not row.get("online"):
+                continue
+            platform = str(row.get("platform") or "").strip().lower()
+            if platform in ("", "fake", "core"):
+                continue
+            out.append(row)
+    if out:
+        return out
+    gw = getattr(app, "gateway", None) or getattr(getattr(app, "hybrid", None), "gateway", None)
+    fn = getattr(gw, "online_nodes", None)
+    if callable(fn):
+        try:
+            online = fn()
+        except (AttributeError, TypeError, ValueError, KeyError, OSError, RuntimeError):
+            online = {}
+        if isinstance(online, dict):
+            for nid in online:
+                out.append({"node_id": str(nid), "platform": "", "online": True})
+    return out
+
+
+def _trigger_call(hook: Callable[..., Any], platforms: list[str], devices: list[dict]) -> Any:
+    """尽量按触发器签名把在线设备 / 平台传进去；没有参数就直接调。"""
+    try:
+        params = list(inspect.signature(hook).parameters.values())
+    except (TypeError, ValueError):
+        return hook()
+    if any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params):
+        try:
+            return hook(platforms=platforms, devices=devices)
+        except TypeError:
+            return hook()
+    for name, value in (("platforms", platforms), ("devices", devices)):
+        if any(p.name == name for p in params):
+            return hook(**{name: value})
+    required = [p for p in params if p.default is inspect.Parameter.empty
+                and p.kind in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)]
+    if required or any(p.kind == inspect.Parameter.VAR_POSITIONAL for p in params):
+        return hook(platforms)
+    return hook()
+
+
+def _wake_remote_sync(app: "App | None") -> None:
+    """force=true 且有在线远端设备时，若 app 挂载 agent_ingest 触发器，非阻塞地发一次同步唤醒。
+
+    软依赖、全程吞错：唤醒失败绝不影响年报本轮重扫。
+    """
+    if app is None:
+        return
+    devices = _online_remote_devices(app)
+    if not devices:
+        return
+    ai = getattr(app, "agent_ingest", None)
+    if ai is None:
+        return
+    platforms = sorted({str(d.get("platform") or "").strip().lower()
+                        for d in devices if str(d.get("platform") or "").strip()})
+    try:
+        for target in (ai, getattr(ai, "remote", None)):
+            if target is None:
+                continue
+            for name in ("wake_remote_sync", "trigger_remote_sync", "trigger_sync", "sync_now", "kick", "wake", "trigger"):
+                hook = getattr(target, name, None)
+                if callable(hook):
+                    _trigger_call(hook, platforms, devices)
+                    break
+            else:
+                if callable(target) and target is ai:
+                    _trigger_call(target, platforms, devices)
+            if target is ai and getattr(ai, "remote", None) is not None:
+                continue
+            break
+    except Exception as exc:  # noqa: BLE001 - 同步唤醒是额外增益，任何失败都不能挡住重扫
+        log.debug("年终总结：远端同步唤醒失败（忽略）：%r", exc)
+    # 客户端监听的事件唤醒：有已登记的 agent.* 来源就按来源发，否则按在线平台发一条通用事件。
+    bus = getattr(app, "bus", None)
+    emit = getattr(bus, "emit", None)
+    if callable(emit):
+        try:
+            rows = getattr(app, "ingest", None)
+            sources = rows.sources() if callable(getattr(rows, "sources", None)) else []
+            targets: list[tuple[str, str]] = []
+            for row in sources if isinstance(sources, (list, tuple)) else []:
+                if not isinstance(row, dict):
+                    continue
+                src = str(row.get("source") or "")
+                plat = str(row.get("platform") or "").strip().lower()
+                if (src.startswith("agent.") and (not platforms or plat in platforms)
+                        and row.get("read_enabled") is not False and row.get("sync_enabled") is not False):
+                    targets.append((src, plat))
+            if not targets:
+                targets = [("agent_ingest", plat) for plat in (platforms or ["remote"])]
+            for src, plat in targets:
+                emit("ingest.sync_requested", {"source": src, "platform": plat})
+        except Exception as exc:  # noqa: BLE001 - 同上
+            log.debug("年终总结：远端同步唤醒事件没发出去（忽略）：%r", exc)
 
 
 def _census_of(app: "App", state: dict, *, force: bool, year: int, lang: "str | None" = None,
@@ -998,9 +1141,13 @@ def _census_of(app: "App", state: dict, *, force: bool, year: int, lang: "str | 
     if ctx is _CTX_UNSET:
         ctx = ctx_for_check
     try:
+        if force:
+            _wake_remote_sync(app)
         scan_kwargs: dict[str, Any] = {"year": year, "language": target, "ctx": ctx}
         if exclude:
             scan_kwargs["exclude"] = exclude
+        if force and _accepts_kwarg(mod.scan, "bypass_cache"):
+            scan_kwargs["bypass_cache"] = True
         progress_cb = _PROGRESS_CB.get()
         if progress_cb is not None and _accepts_kwarg(mod.scan, "progress"):
             scan_kwargs["progress"] = progress_cb
@@ -1122,6 +1269,27 @@ def _fallback_angles(angle: str) -> dict:
             "insights": [], "golden_quote": ""}
 
 
+def _match_skin(census: dict) -> str:
+    """轻量拿 P5 视觉档位名：narrative 先要 skin 才能出 P1–P4，又不该提前把 P5 文案算一遍。"""
+    mod = _module("angles")
+    match = getattr(mod, "match", None) if mod is not None else None
+    if callable(match):
+        try:
+            pick = str(match(census) or "").strip().lower()
+        except (AttributeError, TypeError, ValueError, KeyError, OSError, RuntimeError) as exc:
+            log.warning("年终总结：angles.match 失败（%s），按默认皮肤处理", exc)
+        else:
+            if pick:
+                return pick
+    return ANGLES[-1]
+
+
+def _light_angle(skin: str) -> dict:
+    """给 narrative.build 的轻量视角占位：只有 skin / angle，不触发 angles.build、不重复打模型。"""
+    value = str(skin or "") or ANGLES[-1]
+    return {"skin": value, "angle": value}
+
+
 def _angles_of(
     census: dict,
     *,
@@ -1130,15 +1298,24 @@ def _angles_of(
     semantic: dict,
     ctx: Any = None,  # default-ok: 同上但作用于视角段——None=独立模式，称号与洞察退到纯 census 归纳，不当安全默认值用
     diagnostics: dict[str, Any] | None = None,
+    themes: dict | None = None,
+    narrative: dict | None = None,
+    assistant_name: str = DEFAULT_ASSISTANT_NAME,
 ) -> tuple[dict, int]:
     """§7 P5 视角：angle 为空就交给 angles.match 判定（纯代码、确定性）；否则用指定视角。
-    返回 (视角文档, 耗时 ms)。`ctx` 见 `_semantics_of`：称号与三条洞察吃 Familiar 画像。"""
+    返回 (视角文档, 耗时 ms)。`ctx` 见 `_semantics_of`：称号与三条洞察吃 Familiar 画像；
+    themes / narrative 是前四页已经算好的内容，原样传给 angles.build 写 P5 来信。"""
     mod = _module("angles")
     if mod is None:
         return _fallback_angles(angle), 0
     started = time.perf_counter()
-    pick = angle or mod.match(census)
-    out, stage_diag = _take_stage_diagnostic(mod.build(census, pick, call=call, semantic=semantic, context=ctx))
+    pick = angle or _match_skin(census)
+    kwargs: dict[str, Any] = {"call": call, "semantic": semantic, "context": ctx}
+    for name, value in (("themes", themes), ("narrative", narrative),
+                        ("assistant_name", assistant_name or DEFAULT_ASSISTANT_NAME)):
+        if _accepts_kwarg(mod.build, name):
+            kwargs[name] = value
+    out, stage_diag = _take_stage_diagnostic(mod.build(census, pick, **kwargs))
     if diagnostics is not None and stage_diag:
         diagnostics["angles"] = stage_diag
     if not out:
@@ -1180,14 +1357,17 @@ def style_to_angle(style: str, lang: str = "zh") -> str:
 
 def _narrative_of(census: dict, *, angle, call, semantic: dict, themes: dict, lang: str, ctx: Any,
                   diagnostics: dict[str, Any] | None = None) -> dict:
-    """§N 叙事（P1–P5 文案骨架）：拿 census + 视角 + 语义 + 主题一起算，模型回包不合用时它自己退回骨架。
+    """§N 叙事（P1–P4 文案骨架）：拿 census + 轻量视角档位 + 语义 + 主题算出前四页。
 
     `ctx` 是显式传入的宿主上下文（可为 None：表示没有宿主上下文，与既有隐私清洗行为一致）。
-    `angle` 传**已构建的视角 dict**（rpc 先把 angles.build 算完），这样真实 LLM 管线下只打一次模型，
-    不会「rpc 算一次 + narrative 再算一次」（narrative.build 也接受视角 id 与 None，那是给单测/直调的）。"""
+    `angle` 传**轻量 skin dict**（`_light_angle(skin)`）：narrative 只需要档位名就能写 P1–P4；
+    P5 的完整文案由后面单独一次 `angles.build` 生成，避免重复调模型。"""
     mod = _module("narrative")
     if mod is None:
         raise RpcError("internal", _text("narrative_missing", lang))
+    if not isinstance(angle, dict):
+        skin = str(angle or "").strip() or _match_skin(census)
+        angle = _light_angle(skin)
     out, stage_diag = _take_stage_diagnostic(
         mod.build(census, angle=angle, semantic=semantic, themes=themes, call=call, lang=lang))
     if diagnostics is not None and stage_diag:
@@ -1200,6 +1380,27 @@ def _narrative_of(census: dict, *, angle, call, semantic: dict, themes: dict, la
             if isinstance(page, dict):
                 page.update(card_badge="", verdict_title="", golden_quote="", golden_quote_source="")
     return out
+
+
+def _sync_p5_from_angles(narrative: dict, angles_doc: dict) -> None:
+    """把最后算出的 angles 文案同步进 narrative.p5；有来信正文时清掉旧海报字段。"""
+    if not isinstance(narrative, dict) or not isinstance(angles_doc, dict):
+        return
+    p5 = narrative.get("p5")
+    if not isinstance(p5, dict):
+        p5 = {}
+        narrative["p5"] = p5
+    for key in ("skin", "card_badge", "subtitle", "angle", "angle_title", "verdict_title",
+                "insights", "golden_quote", "golden_quote_source", "letter"):
+        if key not in angles_doc:
+            continue
+        value = angles_doc[key]
+        if key == "insights" and isinstance(value, list):
+            value = [dict(item) for item in value if isinstance(item, dict)]
+        p5[key] = value
+    if str(angles_doc.get("letter") or "").strip():
+        for page in (p5, angles_doc):
+            page.update(card_badge="", verdict_title="", golden_quote="", golden_quote_source="")
 
 
 def _take_stage_diagnostic(doc: Any) -> tuple[dict, dict | None]:
@@ -2619,10 +2820,13 @@ def _generate_locked(app: "App", *, year: int, lang: str, force: bool, exclude: 
     _emit_progress("analyzing", "正在整理项目主题与叙事…" if lang != "en" else "Analyzing themes and narrative...")
     semantic, semantics_ms = _semantics_of(census, call_sem, ctx=ctx, diagnostics=stage_diags)
     themes_doc, themes_ms = _themes_of(census, call_th, semantic, ctx=ctx, diagnostics=stage_diags)
-    angles_doc, angles_ms = _angles_of(census, angle="", call=call_ang, semantic=semantic, ctx=ctx,
-                                        diagnostics=stage_diags)
-    narrative = _narrative_of(census, angle=angles_doc, call=call_ang, semantic=semantic, themes=themes_doc,
-                              lang=lang, ctx=ctx, diagnostics=stage_diags)
+    skin = _match_skin(census)
+    narrative = _narrative_of(census, angle=_light_angle(skin), call=call_ang, semantic=semantic,
+                              themes=themes_doc, lang=lang, ctx=ctx, diagnostics=stage_diags)
+    angles_doc, angles_ms = _angles_of(census, angle=skin, call=call_ang, semantic=semantic, ctx=ctx,
+                                        diagnostics=stage_diags, themes=themes_doc, narrative=narrative,
+                                        assistant_name=_assistant_name(app))
+    _sync_p5_from_angles(narrative, angles_doc)
     gate_failure = _host_generate_llm_gate(census, semantic, themes_doc, angles_doc,
                                            call_sem, call_th, call_ang)
     if gate_failure:
@@ -2864,10 +3068,13 @@ def _reangle_locked(app: "App", *, angle: "str | None", this_year: int, pre_ctx:
     started = time.perf_counter()
     call_ang = _caller_for("angles", app)  # 视角与叙事这两段可以真调模型；语义 / 主题沿用落盘或本地重算
     stage_diags = {}
-    angles_doc, angles_ms = _angles_of(census, angle=pick, call=call_ang, semantic=semantic, ctx=ctx,
-                                        diagnostics=stage_diags)
-    narrative = _narrative_of(census, angle=angles_doc, call=call_ang, semantic=semantic, themes=themes_doc,
-                              lang=lang, ctx=ctx, diagnostics=stage_diags)
+    skin = pick or _match_skin(census)
+    narrative = _narrative_of(census, angle=_light_angle(skin), call=call_ang, semantic=semantic,
+                              themes=themes_doc, lang=lang, ctx=ctx, diagnostics=stage_diags)
+    angles_doc, angles_ms = _angles_of(census, angle=skin, call=call_ang, semantic=semantic, ctx=ctx,
+                                        diagnostics=stage_diags, themes=themes_doc, narrative=narrative,
+                                        assistant_name=_assistant_name(app))
+    _sync_p5_from_angles(narrative, angles_doc)
     gate_failure = _host_reangle_llm_gate(census, angles_doc, call_ang)
     if gate_failure:
         log.warning("年终总结换视角未通过宿主模型硬门禁（%s），不出报告；stages=%s", gate_failure,

@@ -65,7 +65,7 @@ export function ShareCard(p: CardProps) {
   const c = copyOf(p)
   const tag = tagOf(p.mode)
   return (
-    <div className="shr-img" role="img" aria-label={`${c.title}。${c.sub}`}>
+    <div className="shr-img" role="img" aria-label={`${c.title}${t('。@@sep')}${c.sub}`}>
       <div className="shr-img-top">
         {p.kind === 'ok' && !p.pending ? <span className="shr-img-ok"><Icon name="check" size={18} /></span> : <Icon name="share" size={20} />}
         <span className="t-body shr-strong">Familiar</span>{tag && <span className="chip">{tag}</span>}

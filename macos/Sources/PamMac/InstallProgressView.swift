@@ -11,19 +11,19 @@ struct InstallProgressView<M: OwnMachineModeling>: View {
     @State private var startedStep = -1
 
     /// 固定 6 步，顺序同服务端安装流程
-    static var steps: [String] { ["连接服务器", "检查系统", "下载 Familiar", "安装并启动", "连上 Familiar 通道", "检测模型引擎"] }
+    static var steps: [String] { [L("连接服务器"), L("检查系统"), L("下载 Familiar"), L("安装并启动"), L("连上 Familiar 通道"), L("检测模型引擎")] }
     /// 每步预计用时（国内网络、第一次装的量级；装过的机器会快很多），和 steps 一一对应
-    static var estimates: [String] { ["约 5 秒", "约 10 秒", "约 10 秒", "1–3 分钟", "约 5 秒", "约 10 秒"] }
+    static var estimates: [String] { [L("约 5 秒"), L("约 10 秒"), L("约 10 秒"), L("1–3 分钟"), L("约 5 秒"), L("约 10 秒")] }
 
     /// 按错误 code 给中文说明；不认识的 code 回落 message 原文
     static func errorText(code: String, message: String) -> String {
         switch code {
-        case "hostUnreachable": return "连不上服务器，检查地址和端口"
-        case "authFailed": return "用户名或密码不对"
-        case "hostFingerprintMismatch", "hostIdMismatch": return "服务器身份变了，可能被冒充，已停止"
-        case "permissionDenied": return "这个用户没有 sudo 权限，或 sudo 密码不对"
-        case "pairingExpired": return "加入码过期了，点重试重新开始"
-        case "claimFailed": return "首次登录没通过，点重试重新开始"
+        case "hostUnreachable": return L("连不上服务器，检查地址和端口")
+        case "authFailed": return L("用户名或密码不对")
+        case "hostFingerprintMismatch", "hostIdMismatch": return L("服务器身份变了，可能被冒充，已停止")
+        case "permissionDenied": return L("这个用户没有 sudo 权限，或 sudo 密码不对")
+        case "pairingExpired": return L("加入码过期了，点重试重新开始")
+        case "claimFailed": return L("首次登录没通过，点重试重新开始")
         default: return InstallFailureText.parts(message).line
         }
     }
@@ -47,7 +47,7 @@ struct InstallProgressView<M: OwnMachineModeling>: View {
         return min(0.9, 0.9 - 0.6 * exp(-(t - 0.6) / 8))
     }
 
-    static var fingerprintExplain: String { "如果你最近重装过这台服务器的系统，指纹变了是正常的；如果没有，可能有人在你和服务器之间冒充它，这时不要继续，先找服务器商核对。" }
+    static var fingerprintExplain: String { L("如果你最近重装过这台服务器的系统，指纹变了是正常的；如果没有，可能有人在你和服务器之间冒充它，这时不要继续，先找服务器商核对。") }
 
     /// 当前步骤已耗时：计时还记在别的步骤上（step 刚变、onChange 还没跑）时按 0 算，避免新步骤进度条先闪到旧步骤的进度再倒退
     static func elapsed(now: Date, start: Date, startedStep: Int, step: Int) -> TimeInterval {
@@ -67,7 +67,7 @@ struct InstallProgressView<M: OwnMachineModeling>: View {
                 row(i, title)
             }
             if errorMessage == nil && model.reconnecting {
-                Text("和服务器的连接断了，安装还在服务器上跑，正在重连…").type(.caption).foregroundStyle(StateColor.textPrimary)
+                Text(L("和服务器的连接断了，安装还在服务器上跑，正在重连…")).type(.caption).foregroundStyle(StateColor.textPrimary)
                     .fixedSize(horizontal: false, vertical: true).padding(.top, 4)
             }
             if let msg = errorMessage {
@@ -75,20 +75,22 @@ struct InstallProgressView<M: OwnMachineModeling>: View {
                     .fixedSize(horizontal: false, vertical: true).padding(.top, 4)
                     .accessibilityAddTraits(.isStaticText)
                 if let e = model.error, let d = Self.errorDetail(code: e.code, message: e.message) {
-                    DisclosureGroup("查看详情") {
+                    DisclosureGroup {
                         Text(verbatim: d).type(.caption).foregroundStyle(StateColor.textSecondary).textSelection(.enabled)
                             .fixedSize(horizontal: false, vertical: true)
+                    } label: {
+                        Text(L("查看详情"))
                     }.type(.caption).foregroundStyle(StateColor.textSecondary)
                 }
                 if model.error?.code == "hostFingerprintMismatch" {
                     // ssh 指纹变了：说清两种可能，用户确认是自己重装的才继续（原则 10：交给用户，确认后从原地接着做）
                     Text(verbatim: Self.fingerprintExplain).type(.caption).foregroundStyle(StateColor.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
-                    Button("这是我重装的，继续") { stepStart = Date(); startedStep = model.step; model.trustNewHostKey() }
+                    Button(L("这是我重装的，继续")) { stepStart = Date(); startedStep = model.step; model.trustNewHostKey() }
                         .buttonStyle(StateButtonStyle())
-                    Button("不是，回去改") { model.backToForm() }.buttonStyle(.plain)
+                    Button(L("不是，回去改")) { model.backToForm() }.buttonStyle(.plain)
                 } else {
-                    Button("重试") { stepStart = Date(); startedStep = model.step; model.retry() }
+                    Button(L("重试")) { stepStart = Date(); startedStep = model.step; model.retry() }
                         .buttonStyle(StateButtonStyle())
                 }
             }
@@ -119,7 +121,7 @@ struct InstallProgressView<M: OwnMachineModeling>: View {
                 }
             }
             .accessibilityElement(children: .combine)
-            .accessibilityValue(failed ? "出错" : (done ? "已完成" : (isCurrent ? "进行中" : "未开始")))
+            .accessibilityValue(Text(failed ? L("出错") : (done ? L("已完成") : (isCurrent ? L("进行中") : L("未开始")))))
             if isCurrent && !failed {
                 // 减弱动态：降低刷新频率、不做插值动画，进度只是阶梯式更新
                 TimelineView(.periodic(from: stepStart, by: reduce ? 1 : 1.0 / 30)) { ctx in

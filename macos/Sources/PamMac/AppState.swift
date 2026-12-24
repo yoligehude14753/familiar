@@ -186,22 +186,39 @@ final class AppState: ObservableObject {
     init() {
         let bootstrap = Store.bootstrap
         let adopted = OwnMachineEntry.load()
-        let hasToken = FirstRun.hasSavedToken()
+        let creds = FirstRun.credentialState()
+        let hasSession = creds.hasAny
         let hasRoster = UserDefaults.standard.data(forKey: "roster") != nil
+        let hasExternalBinding = Self.hasExternalBinding()
         let localPresent = Self.localCorePresentOnDisk()
-        let cleanFirstRun = OwnMachineEntry.isFirstRun(hasSession: false, hasRefreshToken: hasToken, hasRoster: hasRoster,
-                                                       adopted: adopted, bootstrap: bootstrap, localCorePresent: localPresent)
-        if OwnMachineEntry.shouldCleanDanglingStartup(hasSession: false, hasRefreshToken: hasToken, hasRoster: hasRoster,
-                                                       adopted: adopted, bootstrap: bootstrap, localCorePresent: localPresent) {
+        let cleanFirstRun = OwnMachineEntry.isFirstRun(hasSession: hasSession, hasRefreshToken: creds.hasRefreshToken, hasRoster: hasRoster,
+                                                       adopted: adopted, bootstrap: bootstrap, localCorePresent: localPresent,
+                                                       hasDeviceSecret: creds.hasDeviceSecret, hasExternalBinding: hasExternalBinding)
+        if OwnMachineEntry.shouldCleanDanglingStartup(hasSession: hasSession, hasRefreshToken: creds.hasRefreshToken, hasRoster: hasRoster,
+                                                       adopted: adopted, bootstrap: bootstrap, localCorePresent: localPresent,
+                                                       hasDeviceSecret: creds.hasDeviceSecret, hasExternalBinding: hasExternalBinding) {
             NSLog("启动判定：清理悬挂的旧名册 / mac-solo 接管与无凭据残骸，进入首次分流页")
         }
         if cleanFirstRun, bootstrap.isEmpty {
-            // 干净首次态：连 bound_host / bound_local 这类没有对应名册的残骸也一并清掉，开窗直接显示包内首启
+            // 只有真正空态残骸（无任何凭据、无外部绑定、本机核不在、公开包）才清本机残骸；
+            // 保留外部绑定的 roster / bound_host / core_pub / last_seq / node_id，交给 reverify 重新验证。
             OwnMachineEntry.clear()
             Store.forgetCore()
             Keychain.clearDanglingCredentialRemnants()
         }
         firstRun = cleanFirstRun
+        // 无凭据但存在外部绑定：不猜成首次、也不清配置，进入「需要重新加入」等用户重新验证
+        if !creds.hasAny, hasExternalBinding, !cleanFirstRun {
+            reverify = true
+        }
+    }
+
+    /// 是否存在外部绑定：bound_host 非空且非仅本机 bound_local，或保存的 roster 含非 loopback 入口，或自选入口非空。
+    nonisolated static func hasExternalBinding() -> Bool {
+        let rosterURLs = UserDefaults.standard.data(forKey: "roster")
+            .flatMap { try? JSONDecoder().decode([RosterEntry].self, from: $0) }?.map(\.url) ?? []
+        return OwnMachineEntry.hasExternalBinding(boundHost: Store.boundHost, boundLocal: Store.boundLocal,
+                                                  rosterURLs: rosterURLs, hasCustomEntry: Store.customEntry != nil)
     }
 
     /// 这台 Mac 上的本机核数据目录 / plist 是否还在（启动判定与 WebView 不把旧本机核用户误判成被清掉）
@@ -518,6 +535,12 @@ final class AppState: ObservableObject {
     /// 这种回传的 saved_at 早于原生最近一次拿到令牌的时刻，不能拿它覆盖凭据文件——否则下次启动用作废的刷新令牌被 401，
     /// 免登录又只在 Core 本机成立，设备就卡在「暂时连不上」（11-16 0.3.9.80 发布后 Mac 的实际故障）。
     func adoptWebSession(_ s: [String: Any]) {
+        // 缺失或空串令牌的 session.save 直接忽略：绝不能用它把原生有效的 session.json 覆写成无令牌文件。
+        guard let access = s["access_token"] as? String, !access.isEmpty,
+              let refresh = s["refresh_token"] as? String, !refresh.isEmpty else {
+            NSLog("忽略缺少令牌的页面回传会话")
+            return
+        }
         guard let o = try? CoreHTTP.parseAuth(s) else { return }
         // web 层 session.save：带的 host_id 和绑定的不同 = 用户在 web 的选择页点了「换到这个 Familiar」（或 web 自己加入了别的 Familiar）：按明确选择改绑
         let switched = Binding.mismatch(bound: Store.boundHost, got: o.hostID)
@@ -881,9 +904,12 @@ final class AppState: ObservableObject {
     /// 手上还有可用的刷新令牌（内存或凭据文件）
     var hasRefreshCredential: Bool { refreshToken != nil || FirstRun.hasSavedToken() }
 
-    /// 没有会话时 WebView 该等一轮有限连接（本机核在起 / 刷新令牌在跑 / 还有刷新令牌或本机核），而不是空转重试
+    /// 还有可恢复凭据（刷新令牌或设备凭据任一）
+    var hasRecoverableCredential: Bool { refreshToken != nil || FirstRun.hasSavedCredential() }
+
+    /// 没有会话时 WebView 该等一轮有限连接（本机核在起 / 刷新令牌在跑 / 还有可恢复凭据或本机核），而不是空转重试
     var hasFiniteConnectionInFlight: Bool {
-        localCoreStarting || refreshInFlight || hasRefreshCredential || localCorePresent
+        localCoreStarting || refreshInFlight || hasRecoverableCredential || localCorePresent
     }
 
     /// 没有会话、没有刷新令牌、本机核也不在（被清掉了）：切回包内首屏（有绑定 → 需要重新加入；否则 → 首次分流），
@@ -897,7 +923,14 @@ final class AppState: ObservableObject {
         accessToken = nil; refreshToken = nil; activeURL = nil; loginBase = nil; warm = nil
         conn = .offline
         removed = false; loginIssue = nil; entryInvite = false
-        if Store.boundHost.isEmpty {
+        if FirstRun.credentialState().hasAny {
+            // 有可恢复凭据（刷新令牌或设备凭据）：不是缺会话残骸，交给连接主循环刷新，绝不进首次态或清配置
+            return false
+        }
+        if Self.hasExternalBinding() {
+            // 无凭据但仍有外部绑定：保留 roster / bound_host / core_pub / last_seq / node_id，进入重新验证
+            reverify = true
+        } else {
             // 未配置 / 已被清空的干净态：静默清掉悬挂的接管记录与无凭据残骸，直接进首次分流
             OwnMachineEntry.clear()
             Store.forgetCore()
@@ -905,8 +938,6 @@ final class AppState: ObservableObject {
             reverify = false
             firstOpenNotice = nil
             firstRun = true
-        } else {
-            reverify = true
         }
         return true
     }

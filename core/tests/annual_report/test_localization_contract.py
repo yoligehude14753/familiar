@@ -150,7 +150,7 @@ def test_localization_catalog_fixes_titles_labels_buttons_units_in_one_place():
     assert en["p1receipt"] == "Annual bill / token receipt"
     assert en["p2agent"] == "Top agents" and en["p2model"] == "Top models"
     assert en["p2ses"] == "sessions" and en["p2tok"] == "tokens"
-    assert en["unitSessionSuffix"] == " Session"
+    assert en["unitSessionSuffix"] == " session"
     assert en["p5reangle"] == "another angle"
 
     # 每次返回独立副本；单一语言词表不混入另一语言的对应文案。
@@ -194,7 +194,7 @@ def test_rendered_visible_copy_is_natural_chinese_and_regular_english():
     assert en["selectors"] == 0
     e1, e2, e4, e5 = (en["screens"][key] for key in ("p1", "p2", "p4", "p5"))
     assert "Annual Bill" in e1 and "CACHE HIT" in e1 and "Top 3 by usage" in e1 and "T O K E N S" in e1
-    assert "Agents" in e2 and "Models" in e2 and "Token" in e2
+    assert "Agents" in e2 and "Models" in e2 and "tokens" in e2
     assert "Claude Code" in e2
     assert "Sessions" in e4 and "7 projects" in e4
     assert "Save 9:16 poster" not in " ".join(en["buttons"])
@@ -409,3 +409,60 @@ def test_report_language_defaults_to_app_updates_same_report_on_explicit_request
     assert action.params["language"]["enum"] == ["zh", "en"]
     assert "仅当用户明确指定" in action.params["language"]["description"]
     assert "默认省略" in action.params["language"]["description"]
+
+
+def test_english_repeated_instructions_survive_only_on_p4():
+    quote = 'Please review the changes carefully'
+    data = {'language': 'en', 'prompt_pool': [quote] * 5 + ['Keep the changes small and focused'] * 3}
+    prompts = themes.extract_prompts(data)
+    assert prompts == [{'text': quote, 'count': 5}, {'text': 'Keep the changes small and focused', 'count': 3}]
+    assert render.boot_payload(data, {}, themes={'prompts': prompts}, lang='en')['themes']['prompts'] == prompts
+    assert localization.is_raw_request(quote)
+    for other in ['Please review the system prompt', 'Please check /Users/alice/private',
+                  'The requested changes look good', 'Please review the other file']:
+        data['prompt_pool'] = [quote, other]
+        assert themes.extract_prompts(data) == []
+    data['prompt_pool'] = [quote] * 5
+    data[themes.privacy.PROMPT_EVENT_INDEX_KEY] = {quote: ['one', 'one']}
+    assert themes.extract_prompts(data) == []
+
+
+def test_english_letter_keeps_ordinary_words_but_blocks_billing_disclaimers():
+    data = _census('en')
+    letter = ('You kept looking for the missing piece until the answer made sense.\n\n'
+              'A partial example helped you estimate how much work was still incomplete.')
+    assert narrative.banned_hits(letter, 'en') == []
+    assert narrative.banned_hits('The bill is incomplete.', 'en') == ['incomplete']
+    assert narrative.banned_hits('Partial', 'en', billing=True) == ['Partial']
+    doc = angles.build(data, call=lambda *_a, **_kw: {'letter': letter})
+    assert narrative.build(data, lang='en', angles_payload=doc)['p5']['letter'] == letter
+
+
+def test_english_letter_examples_and_offline_counts():
+    prompt = angles.prompt(_census('en'), 'magazine')
+    samples = [json.loads(line)['letter'] for line in prompt.splitlines() if line.startswith('{"letter":')]
+    assert [len(s.split('\n\n')) for s in samples] == [2, 3]
+    assert all(angles._letter_ok(s, 'en') for s in samples)
+    assert '样例' not in prompt and 'card_badge' not in prompt and 'golden_quote' not in prompt
+    for days in ('', '1'):
+        facts = {'sessions_total': '1', 'days': days}
+        for letter in (angles._offline_letter({}, facts, 'en'), narrative._p5_letter_text({}, 'en', facts)):
+            assert '1 session' in letter and '1 sessions' not in letter
+    assert '1 project.' in narrative._p5_letter_text({}, 'en', {'projects': '1'})
+    assert '3 projects.' in narrative._p5_letter_text({}, 'en', {'projects': '3'})
+
+
+def test_angles_prompt_uses_assistant_name_fixed_2026_and_direct_pages_context():
+    themes = {'themes': [{'title': 'Yearly main thread', 'summary': 'Shipping the report'}],
+              'prompts': [{'text': 'Read CLAUDE.md first', 'count': 7}]}
+    narrative = {'p1': {'headline': 'P1 headline'}, 'p4': {'labels_note': 'P4 note'}}
+    zh = angles.prompt(_census('zh'), 'magazine', themes=themes, narrative=narrative,
+                       assistant_name='小满')
+    assert '你就是这一年一直陪在用户身边的 小满。2026 年快要结束了' in zh
+    assert 'Yearly main thread' in zh and 'Shipping the report' in zh and 'P1 headline' in zh
+    assert '{{year}}' not in zh and '{{' not in zh
+    en = angles.prompt(_census('en'), 'magazine', themes=themes, narrative=narrative,
+                       assistant_name='Mochi')
+    assert 'You are Mochi' in en and '2026 is almost over' in en
+    assert 'Yearly main thread' in en and 'P1 headline' in en
+    assert '{{year}}' not in en and '{{' not in en

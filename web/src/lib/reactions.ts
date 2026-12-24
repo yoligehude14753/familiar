@@ -144,4 +144,4 @@ export const canDeleteMsg = (m: { stable: boolean; streaming?: boolean; failed?:
   m.stable && !m.streaming && !m.failed && (!m.option || !!m.proactive) && (!!m.body.trim() || (m.attachments ?? 0) > 0)
 
 /** 只发了附件、没有文字时引用条写什么：文件名用「、」连起来（与 Core reactions.att_names 同，刷新前后一样），都没有名字才写「图片」 */
-export const attachmentsPreview = (list: { name: string }[]) => quotePreview(list.map((a) => a.name).filter(Boolean).join('、')) || t('图片')
+export const attachmentsPreview = (list: { name: string }[]) => quotePreview(list.map((a) => a.name).filter(Boolean).join(t('、'))) || t('图片')

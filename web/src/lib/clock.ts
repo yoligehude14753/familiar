@@ -45,7 +45,7 @@ export function dayLabel(day: string) {
 // 2024-01-01 是周一
 const WDI: Record<string, number> = { mon: 1, tue: 2, wed: 3, thu: 4, fri: 5, sat: 6, sun: 7 }
 const wd = (k: string) => WDI[k.toLowerCase()] ? new Date(2024, 0, WDI[k.toLowerCase()]).toLocaleDateString(locale, { weekday: 'short' }) : k
-const list = (a: string[]) => a.join(lang === 'zh' ? '、' : ', ')
+const list = (a: string[]) => a.join(lang === 'zh' ? t('、') : ', ')
 const unit = (n: number, u: 'second' | 'minute' | 'hour' | 'day') => new Intl.NumberFormat(locale, { style: 'unit', unit: u, unitDisplay: 'long' }).format(n)
 
 const hm24 = (s: string) => { const [h, m] = s.split(':').map(Number); return hhmm(new Date(2024, 0, 1, h, m)) }

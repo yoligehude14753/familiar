@@ -85,6 +85,8 @@ import zlib
 from collections import Counter
 from concurrent.futures import (FIRST_COMPLETED, CancelledError as _FutureCancelledError,
                                 ProcessPoolExecutor, wait as _wait_futures)
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import date, datetime, timedelta, timezone, tzinfo
 from decimal import Decimal
 from pathlib import Path
@@ -256,15 +258,34 @@ def _year_days(year: int) -> list[str]:
 
 
 class _ScopedCache(str):
-    """携带屏蔽目录的缓存库路径（仍是 str，进程池可按五元组 job 正常序列化）。"""
+    """携带屏蔽目录 / 强制绕过开关的缓存库路径（仍是 str，进程池可按五元组 job 正常序列化）。"""
 
-    def __new__(cls, value: str, blocked: tuple[str, ...] = ()):
+    def __new__(cls, value: str, blocked: tuple[str, ...] = (), bypass_cache: bool = False):
         obj = super().__new__(cls, value)
         obj.blocked = tuple(blocked)
+        obj.bypass_cache = bool(bypass_cache)
         return obj
 
     def __reduce__(self):
-        return (_ScopedCache, (str(self), self.blocked))
+        return (_ScopedCache, (str(self), self.blocked, self.bypass_cache))
+
+
+_BYPASS_SCAN_CACHE: ContextVar[bool] = ContextVar("pam_annual_report_bypass_scan_cache", default=False)
+
+
+@contextmanager
+def bypass_scan_cache(enabled: bool = True):
+    """在当前执行上下文里强制绕过 scan_cache 旧缓存读取（force 重扫用，由 runner 调用）。"""
+    token = _BYPASS_SCAN_CACHE.set(bool(enabled))
+    try:
+        yield
+    finally:
+        _BYPASS_SCAN_CACHE.reset(token)
+
+
+def bypass_cache_enabled() -> bool:
+    """当前上下文是否处于强制绕过解析缓存的扫描里。"""
+    return bool(_BYPASS_SCAN_CACHE.get())
 
 
 def _parse_chunk(job: tuple) -> tuple[list[Session], dict[str, int]]:
@@ -279,6 +300,7 @@ def _parse_chunk(job: tuple) -> tuple[list[Session], dict[str, int]]:
     """
     source, paths, year, tz_name, cache = job[:5]
     exclude = job[5] if len(job) > 5 else None
+    bypass_cache = bool(getattr(cache, "bypass_cache", False))
     zone, _ = _zone(tz_name)
     blocked = tuple(getattr(cache, "blocked", ()) or ())
     before = scan_cache.stats()
@@ -307,10 +329,11 @@ def _parse_chunk(job: tuple) -> tuple[list[Session], dict[str, int]]:
             # 缓存键绑定当前隐私范围：过滤后的安全子集不能在被解除屏蔽后用普通 key 当成完整文件命中。
             out.extend(scan_cache.get_or_parse(
                 cache, source_id=cache_sid, path=path, year=year,
-                parse=parse, keep=_all_safe, sanitize=_safe_rows))
+                parse=parse, keep=_all_safe, sanitize=_safe_rows, bypass_cache=bypass_cache))
         else:
             out.extend(scan_cache.get_or_parse(
-                cache, source_id=str(getattr(source, "id", "") or ""), path=path, year=year, parse=parse))
+                cache, source_id=str(getattr(source, "id", "") or ""), path=path, year=year,
+                parse=parse, bypass_cache=bypass_cache))
     after = scan_cache.stats()
     delta = {key: int(after.get(key, 0)) - int(before.get(key, 0)) for key in ("hit", "miss", "skip")}
     return out, delta
@@ -341,11 +364,12 @@ def _collect(files: Sequence[tuple[Any, Path]], *, year: int, tz_name: str, work
              progress: Callable[[str], None] | None, cache: str | None = None,
              cache_stats: dict[str, int] | None = None, ctx: Any = None,
              blocked: tuple[str, ...] = (), exclude: dict[str, Any] | None = None,
-             cancel_check: Callable[[], bool] | None = None) -> list[Session]:  # default-ok: 空元组=无屏蔽目录
+             cancel_check: Callable[[], bool] | None = None,
+             bypass_cache: bool = False) -> list[Session]:  # default-ok: 空元组=无屏蔽目录
     """跨批次合并扫描结果，按常规采集的规则优先采用本年度已解析的 Cursor transcript。"""
     sessions = _parse_batches(files, year=year, tz_name=tz_name, workers=workers, progress=progress,
                               cache=cache, cache_stats=cache_stats, blocked=blocked, exclude=exclude,
-                              cancel_check=cancel_check)
+                              cancel_check=cancel_check, bypass_cache=bypass_cache)
     # 只用本轮获准读取的 pam.db。远端水位不能使用本地文件 stat 缓存。
     db = next((path for src, path in files if src.id == OWN_SOURCE.id), None)
     if db is not None and not getattr(ctx, "ingest_all_off", False):
@@ -495,14 +519,16 @@ def _parse_batches(files: Sequence[tuple[Any, Path]], *, year: int, tz_name: str
                    progress: Callable[[str], None] | None, cache: str | None,
                    cache_stats: dict[str, int] | None,
                    blocked: tuple[str, ...] = (), exclude: dict[str, Any] | None = None,  # default-ok: 空元组=无屏蔽目录
-                   cancel_check: Callable[[], bool] | None = None) -> list[Session]:
+                   cancel_check: Callable[[], bool] | None = None,
+                   bypass_cache: bool = False) -> list[Session]:
     """扫盘主循环：spawn 进程池并行，池起不来（受限沙箱 / 无 /dev/shm）就退回串行同一套代码。
 
     强制 `spawn`：Linux 多线程进程（SQLite 连接 / 后台线程）下 `fork()` 会继承 SQLite 内部锁造成死锁。
     进程池等待期间每秒轮询取消与单批超时；取消 / 超时立刻回收子进程，绝不把取消吞成半份假结果。
     `cache_stats` 传进来就把这一轮各批次的缓存命中累加进去（`scan.cache_hit / cache_miss` 的取证口径）。
     """
-    scoped = _ScopedCache(cache, blocked) if cache is not None and blocked else cache
+    scoped = (_ScopedCache(cache, blocked, bypass_cache)
+              if cache is not None and (blocked or bypass_cache) else cache)
     jobs = _chunks(files, workers, year, tz_name, scoped, exclude)
     sessions: list[Session] = []
     if not jobs:
@@ -962,10 +988,11 @@ def _push_quotes(bucket: list[str], texts: Iterable[str], ctx: Any, *, times: Se
     for idx, raw in enumerate(texts):
         # v5 U2：模板句 / 系统提示 / 工具壳整条不进 —— 语义那一步会把它们抄成项目名再上屏。
         # 判据看**原始形态**（`_strip_noise` 会先把 `<system-reminder>` 这类信封标签剔掉，之后就认不出来了）。
-        if privacy.is_non_evidence_text(str(raw or "")):
+        raw_text = _strip_harness_injected(raw)
+        if not raw_text or privacy.is_non_evidence_text(raw_text):
             continue
         at = times[idx] if times and idx < len(times) else _SCRUB_CURRENT
-        text = _scrubbed(_collapse(privacy.clean(_strip_noise(str(raw or "")))), ctx, at=at)
+        text = _scrubbed(_collapse(privacy.clean(_strip_noise(raw_text))), ctx, at=at)
         if not text or len(text) < 4 or text in bucket:
             continue
         bucket.append(text[:PROJECT_QUOTE_CHARS])
@@ -1615,7 +1642,27 @@ _PROMPT_INJECT_MARKERS = (
     "another claude session sent",  # 别的 Claude 会话发来的派单
     "message type:", "sender:", "background (from",  # 派单模板的字段行
     "<system-reminder>", "tool_result",  # 系统提示 / 工具回执
+    "time sampled while preparing turn",  # 客户端 / harness 注入的采样时间戳
+    "browser time zone for this request",  # harness 注入的浏览器时区声明
 )
+# harness / 客户端注入行（不是用户说的话）：整行丢掉；整条只剩注入行时即整条不进任何入池口。
+_HARNESS_INJECTED_LINES = (
+    "time sampled while preparing turn",
+    "browser time zone for this request",
+)
+
+
+def _strip_harness_injected(text: Any) -> str:
+    """去掉 harness / 客户端注入的时间戳、时区声明行（如 DSH 的 `Time sampled while preparing turn ...`）。"""
+    raw = str(text or "")
+    low = raw.casefold()
+    if not any(marker in low for marker in _HARNESS_INJECTED_LINES):
+        return raw
+    kept = [line for line in raw.splitlines()
+            if not any(marker in line.casefold() for marker in _HARNESS_INJECTED_LINES)]
+    return "\n".join(kept).strip()
+
+
 # shell 命令：命令词后面直接跟参数（`curl -s https://…`、`git status`、`npm run build`）
 _PROMPT_SHELL_CMD = re.compile(
     r"(?i)(?<![A-Za-z0-9_\-])(?:curl|wget|git|npm|pnpm|yarn|npx|pip|pip3|python|python3|node|bash|zsh|sh|sudo|"
@@ -1667,7 +1714,7 @@ def _prompt_junk(text: str) -> bool:
         return True
     if _is_instruction_like(text):  # v5 U2：子任务派单 / 系统提示 / 工具壳 / 英文自述模板 —— 不是他说的
         return True
-    if _prompt_injected(text):
+    if _prompt_injected(text) or _strip_harness_injected(text) != text:
         return True
     if _PROMPT_PLACEHOLDER.match(text):  # 附件占位 / 中断提示（真实盘面实测：`[Image: source: ]` 会挤满池子）
         return True
@@ -1924,6 +1971,7 @@ def _topic_terms(text: str) -> set[str]:
 
 def _topic_sample_text(text: str, ctx: Any, at: Any) -> str:
     """topic_evidence 样本的统一出口：privacy.scrub_text + 遗忘词过滤 + 非模板过滤。"""
+    text = _strip_harness_injected(text)
     if not text or privacy.is_non_evidence_text(text):
         return ""
     sample = privacy.scrub_text(_collapse(text))
@@ -2621,6 +2669,7 @@ def _aggregate(sessions: list[Session], *, year: int, zone: tzinfo, tz_name: str
                 safe_events = []
                 for idx, raw in enumerate(raw_texts):
                     at = raw_times[idx] if idx < len(raw_times) else None
+                    raw = _strip_harness_injected(raw)
                     if not raw.strip() or privacy.is_non_evidence_text(raw):
                         continue
                     scrubbed_raw = _scrubbed(raw, ctx, at=at)
@@ -2664,6 +2713,7 @@ def _aggregate(sessions: list[Session], *, year: int, zone: tzinfo, tz_name: str
             raw_times = _text_times(session)
             for idx, raw in enumerate(session.user_texts or []):
                 at = raw_times[idx] if idx < len(raw_times) else None
+                raw = _strip_harness_injected(raw)
                 if not raw.strip() or privacy.is_non_evidence_text(raw):
                     continue
                 scrubbed_raw = _scrubbed(raw, ctx, at=at)
@@ -3228,7 +3278,8 @@ def _scan_usage_body(ctx: Any, base_home: Path, zone: tzinfo, tz_name: str, mome
 def _scan_body(*, home: Path | None, base_home: Path, count: int, target_year: int, zone: tzinfo,
                tz_name: str, language: str, progress: Callable[[str], None] | None, ctx: Any,
                exclude: dict[str, Any] | None, cache: bool, moment: datetime,
-               cancel_check: Callable[[], bool] | None = None) -> dict:
+               cancel_check: Callable[[], bool] | None = None,
+               bypass_cache: bool = False) -> dict:
     started = time.perf_counter()
     since, until = _year_bounds(target_year, zone)
     if progress:
@@ -3258,7 +3309,8 @@ def _scan_body(*, home: Path | None, base_home: Path, count: int, target_year: i
     blocked = tuple(str(x) for x in (getattr(ctx, "blocked_dirs", ()) or ())) if ctx is not None else ()
     sessions = _collect(files, year=target_year, tz_name=tz_name, workers=count, progress=progress,
                         cache=str(cache_db) if cache_db is not None else None, cache_stats=cache_stats,
-                        blocked=blocked, exclude=exclude, cancel_check=cancel_check, ctx=ctx)
+                        blocked=blocked, exclude=exclude, cancel_check=cancel_check, ctx=ctx,
+                        bypass_cache=bypass_cache)
     elapsed_ms = int((time.perf_counter() - started) * 1000)
     census = _aggregate(sessions, year=target_year, zone=zone, tz_name=tz_name, language=language,
                         generated_at=iso(moment.timestamp(), zone), files=len(files), bytes_=bytes_total,
@@ -3324,7 +3376,8 @@ def scan(*, home: Path | None = None, year: int | None = None, now: datetime | N
          # 独立模式（CLI / 评测仓）没有宿主上下文：None = 不设隐私护栏，「不放宽也不收紧」，不是安全默认值
          ctx: Any = None,  # default-ok: 独立模式无宿主上下文，None = 不设护栏而非安全默认值
          cache: bool = True, exclude: dict[str, Any] | None = None,
-         cancel_check: Callable[[], bool] | None = None) -> dict:
+         cancel_check: Callable[[], bool] | None = None,
+         bypass_cache: bool = False) -> dict:
     """扫一遍盘，按契约 §5 聚合出 census JSON（键名逐字照抄，渲染与评测都按键取值）。
 
     home 默认 `agent_ingest.sources.home()`（尊重 PAM_AGENT_HOME）；now 默认 `base.clock.now_local()`
@@ -3332,13 +3385,15 @@ def scan(*, home: Path | None = None, year: int | None = None, now: datetime | N
     `workers` 默认 min(4, cpu_count)；小盘面直接串行（同一条代码路径）。
     `progress` 是可选回调，收中文进度串。
     `ctx` 是 `familiar_context.collect(app)` 的结果（契约 §6.2 的四重护栏入口；None = 独立模式，不设护栏）；
-    `cache` 关掉就不碰增量缓存（评测 / 自检要可复现时用）。
+    `cache` 关掉就不碰增量缓存（评测 / 自检要可复现时用）；
+    `bypass_cache=True` 跳过旧缓存读取、重新解析并写回最新缓存（force=true 重扫用），默认 False 保持普通扫描行为。
     """
     if ctx is not None:
         # 独立模式显式 ctx=None 照常可跑；非 None 的上下文必须是完整隐私策略，缺字段不进入扫描（fail closed）。
         validate_context(ctx)
     count = int(workers) if workers else min(MAX_WORKERS, os.cpu_count() or 1)
     count = max(1, count)
+    bypass = bool(bypass_cache or _BYPASS_SCAN_CACHE.get())
     while True:
         zone, tz_name = _zone(tz)
         moment = now or clock.now_local(zone)
@@ -3350,7 +3405,7 @@ def scan(*, home: Path | None = None, year: int | None = None, now: datetime | N
         base_home, env_key = _resolve_scan_inputs(home)
         scope_key = privacy_scope_fingerprint(ctx)
         key = ("scan", str(base_home), env_key, target_year, tz_name, explicit_now, str(language),
-               scope_key, bool(cache), _exclude_key(exclude))
+               scope_key, bool(cache), _exclude_key(exclude), bypass)
         role, flight = _scan_flight_claim(key)
         if role == "follower":
             flight.event.wait()
@@ -3366,14 +3421,16 @@ def scan(*, home: Path | None = None, year: int | None = None, now: datetime | N
         if role == "direct":
             result = _scan_body(home=home, base_home=base_home, count=count, target_year=target_year,
                                 zone=zone, tz_name=tz_name, language=language, progress=progress, ctx=ctx,
-                                exclude=exclude, cache=cache, moment=moment, cancel_check=cancel_check)
+                                exclude=exclude, cache=cache, moment=moment, cancel_check=cancel_check,
+                                bypass_cache=bypass)
             if privacy_scope_fingerprint(ctx) != scope_key:
                 continue
             return result
         try:
             result = _scan_body(home=home, base_home=base_home, count=count, target_year=target_year,
                                 zone=zone, tz_name=tz_name, language=language, progress=progress, ctx=ctx,
-                                exclude=exclude, cache=cache, moment=moment, cancel_check=cancel_check)
+                                exclude=exclude, cache=cache, moment=moment, cancel_check=cancel_check,
+                                bypass_cache=bypass)
         except BaseException as exc:
             _scan_flight_finish(key, flight, error=exc, retry=_is_scan_retry(exc))
             raise

@@ -149,8 +149,8 @@ struct FirstRunView<M: OwnMachineModeling>: View {
 
     /// 上次装到一半停下的提示（步骤名同 InstallProgressView.steps）
     static func resumeText(_ p: OwnMachinePending) -> String {
-        let steps = ["连接服务器", "检查系统", "下载 Familiar", "安装并启动", "连上 Familiar 通道", "检测模型引擎"]
-        return "上次装到「\(steps[min(max(p.step, 0), steps.count - 1)])」这一步时 App 被关掉了，安装可能还在服务器上接着跑。填上密码接着装，已经装好的部分不会重装。"
+        let steps = [L("连接服务器"), L("检查系统"), L("下载 Familiar"), L("安装并启动"), L("连上 Familiar 通道"), L("检测模型引擎")]
+        return L("上次装到「%@」这一步时 App 被关掉了，安装可能还在服务器上接着跑。填上密码接着装，已经装好的部分不会重装。", steps[min(max(p.step, 0), steps.count - 1)])
     }
 
     private var ready: Bool { Self.canSubmit(server: server) }
@@ -163,7 +163,7 @@ struct FirstRunView<M: OwnMachineModeling>: View {
 
     private var form: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("把 Familiar 装到你自己的机器上").type(.pageTitle).foregroundStyle(StateColor.textPrimary)
+            Text(L("把 Familiar 装到你自己的机器上")).type(.pageTitle).foregroundStyle(StateColor.textPrimary)
                 .accessibilityAddTraits(.isHeader)
             Text(L("填上你平时登录这台服务器的 ssh 地址，我会帮你把 Familiar 装好、连上。"))
                 .type(.body).foregroundStyle(StateColor.textSecondary)
@@ -173,7 +173,7 @@ struct FirstRunView<M: OwnMachineModeling>: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(verbatim: Self.resumeText(pd)).type(.body).foregroundStyle(StateColor.textPrimary)
                         .fixedSize(horizontal: false, vertical: true)
-                    Button("不用了，重新填") { model.forgetPending(); server = "" }.buttonStyle(.plain).foregroundStyle(StateColor.textSecondary).type(.caption)
+                    Button(L("不用了，重新填")) { model.forgetPending(); server = "" }.buttonStyle(.plain).foregroundStyle(StateColor.textSecondary).type(.caption)
                 }
                 .padding(.top, 12)
                 .onAppear { if server.isEmpty { server = pd.serverText } }
@@ -181,20 +181,20 @@ struct FirstRunView<M: OwnMachineModeling>: View {
 
             VStack(alignment: .leading, spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
-                    field("服务器") {
-                        TextField("服务器", text: $server, prompt: Text(verbatim: "root@203.0.113.10")).focused($focus, equals: .server)
+                    field(L("服务器")) {
+                        TextField(L("服务器"), text: $server, prompt: Text(verbatim: "root@203.0.113.10")).focused($focus, equals: .server)
                     }
-                    Text("可以直接粘贴 ssh user@host；~/.ssh/config 里的名字也行").type(.caption).foregroundStyle(StateColor.textSecondary)
+                    Text(L("可以直接粘贴 ssh user@host；~/.ssh/config 里的名字也行")).type(.caption).foregroundStyle(StateColor.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 VStack(alignment: .leading, spacing: 4) {
-                    field("密码（可不填）") {
-                        SecureField("密码（可不填）", text: $password).focused($focus, equals: .password)
+                    field(L("密码（可不填）")) {
+                        SecureField(L("密码（可不填）"), text: $password).focused($focus, equals: .password)
                     }
                     if let why = needPassword {
                         Text(verbatim: why).type(.caption).foregroundStyle(Color.red).fixedSize(horizontal: false, vertical: true)
                     }
-                    Text("这台 Mac 已经能用密钥登录它就留空").type(.caption).foregroundStyle(StateColor.textSecondary)
+                    Text(L("这台 Mac 已经能用密钥登录它就留空")).type(.caption).foregroundStyle(StateColor.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -203,20 +203,20 @@ struct FirstRunView<M: OwnMachineModeling>: View {
             .onSubmit(submitForm)  // 任一输入框回车 = 开始配置（不满足条件时不动）
             .padding(.top, 24)
 
-            Button("开始配置", action: submitForm)
+            Button(L("开始配置"), action: submitForm)
                 .buttonStyle(StateButtonStyle())
                 .keyboardShortcut(.defaultAction)
                 .disabled(!ready)
                 .opacity(ready ? 1 : 0.5)
-                .accessibilityHint(ready ? "" : "先填服务器")
+                .accessibilityHint(Text(ready ? "" : L("先填服务器")))
                 .padding(.top, 20)
 
-            Text("还没有自己的机器？可以先买一台带显卡、装好推理引擎的云主机或电脑，买好后回到这里继续。")
+            Text(L("还没有自己的机器？可以先买一台带显卡、装好推理引擎的云主机或电脑，买好后回到这里继续。"))
                 .type(.caption).foregroundStyle(StateColor.textSecondary)
                 .fixedSize(horizontal: false, vertical: true).padding(.top, 24)
 
             VStack(alignment: .leading, spacing: 6) {
-                Button(agentCopied ? LocalizedStringKey("已复制，发给电脑上的 AI 助手就行") : LocalizedStringKey("复制给 AI 助手，让它帮我装好")) {
+                Button(agentCopied ? L("已复制，发给电脑上的 AI 助手就行") : L("复制给 AI 助手，让它帮我装好")) {
                     agentCopied = AgentPrompt.copy(.server)
                 }
                 .buttonStyle(.bordered)
@@ -231,10 +231,10 @@ struct FirstRunView<M: OwnMachineModeling>: View {
     }
 
     /// 输入框上方的可见标签；读屏用输入框自己的 label（TextField 标题），标签文字本身不重复读
-    private func field<C: View>(_ label: LocalizedStringKey, @ViewBuilder _ content: () -> C) -> some View {
+    private func field<C: View>(_ label: String, @ViewBuilder _ content: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(label).type(.section).foregroundStyle(StateColor.textPrimary).accessibilityHidden(true)
-            content().accessibilityLabel(label)
+            content().accessibilityLabel(Text(label))
         }
     }
 }

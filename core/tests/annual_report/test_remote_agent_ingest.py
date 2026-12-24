@@ -173,3 +173,52 @@ def test_usage_year_zero_and_summary(db, tmp_path):
     assert sessions['summary'].usage.total == 400010 and not sessions['summary'].long_context
     assert not sessions['cross'].usage.total
     assert census.scan_usage(FamiliarContext())['tokens_total'] == scan(tmp_path)['tokens']['total'] == 400022
+
+
+def test_old_node_without_privacy_session_uses_ingest_file_state(db, tmp_path):
+    receipt = [TS, 'old-key', 'model-a', [10, 2, 0, 5, 0, ['input', 'cached_input', 'output'], [], None]]
+    add(db, state={'usage_rounds': [receipt]})
+    db.execute("UPDATE observations SET entities=? WHERE kind='agent.intent'",
+               (json.dumps([{'type': 'agent_turn', 'value': 'wb', 'user_texts': ['老节点问题']}]),))
+    s, = load(tmp_path)
+    assert s.session_id == 'wb' and s.agent == 'workbuddy'
+    assert s.usage.total == 17 and len(s.slices) == 1 and s.slices[0].model == 'model-a'
+    assert s.turns == 1 and s.user_texts == ['老节点问题']
+
+
+def test_old_node_without_privacy_session_state_only_fallback(db, tmp_path):
+    add(db)
+    db.execute("UPDATE observations SET entities=? WHERE kind='agent.intent'",
+               (json.dumps(['C:/logs/workbuddy']),))
+    s, = load(tmp_path)
+    assert s.session_id == 'wb' and s.turns == 0 and not s.slices and s.usage.total == 0
+    assert s.started_at == TS - 1 and s.ended_at == TS + 20
+
+
+def test_usage_only_node_row_without_observations_is_accounted(db, tmp_path):
+    receipt = [TS, 'only-key', 'model-b', [7, 1, 0, 3, 0, ['input', 'cached_input', 'output'], [], None]]
+    state = {'sid': 'only', 'first_ts': TS - 1, 'last_ts': TS + 10, 'usage_rounds': [receipt]}
+    db.execute('INSERT INTO agent_ingest_files VALUES(?,?,?,?,?,?)',
+               ('node:win-a:C:/logs/codex/only.jsonl', 'codex', 'codex', json.dumps(state), 0, 1))
+    s, = load(tmp_path)
+    assert s.session_id == 'only' and s.usage.total == 11 and len(s.slices) == 1
+
+
+def test_old_node_fallback_respects_disabled_local_and_year_window(db, tmp_path):
+    receipt = [TS, 'old-key', 'model-a', [10, 2, 0, 5, 0, ['input', 'cached_input', 'output'], [], None]]
+    add(db, state={'usage_rounds': [receipt]})
+    db.execute("UPDATE observations SET entities='[]'")
+    path = tmp_path / '.pam/pam.db'
+    assert familiar.load_remote_sessions(path, year=2026, tz=timezone.utc,
+                                         disabled=frozenset({'workbuddy'}), device_off=frozenset(),
+                                         local=set()) == []
+    assert familiar.load_remote_sessions(path, year=2026, tz=timezone.utc,
+                                         disabled=frozenset(), device_off=frozenset({('workbuddy', 'win-a')}),
+                                         local=set()) == []
+    assert familiar.load_remote_sessions(path, year=2026, tz=timezone.utc,
+                                         disabled=frozenset(), device_off=frozenset(),
+                                         local={('workbuddy', 'wb')}) == []
+    db.execute("UPDATE agent_ingest_files SET state=? WHERE agent='workbuddy'", (json.dumps({
+        'sid': 'wb', 'first_ts': 1736000000, 'last_ts': 1736000100, 'cwd': r'd:\project\sub',
+        'usage_rounds': [[1736000000, 'old-key', 'model-a', [10, 2, 0, 5, 0, ['input'], [], None]]]}),))
+    assert load(tmp_path) == []

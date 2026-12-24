@@ -81,6 +81,85 @@ test('② heal command: icacls grants the current user (OI)(CI)F recursively, ne
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 
+test('② heal false-success regression: icacls exit 0 with /C failure output or a still-unreadable key must not count as healed', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'familiar-acl-'))
+  try {
+    mkdirSync(join(dir, 'keys'), { recursive: true })
+    const key = join(dir, 'keys', 'noise.key')
+    writeFileSync(key, Buffer.alloc(32, 5))
+
+    // ① /C 吞掉单文件失败：退出码 0，但输出写明 Failed processing 1 files（管理员属主目录的 sunny 实测现场）
+    const logs1 = []
+    let verifyCalls = 0
+    const outFail = await healDataDirPermissions(dir, {
+      platform: 'win32', user: 'sunny', force: true, log: (m) => logs1.push(m),
+      run: async () => ({ status: 0, stderr: '', stdout: 'Successfully processed 3 files; Failed processing 1 files' }),
+      verify: () => { verifyCalls++; return [] },
+    })
+    assert.deepEqual({ attempted: outFail.attempted, ok: outFail.ok, healed: outFail.healed, reason: outFail.reason, status: outFail.status },
+      { attempted: true, ok: false, healed: false, reason: 'still-blocked', status: 0 })
+    assert.match(outFail.output, /Failed processing 1 files/)
+    assert.equal(verifyCalls, 0, '当输出已报告失败时不再把退出码 0 当成修好')
+    const said1 = logs1.join('\n')
+    assert.match(said1, /普通权限无法修复管理员属主目录/)
+    assert.match(said1, /Failed processing 1 files/)
+
+    // ② 输出干净（Successfully processed）但修后实测 key 仍不可读：同样诚实返回 false
+    const logs2 = []
+    const outBlocked = await healDataDirPermissions(dir, {
+      platform: 'win32', user: 'sunny', force: true, log: (m) => logs2.push(m),
+      run: async () => ({ status: 0, stderr: '', stdout: 'Successfully processed 4 files.' }),
+      verify: () => [key],
+    })
+    assert.deepEqual({ attempted: outBlocked.attempted, ok: outBlocked.ok, healed: outBlocked.healed, reason: outBlocked.reason, status: outBlocked.status },
+      { attempted: true, ok: false, healed: false, reason: 'still-blocked', status: 0 })
+    const said2 = logs2.join('\n')
+    assert.match(said2, /普通权限无法修复管理员属主目录/)
+    assert.match(said2, /仍不可读：.*noise\.key/)
+    assert.equal(readFileSync(key).length, 32, '失败路径也不动密钥内容')
+
+    // ③ 输出干净且修后实测可读：才真正算修好
+    const healed = await healDataDirPermissions(dir, {
+      platform: 'win32', user: 'sunny', force: true,
+      run: async () => ({ status: 0, stderr: '', stdout: 'Successfully processed 4 files.' }),
+      verify: () => [],
+    })
+    assert.deepEqual({ attempted: healed.attempted, ok: healed.ok, healed: healed.healed, reason: healed.reason },
+      { attempted: true, ok: true, healed: true, reason: 'healed' })
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('② LocalCore: a false-success heal (exit 0 but key still blocked) logs honestly, never says healed, and surfaces the permission error', () => withLayout(async (layout) => {
+  const dir = join(layout.home, 'keys')
+  mkdirSync(dir, { recursive: true })
+  const key = join(dir, 'noise.key')
+  writeFileSync(key, Buffer.alloc(32, 6))
+  let starts = 0
+  const r = fakeRunner(layout, { onStart: () => { starts++ } })
+  const core = new LocalCore(layout, r, { USERNAME: 'sunny' }, async () => false, {
+    platform: 'win32',
+    blocked: () => [key],
+    verify: () => [key],
+    run: async () => ({ status: 0, stderr: '', stdout: 'Successfully processed 4 files.' }),
+  })
+  const warn = console.warn
+  const said = []
+  console.warn = (m) => said.push(String(m))
+  try {
+    await assert.rejects(() => core.start(), (e) => {
+      assert.ok(e instanceof InstallError)
+      assert.equal(e.kind, 'permission')
+      assert.match(e.message, /本机数据目录权限异常/)
+      return true
+    })
+    assert.equal(starts, 0, '未真正修好就不拉起 Core（避免起来又因权限秒退）')
+    const logs = said.join('\n')
+    assert.match(logs, /普通权限无法修复管理员属主目录/)
+    assert.doesNotMatch(logs, /权限已补好/, '绝不能把假成功报成已补好')
+    assert.equal(readFileSync(key).length, 32, 'key 内容未改')
+  } finally { console.warn = warn }
+}))
+
 test('② heal trigger rules: only when dir exists and access is blocked (or forced after a permission error); max once', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'familiar-acl-'))
   try {

@@ -226,7 +226,7 @@ function ProjectCard({ p }: { p: Project }) {
       </div>
 
       <div className="row wrap" style={{ gap: 6, marginTop: 8 }}>
-        <span className="chip" title={members.map((m) => `${memberName(m)} · ${roleLabel(m.role)}`).join('、')}>
+        <span className="chip" title={members.map((m) => `${memberName(m)} · ${roleLabel(m.role)}`).join(t('、'))}>
           <Icon name="people" size={12} />
           {members.length ? t('{0} 位成员', members.length) : t('还没有成员')}
         </span>

@@ -30,6 +30,7 @@ from .billing import public_price_source
 from .brand_marks import has_mark, mark_for
 from .pricing import BRAND_UNKNOWN, agent_brand_id, model_brand_id
 from .privacy import PROMPT_EVENT_INDEX_KEY
+from .themes import is_english_prompt
 from .types import cutoff_metadata
 
 # 注入点。模板里必须恰好出现一次。
@@ -362,7 +363,8 @@ def boot_payload(census: Any, narrative: Any, *, semantic: Any = None, themes: A
     topics = _block(themes, "themes")
     if isinstance(topics.get("prompts"), list):
         topics["prompts"] = [row for row in topics["prompts"] if isinstance(row, dict)
-                             and not localization.is_raw_request(row.get("text"))]
+                             and (not localization.is_raw_request(row.get("text"))
+                                  or (language == "en" and is_english_prompt(row)))]
     return {
         "census": _census(census),
         "narrative": _narrative(narrative, language),

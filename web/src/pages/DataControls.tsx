@@ -255,7 +255,7 @@ function ConfirmField({ op, value, disabled, onChange }: { op: string; value: Co
   if (failed) return <p className="t-caption dc-danger">{t('没能发起确认，关掉再试一次。')}</p>
   if (!value) return <p className="t-caption sna-desc">{t('正在准备确认…')}</p>
   if (value.mode === 'device') {
-    const where = value.devices?.filter(Boolean).join('、') || t('你的其他设备')
+    const where = value.devices?.filter(Boolean).join(t('、')) || t('你的其他设备')
     const note = value.status === 'approved' ? t('已在另一台设备上允许，可以继续。')
       : value.status === 'denied' ? t('另一台设备上拒绝了。要继续请关掉重新打开。')
       : value.status === 'pending' ? t('这台没有设登录口令，要在你已登录的另一台设备（{0}）上点「允许」才能继续。', where)
@@ -384,7 +384,7 @@ function ResetDialog({ onClose }: { onClose: () => void }) {
 /** 恢复完成页：列出恢复了哪些会自动跑的事、哪些先暂停了；点「好」重新载入 */
 export function RestoredDialog({ r }: { r: Restored }) {
   const item = (x: RestoredItem) => (
-    <li key={x.kind + x.id} className="t-body">{x.kind === 'task' ? t('定时任务') : t('目标推进')}：{x.title}{x.next_run_at ? t('（下次 {0}）', when(x.next_run_at)) : ''}</li>
+    <li key={x.kind + x.id} className="t-body">{x.kind === 'task' ? t('定时任务') : t('目标推进')}{t('：')}{x.title}{x.next_run_at ? t('（下次 {0}）', when(x.next_run_at)) : ''}</li>
   )
   return (
     <Dialog title={t('已恢复')} onClose={() => location.reload()}>

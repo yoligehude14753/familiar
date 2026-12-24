@@ -13,6 +13,7 @@ import {
   annualReportShareVisible, canSystemShare, shareLinkState, sharePanelView, shareUrlOf, annualReportShareContent,
   annualReportShareCopy, copyValidatedUrl, copyValidatedShareContent, platformShareAvailable,
 } from '../src/lib/annualReportShare'
+import { forwardNote } from '../src/lib/artifactShare'
 
 const URL_FULL = 'https://familiar.example/annual-report-viewer.html'
   + '#relay=https%3A%2F%2Frelay.example&host_id=h-1&core_pub=pubKey&token=tok_annual'
@@ -77,7 +78,11 @@ test('有链接：链接 + 文案 + 复制全文 + 平台入口；系统分享�
   assert.equal(degraded.showSystemShare, false) // 没有系统分享就不画那个按钮
   assert.equal(degraded.showManualHint, true) // 改成「复制 + 手动粘贴」提示
   assert.equal(degraded.showFullCopy, true) // 复制按钮照旧可用
-  assert.match(ANNUAL_REPORT_SHARE_MANUAL_HINT, /复制分享内容/)
+  assert.match(ANNUAL_REPORT_SHARE_MANUAL_HINT, /复制分享文案/)
+  assert.equal(
+    en['这个浏览器不能调起系统分享：点「复制分享文案」，自己打开要发的 App 粘贴。'],
+    'This browser can’t open the system share sheet. Tap “Copy share message”, then open the app you want and paste it there.',
+  )
 
   assert.equal(sharePanelView(null, true).kind, 'loading') // 还没回应：只有「正在生成」
   assert.deepEqual(sharePanelView(null, true), sharePanelView(null, false))
@@ -117,6 +122,18 @@ test('分享区只属于年报卡：annual_report 严格 === true', () => {
   assert.equal(annualReportShareVisible({ annual_report: 1, artifact_id: 'a1' }), false)
   assert.equal(annualReportShareVisible({ artifact_id: 'a1', html: '<p>x</p>' }), false)
   assert.equal(annualReportShareVisible(null), false)
+})
+
+test('英文年报 stale 提示有独立英文且无中文；分享提示引用实际按钮名', () => {
+  const stale = forwardNote('stale')
+  assert.equal(stale?.tone, 'bad')
+  assert.equal(stale?.text, '这份年报已经更新，请刷新或打开最新报告后再分享')
+  const staleEn = en['这份年报已经更新，请刷新或打开最新报告后再分享']
+  assert.equal(staleEn, 'This report has been updated. Refresh or open the latest report before sharing.')
+  assert.doesNotMatch(staleEn, /[\u4e00-\u9fff]/)
+  assert.match(annualReportShareCopy('zh').platformUnavailableHint, /复制分享文案/)
+  assert.match(annualReportShareCopy('en').platformUnavailableHint, /Copy share message/)
+  assert.equal(en['复制分享文案'], 'Copy share message')
 })
 
 test('W29 旧卡版本冲突：stale/conflict 即使夹带 share_url 也不算成功，提示打开最新报告', () => {

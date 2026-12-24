@@ -265,6 +265,22 @@ async def test_remote_windows_roots_and_core_reads_local(app, home):
     assert app.agent_ingest.remote.owns(by_src("claude"), app.agent_ingest.remote.device("win1"), "c:/users/ME/.claude/projects/p/a.jsonl")
 
 
+async def test_remote_dsh_home_union_and_macos_private_tmp_alias(remote_app, home, tmp_path):
+    """S2-Mac 实测：DSH_HOME 指向临时目录时服务端仍要认默认 ~/.dsh/sessions，且 macOS 规范化后的
+    /private/tmp/... 客户端路径要能对上 /tmp/... 根目录，否则全部被 owns() 拒收。"""
+    app = remote_app
+    rpc = Rpc(app, background=lambda c: None)
+    r = await rpc.call("agents.ingest.plan", {"device_id": DEV, "platform": "macos", "home": "/Users/u",
+                                              "env": {"DSH_HOME": "/tmp/xxx"}}, _Conn([DEV]))
+    by = {s["id"]: s for s in r["sources"]}
+    assert by["dsh"]["roots"] == ["/Users/u/.dsh/sessions", "/tmp/xxx/sessions"]
+    dev = app.agent_ingest.remote.device(DEV)
+    src = by_src("dsh")
+    assert app.agent_ingest.remote.owns(src, dev, "/Users/u/.dsh/sessions/p/session.a.jsonl.zstd")
+    assert app.agent_ingest.remote.owns(src, dev, "/private/tmp/xxx/sessions/p/session.b.jsonl.zstd")
+    assert app.agent_ingest.remote.owns(src, dev, "/tmp/xxx/sessions/p/session.c.jsonl.zstd")
+
+
 async def test_remote_linux_client_uses_posix_roots(remote_app, home, tmp_path):
     """C06 / D3：Linux 客户端（platform=linux）与 Mac 同一套 POSIX 路径：plan 认它、下发 ~/.claude 与
     .config/Cursor/... 这些 Linux 上真实存在的根；不认识的平台名照旧拒绝（错误里列出 linux）。"""
@@ -602,3 +618,166 @@ async def test_workbuddy_remote_usage_matches_disk(remote_app, home):
     assert (pushed.turns, pushed.user_texts, pushed.model) == (local.turns, local.user_texts, local.model)
     assert pushed.usage == local.usage and pushed.usage.total == 190
     assert pushed.as_dict()['slices'] == local.as_dict()['slices']
+
+
+def _node_state(app, agent: str) -> dict:
+    row = app.db.one("SELECT state FROM agent_ingest_files WHERE agent=? AND path LIKE 'node:%' ORDER BY path DESC", (agent,))
+    assert row is not None
+    return json.loads(row["state"])
+
+
+@pytest.mark.parametrize("agent,rel", [
+    ("claude", ".claude/projects/-Users-me-proj/usage.jsonl"),
+    ("qoder", ".qoder/projects/-Users-me-q/usage.jsonl"),
+    ("codebuddy", ".codebuddy/projects/-Users-me-cb/usage.jsonl"),
+    ("droid", ".factory/sessions/usage.jsonl"),
+])
+async def test_remote_claude_family_usage_rounds(remote_app, home, agent, rel):
+    from datetime import timezone
+    from pam.annual_report.parsers import familiar
+
+    first = "2026-11-01T08:00:00Z"
+    rows = [
+        {"type": "user", "sessionId": "u1", "cwd": "/Users/me/proj", "timestamp": first,
+         "message": {"role": "user", "content": "把按钮改成蓝色"}},
+        {"type": "assistant", "sessionId": "u1", "cwd": "/Users/me/proj", "timestamp": first,
+         "message": {"id": "msg-u1", "role": "assistant", "model": "claude-sonnet-4-5",
+                     "content": [{"type": "text", "text": "改好了"}],
+                     "usage": {"input_tokens": 12, "cache_read_input_tokens": 900,
+                               "cache_creation_input_tokens": 3, "output_tokens": 80}}},
+        {"type": "assistant", "sessionId": "u1", "cwd": "/Users/me/proj", "timestamp": first,
+         "message": {"id": "msg-u1", "role": "assistant", "model": "claude-sonnet-4-5",
+                     "content": [{"type": "text", "text": "改好了并补了测试"}],
+                     "usage": {"input_tokens": 12, "cache_read_input_tokens": 900,
+                               "cache_creation_input_tokens": 3, "output_tokens": 120}}},
+    ]
+    jl(home / rel, rows, mtime=NOW - 3600)
+    rpc = Rpc(remote_app, background=lambda c: None)
+    assert (await client_round(rpc, home))["added"] > 0
+    rounds = _node_state(remote_app, agent)["usage_rounds"]
+    assert len(rounds) == 1 and rounds[0][3][:4] == [12, 900, 3, 120]
+    pushed, = familiar.load_remote_sessions(remote_app.cfg.db_path, year=2026, tz=timezone.utc,
+                                           disabled=frozenset(), device_off=frozenset(), local=set())
+    assert (pushed.agent, pushed.model, pushed.turns) == (agent, "claude-sonnet-4-5", 1)
+    assert pushed.usage.total == 12 + 900 + 3 + 120 and len(pushed.slices) == 1
+
+
+async def test_remote_codex_usage_rounds_trim_and_no_double(remote_app, home):
+    from datetime import timezone
+    from pam.annual_report.parsers import familiar
+
+    ts = "2026-11-01T08:00:00.000Z"
+    def counts(inp, cached, out):
+        return {"input_tokens": inp, "cached_input_tokens": cached, "cache_write_input_tokens": 0,
+                "output_tokens": out, "reasoning_output_tokens": 0, "total_tokens": inp + out}
+    first = {"timestamp": ts, "type": "event_msg", "payload": {"type": "token_count", "info": {
+        "total_token_usage": counts(1000, 200, 100), "last_token_usage": counts(1000, 200, 100)}}}
+    second = {"timestamp": ts, "type": "event_msg", "payload": {"type": "token_count", "info": {
+        "total_token_usage": counts(3000, 600, 250), "last_token_usage": counts(2000, 400, 150)}}}
+    record = {"timestamp": ts, "type": "token_usage_record", "payload": {
+        "model": "gpt-5.6-codex", "usage": counts(0, 0, 0), "thread_token_usage": counts(3000, 600, 250)}}
+    assert parse.trim_line("codex", first) == first
+    assert parse.trim_line("codex", record) == record
+    path = home / ".codex/sessions/2026/11/01/rollout-2026-11-01-usage.jsonl"
+    jl(path, [
+        {"timestamp": ts, "type": "session_meta", "payload": {"id": "cx-usage", "cwd": "/Users/me/proj"}},
+        {"timestamp": ts, "type": "turn_context", "payload": {"cwd": "/Users/me/proj", "model": "gpt-5.6-codex"}},
+        {"timestamp": ts, "type": "response_item", "payload": {"type": "message", "role": "user",
+                                                              "content": [{"type": "input_text", "text": "修一下"}]}},
+        first, second, dict(second),
+    ], mtime=NOW - 3600)
+    rpc = Rpc(remote_app, background=lambda c: None)
+    assert (await client_round(rpc, home))["added"] > 0
+    rounds = _node_state(remote_app, "codex")["usage_rounds"]
+    assert len(rounds) == 2
+    assert sum(r[3][0] for r in rounds) == 2400 and sum(r[3][1] for r in rounds) == 600
+    assert sum(r[3][3] for r in rounds) == 250
+    pushed, = familiar.load_remote_sessions(remote_app.cfg.db_path, year=2026, tz=timezone.utc,
+                                           disabled=frozenset(), device_off=frozenset(), local=set())
+    assert pushed.usage.total == 3250 and len(pushed.slices) == 2 and pushed.model == "gpt-5.6-codex"
+
+
+async def test_remote_dsh_usage_rounds(remote_app, home):
+    from datetime import timezone
+    from pam.annual_report.parsers import familiar
+    from test_agent_ingest import zst_jsonl
+
+    if not (shutil.which("zstd") or shutil.which("zstd.exe")):
+        pytest.skip("没有 zstd 命令，造不了 .zstd 样本")
+    rows = [
+        {"type": "session", "version": 4, "id": "dsh-usage", "createdAt": 1793520000000, "cwd": "/Users/me/proj"},
+        {"type": "user/message", "time": 1793520000000, "data": {
+            "content": [{"type": "text", "text": "对齐 usage"}], "source": {"kind": "user"}}},
+        {"type": "assistant/message", "time": 1793520010000, "data": {
+            "message": {"id": "dmsg-1", "role": "assistant", "source": {"kind": "model", "model": "deepseek-v4"},
+                        "content": [{"type": "text", "text": "好了"}]},
+            "usage": {"inputTokens": 12000, "outputTokens": 800, "totalTokens": 20800, "cacheReadTokens": 8000}}},
+        {"type": "assistant/message", "time": 1793520010000, "data": {
+            "message": {"id": "dmsg-1", "role": "assistant", "source": {"kind": "model", "model": "deepseek-v4"},
+                        "content": [{"type": "text", "text": "好了"}]},
+            "usage": {"inputTokens": 12000, "outputTokens": 800, "totalTokens": 20800, "cacheReadTokens": 8000}}},
+    ]
+    zst_jsonl(home / ".dsh/sessions/--Users-me-proj--/dsh-usage/session.v4.jsonl.zstd", rows, mtime=NOW - 3600)
+    rpc = Rpc(remote_app, background=lambda c: None)
+    assert (await client_round(rpc, home))["added"] > 0
+    rounds = _node_state(remote_app, "dsh")["usage_rounds"]
+    assert len(rounds) == 1 and rounds[0][3][:4] == [12000, 8000, 0, 800]
+    pushed, = familiar.load_remote_sessions(remote_app.cfg.db_path, year=2026, tz=timezone.utc,
+                                           disabled=frozenset(), device_off=frozenset(), local=set())
+    assert (pushed.agent, pushed.model, pushed.turns) == ("dsh", "deepseek-v4", 1)
+    assert pushed.usage.total == 12000 + 8000 + 800 and len(pushed.slices) == 1
+
+
+async def test_remote_pi_usage_rounds(remote_app, home):
+    from datetime import timezone
+    from pam.annual_report.parsers import familiar
+
+    rows = [
+        {"type": "session", "id": "pi-usage", "cwd": "/Users/me/pi"},
+        {"type": "message", "timestamp": "2026-11-01T08:00:00Z",
+         "message": {"role": "user", "content": "问题"}},
+        {"type": "message", "timestamp": "2026-11-01T08:00:10Z",
+         "message": {"id": "pmsg-1", "role": "assistant", "model": "claude-sonnet-4-5",
+                     "content": [{"type": "text", "text": "回答"}],
+                     "usage": {"input": 38609, "cacheRead": 35893, "output": 2}}},
+    ]
+    jl(home / ".pi/agent/sessions/--Users-me-pi--/pi-usage.jsonl", rows, mtime=NOW - 3600)
+    rpc = Rpc(remote_app, background=lambda c: None)
+    assert (await client_round(rpc, home))["added"] > 0
+    rounds = _node_state(remote_app, "pi")["usage_rounds"]
+    assert len(rounds) == 1 and rounds[0][3][:4] == [38609, 35893, 0, 2]
+    pushed, = familiar.load_remote_sessions(remote_app.cfg.db_path, year=2026, tz=timezone.utc,
+                                           disabled=frozenset(), device_off=frozenset(), local=set())
+    assert (pushed.agent, pushed.model, pushed.turns) == ("pi", "claude-sonnet-4-5", 1)
+    assert pushed.usage.total == 38609 + 35893 + 2 and len(pushed.slices) == 1
+
+
+async def test_remote_opencode_usage_rounds(remote_app, home):
+    from datetime import timezone
+    from pam.annual_report.parsers import familiar
+
+    p = home / ".local/share/opencode/opencode.db"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    c = sqlite3.connect(p)
+    c.executescript("CREATE TABLE session(id TEXT PRIMARY KEY, parent_id TEXT, directory TEXT, title TEXT);"
+                    "CREATE TABLE message(id TEXT PRIMARY KEY, session_id TEXT, data TEXT);"
+                    "CREATE TABLE part(id TEXT PRIMARY KEY, message_id TEXT, session_id TEXT, time_updated INTEGER, data TEXT);")
+    c.execute("INSERT INTO session VALUES('ses-u', NULL, '/Users/me/oc', 'OC 用量')")
+    c.execute("INSERT INTO message VALUES('m1','ses-u',?)", (json.dumps({
+        "role": "user", "time": {"created": 1793520000000}}),))
+    c.execute("INSERT INTO message VALUES('m2','ses-u',?)", (json.dumps({
+        "role": "assistant", "modelID": "deepseek-v4-pro", "time": {"created": 1793520010000},
+        "tokens": {"total": 10854, "input": 8951, "output": 69, "reasoning": 42,
+                   "cache": {"write": 0, "read": 1792}}}),))
+    c.execute("INSERT INTO part VALUES('p1','m1','ses-u',?,?)", (1793520000000, json.dumps({"type": "text", "text": "问题"})))
+    c.execute("INSERT INTO part VALUES('p2','m2','ses-u',?,?)", (1793520010000, json.dumps({"type": "text", "text": "回答"})))
+    c.commit()
+    c.close()
+    rpc = Rpc(remote_app, background=lambda c: None)
+    assert (await client_round(rpc, home))["added"] > 0
+    state = remote_app.db.one("SELECT state FROM agent_ingest_files WHERE agent='opencode' AND path LIKE '%#%'")
+    rounds = json.loads(state["state"])["usage_rounds"]
+    assert len(rounds) == 1 and rounds[0][3][:5] == [8951, 1792, 0, 111, 42]
+    pushed, = familiar.load_remote_sessions(remote_app.cfg.db_path, year=2026, tz=timezone.utc,
+                                           disabled=frozenset(), device_off=frozenset(), local=set())
+    assert pushed.usage.total == 10854 and len(pushed.slices) == 1 and pushed.slices[0].model == "deepseek-v4-pro"

@@ -332,7 +332,7 @@ export function AttachmentFile({ a }: { a: FileInfo & { file_id: string; name: s
 /** 超过 12 个文件的清单卡（MF-05）：点开进产物页（还没有按会话筛选，先打开产物页） */
 function BundleCard({ d }: { d: FileInfo }) {
   const n = d.count ?? 0
-  const names = (d.names ?? []).join('、')
+  const names = (d.names ?? []).join(t('、'))
   return (
     <div className="pcard sq file-card">
       <div className="file-row">

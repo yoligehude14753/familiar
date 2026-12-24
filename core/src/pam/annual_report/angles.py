@@ -22,6 +22,7 @@
 #   - 画面外的话一律不写：禁用词（§3.2）、JSON 键名、油腻鸡汤、用户没提供过的项目与数字，命中即作废。
 from __future__ import annotations
 
+import json
 import logging
 import re
 from typing import Any, Callable
@@ -72,12 +73,21 @@ BADGE_MAX = 12             # 称号上限
 QUOTE_MIN = 3              # 金句下限（§3.1 只卡上限 40；下限压到 3 字，否则「又崩了」「跑通了」这类真实短原话会被整句丢掉，卡面引语位长期空着）
 QUOTE_MAX = 40             # 金句上限（§3.1）
 POOL_MAX = 200             # 原话池最多取多少条来挑金句（census 侧本身已限 200）
-# P5 岁末短来信（方案 B）：中文去空白硬上限 130 字（放行 65–120 字的正常来信），英文 ≤80 words；
+# P5 岁末短来信（方案 B）：中文去空白硬上限 130 字（放行 65–120 字的正常来信），英文 ≤55 words；
 # 段间空行由 _clean_letter 归一为 \n\n，2–3 小段完整保留。
 LETTER_MAX_ZH = 130
-LETTER_MAX_EN_WORDS = 80
+LETTER_MAX_EN_WORDS = 55
 LETTER_QUOTE_LIMIT = 16    # 送给模型的真实原话最多 16 条（契约 16–20）
+PAGES_QUOTE_LIMIT = 8      # 前四页上下文里补充的高质量真实原话最多 8 条
 PROMPT_FILE = "steps/annual_report_angles"
+DEFAULT_ASSISTANT_NAME = "mili"  # 离线 / 测试 / 还没起名时的小助手称呼
+
+# 2–4 字无实义废词（按去掉标点空白后的形式比对）：只当空气跳过，不喂给 P5 来信。
+_LOW_VALUE_QUOTES = frozenset({
+    "测试", "继续", "没有", "更新了", "好了", "好了继续", "好的", "嗯", "哦", "行",
+    "谢谢", "收到", "明白", "可以", "在吗", "你好", "开始", "完成", "试试", "算了",
+})
+_QUOTE_COMPACT_RE = re.compile(r"[\s，,。.！!？?、；;：:~～\"'“”‘’「」『』]+")
 
 # 英文产物（census.language == "en"）的字数上限：中文按「字」卡，英文按字符卡。
 # 这些只在英文分支生效，中文的 INSIGHT_CAP / BADGE_MIN / BADGE_MAX / QUOTE_MAX 一个字不改。
@@ -810,9 +820,15 @@ def _non_evidence(text: str) -> bool:
         return bool(_PLACEHOLDER_ONLY_RE.fullmatch(text.strip()))
 
 
+def _low_value_quote(text: str) -> bool:
+    """2–4 字无实义废词 / 纯标点：不当作“真实原话”喂给 P5。"""
+    compact = _QUOTE_COMPACT_RE.sub("", str(text or ""))
+    return not compact or compact in _LOW_VALUE_QUOTES
+
+
 def _letter_quotes(census: dict, ctx: dict[str, tuple[str, ...]] | None = None,
                    context: Any = None, limit: int = LETTER_QUOTE_LIMIT) -> list[str]:
-    """给岁末短来信用的**真实用户原话**池：过滤脱敏占位、模板信封、密钥 / 键名，最多 limit 条。"""
+    """给岁末短来信用的**真实用户原话**池：过滤脱敏占位、模板信封、密钥 / 键名、无实义废词，最多 limit 条。"""
     raw: list[str] = []
     for key in _POOL_KEYS:
         for item in _pluck(census, key):
@@ -842,7 +858,7 @@ def _letter_quotes(census: dict, ctx: dict[str, tuple[str, ...]] | None = None,
         stripped = text.strip("“”\"'「」『』 ")
         if not text or not stripped or _PLACEHOLDER_ONLY_RE.fullmatch(stripped):
             continue
-        if _non_evidence(text):
+        if _non_evidence(text) or _low_value_quote(text):
             continue
         if text not in out:
             out.append(text)
@@ -2058,9 +2074,9 @@ def _offline_letter(census: dict, facts: dict, language: str = "zh") -> str:
         elif days:
             first = f"There were records on {day_word}."
         elif sessions:
-            first = f"We logged {sessions} sessions together this year."
+            first = f"We logged {localization.english_count(sessions, 'session')} together this year."
         elif tokens:
-            first = f"{tokens} tokens went through the year."
+            first = f"{localization.english_count(tokens, 'token')} went through the year."
         else:
             first = "There is almost nothing on record this year."
         parts: list[str] = []
@@ -2072,9 +2088,9 @@ def _offline_letter(census: dict, facts: dict, language: str = "zh") -> str:
             parts.append(f"{agent} was used most.")
         if not parts:
             if sessions and days:
-                parts.append(f"{sessions} sessions in all.")
+                parts.append(f"{localization.english_count(sessions, 'session')} in all.")
             elif tokens and days:
-                parts.append(f"{tokens} tokens in all.")
+                parts.append(f"{localization.english_count(tokens, 'token')} in all.")
             elif usd:
                 parts.append(f"The bill came to {usd}.")
             else:
@@ -2208,6 +2224,142 @@ def _empty_bundle(census: dict, skin: str, language: str = "zh") -> dict:
                      _offline_letter(census, {}, language))
 
 
+# ---------------------------------------------------------------- P1–P4 上下文
+def _assistant_label(value: Any) -> str:
+    """当前小助手的称呼：空 / 非字符串一律回到默认 mili。"""
+    text = " ".join(str(value or "").split()).strip()
+    return text[:40] if text else DEFAULT_ASSISTANT_NAME
+
+
+def _copy_block(narrative: Any, page: str) -> dict[str, str]:
+    """P1–P4 里已经写好的叙事文案（只取非空字符串字段）。"""
+    block = narrative.get(page) if isinstance(narrative, dict) else None
+    if not isinstance(block, dict):
+        return {}
+    return {str(key): str(value).strip() for key, value in block.items()
+            if isinstance(value, str) and value.strip()}
+
+
+def _model_rows(census: dict, limit: int) -> list[dict[str, Any]]:
+    """模型用量排行（前 limit 条）：名字 / 对话数 / Token / 份额，有哪格写哪格。"""
+    out: list[dict[str, Any]] = []
+    for row in _pluck(census, "models"):
+        if not isinstance(row, dict):
+            continue
+        name = " ".join(str(row.get("name") or row.get("id") or "").split())
+        if not name:
+            continue
+        item: dict[str, Any] = {"name": name}
+        sessions = _int(row, "sessions")
+        if sessions > 0:
+            item["sessions"] = sessions
+        tokens = _num(row, "tokens")
+        if tokens > 0:
+            item["tokens"] = human_tokens(int(tokens))
+        share = _num(row, "share")
+        if share > 0:
+            item["share"] = pct(share)
+        out.append(item)
+        if len(out) >= limit:
+            break
+    return out
+
+
+def _agent_rows(census: dict, limit: int) -> list[dict[str, Any]]:
+    """常用 AI 工具排行（前 limit 条）：按对话数从多到少。"""
+    rows = [row for row in _pluck(census, "agents") if isinstance(row, dict)]
+    rows.sort(key=lambda row: _int(row, "sessions"), reverse=True)
+    out: list[dict[str, Any]] = []
+    for row in rows:
+        name = " ".join(str(row.get("name") or row.get("id") or "").split())
+        if not name:
+            continue
+        item: dict[str, Any] = {"name": name}
+        sessions = _int(row, "sessions")
+        if sessions > 0:
+            item["sessions"] = sessions
+        out.append(item)
+        if len(out) >= limit:
+            break
+    return out
+
+
+def _pages_1_to_4(census: dict, facts: dict, themes: Any, narrative: Any,
+                  ctx: dict[str, tuple[str, ...]], context: Any) -> dict[str, Any]:
+    """把前 4 页拿到的真实数据与文案整理成人类可读的 JSON，直接喂给 P5。
+
+    不另做「压缩」或「主题二次归纳」：P4 的 themes / prompts 原样透传，P1–P4 文案也原样带上；
+    画像里被 `_ctx_one` 洗残数字的 goal / trait / claim 不进这里。
+    """
+    theme_rows: list[dict[str, str]] = []
+    prompt_rows: list[dict[str, Any]] = []
+    if isinstance(themes, dict):
+        for row in themes.get("themes") or []:
+            if not isinstance(row, dict):
+                continue
+            title = " ".join(str(row.get("title") or "").split())
+            summary = " ".join(str(row.get("summary") or "").split())
+            if title or summary:
+                item = {"title": title, "summary": summary}
+                for extra in ("share",):
+                    if isinstance(row.get(extra), (int, float)) and not isinstance(row.get(extra), bool):
+                        item[extra] = row[extra]
+                theme_rows.append(item)
+        for row in themes.get("prompts") or []:
+            if isinstance(row, dict):
+                text = " ".join(str(row.get("text") or row.get("phrase") or "").split())
+                count = _int(row, "count")
+            elif isinstance(row, str):
+                text, count = " ".join(row.split()), 0
+            else:
+                continue
+            if not text or _low_value_quote(text):
+                continue
+            item = {"text": text}
+            if count > 0:
+                item["count"] = count
+            prompt_rows.append(item)
+
+    latest = _at(census, "activity", "latest_night")
+    latest_night: dict[str, str] | None = None
+    if isinstance(latest, dict):
+        row = {str(key): str(latest.get(key)).strip() for key in ("date", "local_time", "text")
+               if isinstance(latest.get(key), str) and str(latest.get(key)).strip()}
+        if row:
+            latest_night = row
+
+    projects = [str(name) for name in (facts.get("projects") or []) if str(name).strip()]
+    return {
+        "p1_overview": {
+            "tokens_total": facts.get("tokens") or "",
+            "sessions_total": facts.get("sessions_total") or "",
+            "days_active": facts.get("days_active") or "",
+            "top_models": _model_rows(census, 3),
+            "copy": _copy_block(narrative, "p1"),
+        },
+        "p2_tools_models": {
+            "agents": _agent_rows(census, 5),
+            "models": _model_rows(census, 5),
+            "copy": _copy_block(narrative, "p2"),
+        },
+        "p3_rhythm": {
+            "days_active": facts.get("days_active") or "",
+            "streak_days": facts.get("streak_days") or "",
+            "busiest_day": facts.get("busiest_day") or "",
+            "night_pct": facts.get("night_pct") or "",
+            "latest_night": latest_night,
+            "copy": _copy_block(narrative, "p3"),
+        },
+        "p4_focus": {
+            "themes": theme_rows,
+            "prompts": prompt_rows,
+            "projects": projects,
+            "copy": _copy_block(narrative, "p4"),
+        },
+        "real_quotes": _letter_quotes(census, ctx, context, limit=PAGES_QUOTE_LIMIT),
+    }
+
+
 # ---------------------------------------------------------------- 模型这条路
 def _prompt_keys(census: dict, language: str = "zh") -> str:
     """给模型看的 evidence 目录：白名单里挑常用前缀，按字母序拼一行（太长就截断）。"""
@@ -2256,6 +2408,10 @@ def _slice(census: dict, skin: str, facts: dict) -> dict:
     喂给模型；事实本身仍保留 `has_prompt_text: false` 让模型知道只能按节奏与工具写。
     """
     slice_facts = {key: value for key, value in facts.items() if key != "flags"}
+    # `_ctx_one` 会把画像词里的数字一律去掉，`「12 月 3 日天津往返」` 会残成 `「月 日天津往返」`；
+    # 这些画像名词只留给离线卡片，P5 来信的输入不拿残缺词误导模型。
+    for key in ("goal", "trait", "claim"):
+        slice_facts.pop(key, None)
     if not facts.get("has_prompt_text"):
         slice_facts.pop("avg_user_chars", None)
         slice_facts.pop("keywords", None)
@@ -2264,7 +2420,8 @@ def _slice(census: dict, skin: str, facts: dict) -> dict:
         "language": census_language(census),   # 目标语言（zh / en）：只影响写法，不改事实
         "skin": skin,   # 语气档位（只影响写法，不许出现在任何一句话里）
         "facts": slice_facts,
-        "available": [key for key, value in facts["flags"].items() if value],
+        "available": [key for key, value in facts["flags"].items()
+                      if value and key not in ("goal", "trait", "claim")],
     }
 
 
@@ -2274,8 +2431,10 @@ def _english_prompt_addendum() -> str:
 
 
 def prompt(census: dict, skin: str, semantic: dict | None = None,
-           context: Any = None, ctx: dict[str, tuple[str, ...]] | None = None) -> str:  # default-ok: None=调用方没预算好画像信号，函数内会用 _context_signals(context) 现算，护栏一步不跳
-    """拼一次 P5 岁末短来信的提示词：年份 + 真实事实切片 + 过滤后的原话 + 本地化规则。"""
+           context: Any = None, ctx: dict[str, tuple[str, ...]] | None = None, *,
+           themes: dict | None = None, narrative: dict | None = None,
+           assistant_name: str = DEFAULT_ASSISTANT_NAME) -> str:  # default-ok: None=调用方没预算好画像信号，函数内会用 _context_signals(context) 现算，护栏一步不跳
+    """拼一次 P5 岁末短来信的提示词：小助手名字 + 固定 2026 + 前四页内容 + 真实事实切片 + 过滤后的原话 + 本地化规则。"""
     from ..prompts import fill, load  # 延迟 import：离线路径不该拉起提示词加载器
 
     census = census if isinstance(census, dict) else {}
@@ -2284,11 +2443,13 @@ def prompt(census: dict, skin: str, semantic: dict | None = None,
     ctx = ctx if isinstance(ctx, dict) else _context_signals(context)
     language = census_language(census)
     facts = _facts(census, semantic, ctx, context)
-    year = _int(census, "year")
-    rendered = fill(load(PROMPT_FILE), {
-        "year": str(year) if year > 0 else "",
+    pages = _pages_1_to_4(census, facts, themes, narrative, ctx, context)
+    zh_template, _, en_template = load(PROMPT_FILE).partition("<!-- annual-letter-en -->")
+    rendered = fill(en_template if language == "en" else zh_template.rstrip(), {
+        "assistant_name": _assistant_label(assistant_name),
         "skin": skin,
         "skin_rules": "",
+        "pages_1_to_4": json.dumps(pages, ensure_ascii=False, allow_nan=False, indent=2, sort_keys=True),
         "facts": to_json(_slice(census, skin, facts)),
         "quote_pool": _quote_hints(census, ctx, context=context, language=language),
         "evidence_keys": _prompt_keys(census, language),
@@ -2301,56 +2462,71 @@ def prompt(census: dict, skin: str, semantic: dict | None = None,
     if language != "en":
         return rendered
     reminder = ("Reminder: write the `letter` in English, in 2-3 short paragraphs separated by a blank line "
-                "(\\n\\n), at most 55 words; no title, no signature, no closing slogan, no golden quote, "
-                "and no markdown. Write only from the facts and real user quotes above; never mention late "
-                "nights without a night record, and never invent projects, chat content or catchphrases.")
+                f"(\\n\\n), at most {LETTER_MAX_EN_WORDS} words; no title, no signature, no closing slogan, no golden quote, "
+                "and no markdown. Write only from the pages, facts and real user quotes above; never mention late "
+                "nights without a night record, never invent projects, chat content or catchphrases, and never turn a "
+                "single dated event into a monthly habit or inflate a share like 18.9% into half.")
     return f"{rendered}\n\n{reminder}"
 
 
 def _repair_prompt(census: dict, skin: str, semantic: dict, context: Any,
-                   ctx: dict[str, tuple[str, ...]]) -> str:
-    """一次短格式修复：只复用年份、脱敏事实、可用真实原话与 `{"letter": ...}` 必需结构。"""
+                   ctx: dict[str, tuple[str, ...]], *, themes: dict | None = None,
+                   narrative: dict | None = None,
+                   assistant_name: str = DEFAULT_ASSISTANT_NAME) -> str:
+    """一次短格式修复：只复用固定 2026、前四页内容、脱敏事实、可用真实原话与 `{"letter": ...}` 必需结构。"""
     language = census_language(census)
     facts = _facts(census, semantic, ctx, context)
     facts_json = to_json(_slice(census, skin, facts))
+    pages_json = json.dumps(_pages_1_to_4(census, facts, themes, narrative, ctx, context),
+                            ensure_ascii=False, allow_nan=False, indent=2, sort_keys=True)
     quotes = _quote_hints(census, ctx, context=context, language=language)
-    year = _int(census, "year")
-    year_text = str(year) if year > 0 else ""
+    name = _assistant_label(assistant_name)
     if language == "en":
         return (
             "The previous reply did not contain a complete usable JSON object. "
             "Reply now with exactly one complete JSON object only: no explanation, reasoning, or code fences.\n"
-            f"Year: {year_text}\n"
-            "Use only these desensitized facts:\n"
+            "Year: 2026\n"
+            f"You are {name}, writing a short year-end letter for 2026.\n"
+            "Pages 1 to 4 already shown to the reader (read them for the year's main thread, habits and character):\n"
+            f"{pages_json}\n"
+            "Desensitized facts:\n"
             f"{facts_json}\n"
             "Real user quotes you may draw on (never invent chat content or catchphrases):\n"
             f"{quotes}\n"
             "Required shape: "
             '{"letter":"..."}\n'
-            "Write a short year-end letter in English, in 2-3 paragraphs separated by \\n\\n, at most 55 words; "
+            f"Write a short year-end letter in English, in 2-3 paragraphs separated by \\n\\n, at most {LETTER_MAX_EN_WORDS} words; "
             "no title, no signature, no closing slogan, no golden quote, no lists, no markdown. "
-            "Only use the facts and quotes above; never mention late nights without a night record, "
-            "never invent projects when none are named, and never use ellipsis or redaction placeholders."
+            "Only use what is above; do not write a ledger of numbers, do not turn one dated event into a monthly habit, "
+            "and do not inflate a share such as 18.9% into half. "
+            "Never mention late nights without a night record, never invent projects when none are named, "
+            "and never use ellipsis or redaction placeholders."
         )
     return (
         "上一次回复没有形成完整可用的 JSON 对象。现在只返回一个完整、配平的 JSON 对象："
         "不要解释、思考过程或代码围栏。\n"
-        f"年份：{year_text}\n"
+        "年份：2026\n"
+        f"你就是 {name}，给用户写 2026 年的岁末短来信。\n"
+        "前四页已经呈现给用户的内容（先读懂这一年的主线、工作习惯和性格，不要逐条复述）：\n"
+        f"{pages_json}\n"
         "只依据下面这份已脱敏事实：\n"
         f"{facts_json}\n"
         "可用的真实用户原话（没有就完全不要提原话，不许编造聊天内容或口头禅）：\n"
         f"{quotes}\n"
         "必需结构："
         '{"letter":"..."}\n'
-        "写一封 2–3 小段的岁末短来信，段间用 \\n\\n；中文严格不超过 100 字（约 65–95 字），"
+        "写一封 2–3 小段的岁末短来信，段间用 \\n\\n；中文约 65–95 字、严格不超过 100 字，"
         "不要标题、不要落款、不要结尾金句、不要列清单、不要 markdown；"
-        "只依据上面的年份、事实与原话，没有熬夜记录时不许写熬夜 / 凌晨，没有具名项目时不许编项目，"
+        "只依据上面的前四页、事实与原话，不要硬套数字流水账，不要把单次日期事件扩写成“月度 / 经常”，"
+        "不要把 18.9% 这类比例胡编成“一半”；没有熬夜记录时不许写熬夜 / 凌晨，没有具名项目时不许编项目，"
         "不得用省略号、纯标点或脱敏占位。"
     )
 
 
 def _run_stage(census: dict, skin: str, semantic: dict, context: Any,
-               call: Callable[[str], Any] | None, ctx: dict[str, tuple[str, ...]]) -> tuple[dict | None, dict]:
+               call: Callable[[str], Any] | None, ctx: dict[str, tuple[str, ...]], *,
+               themes: dict | None = None, narrative: dict | None = None,
+               assistant_name: str = DEFAULT_ASSISTANT_NAME) -> tuple[dict | None, dict]:
     """执行视角阶段（至多一次短格式修复）并返回 `(payload, diagnostic)`，不重生成其他阶段。"""
     if _is_empty(census):
         return None, llm.skipped_stage_diagnostic("angles", "no_material")
@@ -2398,9 +2574,11 @@ def _run_stage(census: dict, skin: str, semantic: dict, context: Any,
         state["fallback_reason"] = reason
         return data, reason
 
-    data, reason = attempt(prompt(census, skin, semantic, context, ctx=ctx), repair=False)
+    data, reason = attempt(prompt(census, skin, semantic, context, ctx=ctx, themes=themes,
+                                   narrative=narrative, assistant_name=assistant_name), repair=False)
     if data is None and reason in {"empty_body", "truncated", "invalid_json", "schema_mismatch"}:
-        data, reason = attempt(_repair_prompt(census, skin, semantic, context, ctx), repair=True)
+        data, reason = attempt(_repair_prompt(census, skin, semantic, context, ctx, themes=themes,
+                                              narrative=narrative, assistant_name=assistant_name), repair=True)
     if data is None:
         log.warning("视角文案回包不可用（%s），退回确定性模板", reason or "unknown")
     return data, llm.make_stage_diagnostic(
@@ -2414,10 +2592,13 @@ def _run_stage(census: dict, skin: str, semantic: dict, context: Any,
 
 
 def _ask(census: dict, skin: str, semantic: dict, context: Any,
-         call: Callable[[str], Any]) -> dict | None:
+         call: Callable[[str], Any], *, themes: dict | None = None,
+         narrative: dict | None = None,
+         assistant_name: str = DEFAULT_ASSISTANT_NAME) -> dict | None:
     """问一次视角模型（含至多一次短格式修复）并只返回 payload；诊断由 `_run_stage` 提供。"""
     ctx = _context_signals(context)
-    payload, _diagnostic = _run_stage(census, skin, semantic, context, call, ctx)
+    payload, _diagnostic = _run_stage(census, skin, semantic, context, call, ctx,
+                                      themes=themes, narrative=narrative, assistant_name=assistant_name)
     return payload
 
 
@@ -2583,7 +2764,9 @@ def _stitch(payload: dict, census: dict, ctx: dict[str, tuple[str, ...]],
 
 # ---------------------------------------------------------------- 对外
 def build(census: dict, skin: str = "", call: Callable[[str], Any] | None = None,
-          semantic: dict | None = None, context: Any = None) -> dict:
+          semantic: dict | None = None, context: Any = None, *, themes: dict | None = None,
+          narrative: dict | None = None,
+          assistant_name: str = DEFAULT_ASSISTANT_NAME) -> dict:
     """P5 的视角块（契约 v4.2 §3.1）：
 
     `{"skin","card_badge","subtitle","golden_quote","verdict_title","insights":[{"text","evidence"}×3],
@@ -2612,7 +2795,8 @@ def build(census: dict, skin: str = "", call: Callable[[str], Any] | None = None
         reason = "no_material" if _is_empty(census) else "not_configured"
         return llm.attach_stage_diagnostic(
             fallback, llm.skipped_stage_diagnostic("angles", reason))
-    payload, diagnostic = _run_stage(census, skin, semantic, context, call, ctx)
+    payload, diagnostic = _run_stage(census, skin, semantic, context, call, ctx,
+                                      themes=themes, narrative=narrative, assistant_name=assistant_name)
     if payload is None:
         return llm.attach_stage_diagnostic(fallback, diagnostic)
     merged, used, structural_issue = _stitch_detail(

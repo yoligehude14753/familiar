@@ -193,7 +193,7 @@ struct EnginePlan: Equatable {
     /// 按钮文案：「安装推理引擎（约 7 分钟、占 12 GB）」
     var buttonTitle: String {
         let gb = downloadGB == downloadGB.rounded() ? String(Int(downloadGB)) : String(format: "%.1f", downloadGB)
-        return "安装推理引擎（约 \(minutes) 分钟、占 \(gb) GB）"
+        return L("安装推理引擎（约 %d 分钟、占 %@ GB）", minutes, gb)
     }
 }
 
@@ -325,7 +325,7 @@ struct OwnMachineDeps {
     /// Shell.go：页面切到某个 hash 路由（页面没就绪时先记下，ready 后执行）
     var openRoute: @MainActor (_ hash: String) -> Void = { _ in }
 
-    struct Pending: Error, LocalizedError { let what: String; var errorDescription: String? { "\(what)还没接上" } }
+    struct Pending: Error, LocalizedError { let what: String; var errorDescription: String? { L("%@还没接上", what) } }
 
     static var live: OwnMachineDeps {
         OwnMachineDeps(
@@ -351,15 +351,15 @@ extension OwnMachineDeps.Pending {
     /// 终态码（P0-2）各自一条：换地址 / 重试都不会变好，文案要说清为什么和下一步，不能笼统说「回应看不懂」
     static func claim(_ e: ClaimLoginError) -> Error {
         switch e {
-        case .unauthorized: return Msg("这台机器不认这次的登录凭证（可能已经用过或过期了），重新开始安装")
-        case .nodeTaken: return Msg("这台设备的标识已经在那台 Familiar 上登录着（多半是同一份设置里的旧版 App 还在跑）。登录码还没有被用掉：换一个设备标识后再用同一个登录码重试。")
-        case .deviceRemoved: return Msg("这台设备在那台 Familiar 的设备页被移除了，换个登录码换不回权限。请在已登录的设备上重新添加这台机器，再复制新的登录码。")
-        case .clientTooOld: return Msg("那台 Familiar 要求更新的 App 版本，这次登录被拒了（登录码没有被用掉）。把这台 Mac 上的 Familiar 升级到最新版再试。")
-        case .wrongCore: return Msg("这台 Mac 已经加入了另一台 Familiar，不能再用这个登录码换过去。先在 设置 › 用我自己的 Familiar 里断开原来那台。")
-        case .refused(let code): return Msg("那台 Familiar 拒绝了这次登录（\(code.isEmpty ? "refused" : code)），请重新开始安装")
-        case .badResponse: return Msg("这台机器的回应看不懂，可能版本不对")
-        case .timeout: return Msg("20 秒内没等到这台机器回应")
-        case .network(let x): return Msg("连不上这台机器：\(x.localizedDescription)")
+        case .unauthorized: return Msg(L("这台机器不认这次的登录凭证（可能已经用过或过期了），重新开始安装"))
+        case .nodeTaken: return Msg(L("这台设备的标识已经在那台 Familiar 上登录着（多半是同一份设置里的旧版 App 还在跑）。登录码还没有被用掉：换一个设备标识后再用同一个登录码重试。"))
+        case .deviceRemoved: return Msg(L("这台设备在那台 Familiar 的设备页被移除了，换个登录码换不回权限。请在已登录的设备上重新添加这台机器，再复制新的登录码。"))
+        case .clientTooOld: return Msg(L("那台 Familiar 要求更新的 App 版本，这次登录被拒了（登录码没有被用掉）。把这台 Mac 上的 Familiar 升级到最新版再试。"))
+        case .wrongCore: return Msg(L("这台 Mac 已经加入了另一台 Familiar，不能再用这个登录码换过去。先在 设置 › 用我自己的 Familiar 里断开原来那台。"))
+        case .refused(let code): return Msg(L("那台 Familiar 拒绝了这次登录（%@），请重新开始安装", code.isEmpty ? "refused" : code))
+        case .badResponse: return Msg(L("这台机器的回应看不懂，可能版本不对"))
+        case .timeout: return Msg(L("20 秒内没等到这台机器回应"))
+        case .network(let x): return Msg(L("连不上这台机器：%@", x.localizedDescription))
         }
     }
     struct Msg: Error, LocalizedError { let m: String; init(_ m: String) { self.m = m }; var errorDescription: String? { m } }
@@ -369,7 +369,7 @@ extension OwnMachineDeps.Pending {
 @MainActor
 enum OwnMachineCore {
     static func client(_ p: OwnMachinePairing, _ l: LoginResult) async throws -> CoreClient {
-        guard let pin = NoiseXX.pin(fromB64url: p.corePub) else { throw CoreError.bad("core_pub 不对") }
+        guard let pin = NoiseXX.pin(fromB64url: p.corePub) else { throw CoreError.bad(L("core_pub 不对")) }
         let cl = CoreClient(entry: RosterEntry(core_id: p.hostId, url: p.entryURL, priority: -1, kind: "relay"), accessToken: l.access, pin: pin)
         try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
             var done = false
@@ -389,8 +389,8 @@ enum OwnMachineCore {
     /// 自检是 HTTP 端点，中继不转 HTTP：连上后 CoreClient 在 hello_ok 时把这条连接登记成 Tunnel.current（Tunnel.swift），
     /// BrowserSelfCheck.run 把中继地址改写成中继 origin 的 /v1/…，URLSession 请求就经它走 Noise。连不上一律 unverified。
     static func selfcheck(_ p: OwnMachinePairing, _ l: LoginResult) async -> BrowserCheck {
-        guard let base = URL(string: p.entryURL) else { return BrowserCheck(status: .unverified, reason: "地址不对") }
-        guard let cl = try? await client(p, l) else { return BrowserCheck(status: .unverified, reason: "连不上这台机器") }
+        guard let base = URL(string: p.entryURL) else { return BrowserCheck(status: .unverified, reason: L("地址不对")) }
+        guard let cl = try? await client(p, l) else { return BrowserCheck(status: .unverified, reason: L("连不上这台机器")) }
         defer { cl.close() }
         return await BrowserSelfCheck.run(base: base, accessToken: l.access)
     }
@@ -499,7 +499,7 @@ final class OwnMachineModel: OwnMachineModeling, OwnMachineHost {
             deps.markReachable(p.entryURL)  // claim 登录就是经这个入口连上的
             login = l
         } catch {
-            fail(OwnMachineError(code: "claimFailed", message: "首次登录这台机器失败：\(error.localizedDescription)"))
+            fail(OwnMachineError(code: "claimFailed", message: L("首次登录这台机器失败：%@", error.localizedDescription)))
             return
         }
         step = 5; stepState = .done
@@ -683,9 +683,9 @@ final class OwnMachineModel: OwnMachineModeling, OwnMachineHost {
 
     /// models.test → 全过才 models.set 登记来源（key 留空）；登记成功进 ready 并跑云电脑自检。key 是用户填的 http(s) 地址
     func testModel(key: String, model: String) async -> ModelTestResult {
-        guard let p = pairing, let l = login else { return ModelTestResult(ok: false, checks: [], error: "还没连上这台机器") }
+        guard let p = pairing, let l = login else { return ModelTestResult(ok: false, checks: [], error: L("还没连上这台机器")) }
         guard let u = URL(string: key.trimmingCharacters(in: .whitespaces)), ["http", "https"].contains(u.scheme ?? ""), u.host != nil else {
-            return ModelTestResult(ok: false, checks: [], error: "找不到这个引擎的地址")
+            return ModelTestResult(ok: false, checks: [], error: L("找不到这个引擎的地址"))
         }
         let base = key.trimmingCharacters(in: CharacterSet(charactersIn: "/ "))
         let r: ModelTestResult
@@ -697,9 +697,9 @@ final class OwnMachineModel: OwnMachineModeling, OwnMachineHost {
         guard r.ok else { return r }
         do {
             let s = try await deps.rpc(p, l, "models.set", Self.setParams(base: base, model: model))
-            if s["saved"] as? Bool == false { return ModelTestResult(ok: false, checks: r.checks, error: s["error"] as? String ?? "没能登记这个模型") }
+            if s["saved"] as? Bool == false { return ModelTestResult(ok: false, checks: r.checks, error: s["error"] as? String ?? L("没能登记这个模型")) }
         } catch {
-            return ModelTestResult(ok: false, checks: r.checks, error: "测试通过了，但登记模型失败：\(error.localizedDescription)")
+            return ModelTestResult(ok: false, checks: r.checks, error: L("测试通过了，但登记模型失败：%@", error.localizedDescription))
         }
         linkGen += 1; modelLink = .idle  // 手动接上了：还在等的那一轮不要了
         phase = .ready
@@ -764,7 +764,7 @@ final class OwnMachineModel: OwnMachineModeling, OwnMachineHost {
     func installEngine() {
         if case .running = engineInstall { return }
         guard let plan = enginePlan, plan.ok else { return }
-        engineInstall = .running(last: "正在准备…")
+        engineInstall = .running(last: L("正在准备…"))
         // 进度回调在 Task 外面建：self 是方法的 self，不是 Task 里被弱捕获的 var
         let onLine: @Sendable (String) -> Void = { [weak self] line in
             Task { @MainActor in
@@ -804,7 +804,7 @@ final class OwnMachineModel: OwnMachineModeling, OwnMachineHost {
     // MARK: 云电脑自检
 
     private func checkBrowser() async {
-        guard let p = pairing, let l = login else { browser = BrowserCheck(status: .unverified, reason: "还没连上这台机器"); return }
+        guard let p = pairing, let l = login else { browser = BrowserCheck(status: .unverified, reason: L("还没连上这台机器")); return }
         let deps = self.deps, ns = selfcheckTimeoutNs
         // BrowserSelfCheck.run 自己有 10 s 总超时；这里再兜一层，连接本身卡住也不让界面一直转
         browser = await withTaskGroup(of: BrowserCheck?.self) { g in
@@ -812,7 +812,7 @@ final class OwnMachineModel: OwnMachineModeling, OwnMachineHost {
             g.addTask { try? await Task.sleep(nanoseconds: ns); return nil }
             let first = await g.next() ?? nil
             g.cancelAll()
-            return first ?? BrowserCheck(status: .unverified, reason: "检查超时")
+            return first ?? BrowserCheck(status: .unverified, reason: L("检查超时"))
         }
     }
 

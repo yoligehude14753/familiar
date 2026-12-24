@@ -103,15 +103,31 @@ enum OwnMachineEntry {
         return a.hostId.trimmingCharacters(in: .whitespacesAndNewlines) == soloHostID
     }
 
-    /// 会话、刷新令牌都没有、本机核也不在、也没有接管外部自有机器时才算首次（首次不自动连出厂 heyi）。
-    /// 老用户保护：有刷新令牌，或接管的是本机核且数据目录 / plist 还在 → 保持非首次，绝不误把老用户踢回首启页。
-    /// 公开包（bootstrap 为空）下只剩悬挂的旧 roster / 无凭据 mac-solo 接管记录且本机核不在，本质是「未配置 / 已被清空」的干净态，
-    /// 按首次处理（AppState 启动时同步用 shouldCleanDanglingStartup 清掉残骸）。内部包行为不变：照旧自动连出厂入口。
+    /// 是否存在「外部绑定」：明确绑过外部 Familiar（bound_host 非空且不是仅本机 bound_local），
+    /// 或保存的 roster 里含非 loopback 外部入口，或自选入口 custom_entry 非空。
+    /// 无凭据时这类状态更像令牌丢失而不是本机空态残骸：必须保留 roster / bound_host / core_pub / last_seq / node_id
+    /// 并进入 reverify，绝不能调用 Store.forgetCore()。
+    static func hasExternalBinding(boundHost: String, boundLocal: Bool, rosterURLs: [String], hasCustomEntry: Bool) -> Bool {
+        let host = boundHost.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !host.isEmpty, !boundLocal { return true }
+        if hasCustomEntry { return true }
+        return rosterURLs.contains { url in
+            let u = url.trimmingCharacters(in: .whitespacesAndNewlines)
+            return !u.isEmpty && !RosterEntry.isLoopback(u)
+        }
+    }
+
+    /// 只有真正空态残骸才进首次：无会话、无刷新令牌、无设备凭据、无外部绑定、本机核不在、公开包无 bootstrap。
+    /// 老用户保护：有刷新令牌或设备凭据（可恢复凭据），或接管的是本机核且数据目录 / plist 还在 → 保持非首次。
+    /// 无凭据但存在外部绑定 → 也保持非首次（交给 AppState 置 reverify，保留外部绑定等待重新验证）。
+    /// 公开包（bootstrap 为空）下只剩本机 loopback / 无凭据 mac-solo 接管记录且本机核不在，才是干净首次态。
     /// bootstrap 省略 = 当公开包（老测试沿用）；localCorePresent = 本机核数据目录或 plist 存在 / 本机核已装。
     static func isFirstRun(hasSession: Bool, hasRefreshToken: Bool, hasRoster: Bool, adopted: AdoptedMachine?,
-                           bootstrap: [String] = [], localCorePresent: Bool = false) -> Bool {
+                           bootstrap: [String] = [], localCorePresent: Bool = false,
+                           hasDeviceSecret: Bool = false, hasExternalBinding: Bool = false) -> Bool {
         guard bootstrap.isEmpty else { return false }
-        if hasSession || hasRefreshToken { return false }
+        if hasSession || hasRefreshToken || hasDeviceSecret { return false }
+        if hasExternalBinding { return false }
         if let a = adopted {
             if a.hostId.trimmingCharacters(in: .whitespacesAndNewlines) == soloHostID {
                 // 本机核数据目录 / plist 还在：老用户的本机核，保持正常启动；否则是悬挂记录，进首启
@@ -124,12 +140,13 @@ enum OwnMachineEntry {
         return !localCorePresent
     }
 
-    /// 启动期是否需要静默清理「悬挂的 mac-solo 接管 / 旧 roster / 无凭据残骸」：
-    /// 公开包 + 无会话 + 无刷新令牌 + 本机核不在（数据目录 / plist 都没有）+ 至少还残留 roster 或 mac-solo 接管记录。
-    /// 外部自有机器接管记录不动（它可能只是暂时离线，仍按原逻辑连接）。
+    /// 启动期是否需要静默清理「悬挂的 mac-solo 接管 / 本机 loopback 旧 roster / 无凭据残骸」：
+    /// 公开包 + 无会话 + 无刷新令牌 + 无设备凭据 + 无外部绑定 + 本机核不在 + 至少残留 roster 或 mac-solo 接管记录。
+    /// 有可恢复凭据 / 外部绑定 / 外部自有机器接管记录都不清（外部绑定保留给 reverify）。
     static func shouldCleanDanglingStartup(hasSession: Bool, hasRefreshToken: Bool, hasRoster: Bool, adopted: AdoptedMachine?,
-                                           bootstrap: [String] = [], localCorePresent: Bool = false) -> Bool {
-        guard bootstrap.isEmpty, !hasSession, !hasRefreshToken, !localCorePresent else { return false }
+                                           bootstrap: [String] = [], localCorePresent: Bool = false,
+                                           hasDeviceSecret: Bool = false, hasExternalBinding: Bool = false) -> Bool {
+        guard bootstrap.isEmpty, !hasSession, !hasRefreshToken, !hasDeviceSecret, !hasExternalBinding, !localCorePresent else { return false }
         if let a = adopted, a.hostId.trimmingCharacters(in: .whitespacesAndNewlines) != soloHostID { return false }
         return hasRoster || adopted != nil
     }

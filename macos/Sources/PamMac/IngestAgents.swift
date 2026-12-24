@@ -221,10 +221,15 @@ final class AgentReader: @unchecked Sendable {
     private var settledAt = Date.distantPast
     /// SQLite 库上次看到的（库、-wal 的大小和修改时间）以及 Core 说还有没有下一批：没变又读完了就不再复制快照
     private var dbSeen: [String: (String, Bool)] = [:]
+    /// 跨来源公平轮转：下一轮从哪个来源接着推（上轮让路/用完份额后游标停在下一个来源，后序来源不会被饿死）
+    private var nextSource: String?
+    private var cursorDevice: String?
+    /// 同一来源里按「增量明文 / 历史压缩归档」交替：记住下一轮先推哪一类，避免活跃 .jsonl 一直占满份额把 .zst backlog 饿死
+    private var preferArchive: [String: Bool] = [:]
 
     func start(deviceID: String, call: @escaping Call) {
         stop()
-        lock.lock(); settled = [:]; dbSeen = [:]; zstKeep = nil; lock.unlock()
+        lock.lock(); settled = [:]; dbSeen = [:]; zstKeep = nil; nextSource = nil; cursorDevice = nil; preferArchive = [:]; lock.unlock()
         task = Task.detached(priority: .background) { [weak self] in
             try? await Task.sleep(nanoseconds: Self.firstDelay * 1_000_000_000)  // 连上先让页面、审批和别的源跑
             while !Task.isCancelled {
@@ -276,6 +281,27 @@ final class AgentReader: @unchecked Sendable {
 
     // MARK: 一轮
 
+    /// 这条来源要扫的根目录。DSH 的 `DSH_HOME` 一旦指向临时目录，Core 下发的 roots 只有临时目录；
+    /// 这里再补上家目录下默认的 `~/.dsh/sessions`（以及显式的 `DSH_HOME/sessions`），去重后一起扫，避免漏掉用户真实会话。
+    static func sourceRoots(id: String, agent: String?, roots: [String], home: String, env: [String: String]) -> [String] {
+        guard id == "dsh" || agent == "dsh" else { return roots }
+        var out = roots
+        if !home.isEmpty {
+            out.append(URL(fileURLWithPath: home).appendingPathComponent(".dsh").appendingPathComponent("sessions").path)
+        }
+        if let h = env["DSH_HOME"], !h.isEmpty {
+            out.append(URL(fileURLWithPath: h).appendingPathComponent("sessions").path)
+        }
+        var seen = Set<String>()
+        var dedup: [String] = []
+        for p in out {
+            var key = p
+            while key.count > 1 && key.hasSuffix("/") { key.removeLast() }
+            if seen.insert(key).inserted { dedup.append(p) }
+        }
+        return dedup
+    }
+
     func round(deviceID: String, home: String, env: [String: String], call: Call) async throws -> Round {
         var r = Round()
         var plan = try await call("agents.ingest.plan", ["device_id": deviceID, "platform": "macos", "home": home])
@@ -296,16 +322,39 @@ final class AgentReader: @unchecked Sendable {
             if ms > 0 { try? await Task.sleep(nanoseconds: UInt64(ms) * 1_000_000) }
             return Task.isCancelled
         }
-        lock.withLock { if Date().timeIntervalSince(settledAt) > 3600 { settled = [:]; settledAt = Date() } }
+        lock.withLock {
+            if Date().timeIntervalSince(settledAt) > 3600 { settled = [:]; settledAt = Date() }
+            if cursorDevice != deviceID { nextSource = nil; preferArchive = [:]; cursorDevice = deviceID }
+        }
 
-        for src in plan["sources"] as? [[String: Any]] ?? [] {
+        let sources = plan["sources"] as? [[String: Any]] ?? []
+        let startIdx: Int = lock.withLock {
+            guard let cur = nextSource, let i = sources.firstIndex(where: { $0["id"] as? String == cur }) else { return 0 }
+            return i
+        }
+        for step in 0..<sources.count {
+            let idx = (startIdx + step) % sources.count
+            let src = sources[idx]
             guard let id = src["id"] as? String, !Task.isCancelled else { continue }
-            let roots = src["roots"] as? [String] ?? []
+            // 不管这次是正常读完、用完份额还是中途让路，游标都落到下一个来源：让路时暂停本轮，
+            // 下一轮从下一个来源接着推，排在后面的 dsh / workbuddy 不会被前面的来源反复饿死
+            let nextID = sources[(idx + 1) % sources.count]["id"] as? String
+            defer { lock.withLock { nextSource = nextID ?? id } }
+            let roots = Self.sourceRoots(id: id, agent: src["agent"] as? String, roots: src["roots"] as? [String] ?? [],
+                                         home: home, env: env)
             if src["fmt"] as? String == "sqlite" {
                 r.roots += roots.map { ($0 as NSString).deletingLastPathComponent }
-                for (root, q0) in src["sqlite"] as? [String: [String: Any]] ?? [:] {
-                    if try await readDB(id: id, root: root, first: q0, deviceID: deviceID, call: call, pace: pace, r: &r) { r.yielded = true; r.more = true; return r }
+                let dbs = (src["sqlite"] as? [String: [String: Any]] ?? [:]).sorted { $0.key < $1.key }
+                var turns = 0, pending = false
+                for (i, kv) in dbs.enumerated() {
+                    if turns >= Self.turn { pending = true; break }
+                    if try await readDB(id: id, root: kv.key, first: kv.value, deviceID: deviceID, call: call, pace: pace, turns: &turns, r: &r) { r.yielded = true; r.more = true; return r }
+                    if turns >= Self.turn {
+                        if i + 1 < dbs.count { pending = true }
+                        break
+                    }
                 }
+                if pending { r.more = true }
                 continue
             }
             r.roots += roots
@@ -317,9 +366,15 @@ final class AgentReader: @unchecked Sendable {
             _ = try await call("agents.ingest.diff", ["device_id": deviceID, "files": [] as [Any],
                                                       "totals": [id: ["files": files.count, "oldest": files.last!.mtime]]])
             let changed = lock.withLock { files.filter { f in settled[f.path].map { $0.0 != f.size || $0.1 != f.mtime } ?? true } }
+            // 同一来源里增量明文和历史压缩归档交替优先：两类都有待读文件时，每读一轮就换另一类先推
+            let pref = lock.withLock { preferArchive[id] ?? false }
+            let archives = changed.filter { Self.isZstdPath($0.path) }
+            let plain = changed.filter { !Self.isZstdPath($0.path) }
+            if !archives.isEmpty && !plain.isEmpty { lock.withLock { preferArchive[id] = !pref } }
+            let ordered = pref ? archives + plain : plain + archives
             var i = 0
-            pages: while i < changed.count {
-                let pageFiles = Array(changed[i..<min(i + page, changed.count)])
+            pages: while i < ordered.count {
+                let pageFiles = Array(ordered[i..<min(i + page, ordered.count)])
                 i += page
                 let byPath = Dictionary(pageFiles.map { ($0.path, $0) }, uniquingKeysWith: { a, _ in a })
                 let d = try await call("agents.ingest.diff", ["device_id": deviceID, "files": pageFiles.map {
@@ -363,7 +418,7 @@ final class AgentReader: @unchecked Sendable {
                     }
                 }
                 if try await flush() { r.yielded = true; r.more = true; return r }
-                if cut || (turns >= Self.turn && i < changed.count) { r.more = true; break pages }  // 这个来源这轮的份额用完：没传的下一轮 diff 还会要
+                if cut || (turns >= Self.turn && i < ordered.count) { r.more = true; break pages }  // 这个来源这轮的份额用完：没传的下一轮 diff 还会要
             }
         }
         return r
@@ -420,9 +475,10 @@ final class AgentReader: @unchecked Sendable {
     }
 
     /// 一个 SQLite 库：没变且上次读完了就跳过；否则只读打开原库（不复制），按 Core 给的 SELECT 一批批读、传，直到 Core 说没有下一批。
+    /// 和文件来源同样受 `turn` 限制：这个来源单轮跑满 `turn` 批即使 `more` 还有下一批也停下，让外层循环轮转到下一个来源。
     /// 对方拿着锁（IngestError.busy）：这一轮不读、不报错，下一轮再试。回 true = 让路，结束这一轮
     private func readDB(id: String, root: String, first: [String: Any], deviceID: String, call: Call,
-                        pace: (Any?) async -> Bool, r: inout Round) async throws -> Bool {
+                        pace: (Any?) async -> Bool, turns: inout Int, r: inout Round) async throws -> Bool {
         let fm = FileManager.default
         guard let a = try? fm.attributesOfItem(atPath: root) else { return false }
         let w = try? fm.attributesOfItem(atPath: root + "-wal")
@@ -451,7 +507,7 @@ final class AgentReader: @unchecked Sendable {
                 item["error"] = "\(error)".prefix(200).description
             }
             let p = try await call("agents.ingest.push", ["device_id": deviceID, "db": [item]])
-            r.added += p["added"] as? Int ?? 0; r.pushes += 1
+            r.added += p["added"] as? Int ?? 0; r.pushes += 1; turns += 1
             let got = (p["db"] as? [[String: Any]])?.first
             more = got?["more"] as? Bool ?? false
             // 只有 Core 明确回了这一批（没被停、没报错）才算「读到哪」：缺项 / deferred / error 都不推进本地完成状态
@@ -460,6 +516,10 @@ final class AgentReader: @unchecked Sendable {
             if await pace(p["advice"]) {
                 lock.withLock { dbSeen[root] = (sig, true) }
                 return true
+            }
+            if turns >= Self.turn {
+                if q != nil { r.more = true }  // 还有下一批：让出本源，外层游标轮到下一个来源，下一轮接着读
+                break
             }
         }
         lock.withLock { dbSeen[root] = (sig, !(confirmed && !more)) }  // 只有明确已提交且 more=false 才算读完

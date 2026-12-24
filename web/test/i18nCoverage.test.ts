@@ -36,3 +36,11 @@ test('英文表里没有空的译文', () => {
   const empty = Object.entries(en as Record<string, string>).filter(([, v]) => !String(v).trim()).map(([k]) => k)
   assert.deepEqual(empty, [])
 })
+
+test('英文表里不含中文汉字或全角中文标点（语言切换器的「中文」除外）', () => {
+  const FULLWIDTH = /[，。；：、（）「」『』【】！？]/
+  const bad = Object.entries(en as Record<string, string>)
+    .filter(([k, v]) => k !== '中文' && (CJK.test(v) || FULLWIDTH.test(v)))
+    .map(([k, v]) => `${k} => ${v}`)
+  assert.deepEqual(bad, [])
+})

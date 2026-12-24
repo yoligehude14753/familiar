@@ -3,6 +3,7 @@
 import io
 import json
 import sqlite3
+import time
 import zipfile
 
 import pytest
@@ -52,6 +53,31 @@ def test_export_masks_pasted_keys_private_keys_and_json_secrets(app, tmp_path):
     assert cred["client_id"] == "123.apps" and cred["key"] == "modules.order" and cred["client_secret"] != CLIENT
     assert z.read("workspace/notes/吉他.md").decode() == "C 和弦\n"
     assert z.read("workspace/notes/pic.bin") == b"\x89PNG\0" + PASTED.encode()  # 不是文本的原样带
+
+
+def test_json_secret_regex_linear_on_unmatched_text(app):
+    """导出 _Scrub 的 JSON 密钥正则在长无匹配串上不能指数回溯（曾锁死 Core 事件循环）。"""
+    scrub = dc._Scrub(app)
+    texts = ('"' + "a" * 500, '{"payload": "' + "a" * 5000 + '"}', '{"' + "a" * 5000 + '": "value"}')
+    for text in texts:
+        t0 = time.monotonic()
+        assert scrub(text) == text
+        assert time.monotonic() - t0 < 0.2
+
+
+def test_json_secret_fields_masked_without_breaking_structure(app):
+    """常见 JSON 密钥字段脱敏后仍保留引号与 JSON 结构；裸 key 不误伤。"""
+    scrub = dc._Scrub(app)
+    fields = {"api_key": "ak_1234567890", "access-token": "tok_1234567890",
+              "client.secret": "sec_1234567890", "db_pwd": "pwd_1234567890",
+              "secret": "bare_1234567890", "pwd": "barepwd123456"}
+    text = json.dumps({**fields, "key": "plain-value"})
+    out = scrub(text)
+    data = json.loads(out)
+    assert set(data) == set(fields) | {"key"}
+    assert data["key"] == "plain-value"
+    for k, v in fields.items():
+        assert data[k] != v and v not in out
 
 
 def test_backup_keeps_pasted_text_for_rollback(app):

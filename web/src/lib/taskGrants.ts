@@ -45,5 +45,5 @@ export function taskGrantDetail(g: TaskGrant): string {
   const until = g.task.kind === 'phone' ? (title ? t('手机任务「{0}」做完前有效', title) : t('这件手机任务做完前有效'))
     : g.task.kind === 'browser' ? (title ? t('浏览器任务「{0}」做完前有效', title) : t('这个浏览器任务做完前有效'))
       : t('这一轮回复做完前有效')
-  return [g.decided_where ? `${how}（${g.decided_where}）` : how, until].join(' · ')
+  return [g.decided_where ? `${how}${t('（')}${g.decided_where}${t('）')}` : how, until].join(' · ')
 }

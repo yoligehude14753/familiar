@@ -14,7 +14,6 @@ import logging
 import sqlite3
 import time
 from dataclasses import dataclass, field
-from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from ..base import clock
@@ -24,7 +23,7 @@ from ..jobs import bg as jobs_bg
 from ..jobs import delegated
 from ..store.events import TASKS_UPDATED
 from . import rpc
-from .census import _RequestToken, _drop_scan_flights_for_token
+from .census import _RequestToken, _drop_scan_flights_for_token, bypass_scan_cache
 
 if TYPE_CHECKING:
     from ..app import App
@@ -33,6 +32,7 @@ if TYPE_CHECKING:
 log = logging.getLogger("pam.annual_report.runner")
 
 INLINE_WAIT_S = 20.0   # 短等窗口：命中缓存或小盘面直接当场出卡，超过则自动无缝转后台
+FINAL_STAGE_WAIT_S = 5.0  # 到点时已进入最后 rendering 阶段的短宽限：等它把卡出完，别只差 0.15s 硬拆成两条消息
 BG_TIMEOUT_S = 1800.0  # 独立后台长预算（30 分钟），脱离普通交互工具的 180s 限制
 _MAX_HISTORY = 80
 _MAX_RECENT = 16
@@ -59,6 +59,9 @@ class _ReportJob:
     stopped_by: str = ""
     subscribers: set[str] = field(default_factory=set)
     delivered_sessions: set[str] = field(default_factory=set)
+    origin_sid: str = ""
+    origin_run_id: str = ""
+    origin_turns: dict[str, str] = field(default_factory=dict)
     result: dict[str, Any] | None = None
     error: BaseException | None = None
 
@@ -311,6 +314,75 @@ def _completion_copy(job: _ReportJob, result: dict[str, Any] | None, error: Base
     return title, f"后台整理 {title} 没做成：{detail or '请稍后再试'}。"
 
 
+def _turns_of(app: "App") -> Any:
+    agent = getattr(app, "agent", None)
+    if agent is None:
+        return None
+    return getattr(agent, "turns", None)
+
+
+def _current_turn_id(app: "App", sid: str) -> str:
+    turns = _turns_of(app)
+    holder_fn = getattr(turns, "holder", None) if turns is not None else None
+    if not callable(holder_fn):
+        return ""
+    try:
+        holder = holder_fn(sid)
+    except _DELIVERY_ERRORS:
+        return ""
+    return str(getattr(holder, "turn_id", "") or "") if holder is not None else ""
+
+
+def _mark_origin_turn(app: "App", job: _ReportJob, sid: str, ctx: Any) -> None:
+    """记下这个会话里发起后台任务的回合：推卡前必须等它把「已转入后台」那句回复落盘。"""
+    if not sid:
+        return
+    turn_id = str(getattr(ctx, "turn_id", "") or "") or _current_turn_id(app, sid)
+    job.origin_turns[sid] = turn_id
+    if not job.origin_sid:
+        job.origin_sid = sid
+    if turn_id and not job.origin_run_id:
+        job.origin_run_id = turn_id
+
+
+def _origin_turn_active(app: "App", sid: str, turn_id: str) -> bool:
+    """发起回合是否仍在跑（TurnRegistry 的持有句柄还是那一轮；无 holder 时退回 busy）。"""
+    turns = _turns_of(app)
+    if turns is not None:
+        holder_fn = getattr(turns, "holder", None)
+        if callable(holder_fn):
+            try:
+                holder = holder_fn(sid)
+            except _DELIVERY_ERRORS:
+                return False
+            if holder is None:
+                return False
+            return not turn_id or str(getattr(holder, "turn_id", "") or "") == turn_id
+        busy_fn = getattr(turns, "busy", None)
+        if callable(busy_fn):
+            try:
+                return bool(busy_fn(sid))
+            except _DELIVERY_ERRORS:
+                return False
+    store = getattr(app, "session_store", None)
+    busy_fn = getattr(store, "is_busy", None) if store is not None else None
+    if callable(busy_fn):
+        try:
+            return bool(busy_fn(sid))
+        except _DELIVERY_ERRORS:
+            return False
+    return False
+
+
+async def _wait_origin_turn(app: "App", sid: str, job: _ReportJob) -> None:
+    """后台完成推卡前，等发起回合把「已转入后台」的回复落盘 / 收尾，保证卡片始终排在那句话之后。"""
+    if sid not in job.origin_turns and job.origin_sid != sid:
+        return
+    turn_id = job.origin_turns.get(sid, job.origin_run_id if job.origin_sid == sid else "")
+    while _origin_turn_active(app, sid, turn_id):
+        await asyncio.sleep(0.02)
+
+
 def _deliver_to_session(app: "App", sid: str, job: _ReportJob) -> None:
     store = getattr(app, "session_store", None)
     if store is None or not callable(getattr(store, "post_agent_message", None)):
@@ -361,7 +433,12 @@ async def _run_job(app: "App", job: _ReportJob, *, force: bool, language: str | 
     options: dict[str, Any] = {"language": language} if language in ("zh", "en") else {}
     if exclude:
         options["exclude"] = exclude
-    fn = partial(rpc.generate, app, force=bool(force), **options)
+
+    def fn() -> Any:
+        # force=true 必须真正绕过 scan_cache 旧缓存读取，重新解析后写回最新缓存；普通扫描行为不变。
+        with bypass_scan_cache(bool(force)):
+            return rpc.generate(app, force=bool(force), **options)
+
     try:
         job.result = await jobs_bg.current().thread(
             rpc._run_with_token,
@@ -411,6 +488,7 @@ async def _run_job(app: "App", job: _ReportJob, *, force: bool, language: str | 
     await asyncio.sleep(0)
     pending = [sid for sid in list(job.subscribers) if sid and sid not in job.delivered_sessions]
     for sid in pending:
+        await _wait_origin_turn(app, sid, job)
         try:
             _deliver_to_session(app, sid, job)
             job.delivered_sessions.add(sid)
@@ -463,6 +541,7 @@ async def run_generate(app: "App", ctx: "ToolContext", *, force: bool, language:
         if sid:
             job.subscribers.add(sid)
         if job.detached:
+            _mark_origin_turn(app, job, sid, ctx)
             _notify_delegated(app, job)
             return False, _background_payload(job, already_running=True)
     else:
@@ -494,11 +573,20 @@ async def run_generate(app: "App", ctx: "ToolContext", *, force: bool, language:
         try:
             await asyncio.wait_for(job.done_event.wait(), timeout=wait_budget)
         except asyncio.TimeoutError:
-            job.detached = True
-            _notify_delegated(app, job)
-            return False, _background_payload(job, already_running=already_running)
+            # 已经进入最后渲染阶段：给一个很短的宽限等它出完卡，避免只差零点几秒被硬拆成「转入后台」+ 卡片两条消息。
+            if not job.done_event.is_set() and job.stage == "rendering":
+                try:
+                    await asyncio.wait_for(job.done_event.wait(), timeout=FINAL_STAGE_WAIT_S)
+                except asyncio.TimeoutError:
+                    pass
+            if not job.done_event.is_set():
+                job.detached = True
+                _mark_origin_turn(app, job, sid, ctx)
+                _notify_delegated(app, job)
+                return False, _background_payload(job, already_running=already_running)
     elif not job.done_event.is_set():
         job.detached = True
+        _mark_origin_turn(app, job, sid, ctx)
         _notify_delegated(app, job)
         return False, _background_payload(job, already_running=already_running)
 

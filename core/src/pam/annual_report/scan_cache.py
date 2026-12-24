@@ -502,20 +502,26 @@ def discard(cache: Any, *, source_id: str, path: Path, year: int) -> None:
 def get_or_parse(cache: Any, *, source_id: str, path: Path, year: int,
                  parse: Callable[[], list[Session]],
                  keep: Callable[[list[Session]], bool] | None = None,
-                 sanitize: Callable[[list[Session]], list[Session]] | None = None) -> list[Session]:
+                 sanitize: Callable[[list[Session]], list[Session]] | None = None,
+                 bypass_cache: bool = False) -> list[Session]:
     """缓存命中就读回，未命中就 `parse()` 并按当前指纹回写。
 
     `keep` 是隐私过滤谓词：被屏蔽 cwd 的内容不落缓存；旧缓存命中时若已不合规，先清掉该行。
+    `bypass_cache=True`：跳过旧缓存读取、强制重新解析并把最新结果写回缓存（force 重扫用）。
     全程静默降级：本函数只可能因为 `parse()` 自己抛而抛。
     """
     if _resolve(cache) is None:  # cache=None：等价直通（不打库、不计命中）
         return list(parse() or [])
 
-    try:
-        cached = load(cache, source_id=source_id, path=path, year=year)
-    except CACHE_ERRORS as exc:  # load 自己已兜到底，这里再兜一层：缓存层的坏库 / 坏行 / 脏 payload 都不许打断扫盘
-        log.debug("scan_cache 命中检查异常 %s：%r", path, exc)
+    if bypass_cache:
+        _count("miss")
         cached = None
+    else:
+        try:
+            cached = load(cache, source_id=source_id, path=path, year=year)
+        except CACHE_ERRORS as exc:  # load 自己已兜到底，这里再兜一层：缓存层的坏库 / 坏行 / 脏 payload 都不许打断扫盘
+            log.debug("scan_cache 命中检查异常 %s：%r", path, exc)
+            cached = None
     if cached is not None:
         if keep is None or keep(cached):
             return list(sanitize(cached)) if sanitize is not None else cached

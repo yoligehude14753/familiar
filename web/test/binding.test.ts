@@ -197,6 +197,40 @@ test('「换到这个 Familiar」：丢掉绑定，在这条地址上不带 boun
   c.stop()
 })
 
+test('「换到这个 Familiar」：不把清空后的空令牌 session.save 写给原生壳，拿到真实令牌后才存', async () => {
+  behaviour = { 'http://bad.lan': { hostId: B } }
+  const posted: any[] = []
+  const savedNative = g.__PAM_NATIVE__
+  const savedWebkit = g.webkit
+  g.webkit = { messageHandlers: { pam: { postMessage: (m: any) => { posted.push(m); return Promise.resolve(null) } } } }
+  g.__PAM_NATIVE__ = { platform: 'macos', node_id: 'mac-1' }
+  try {
+    const c = new CoreClient(session('http://bad.lan', ['http://good.lan']))
+    c.start()
+    assert.ok(await until(() => c.info.error === 'wrong_core'))
+    g.fetch = async (u: string) => {
+      if (String(u).endsWith('/v1/auth/login')) return res(200, { access_token: 'pat_b', refresh_token: 'prt_b', expires_in: 3600, owner_id: 'o2', roster: [{ core_id: 'c1', url: 'http://bad.lan', priority: 0 }], host_id: B })
+      throw new Error('offline')
+    }
+    await c.switchHere()
+    assert.ok(await until(() => c.info.state === 'connected'))
+    const saves = posted.filter((m) => m.type === 'session.save')
+    assert.ok(saves.length > 0, '换成功后应把真实会话存给原生壳')
+    for (const m of saves) {
+      assert.ok(m.session.access_token, 'session.save 不能带空 access_token')
+      assert.ok(m.session.refresh_token, 'session.save 不能带空 refresh_token')
+    }
+    assert.equal(saves.at(-1).session.host_id, B)
+    assert.equal(saves.at(-1).session.access_token, 'pat_b')
+    c.stop()
+  } finally {
+    g.webkit = savedWebkit
+    if (savedNative === undefined) delete g.__PAM_NATIVE__
+    else g.__PAM_NATIVE__ = savedNative
+    ;(window as any).pamNative?.setSession?.(null)
+  }
+})
+
 test('中继地址上不能「换到这个 Familiar」（没法在上面 HTTP 登录）', async () => {
   const relay = 'https://relay.example/h/' + B
   const c = new CoreClient(session('http://x.lan'))

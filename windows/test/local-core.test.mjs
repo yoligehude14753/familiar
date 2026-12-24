@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { Keeper } from '../dist/core-keeper.js'
 import {
-  LocalCore, SOLO_NODE, SOLO_PORT, SOLO_URL, checkHome, configHash, coreEnv, defaultHome, ensureEnvCommand, healthServing, paths, prepareCommand, pythonInstallCommand,
+  LocalCore, realRunner, SOLO_NODE, SOLO_PORT, SOLO_URL, checkHome, configHash, coreEnv, defaultHome, ensureEnvCommand, healthServing, paths, prepareCommand, pythonInstallCommand,
   pythonMirrors, serveCommand, uvInstallCommand, policyValue, rankPythonMirrors, measureSpeed, dirBytes, detachedStartCommand, rotateCoreLog,
   InstallError, classifyFailure, hostIdOk, hostMismatch, retireDir, stopLeftoversScript, describeFailure, exitMeaning, clixmlText, decodeOutput, setInstallLang,
   FIREWALL_RULE_NAME, FIREWALL_ALLOW_APP_HINT, FIREWALL_DROP_BLOCK_ENV, allowFirewallRule,
@@ -516,12 +516,38 @@ test('English package: the failure detail the user can open has no Chinese in it
   assert.match(exitMeaning(1), /程序报错后退出/, 'zh stays the default')
 })
 
+test('English package: local setup errors and download watchdog use English', () => withRuntime(async (layout) => {
+  try {
+    setInstallLang('en')
+    assert.throws(() => checkHome('/user/.pam', '/user', 'linux'), /cannot use the legacy/)
+    rmSync(paths(layout).lock)
+    await assert.rejects(new LocalCore(layout).prepare(), /Use the full installer/)
+    const result = await realRunner.runWatch({ cmd: process.execPath, args: ['-e', 'setTimeout(() => {}, 5000)'], env: process.env },
+      { dir: layout.runtime, windowMs: 1000, needBytes: 1024 })
+    assert.match(result.stderr, /^Download too slow .*Trying the next source/)
+  } finally { setInstallLang('zh') }
+}))
+
+test('English package: a failed Windows launch retains the system error', async () => {
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform')
+  try {
+    setInstallLang('en')
+    Object.defineProperty(process, 'platform', { value: 'win32' })
+    const runner = { ...realRunner, runAsync: async () => ({ status: 1, stderr: 'access denied', stdout: '' }) }
+    await assert.rejects(runner.start({ cmd: 'python.exe', args: [], env: {} }, 'core.log'), /Could not start Familiar: access denied/)
+  } finally {
+    Object.defineProperty(process, 'platform', platform)
+    setInstallLang('zh')
+  }
+})
+
 test('English package: a failed step reports in English end to end (no Chinese prefix, no Chinese separator)', () => withRuntime(async (layout) => {
   if (layout.platform === 'win32') writeFileSync(join(layout.runtime, 'bin', 'uv.exe'), '')
   try {
     setInstallLang('en')
     const seen = []
     await assert.rejects(new LocalCore(layout, fakeRunner({ ensure: () => ({ status: 1, stdout: '' }) }), {}).installAndWait(100, (p) => seen.push(p)), /Installing dependencies failed: /)
+    assert.match(readFileSync(paths(layout).installLog, 'utf8'), /\nCommand: .*\nExit code: 1/)
     assert.ok(!/[\u4e00-\u9fff]/.test(seen.at(-1).error), seen.at(-1).error)
   } finally { setInstallLang('zh') }
 }))

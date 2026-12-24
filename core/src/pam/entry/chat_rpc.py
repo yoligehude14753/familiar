@@ -8,6 +8,7 @@ import asyncio
 import json
 import logging
 import re
+import sqlite3
 import time
 
 from ..chat import card_menu, chat_clear, msg_label, sidechat, user_input
@@ -22,7 +23,7 @@ from ..model import reasoning as thinkflow
 from ..identity import trust
 from ..identity.principal import principal_of_connection
 from ..tools.web import steps as websteps
-from ..store.events import DELTA_TURN_DONE
+from ..store.events import DELTA_TOOL_COMPLETED, DELTA_TOOL_STARTED
 from .goals_rpc import goal_under
 from ..turn.reactions import summary as reaction_summary
 from ..base.rpc_base import Field, RpcError, Schema, need, Route
@@ -131,6 +132,46 @@ def _require_session_owner(app, p: dict, conn, sid: str, msg: str) -> None:
     if owner and owner["owner"] != "cloud":
         if owner["owner"] != conn.who["node_id"] or p.get("owner_epoch") != owner["epoch"] or owner["lease_until"] <= time.time():
             raise RpcError("owner_changed", msg)
+
+
+def _tool_stamp(*values: Any) -> int | float | None:
+    for value in values:
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            return value
+    return None
+
+
+def _tool_times(app, sid: str, tool_ids: set[str]) -> dict[str, dict[str, int]]:
+    """从持久事件表还原历史工具调用的 started_at / ended_at（毫秒）；没有就返回空。"""
+    if not sid or not tool_ids:
+        return {}
+    all_fn = getattr(getattr(app, "db", None), "all", None)
+    if not callable(all_fn):
+        return {}
+    try:
+        rows = all_fn(
+            "SELECT type, payload, ts FROM events WHERE session_id=? AND type IN (?,?) ORDER BY seq",
+            (sid, DELTA_TOOL_STARTED, DELTA_TOOL_COMPLETED))
+    except (sqlite3.Error, OSError, ValueError, TypeError, KeyError, AttributeError, RuntimeError):
+        return {}
+    out: dict[str, dict[str, int]] = {}
+    for row in rows or []:
+        if not isinstance(row, dict):
+            continue
+        payload = _json_obj(row.get("payload"))
+        tid = str(payload.get("tool_call_id") or "")
+        if not tid or tid not in tool_ids:
+            continue
+        try:
+            stamp = int(round(float(row.get("ts")) * 1000))
+        except (TypeError, ValueError):
+            continue
+        slot = out.setdefault(tid, {})
+        if row.get("type") == DELTA_TOOL_STARTED:
+            slot.setdefault("started_at", stamp)
+        else:
+            slot["ended_at"] = stamp
+    return out
 
 
 def routes(app, bg, rpc) -> "list[Route]":
@@ -584,6 +625,16 @@ def routes(app, bg, rpc) -> "list[Route]":
         pre = {r["message_id"] for r in rows if cut_at and r["created_at"] <= cut_at}
         boundary = next((r["message_id"] for r in rows if r["message_id"] not in pre), None) if pre else None
         results = {r["tool_call_id"]: r for r in rows if r["role"] == "tool"}
+        tool_ids = {str(r["tool_call_id"]) for r in rows if r.get("tool_call_id")}
+        for r in rows:
+            if r["role"] == "assistant" and r.get("tool_calls"):
+                try:
+                    for tc in json.loads(r["tool_calls"]):
+                        if isinstance(tc, dict) and isinstance(tc.get("id"), str):
+                            tool_ids.add(tc["id"])
+                except (TypeError, ValueError):
+                    pass
+        tool_times = _tool_times(app, sid, tool_ids)
         wg: dict = {}  # 这一次 chat.history 里各目标的归属（_under 用到才读）
         labc: dict = {}  # 同上，标签（msg_label）算整条链用
         live_turn = ag.turns.running_input(sid)
@@ -641,7 +692,13 @@ def routes(app, bg, rpc) -> "list[Route]":
                         tstatus, summ = "running", ""
                     else:  # 没有结果行 = 没跑完就被停下（或 Core 中途重启）：不当成成功（K9）
                         tstatus, summ = "cancelled", stopped
-                    item = {"tool_call_id": tc["id"], "name": tname, "status": tstatus, "summary": summ, **({"step": meta["step"]} if isinstance(meta.get("step"), int) else {})}
+                    seen_times = tool_times.get(str(tc["id"]), {})
+                    started_at = _tool_stamp(rmeta.get("started_at"), meta.get("started_at"), seen_times.get("started_at"))
+                    ended_at = _tool_stamp(rmeta.get("ended_at"), meta.get("ended_at"), seen_times.get("ended_at"))
+                    item = {"tool_call_id": tc["id"], "name": tname, "status": tstatus, "summary": summ,
+                            **({"step": meta["step"]} if isinstance(meta.get("step"), int) else {}),
+                            **({"started_at": started_at} if started_at is not None else {}),
+                            **({"ended_at": ended_at} if ended_at is not None else {})}
                     if tname == "phone.use":  # 手机任务卡：结束了的照结果行 meta 画，还在等的取此刻的样子
                         ph = phone_card.fresh(app, rmeta.get("phone")) or (phone_card.live(app, tc["id"]) if tstatus == "running" else None)
                         if ph:

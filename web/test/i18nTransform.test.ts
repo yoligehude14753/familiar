@@ -7,8 +7,9 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { en } from '../src/i18n/en'
-import { scanI18n, translateCode } from '../i18n-transform.mjs'
+import { scanI18n, translateCode, maskComments } from '../i18n-transform.mjs'
 
 const CJK = /[\u4e00-\u9fff]/
 const dict = { 甲: 'A', 乙: 'B', '「{0}」': '"{0}"' }
@@ -37,6 +38,22 @@ test('注释和字符串里的 // 不影响扫描：注释里写的 t() 不算�
   assert.equal(calls.length, 2)
   assert.equal(calls[0].literals[0].key, '甲')
   assert.equal(calls[1].dynamic, true)
+})
+
+test('正则字面量里的 // 不当作行注释：正则与 t() 同一行时后面的调用仍会被扫描并替换（头像回归）', () => {
+  const code = String.raw`if (/^https:\/\//.test(v) && !bad) return <span aria-label={t('甲')} />`
+  const calls = scanI18n(code)
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0].literals[0].key, '甲')
+  const m = new Set<string>()
+  assert.equal(
+    translateCode(code, { 甲: 'Avatar' }, m),
+    String.raw`if (/^https:\/\//.test(v) && !bad) return <span aria-label={t("Avatar")} />`,
+  )
+  assert.equal(m.size, 0)
+  // 正则正文里的 t(...) 也不是调用；同一行末尾真正的 t() 照常替换
+  const mixed = String.raw`const r = /t\('乙'\)/; x = t('甲')`
+  assert.deepEqual(scanI18n(mixed)[0].literals.map((l) => l.key), ['甲'])
 })
 
 test('扫描：变量参数记为 dynamic，带汉字的模板字符串记为 unsupported', () => {
@@ -77,4 +94,26 @@ test('源码里没有构建换不了的 t()：不传字面量的变量调用、�
   }
   // 数据本来就是别处给的（预设模型名由 Core 下发，t() 只是原样透传）：只许这一处
   assert.deepEqual(bad.filter((x) => !/Models\.tsx:\d+ t\(p\.name\)/.test(x) && !/Models\.tsx:\d+ const presetName/.test(x)), [])
+})
+
+test('settingsRows 经英文插件处理：先剥 zh 搜索别名词表，再继续 translateCode，侧栏 / 标题 / 行名不留中文（提前 return 回归）', async () => {
+  // 直接加载真实的 vite 插件实现（用 Node 原生 TS 导入，避免 rolldown 把 vite 整套打进单测）
+  const load = new Function('p', 'return import(p)') as (p: string) => Promise<{ i18n?: (locale: string) => { buildStart?: () => void; transform: (code: string, id: string) => string | undefined } }>
+  const mod = await load(pathToFileURL(path.resolve('vite.config.ts')).href)
+  assert.equal(typeof mod.i18n, 'function', 'vite.config.ts 导出 i18n 插件给回归测试用')
+  const plugin = mod.i18n!('en')
+  plugin.buildStart?.()
+  const id = path.resolve('src/lib/settingsRows.ts')
+  const source = fs.readFileSync(id, 'utf8')
+  const out = plugin.transform(source, id)
+  assert.equal(typeof out, 'string')
+  const code = out as string
+  assert.doesNotMatch(code, /\bzh:\s*\[/, '中文搜索别名词表已剥离，不进英文产物')
+  const visible = maskComments(code)
+  assert.ok(!CJK.test(visible), `英文插件处理后仍残留中文：${visible.match(new RegExp('.{0,40}' + CJK.source + '.{0,40}'))?.[0] ?? ''}`)
+  for (const zh of ['主功能', '数据与权限', '关于', '数据源', '权限', '模型与设备', '提醒与偏好']) {
+    assert.ok(!code.includes(`'${zh}'`) && !code.includes(`"${zh}"`), `侧栏 / 标题「${zh}」不应留在英文产物里`)
+  }
+  assert.ok(code.includes('"Main features"') && code.includes('"Data sources"') && code.includes('"Permissions"') && code.includes('"About"'),
+    '设置侧栏 / 分区标题已换成英文译文')
 })

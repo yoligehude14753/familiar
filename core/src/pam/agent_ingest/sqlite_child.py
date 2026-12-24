@@ -37,7 +37,10 @@ def _json(v: Any) -> Any:
 OPENCODE_SQL = (
     "SELECT p.id, p.session_id, p.time_updated, json_extract(p.d, '$.type'), substr(json_extract(p.d, '$.text'), 1, ?), "
     "json_extract(p.d, '$.synthetic'), json_extract(p.d, '$.tool'), substr(json_extract(p.d, '$.state.input'), 1, ?), "
-    "substr(json_extract(p.d, '$.state.output'), 1, ?), json_extract(p.d, '$.files'), json_extract(m.d, '$.role'), s.directory, s.title "
+    "substr(json_extract(p.d, '$.state.output'), 1, ?), json_extract(p.d, '$.files'), json_extract(m.d, '$.role'), s.directory, s.title, "
+    "p.message_id, json_extract(m.d, '$.tokens'), json_extract(m.d, '$.time.created'), "
+    "json_extract(m.d, '$.model.modelID'), json_extract(m.d, '$.modelID'), "
+    "CASE WHEN json_type(m.d, '$.model') = 'text' THEN json_extract(m.d, '$.model') END "
     "FROM (SELECT id, session_id, message_id, time_updated, CASE WHEN json_valid(data) THEN data END AS d FROM part "
     "      WHERE time_updated < ? AND (time_updated > ? OR (time_updated = ? AND id > ?))) p "
     "JOIN (SELECT id, CASE WHEN json_valid(data) THEN data END AS d FROM message) m ON m.id = p.message_id "
@@ -61,7 +64,12 @@ def opencode_query(cur: dict, limit: int, sids: list[str] | tuple[str, ...] = ()
 
 def opencode_convert(got: list, cur: dict, limit: int, skip: set[str]) -> tuple[dict, list[dict], bool]:
     rows = []
-    for pid, sid, tu, kind, text, synthetic, tool, tin, tout, files, role, cwd, ttl in got:
+    seen_usage: set[str] = set()
+    for values in got:
+        if len(values) == 13:
+            values = (*values, None, None, None, None, None, None)
+        (pid, sid, tu, kind, text, synthetic, tool, tin, tout, files, role, cwd, ttl,
+         mid, tokens_raw, msg_time, model_nested, model_id, model_flat) = values
         cur = {"t": tu, "id": pid}
         ts = float(tu or 0) / 1000
         msgs: list[dict] = []
@@ -74,6 +82,14 @@ def opencode_convert(got: list, cur: dict, limit: int, skip: set[str]) -> tuple[
         elif kind == "patch" and (fl := _json(files)) and isinstance(fl, list):
             msgs = [{"role": "tool", "tool": "patch", "text": "\n".join(map(str, fl)), "files": [str(f) for f in fl][:20], "ts": ts}]
         rows += [{"sid": sid, "cwd": cwd, "title": ttl, "msg": x} for x in msgs]
+        if role == "assistant" and tokens_raw is not None:
+            tokens = _json(tokens_raw)
+            usage_key = str(mid or f"a:{msg_time or tu or 0}")
+            if isinstance(tokens, dict) and usage_key not in seen_usage:
+                seen_usage.add(usage_key)
+                rows.append({"sid": sid, "cwd": cwd, "title": ttl, "msg": {
+                    "role": "__usage__", "ts": msg_time if msg_time else tu, "key": f"oc:{usage_key}",
+                    "models": [model_nested, model_id, model_flat], "tokens": tokens}})
     return cur, rows, len(got) >= limit
 
 

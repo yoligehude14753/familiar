@@ -240,7 +240,7 @@ function ImageCell({ img, single, more, onOpen }: { img: Img; single: boolean; m
     </button>
   )
   return (
-    <button type="button" className={`img-cell ${st} ${raw < 1 ? 'tall' : ''}`} style={style} onClick={onOpen} aria-label={more ? `${alt}，+${more}` : alt}>
+    <button type="button" className={`img-cell ${st} ${raw < 1 ? 'tall' : ''}`} style={style} onClick={onOpen} aria-label={more ? `${alt}${t('，')}+${more}` : alt}>
       <img key={n} src={src || undefined} alt={alt} loading="lazy" draggable={false}
         onLoad={(e) => { const i = e.currentTarget; if (i.naturalWidth && i.naturalHeight) setNat(i.naturalWidth / i.naturalHeight); setSt('ok') }}
         onError={() => { c.dropTicket(img.url); setSt('bad') }} />

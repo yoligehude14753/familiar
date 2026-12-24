@@ -79,24 +79,6 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
 
-/** D9 / D10 新增文案。本仓库的惯例是新增文案先写在代码里，strings.xml 的键与英文由 WP-7 统一落盘（见交接清单）。 */
-private object SvcText {
-    const val SEARCH = "联网搜索"
-    const val TRAVEL = "出行查价"
-    const val WORKSPACE = "抓取与效率"
-    const val FREE = "免 Key"
-    const val API_KEY = "API Key"
-    const val GET_KEY = "去哪拿 Key"
-    const val SAVE = "测试并保存"
-    const val SAVING = "正在测试…"
-    const val SAVED = "已保存，已连上"
-    const val TEST_FAILED = "测试没通过，先没有保存"
-    const val SAVE_FAILED = "没能保存，请检查后再试"
-    const val FORM_HINT = "测通了才会保存到这台电脑上的 Familiar。"
-    const val TAKEN_OVER = "这个服务已由这台电脑上的搜索脚本接管，Key 在这里不用填。"
-    const val LINK_FAILED = "没能打开浏览器，请稍后再试"
-}
-
 /** Core 下发的服务（CONTRACT connectors.*）；status ∈ connected / disconnected / not_configured */
 /** aliases 只给本地搜索匹配，不显示；caps 是能做什么（远程服务另给 login / logout）；loggedIn = 存着可用令牌 */
 data class Connector(val id: String, val name: String, val summary: String, val icon: String, val status: String, val aliases: List<String> = emptyList(),
@@ -145,17 +127,17 @@ private fun JsonObject.toConnector(): Connector {
 /** 卡片市场的三组：Core 的 category → 组标题；认不出 / 旧 Core 没有 → 不分组 */
 private val CATEGORIES = listOf("search", "travel", "workspace")
 private fun categoryTitle(cat: String): String? = when (cat) {
-    "search" -> SvcText.SEARCH
-    "travel" -> SvcText.TRAVEL
-    "workspace" -> SvcText.WORKSPACE
+    "search" -> tr(R.string.svc_search)
+    "travel" -> tr(R.string.svc_travel)
+    "workspace" -> tr(R.string.svc_workspace)
     else -> null
 }
 
 /** 认证方式标签：免 Key / OAuth / API Key；旧 Core 只给 oauth 或空，空的就不显示 */
 private fun authTag(c: Connector): String? = when (c.auth) {
-    "none" -> SvcText.FREE
+    "none" -> tr(R.string.svc_free)
     "oauth" -> "OAuth"
-    "api_key" -> SvcText.API_KEY
+    "api_key" -> tr(R.string.svc_api_key)
     else -> null
 }
 
@@ -504,7 +486,7 @@ fun ConnectorDetailScreen(id: String, onBack: () -> Unit) {
                 }
                 when {
                     // 本机脚本接管（Grok Search 配了 PAM_SEARCH_SCRIPT）：Core 那边已经接好，这里只读，不给填 Key、不给关
-                    takenOver(c) -> Text(SvcText.TAKEN_OVER, style = MuseType.caption, color = Muse.textSecondary)
+                    takenOver(c) -> Text(tr(R.string.svc_taken_over), style = MuseType.caption, color = Muse.textSecondary)
                     // 要 API Key 的搜索卡（D9）：页内填表 → connectors.configure，探活过了才落盘，结果回显在上面那条状态里
                     c.auth == "api_key" -> KeyBlock(c) { nc, chk -> x = nc; check = chk; pin = false }
                     status == "not_configured" -> Text(c.setup ?: tr(R.string.cn_not_set_up_note), style = MuseType.caption) // setup：Core 给的「在哪配置」
@@ -596,7 +578,7 @@ private fun KeyBlock(c: Connector, onSaved: (Connector, JsonObject?) -> Unit) {
     val snack = LocalSnack.current
     val scope = rememberCoroutineScope()
     // 清单条目没给 fields 时按一格「API Key」处理（Core 那边按 id 自己映射到 PAM_*_API_KEY）
-    val fields = c.fields.ifEmpty { listOf(ConnectorField("key", SvcText.API_KEY, secret = true)) }
+    val fields = c.fields.ifEmpty { listOf(ConnectorField("key", tr(R.string.svc_api_key), secret = true)) }
     var values by remember(c.id) { mutableStateOf(fields.associate { it.key to "" }) }
     var busy by remember { mutableStateOf(false) }
     val ready = !busy && fields.all { !values[it.key].isNullOrBlank() }
@@ -612,9 +594,9 @@ private fun KeyBlock(c: Connector, onSaved: (Connector, JsonObject?) -> Unit) {
                 .onSuccess { r ->
                     val nc = r.obj("connector")?.toConnector()
                     onSaved(nc ?: c, r.obj("check"))
-                    snack.show(if (nc?.status == "connected") SvcText.SAVED else SvcText.TEST_FAILED)
+                    snack.show(if (nc?.status == "connected") tr(R.string.svc_saved) else tr(R.string.svc_test_failed))
                 }
-                .onFailure { snack.show(SvcText.SAVE_FAILED) }
+                .onFailure { snack.show(tr(R.string.svc_save_failed)) }
             busy = false
         }
     }
@@ -628,9 +610,9 @@ private fun KeyBlock(c: Connector, onSaved: (Connector, JsonObject?) -> Unit) {
                 keyboardOptions = KeyboardOptions(keyboardType = if (f.secret) KeyboardType.Password else KeyboardType.Text, autoCorrectEnabled = false),
                 modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp).semantics { contentDescription = f.label })
         }
-        if (c.keyGuideUrl.isNotBlank()) LinkRow(SvcText.GET_KEY, c.keyGuideUrl)
-        Text(SvcText.FORM_HINT, style = MuseType.caption, color = Muse.textTertiary, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp))
-        Pill(if (busy) SvcText.SAVING else SvcText.SAVE, save, kind = PillKind.Primary, enabled = ready)
+        if (c.keyGuideUrl.isNotBlank()) LinkRow(tr(R.string.svc_get_key), c.keyGuideUrl)
+        Text(tr(R.string.svc_form_hint), style = MuseType.caption, color = Muse.textTertiary, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp))
+        Pill(if (busy) tr(R.string.svc_saving) else tr(R.string.svc_save), save, kind = PillKind.Primary, enabled = ready)
     }
 }
 
@@ -640,7 +622,7 @@ private fun LinkRow(label: String, url: String) {
     val ctx = LocalContext.current
     val snack = LocalSnack.current
     Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable(role = Role.Button) {
-        if (!openUrl(ctx, url)) snack.show(SvcText.LINK_FAILED)
+        if (!openUrl(ctx, url)) snack.show(tr(R.string.svc_link_failed))
     }, verticalAlignment = Alignment.CenterVertically) {
         Text(label, style = MuseType.body, color = Muse.accent)
         Spacer(Modifier.size(2.dp))

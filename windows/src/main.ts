@@ -145,8 +145,11 @@ function quitFor(reason: string): void {
 const runtimeDir = process.env.PAM_CORE_RUNTIME
   || (app.isPackaged ? path.join(process.resourcesPath, 'Core') : path.join(__dirname, '..', 'resources', 'Core'))
 const webDir = path.join(runtimeDir, 'web')
-setInstallLang(buildInfo.locale) // 安装失败的详情（「查看详情」）en 包出英文
-const localCore = new LocalCore({ runtime: runtimeDir, home: defaultHome(os.homedir(), process.platform), platform: process.platform, build: buildInfo.build })
+setInstallLang(uiLocale()) // 安装失败的详情（「查看详情」）en 包出英文
+const localCore = new LocalCore(
+  { runtime: runtimeDir, home: defaultHome(os.homedir(), process.platform), platform: process.platform, build: buildInfo.build },
+  undefined, undefined, undefined, undefined,
+  () => haltKeeper(keeperEndpoint(os.userInfo().username)))
 // 「保持这台电脑常开」由本机核看护持有（core-keeper.ts / keep-awake.ts）：退出 Familiar 也照样不睡。这里只管开关——关掉写 keep-awake-off，打开删掉，看护 ≤10 秒跟上
 const keepAwakeOff = () => keepAwakeOffFile(localCore.layout.home)
 const keepAwakeState = () => ({ hosting: localCore.installed, on: keepAwakeWanted(localCore.installed, existsSync(keepAwakeOff())) })
@@ -178,9 +181,10 @@ const launchedHidden = process.argv.includes('--hidden')
 let candidates: string[] = []
 
 /** 包内 Core 的界面语言（package_core.mjs --locale），没带 Core 时用发版写的语言 */
-function uiLocale(): string {
+function uiLocale(): typeof buildInfo.locale {
   const f = path.join(runtimeDir, 'locale')
-  return (existsSync(f) ? readFileSync(f, 'utf8').trim() : '') || buildInfo.locale
+  const locale = readTextFile(f).trim()
+  return locale === 'en' || locale === 'zh' ? locale : buildInfo.locale
 }
 
 /** 读一个小文本文件（读不到就是空串：调用方只拿它当线索，不能因为文件不在就抛） */
@@ -208,7 +212,7 @@ const updater = new Updater({
   // 与它自己的安装包都要带 X-Pam-Local，否则一律 401、桌面端永远问不到自己的更新。**只给本机核那一份**：
   // 口令是这台机器这次 Core 进程的，跟着请求跑到中继 / 公网入口 / 局域网上就是泄漏（与 macOS LocalAuth.apply 同构）。
   localHeaders: (url) => (sameOrigin(url, localCore.url) ? pamLocalHeaders(localCore.layout.home) : {}),
-  verify: async (file) => process.platform === 'win32' ? judge(await readSignature(process.execPath), await readSignature(file)) : null,
+  verify: async (file) => process.platform === 'win32' ? judge(await readSignature(process.execPath), await readSignature(file), uiLocale()) : null,
   onChange: (status, ready) => {
     setTrayUpdate(ready ? { version: short(ready.version), install: () => { installUpdate() } } : null)
     const w = mainWindow
@@ -230,7 +234,7 @@ const short = (v: string) => v.split('+')[0]
 async function remindUpdate(): Promise<void> {
   const r = updater.ready, w = mainWindow
   if (!r || !w || w.isDestroyed()) return
-  const L = updateLabels(buildInfo.locale)
+  const L = updateLabels(uiLocale())
   if (w.isVisible() && w.isFocused()) {
     if (!reminder.shouldAsk(r.build, Date.now())) return
     reminder.asked(r.build)
@@ -439,7 +443,7 @@ if (!gotTheLock) {
         await mainWindow.webContents.session.clearStorageData({ storages: ['localstorage'] })
       },
       localCore,
-      info: buildInfo,
+      info: { ...buildInfo, locale: uiLocale() },
       updater,
       updateSources,
       installUpdate,
@@ -588,7 +592,7 @@ function entryFollowSession(session: StoredSession, before?: StoredSession | nul
 /** 切入口失败：一句话说清楚 + 一个真的能重试的按钮（重试＝再走一遍同一条切换） */
 async function offerRetry(session: StoredSession, outcome: SwitchOutcome): Promise<void> {
   if (outcome.ok) return
-  const t = switchFailedText(buildInfo.locale)
+  const t = switchFailedText(uiLocale())
   const w = mainWindow
   try {
     const { response } = await (w && !w.isDestroyed()

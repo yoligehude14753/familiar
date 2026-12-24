@@ -30,7 +30,7 @@ export const ANNUAL_REPORT_SHARE_PLATFORM_HINT =
 
 /** navigator.share 不可用时的降级说明：只复制，手动粘贴。 */
 export const ANNUAL_REPORT_SHARE_MANUAL_HINT =
-  tr('这个浏览器不能调起系统分享：点「复制分享内容」，自己打开要发的 App 粘贴。')
+  tr('这个浏览器不能调起系统分享：点「复制分享文案」，自己打开要发的 App 粘贴。')
 
 /** 没有链接时的降级说明：文案还能抄，链接要等 Core 有对外地址。 */
 export const ANNUAL_REPORT_SHARE_NO_LINK_HINT =
@@ -48,8 +48,8 @@ export function annualReportShareCopy(forLang: ShareLocale) {
       : 'Open the latest report before sharing. The previous version cannot be shared as the current report.',
     openLatest: zh ? '打开最新报告' : 'Open latest report',
     platformUnavailableHint: zh
-      ? '当前桌面版本不能直接打开目标 App：点「复制分享内容」，自己打开要发的 App 粘贴。'
-      : 'This desktop version cannot open those apps directly: choose Copy share text, then open the app and paste it.',
+      ? '当前桌面版本不能直接打开目标 App：点「复制分享文案」，自己打开要发的 App 粘贴。'
+      : 'This desktop version cannot open those apps directly: choose Copy share message, then open the app and paste it.',
     sharedLinkUnavailable: zh ? '暂时没有可复制的外部链接，仍可停止分享。' : 'No external link can be copied right now. You can still stop sharing.',
     appLinkRetry: zh ? '没能取得应用内链接，请稍后重试。' : 'Could not get the in-app link. Try again later.',
   }
@@ -276,7 +276,7 @@ export interface SharePanelView {
   kind: 'loading' | 'ready' | 'no-link' | 'stale' | 'expired' | 'retry'
   showLink: boolean // 只读链接输入框 + 「复制链接」
   showText: boolean // 固定文案输入框
-  showFullCopy: boolean // 「复制分享内容」（文案 + 完整链接）
+  showFullCopy: boolean // 「复制分享文案」（文案 + 完整链接）
   showSystemShare: boolean // 调起系统分享面板的按钮
   showPlatforms: boolean // 打开目标 App 的按钮
   showOpenLatest: boolean // 旧卡版本冲突 → 打开最新报告

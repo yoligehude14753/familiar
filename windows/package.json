@@ -59,6 +59,7 @@
     "copyright": "Familiar",
     "nsis": {
       "oneClick": false,
+      "installerLanguages": ["zh_CN", "en_US"],
       "perMachine": false,
       "allowToChangeInstallationDirectory": true,
       "guid": "dc5d7196-f2ac-551f-bc6f-40d72c4e3154",

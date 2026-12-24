@@ -549,19 +549,29 @@ def _sentences(raw: Any) -> Iterable[str]:
                     break
 
 
+_EN_WORD = re.compile(r"[A-Za-z]+(?:['’-][A-Za-z]+)*")
+_EN_ACTION = re.compile(
+    r"^(?:(?:can|could|would|will) you )?(?:please[, ]+|kindly )?(?:do not |don't |never )?"
+    r"(?:review|keep|check|fix|explain|show|write|rewrite|summarize|summarise|translate|help|make|"
+    r"add|remove|update|change|refactor|run|test|find|compare|give|tell|read|use|build|create|"
+    r"verify|analyze|analyse|list|look|try|avoid|leave|focus|simplify|include|debug|implement)\b", re.I)
+
+
 def _has_action(text: str) -> bool:
-    """有动作或祈使语气：纯名词短语（今天的会议纪要）不算指令。"""
+    if not _CJK.search(text):
+        return bool(_EN_ACTION.match(text))
     return any(word in text for word in _ACTION_WORDS)
 
 
-def _is_instruction(text: Any) -> bool:
-    """是不是一句真人指令：长度 6–60、有汉字、有动作、不是注入 / 模板 / 旧产品测试语 / schema / 纯英文 / 敏感形状。"""
+def _is_instruction(text: Any, *, allow_english: bool = True) -> bool:
+    """中文动作句与英文祈使句共用隐私、注入和模板过滤。"""
     body = str(text or "").strip()
     size = len(body)
     if size < PROMPT_LEN_MIN or size > PROMPT_LEN_MAX:
         return False
-    if len(_CJK.findall(body)) < 2:            # 纯英文、纯符号、纯数字
-        return False
+    if len(_CJK.findall(body)) < 2:
+        if not allow_english or _CJK.search(body) or len(_EN_WORD.findall(body)) < 3:
+            return False
     if _TAG.search(body) or _TEMPLATE.search(body):
         return False
     if _SYSTEM_INJECT.search(body) or _PRODUCT_TEST.search(body):
@@ -575,10 +585,17 @@ def _is_instruction(text: Any) -> bool:
     return _has_action(body)
 
 
+def is_english_prompt(row: dict) -> bool:
+    """Only repeated, screened English instructions may bypass the generic request filter on P4."""
+    text = str(row.get("text") or "")
+    count = row.get("count")
+    return isinstance(count, int) and count >= 2 and not _CJK.search(text) and _is_instruction(text)
+
+
 def _dedup_key(text: str) -> str:
-    """同义去重键：去掉空白与标点、小写，取前 12 字（契约 §6 的口径）。"""
+    """同义去重键：去掉空白与标点、小写，中文取前 12 字，英文保留全句以区分相同的祈使句开头。"""
     compact = re.sub(r"[\s\W_]+", "", text or "", flags=re.UNICODE).lower()
-    return compact[:PROMPT_DEDUP]
+    return compact[:PROMPT_DEDUP] if _CJK.search(text) else compact
 
 
 def _strip_edges(text: Any) -> str:
@@ -624,6 +641,10 @@ def _prompt_score(row: dict) -> float:
     """人话优先打分：次数 * 2 + 中文占比 * 3 - 长度惩罚（长句略降权，短口吻升权）。"""
     text = str(row.get("text") or "")
     count = int(row.get("count") or 0)
+    if not _CJK.search(text) and _has_action(text):
+        words = _EN_WORD.findall(text)
+        penalty = min(PROMPT_PENALTY_CAP, max(0, len(words) - 6) * PROMPT_PENALTY_STEP)
+        return count * PROMPT_COUNT_WEIGHT + PROMPT_CJK_WEIGHT - penalty
     penalty = min(PROMPT_PENALTY_CAP, max(0, len(text) - PROMPT_PENALTY_LEN) * PROMPT_PENALTY_STEP)
     return count * PROMPT_COUNT_WEIGHT + _cjk_ratio(text) * PROMPT_CJK_WEIGHT - penalty
 
@@ -847,6 +868,7 @@ def extract_prompts(census: dict) -> list[dict]:
 
     一条真指令都抽不出来就返回空（P4 该块隐藏）；绝不拿跨 Agent 注入、一次性运维长文凑数。
     """
+    allow_english = isinstance(census, dict) and census_language(census) == "en"
     records: list[tuple[str, tuple[str, ...]]] = []
     # 一次性长指令（用户成段贴的需求/派单）从来不是「口头禅」：整条 > 60 字直接不看，
     # 否则断句后会把「用户要求：**把所有功能做完」这种碎片当成高频习惯印上首页。
@@ -870,7 +892,7 @@ def extract_prompts(census: dict) -> list[dict]:
         if once_counts[_dedup_key(raw)] == 1 and len(raw) > PROMPT_ONCE_LEN_MAX:
             continue                                    # 闸 3：一次性长文整条丢（80 字的运维排查）
         for sentence in _sentences(raw):
-            if not _is_instruction(sentence):
+            if not _is_instruction(sentence, allow_english=allow_english):
                 continue
             text = _strip_edges(_tidy(sentence))
             if len(text) < PROMPT_LEN_MIN or len(text) > PROMPT_LEN_MAX:

@@ -393,8 +393,9 @@ def test_incomplete_bill_slices_hide_exact_rows_and_channel_shares_keep_activity
     assert all(row["share_pct"] == "" for row in cut["share"]["by_channel"])
     assert all(row["share_pct"] == "" for row in cut["share"]["by_agent"])
     assert all(row["share_pct"] == "" for row in cut["models"])
-    # Non-billing activity ratios stay available for the model.
-    assert cut["rhythm"]["night_share"] == 0.25
+    # Non-billing activity ratios stay available for the model as formatted percentages only.
+    assert cut["rhythm"]["night_pct"] == "25.0%"
+    assert "night_share" not in cut["rhythm"]
     facts = nar._facts(census, "zh")
     assert facts["night_pct"] == "25.0%"
     prompt = nar.prompt(census, lang="zh")
@@ -407,7 +408,8 @@ def test_incomplete_bill_slices_hide_exact_rows_and_channel_shares_keep_activity
         assert value not in prompt, value
     assert "75.0%" not in blob and "75.0%" not in prompt
     assert '"share_pct": ""' in blob
-    assert '"night_share":0.25' in prompt
+    assert '"night_pct":"25.0%"' in prompt
+    assert '"night_share":0.25' not in prompt
     assert "25.0%" in json.dumps(facts, ensure_ascii=False)
 
     complete = _complete_census("zh")

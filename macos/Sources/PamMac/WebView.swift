@@ -655,7 +655,7 @@ struct CoreWebView: NSViewRepresentable {
             // 包内前端（app://familiar，首屏或纯中继回落会话页）加载不出来：没有别的候选可换，只给诚实的错误面板（错误原文 + 复制日志 + 重试）
             if t == Self.firstOpenURL {
                 endAttempt()
-                let why = error?.localizedDescription ?? "包内网页（app://familiar/index.html）没有加载出来"
+                let why = error?.localizedDescription ?? L("包内网页（app://familiar/index.html）没有加载出来")
                 showError(AppSchemeHandler.isReady ? why : L("安装包里没有网页资源（web 目录），这一屏打不开。"))
                 return
             }
@@ -736,7 +736,7 @@ struct CoreWebView: NSViewRepresentable {
         /// 「复制日志」：错误原文 + 最近的原生加载错误 + 包内前端位置（没有就不写），整段进剪贴板
         func copyErrorLog() {
             var lines = ["Familiar macOS \(Self.appInfo["version"] ?? "") (\(Self.appInfo["build"] ?? ""))"]
-            lines.append("web root: \(AppSchemeHandler.root?.path ?? "缺失") ready=\(AppSchemeHandler.isReady)")
+            lines.append("web root: \(AppSchemeHandler.root?.path ?? L("缺失")) ready=\(AppSchemeHandler.isReady)")
             lines.append(contentsOf: errorLog.suffix(20))
             let text = lines.joined(separator: "\n")
             NSPasteboard.general.clearContents()
@@ -836,7 +836,7 @@ struct CoreWebView: NSViewRepresentable {
         func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
             // -999 = 被下一次 load 取消（切核心 / 重注入时常见），不是加载失败
             if (error as NSError).domain == NSURLErrorDomain && (error as NSError).code == NSURLErrorCancelled { return }
-            recordError("加载前端失败：\(error.localizedDescription)")
+            recordError(L("加载前端失败：%@", error.localizedDescription))
             if navigation != nil, navigation === pageNav, let lb = loadedBase { fallThrough(lb, error: error); return }  // 换下一个入口
             if navigation != nil, navigation === errorNav { return }  // 错误面板自己被下一次 load 打断
             scheduleRetry()
@@ -845,14 +845,14 @@ struct CoreWebView: NSViewRepresentable {
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
             if (error as NSError).domain == NSURLErrorDomain && (error as NSError).code == NSURLErrorCancelled { return }
             guard navigation != nil, navigation === pageNav, let lb = loadedBase else { return }
-            recordError("前端加载中途失败：\(error.localizedDescription)")
+            recordError(L("前端加载中途失败：%@", error.localizedDescription))
             fallThrough(lb, error: error)
         }
 
         /// WKWebView 自己的内容进程崩了：这是真崩溃，不重试、不假装首屏，只给错误原文 + 复制日志 + 重试
         func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
             ShellModel.shared.loading = false
-            showError("Web 内容进程崩溃：WKWebView 的内容进程被系统终止（多半是内存压力或 WebKit 自身崩溃）")
+            showError(L("Web 内容进程崩溃：WKWebView 的内容进程被系统终止（多半是内存压力或 WebKit 自身崩溃）"))
         }
 
         /// 页面 commit：屏幕上已经是真页面（不是错误面板）
