@@ -9,13 +9,19 @@
 [English](README.md) · **简体中文**
 
 <p>
+  <a href="#download-quick-start"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/cta-download-zh-dark.svg" /><img src="docs/readme/cta-download-zh-light.svg" height="82" alt="下载安装 Familiar v0.6.3" /></picture></a>&nbsp;<a href="https://github.com/yoligehude14753/familiar"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/cta-star-zh-dark.svg" /><img src="docs/readme/cta-star-zh-light.svg" height="82" alt="觉得好用？点个 Star" /></picture></a>
+</p>
+
+<p>
+  <a href="https://github.com/yoligehude14753/familiar/stargazers"><img src="https://img.shields.io/github/stars/yoligehude14753/familiar?style=flat&amp;logo=github&amp;label=Star&amp;color=FFC857&amp;labelColor=493629" alt="GitHub Stars" /></a>
   <a href="https://github.com/yoligehude14753/familiar/releases/tag/v0.6.3"><img src="https://img.shields.io/badge/Release-v0.6.3-FFC857?labelColor=493629" alt="Release v0.6.3" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-487568?labelColor=493629" alt="License: GPL-3.0" /></a>
   <img src="https://img.shields.io/badge/Platforms-macOS%20%C2%B7%20Windows%20%C2%B7%20Linux%20%C2%B7%20Android%20%C2%B7%20iOS%20%C2%B7%20Web-695443" alt="Platforms: macOS, Windows, Linux, Android, iOS, Web" />
   <a href="https://familiar.yoliyoli.uk"><img src="https://img.shields.io/badge/Website-familiar.yoliyoli.uk-A54C0B?labelColor=493629" alt="Website: familiar.yoliyoli.uk" /></a>
+  <a href="#community"><img src="https://img.shields.io/badge/WeChat-%E4%BA%A4%E6%B5%81%E7%BE%A4-07C160?logo=wechat&amp;logoColor=white&amp;labelColor=493629" alt="Familiar 微信交流群" /></a>
 </p>
 
-<a href="#why-familiar">为什么是 Familiar</a> · <a href="#showcase">界面一览</a> · <a href="#download-quick-start">下载与 30 秒上手</a> · <a href="#core-capabilities">核心能力</a> · <a href="#privacy-security">隐私与本地掌控</a> · <a href="#run-from-source">源码运行</a> · <a href="#contributing-docs-license">开源与协议</a>
+<a href="#why-familiar">为什么是 Familiar</a> · <a href="#showcase">界面一览</a> · <a href="#download-quick-start">下载与 30 秒上手</a> · <a href="#core-capabilities">核心能力</a> · <a href="#privacy-security">隐私与本地掌控</a> · <a href="#run-from-source">源码运行</a> · <a href="#community">社区交流</a> · <a href="#contributing-docs-license">开源与协议</a>
 
 <img src="docs/readme/hero-zh-v2.webp" width="100%" alt="Familiar 记得你做到哪一步：右侧是今天整理好的 3 份资料和 mili" />
 
@@ -236,6 +242,45 @@ cd web
 PAM_CORE=http://127.0.0.1:18810 npm run dev     # 中文界面；英文用 npm run dev:en
 ```
 
+<a id="community"></a>
+
+## 社区交流
+
+👋 **欢迎加入 Familiar 社区！**
+
+与其他用户和开发者交流使用心得、分享工作流、提出功能建议或反馈问题，一起把 Familiar 做得更好。
+
+- <img src="docs/readme/wechat.svg" alt="" width="18" /> **微信交流群**：扫描下方二维码加入「群聊：familiar」。微信群二维码每 7 天更新一次；若二维码已过期，欢迎提一个 [GitHub Issue](https://github.com/yoligehude14753/familiar/issues/new) 告知我们换新。
+- 💬 **反馈与建议**：欢迎在 [GitHub Issues](https://github.com/yoligehude14753/familiar/issues) 提交 Bug、想法或你的使用场景。
+- 🔔 **订阅版本更新**：点仓库页顶部的 **Watch → Custom → Releases** 即可收到新版本通知（仅点 Star 不会自动订阅发布通知）。
+
+<div align="center">
+<table>
+<tr>
+  <td align="center">
+    <strong><img src="docs/readme/wechat.svg" alt="" width="18" /> Familiar 微信交流群</strong><br />
+    <sub>扫码进群交流使用体验、反馈问题与获取最新动态</sub><br /><br />
+    <img src="docs/readme/wechat-group-qr.png" alt="Familiar 微信交流群二维码（群聊：familiar）" width="260" />
+  </td>
+</tr>
+</table>
+</div>
+
+<p align="center">
+  <a href="https://github.com/yoligehude14753/familiar"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/star-card-zh-dark.svg" /><img src="docs/readme/star-card-zh-light.svg" width="640" alt="如果 Familiar 帮到了你，点个 Star 吧——点仓库页顶部的 ★ Star，让更多人找到 Familiar。" /></picture></a>
+</p>
+
+## Star History
+
+<p align="center">
+  <a href="https://www.star-history.com/#yoligehude14753/familiar&amp;Date">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=yoligehude14753/familiar&amp;type=Date&amp;theme=dark" />
+      <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=yoligehude14753/familiar&amp;type=Date" width="600" />
+    </picture>
+  </a>
+</p>
+
 <a id="contributing-docs-license"></a>
 
 ## 开源、文档与许可证
@@ -251,5 +296,5 @@ PAM_CORE=http://127.0.0.1:18810 npm run dev     # 中文界面；英文用 npm r
 ---
 
 <p align="center">
-  <strong>Familiar</strong> · <a href="https://familiar.yoliyoli.uk">familiar.yoliyoli.uk</a> · <a href="#download-quick-start">下载 v0.6.3 ↑</a>
+  <strong>Familiar</strong> · <a href="https://familiar.yoliyoli.uk">familiar.yoliyoli.uk</a> · <a href="#community">社区交流</a> · <a href="https://github.com/yoligehude14753/familiar">★ 点个 Star</a> · <a href="#download-quick-start">下载 v0.6.3 ↑</a>
 </p>

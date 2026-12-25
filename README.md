@@ -9,13 +9,19 @@
 **English** · [简体中文](README.zh-CN.md)
 
 <p>
+  <a href="#download-quick-start"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/cta-download-en-dark.svg" /><img src="docs/readme/cta-download-en-light.svg" height="82" alt="Download Familiar v0.6.3" /></picture></a>&nbsp;<a href="https://github.com/yoligehude14753/familiar"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/cta-star-en-dark.svg" /><img src="docs/readme/cta-star-en-light.svg" height="82" alt="Like Familiar? Star on GitHub" /></picture></a>
+</p>
+
+<p>
+  <a href="https://github.com/yoligehude14753/familiar/stargazers"><img src="https://img.shields.io/github/stars/yoligehude14753/familiar?style=flat&amp;logo=github&amp;label=Star&amp;color=FFC857&amp;labelColor=493629" alt="GitHub Stars" /></a>
   <a href="https://github.com/yoligehude14753/familiar/releases/tag/v0.6.3"><img src="https://img.shields.io/badge/Release-v0.6.3-FFC857?labelColor=493629" alt="Release v0.6.3" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-487568?labelColor=493629" alt="License: GPL-3.0" /></a>
   <img src="https://img.shields.io/badge/Platforms-macOS%20%C2%B7%20Windows%20%C2%B7%20Linux%20%C2%B7%20Android%20%C2%B7%20iOS%20%C2%B7%20Web-695443" alt="Platforms: macOS, Windows, Linux, Android, iOS, Web" />
   <a href="https://familiar.yoliyoli.uk"><img src="https://img.shields.io/badge/Website-familiar.yoliyoli.uk-A54C0B?labelColor=493629" alt="Website: familiar.yoliyoli.uk" /></a>
+  <a href="#community"><img src="https://img.shields.io/badge/WeChat-Community-07C160?logo=wechat&amp;logoColor=white&amp;labelColor=493629" alt="Familiar WeChat Group" /></a>
 </p>
 
-<a href="#why-familiar">Why Familiar</a> · <a href="#showcase">Product tour</a> · <a href="#download-quick-start">Download &amp; 30-second start</a> · <a href="#core-capabilities">Capabilities</a> · <a href="#privacy-security">Privacy &amp; control</a> · <a href="#run-from-source">Build from source</a> · <a href="#contributing-docs-license">Open source</a>
+<a href="#why-familiar">Why Familiar</a> · <a href="#showcase">Product tour</a> · <a href="#download-quick-start">Download &amp; 30-second start</a> · <a href="#core-capabilities">Capabilities</a> · <a href="#privacy-security">Privacy &amp; control</a> · <a href="#run-from-source">Build from source</a> · <a href="#community">Community</a> · <a href="#contributing-docs-license">Open source</a>
 
 <img src="docs/readme/hero-en-v2.webp" width="100%" alt="Familiar remembers where you left off, with three ready files and mili standing beside them" />
 
@@ -236,6 +242,45 @@ cd web
 PAM_CORE=http://127.0.0.1:18810 npm run dev     # Chinese UI; use npm run dev:en for English
 ```
 
+<a id="community"></a>
+
+## Community
+
+👋 **Welcome to the Familiar Community!**
+
+Connect with other users and developers to share workflows, suggest features, report issues, and help shape Familiar together.
+
+- <img src="docs/readme/wechat.svg" alt="" width="18" /> **WeChat Group**: scan the QR code below to join the `familiar` group chat. WeChat group QR codes expire every 7 days — if this code has expired, please [open a GitHub Issue](https://github.com/yoligehude14753/familiar/issues/new) and we will refresh it.
+- 💬 **Feedback & Issues**: report bugs, request features, or share your setup in [GitHub Issues](https://github.com/yoligehude14753/familiar/issues).
+- 🔔 **Stay Updated**: select **Watch → Custom → Releases** at the top of this repository to receive new version notifications (starring alone does not subscribe you to release alerts).
+
+<div align="center">
+<table>
+<tr>
+  <td align="center">
+    <strong><img src="docs/readme/wechat.svg" alt="" width="18" /> Familiar WeChat Group</strong><br />
+    <sub>Scan with WeChat to join the community, ask questions, and share feedback</sub><br /><br />
+    <img src="docs/readme/wechat-group-qr.png" alt="Familiar WeChat group QR code" width="260" />
+  </td>
+</tr>
+</table>
+</div>
+
+<p align="center">
+  <a href="https://github.com/yoligehude14753/familiar"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/star-card-en-dark.svg" /><img src="docs/readme/star-card-en-light.svg" width="640" alt="If Familiar helps you, give it a star — tap ★ Star at the top of the repo page so more people can discover Familiar." /></picture></a>
+</p>
+
+## Star History
+
+<p align="center">
+  <a href="https://www.star-history.com/#yoligehude14753/familiar&amp;Date">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=yoligehude14753/familiar&amp;type=Date&amp;theme=dark" />
+      <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=yoligehude14753/familiar&amp;type=Date" width="600" />
+    </picture>
+  </a>
+</p>
+
 <a id="contributing-docs-license"></a>
 
 ## Open source, docs and license
@@ -251,5 +296,5 @@ PAM_CORE=http://127.0.0.1:18810 npm run dev     # Chinese UI; use npm run dev:en
 ---
 
 <p align="center">
-  <strong>Familiar</strong> · <a href="https://familiar.yoliyoli.uk">familiar.yoliyoli.uk</a> · <a href="#download-quick-start">Download v0.6.3 ↑</a>
+  <strong>Familiar</strong> · <a href="https://familiar.yoliyoli.uk">familiar.yoliyoli.uk</a> · <a href="#community">Community</a> · <a href="https://github.com/yoligehude14753/familiar">★ Star on GitHub</a> · <a href="#download-quick-start">Download v0.6.3 ↑</a>
 </p>

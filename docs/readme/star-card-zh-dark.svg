@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="148" viewBox="0 0 760 148" role="img">
+  <title>如果 Familiar 帮到了你，点个 Star 吧</title>
+  <defs>
+    <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFD46B"/><stop offset="1" stop-color="#F49224"/></linearGradient>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1B1E24"/><stop offset="1" stop-color="#14171D"/></linearGradient>
+    <radialGradient id="glow" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#F49224" stop-opacity=".24"/><stop offset="1" stop-color="#F49224" stop-opacity="0"/></radialGradient>
+    <clipPath id="clip"><rect x="10" y="10" width="740" height="128" rx="24"/></clipPath>
+  </defs>
+  <rect x="10" y="10" width="740" height="128" rx="24" fill="url(#bg)"/>
+  <g clip-path="url(#clip)"><circle cx="82" cy="74" r="92" fill="url(#glow)"/></g>
+  <rect x="10.5" y="10.5" width="739" height="127" rx="23.5" fill="none" stroke="#3E3526"/>
+  <path d="M82.00,46.00 L89.17,64.13 L108.63,65.35 L93.60,77.77 L98.46,96.65 L82.00,86.20 L65.54,96.65 L70.40,77.77 L55.37,65.35 L74.83,64.13 Z" fill="url(#gold)" stroke="url(#gold)" stroke-width="5.5" stroke-linejoin="round"/>
+  <path d="M115.00,31.20 L116.12,34.46 L119.57,34.52 L116.81,36.59 L117.82,39.88 L115.00,37.90 L112.18,39.88 L113.19,36.59 L110.43,34.52 L113.88,34.46 Z" fill="#FFD46B" fill-opacity="0.90"/>
+  <path d="M44.00,102.20 L44.88,104.79 L47.61,104.83 L45.43,106.46 L46.23,109.07 L44.00,107.50 L41.77,109.07 L42.57,106.46 L40.39,104.83 L43.12,104.79 Z" fill="#FFD46B" fill-opacity="0.62"/>
+  <path d="M123.00,100.80 L123.76,102.95 L126.04,103.01 L124.24,104.40 L124.88,106.59 L123.00,105.30 L121.12,106.59 L121.76,104.40 L119.96,103.01 L122.24,102.95 Z" fill="#FFD46B" fill-opacity="0.52"/>
+  <text x="146" y="69" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans CJK SC','Noto Sans',Helvetica,Arial,sans-serif" font-size="20.5" font-weight="700" letter-spacing="-.2" fill="#FFFBF2">如果 Familiar 帮到了你，点个 Star 吧</text>
+  <text x="146" y="99" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans CJK SC','Noto Sans',Helvetica,Arial,sans-serif" font-size="14.5" fill="#C4B8A8">点仓库页顶部的 ★ Star，让更多人找到 Familiar</text>
+  <rect x="598" y="52" width="126" height="44" rx="22" fill="#FFFBF2"/>
+  <path d="M626.00,65.50 L628.23,70.93 L634.08,71.37 L629.61,75.17 L631.00,80.88 L626.00,77.80 L621.00,80.88 L622.39,75.17 L617.92,71.37 L623.77,70.93 Z" fill="url(#gold)" stroke="url(#gold)" stroke-width="1.8" stroke-linejoin="round"/>
+  <text x="642" y="80" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei','Noto Sans CJK SC','Noto Sans',Helvetica,Arial,sans-serif" font-size="17" font-weight="700" fill="#3E1F0D">Star</text>
+  <path fill="none" stroke="#3E1F0D" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" d="M696,79 L706,69 M699,69 H706 V76"/>
+</svg>
